@@ -13,7 +13,28 @@ let packs = null;            // the packs as the server lists them; null until t
 let busy = "";               // what is running, shown in the dialog; the dialog's buttons wait for it
 let name = "";               // the name typed for a new pack
 
-export const bind = (get) => { tools = get; };
+export const bind = (get) => { tools = get; watch(); };
+
+// The project's RefPack follows its references (user 2026-11-26): a reference added, removed, replaced, renamed or
+// sorted into another kind changes what is packed, so the pack is saved again once the references have been still
+// for a moment. Opening a project only notes what it has; nothing is packed until something changes.
+let seen = { folder: null, mark: null };
+function mark(cast) {
+  return JSON.stringify(cast.filter(pictured).map((p) => [p.id, p.file || p.refmod?.file || "", p.name, p.kind || ""]));
+}
+function watch() {
+  if (watch.on) return;
+  watch.on = true;
+  setInterval(() => {
+    const t = tools?.();
+    if (!t?.state?.project || busy) return;
+    const now = mark(t.state.project.cast || []);
+    if (seen.folder !== t.state.folder) { seen = { folder: t.state.folder, mark: now }; return; }
+    if (now === seen.mark) return;
+    seen.mark = now;
+    autoPack();
+  }, 2000);
+}
 
 const pictured = (p) => Boolean(p.file || p.refmod);
 
@@ -66,6 +87,31 @@ async function savePack(body, done) {
   const reply = await tools().postJson("/ref-packs/save", { ...body, members: ids });
   packs = reply.packs || packs;
   tools().toast(done);
+}
+
+// The project's references are packed on their own (user 2026-11-26): after references are added, every pictured
+// reference of the project is saved as a RefPack named after the project, overwriting that pack when it exists.
+// Quiet: one toast when it is done. Debounced, so a drop of several pictures packs once.
+let packTimer = 0;
+export function autoPack() {
+  clearTimeout(packTimer);
+  packTimer = setTimeout(async () => {
+    const t = tools();
+    if (!t) return;
+    const members = (t.state.project.cast || []).filter(pictured);
+    if (!members.length) return;
+    try {
+      const name = String(t.state.project.name || t.state.folder || "Project").replace(/^cf-[0-9a-f-]{8,}$/, "Project " + String(t.state.folder).slice(3, 9));
+      const existing = (await load()).find((p) => p.name === name);
+      const ids = await storeInCatalog(members);
+      if (!ids) return;
+      const reply = await t.postJson("/ref-packs/save", existing ? { id: existing.id, name, members: ids, mode: "overwrite" } : { name, members: ids, mode: "new" });
+      packs = reply.packs || packs;
+      t.toast("References packed as the RefPack " + name + ".");
+    } catch (error) {
+      t.toast("The references could not be packed: " + (error.message || error), true);
+    }
+  }, 2500);
 }
 
 // Bring a pack into the project; for a clip its references become exactly the pack's.

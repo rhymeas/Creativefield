@@ -19,6 +19,8 @@ export async function serveTeamUi(app:FastifyInstance,root:string,nodeEditorOrig
   await app.register(fastifyStatic,{root:path.join(root,"reels"),prefix:"/reels/",decorateReply:false,redirect:false,index:false});
   // Example pictures for the tool cards (public/examples, listed in its index.json).
   await app.register(fastifyStatic,{root:path.join(root,"examples"),prefix:"/examples/",decorateReply:false,redirect:false,index:false});
+  // Files the Guide offers for download (public/downloads: the storytelling skill, packed by scripts/narrative-engine/package.mjs).
+  await app.register(fastifyStatic,{root:path.join(root,"downloads"),prefix:"/downloads/",decorateReply:false,redirect:false,index:false});
   /* Browsers ask for the icon at the site root, not under /assets. Without this every page load
      logged a 404 and the tab fell back to a generic globe. */
   const favicon=async(_request:unknown,reply:any)=>{

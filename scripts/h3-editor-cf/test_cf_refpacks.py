@@ -78,10 +78,12 @@ def test_roles_and_text():
     text = cf_refpacks.shot_text({"style": "Live-action, cinematic"}, CLIP, rows, Editor(SHOWN))
     assert text == ("<Character 1> walks along <Location 1> with <Item 1>. Low wide shot, <Item 1> in front. "
                     "The look is Live-action, cinematic.")
-    # a member the text never names is still brought into the shot
+    # the place always leads; a person the text means without naming is brought in, an unnamed object is not
     text = cf_refpacks.shot_text({}, dict(CLIP, action="She walks.", camera=""), rows, Editor(SHOWN))
-    assert text == ("<Character 1> appears in the shot. <Item 1> appears in the shot. "
-                    "The shot takes place in <Location 1>. She walks.")
+    assert text == "<Character 1> appears in the shot. The shot takes place in <Location 1>. She walks."
+    # an empty place: nothing ticked but unnamed joins it (Kip appeared on the empty platform, 2026-11-26)
+    text = cf_refpacks.shot_text({}, dict(CLIP, action="The empty platform at night.", camera=""), rows, Editor(SHOWN))
+    assert text == "The shot takes place in <Location 1>. The empty platform at night."
 
 
 def test_route_rewires_the_take():
@@ -145,6 +147,15 @@ def test_pinned_frames():
     only_last = routed(dict(CLIP, last={"file": "last.png"}))
     assert only_last["10"]["inputs"]["prompt"].endswith("The shot ends exactly on <Picture 1>.")
     assert not any(n["class_type"] == "MiniMaxH3AddGuide" for n in routed().values())
+
+
+def test_middle_picture_guides_refpacks():
+    # a placeholder's picture moved to the middle guides both passes halfway, after the pinned first frame
+    clip = dict(CLIP, first={"file": "first.png"}, cf_mid={"file": "mid.png", "subfolder": "a"})
+    graph = routed(clip, refine=True)
+    assert graph["1210"] == {"class_type": "H3LoadStill", "inputs": {"file": "a/mid.png"}}
+    assert graph["354"]["inputs"]["positive"] == ["350", 0] and graph["354"]["inputs"]["frame_idx"] == 60
+    assert graph["13"]["inputs"]["conditioning"] == ["354", 0] and graph["88"]["inputs"]["conditioning"] == ["359", 0]
 
 
 def test_clips_that_keep_h3_take():

@@ -1,3 +1,4 @@
+import detailTemplate from "../../scripts/detail-pass/segment.api.json";
 import type {ApiGraph} from "../workflow/build";
 import {h3Frames} from "./timing";
 
@@ -173,47 +174,36 @@ export function buildHyperflowQuality(template:ApiGraph, request:HyperflowReques
  * - The start-picture crops are the first frame of that canvas (MiniMaxH3AddGuide), and the canvas is redrawn from
  *   sigma 0.7 in three steps, so logos take their letters from the start picture (run dbg-g1s7, 2026-11-22: CF and
  *   Creative Field lettering readable from 0.5 to 4.3 s; the anchor alone at 0.55 did not fix them).
- * - Paste puts the pieces back with a feathered edge.
- * - DLSS 5 (neural rendering, 1x) refines skin and material, composited at 60 % over the frame (detail 0.6): at full strength
- *   the warm yellows turned olive ("muddy", Lab b* 16.2 -> 14.2); 60 % + the colour restore stayed closest to the source
- *   in saturation and contrast on two clips (user pick B, 2026-11-23; DLSS colour 0, natural style or tone 0.5 stayed olive).
- * - ColorTransfer keeps 70 % of each frame's colour statistics from before DLSS: raw DLSS drops saturation by 7-11
- *   (HSV S), 70 % brings it back within +2, 100 % overshoots by +6.
+ * - Paste puts the pieces back with a feathered edge; that is the pass's last step.
+ * Since 2026-11-28 (user, after The Last Crossing v9): only pieces up to 4 % of the frame are redrawn (a whole ferry was
+ * taken as lettering and replaced visibly), and nothing runs over the whole frame afterwards (the DLSS 5 Enhance and
+ * colour transfer of 2026-11-23 softened 1920).
  * Without anything worth enlarging the atlas passes a small dummy canvas and Paste keeps the frames. */
 function addDetailPass(graph:ApiGraph, prompt:string, seed:number) {
   const frames = graph["colour:hold"] ? "colour:hold" : "finish:decode";
-  Object.assign(graph, {
-    "detail:every": {class_type:"VHS_SelectEveryNthImage", inputs:{images:[frames,0], select_every_nth:6, skip_first_images:0}},
-    "detail:small": {class_type:"ImageScaleBy", inputs:{image:["detail:every",0], upscale_method:"area", scale_by:0.5}},
-    "detail:sam": {class_type:"CheckpointLoaderSimple", inputs:{ckpt_name:"sam3.1_multiplex_fp16.safetensors"}},
-    ...detailConcepts(),
-    "detail:mask01": {class_type:"MaskComposite", inputs:{destination:["detail:mask0",0], source:["detail:mask1",0], x:0, y:0, operation:"add"}},
-    "detail:mask": {class_type:"MaskComposite", inputs:{destination:["detail:mask01",0], source:["detail:mask2",0], x:0, y:0, operation:"add"}},
-    "detail:box": {class_type:"CreativeFieldDetailAtlas", inputs:{images:[frames,0], mask:["detail:mask",0], reference:["20",0], megapixels:1.2, max_scale:4, margin:0.15, min_pad:12, max_pieces:10, gutter:32, min_scale:1.25, target_scale:2.4}},
-    "detail:all": {class_type:"SolidMask", inputs:{value:1, width:64, height:64}},
-    "detail:latent": {class_type:"MiniMaxH3FantasticVideoEditLatent", inputs:{vae:["3",0], images:["detail:box",0], mask:["detail:all",0], grow:0, keep_audio:false, megapixels:0}},
-    "detail:cond": {class_type:"MiniMaxH3ReferenceToVideo", inputs:{vae:["3",0], clip:["2",0], audio_vae:["4",0], width:["detail:latent",1], height:["detail:latent",2], length:["detail:latent",3], prompt:`${prompt} Sharp, natural faces with clear eyes; crisp logos.`, ref_image_size:"match", "ref_images.ref_image_0":["detail:box",1]}},
-    "detail:negative": {class_type:"ConditioningZeroOut", inputs:{conditioning:["detail:cond",0]}},
-    "detail:anchor": {class_type:"MiniMaxH3AddGuide", inputs:{positive:["detail:cond",0], latent:["detail:latent",0], vae:["3",0], image:["detail:box",1], frame_idx:0}},
-    "detail:sigmas": {class_type:"ManualSigmas", inputs:{sigmas:"0.7, 0.45, 0.2, 0.0"}},
-    "detail:sample": {class_type:"SamplerCustom", inputs:{model:["1",0], add_noise:true, noise_seed:seed, cfg:1, positive:["detail:anchor",0], negative:["detail:negative",0], sampler:["7",0], sigmas:["detail:sigmas",0], latent_image:["detail:latent",0]}},
-    "detail:decode": {class_type:"VAEDecode", inputs:{vae:["3",0], samples:["detail:sample",0]}},
-    "detail:paste": {class_type:"CreativeFieldDetailAtlasPaste", inputs:{images:[frames,0], detail:["detail:decode",0], plan:["detail:box",2], feather:16}},
-    "detail:dlss": {class_type:"RH_DLSS5Enhance", inputs:{image:["detail:paste",0], upscaling_mode:"1x (DLAA / native)", detail:0.6}},
-    "detail:colour": {class_type:"ColorTransfer", inputs:{image_target:["detail:dlss",0], image_ref:["detail:paste",0], method:"mkl_lab", source_stats:"per_frame", strength:0.7}},
-  });
-  graph["finish:video"].inputs.images = ["detail:colour",0];
+  Object.assign(graph, detailSegment({frames, reference:"20", model:"1", clip:"2", vae:"3", audio_vae:"4", sampler:"7"}, prompt, seed));
+  graph["finish:video"].inputs.images = [String((detailTemplate as {_output?:string})._output ?? "detail:paste"),0];
 }
 
-/** One SAM3 track per concept (face, logo, text), each with its own prompt; the masks are combined in addDetailPass. */
-function detailConcepts():ApiGraph {
-  const concepts = ["face", "logo", "text"];
+/** The Detail pass nodes from the one shared definition (scripts/detail-pass/segment.api.json, CONVE-2707), which the
+ * Film Studio reads too (scripts/h3-editor-cf/cf_detail.py). A link ["$name", 0] points at the caller's node. */
+export function detailSegment(bind:Record<string,string>, prompt:string, seed:number):ApiGraph {
   const nodes:ApiGraph = {};
-  concepts.forEach((text, i) => {
-    nodes[`detail:text${i}`] = {class_type:"CLIPTextEncode", inputs:{text, clip:["detail:sam",1]}};
-    nodes[`detail:track${i}`] = {class_type:"SAM3_VideoTrack", inputs:{images:["detail:small",0], model:["detail:sam",0], detection_threshold:0.3, max_objects:0, detect_interval:1, conditioning:[`detail:text${i}`,0]}};
-    nodes[`detail:mask${i}`] = {class_type:"SAM3_TrackToMask", inputs:{track_data:[`detail:track${i}`,0], object_indices:""}};
-  });
+  const fill = (value:unknown):unknown => {
+    if (Array.isArray(value) && value.length === 2 && typeof value[0] === "string" && value[0].startsWith("$")) {
+      const target = bind[value[0].slice(1)];
+      if (!target) throw new Error(`Detail pass needs ${value[0]}`);
+      return [target, value[1]];
+    }
+    if (value === "$seed") return seed;
+    if (typeof value === "string" && value.startsWith("$prompt")) return prompt + value.slice("$prompt".length);
+    return value;
+  };
+  for (const [id, node] of Object.entries(detailTemplate as Record<string, unknown>)) {
+    if (id.startsWith("_")) continue;
+    const {class_type, inputs} = node as {class_type:string; inputs:Record<string,unknown>};
+    nodes[id] = {class_type, inputs:Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, fill(v)]))} as ApiGraph[string];
+  }
   return nodes;
 }
 

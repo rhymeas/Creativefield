@@ -587,6 +587,10 @@ def signs():
     return seen
 
 
+# The app's image workflows the editor runs (cf-workflows.js IMAGE), copied from native-workflows on every apply.
+WORKFLOWS = ("minimax-h3-image-t2i", "minimax-h3-image-edit", "flux2-klein-t2i", "flux2-klein-edit", "qwen-image-21-t2i", "qwen-image-21-edit")
+
+
 def apply(editor):
     signs()
     for name in sorted(os.listdir(HERE)):
@@ -595,6 +599,14 @@ def apply(editor):
     for name in sorted(os.listdir(os.path.join(HERE, "editor"))):   # the editor's own CreativeField modules
         if name.startswith("cf-") and name.endswith(".js"):
             shutil.copyfile(os.path.join(HERE, "editor", name), os.path.join(editor, "editor", name))
+    # CreativeField: the prompt interpreter's one definition (scripts/prompt-interpreter), read by cf_interpret.py
+    shutil.copyfile(os.path.join(HERE, "..", "prompt-interpreter", "interpreter.json"), os.path.join(editor, "cf_interpreter.json"))
+    # CreativeField: the app's own image workflows, read by editor/cf-workflows.js (one source: native-workflows)
+    for workflow in WORKFLOWS:
+        target = os.path.join(editor, "editor", "cf-workflows", workflow)
+        os.makedirs(target, exist_ok=True)
+        for file in ("manifest.json", "template.api.json"):
+            shutil.copyfile(os.path.join(HERE, "..", "..", "native-workflows", workflow, file), os.path.join(target, file))
     texts = {}
     for file, hook, old, new in HOOKS:
         path = os.path.join(editor, file)

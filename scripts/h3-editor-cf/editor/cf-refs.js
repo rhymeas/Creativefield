@@ -8,6 +8,8 @@
 // A dropped picture is: uploading -> sorting -> sorted. Sorting that fails leaves it a person and says so, so the
 // user picks the kind. Only the sorting state lives here; everything else is the project's cast.
 
+import { askPicture } from "./cf-vision.js";
+
 export const KINDS = [
   ["person", "People", "Person"],
   ["location", "Places", "Place"],
@@ -17,9 +19,6 @@ export const KINDS = [
 ];
 const WORD = { person: "person", item: "item", location: "location", look: "style", style: "style", outfit: "outfit" };
 
-// Text models with vision that ComfyUI may hold, best first. The writer's own choice is tried when none is installed.
-const MODELS = ["qwen3.5_9b_prompt_upsampler_w4a8.safetensors", "qwen3.5_9b_w4a8_gptq.safetensors",
-  "qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors"];
 const SYSTEM = "You sort reference pictures for a film. Answer with exactly one word from this list: "
   + "person, item, location, look, outfit. person = a character or creature the shot shows. "
   + "item = an object or prop, a robot or a vehicle. location = a place, room or landscape. "
@@ -42,41 +41,10 @@ export function nextName(cast, kind) {
   return base + " " + n;
 }
 
-let model = null;
-async function pickModel() {
-  if (model) return model;
-  const info = await fetch("/object_info/CLIPLoader").then((r) => r.json()).catch(() => null);
-  const names = info?.CLIPLoader?.input?.required?.clip_name?.[0] || [];
-  model = MODELS.find((name) => names.includes(name)) || null;
-  return model;
-}
-
 // The kind a picture shows, from the local model: one of KINDS' ids, or null when it cannot tell.
 export async function sortPicture(asset) {
-  const name = await pickModel();
-  if (!name) return null;
-  const image = (asset.subfolder ? asset.subfolder + "/" : "") + asset.file + " [output]";
-  const graph = {
-    "1": { class_type: "CLIPLoader", inputs: { clip_name: name, type: "minimax", device: "default" } },
-    "2": { class_type: "PrimitiveStringMultiline", inputs: { value: SYSTEM } },
-    "3": { class_type: "TextGenerateV2", inputs: { clip: ["1", 0], prompt: "Which one word fits this reference picture?", max_length: 8,
-      sampling_mode: "off", thinking: false, use_default_template: true, mtp: "auto", system_prompt: ["2", 0], "images.image1": ["10", 0] } },
-    "4": { class_type: "PreviewAny", inputs: { source: ["3", 0] } },
-    "10": { class_type: "LoadImage", inputs: { image } },
-  };
-  const sent = await fetch("/prompt", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ prompt: graph, front: true }) }).then((r) => r.json()).catch(() => ({}));
-  if (!sent.prompt_id) return null;
-  const until = Date.now() + 5 * 60 * 1000;   // it waits behind a render that is running
-  while (Date.now() < until) {
-    await new Promise((done) => setTimeout(done, 800));
-    const entry = (await fetch("/history/" + sent.prompt_id).then((r) => r.json()).catch(() => ({})))[sent.prompt_id];
-    if (!entry) continue;
-    if (entry.status?.status_str === "error") return null;
-    const text = entry.outputs?.["4"]?.text?.[0];
-    if (typeof text === "string") return WORD[(text.toLowerCase().match(/[a-z]+/) || [""])[0]] || null;
-  }
-  return null;
+  const text = await askPicture(asset, SYSTEM, "Which one word fits this reference picture?", 8);
+  return typeof text === "string" ? WORD[(text.toLowerCase().match(/[a-z]+/) || [""])[0]] || null : null;
 }
 
 // Pictures dropped or picked: each becomes a reference at once (named for now as a person), then is sorted.
@@ -94,6 +62,10 @@ export async function addPictures(files, ed, clip = null) {
       cast.push(person);
       const live = clip && ed.clipOf(clip.id);   // the live clip: the project may have been read again
       if (live) live.cast = [...(live.cast || []), person.id];
+      // A project reference is selected in every shot that is not rendered yet; the user unselects instead.
+      if (!clip) for (const other of ed.project().clips || []) {
+        if (other.kind !== "footage" && !(other.takes || []).length && !(other.cast || []).includes(person.id)) other.cast = [...(other.cast || []), person.id];
+      }
       sorting.add(person.id);
       added.push([person, asset]);
     } catch (error) {
@@ -119,9 +91,99 @@ export async function addPictures(files, ed, clip = null) {
     ed.save();
     ed.render();
   }
+  ed.pack?.();   // the project's references are kept as its RefPack
   const where = clip ? " and in " + clip.name : "";
   ed.toast(added.length + (added.length === 1 ? " reference" : " references") + " added" + where + "."
     + (unsure ? " " + unsure + " could not be sorted: pick its kind under Used as." : ""), Boolean(unsure));
+}
+
+// A generated picture becomes a reference of the given kind (cf-refgen.js): named (or the next free name of its
+// kind), described, selected in every shot not rendered yet, and packed with the project's references.
+export function addReference(asset, { name = "", kind = "person", description = "" }, ed) {
+  ed.checkpoint();
+  const cast = (ed.project().cast = ed.project().cast || []);
+  const taken = new Set(cast.map((p) => p.name));
+  const person = { id: ed.uid("p"), name: name && !taken.has(name) ? name : nextName(cast, kind), description, kind, ...asset };
+  cast.push(person);
+  for (const other of ed.project().clips || []) {
+    if (other.kind !== "footage" && !(other.takes || []).length) other.cast = [...(other.cast || []), person.id];
+  }
+  ed.save();
+  ed.render();
+  ed.pack?.();
+  return person;
+}
+
+// A shot the language model wrote, made fit to render (found writing "The Last Train", 2026-11-26): the local
+// model fills fields it leaves empty with "Empty" or "None", which H3 would then say or play; it calls references
+// "the woman from the first image", a numbering the video model never sees; and it names them without the @ that
+// ties a name to its reference. Changes the shot in place and returns it.
+const NOTHING = /^\s*(empty|none|n\/?a|null|nothing|no speech|no dialogue|no music|silence|-|—)\s*\.?\s*$/i;
+const ORDINAL = "(?:first|second|third|fourth|fifth|sixth|1st|2nd|3rd|4th|5th|6th|\\d+)";
+const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// asked: the brief or directions the shot was written from. Words quoted there (a sign that reads "LAST STOP") stay
+// quoted in What happens, as the user spelled them: the writer often drops the quotes (2026-11-26), and the render
+// asks for exact lettering only where words are quoted (cf_craft).
+export function cleanShot(shot, cast, asked = "") {
+  for (const key of ["action", "camera", "speaker", "dialogue", "sound", "music"]) {
+    if (typeof shot[key] === "string" && NOTHING.test(shot[key])) shot[key] = "";
+  }
+  let text = String(shot.action || "");
+  // Labelled parts the model wrote into What happens ("Speaker: empty. Sound: rain. Music: empty.") go to their own
+  // fields, where those are empty; parts that say nothing are dropped.
+  const LABELS = { camera: "camera", speaker: "speaker", "who speaks": "speaker", dialogue: "dialogue", "what they say": "dialogue", sound: "sound", music: "music" };
+  const parts = text.split(/\s+(?=(?:Camera|Speaker|Who speaks|Dialogue|What they say|Sound|Music):\s)/i);
+  text = (parts.shift() || "").replace(/^\s*(?:Action|What happens)\s*:\s*/i, "");
+  for (const part of parts) {
+    const [, label, value] = part.match(/^([^:]+):\s*([\s\S]*)$/) || [];
+    const key = LABELS[String(label || "").toLowerCase()];
+    const said = String(value || "").trim().replace(/\.$/, "");
+    if (!key || NOTHING.test(said) || /says nothing|no one speaks|nobody speaks|no dialogue/i.test(said)) continue;
+    if (!String(shot[key] || "").trim()) shot[key] = said;
+  }
+  text = text.replace(new RegExp(",?\\s*(?:from|in|of|shown in|as in|like in) the " + ORDINAL + " (?:image|picture|reference|photo)", "gi"), "");
+  text = text.replace(new RegExp("the " + ORDINAL + " (?:image|picture|reference|photo)(?:'s)?", "gi"), "the reference");
+  text = text.replace(/\s+(?:image|picture)(?=\s*[,.;:])/gi, "");   // "the young woman image," left over from "from the first image"
+  for (const member of [...cast].filter((m) => m.name).sort((a, b) => b.name.length - a.name.length)) {
+    if (text.includes("@" + member.name)) continue;
+    // The first plain mention becomes @Name, so the name is tied to its reference.
+    text = text.replace(new RegExp("(^|[^@\\w])(" + escape(member.name) + ")(?!\\w)"), "$1@$2");
+  }
+  for (const [, words] of String(asked || "").matchAll(/["“]([^"“”]{1,60})["”]/g)) {
+    text = text.replace(new RegExp("([\"“]?)\\b" + escape(words) + "\\b([\"”]?)", "i"), (all, open, close) => (open && close ? all : '"' + words + '"'));
+  }
+  shot.action = text.replace(/\s{2,}/g, " ").replace(/\s+([,.])/g, "$1").trim();
+  return shot;
+}
+
+// The local writer model now and then answers outside the form asked for (2026-11-26, Write shots and Write the
+// middle); asking once more almost always works, so a writer call gets one quiet second try before it fails.
+const OUT_OF_FORM = /form asked for|left What happens empty|not in the form|Unexpected token|JSON/i;
+export async function twice(ask, fromProse = null) {
+  try {
+    return await ask();
+  } catch (error) {
+    if (!OUT_OF_FORM.test(String(error?.message || error))) throw error;
+  }
+  try {
+    return await ask();
+  } catch (error) {
+    // The installed local models are prompt upsamplers: they write a good shot as plain prose and no JSON. For one
+    // shot that prose is the answer: it is taken as What happens (cleanShot then moves labelled parts to their fields).
+    if (!fromProse || !OUT_OF_FORM.test(String(error?.message || error))) throw error;
+    const history = await (await fetch("/history?max_items=1")).json().catch(() => ({}));
+    const text = String(Object.values(history)[0]?.outputs?.["4"]?.text?.[0] || "").trim();
+    if (text.length < 40 || text.startsWith("{")) throw error;
+    return fromProse(text);
+  }
+}
+
+// A shot from plain prose, for twice's fromProse.
+export const proseShot = (text) => ({ action: text, camera: "", speaker: "", dialogue: "", sound: "", music: "" });
+
+// Every pictured reference of the project, for a new shot: they start selected, the user unselects.
+export function allRefIds(project) {
+  return (project.cast || []).filter((p) => p.file || p.refmod).map((p) => p.id);
 }
 
 // The file picker, letting the user choose several pictures at once.
@@ -207,25 +269,19 @@ export function group(list, cast, tiles) {
 }
 
 // A clip's reference picks grouped by kind; small groups sit side by side.
+// A shot's references (user 2026-11-26): one compact row of the project's references, in the order of the
+// References panel on the left (people, places, props...), each a small square that is on (in the shot) or dimmed
+// (left out). Kind headings stay on the left only, so the two places do not look like two libraries.
 export function groupPicks(picks, cast) {
   const tiles = [...picks.children];
   const pictured = cast.filter((p) => p.file || p.refmod);
-  const parts = [];
-  for (const [kind, title] of KINDS) {
-    const rows = pictured.map((p, i) => [p, tiles[i]]).filter(([p, tile]) => tile && kindOf(p) === kind);
-    if (!rows.length) continue;
-    const box = document.createElement("div");
-    box.className = "cf-pick-group";
-    const head = document.createElement("span");
-    head.className = "cf-ref-head";
-    head.textContent = title;
-    const row = document.createElement("div");
-    row.className = "cf-pick-row";
-    row.append(...rows.map(([, tile]) => tile));
-    box.append(head, row);
-    parts.push(box);
-  }
-  picks.replaceChildren(...parts);
+  const order = (p) => KINDS.findIndex(([kind]) => kind === kindOf(p));
+  const rows = pictured.map((p, i) => [p, tiles[i]]).filter(([, tile]) => tile).sort((x, y) => order(x[0]) - order(y[0]));
+  for (const [p, tile] of rows) tile.title = p.name + (tile.classList.contains("on") ? ": in this shot, click to leave it out" : ": left out, click to put it in");
+  const row = document.createElement("div");
+  row.className = "cf-pick-row cf-pick-flat";
+  row.append(...rows.map(([, tile]) => tile));
+  picks.replaceChildren(row);
 }
 
 // Menus show only their titles; each one's description becomes its hover text (user 2026-11-25).
@@ -326,11 +382,55 @@ export function replaceButton(person) {
   return b;
 }
 
+// What the viewer holds: a reference's picture, or a clip's first, middle or last frame (user 2026-11-26: a frame
+// opens and edits like every reference, the same viewer, upscale and annotate). current() is the picture with its
+// name, replace(files) saves another and returns it, button() is the Replace button.
+const castHolder = (person) => ({
+  current: () => (tools().project().cast || []).find((p) => p.id === person.id) || person,
+  replace: (files) => replacePicture(person, files),
+  button: () => replaceButton(person),
+});
+export function frameHolder(clip, side, label) {
+  const live = () => tools().clipOf(clip.id) || clip;
+  const replace = async (files) => {
+    const file = [...files].find((f) => /^image\/(png|jpeg|webp)$/.test(f.type));
+    const t = tools();
+    if (!file) return t.toast("Drop a picture: a PNG, JPEG or WebP file.", true);
+    try {
+      const asset = await t.upload(file);
+      const now = t.clipOf(clip.id);
+      if (!now) return null;
+      t.checkpoint();
+      now[side] = asset;
+      t.save();
+      t.render();
+      t.toast("Replaced the " + label.toLowerCase() + " of " + now.name + ".", false, t.undoAction);
+      return { ...asset, name: label + " of " + now.name };
+    } catch (error) {
+      t.toast(error.message, true);
+      return null;
+    }
+  };
+  const button = () => {
+    const b = document.createElement("button");
+    b.className = "quiet cf-replace";
+    b.textContent = "Replace";
+    b.title = "Choose or drop another picture";
+    b.addEventListener("click", async () => {
+      const files = await pickMany(document.getElementById("castFile"));
+      if (files.length) replace(files.slice(0, 1));
+    });
+    dropMany(b, replace);
+    return b;
+  };
+  return { current: () => ({ ...(live()[side] || {}), name: label + " of " + live().name }), replace, button };
+}
+
 // A picture viewer: the wheel zooms where the pointer is, dragging pans, a double click fits it again.
 // Upscale and Annotate edit the picture here and save it back into the reference (cf-quickedit.js).
 // Modes: view -> annotate (draw boxes, say what changes) -> working -> view with the new picture; a failure
 // says why and goes back to where it was, boxes kept.
-export function view(person) {
+export function view(person, holder = castHolder(person)) {
   const t = tools();
   let dialog = document.getElementById("cfViewer");
   if (!dialog) {
@@ -340,7 +440,7 @@ export function view(person) {
     dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
     document.body.append(dialog);
   }
-  const live = () => (t.project().cast || []).find((p) => p.id === person.id) || person;
+  const live = () => holder.current();
   let mode = "view", busy = "", boxes = [];
   const stage = document.createElement("div");
   stage.className = "cf-viewer-stage";
@@ -469,7 +569,7 @@ export function view(person) {
     draw();
     try {
       const blob = await job();
-      const done = await replacePicture(live(), [new File([blob], "edited.png", { type: "image/png" })]);
+      const done = await holder.replace([new File([blob], "edited.png", { type: "image/png" })]);
       if (done) {
         image.src = t.assetUrl(done);
         boxes = [];
@@ -497,7 +597,7 @@ export function view(person) {
         button("Upscale", () => work("Upscaling", () => t.quick.upscale(t.assetUrl(live()))), false, "Enlarge the picture 2x with RealESRGAN and keep it here"),
         button("Annotate", () => { mode = "annotate"; fit(); draw(); }, false, "Draw boxes on the picture and say what should change in each"),
       );
-      const replace = replaceButton(live());
+      const replace = holder.button();
       replace.disabled = Boolean(busy);
       replace.addEventListener("click", () => dialog.close());
       parts.push(replace);
@@ -533,43 +633,57 @@ export function view(person) {
 
 // Notes rendered as a change (IDEA-2616): a clip's open notes with a box, pin or drawing on its shown take are sent to
 // the server, which renders the clip again holding that take and regenerating only the marked areas (cf_region.py).
-export function notesActions(notes, t) {
+// A note can be rendered when it marks a spot on the picture or covers a range of frames (I and O).
+const renderable = (note) => note.status !== "resolved" && (note.shape || note.range);
+
+// Render a clip again from its open notes: only what they mark changes, it arrives as a new take.
+export async function renderNotes(clip, quality, t) {
+  try {
+    await t.flush();
+    const result = await t.postJson("/project/" + t.state.folder + "/render_notes", { clip: clip.id, quality, client_id: t.clientId });
+    t.state.jobs.set(result.job.id, { ...result.job, step: 0, max: 0, progress: 0 });
+    t.adopt(result.project);
+    t.updateQueue();
+    t.renderAll();
+    t.toast(clip.name + " renders again with " + result.notes.length + (result.notes.length === 1 ? " note" : " notes")
+      + ": only the marked areas change. It arrives as a new take; hold B to compare.");
+  } catch (error) {
+    t.toast(error.message, true);
+  }
+}
+
+// Right after a note is saved: render from it at once, without looking for the Notes section.
+export function noteSaved(note, t) {
+  const clip = t.clipOf(note.clip);
+  if (!clip || !renderable(note)) return t.toast("Note saved.");
+  t.toast("Note saved." + (note.range ? " It covers frames " + note.range.from + " to " + note.range.to + "." : ""), false,
+    { label: "Render draft", run: () => renderNotes(clip, "draft", t) });
+}
+
+// One row per clip with notes to render: in the Notes section for all clips, in a clip's panel for that clip (only).
+export function notesActions(notes, t, only = null) {
   const byClip = new Map();
   for (const note of notes) {
-    if (note.status === "resolved" || !note.shape) continue;
+    if (!renderable(note)) continue;
     const clip = t.clipOf(note.clip);
-    if (!clip || t.activeTake(clip)?.id !== note.take) continue;
+    if (!clip || (only && clip.id !== only.id) || t.activeTake(clip)?.id !== note.take) continue;
     byClip.set(clip, [...(byClip.get(clip) || []), note]);
   }
   return [...byClip].map(([clip, rows]) => {
     const row = document.createElement("div");
     row.className = "cf-notes-render";
     const what = document.createElement("span");
-    what.textContent = clip.name + ": " + rows.length + (rows.length === 1 ? " marked note" : " marked notes");
-    const go = (quality) => async () => {
-      try {
-        await t.flush();
-        const result = await t.postJson("/project/" + t.state.folder + "/render_notes", { clip: clip.id, quality, client_id: t.clientId });
-        t.state.jobs.set(result.job.id, { ...result.job, step: 0, max: 0, progress: 0 });
-        t.adopt(result.project);
-        t.updateQueue();
-        t.renderAll();
-        t.toast(clip.name + " renders again with " + result.notes.length + (result.notes.length === 1 ? " note" : " notes")
-          + ": only the marked areas change. It arrives as a new take.");
-      } catch (error) {
-        t.toast(error.message, true);
-      }
-    };
+    what.textContent = (only ? "" : clip.name + ": ") + rows.length + (rows.length === 1 ? " note to render" : " notes to render");
     const draft = document.createElement("button");
     draft.className = "quiet";
     draft.textContent = "Render draft";
     draft.title = "Hold this take and regenerate only what the notes mark";
-    draft.addEventListener("click", go("draft"));
+    draft.addEventListener("click", () => renderNotes(clip, "draft", t));
     const final = document.createElement("button");
     final.className = "primary";
     final.textContent = "Render final";
     final.title = "The same at final size";
-    final.addEventListener("click", go("final"));
+    final.addEventListener("click", () => renderNotes(clip, "final", t));
     row.append(what, draft, final);
     return row;
   });

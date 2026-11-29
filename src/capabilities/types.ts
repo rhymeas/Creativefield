@@ -261,6 +261,8 @@ export type Invocation = {
   cleanSource?: CleanSourceSnapshot;
   /** Set on a chained upscale the server queued for another run; never accepted from public requests. */
   upscaleChain?: UpscaleChainSnapshot;
+  /** Server-derived prompt interpreter reading of the shot text (server/prompt-interpreter.ts); never accepted from public requests. */
+  said?: {for:string;lines:string[];model:string;version:number};
   /** Server-derived from the request's `finish` steps: this run is one step of an Enhance chain. */
   finishChain?: FinishChainSnapshot;
   /** Server-derived from the request's `finish` steps on a run that makes a video (Create Video): once

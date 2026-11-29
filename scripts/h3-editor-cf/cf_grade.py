@@ -20,7 +20,7 @@ except ImportError:      # the export works without numpy; only matching needs i
 
 OPS = ("set_grade", "update_clip_grade")
 LIMITS = {"look_strength": (0.0, 1.0), "exposure": (-1.5, 1.5), "contrast": (0.5, 1.5), "saturation": (0.0, 2.0),
-          "warmth": (-1.0, 1.0), "grain": (0.0, 1.0), "soft": (0.0, 0.3)}
+          "warmth": (-1.0, 1.0), "grain": (0.0, 1.0), "soft": (0.0, 0.3), "film": (0.0, 1.0), "lift": (0.0, 0.15)}
 NEUTRAL = {"look_strength": 1.0, "exposure": 0.0, "contrast": 1.0, "saturation": 1.0, "warmth": 0.0, "grain": 0.0}
 PROJECT_FIELDS = ("look", "match") + tuple(LIMITS)
 # The soft finish (user, 2026-11-26): a super subtle denoise, a faint mist (a blurred copy screened over the picture,
@@ -53,6 +53,9 @@ def _asset(value, what):
         out["subfolder"] = value["subfolder"].replace("\\", "/")
     if isinstance(value.get("name"), str) and value["name"].strip():
         out["name"] = value["name"].strip()[:60]    # the file name the user uploaded, to show
+    for key in ("take", "reference_take"):         # a match LUT's measured takes (settings, match_current)
+        if isinstance(value.get(key), str) and value[key]:
+            out[key] = value[key]
     return out
 
 
@@ -194,8 +197,51 @@ def settings(project, clip):
         "warmth": max(-1.0, min(1.0, base["warmth"] + own.get("warmth", 0.0))),
         "look": None if own.get("skip_look") else (project.get("grade") or {}).get("look"),
         "look_strength": base["look_strength"],
-        "match_lut": own.get("match_lut") if (project.get("grade") or {}).get("match") and not own.get("skip_match") else None,
+        "match_lut": own.get("match_lut") if (project.get("grade") or {}).get("match") and not own.get("skip_match")
+                     and match_current(project, clip, own.get("match_lut")) else None,
     }
+
+
+def _active_id(clip):
+    """The id of the take a clip shows: its chosen take, or its newest (as the editor's active_take)."""
+    takes = (clip or {}).get("takes") or []
+    chosen = [t for t in takes if t.get("id") == (clip or {}).get("active")]
+    return (chosen or takes[-1:] or [{}])[0].get("id")
+
+
+def match_current(project, clip, lut):
+    """Whether a clip's match LUT still fits: it was measured on the take the clip shows now, against the take the
+    reference shows now. A LUT carried over to a new take moved a draft's colours onto a final with other light and
+    burned it (The Last Crossing finals, 2026-11-27); stale, the clip shows as rendered until Finish runs again.
+    A LUT from before takes were recorded still applies."""
+    if not lut or "take" not in lut:
+        return bool(lut)
+    if lut["take"] != _active_id(clip):
+        return False
+    reference = ((project.get("grade") or {}).get("match") or {}).get("reference")
+    other = next((c for c in project.get("clips", []) if c.get("id") == reference), None)
+    return lut.get("reference_take") in (None, _active_id(other))
+
+
+def finish_needed(data, active_take):
+    """Whether an export should Finish first: a project never graded gets the house finish, and one that was
+    finished but shows a take its match was not measured on (a new final, a new reference take) gets it again.
+    A project graded by hand without matching is left as it is."""
+    grade = data.get("grade")
+    if not grade:
+        return True
+    match = grade.get("match")
+    if not match:
+        return False
+    clips = {c["id"]: c for c in data.get("clips", [])}
+    for item in data.get("timeline", []):
+        clip = clips.get(item["clip"])
+        if not clip or clip["id"] == match.get("reference") or not active_take(clip) or (clip.get("grade") or {}).get("skip_match"):
+            continue
+        lut = (clip.get("grade") or {}).get("match_lut")
+        if not lut or not match_current(data, clip, lut):
+            return True
+    return False
 
 
 def item_filters(project, clip, locate=output_file):
@@ -243,18 +289,55 @@ def soft_graph(source, target, width, soft):
     if soft <= 0:
         return []
     sigma = max(1.0, 18.0 * int(width) / 1920.0)
-    return ["[%s]hqdn3d=1.5:1.5:3:3,format=gbrp,split[%sa][%sb]" % (source, target, target),
+    # Float RGB: an 8-bit RGB round trip alone took SH060's pure black from 4.4 to 7.4 %, and ffmpeg's screen blend is
+    # wrong in 16-bit (opacity 0.1 lifted luma by 17); float matches 8-bit's blend without the crush (2026-11-27).
+    return ["[%s]hqdn3d=1.5:1.5:3:3,format=gbrpf32le,split[%sa][%sb]" % (source, target, target),
             "[%sb]gblur=sigma=%.1f[%sm]" % (target, sigma, target),
             "[%sa][%sm]blend=all_mode=screen:all_opacity=%.3f,format=yuv420p,unsharp=5:5:0.45:5:5:0[%s]"
             % (target, target, soft, target)]
 
 
+def film_graph(source, target, width, film):
+    """Film detail over [source] as [target] (user 2026-11-26: subtle cinematographic detail): halation, a warm glow
+    bled from the brightest parts as film does, and a gentle vignette; film 0 is off, 1 the most. The glow follows the
+    picture's width, so a smaller export looks the same."""
+    if film <= 0:
+        return []
+    sigma = max(1.0, 22.0 * int(width) / 1920.0)
+    angle = 0.10 + 0.20 * film   # radians; ffmpeg's own default (PI/5) is strong; 0.18+0.32f pushed shadows to black (2026-11-27)
+    return ["[%s]split[%sa][%sb]" % (source, target, target),
+            "[%sb]format=gbrp16le,curves=all='0/0 0.72/0 1/1',gblur=sigma=%.1f,colorchannelmixer=rr=1:gg=0.45:bb=0.22,format=gbrpf32le[%sh]" % (target, sigma, target),
+            "[%sa]format=gbrpf32le[%sc]" % (target, target),
+            # The vignette works on the YUV picture: on 8-bit RGB it doubled SH060's pure black (2026-11-27).
+            "[%sc][%sh]blend=all_mode=screen:all_opacity=%.3f,format=yuv420p,vignette=angle=%.3f[%s]" % (target, target, 0.55 * film, angle, target)]
+
+
+def lift_graph(source, target, lift):
+    """A shadow lift over [source] as [target]: black rises to lift and the curve meets the picture again by the
+    mid-tones, highlights untouched. Float RGB like the other finishing blends. The user found Finish's blacks still
+    too deep (2026-11-27); on The Last Crossing 0.03 to 0.05 opened coats, hair and wood without going milky and 0.07
+    turned grey, so Finish uses 0.04."""
+    if lift <= 0:
+        return []
+    points = "0/%.3f 0.1/%.3f 0.25/%.3f 0.5/0.5 1/1" % (lift, 0.1 + 0.6 * lift, 0.25 + 0.2 * lift)
+    return ["[%s]format=gbrpf32le,curves=all='%s',format=yuv420p[%s]" % (source, points, target)]
+
+
 def finish_video(project, chains, video, width=1920, height=1088):
-    """The soft finish, then grain, over the whole cut, after the VFX clips. Returns the label of the picture to map."""
+    """The shadow lift, the soft finish, film detail, then grain, over the whole cut, after the VFX clips. Returns the
+    label of the picture to map."""
+    lift = lift_graph(video, "cflift", float((project.get("grade") or {}).get("lift") or 0.0))
+    if lift:
+        chains.extend(lift)
+        video = "cflift"
     soft = soft_graph(video, "cfsoft", width, soft_amount(project))
     if soft:
         chains.extend(soft)
         video = "cfsoft"
+    film = film_graph(video, "cffilm", width, float((project.get("grade") or {}).get("film") or 0.0))
+    if film:
+        chains.extend(film)
+        video = "cffilm"
     grain = float((project.get("grade") or {}).get("grain") or 0.0)
     pieces = grain_graph(video, "cfgrain", width, height, grain)
     if not pieces:
@@ -313,20 +396,44 @@ def stats(pixels):
     return keep.mean(0).tolist(), np.maximum(keep.std(0), 1e-3).tolist()
 
 
-def match_cube(source, reference, strength, size=LUT_SIZE):
-    """A .cube that moves a clip with Lab stats source onto reference. Spreads change at most two times."""
+SHADOW_GUARD_L = 30.0   # Lab lightness below which a match darkens less and less, quadratically, nothing at black
+
+
+def match_cube(source, reference, strength, size=LUT_SIZE, colour=1.0, spread_max=2.0, spread_min=0.5):
+    """A .cube that moves a clip with Lab stats source onto reference. colour scales the move on the two colour axes
+    only: Finish keeps most of a shot's own colour (a lamp-lit cabin stays warm beside a blue deck; matched in full, a
+    warm face close-up turned grey-blue, 2026-11-27) while lightness matches.
+
+    spread_max caps how much a spread may grow: Finish passes 1.0, so a match never adds contrast or saturation (user
+    2026-11-27: "colours ramped up and saturated again and blacks burned out"; stretching SH035 to the reference took
+    its pure black from 1 % to 7 % and clipped its dark colours). Shadows are guarded as the app's tone pass does
+    (cf_tone, still-tone.ts): below SHADOW_GUARD_L a match may not darken, and colour moves fade out toward black.
+    spread_min caps how much a spread may shrink: Finish passes 0.85, as matching the eyes close-up to the pale
+    chain insert took the warm skin to grey (v4, 2026-11-27)."""
     (ms, ss), (mr, sr) = source, reference
     ms, ss, mr, sr = (np.array(v) for v in (ms, ss, mr, sr))
-    scale = np.clip(sr / ss, 0.5, 2.0)
+    scale = np.clip(sr / ss, spread_min, spread_max)
     axis = np.linspace(0, 1, size)
     b, g, r = np.meshgrid(axis, axis, axis, indexing="ij")
     rgb = np.stack([r, g, b], -1).reshape(-1, 3)      # red changes fastest, as .cube wants
     lab = rgb_to_lab(rgb)
-    moved = (lab - ms) * scale + mr
-    out = lab_to_rgb(lab + (moved - lab) * strength)
+    move = ((lab - ms) * scale + mr - lab) * np.array([1.0, colour, colour])
+    near_black = np.clip(lab[:, 0] / SHADOW_GUARD_L, 0, 1) ** 2
+    move[:, 0] = np.where(move[:, 0] < 0, move[:, 0] * near_black, move[:, 0])
+    move[:, 1:] *= near_black[:, None]
+    out = lab_to_rgb(lab + move * strength)
     return write_cube(size, out.tolist(), "match %d%%" % int(round(strength * 100)))
 
 
-def cube_name(clip_id, reference, strength, take):
-    key = "%s|%s|%.3f|%s" % (clip_id, reference, strength, take)
+def typical(measured):
+    """The clip whose Lab mean lies nearest the median of all clips' means: the shot most like the film as a whole,
+    which Finish takes as its reference when none is chosen. measured is {clip: (mean, spread)}."""
+    ids = list(measured)
+    means = np.array([measured[i][0] for i in ids])
+    return ids[int(np.argmin(((means - np.median(means, 0)) ** 2).sum(1)))]
+
+
+def cube_name(clip_id, reference, strength, take, colour=1.0, spread_max=2.0, spread_min=0.5):
+    key = "%s|%s|%.3f|%s|guard" % (clip_id, reference, strength, take) + ("" if colour == 1.0 else "|colour %.3f" % colour) \
+        + ("" if spread_max == 2.0 else "|spread %.2f" % spread_max) + ("" if spread_min == 0.5 else "|floor %.2f" % spread_min)
     return "match_%s.cube" % hashlib.sha1(key.encode()).hexdigest()[:12]

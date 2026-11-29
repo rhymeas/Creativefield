@@ -252,5 +252,18 @@ button.primary:hover { border-color: var(--cf-glow-border); box-shadow: var(--cf
 .screen.cf-fill.cut #videoA, .screen.cf-fill.cut #videoB {
   inset: 0; left: 0; top: 0; translate: none; width: 100%; height: 100%; aspect-ratio: auto; object-fit: cover;
 }
-/* No sound, set before a render: a tick at the left of the render buttons. */
-.inspector-foot .cf-nosound { margin: 0 auto 0 0; }
+/* No sound, set before a render: a tick at the left of the render buttons. A label never breaks into two lines
+   (user 2026-11-27): when the panel is too narrow, a button that does not fit moves to the next line instead. */
+.inspector-foot .cf-nosound { margin: 0 auto 0 0; white-space: nowrap; flex: none; }
+.inspector-foot .actions { flex-wrap: wrap; row-gap: 8px; }
+.inspector-foot .actions button { flex: 1 0 auto; }
+/* Where a shot's look comes from (user 2026-11-28): one quiet line under the shot's colour, with a way to change it. */
+.cf-colour-source { margin: 0 0 10px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.cf-colour-source .label-tool { margin: 0; padding: 0 4px; font-size: 11px; color: var(--tungsten); }
+.cf-colour-check { margin: 4px 0 8px; }
+/* Both side columns stay wide enough for their icons and labels (user 2026-11-28: with the tabs down to bare icons,
+   nobody could tell where Project and its Look live). The upstream rules drop the tab words under 360 px and the
+   New clip word under 250 px; dragging or a small window no longer goes below these widths. */
+.work { grid-template-columns: max(280px, var(--bin-w, 280px)) 6px minmax(0, 1fr) 6px max(410px, var(--insp-w, 410px)); }
+/* What the prompt interpreter adds for the video model: one quiet line under What happens. */
+.cf-says { margin: -6px 0 12px; color: var(--muted); font-size: 11px; line-height: 1.5; }

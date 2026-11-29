@@ -6,6 +6,7 @@ import type {PoolClient} from "pg";
 import {z} from "zod";
 import type {CapabilityBundle,Invocation,WorkerInventory} from "../src/capabilities/types";
 import {compileLocal} from "../src/capabilities/compile";
+import {readShot,SUBMIT_WAIT_MS} from "./prompt-interpreter";
 import {capabilityReadiness} from "../src/capabilities/readiness";
 import {HttpError} from "./auth";
 import {admitFinishChain,finishesAfter,firstStepControls,routeFinishSteps} from "./finish-chain";
@@ -285,7 +286,11 @@ export async function prepareInvocation(client:PoolClient,catalogue:CapabilityBu
       invocation.additionalMaskSnapshots![role]={media:{...region.media,sourceAssetId:primary.source.id},...(region.review?{review:region.review}:{}),...(region.normalization?{normalization:region.normalization}:{})};
     }
   }
-  try{compileLocal(bundle,{...invocation,inputs});}catch(e){throw new HttpError(400,(e as Error).message);}
+  let compiled:ReturnType<typeof compileLocal>;
+  try{compiled=compileLocal(bundle,{...invocation,inputs});}catch(e){throw new HttpError(400,(e as Error).message);}
+  /* The prompt interpreter reads the shot text on this worker when its queue is empty (, one definition with the Film Studio). */
+  const said=await readShot(`${worker.origin}${worker.api_prefix??""}`,compiled,{scope:workspaceId,waitMs:SUBMIT_WAIT_MS});
+  if(said)invocation.said=said;
   const imageArtifactSpecs=bundle.manifest.imageArtifacts?exactImageArtifactSlotSpecs(bundle.manifest.imageArtifacts):undefined;
   return {projectId:body.projectId,workerId:body.workerId,revisionId:revision,invocation,...(imageArtifactSpecs?{imageArtifactSpecs}:{})};
 }

@@ -1,0 +1,373 @@
+{
+  "_about": "The Detail pass (, 2500, 2503) as ONE definition for every surface (CONVE-2707): Create Video reads it in src/capabilities/hyperflow-quality.ts, the Film Studio in scripts/h3-editor-cf/cf_detail.py. A link [\"$name\", 0] is bound by the caller: $frames (decoded frames), $reference (the picture whose crops anchor the letters), $model, $clip, $vae, $audio_vae, $sampler. \"$prompt\" and \"$seed\" are replaced with the shot's words and seed. The output is detail:colour. Since 2026-11-28 (user, after The Last Crossing v9): only pieces up to 4 % of the frame are redrawn, and nothing runs over the whole frame afterwards (the DLSS Enhance and colour transfer that softened 1920 are gone); the pass ends at _output.",
+  "detail:every": {
+    "class_type": "VHS_SelectEveryNthImage",
+    "inputs": {
+      "images": [
+        "$frames",
+        0
+      ],
+      "select_every_nth": 6,
+      "skip_first_images": 0
+    }
+  },
+  "detail:small": {
+    "class_type": "ImageScaleBy",
+    "inputs": {
+      "image": [
+        "detail:every",
+        0
+      ],
+      "upscale_method": "area",
+      "scale_by": 0.5
+    }
+  },
+  "detail:sam": {
+    "class_type": "CheckpointLoaderSimple",
+    "inputs": {
+      "ckpt_name": "sam3.1_multiplex_fp16.safetensors"
+    }
+  },
+  "detail:text0": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "face",
+      "clip": [
+        "detail:sam",
+        1
+      ]
+    }
+  },
+  "detail:track0": {
+    "class_type": "SAM3_VideoTrack",
+    "inputs": {
+      "images": [
+        "detail:small",
+        0
+      ],
+      "model": [
+        "detail:sam",
+        0
+      ],
+      "detection_threshold": 0.3,
+      "max_objects": 0,
+      "detect_interval": 1,
+      "conditioning": [
+        "detail:text0",
+        0
+      ]
+    }
+  },
+  "detail:mask0": {
+    "class_type": "SAM3_TrackToMask",
+    "inputs": {
+      "track_data": [
+        "detail:track0",
+        0
+      ],
+      "object_indices": ""
+    }
+  },
+  "detail:text1": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "logo",
+      "clip": [
+        "detail:sam",
+        1
+      ]
+    }
+  },
+  "detail:track1": {
+    "class_type": "SAM3_VideoTrack",
+    "inputs": {
+      "images": [
+        "detail:small",
+        0
+      ],
+      "model": [
+        "detail:sam",
+        0
+      ],
+      "detection_threshold": 0.3,
+      "max_objects": 0,
+      "detect_interval": 1,
+      "conditioning": [
+        "detail:text1",
+        0
+      ]
+    }
+  },
+  "detail:mask1": {
+    "class_type": "SAM3_TrackToMask",
+    "inputs": {
+      "track_data": [
+        "detail:track1",
+        0
+      ],
+      "object_indices": ""
+    }
+  },
+  "detail:text2": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "text",
+      "clip": [
+        "detail:sam",
+        1
+      ]
+    }
+  },
+  "detail:track2": {
+    "class_type": "SAM3_VideoTrack",
+    "inputs": {
+      "images": [
+        "detail:small",
+        0
+      ],
+      "model": [
+        "detail:sam",
+        0
+      ],
+      "detection_threshold": 0.3,
+      "max_objects": 0,
+      "detect_interval": 1,
+      "conditioning": [
+        "detail:text2",
+        0
+      ]
+    }
+  },
+  "detail:mask2": {
+    "class_type": "SAM3_TrackToMask",
+    "inputs": {
+      "track_data": [
+        "detail:track2",
+        0
+      ],
+      "object_indices": ""
+    }
+  },
+  "detail:mask01": {
+    "class_type": "MaskComposite",
+    "inputs": {
+      "destination": [
+        "detail:mask0",
+        0
+      ],
+      "source": [
+        "detail:mask1",
+        0
+      ],
+      "x": 0,
+      "y": 0,
+      "operation": "add"
+    }
+  },
+  "detail:mask": {
+    "class_type": "MaskComposite",
+    "inputs": {
+      "destination": [
+        "detail:mask01",
+        0
+      ],
+      "source": [
+        "detail:mask2",
+        0
+      ],
+      "x": 0,
+      "y": 0,
+      "operation": "add"
+    }
+  },
+  "detail:box": {
+    "class_type": "CreativeFieldDetailAtlas",
+    "inputs": {
+      "images": [
+        "$frames",
+        0
+      ],
+      "mask": [
+        "detail:mask",
+        0
+      ],
+      "reference": [
+        "$reference",
+        0
+      ],
+      "megapixels": 1.2,
+      "max_scale": 4,
+      "margin": 0.15,
+      "min_pad": 12,
+      "max_pieces": 10,
+      "gutter": 32,
+      "min_scale": 1.25,
+      "target_scale": 2.4,
+      "max_area": 0.04
+    }
+  },
+  "detail:all": {
+    "class_type": "SolidMask",
+    "inputs": {
+      "value": 1,
+      "width": 64,
+      "height": 64
+    }
+  },
+  "detail:latent": {
+    "class_type": "MiniMaxH3FantasticVideoEditLatent",
+    "inputs": {
+      "vae": [
+        "$vae",
+        0
+      ],
+      "images": [
+        "detail:box",
+        0
+      ],
+      "mask": [
+        "detail:all",
+        0
+      ],
+      "grow": 0,
+      "keep_audio": false,
+      "megapixels": 0
+    }
+  },
+  "detail:cond": {
+    "class_type": "MiniMaxH3ReferenceToVideo",
+    "inputs": {
+      "vae": [
+        "$vae",
+        0
+      ],
+      "clip": [
+        "$clip",
+        0
+      ],
+      "audio_vae": [
+        "$audio_vae",
+        0
+      ],
+      "width": [
+        "detail:latent",
+        1
+      ],
+      "height": [
+        "detail:latent",
+        2
+      ],
+      "length": [
+        "detail:latent",
+        3
+      ],
+      "prompt": "$prompt Sharp, natural faces with clear eyes; crisp logos.",
+      "ref_image_size": "match",
+      "ref_images.ref_image_0": [
+        "detail:box",
+        1
+      ]
+    }
+  },
+  "detail:negative": {
+    "class_type": "ConditioningZeroOut",
+    "inputs": {
+      "conditioning": [
+        "detail:cond",
+        0
+      ]
+    }
+  },
+  "detail:anchor": {
+    "class_type": "MiniMaxH3AddGuide",
+    "inputs": {
+      "positive": [
+        "detail:cond",
+        0
+      ],
+      "latent": [
+        "detail:latent",
+        0
+      ],
+      "vae": [
+        "$vae",
+        0
+      ],
+      "image": [
+        "detail:box",
+        1
+      ],
+      "frame_idx": 0
+    }
+  },
+  "detail:sigmas": {
+    "class_type": "ManualSigmas",
+    "inputs": {
+      "sigmas": "0.7, 0.45, 0.2, 0.0"
+    }
+  },
+  "detail:sample": {
+    "class_type": "SamplerCustom",
+    "inputs": {
+      "model": [
+        "$model",
+        0
+      ],
+      "add_noise": true,
+      "noise_seed": "$seed",
+      "cfg": 1,
+      "positive": [
+        "detail:anchor",
+        0
+      ],
+      "negative": [
+        "detail:negative",
+        0
+      ],
+      "sampler": [
+        "$sampler",
+        0
+      ],
+      "sigmas": [
+        "detail:sigmas",
+        0
+      ],
+      "latent_image": [
+        "detail:latent",
+        0
+      ]
+    }
+  },
+  "detail:decode": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "vae": [
+        "$vae",
+        0
+      ],
+      "samples": [
+        "detail:sample",
+        0
+      ]
+    }
+  },
+  "detail:paste": {
+    "class_type": "CreativeFieldDetailAtlasPaste",
+    "inputs": {
+      "images": [
+        "$frames",
+        0
+      ],
+      "detail": [
+        "detail:decode",
+        0
+      ],
+      "plan": [
+        "detail:box",
+        2
+      ],
+      "feather": 16
+    }
+  },
+  "_output": "detail:paste"
+}

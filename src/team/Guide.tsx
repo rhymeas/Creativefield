@@ -1,11 +1,13 @@
 import {useState} from "react";
 import {Cloud,Cpu,Download,Image as ImageIcon,KeyRound,MessageCircle,Monitor,Rocket,ShieldCheck,Sparkles,Wand2} from "lucide-react";
 import type {ReactNode} from "react";
-import {Button,Dialog,HowItWorks,LinkButton,ModeTabs,StatusText,Toolbar} from "../ds";
+import {Button,Dialog,HowItWorks,LinkButton,ModeTabs,SectionHeader,StatusText,Toolbar} from "../ds";
 
 /** Where the source lives; there are no packaged releases yet, so the ZIP is the main branch. */
 export const GITHUB_URL="https://github.com/rhymeas/Creativefield";
 export const GITHUB_ZIP=`${GITHUB_URL}/archive/refs/heads/main.zip`;
+/** The storytelling skill, served by the app itself (public/downloads). */
+export const STORY_SKILL_ZIP="/downloads/cinematic-narrative-engine.zip";
 
 type Section="start"|"run"|"worker"|"data"|"download";
 /* The guide's sections are its modes (rule 32): large tabs with an icon, so they read as a choice of pages. */
@@ -60,6 +62,14 @@ export function Guide({hosted,cloudConnected,onClose,onCloudSignIn,onOpenWorkers
             {icon:<Download size={20}/>,title:"Download",clip:"/examples/guide/download.mp4",text:"Get the app from GitHub. The page explains how to install it; the ZIP holds the whole app."},
             {icon:<Cpu size={20}/>,title:"Install ComfyUI",clip:"/examples/guide/settings.mp4",text:"CreativeField needs ComfyUI and a recent NVIDIA graphics card to make things on your computer."},
             {icon:<Sparkles size={20}/>,title:"Start creating",clip:"/examples/guide/generate.mp4",text:"Open CreativeField in your browser. Everything stays on your computer."},
+          ]}/>
+        {/* The storytelling method behind the Film Studio, as a skill for Claude and Codex (scripts/narrative-engine, packed by package.mjs). */}
+        <SectionHeader title="Storytelling skill for Claude and Codex" end={<LinkButton variant="secondary" href={STORY_SKILL_ZIP} download><Download size={14}/>Download skill</LinkButton>}
+          meta="The story method our Film Studio follows: no skipped steps between shots, three possible ways for each key moment, an independent check, and how long each shot stays on screen."/>
+        <HowItWorks compact title="Storytelling skill for Claude and Codex" lead=""
+          steps={[
+            {icon:<Download size={20}/>,title:"Unzip it",text:"Into .claude/skills in your home folder for Claude Code, or .codex/skills for Codex."},
+            {icon:<Sparkles size={20}/>,title:"Ask for a story",text:"Give a one-line idea or a shot list. The skill plans the beats and shots, checks them, and says what is missing."},
           ]}/>
       </>}
     </div>

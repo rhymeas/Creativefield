@@ -79,3 +79,12 @@ use official Comfy-Org workflow templates (MIT). Their model weights are install
 
 Grey-block to video (native-workflows/previs-to-video) uses the local MiniMax H3 core of the Comfy hub workflow
 "Minimax H3 Video Restyling" by Comfy Org; its paid API nodes are not used.
+
+Film Studio continuation (planned for extends and bridges) uses H3 Motion Context by NikoDemon80
+(https://github.com/NikoDemon80/ComfyUI-H3-Motion-Context, GPL-3.0, reviewed at commit 949d3e5, version 0.8.0, 2026-11-28),
+installed in the H3 ComfyUI and not included here. Credit for the method: NikoDemon80 for H3 Motion Context, its
+Chain, Trim, Seam Probe and Chain Upscale; Roycho for the masked hold, the Geiru drop and the masked-frame finding;
+seitanism for ComfyUI-H3-Motion-Context-MultiRef (https://github.com/seitanism/ComfyUI-H3-Motion-Context-MultiRef,
+GPL-3.0), where the masked hold was first published, with masked keyframes by Reithan; bbaudio-2025 for
+Comfyui-MMH3-UltimateUpscale (MIT), whose upscaler code Chain Upscale ports. Our earlier ComfyUI-MiniMaxH3-Context-Loop
+dependency (D3voz/openjutsu, GPL-3.0) grew from the same H3 Motion Context work.

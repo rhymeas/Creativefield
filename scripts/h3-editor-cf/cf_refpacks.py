@@ -19,9 +19,15 @@ import re
 try:
     from .cf_refs import kind_of
     from . import cf_region as region
+    from . import cf_link
+    from . import cf_craft
+    from . import cf_colour
 except ImportError:
     from cf_refs import kind_of
     import cf_region as region
+    import cf_link
+    import cf_craft
+    import cf_colour
 
 NODES = ("BExplainsH3EncodeImages", "BExplainsAddRefPack", "BExplainsRefPackToH3")
 ROLES = {"person": "character", "item": "item", "location": "location", "outfit": "outfit"}
@@ -74,23 +80,30 @@ def shot_text(project, clip, rows, editor, first=None, last=None):
     """
     chosen = clip.get("cast") or []
     unpictured = [m for m in project.get("cast", []) if m["id"] in chosen and m.get("refmod") and not m.get("file")]
-    body = tagged(editor.name_unpictured(str(clip.get("action", "")).strip(), unpictured), rows)
+    # Shot craft (scale from the references, exact words, a still camera) goes in before the @names become tags.
+    body = tagged(editor.name_unpictured(cf_craft.render_words(project, clip, str(clip.get("action", "")).strip()), unpictured), rows)
     lead = []
+    named = "<" in body   # the text names someone or something by tag already
     for row in rows:
         if row["tag"] in body or row["role"] == "outfit":
             continue
-        # Every chosen picture is used: RefPacks only binds the ones the text names.
-        lead.append("The shot takes place in %s." % row["tag"] if row["role"] == "location" else "%s appears in the shot." % row["tag"])
+        # The place always leads. A ticked person or object the text does not name stays out (user 2026-11-26: every
+        # reference is ticked in a new clip, and Kip appeared on an empty platform); only a person the text means
+        # without naming anyone ("She walks.") is still brought in.
+        if row["role"] == "location":
+            lead.append("The shot takes place in %s." % row["tag"])
+        elif row["role"] == "character" and not named and re.search(r"\b(she|he|they|her|him|them)\b", body, re.IGNORECASE):
+            lead.append("%s appears in the shot." % row["tag"])
     parts = (["The shot begins exactly on %s." % first] if first else []) + lead + [body]
     for extra in (clip.get("camera", ""), clip.get("sound", "")):
         if str(extra).strip():
             parts.append(tagged(str(extra).strip(), rows))
-    look = str(project.get("style", "")).strip().rstrip(".,")
+    look = cf_colour.style(project, clip)   # the style with the colour card and this shot's beat
     if look:
         parts.append("The look is %s." % look)
     if last:
         parts.append("The shot ends exactly on %s." % last)
-    return " ".join(p if p.endswith((".", "!", "?")) else p + "." for p in parts)
+    return cf_craft.lead(project, clip, " ".join(p if p.endswith((".", "!", "?")) else p + "." for p in parts))
 
 
 def _swap(graph, node, outputs):
@@ -104,6 +117,15 @@ def _swap(graph, node, outputs):
 
 
 def route(graph, project, clip, editor):
+    """The finished take graph: RefPacks where it carries the clip (_route), then a bridge's middle picture as a
+    guide on each H3 Take that is left (cf_link.add_mid). A notes render holds its own take and takes no guide."""
+    graph = _route(graph, project, clip, editor)
+    if not clip.get("cf_region"):
+        cf_link.add_mid(graph, clip)
+    return graph
+
+
+def _route(graph, project, clip, editor):
     """The finished take graph, with its H3 Take nodes replaced by RefPacks when RefPacks carries the clip.
 
     editor is the editor's project module (cast_pictures, frame_of, clip_voice, name_unpictured).
@@ -149,6 +171,12 @@ def route(graph, project, clip, editor):
         graph[str(ADD + number)] = {"class_type": "BExplainsAddRefPack", "inputs": add}
         references = [str(ADD + number), 0]
     prompt = shot_text(project, clip, rows, editor, tags.get("first"), tags.get("last"))
+    # A placeholder's picture moved to the middle (cf_mid) guides the take halfway, as on the editor's own H3 Take
+    # (cf_link.add_mid), here as one more guide like the pinned frames' (2026-11-26).
+    mid = clip.get("cf_mid") if isinstance(clip.get("cf_mid"), dict) and clip["cf_mid"].get("file") else None
+    if mid:
+        file = "%s/%s" % (mid["subfolder"], mid["file"]) if mid.get("subfolder") else mid["file"]
+        graph[str(cf_link.MID)] = {"class_type": "H3LoadStill", "inputs": {"file": file}}
     for number, node in enumerate(("10", "80")):
         if graph.get(node, {}).get("class_type") != "H3Take":
             continue
@@ -163,7 +191,13 @@ def route(graph, project, clip, editor):
                 "positive": positive, "latent": [node, 3], "vae": ["3", 0], "image": [still, 0],
                 "frame_idx": 0 if side == "first" else int(size["length"]) - 1}}
             positive = [guide, 0]
-        if pinned:
+        if mid:
+            guide = str(GUIDE + 5 * number + 4)
+            graph[guide] = {"class_type": "MiniMaxH3AddGuide", "inputs": {
+                "positive": positive, "latent": [node, 3], "vae": ["3", 0], "image": [str(cf_link.MID), 0],
+                "frame_idx": int(size["length"]) // 2}}
+            positive = [guide, 0]
+        if pinned or mid:
             for key, other in graph.items():
                 if other["class_type"] == "MiniMaxH3AddGuide":
                     continue

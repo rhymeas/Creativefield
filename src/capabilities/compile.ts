@@ -8,6 +8,7 @@ import {applyH3PictureMentions,applyH3LargeCanvas,applyH3SourceSize,applyH3Hires
 import {applyFluxEditCanvas} from "./flux-edit-size";
 import {applyEditCanvas} from "./edit-size";
 import {applyH3VideoPrompt} from "./h3-video-prompt";
+import {applySaid} from "./prompt-interpreter";
 import {keepSourceSubjectPrompt} from "./keep-subject";
 import {isOpenJutsuAdvanced,OPENJUTSU_SCENE_GUIDE,openJutsuRoles,prepareOpenJutsuAdvancedCharacters} from "./openjutsu-advanced";
 import {addOpenJutsuUserInstruction,experimentalOpenJutsuRoles} from "./openjutsu-user-instruction";
@@ -191,6 +192,7 @@ export function compileLocal(bundle: CapabilityBundle, invocation: Invocation,op
     if (node.class_type === "CreateVideo") delete node.inputs.audio;
   }
   /* Prompt shaping runs last: the HyperFlow packs rebuild their graph and their prompt after the template step. */
+  applySaid(graph, invocation.said);   // the prompt interpreter's lines after the user's words
   applyH3VideoPrompt(graph, manifest, values, invocation.audioPolicy);
   graphPolicy(graph);
   return graph;

@@ -211,13 +211,22 @@ def _union(a, b):
     return (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
 
 
-def merge_tracks(tracks, margin, min_pad, share=0.5, width=None, height=None, max_w=0.45, max_h=0.6):
+def _is_big(track, margin, min_pad, max_area, width, height):
+    """A track already too big to redraw on its own may still join: it is left alone either way."""
+    bw = max(b[2] - b[0] for b in track.values())
+    bh = max(b[3] - b[1] for b in track.values())
+    return (bw * (1 + 2 * margin) + 2 * min_pad) * (bh * (1 + 2 * margin) + 2 * min_pad) > max_area * width * height
+
+
+def merge_tracks(tracks, margin, min_pad, share=0.5, width=None, height=None, max_w=0.45, max_h=0.6, max_area=1.0):
     """Join tracks that belong to one person or object. Tracks are taken in rank order (present in the most mask frames,
     then the largest); each one joins the first-ranked earlier piece it is near (see _near) in more than `share` of the
     mask frames they have in common, otherwise it starts a piece of its own. Nearness is tested against the piece's
     main track, not its grown union, so a person's face collects its chest logo and lettering without a chain of
     fragments pulling in the next person. A join that would make a piece wider than `max_w` of the frame or taller than
-    `max_h` of it is not made (when width/height are given). Returns the pieces ranked the same way."""
+    `max_h` of it is not made (when width/height are given), nor one whose piece would pass `max_area` of the frame:
+    the parts then stay pieces of their own, so a chest logo is still redrawn beside a head too big to redraw
+    (Squarehead's shirt in the desert group, 2026-11-28). Returns the pieces ranked the same way."""
     def area(t):
         return sum((b[2] - b[0]) * (b[3] - b[1]) for b in t.values()) / len(t)
 
@@ -237,7 +246,11 @@ def merge_tracks(tracks, margin, min_pad, share=0.5, width=None, height=None, ma
                 combo[k] = box if k not in combo else _union(combo[k], box)
             if width and height:
                 boxes = list(combo.values())
-                if max(b[2] - b[0] for b in boxes) > max_w * width or max(b[3] - b[1] for b in boxes) > max_h * height:
+                bw, bh = max(b[2] - b[0] for b in boxes), max(b[3] - b[1] for b in boxes)
+                if bw > max_w * width or bh > max_h * height:
+                    continue
+                grown = (bw * (1 + 2 * margin) + 2 * min_pad) * (bh * (1 + 2 * margin) + 2 * min_pad)
+                if grown > max_area * width * height and not _is_big(t, margin, min_pad, max_area, width, height):
                     continue
             best = (ratio, pc, combo)
         if best is None:
@@ -353,10 +366,14 @@ class CreativeFieldDetailAtlas:
             "min_scale": ("FLOAT", {"default": 1.25, "min": 1.0, "max": 4.0, "step": 0.05}),
             "target_scale": ("FLOAT", {"default": 2.4, "min": 1.0, "max": 6.0, "step": 0.1,
                                        "tooltip": "Enlargement to aim for; the smallest pieces are dropped when the canvas would not fit the megapixels."}),
+        }, "optional": {
+            "max_area": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.005,
+                                   "tooltip": "Largest piece, as a share of the frame's area; bigger areas are left as they are. "
+                                              "Small faces and logos need the redraw, a close-up or a whole ship does not."}),
         }}
 
     def cut(self, images, mask, reference, megapixels=1.6, max_scale=4.0, margin=0.15, min_pad=12, max_pieces=10,
-            gutter=32, min_scale=1.25, target_scale=2.4):
+            gutter=32, min_scale=1.25, target_scale=2.4, max_area=1.0):
         n, h, w = images.shape[0], images.shape[1], images.shape[2]
         m = mask.reshape(-1, mask.shape[-2], mask.shape[-1]).float().cpu().numpy()
         k_count = m.shape[0]
@@ -365,14 +382,23 @@ class CreativeFieldDetailAtlas:
         if k_count >= 3:
             tracks = [t for t in tracks if len(t) >= 2]
         before = len(tracks)
-        tracks = merge_tracks(tracks, margin, min_pad, width=w, height=h)
+        tracks = merge_tracks(tracks, margin, min_pad, width=w, height=h, max_area=max_area)
         paths = [track_path(t, n, k_count, w, h, margin, min_pad) for t in tracks]
         present = [len(t) for t in tracks]
+        # Only small areas are redrawn (user 2026-11-28: SH090's whole ferry, 1097x673, was taken as lettering, redrawn
+        # and pasted back visibly). A bigger area is left as it is.
+        big = [i for i in range(len(paths)) if paths[i][0] * paths[i][1] > max_area * w * h]
+        if big:
+            print(f"[CreativeFieldDetailAtlas] left alone: {len(big)} area(s) bigger than {max_area:.1%} of the frame")
+            keep_small = [i for i in range(len(paths)) if i not in big]
+            paths, present, tracks = [paths[i] for i in keep_small], [present[i] for i in keep_small], [tracks[i] for i in keep_small]
         found = len(paths)
         keep, scale = [], 0.0
         if paths:
-            # Rank: present in the most mask frames first (flicker is junk), then the largest.
-            keep = sorted(range(found), key=lambda i: (-present[i], -paths[i][0] * paths[i][1]))[:max_pieces]
+            # Rank: present in the most mask frames first (flicker is junk), then the smallest: small faces and logos
+            # gain the most from the redraw, and a big area taking the canvas first dropped them (2026-11-28, v9 ferry
+            # and the desert group run at a 12 % cap).
+            keep = sorted(range(found), key=lambda i: (-present[i], paths[i][0] * paths[i][1]))[:max_pieces]
             order, scale = choose_scale([(paths[i][0], paths[i][1]) for i in keep], megapixels, max_scale, target_scale, gutter,
                                         priority=list(range(len(keep))))
             keep = [keep[i] for i in order]
@@ -445,7 +471,11 @@ class CreativeFieldDetailAtlasPaste:
         return (out,)
 
 
+from .layout import CreativeFieldReferenceLayout  # noqa: E402  the cast picture where the person stands (no start picture)
+
 NODE_CLASS_MAPPINGS = {"CreativeFieldDetailBox": CreativeFieldDetailBox, "CreativeFieldDetailPaste": CreativeFieldDetailPaste,
-                       "CreativeFieldDetailAtlas": CreativeFieldDetailAtlas, "CreativeFieldDetailAtlasPaste": CreativeFieldDetailAtlasPaste}
+                       "CreativeFieldDetailAtlas": CreativeFieldDetailAtlas, "CreativeFieldDetailAtlasPaste": CreativeFieldDetailAtlasPaste,
+                       "CreativeFieldReferenceLayout": CreativeFieldReferenceLayout}
 NODE_DISPLAY_NAME_MAPPINGS = {"CreativeFieldDetailBox": "CreativeField Detail Box", "CreativeFieldDetailPaste": "CreativeField Detail Paste",
-                              "CreativeFieldDetailAtlas": "CreativeField Detail Atlas", "CreativeFieldDetailAtlasPaste": "CreativeField Detail Atlas Paste"}
+                              "CreativeFieldDetailAtlas": "CreativeField Detail Atlas", "CreativeFieldDetailAtlasPaste": "CreativeField Detail Atlas Paste",
+                              "CreativeFieldReferenceLayout": "CreativeField Reference Layout"}

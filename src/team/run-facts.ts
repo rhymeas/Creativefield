@@ -14,6 +14,11 @@ export type RunFact = {label: string; value: string};
  * because a detail fetched while the run was still rendering would otherwise hide the render time
  * for good. `detail` adds the invocation (controls) when it was loaded separately.
  */
+function saidOf(run: Run): string | undefined {
+  const lines = (run.invocation as {said?: {lines?: unknown}} | undefined)?.said?.lines;
+  return Array.isArray(lines) && lines.length ? lines.join(" ") : undefined;
+}
+
 export function runFacts(latest: Run, options: {model: string; detail?: Run; /** Unknown (undefined) leaves "Ran on" out instead of guessing. */ cloud?: boolean}): RunFact[] {
   const controls = (options.detail?.invocation ?? latest.invocation)?.controls ?? {};
   const took = renderTime(latest);
@@ -29,6 +34,8 @@ export function runFacts(latest: Run, options: {model: string; detail?: Run; /**
     ...(controls.aspect_ratio !== undefined ? [{label: "Format", value: String(controls.aspect_ratio).replace(/ \(.*\)$/, "")}] : []),
     ...(controls.length !== undefined ? [{label: "Length", value: `${controls.length} s`}] : []),
     ...(controls.seed !== undefined ? [{label: "Seed", value: String(controls.seed)}] : []),
+    // What the prompt interpreter added after the user's words (; server/prompt-interpreter.ts).
+    ...(saidOf(options.detail ?? latest) ? [{label: "For the model", value: saidOf(options.detail ?? latest)!}] : []),
     ...(took ? [{label: "Render time", value: took}] : []),
     ...(options.cloud !== undefined ? [{label: "Ran on", value: runLocation(latest.transport, options.cloud)}] : []),
   ];

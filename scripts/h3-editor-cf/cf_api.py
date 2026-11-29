@@ -1,4 +1,5 @@
-"""CreativeField routes for the H3 Editor: upload a .cube LUT, and match every clip to a reference shot.
+"""CreativeField routes for the H3 Editor: upload a .cube LUT, house looks, match every clip to a reference shot,
+and Finish (match, look, soft finish, film detail and grain in one click).
 
 Registered beside the editor's own routes by a hook in editor_api.py (scripts/h3-editor-cf/apply.py).
 The editor module is imported when a request comes in, not at load time: editor_api imports this module.
@@ -9,14 +10,21 @@ import os
 
 from aiohttp import web
 
+from . import cf_colour
+from . import cf_gpu
+from . import cf_interpret
 from . import cf_grade
+from . import cf_looks
 from . import cf_nle
 from . import cf_packs
 from . import cf_region
+from . import cf_studio
 
 ROUTES = (
     ("POST", "/h3take/api/project/{name}/lut", "upload_lut"),
     ("POST", "/h3take/api/project/{name}/match_grade", "match_grade"),
+    ("POST", "/h3take/api/project/{name}/house_look", "house_look"),
+    ("POST", "/h3take/api/project/{name}/finish", "finish"),
     ("POST", "/h3take/api/project/{name}/export_nle", "export_nle"),
     ("POST", "/h3take/api/project/{name}/grade_preview", "grade_preview"),
     ("POST", "/h3take/api/project/{name}/open_exports", "open_exports"),
@@ -24,9 +32,12 @@ ROUTES = (
     ("POST", "/h3take/api/ref-packs/save", "save_ref_pack"),
     ("POST", "/h3take/api/ref-packs/remove", "remove_ref_pack"),
     ("POST", "/h3take/api/project/{name}/render_notes", "render_notes"),
+    ("GET", "/h3take/api/gpu", "gpu"),
+    ("POST", "/h3take/api/gpu", "gpu_change"),
+    ("POST", "/h3take/api/project/{name}/interpret", "interpret"),
 )
-HANDLERS = ("upload_lut", "match_grade", "export_nle", "grade_preview", "open_exports",
-            "ref_packs", "save_ref_pack", "remove_ref_pack", "render_notes")
+HANDLERS = ("upload_lut", "match_grade", "house_look", "finish", "export_nle", "grade_preview", "open_exports",
+            "ref_packs", "save_ref_pack", "remove_ref_pack", "render_notes", "gpu", "gpu_change", "interpret")
 SAMPLES = (0.2, 0.5, 0.8)    # where in each clip's part on the timeline its colours are measured
 SAMPLE_WIDTH = 96
 
@@ -70,6 +81,62 @@ async def _clip_stats(api, store, clip, item):
     return cf_grade.stats(cf_grade.np.concatenate(rows))
 
 
+async def _measure(api, store, data, keep=None):
+    """(shown, measured): the first timeline item of every rendered clip not set to keep its own colours (keep, the
+    reference, is measured anyway), and {clip: Lab mean and spread} of those whose file could be read."""
+    clips = {c["id"]: c for c in data.get("clips", [])}
+    shown = {}
+    for item in sorted(data.get("timeline", []), key=lambda i: i["start"]):
+        own = clips[item["clip"]].get("grade") or {}
+        if item["clip"] not in shown and store.active_take(clips[item["clip"]]) and (not own.get("skip_match") or item["clip"] == keep):
+            shown[item["clip"]] = item
+    measured = {}
+    for clip_id, item in shown.items():
+        try:
+            measured[clip_id] = await _clip_stats(api, store, clips[clip_id], item)
+        except (web.HTTPException, ValueError):
+            continue        # a clip whose file cannot be read keeps its colours
+    return shown, measured
+
+
+def _match_luts(api, store, folder, data, measured, reference, strength, colour=1.0, spread=(0.5, 2.0)):
+    """{clip: asset}: a match LUT for every measured clip but the reference, kept in the project's assets. colour is
+    how much of the reference's colour each clip takes, spread how far contrast and saturation may shrink and grow
+    (cf_grade.match_cube); lightness follows strength."""
+    clips = {c["id"]: c for c in data.get("clips", [])}
+    directory = os.path.join(api.root(), folder, "assets")
+    os.makedirs(directory, exist_ok=True)
+    luts = {}
+    for clip_id, values in measured.items():
+        if clip_id == reference:
+            continue
+        name = cf_grade.cube_name(clip_id, reference, strength, store.active_take(clips[clip_id])["id"], colour, spread[1], spread[0])
+        path = os.path.join(directory, name)
+        if not os.path.exists(path):
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(cf_grade.match_cube(values, measured[reference], float(strength), colour=colour, spread_min=spread[0], spread_max=spread[1]))
+        # The takes it was measured on: a new take of the clip or of the reference makes it stale (cf_grade.settings).
+        luts[clip_id] = {"file": name, "subfolder": "%s/%s/assets" % (store.ROOT, folder),
+                         "take": store.active_take(clips[clip_id])["id"], "reference_take": store.active_take(clips[reference])["id"]}
+    return luts
+
+
+async def _commit_grade(api, folder, fields, reference, luts, client, source):
+    """set_grade fields and the clips' match LUTs in one revision."""
+    async with api.lock(folder):
+        work = copy.deepcopy(api.read_project(folder))
+        cf_grade.apply_op(work, {"op": "set_grade", "fields": fields}, None)
+        for clip in work.get("clips", []):
+            if clip["id"] in luts or clip["id"] == reference:
+                grade = dict(clip.get("grade") or {})
+                grade.pop("match_lut", None)
+                if clip["id"] in luts:
+                    grade["match_lut"] = luts[clip["id"]]
+                clip["grade"] = grade
+        api.commit(folder, work, source, client)
+    return work
+
+
 async def match_grade(request):
     """{reference: clip, strength: 0..1}: give every other clip on the timeline a LUT that matches the reference's
     colours and values. One revision; set_grade with match null turns it off again."""
@@ -86,45 +153,133 @@ async def match_grade(request):
     strength = body.get("strength", 0.8)
     if isinstance(strength, bool) or not isinstance(strength, (int, float)) or not 0 <= strength <= 1:
         return api.refused("strength is a number from 0 to 1")
-    shown = {}
-    for item in sorted(data.get("timeline", []), key=lambda i: i["start"]):
-        own = clips[item["clip"]].get("grade") or {}
-        if item["clip"] not in shown and store.active_take(clips[item["clip"]]) and (not own.get("skip_match") or item["clip"] == reference):
-            shown[item["clip"]] = item
+    shown, measured = await _measure(api, store, data, reference)
     if reference not in shown:
         return api.refused("the reference clip has to be on the timeline with a take")
-    measured = {}
-    for clip_id, item in shown.items():
-        try:
-            measured[clip_id] = await _clip_stats(api, store, clips[clip_id], item)
-        except (web.HTTPException, ValueError):
-            continue        # a clip whose file cannot be read keeps its colours
-    directory = os.path.join(api.root(), folder, "assets")
-    os.makedirs(directory, exist_ok=True)
-    luts = {}
-    for clip_id, values in measured.items():
-        if clip_id == reference:
-            continue
-        name = cf_grade.cube_name(clip_id, reference, strength, store.active_take(clips[clip_id])["id"])
-        path = os.path.join(directory, name)
-        if not os.path.exists(path):
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(cf_grade.match_cube(values, measured[reference], float(strength)))
-        luts[clip_id] = {"file": name, "subfolder": "%s/%s/assets" % (store.ROOT, folder)}
-    async with api.lock(folder):
-        fresh = api.read_project(folder)
-        work = copy.deepcopy(fresh)
-        cf_grade.apply_op(work, {"op": "set_grade", "fields": {"match": {"reference": reference, "strength": strength}}}, None)
-        for clip in work.get("clips", []):
-            if clip["id"] in luts or clip["id"] == reference:
-                grade = dict(clip.get("grade") or {})
-                grade.pop("match_lut", None)
-                if clip["id"] in luts:
-                    grade["match_lut"] = luts[clip["id"]]
-                clip["grade"] = grade
-        api.commit(folder, work, "match grade", body.get("client"))
+    if reference not in measured:
+        return api.refused("the reference clip's file could not be read")
+    luts = _match_luts(api, store, folder, data, measured, reference, strength)
+    work = await _commit_grade(api, folder, {"match": {"reference": reference, "strength": strength}}, reference, luts,
+                               body.get("client"), "match grade")
     return web.json_response({"reference": reference, "strength": strength, "matched": len(luts),
                               "skipped": len(shown) - len(measured), "revision": work.get("revision", 0)})
+
+
+def _house_look(api, store, folder, name):
+    """A house look (cf_looks) kept with the project, as set_grade's look takes it; rewritten when the look changed."""
+    text = cf_looks.look_cube(name)
+    directory = os.path.join(api.root(), folder, "assets")
+    os.makedirs(directory, exist_ok=True)
+    path = os.path.join(directory, cf_looks.file_name(name))
+    old = None
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            old = f.read()
+    if old != text:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+    return {"file": cf_looks.file_name(name), "subfolder": "%s/%s/assets" % (store.ROOT, folder), "name": cf_looks.LOOKS[name][0]}
+
+
+async def house_look(request):
+    """{look}: one of the house looks, ready for set_grade's look."""
+    api, store = _api(), _api().store
+    if cf_grade.np is None:
+        return api.refused("house looks need numpy in the worker")
+    body = await request.json()
+    try:
+        return web.json_response(_house_look(api, store, store.slug(request.match_info["name"]), body.get("look")))
+    except ValueError as error:
+        return api.refused(str(error))
+
+
+# Finish (user 2026-11-27: "one click final post processing with one consistent colour grade touch up, subtle final
+# film grain"). The shots are pulled part of the way to one reference, so a night deck keeps some of its night; the
+# house look lies on top below full strength; then the soft finish, a little film detail and a fine grain over the cut.
+# Lightness and contrast match at FINISH_MATCH, colour only at FINISH_COLOUR of that: each shot keeps its motivated
+# light (Natural Epic), so a lamp-lit close-up stays warm beside the blue deck.
+FINISH_MATCH = 0.35   # a touch-up: 0.6 pulled the dark warm eyes close-up toward the pale chain insert (2026-11-27)
+FINISH_COLOUR = 0.4
+FINISH_SPREAD = (0.85, 1.0)   # Finish never adds contrast or saturation (user 2026-11-27: "ramped up and saturated")
+                              # and takes away at most 15 % (v4 turned the warm eyes close-up grey)
+FINISH = {"look_strength": 0.8, "soft": 0.10, "film": 0.2, "grain": 0.2, "lift": 0.04}   # lift: cf_grade.lift_graph
+
+
+async def finish_project(api, store, folder, look=None, reference=None, client=None, source="finish"):
+    """Finish in one revision: match every shot to the reference (the most typical one when none is given: its average
+    colour lies nearest the middle of all shots, cf_grade.typical), the house look and FINISH. Returns (work, reference,
+    matched, skipped). Raises ValueError with what is missing."""
+    look = look or cf_looks.NATURAL
+    if look not in cf_looks.LOOKS:
+        raise ValueError("look is one of %s" % ", ".join(cf_looks.LOOKS))
+    data = api.read_project(folder)
+    clips = {c["id"]: c for c in data.get("clips", [])}
+    if reference is not None and reference not in clips:
+        raise ValueError("reference is a clip of this project")
+    shown, measured = await _measure(api, store, data, reference)
+    if not measured:
+        raise ValueError("there is no rendered clip on the timeline to finish")
+    if reference is None:
+        reference = cf_grade.typical(measured)
+    elif reference not in measured:
+        raise ValueError("the reference clip has to be on the timeline with a take")
+    luts = _match_luts(api, store, folder, data, measured, reference, FINISH_MATCH, FINISH_COLOUR, FINISH_SPREAD)
+    # The colour card sets the black level, the saturation and contrast it allows, warmth and the highlights (cf_colour).
+    fields = dict(FINISH, **cf_colour.finish_fields(cf_colour.card_of(data)))
+    fields.update(look=_house_look(api, store, folder, look), match={"reference": reference, "strength": FINISH_MATCH})
+    work = await _commit_grade(api, folder, fields, reference, luts, client, source)
+    return work, reference, len(luts), len(shown) - len(measured)
+
+
+async def finish(request):
+    """{look?: a house look (natural), reference?: clip}: Finish in one revision (finish_project)."""
+    api, store = _api(), _api().store
+    if cf_grade.np is None:
+        return api.refused("finishing needs numpy in the worker")
+    folder = store.slug(request.match_info["name"])
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    body = body if isinstance(body, dict) else {}
+    try:
+        work, reference, matched, skipped = await finish_project(api, store, folder, body.get("look"), body.get("reference"),
+                                                                 body.get("client"))
+    except ValueError as error:
+        return api.refused(str(error))
+    clip = next((c for c in work.get("clips", []) if c["id"] == reference), {})
+    look = body.get("look") or cf_looks.NATURAL
+    return web.json_response({"reference": reference, "name": clip.get("name") or reference,
+                              "look": cf_looks.LOOKS[look][0], "matched": matched, "skipped": skipped,
+                              "grade": work.get("grade"), "revision": work.get("revision", 0)})
+
+
+async def auto_finish(folder):
+    """Export's one click (user 2026-11-27: every project gets this quality out of the box). A project never graded
+    gets the whole Finish; a finished one whose matches no longer fit its takes gets only its match LUTs measured
+    again, with its own reference and strength, and keeps every other setting. Returns the project as it is now, or
+    None when nothing changed or finishing is not possible."""
+    api, store = _api(), _api().store
+    if cf_grade.np is None:
+        return None
+    data = api.read_project(folder)
+    if not cf_grade.finish_needed(data, store.active_take):
+        return None
+    match = (data.get("grade") or {}).get("match")
+    try:
+        if not match:
+            return (await finish_project(api, store, folder, source="finish (export)"))[0]
+        reference = match.get("reference")
+        shown, measured = await _measure(api, store, data, reference)
+        if reference not in measured:
+            return (await finish_project(api, store, folder, source="finish (export)"))[0]
+        strength = float(match.get("strength", FINISH_MATCH))
+        finished = abs(strength - FINISH_MATCH) < 1e-6
+        luts = _match_luts(api, store, folder, data, measured, reference, strength,
+                           FINISH_COLOUR if finished else 1.0, FINISH_SPREAD if finished else (0.5, 2.0))
+        return await _commit_grade(api, folder, {"match": match}, reference, luts, None, "match (export)")
+    except ValueError:
+        return None
 
 
 async def export_nle(request):
@@ -254,11 +409,10 @@ async def grade_preview(request):
     os.makedirs(directory, exist_ok=True)
     out = {}
     for label, filters in (("before", ""), ("after", cf_grade.item_filters(data, clip))):
-        grain = float((data.get("grade") or {}).get("grain") or 0.0) if label == "after" else 0.0
-        soft = cf_grade.soft_graph("g", "s", 960, cf_grade.soft_amount(data)) if label == "after" else []
-        # The same soft finish and grain as the export, at the still's size.
-        graph = ";".join(["[0:v]scale=960:544%s[g]" % filters] + soft
-                         + (cf_grade.grain_graph("s" if soft else "g", "o", 960, 544, grain) or ["[%s]null[o]" % ("s" if soft else "g")]))
+        # The same soft finish, film detail and grain as the export (cf_grade.finish_video), at the still's size.
+        chains = ["[0:v]scale=960:544%s[g]" % filters]
+        last = cf_grade.finish_video(data, chains, "g", 960, 544) if label == "after" else "g"
+        graph = ";".join(chains + ["[%s]null[o]" % last])
         name = "cf-preview-%s.jpg" % label
         await api.run_bytes(["ffmpeg", "-y", "-v", "error", "-ss", "%.3f" % second, "-i", source, "-frames:v", "1",
                              "-filter_complex", graph, "-map", "[o]", "-q:v", "3", os.path.join(directory, name)])
@@ -353,17 +507,78 @@ async def render_notes(request):
             edit = cf_region.from_notes(data, clip, take)
             if edit is None:
                 raise ValueError("%s has no open note with a box, pin or drawing on its shown take" % clip["name"])
-            seconds = clip.get("seconds")
+            if clip.get("kind") == "footage":
+                # Imported footage renders from its notes too: it becomes a shot, the footage stays as its take.
+                cf_studio.shot_from_footage(data, clip["id"])
+            seconds, action = clip.get("seconds"), clip.get("action")
             clip["cf_region"] = edit
             clip["seconds"] = edit["frames"] / 24.0     # the same length as the take it holds
+            if not str(action or "").strip():
+                clip["action"] = cf_region.shot_text(edit)   # the notes say what happens; route() writes the prompt
             try:
                 job = await api.start_render(data, folder, clip["id"], body.get("quality") or "draft", None, body.get("client_id"))
+                if take.get("cf_tone"):
+                    # The held source is already opened (cf_tone); opening the new take again would lift it twice.
+                    for pending in data.get("pending") or []:
+                        if pending.get("id") == job.get("id"):
+                            pending["cf_hold_toned"] = True
             finally:
                 clip.pop("cf_region", None)
                 clip["seconds"] = seconds
+                if action is None:
+                    clip.pop("action", None)
+                else:
+                    clip["action"] = action
         except (ValueError, KeyError) as error:
             return api.refused(api.plain(error))
         except api.Refused as error:
             return api.refused(api.plain(error), 502)
         api.commit(folder, data, "render", body.get("client_id"))
     return web.json_response({"job": job, "notes": edit["notes"], "revision": data["revision"], "project": data})
+
+
+async def gpu(request):
+    """Who holds the GPU (cf_gpu.py): this worker, other programs, Ollama's models; and the install's setting."""
+    import asyncio
+    found = await asyncio.to_thread(cf_gpu.status)
+    return web.json_response({**found, "unload_ollama": cf_gpu.pause_on(_api().root()), "paused": sorted(cf_gpu.PAUSED)})
+
+
+async def gpu_change(request):
+    """Body: {"unload": true} pauses Ollama's models now (back when the queue is empty); {"auto": true|false} sets pausing Ollama for every render."""
+    import asyncio
+    body = await request.json()
+    out = {}
+    if body.get("unload"):   # paused like before a render: loaded again once the queue is empty
+        out["unloaded"] = await cf_gpu.pause_now(_api().comfy_queue)
+    if "auto" in body:
+        out["unload_ollama"] = bool(cf_gpu.save_settings(_api().root(), unload_ollama=bool(body["auto"])).get("unload_ollama"))
+    return web.json_response(out)
+
+
+async def interpret(request):
+    """{clip, client?}: the prompt interpreter reads the shot (cf_interpret.py) and stores its lines on the clip.
+    The project is locked only to store them; the reading may wait behind a running render. Replies {lines} (null
+    when there is nothing to read or no model answered) and whether they were already fresh."""
+    api, store = _api(), _api().store
+    folder = store.slug(request.match_info["name"])
+    body = await request.json()
+    clip = store.find_clip(api.read_project(folder), body.get("clip"))
+    if clip is None:
+        return api.refused("clip is a clip of this project")
+    if not cf_interpret.needs_reading(clip):
+        return web.json_response({"lines": None})
+    lines = cf_interpret.fresh(clip)
+    if lines is not None:
+        return web.json_response({"lines": lines, "fresh": True})
+    queue_prompt, history = cf_interpret.comfy_calls(api)
+    says = await cf_interpret.read(clip, queue_prompt, history, cf_interpret.installed_models())
+    if not says:
+        return web.json_response({"lines": None})
+    async with api.lock(folder):
+        work = copy.deepcopy(api.read_project(folder))
+        live = store.find_clip(work, clip["id"])
+        if live is not None and cf_interpret.source(live) == says["for"]:   # the text was not changed meanwhile
+            live["cf_says"] = says
+            api.commit(folder, work, "prompt interpreter", body.get("client"))
+    return web.json_response({"lines": says["lines"], "fresh": False})

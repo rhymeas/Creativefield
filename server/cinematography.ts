@@ -91,6 +91,27 @@ export const QUALITY_GATE = [
   "Do not mechanically put an object in front of every shot or push every subject off-centre; vary it by purpose so no new formula appears.",
 ].join(" ");
 
+/** The natural epic look (user ruleset, 2026-11-27): grounded, atmospheric and massive in scale without looking
+ *  over-processed or synthetic. Physical camera behaviour, motivated light, layered depth, a restrained palette. */
+export const NATURAL_EPIC = [
+  "Natural epic look, grounded and atmospheric, never over-processed or synthetic:",
+  "motivate every light source and name it (low winter sun, overcast sky, campfire, practical sodium streetlight, window bounce), never just cinematic lighting;",
+  "prioritise shadow over brightness: let shadows fall into rich dark tones instead of lighting the frame evenly; rich, uncrushed blacks;",
+  "build scale through contrast: a small human element against vast architecture or landscape, anchored by foreground framing;",
+  "keep texture organic: subtle halation, slight lens breathing, atmospheric haze, dust motes, wind movement, natural skin and surface texture.",
+  "Match the lens to the emotional weight: 18 to 28mm for establishing and environment dominance with an intentional horizon (low horizon for monumental scale, high horizon for isolation) and deep focus;",
+  "35 to 50mm for grounded human perspective where the subject still belongs to the world, with gentle edge falloff;",
+  "75 to 135mm to compress a massive background behind the subject, shallow depth of field, crisp focus on the eyes.",
+  "Every camera move has a reason (reveal, follow, build tension), never a chaotic floating move: a slow weighted Steadicam push-in, a locked-off tripod frame with subtle wind movement in the scene, a measured crane rise revealing scale, an intimate handheld micro-drift.",
+  "Light sculpts with direction, quality and colour temperature, never flat front light: a three-quarter backlight that separates the subject and catches dust, rain, breath or hair; a side or cross light that carves faces and materials; a diffused overcast top light for a moody grounded tone.",
+  "Time of day sets the palette: golden hour with low sun skimming the ground, long shadows, warm amber highlights against cool slate-blue shadows; blue hour with a deep twilight sky, cool desaturated blues and warm tungsten practicals; overcast with a giant softbox sky, muted earth tones and micro-contrast in wet textures.",
+  "Air is never a vacuum: subtle atmospheric haze separating midground and distance, fine mist in shafts of light, airborne dust catching a rim.",
+  "Three planes and one focal anchor: a softly defocused foreground framing element (tall grass, doorway, rock edge, shoulder, rain-streaked glass), the subject off-centre in the midground with clear silhouette separation, a background that tells the place and its scale through atmospheric perspective;",
+  "leading lines (roads, ridges, columns, shadows, light shafts) pull the eye to the subject; generous negative space where the subject looks or moves; a dark subject against a bright background or a lit subject against a dark one.",
+  "Restrain the palette to two or three dominant tones with filmic texture: soft highlight roll-off and subtle fine grain.",
+  "Never write HDR, hyper-detailed, neon glow or studio three-point lighting.",
+].join(" ");
+
 /** The block that goes in front of every cinematic image prompt (user's wording, 2026-11-23): short enough for a
  *  picture model to follow, while the planner above carries the long rules. */
 export const IMAGE_CINEMATOGRAPHY = [
@@ -408,7 +429,26 @@ export const SHOT_SHEET_FORMAT = [
 ].join(" ");
 
 /** The whole layer for a planner that writes a sequence of shots. */
-export const CINEMATOGRAPHY_LAYER = `${DIRECTOR_PASS} ${DP_PASS} ${NEVER_BY_REFLEX} ${CAMERA_KEYS} ${EMOTION_TO_CAMERA} ${SCALE_CUES} ${FILM_STILL_RULES} ${SHOT_CONSTRUCTION} ${QUALITY_GATE}`;
+export const CINEMATOGRAPHY_LAYER = `${DIRECTOR_PASS} ${DP_PASS} ${NEVER_BY_REFLEX} ${CAMERA_KEYS} ${EMOTION_TO_CAMERA} ${SCALE_CUES} ${FILM_STILL_RULES} ${SHOT_CONSTRUCTION} ${QUALITY_GATE} ${NATURAL_EPIC}`;
+
+/* The story layer: the app's compact form of the Cinematic Narrative Engine (scripts/narrative-engine, methodology B, D, E,
+   J and K). A planner that writes a sequence follows it, so a first-time viewer can retell the film from the shots alone.
+   The Film Studio writer carries it word for word (scripts/h3-editor-cf/editor/cf-craft.js; test-cf-craft.mjs). */
+export const STORY_LAYER = [
+  "Plan the shots as one causal chain: between any two shots there is a 'therefore' or a 'but', never an 'and then', and every step a first-time viewer needs is shown (a chain that snaps and later holds needs the shot in which it is fixed).",
+  "The first shots open the story's central question and the last shots answer that same question.",
+  "At each turning point (a discovery, a decision, a consequence) give one detail shot of the protagonist's state: the eyes, the hands, what they see or what they touch, motivated by a look or a touch in the shot before; never two detail shots in a row and none during routine action.",
+  "A small decisive physical event (a shackle bursting, a key turning, a finger on a trigger) gets its own close or macro shot; a wide shot does not show it.",
+  "Give each shot a duration from its dramatic job: connective shots short, the wait before a turn and the breath after it long, the turn itself short; wide and extreme wide shots need four to five seconds, close details one to two.",
+  "Keep every character's clothing, props and position continuous from shot to shot, and end each shot in the state the next one starts from.",
+].join(" ");
+
+/** What video models do at the edges of a clip, learned on real renders (The Last Crossing, 2026-11-29). */
+export const GENERATION_PITFALLS = [
+  "Write the end state into the action so the clip does not undo it (he keeps both hands on the chain): generated clips often let go, walk off or turn away at the end.",
+  "Never ask for a person or object to appear as a reflection on glass over another subject: the model paints it as a solid object.",
+  "Do not crane or rise past the subject in an extended shot, where it leaves the frame and a duplicate appears; keep it in frame with a locked-off or slowly pushing camera.",
+].join(" ");
 
 /** For an image-to-video prompt: the start picture already fixes the framing, so only the camera's move needs a reason. */
 export const CAMERA_MOVE_WITH_PURPOSE =

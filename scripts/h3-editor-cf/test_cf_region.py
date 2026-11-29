@@ -57,6 +57,45 @@ def test_route_holds_and_pastes_back():
     assert graph["1000"]["inputs"]["destination"] == ["6", 0] and "final" not in graph["20"]["inputs"]
 
 
+def test_follows_the_marked_object():
+    edit = cf_region.from_notes({"notes": NOTES}, CLIP, TAKE)
+    edit["frame"] = 40
+    graph = cf_region.route(draft_graph(), {}, dict(CLIP, cf_region=edit))
+    kinds = [v["class_type"] for v in graph.values()]
+    # one SAM3 detection per box on the note's frame, tracked forward and back from it
+    assert kinds.count("SAM3_Detect") == 2 and kinds.count("SAM3_VideoTrack") == 2 and "ReverseImageBatch" in kinds
+    assert graph["10"]["inputs"]["region"] == ["1112", 0] and graph["10"]["inputs"]["mid_frames"] == "40"
+    # a fixed area stays a box
+    edit["follow"] = False
+    fixed = cf_region.route(draft_graph(), {}, dict(CLIP, cf_region=edit))
+    assert "SAM3_VideoTrack" not in [v["class_type"] for v in fixed.values()]
+
+
+def test_short_source_is_padded_to_the_take():
+    # imported footage of 123 frames renders as a 124-frame take: v2v needs both of one length
+    edit = cf_region.from_notes({"notes": NOTES}, CLIP, dict(TAKE, frames=123))
+    graph = cf_region.route(draft_graph(), {}, dict(CLIP, cf_region=edit))
+    src = graph["10"]["inputs"]["source_video"]
+    assert src == ["1092", 0] and graph["1091"]["inputs"]["amount"] == 1
+    assert graph["1000"]["inputs"]["destination"] == src
+
+
+def test_range_retakes_only_those_frames():
+    # I and O over frames 40 to 79 with no mark: the whole picture changes there, nothing is tracked
+    notes = [{"id": "r1", "clip": "c1", "take": "t1", "frame": 40, "range": {"from": 40, "to": 79}, "status": "open",
+              "text": "it starts to snow", "shape": None}]
+    edit = cf_region.from_notes({"notes": notes}, CLIP, TAKE)
+    assert edit["window"] == [40, 80] and edit["boxes"][0]["w"] == 1.0 and edit["follow"] is False
+    graph = cf_region.route(draft_graph(), {}, dict(CLIP, cf_region=edit))
+    region = graph["10"]["inputs"]["region"]
+    assert graph[region[0]]["class_type"] == "ImageToMask"
+    held = [v["inputs"]["amount"] for v in graph.values() if v["class_type"] == "RepeatImageBatch"]
+    assert sum(held) == 124   # black before, a soft ramp, the range, a ramp, black after
+    # a range and a note without one: the whole take
+    both = notes + [NOTES[1]]
+    assert cf_region.from_notes({"notes": both}, CLIP, TAKE)["window"] is None
+
+
 def test_untouched_without_notes():
     graph = draft_graph()
     assert cf_region.route(graph, {}, CLIP) is graph and "80" in graph
