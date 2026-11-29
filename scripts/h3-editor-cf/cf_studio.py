@@ -4,8 +4,10 @@ Installed beside the editor by scripts/h3-editor-cf/apply.py, which adds small c
 Kept in its own module so the upstream files change as little as possible (GPL-3.0, like the editor).
 """
 
-FADE_FIELDS = ("fade_in", "fade_out")
+FADE_FIELDS = ("fade_in", "fade_out", "echo_out", "echo_delay")
 FADE_LIMIT = 30.0   # seconds
+ECHO_LIMIT = 10.0   # seconds of echo tail
+ECHO_DELAY = 375    # ms between repeats when a sound sets none (a beat at 160 BPM, half a beat at 80)
 
 
 def clean_fades(fields, seconds):
@@ -15,6 +17,16 @@ def clean_fades(fields, seconds):
         if key not in fields:
             continue
         value = fields[key]
+        if key == "echo_out":
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= ECHO_LIMIT:
+                raise ValueError("echo_out is seconds of echo after the sound, from 0 to %g" % ECHO_LIMIT)
+            out[key] = round(float(value), 2)
+            continue
+        if key == "echo_delay":
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not 60 <= value <= 2000:
+                raise ValueError("echo_delay is milliseconds between repeats, from 60 to 2000 (one beat is 60000 / BPM)")
+            out[key] = int(round(value))
+            continue
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= min(FADE_LIMIT, float(seconds)):
             raise ValueError("%s is seconds, from 0 to %g and no longer than the sound" % (key, min(FADE_LIMIT, float(seconds))))
         out[key] = round(float(value), 2)
@@ -37,12 +49,35 @@ def fade_chain(row, fps):
         chain += ",afade=t=in:st=0:d=%.3f" % fade_in
     if fade_out > 0:
         chain += ",afade=t=out:st=%.3f:d=%.3f" % (playing - fade_out, fade_out)
-    return chain
+    echo = float(row.get("echo_out") or 0.0)
+    if echo <= 0 or playing <= 0:
+        return chain
+    return echo_graph(row, playing, fade_out, echo, chain)
+
+
+def echo_graph(row, playing, fade_out, echo, dry):
+    """An echo fade-out (user 2026-11-29: "i love music echo fade outs"): the sound plays with its fades, and its last
+    stretch (the fade-out, at least two repeats long) goes into a delay whose repeats keep decaying after the sound has
+    ended, for echo seconds. echo_delay sets the spacing in ms; one beat (60000 / BPM) keeps the repeats in time.
+    The filters branch and join again, so they still read as one step after the sound's volume."""
+    delay = int(row.get("echo_delay") or ECHO_DELAY)
+    seg = min(playing, max(fade_out, 2 * delay / 1000.0, 0.2))
+    start = playing - seg
+    label = "e%s" % "".join(ch for ch in str(row.get("id") or "x") if ch.isalnum())
+    taps = [delay * k for k in range(1, 9) if delay * k <= (seg + echo) * 1000]
+    decays = ["%.3f" % (0.62 ** k) for k in range(1, len(taps) + 1)]
+    wet = ("atrim=start=%.3f,asetpts=PTS-STARTPTS,apad=pad_dur=%.3f,aecho=0:1:%s:%s,atrim=end=%.3f,afade=t=out:st=0:d=%.3f,adelay=%d:all=1"
+           % (start, echo, "|".join(str(t) for t in taps), "|".join(decays), seg + echo, seg + echo, int(round(start * 1000))))
+    return (",asplit=2[%sa][%sb];[%sa]%s[%sd];[%sb]%s[%sw];[%sd][%sw]amix=inputs=2:duration=longest:normalize=0"
+            % (label, label, label, dry.lstrip(",") or "anull", label, label, wet, label, label, label))
 
 
 def fade_summary(row):
     """The fades as the project summary lists them."""
-    return {key: row.get(key, 0.0) for key in FADE_FIELDS}
+    out = {key: row.get(key, 0.0) for key in ("fade_in", "fade_out")}
+    if row.get("echo_out"):
+        out.update(echo_out=row["echo_out"], echo_delay=row.get("echo_delay") or ECHO_DELAY)
+    return out
 
 
 def latent_upscaler(name, available=None):
@@ -121,3 +156,43 @@ def shot_from_footage(project, clip_id):
         take["footage"] = True
     del clip["kind"]
     return {"clip": clip_id}
+
+
+def sync_lock(project, frame, by):
+    """Sounds and VFX clips from frame on move with the picture when the editor shifts the cut (a clip placed in the
+    middle, a gap closed, a ripple trim), as with sync lock in an NLE. Before, only the clips moved: the heist film's
+    title stayed in the middle of the climax after shots were inserted before its last shot (2026-11-29)."""
+    for row in (project.get("sounds") or []) + (project.get("effects") or []):
+        if row.get("start", 0) >= frame:
+            row["start"] = max(0, row["start"] + by)
+
+
+def same_stamp(old, new):
+    """A VFX take is still current when it was made from the same clips and takes in the same places relative to its
+    own start: a shift of the whole stretch (sync_lock) does not make it out of date."""
+    if old == new:
+        return True
+    if not isinstance(old, dict) or not isinstance(new, dict) or old.get("rev") != new.get("rev"):
+        return False
+    def relative(stamp):
+        return [[row[0], row[1], row[2] - stamp["start"]] + list(row[3:]) for row in stamp.get("below") or []]
+    return relative(old) == relative(new)
+
+
+def follow_pushes(project, moved, before):
+    """settle() pushed clips aside to make room (a clip placed in the middle): each sound and VFX clip that starts on a
+    pushed clip moves with it, by that clip's own push. The clip the user moved on purpose takes nothing along.
+    before maps each timeline item's id to its start before settle()."""
+    pushed = [(before[i["id"]], i["start"] - before[i["id"]], i) for i in project.get("timeline", [])
+              if i is not moved and i.get("id") in before and i["start"] != before[i["id"]]]
+    if not pushed:
+        return
+    def span(item, start):
+        speed = float(item.get("speed") or 1) or 1
+        return start, start + (item["out"] - item["in"]) / speed
+    for row in (project.get("sounds") or []) + (project.get("effects") or []):
+        for start, delta, item in pushed:
+            a, b = span(item, start)
+            if a <= row.get("start", 0) < b:
+                row["start"] = max(0, row["start"] + delta)
+                break

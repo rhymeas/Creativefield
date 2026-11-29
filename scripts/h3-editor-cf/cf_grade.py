@@ -264,6 +264,14 @@ def item_filters(project, clip, locate=output_file):
     return "".join("," + f for f in chain)
 
 
+def item_chain(project, clip, locate=output_file):
+    """The grade as the export lays it on a clip: after the clip's frame rate, size and time base (the editor's finish
+    chain), then back to yuv420p for the join. With lut3d before fps, the worker's ffmpeg 7.1 dropped every graded
+    shot's last frame, so the sound ran ahead of the picture by a frame per cut (, 2026-11-29)."""
+    filters = item_filters(project, clip, locate)
+    return filters + ",format=yuv420p" if filters else ""
+
+
 def grain_graph(source, target, width, height, grain, fps=24):
     """Filter-graph pieces that lay film grain over [source] as [target]. The grain is a grey plate with noise, drawn at
     a third of the size and changed every second frame, laid on with overlay so the colours stay: it looks like film
@@ -271,10 +279,12 @@ def grain_graph(source, target, width, height, grain, fps=24):
     if grain <= 0:
         return []
     plate = max(2, int(width) // 3 // 2 * 2)
+    # The plate's half-rate round trip ends a frame early or late depending on the ffmpeg version: it is padded with its
+    # last frame and the blend ends with the picture, so the grain never changes the cut's length.
     return ["[%s]split[%sa][%sb]" % (source, target, target),
-            "[%sb]fps=%d,scale=%d:-2,lutyuv=y=128:u=128:v=128,noise=c0s=24:c0f=t,fps=%d,scale=%d:%d:flags=bicubic[%sn]"
-            % (target, max(1, fps // 2), plate, fps, width, height, target),
-            "[%sa][%sn]blend=c0_mode=overlay:c0_opacity=%.3f:c1_expr=A:c2_expr=A[%s]" % (target, target, 0.5 * grain, target)]
+            "[%sb]fps=%d,scale=%d:-2,lutyuv=y=128:u=128:v=128,noise=c0s=24:c0f=t,fps=%d,scale=%d:%d:flags=bicubic,"
+            "tpad=stop_mode=clone:stop=%d[%sn]" % (target, max(1, fps // 2), plate, fps, width, height, fps, target),
+            "[%sa][%sn]blend=c0_mode=overlay:c0_opacity=%.3f:c1_expr=A:c2_expr=A:shortest=1[%s]" % (target, target, 0.5 * grain, target)]
 
 
 def soft_amount(project):

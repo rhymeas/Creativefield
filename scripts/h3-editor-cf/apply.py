@@ -7,6 +7,7 @@ replacement of upstream text; a hook already present is skipped, and upstream te
 the run with the name of the hook, so an editor update never gets a half-applied patch.
 """
 import os
+import re
 import shutil
 import sys
 
@@ -17,6 +18,9 @@ MARK = "CreativeField:"     # "# CreativeField: ..." in Python, "// CreativeFiel
 # Earlier versions of a hook's marked line, swapped for the current one on an editor that already has them.
 UPGRADES = {
     "grain": ["    video = cf_grade.finish_video(project, chains, video)  # CreativeField: grain\n"],
+    # The grade went before the editor's fps filter; ffmpeg 7.1 then dropped every graded shot's last frame.
+    "grade per clip": ['setpts=(PTS-STARTPTS)/%.5f%s,%s[v%s]" % (index, first, last, speed,  # CreativeField: grading\n'
+                       '                                                                              cf_grade.item_filters(project, clips[item["clip"]]), finish, index))\n'],
     # The standard draft samples at 1024 and is refined to 1472x832. A straight 1024 render (63 s instead of 100 s,
     # A/B 2026-11-25) was tried and turned down by the user: the sharper refined draft is worth the seconds. Editors
     # carrying either earlier form get the current one.
@@ -64,10 +68,18 @@ HOOKS = [
      '    else:\n        raise ValueError("unknown op %s" % kind)\n    if op.get("as"):',
      '    elif kind in cf_grade.OPS:  # CreativeField: grading\n        result = cf_grade.apply_op(project, op, lambda value, what: _resolve(value, names, what))\n'
      '    else:\n        raise ValueError("unknown op %s" % kind)\n    if op.get("as"):'),
+    ("project.py", "sounds and VFX follow pushed clips",
+     '    items = sorted(project.get("timeline", []), key=lambda i: (i["start"], 0 if i is moved else 1))\n    end = 0\n    for item in items:\n        floor = end - ((item.get("transition") or {}).get("frames") or 0)\n        if item["start"] < floor:\n            item["start"] = floor\n        end = max(end, item_end(item))\n',
+     '    items = sorted(project.get("timeline", []), key=lambda i: (i["start"], 0 if i is moved else 1))\n    before = {i.get("id"): i["start"] for i in items}  # CreativeField: sounds and VFX follow pushed clips\n    end = 0\n    for item in items:\n        floor = end - ((item.get("transition") or {}).get("frames") or 0)\n        if item["start"] < floor:\n            item["start"] = floor\n        end = max(end, item_end(item))\n    cf_studio.follow_pushes(project, moved, before)\n'),
+    ("project.py", "sounds and VFX move with the cut",
+     'def shift_from(project, frame, by, skip=None):\n    for other in project.get("timeline", []):\n        if other is not skip and other["start"] >= frame:\n            other["start"] += by\n',
+     'def shift_from(project, frame, by, skip=None):\n    for other in project.get("timeline", []):\n        if other is not skip and other["start"] >= frame:\n            other["start"] += by\n    cf_studio.sync_lock(project, frame, by)  # CreativeField: sounds and VFX move with the cut\n'),
+    ("project.py", "a shifted VFX clip stays current",
+     '    return bool(take) and take.get("stamp") != effect_stamp(project, effect)\n',
+     '    return bool(take) and not cf_studio.same_stamp(take.get("stamp"), effect_stamp(project, effect))  # CreativeField: a VFX clip moved with the cut stays current\n'),
     ("project.py", "grade per clip",
      'setpts=(PTS-STARTPTS)/%.5f,%s[v%s]" % (index, first, last, speed, finish, index))',
-     'setpts=(PTS-STARTPTS)/%.5f%s,%s[v%s]" % (index, first, last, speed,  # CreativeField: grading\n'
-     '                                                                              cf_grade.item_filters(project, clips[item["clip"]]), finish, index))'),
+     'setpts=(PTS-STARTPTS)/%.5f,%s%s[v%s]" % (index, first, last, speed, finish, cf_grade.item_chain(project, clips[item["clip"]]), index))  # CreativeField: grading after the frame rate'),
     ("project.py", "grain",
      '    args += ["-filter_complex", ";".join(chains), "-map", "[%s]" % video,',
      '    video = cf_grade.finish_video(project, chains, video, width, height)  # CreativeField: grain (sized)\n'
@@ -91,6 +103,9 @@ HOOKS = [
      '        typeof sound[key] === "number" ? sound[key] : 0, [0, Math.min(10, sound.frames / FPS)], 0, (v) => (live()[key] = v))];\n'
      '    }),\n'
      "    lane,\n    hint,\n  ]));\n}\n"),
+    ("editor/editor.js", "echo slider",
+     '        typeof sound[key] === "number" ? sound[key] : 0, [0, Math.min(10, sound.frames / FPS)], 0, (v) => (live()[key] = v))];\n    }),\n    lane,\n',
+     '        typeof sound[key] === "number" ? sound[key] : 0, [0, Math.min(10, sound.frames / FPS)], 0, (v) => (live()[key] = v))];\n    }),\n    ...(() => {  // CreativeField: echo fade-out (user 2026-11-29); the repeats follow echo_delay, one beat keeps them in time\n      const title = document.createElement("label");\n      title.className = "field";\n      const text = document.createElement("span");\n      text.textContent = "Echo out, seconds";\n      title.append(text);\n      return [title, strengthSlider("Sound echo_out", sound.name + " echo out",\n        typeof sound.echo_out === "number" ? sound.echo_out : 0, [0, 8], 0, (v) => (live().echo_out = v))];\n    })(),\n    lane,\n'),
     # Bridges (user 2026-11-25): a new bridge goes from the previous clip's last frames into the next clip's first
     # frame (arrive "pin"), and starts with a description so Render draft / final work at once. Imported footage
     # cannot render: its Render items are greyed with the reason instead of failing on click.
@@ -610,7 +625,9 @@ def apply(editor):
     texts = {}
     for file, hook, old, new in HOOKS:
         path = os.path.join(editor, file)
-        text = texts.get(file) or open(path, encoding="utf-8").read()
+        # Module imports carry a content stamp (./cf-refs.js?v=1a2b3c4d, stamp_modules); hooks are matched without it and
+        # stamp_modules stamps them again at the end, so a second run finds its own lines.
+        text = texts.get(file) or re.sub(r'("\./cf-[\w-]+\.js)\?v=[0-9a-f]+"', r'\1"', open(path, encoding="utf-8").read())
         # A hook is in when its first marked line is: a later hook may add lines inside an earlier one's text.
         # The sign is the first marked line the hook adds (its anchor may itself be an earlier hook's line).
         sign = next(line for line in new.splitlines() if MARK in line and line not in old.splitlines())
@@ -623,6 +640,8 @@ def apply(editor):
         elif text.count(old) == 1:
             text = text.replace(old, new)
             print("  %s: %s applied" % (file, hook))
+        elif superseded(file, hook, sign, text):
+            print("  %s: %s already applied (rewritten by a later hook)" % (file, hook))
         else:
             raise SystemExit("%s: the upstream text for '%s' does not match (found %d times); update scripts/h3-editor-cf/apply.py"
                              % (file, hook, text.count(old)))
@@ -631,6 +650,22 @@ def apply(editor):
         with open(os.path.join(editor, file), "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
     stamp_modules(editor)
+
+
+def hook_sign(old, new):
+    """The first marked line a hook adds: the line that shows the hook is in."""
+    return next(line for line in new.splitlines() if MARK in line and line not in old.splitlines())
+
+
+def superseded(file, hook, sign, text):
+    """True when a later hook in the same file took this hook's marked line as its anchor and is in: the earlier
+    hook's line is gone because it was rewritten, not because it is missing. Without this a second run of apply.py
+    stopped at 'render off in item menu' (2026-11-29)."""
+    names = [h for _, h, _, _ in HOOKS]
+    for later_file, _, later_old, later_new in HOOKS[names.index(hook) + 1:]:
+        if later_file == file and sign in later_old and hook_sign(later_old, later_new) in text:
+            return True
+    return False
 
 
 def stamp_modules(editor):
