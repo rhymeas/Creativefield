@@ -218,4 +218,8 @@
   --site-scrim-strong: rgba(5, 6, 7, 0.58);
   --site-on-media: rgba(255, 255, 255, 0.82);  /* secondary words over a picture */
   --site-post-thumb-w: calc(260px * var(--ui-scale));
+  /* Journal articles: one reading column, wider media breaks out of it. */
+  --site-article-w: calc(720px * var(--ui-scale));
+  --site-body: calc(17px * var(--ui-scale));   --lh-site-body: 1.68;
+  --site-h3: calc(26px * var(--ui-scale));     --lh-site-h3: 1.2;
 }

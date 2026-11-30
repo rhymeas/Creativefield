@@ -224,4 +224,6 @@
   .ds-sitepost__title { font-size: var(--text-md); line-height: var(--lh-md); }
   .ds-sitefooter__top { grid-template-columns: 1fr 1fr; }
   .ds-sitefooter__brand { grid-column: 1 / -1; }
+  .ds-article { padding-top: 40px; --site-body: 16px; --site-h3: 22px; }
+  .ds-article__figures[data-count="3"], .ds-article__status { grid-template-columns: 1fr; }
 }

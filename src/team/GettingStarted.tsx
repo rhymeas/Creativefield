@@ -22,8 +22,9 @@ export function GettingStartedSteps({admin,workers,onSettings,onModels,onDone,au
     </div>;
 }
 
-/** Setup is opened explicitly from the All tools header; its steps live only in the modal. */
-export function GettingStarted({admin,workers,onSettings,onModels,audience}:{userId:string;workspaceId:string;admin:boolean;workers:Worker[];onSettings:()=>void;onModels?:()=>void;/** Omit to use the account's own mode. */audience?:Audience}){
+/** Setup is opened explicitly from the All tools header; its steps live only in the modal. The hosted app has no
+ * folders, servers or models to set up, so it does not show this. */
+export function GettingStarted({admin,workers,onSettings,onModels,audience}:{admin:boolean;workers:Worker[];onSettings:()=>void;onModels?:()=>void;/** Omit to use the account's own mode. */audience?:Audience}){
   const [open,setOpen]=useState(false);
   const close=()=>setOpen(false);
   return <>

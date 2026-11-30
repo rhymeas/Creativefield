@@ -2,6 +2,7 @@ import type {ReactNode} from "react";
 import {Github} from "lucide-react";
 import {CodeLine,IconLink,LazyVideo,LinkButton,Meta} from "./index";
 import {SiteBand,SiteCard,SiteCards,SiteFooter,SiteHero,SiteNav,SitePage,SitePost,SitePosts,SiteSection} from "./Site";
+import {SiteArticle} from "./SiteArticle";
 import {WelcomeDialogDemo} from "./showcase-dialog-demos";
 import wordmark from "../assets/creativefield-wordmark.png";
 
@@ -14,6 +15,7 @@ export function FirstVisitDemos({Section}: {Section: SectionFrame}) {
   return <>
     <Section title="Welcome dialog (first visit)"><WelcomeDialogDemo/></Section>
     <Section title="Landing page parts (#home, rule 78)"><SiteDemo/></Section>
+    <Section title="Journal article (#home/journal, rule 79)"><ArticleDemo/></Section>
   </>;
 }
 
@@ -39,4 +41,20 @@ function SiteDemo() {
     <SiteSection center title="SiteSection, center" text="One centred statement and one action." action={<LinkButton variant="primary" href="#ds">Open studio</LinkButton>}/>
     <SiteFooter brand={logo} line="SiteFooter: logo, a line, link columns, one legal line." columns={[{title: "Studio", links: [{label: "All tools", href: "#ds"}]}, {title: "Open source", links: [{label: "GitHub", href: "#ds", external: true}]}, {title: "This page", links: [{label: "Product", href: "#ds"}]}]} legal={<Meta parts={["GPL-3.0", "Runs on ComfyUI"]}/>}/>
   </SitePage>;
+}
+
+function ArticleDemo() {
+  const j = "/examples/journal";
+  return <SitePage><SiteArticle kind="Work in progress" state="Work in progress" date="30 November 2026" title="SiteArticle: one reading column" lead="The header holds the kind, a state for unfinished work, the date, the title and the lead. Blocks follow."
+    back={<LinkButton variant="ghost" href="#ds">Journal</LinkButton>}
+    blocks={[
+      {kind: "text", text: "A paragraph in the reading column, at --site-body in secondary grey."},
+      {kind: "facts", items: [{value: "19", label: "shots"}, {value: "49 s", label: "of film"}, {value: "−14 LUFS", label: "mix"}]},
+      {kind: "heading", text: "A heading inside the article"},
+      {kind: "figures", wide: true, items: [{src: `${j}/the-last-crossing/ingrid.webp`, caption: "figures, wide: two or three side by side"}, {src: `${j}/the-last-crossing/jonas.webp`, caption: "Each with a caption"}]},
+      {kind: "steps", items: [{title: "Story", text: "numbered steps with a bold title"}, {title: "Drafts", text: "and one line each"}]},
+      {kind: "quote", label: "A prompt to copy", text: "On @Car deck a grey wave floods knee-deep past the rusted bollard. Medium close-up, 35mm low beside the bollard, handheld."},
+      {kind: "status", works: ["What already works, one line each"], open: ["What is still open, one line each"]},
+      {kind: "links", items: [{label: "A download", href: "#ds", download: true}, {label: "Another site", href: "#ds", external: true}]},
+    ]}/></SitePage>;
 }

@@ -1,13 +1,16 @@
-import {useEffect} from "react";
+import {useEffect,useState} from "react";
 import {Download,Github} from "lucide-react";
 import {CodeLine,IconLink,LazyVideo,LinkButton,Meta,SiteBand,SiteCard,SiteCards,SiteFooter,SiteHero,SiteNav,SitePage,SitePost,SitePosts,SiteSection,type SiteLink} from "../ds";
 import {GITHUB_URL,GITHUB_ZIP} from "./Guide";
 import {LANDING_HASH,markLandingSeen} from "./route-state";
+import {JournalArticle,JournalList} from "./JournalArticle";
+import {journalPost} from "./journal";
 import wordmark from "../assets/creativefield-wordmark.png";
 
 /* The public landing page: what CreativeField is, that it is open source, the workflows we publish and what to
    download. It opens on a first visit and from the logo in the studio's top bar (#home). Every picture and loop
-   on it is a real CreativeField render (Heist, made in Film Studio); every link works today (rule 26). */
+   on it is a real CreativeField render (Heist, made in Film Studio); every link works today (rule 26).
+   #home/journal/<slug> opens one journal post in place of the sections, under the same bar and footer. */
 
 const WORKFLOWS = `${GITHUB_URL}/tree/main/native-workflows`;
 const workflowFile = (id: string) => `${GITHUB_URL}/blob/main/native-workflows/${id}/template.api.json`;
@@ -15,6 +18,7 @@ const section = (id: string) => `${LANDING_HASH}/${id}`;
 
 const NAV: SiteLink[] = [
   {label: "Product", href: section("product")},
+  {label: "Journal", href: section("journal")},
   {label: "Open source", href: section("open-source")},
   {label: "Workflows", href: section("workflows")},
   {label: "Download", href: section("download")},
@@ -28,23 +32,34 @@ const FEATURED_WORKFLOWS = [
   {id: "trellis2-image-to-3d", kind: "3D workflow", title: "TRELLIS.2 picture to 3D", text: "A textured mesh from one picture, with base colour, roughness and normals, saved as GLB.", thumb: "/examples/model3d.webp"},
 ];
 
-/** Opens the section a #home/<id> link names, below the sticky bar. */
-function useSectionScroll() {
+const JOURNAL_PREFIX = `${LANDING_HASH}/journal/`;
+const TITLE = "CreativeField: build your world";
+
+/** The current hash, kept in state so a section link or a journal post re-renders the page. */
+function useHash() {
+  const [hash, setHash] = useState(location.hash);
   useEffect(() => {
-    const go = () => {
-      const id = location.hash.slice(LANDING_HASH.length + 1);
-      if (id) document.getElementById(id)?.scrollIntoView({behavior: "smooth", block: "start"});
-      else if (location.hash === LANDING_HASH) scrollTo({top: 0, behavior: "smooth"});
-    };
-    go();
-    addEventListener("hashchange", go);
-    return () => removeEventListener("hashchange", go);
+    const change = () => setHash(location.hash);
+    addEventListener("hashchange", change);
+    return () => removeEventListener("hashchange", change);
   }, []);
+  return hash;
 }
 
 export default function Landing() {
-  useSectionScroll();
-  useEffect(() => { markLandingSeen(); const before = document.title; document.title = "CreativeField: build your world"; return () => { document.title = before; }; }, []);
+  const hash = useHash();
+  const slug = hash.startsWith(JOURNAL_PREFIX) ? hash.slice(JOURNAL_PREFIX.length) : "";
+  const post = slug ? journalPost(slug) : undefined;
+  useEffect(() => { markLandingSeen(); const before = document.title; return () => { document.title = before; }; }, []);
+  /* After each render for a new hash: a post opens at its top, a section link scrolls under the sticky bar, and a
+     post that does not exist (an old link) lands on the journal list. */
+  useEffect(() => {
+    document.title = post ? `${post.title} · CreativeField` : TITLE;
+    if (post) { scrollTo({top: 0}); return; }
+    const id = slug ? "journal" : hash.slice(LANDING_HASH.length + 1);
+    const frame = requestAnimationFrame(() => id ? document.getElementById(id)?.scrollIntoView({behavior: "smooth", block: "start"}) : scrollTo({top: 0, behavior: "smooth"}));
+    return () => cancelAnimationFrame(frame);
+  }, [hash, post, slug]);
   const logo = <img src={wordmark} alt="CreativeField"/>;
   const gitHub = <LinkButton variant="secondary" href={GITHUB_URL} target="_blank" rel="noreferrer"><Github size={14}/>View on GitHub</LinkButton>;
   return <SitePage>
@@ -53,6 +68,7 @@ export default function Landing() {
       <LinkButton variant="primary" href="#make">Open studio</LinkButton>
     </>}/>
 
+    {post ? <JournalArticle post={post}/> : <>
     <SiteHero video="/examples/landing/hero-reel.mp4" poster="/examples/landing/hero-reel.webp"
       title="Build your world."
       text="CreativeField is a free, open-source studio for film, pictures and 3D on ComfyUI. Write the story, shape every shot, and render on your own GPU or on your own Comfy credits."
@@ -66,6 +82,8 @@ export default function Landing() {
         <SiteCard media={<LazyVideo src="/examples/landing/kip.mp4" poster="/examples/landing/kip.webp"/>} title="A cast that stays the same" text="Save a character, a prop or a place once. Every cut keeps the same face, the same jacket and the same light." action={<LinkButton variant="secondary" href="#characters">Save a character</LinkButton>}/>
       </SiteCards>
     </SiteSection>
+
+    <JournalList/>
 
     <SiteBand id="open-source" image="/examples/landing/dusk.webp" eyebrow="Open source" title="Yours to run, read and change."
       text="CreativeField is GPL-3.0 and runs on your own computer with ComfyUI and an NVIDIA GPU, or online on your own Comfy credits. No subscription stands between you and your files."
@@ -93,11 +111,12 @@ export default function Landing() {
     </SiteSection>
 
     <SiteSection center title="Make your first film today." text="Open the studio and start with a sentence." action={<LinkButton variant="primary" href="#make">Open studio</LinkButton>}/>
+    </>}
 
     <SiteFooter brand={logo} line="A free, open-source creative studio on ComfyUI." columns={[
       {title: "Studio", links: [{label: "All tools", href: "#make"}, {label: "Short film", href: "#video/storyboard"}, {label: "Make a video", href: "#video/create"}, {label: "Library", href: "#library"}]},
       {title: "Open source", links: [{label: "GitHub", href: GITHUB_URL, external: true}, {label: "Releases", href: `${GITHUB_URL}/releases`, external: true}, {label: "Workflows", href: WORKFLOWS, external: true}, {label: "License", href: `${GITHUB_URL}/blob/main/LICENSE`, external: true}]},
       {title: "This page", links: NAV}]}
-      legal={<Meta parts={["GPL-3.0", "Runs on ComfyUI", "The film on this page was made in CreativeField"]}/>}/>
+      legal={<Meta parts={["GPL-3.0", "Runs on ComfyUI", "Films and pictures here were made in CreativeField"]}/>}/>
   </SitePage>;
 }
