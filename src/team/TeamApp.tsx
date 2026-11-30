@@ -930,8 +930,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     library:inProject(project=>library&&page(<TeamLibrary {...studioAccess} screen={library} titles={catalogueTitles(catalogue)} key={project.id}
       project={project} version={version} videoEditReady={trimReady} onEditVideo={asset=>{location.hash=`video/trim/${asset.id}`;}}/>,undefined,"library")),
     catalogue:()=>null, // The Models dialog is owned by the shell.
-    showcase:()=>null, // Standalone roots are mounted by main.tsx.
-    "node-design":()=>null,
+    standalone:()=>null, // Standalone roots are mounted by main.tsx.
   } satisfies Record<ResolvedScreen["kind"],()=>ReactNode>;
 
   const accountMenu=workspaceMenu.account;
@@ -982,7 +981,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     <ScrollFades/><Reveal/>
     <TopBar
       more={phone?runControls:undefined}
-      brand={<img className="ds-topbar__brand-image" src={logo} alt="CreativeField"/>}
+      brand={<img className="ds-topbar__brand-image" src={logo} alt="CreativeField"/>} brandHref="#home"
       current={navigation.topBarHref}
       items={[
         {label:"Video",href:"#video",menu:videoMenu,icon:<Clapperboard size={20}/>},

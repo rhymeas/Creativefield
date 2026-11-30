@@ -207,3 +207,21 @@
   .ds-mega, .ds-navdrop, .ds-moresheet, .ds-dialog, .ds-welcome, .ds-sheet__scrim { animation: none; }
   .ds-bottomnav__tab, .ds-bottomnav__icon { transition: none; }
 }
+
+/* The landing page on a phone: one column, the section links leave the bar, the hero words get the full width. */
+@media (max-width: 760px) {
+  .ds-site { --ui-scale: 1; --site-gutter: var(--pad-page); --site-section-y: 72px; --site-hero: 40px; --site-title: 30px; --site-title-sm: 28px; --site-lead: 16px; --site-hero-pad: 20px; --site-hero-h: 78svh; }
+  .ds-sitenav { grid-template-columns: 1fr auto; }
+  .ds-sitenav__links { display: none; }
+  .ds-sitehero__words { right: var(--site-hero-pad); }
+  .ds-sitehero__caption { display: none; }
+  .ds-sitesection__head, .ds-siteband__inner, .ds-siteposts { grid-template-columns: 1fr; }
+  .ds-sitesection__head { gap: var(--space-4); }
+  .ds-sitesection__body { margin-top: 32px; }
+  .ds-sitecards { grid-template-columns: 1fr; }
+  .ds-siteband__inner { min-height: 0; gap: 32px; }
+  .ds-sitepost { grid-template-columns: 112px minmax(0, 1fr); gap: var(--space-4); }
+  .ds-sitepost__title { font-size: var(--text-md); line-height: var(--lh-md); }
+  .ds-sitefooter__top { grid-template-columns: 1fr 1fr; }
+  .ds-sitefooter__brand { grid-column: 1 / -1; }
+}

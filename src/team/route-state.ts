@@ -43,8 +43,21 @@ export type RouteInput = {
 /** Every hash this app opens a screen for. Anything else is a stale or mistyped link. */
 export const ROUTES = ["make", "projects", "video", "motion", "image", "imageedit", "characters", "influencer", "marketing", "remix", "audio", "3d", "nodes", "catalogue", "library", "openjutsu", "workflow", "block"];
 
-/** The design system and node prototype are separate entry views. */
-export function rootViewFromHash(hash: string): "app" | "showcase" | "node-design" {
+/** The landing page lives at #home and its sections at #home/<id>. */
+export const LANDING_HASH = "#home";
+const LANDING_KEY = "creativefield.landing.v1";
+
+/** A browser that has never seen the landing page; it opens there once, without a hash. */
+export function firstVisit(): boolean {
+  try { return !localStorage.getItem(LANDING_KEY); } catch { return false; }
+}
+export function markLandingSeen() {
+  try { localStorage.setItem(LANDING_KEY, "seen"); } catch { /* storage may be unavailable */ }
+}
+
+/** The design system, node prototype and landing page are separate entry views. A first visit without a hash lands on the landing page. */
+export function rootViewFromHash(hash: string, first = false): "app" | "showcase" | "node-design" | "home" {
+  if (hash === LANDING_HASH || hash.startsWith(`${LANDING_HASH}/`) || (first && (hash === "" || hash === "#"))) return "home";
   return hash==="#ds"?"showcase":hash==="#nodedesign"?"node-design":"app";
 }
 

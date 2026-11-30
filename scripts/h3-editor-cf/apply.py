@@ -74,6 +74,11 @@ HOOKS = [
     ("project.py", "sounds and VFX move with the cut",
      'def shift_from(project, frame, by, skip=None):\n    for other in project.get("timeline", []):\n        if other is not skip and other["start"] >= frame:\n            other["start"] += by\n',
      'def shift_from(project, frame, by, skip=None):\n    for other in project.get("timeline", []):\n        if other is not skip and other["start"] >= frame:\n            other["start"] += by\n    cf_studio.sync_lock(project, frame, by)  # CreativeField: sounds and VFX move with the cut\n'),
+    ("project.py", "a final too long for the GPU is refused",
+     '    cf_draft = cf_fromdraft.source_take(project, clip, quality, active_take)  # CreativeField: a final keeps the approved draft\n',
+     '    cf_draft = cf_fromdraft.source_take(project, clip, quality, active_take)  # CreativeField: a final keeps the approved draft\n'
+     '    if quality == "final":\n'
+     '        cf_fromdraft.check_graph(graph, clip.get("name") or "this clip")  # CreativeField: a final too long for the GPU is refused (2026-11-29)\n'),
     ("project.py", "a shifted VFX clip stays current",
      '    return bool(take) and take.get("stamp") != effect_stamp(project, effect)\n',
      '    return bool(take) and not cf_studio.same_stamp(take.get("stamp"), effect_stamp(project, effect))  # CreativeField: a VFX clip moved with the cut stays current\n'),
@@ -589,6 +594,9 @@ HOOKS = [
 sys.path.insert(0, HERE)
 from hooks_refs import HOOKS as REFERENCE_HOOKS  # noqa: E402
 HOOKS += REFERENCE_HOOKS
+# The effects panel's hooks (user 2026-11-29) too.
+from hooks_effects import HOOKS as EFFECT_HOOKS  # noqa: E402
+HOOKS += EFFECT_HOOKS
 
 
 def signs():

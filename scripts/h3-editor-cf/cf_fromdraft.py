@@ -50,10 +50,33 @@ def source_take(project, clip, quality, active_take, root=None):
     return take if os.path.exists(path) else None
 
 
+# The longest redraw the 24 GB card holds at the final's size: 5 s at 1920x1088 rendered, an 8 s clip (heist D1, 192
+# frames) ran out of memory in the redraw twice and took the whole worker down (2026-11-29). Counted in pixel-frames,
+# so a smaller final may run longer.
+FINAL_BUDGET = 132 * 1920 * 1088
+
+
+def check_length(frames, width, height, name="this clip"):
+    """Refuse a final that would not fit the GPU, with what to do, instead of letting the worker crash."""
+    if frames and width and height and frames * width * height > FINAL_BUDGET:
+        longest = FINAL_BUDGET / float(width * height) / 24.0
+        raise ValueError("%s is %.1f s: a final fits the GPU up to %.1f s at %dx%d. Trim the clip to that"
+                         " length or keep the draft." % (name, frames / 24.0, longest, width, height))
+
+
+def check_graph(graph, name="this clip"):
+    """Any final, kept from its draft or fresh (an extension renders fresh): its refine take (80), or the take itself
+    (10), must fit the GPU. The heist D1 extension was a fresh 8 s final and crashed the worker the same way."""
+    node = (graph.get("80") or graph.get("10") or {}).get("inputs", {})
+    check_length(int(node.get("length") or 0), int(node.get("width") or 0), int(node.get("height") or 0), name)
+
+
 def route(graph, take):
     """The final's graph with its first pass replaced by the draft's saved latents. Needs the refine nodes (80-91)."""
     if not all(key in graph for key in ("82", "83", "90", "91")):
         return graph
+    size = graph.get("80", {}).get("inputs", {})
+    check_length(int(take.get("frames") or 0), int(size.get("width") or 0), int(size.get("height") or 0), take.get("clip") or "this clip")
     file = "%s/%s" % (take["subfolder"], take["file"]) if take.get("subfolder") else take["file"]
     graph[LOADER] = {"class_type": "H3HoldLatent", "inputs": {"file": file, "which": WHICH}}
     graph["82"]["inputs"]["samples"] = [LOADER, 0]

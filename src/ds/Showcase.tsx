@@ -179,7 +179,7 @@ import {
   ProblemHost,
   ChoiceDialog,
 } from "./index";
-import {WelcomeDialogDemo} from "./showcase-dialog-demos";
+import {FirstVisitDemos} from "./showcase-first-visit";
 
 // Living reference for the design system. Open the app at #ds.
 
@@ -1049,9 +1049,7 @@ export default function Showcase() {
         <Hero stage compact title="Cut and extend a clip" text="Trim a take, or let the model continue where it stops." media={<RotatingVideo srcs={["/reels/mj-02.mp4"]} />} />
       </Section>
 
-      <Section title="Welcome dialog (first visit)">
-        <WelcomeDialogDemo />
-      </Section>
+      <FirstVisitDemos Section={Section} />
 
       <Section title="Steps">
         <Steps items={[{ title: "Change the graph", text: "in the editor below" }, { title: "Save it", text: "Press Ctrl+S" }, { title: "Apply", text: "We check it and keep it as a draft", action: <Button variant="primary">Apply edits</Button> }]} />

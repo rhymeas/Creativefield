@@ -42,14 +42,14 @@ export type MegaItem = { id: string; icon?: ReactNode; title: string; text?: str
 export type NavItem = { label: string; href: string; onSelect?: () => void; badge?: { text: string; tone?: "accent" | "hot" | "soft" }; menu?: { features: MegaItem[]; models: MegaItem[]; /** Rows by function; when set, the menu shows these instead of the two lists. */ groups?: MenuGroup[]; /** A quiet link at the end, such as All workflows. */ footer?: { label: string; onSelect: () => void } }; /** A short list under the item (projects). The chosen entry is shown right after the label. */ dropdown?: { items: MegaItem[]; selectedId?: string; footer?: MegaItem }; suffix?: string; /** On a phone, an item with an icon is a tab in the bottom bar; the others move into its More sheet. */ icon?: ReactNode };
 
 export function TopBar({
-  brand,
+  brand, brandHref,
   items,
   secondary,
   current,
   end,
   more,
 }: {
-  brand: ReactNode;
+  brand: ReactNode; /** The logo leads home (the landing page) when set. */ brandHref?: string;
   items: NavItem[];
   secondary?: NavItem[];
   current: string;
@@ -138,7 +138,7 @@ export function TopBar({
   useDragDismiss(sheets,closeMenu,!!openMenu);
   return (
     <header className="ds-topbar">
-      <span className="ds-topbar__brand">{brand}</span>
+      {brandHref ? <a className="ds-topbar__brand" href={brandHref} aria-label="CreativeField home">{brand}</a> : <span className="ds-topbar__brand">{brand}</span>}
       <div ref={sheets} className="ds-topbar__sheets">
       <nav ref={navRef} className="ds-topbar__nav" aria-label="Main">
         {items.map(link)}

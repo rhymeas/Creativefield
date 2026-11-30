@@ -100,7 +100,9 @@ export type BlockScreen={kind:"block";delivery?:BlockDelivery}|{kind:"film-studi
 type OpenJutsuSelection=ReturnType<typeof resolveOpenJutsu>["screen"];
 export type ResolvedScreen=
   | Exclude<RouteState,{kind:"screen"}>
-  | {kind:NamedScreen|"showcase"|"node-design"}
+  | {kind:NamedScreen}
+  /** #ds, #nodedesign and #home: main.tsx mounts these instead of the studio. */
+  | {kind:"standalone";root:"showcase"|"node-design"|"home"}
   | {kind:"chatgpt";feature:"image-edit"|"image-angles"|"image-relight";assetId?:string}
   | {kind:"chatgpt-unavailable"}
   | {kind:"fotofield"|"imageedit";assetId?:string;entry?:ImageEditEntry}
@@ -505,7 +507,7 @@ export function resolveScreen(input:NavigationInput){
   }
 
   function screen():ResolvedScreen{
-    if(root!=="app")return {kind:root};
+    if(root!=="app")return {kind:"standalone",root};
     if(catalogueAddress)return {kind:"catalogue"};
     if(nodes)return hosted?{kind:"nodes",target:"cloud"}:{kind:"nodes",target:"local",entry:nodeEntry(hash)};
     if(projects)return {kind:"projects"};

@@ -67,6 +67,38 @@ def test_route_replaces_the_first_pass():
     assert cf_fromdraft.route({"10": {}}, take) == {"10": {}}                            # no refine: left alone
 
 
+def test_a_final_too_long_for_the_gpu_is_refused():
+    """The 8 s heist D1 crashed the worker in the redraw (2026-11-29); 5 s at 1920 rendered."""
+    graph = {k: {"class_type": "X", "inputs": {}} for k in ("80", "82", "83", "90", "91")}
+    graph["80"]["inputs"].update(width=1920, height=1088)
+    _, _, take = setup()
+    take["frames"] = 192
+    try:
+        cf_fromdraft.route(graph, take)
+    except ValueError as e:
+        assert "8.0 s" in str(e) and "keep the draft" in str(e)
+    else:
+        raise AssertionError("an 8 s final at 1920 must be refused")
+    take["frames"] = 121
+    assert cf_fromdraft.route(graph, take)["700"]["class_type"] == "H3HoldLatent"     # 5 s still renders
+    cf_fromdraft.check_length(192, 1280, 720)                                          # smaller finals may run longer
+
+
+def test_any_final_graph_is_checked():
+    """An extension renders a fresh final (no draft kept): its refine take is checked too."""
+    graph = {"10": {"inputs": {"width": 1344, "height": 768, "length": 193}},
+             "80": {"inputs": {"width": 1920, "height": 1088, "length": 193}}}
+    try:
+        cf_fromdraft.check_graph(graph, "v11 D1")
+    except ValueError as e:
+        assert str(e).startswith("v11 D1 is 8.0 s")
+    else:
+        raise AssertionError("an 8 s fresh final at 1920 must be refused")
+    graph["80"]["inputs"]["length"] = 121
+    cf_fromdraft.check_graph(graph)                                                    # 5 s renders
+    cf_fromdraft.check_graph({"10": {"inputs": {"width": 1472, "height": 832, "length": 193}}})   # a draft-sized take fits
+
+
 if __name__ == "__main__":
     for name, test in sorted(globals().items()):
         if name.startswith("test_"):

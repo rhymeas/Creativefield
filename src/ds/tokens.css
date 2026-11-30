@@ -197,3 +197,25 @@
 
 /* One scale across desktop sizes; the content frame adds breathing room on wider screens. */
 /* Default studio scale stays at 90% on every desktop width. Browser zoom remains user controlled. */
+
+/* ── Site (the public landing page) ────────────────────────────
+   A reading page, not a studio: larger regular-weight headlines with tight tracking,
+   wide air between sections, media inset from the window edge. Scaled like the studio. */
+:root {
+  --site-w: calc(1680px * var(--ui-scale));          /* the widest the landing content gets; wider windows add margin */
+  --site-gutter: calc(20px * var(--ui-scale));       /* media and content never touch the window edge */
+  --site-nav-h: calc(60px * var(--ui-scale));
+  --site-section-y: calc(120px * var(--ui-scale));   /* air above and below each section */
+  --site-hero-h: clamp(calc(520px * var(--ui-scale)), 82vh, calc(920px * var(--ui-scale)));
+  --site-hero-pad: calc(56px * var(--ui-scale));     /* words inside the hero and the band */
+  --site-hero: calc(68px * var(--ui-scale));   --lh-site-hero: 1.02;   /* the one headline */
+  --site-title: calc(48px * var(--ui-scale));  --lh-site-title: 1.08;  /* a section title */
+  --site-title-sm: calc(36px * var(--ui-scale)); --lh-site-title-sm: 1.12;
+  --site-card-title: calc(22px * var(--ui-scale)); --lh-site-card-title: 1.25;
+  --site-lead: calc(18px * var(--ui-scale));   --lh-site-lead: 1.5;    /* the paragraph under a headline */
+  --tracking-site: -0.025em;
+  --site-scrim: rgba(5, 6, 7, 0.34);           /* flat, never a gradient: keeps words readable on a bright frame */
+  --site-scrim-strong: rgba(5, 6, 7, 0.58);
+  --site-on-media: rgba(255, 255, 255, 0.82);  /* secondary words over a picture */
+  --site-post-thumb-w: calc(260px * var(--ui-scale));
+}

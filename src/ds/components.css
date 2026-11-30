@@ -18,10 +18,10 @@
   background: var(--surface-page);
 }
 .ds-topbar__brand {
-  display: block; position: relative; flex: none; overflow: hidden; margin-right: var(--space-5);
+  display: block; position: relative; flex: none; overflow: hidden; margin-right: var(--space-5); border-radius: var(--radius-xs); outline-offset: -2px;
   height: calc(38px * var(--ui-scale));
 }
-.ds-topbar__brand-image { display: block; height: 100%; width: auto; }
+.ds-topbar__brand-image { display: block; height: 100%; width: auto; transition: opacity var(--dur-fast) var(--ease); } a.ds-topbar__brand:hover .ds-topbar__brand-image { opacity: 0.82; }
 .ds-topbar__nav { display: flex; align-items: center; gap: var(--space-1); min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .ds-topbar__nav::-webkit-scrollbar { display: none; }
 .ds-topbar__sep { width: 1px; height: 16px; background: var(--line-strong); margin: 0 var(--space-2); flex: none; }
