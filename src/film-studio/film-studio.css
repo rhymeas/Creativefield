@@ -1,4 +1,4 @@
-﻿/* Film Studio: LAYOUT ONLY (flex, grid, gap, sizing, overflow, position).
+/* Film Studio: LAYOUT ONLY (flex, grid, gap, sizing, overflow, position).
    Colours, fonts, borders, radii and shadows belong to src/ds/. */
 
 .fs-shell { height:100%; min-height:0; display:flex; flex-direction:column; gap:var(--gap-stack); }
@@ -75,6 +75,9 @@
 /* Hosted H3 Editor: the editor fills the Film Studio work area. */
 .cf-h3studio { display: flex; flex: 1; flex-direction: column; width: 100%; max-width: none; height: calc(100dvh - 150px); min-height: 520px; }
 .cf-h3studio__frame { flex: 1; width: 100%; min-height: 0; border: 0; display: block; }
+/* The Film Studio's bar is the editor's own (user 2026-11-30: "this area is still empty"): the workspace bar above it
+   held only density and info, so it steps back unless it shows a problem. The info opens from the editor's ... menu. */
+.cf-team__main:has(.cf-h3studio) > .ds-wsbar:not(:has(.ds-problemrow)) { display: none; }
 
 
 /* Analysis bridge inside the hosted H3 Editor. */

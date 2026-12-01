@@ -10,13 +10,20 @@ decoded and encoded again in between (an encode of the draft's video softened it
 
 It applies to Render final when the clip shows a draft whose text, camera and references are still the ones it was
 made with. A changed shot gets a fresh final, as before.
+
+Only what the timeline shows is redrawn (user 2026-11-30: "I trimmed the clip and nested it, and it still refuses"):
+the draft's latents are cut after the last frame any use of the clip shows (V1, V2, inside a nest as far as the nest
+is shown), on the latent's grid, from frame 0 so every in and out stays as it is. When even that is more than the card
+holds at the final's size, the final is drawn a little smaller, same shape, instead of refused; Export scales it.
 """
 import os
 
 try:
     from .holds import hold_path
+    from .policy import audio_ticks, legal_length, video_steps
 except ImportError:
     from holds import hold_path
+    from policy import audio_ticks, legal_length, video_steps
 
 LOADER = "700"
 # The sigmas the redraw runs (the standard draft redraws 1024 -> 1472 from 0.42 in one step, cf_studio.STANDARD_TAIL;
@@ -47,7 +54,53 @@ def source_take(project, clip, quality, active_take, root=None):
         elif str(now or "").strip() != str(then or "").strip():
             return None
     path = hold_path(os.path.join(root or output_root(), take.get("subfolder", ""), take["file"]))
-    return take if os.path.exists(path) else None
+    if not os.path.exists(path):
+        return None
+    return dict(take, cf_used=used_end(project, clip["id"]))   # a copy: the project's take stays as it is
+
+
+def used_end(project, clip_id):
+    """The frame of the clip's take after the last one the cut shows: its items on V1 and V2, and inside each nest as
+    far as that nest is shown. 0 when the clip is on no line. Pure."""
+    end = 0
+    for item in list(project.get("timeline") or []) + list(project.get("cf_v2") or []):
+        if item.get("clip") == clip_id and not item.get("cf_nest"):   # a nest's pieces are counted through its uses
+            end = max(end, int(item.get("out") or 0))
+    nests = {n.get("id"): n for n in project.get("cf_nests") or []}
+    for use in project.get("cf_nest_uses") or []:
+        for item in (nests.get(use.get("nest")) or {}).get("items") or []:
+            if item.get("clip") != clip_id:
+                continue
+            length = int(item["out"]) - int(item["in"])
+            shown = min(length, int(use.get("out") or 0) - int(item.get("start") or 0))
+            if shown > max(0, int(use.get("in") or 0) - int(item.get("start") or 0)):
+                end = max(end, int(item["in"]) + shown)
+    return end
+
+
+def window(used, total):
+    """How many frames of a take of `total` frames the final redraws: from frame 0 to the first legal length that covers
+    `used`, or the whole take. Pure."""
+    total = int(total)
+    if not used or used >= total:
+        return total
+    count = 5 + max(0, -(-(int(used) - 5) // 17)) * 17
+    return count if count < total and legal_length(count) else total
+
+
+def fit(frames, width, height):
+    """The final's size for `frames` frames: as it is when the card holds it, else the same shape a little smaller, in
+    steps of 32, the largest that fits. Pure."""
+    if not frames or frames * width * height <= FINAL_BUDGET:
+        return width, height
+    shape = float(width) / height
+    h = int(height) // 32 * 32
+    while h > 256:
+        w = int(round(h * shape / 32.0)) * 32
+        if frames * w * h <= FINAL_BUDGET:
+            return w, h
+        h -= 32
+    return int(round(256 * shape / 32.0)) * 32, 256
 
 
 # The longest redraw the 24 GB card holds at the final's size: 5 s at 1920x1088 rendered, an 8 s clip (heist D1, 192
@@ -71,14 +124,49 @@ def check_graph(graph, name="this clip"):
     check_length(int(node.get("length") or 0), int(node.get("width") or 0), int(node.get("height") or 0), name)
 
 
+def fit_fresh(graph, project, clip):
+    """A fresh final (a changed shot, or an extension, which never keeps its draft) is cut to what the cut shows and
+    fitted to the card the same way, when its end holds nothing: no pinned last frame, and not a clip that extends
+    backwards or bridges into the next (their held frames are at the end). An extension forwards keeps at least the
+    frames it holds from its source. Refused only when it still does not fit (user 2026-11-30: heist v11 D1, an
+    extension, trimmed and nested, was refused)."""
+    name = clip.get("name") or "this clip"
+    link = clip.get("link") or {}
+    if "80" in graph and "82" in graph and not clip.get("last") and link.get("mode") in (None, "extend_after"):
+        size = graph["80"]["inputs"]
+        total = int(size.get("length") or 0)
+        frames = window(used_end(project, clip["id"]), total) if total else 0
+        held = int(link.get("hold") or 0)
+        if frames and frames < held:
+            frames = window(held, total)
+        if frames:
+            for key in ("10", "80"):
+                if key in graph:
+                    graph[key]["inputs"]["length"] = frames
+            width, height = fit(frames, int(size.get("width") or 0), int(size.get("height") or 0))
+            graph["80"]["inputs"].update({"width": width, "height": height})
+            graph["82"]["inputs"].update({"width": width, "height": height})
+    check_graph(graph, name)
+    return graph
+
+
 def route(graph, take):
-    """The final's graph with its first pass replaced by the draft's saved latents. Needs the refine nodes (80-91)."""
+    """The final's graph with its first pass replaced by the draft's saved latents. Needs the refine nodes (80-91).
+    Only the frames the cut shows are redrawn (take["cf_used"], from source_take), at a size the card holds."""
     if not all(key in graph for key in ("82", "83", "90", "91")):
         return graph
     size = graph.get("80", {}).get("inputs", {})
-    check_length(int(take.get("frames") or 0), int(size.get("width") or 0), int(size.get("height") or 0), take.get("clip") or "this clip")
+    total = int(take.get("frames") or 0)
+    frames = window(take.get("cf_used") or 0, total) if total else 0
+    width, height = fit(frames, int(size.get("width") or 0), int(size.get("height") or 0))
+    for key in ("10", "80"):
+        if key in graph and frames:
+            graph[key]["inputs"]["length"] = frames
+    graph["80"]["inputs"].update({"width": width, "height": height})
+    graph["82"]["inputs"].update({"width": width, "height": height})
+    check_length(frames, width, height, take.get("clip") or "this clip")
     file = "%s/%s" % (take["subfolder"], take["file"]) if take.get("subfolder") else take["file"]
-    graph[LOADER] = {"class_type": "H3HoldLatent", "inputs": {"file": file, "which": WHICH}}
+    graph[LOADER] = {"class_type": "H3HoldLatent", "inputs": {"file": file, "which": WHICH, "frames": frames if frames < total else 0}}
     graph["82"]["inputs"]["samples"] = [LOADER, 0]
     graph["87"] = {"class_type": "ManualSigmas", "inputs": {"sigmas": TAIL}}
     graph["90"]["inputs"]["sigmas"] = ["87", 0]
@@ -92,10 +180,10 @@ def route(graph, take):
     return graph
 
 
-def hold_latent(path, which="final"):
+def hold_latent(path, which="final", frames=0):
     """The picture and sound latents a take was sampled in, as one H3 latent for the sampler. which is "final" for the
     picture after a refined take's redraw (the standard draft's 1472x832 picture as it was shown), "video" for its
-    first pass; a take without a redraw has only "video"."""
+    first pass; a take without a redraw has only "video". frames, when given, keeps only that many from the start."""
     import comfy.nested_tensor
     from safetensors import safe_open
 
@@ -105,6 +193,8 @@ def hold_latent(path, which="final"):
             raise ValueError("%s holds no whole take (saved before takes kept their latents)" % os.path.basename(path))
         video = saved.get_tensor(which if which in keys else "video").float()
         audio = saved.get_tensor("audio").float()
+    if frames and legal_length(frames):
+        video, audio = video[:, :, :video_steps(frames)], audio[..., :audio_ticks(frames)]
     return {"samples": comfy.nested_tensor.NestedTensor((video, audio))}
 
 
@@ -123,16 +213,18 @@ def node():
                 description="The latents a rendered take was sampled in, picture and sound, read from beside its video, to redraw it larger.",
                 inputs=[io.String.Input("file", tooltip="The take's video, inside the output folder; its .hold.safetensors is read."),
                         io.Combo.Input("which", options=["final", "video"], default="final",
-                                       tooltip="final: the picture after a refined take's redraw; video: its first pass.")],
+                                       tooltip="final: the picture after a refined take's redraw; video: its first pass."),
+                        io.Int.Input("frames", default=0, min=0, max=100000, optional=True,
+                                     tooltip="Keep only this many frames from the start (a legal H3 length); 0 keeps all.")],
                 outputs=[io.Latent.Output(display_name="latent")],
             )
 
         @classmethod
-        def execute(cls, file, which="final") -> io.NodeOutput:
+        def execute(cls, file, which="final", frames=0) -> io.NodeOutput:
             base = os.path.realpath(folder_paths.get_output_directory())
             path = os.path.realpath(hold_path(os.path.join(base, file)))
             if not path.startswith(base + os.sep):
                 raise ValueError("%s is not inside the output folder" % file)
-            return io.NodeOutput(hold_latent(path, which))
+            return io.NodeOutput(hold_latent(path, which, int(frames or 0)))
 
     return H3HoldLatent

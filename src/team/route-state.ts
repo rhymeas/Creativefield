@@ -41,7 +41,7 @@ export type RouteInput = {
 };
 
 /** Every hash this app opens a screen for. Anything else is a stale or mistyped link. */
-export const ROUTES = ["make", "projects", "video", "motion", "image", "imageedit", "characters", "influencer", "marketing", "remix", "audio", "3d", "nodes", "catalogue", "library", "openjutsu", "workflow", "block"];
+export const ROUTES = ["make", "chat", "projects", "video", "motion", "image", "imageedit", "characters", "influencer", "marketing", "remix", "audio", "3d", "nodes", "catalogue", "library", "openjutsu", "workflow", "block"];
 
 /** The landing page lives at #home and its sections at #home/<id>. */
 export const LANDING_HASH = "#home";

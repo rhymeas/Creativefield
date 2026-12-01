@@ -1,17 +1,18 @@
-import {isOpenJutsuAdvanced,OPENJUTSU_ADVANCED_FLASH_ID,OPENJUTSU_SCENE_GUIDE,openJutsuReferenceIssue,openJutsuSceneGuideIssue} from "../capabilities/openjutsu-advanced";
+import {isOpenJutsuAdvanced,isOpenJutsuFlash,openJutsuReferenceIssue,openJutsuSceneGuideIssue} from "../capabilities/openjutsu-advanced";
 import {SourceCredit,WorkflowDescription} from "./workflow-info";
 import {InstallNotice,type InstallJob} from "./InstallNotice";
 import {TeamMediaInput} from "./TeamMediaInput";
 import {nearestFormat,nearestSize} from "./picture-format";
 import {imageReaderName,promptStep} from "./prompt-steps";
 import {aboutTime} from "./RunDevelop";
-import {describeEndFrameMention,insertReferenceMention,modelPromptReferences,promptPicturesToSlots,promptSlotsToPictures,usesH3Prompt} from "./prompt-reference";
+import {describeEndFrameMention,insertReferenceMention,promptPicturesToSlots,promptSlotsToPictures} from "./prompt-reference";
 import {addKnownAssetDragType} from "./asset-drag";
 import {TrimToFit} from "./TrimToFit";
 import {OpenJutsuSourceSettings} from "./OpenJutsuSourceSettings";
 import {DEFAULT_MIN_FREE_SHARE} from "../capabilities/hardware";
 import {isEffectClips,isObjectSwapWorkflow,isFlashVideoCreate,routeImageToVideoDraft} from "../capabilities/tasks";
-import {endFrameControls,endFrameFinishPair,endFramePair,endFrameRoute,isEndFrameVariant,withOptionalEndImage} from "./end-frame";
+import {endFrameFinishPair,isEndFrameVariant} from "./end-frame";
+import {videoCamera,videoImagePorts,videoManifest,videoRoute,videoRunBody} from "./video-request";
 import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from "react";
 import { acceptsFile, Button, DropStack, SegmentedTabs, UploadPair, useToast, Checkbox, TextField, Collapsible, GenerateButton, Meta, Notice, Panel, PromptField, Params, ParamButton, ReferenceTray, Row, Rule, Thumb, ToggleRow, Dialog, ShimmerText, GestureStage, CameraPathPreview, LinkButton, PresetGrid, PresetCard, HowItWorks, useMediaEditor } from "../ds";
 import {readSweepFrames} from "../image/sweep-frames";
@@ -46,7 +47,7 @@ import {secondsToWanFrames} from "../workflow/build";
 import {WAN_ANIMATE_MAX_DESIRED_FRAMES} from "../capabilities/motion";
 import {reelForManifest,reelForSection} from "./reels";
 import {nativeCameraGesture,nativeCameraMoves,nativeCameraPose} from "./camera-controls";
-import {CAMERA_MOVES,cameraMovePose,cameraPair,cameraPoseMove,cameraSentence,cameraRoute as cameraPathRoute,supportsH3PromptCamera} from "./camera-route";
+import {CAMERA_MOVES,cameraMovePose,cameraPoseMove,supportsH3PromptCamera} from "./camera-route";
 import {CameraPoseField} from "../ds/CameraMovePicker";
 import {feedKind,feedScope} from "./media-feed";
 
@@ -92,14 +93,7 @@ export function motionClipNotice(seconds:number|null){
 
 export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,user,workspace,project,workers,call,canQueue,authorized,onQueued,workflowIds,modelChoice,top,initialInputs,onUseImage,workflowInfo,onWorkerSettings,onModels,onRunLocal,finish,finishPacks,layout}:{/** Make 3D: the reference panel (header, one reference slot, one detail select, Generate Mesh). Text to 3D: the reference-image step with a 3D header. */layout?:"make3d"|"text3d";workflowInfo?:ReactNode;/** Create Video: the ready finishing packs (manifest `finishStep`) the made clip can run through. */finishPacks?:CapabilityManifestV2[];/** Enhance video: one tool for several finishing packs. The tool names itself, shows its own options instead of the model picker and decides the request: step 1 here, the rest as `finish`. */finish?:ComposerFinish;initialInputs?:Record<string,string>;onUseImage?:(assetId:string)=>void;manifest:CapabilityManifestV2;catalogue:CapabilityManifestV2[];onCapability:(id:string)=>void;user:User;workspace:Workspace;project:Project;workers:Worker[];call:Call;canQueue:boolean;authorized:boolean;onQueued:()=>void;/** Restrict the workflow picker, for a workspace with clearly separated modes. */workflowIds?:string[];modelChoice?:{title:string;subtitle:string;options:TeamChoiceOption[]};/** Shown first in the panel, e.g. the Change page's choice of tool. */top?:ReactNode;/** The place that registers ComfyUI, so a missing worker can be added from here. */onWorkerSettings?:()=>void;/** The models and nodes a workflow needs, so a missing file can be added from here. */onModels?:()=>void;/** The same run on this computer, when the chosen cloud route cannot start. */onRunLocal?:()=>void}){
   /* The end image is optional on Wan 2.2 14B: it is one model for the person, with two graphs behind it. */
-  const endPair=useMemo(()=>endFramePair(chosenManifest,catalogue),[chosenManifest,catalogue]);
-  const textDeno=chosenManifest.id==="hyperflow-h3-flash-t2v"?catalogue.find(m=>m.id==="hyperflow-h3-flash-t2v-deno"&&m.coverage.local==="implemented"):undefined;
-  const manifest=useMemo(()=>{
-    const display=withOptionalEndImage(chosenManifest,endPair);
-    if(!textDeno)return display;
-    const finishes=textDeno.controls.find(control=>control.id==="quality")?.options??[];
-    return {...display,controls:display.controls.map(control=>control.id==="quality"?{...control,default:"upscale",options:["normal",...finishes]}:control)};
-  },[chosenManifest,endPair,textDeno]);
+  const {manifest,endPair,textDeno}=useMemo(()=>videoManifest(chosenManifest,catalogue),[chosenManifest,catalogue]);
   const key=draftKey(user.id,workspace.id,project.id,manifest.id);
   /* The one person on this PC has Settings; a shared workspace calls it Team settings. */
   const settingsPlace=settingsLabel(audienceOf(user));
@@ -145,11 +139,7 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
   useEffect(()=>{if(!authorized){setElements([]);return;}let current=true;void call<ReusableElement[]>(workspacePath(workspace.id,`elements?projectId=${encodeURIComponent(project.id)}`)).then(value=>{if(current)setElements(value);}).catch(e=>{if(current)setError((e as Error).message);});return()=>{current=false;};},[call,workspace.id,project.id,authorized]);
   useEffect(()=>{if(authorized)return;invalidateOperation(uploadGate.current);setBusy("");},[authorized,workspace.id,project.id,manifest.id]);
   useEffect(()=>{if(!authorized||!masked)return;let current=true;setRequirements(null);void call<{state:string;missing:string[];instructions:string}>(workspacePath(workspace.id,"masked-edit-requirements")).then(value=>{if(current)setRequirements(value);}).catch(e=>{if(current)setError((e as Error).message);});return()=>{current=false;};},[authorized,masked,call,workspace.id]);
-  const combinedVideoReferences=manifest.id==="hyperflow-h3-flash-i2v"&&!!draft.inputs.end_image&&["reference_image","reference_image_2","reference_image_3"].some(id=>draft.inputs[id]||draft.elementInputs[id]);
-  const renderEndPair=combinedVideoReferences?undefined:endFrameFinishPair(manifest,endPair,catalogue,draft.controls.quality??"upscale");
-  const usesTextFinish=manifest.id==="hyperflow-h3-flash-t2v"&&["upscale","hd-upscale"].includes(String(draft.controls.quality));
-  const textFinish=usesTextFinish?textDeno:undefined;
-  const executionManifest=manifest.id==="hyperflow-h3-flash-i2v"&&draft.inputs.end_image&&renderEndPair?renderEndPair:textFinish??manifest;
+  const {combinedVideoReferences,renderEndPair,usesTextFinish,textFinish,executionManifest}=videoRoute(manifest,catalogue,endPair,textDeno,draft);
   const workerId=composerReadyWorker(executionManifest,workers,draft.presetId,preferredWorkerId);
   const worker=workers.find(w=>w.id===workerId);
   const readiness=worker?workerReadiness(executionManifest,worker,undefined,draft.presetId):bestWorkerReadiness(executionManifest,workers,undefined,draft.presetId);
@@ -248,15 +238,11 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
   const unresolved=manifest.inputs.filter(p=>draft.inputs[p.id]&&!assets.some(a=>a.id===draft.inputs[p.id]&&assetMatchesPort(a,p)));
   const unresolvedElements=manifest.inputs.filter(port=>{const binding=draft.elementInputs[port.id];if(!binding)return false;const element=elements.find(item=>item.id===binding.elementId),asset=element?.assets.find(item=>item.id===binding.assetId);return !asset||!assetMatchesPort(asset,port);});
   const source=contract?assets.find(a=>a.id===draft.inputs[contract.sourceInput]):undefined;
-  const cameraRoute=(manifest.id==="wan22-i2v-14b"&&manifest.controls.some(c=>c.id==="prompt"))||supportsH3PromptCamera(manifest);
+  const {cameraRoute,cameraMoves,cameraPathModel}=videoCamera(chosenManifest,manifest,catalogue,draft);
   const nativeMoves=nativeCameraMoves(manifest);
   const nativeCamera=nativeMoves.length>0;
   const nativePoseControl=manifest.controls.find(c=>c.id==="camera_pose");
   const nativeSpeedControl=manifest.controls.find(c=>c.id==="speed"&&!c.disabledReason);
-  const cameraMoves=supportsH3PromptCamera(manifest)?CAMERA_MOVES:CAMERA_MOVES.filter(move=>move.id!=="static");
-  const cameraMoveInfo=cameraMoves.find(move=>move.id===cameraMove);
-  const cameraPathModel=cameraRoute?cameraPair(chosenManifest,catalogue):undefined;
-  const cameraInstruction=cameraRoute&&draft.cameraPose?cameraSentence(draft.cameraPose):cameraRoute&&cameraMoveInfo?`Camera move: ${cameraMoveInfo.instruction}`:"";
   const cameraSource=cameraRoute||nativeCamera?assets.find(a=>a.id===draft.inputs.start_image):undefined;
   const motionRoute=manifest.category==="motion"&&manifest.inputs.some(port=>port.id==="motion_video");
   const drivingClip=motionRoute&&!files.motion_video?assets.find(asset=>asset.id===draft.inputs.motion_video&&asset.project_id===project.id&&asset.media_type==="video"):undefined;
@@ -281,11 +267,11 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
   const trackingReady=!!maskCreator&&workers.some(candidate=>workerReadiness(maskCreator,candidate).state==="ready");
   const useTracking=trackingReady&&maskMethod==="track";
   const invalidMask=masked&&!!selectedMask&&!matchingMask(selectedMask,source,project.id,manifest);
-  const openJutsuFlash=manifest.id===OPENJUTSU_ADVANCED_FLASH_ID;
+  const openJutsuFlash=isOpenJutsuFlash(manifest.id);
   const openJutsuClip=isOpenJutsuAdvanced(manifest.id)?assets.find(asset=>asset.id===draft.inputs.source_video):undefined;
   const referencePorts=manifest.inputs.filter(port=>port.type==="image"&&/reference/i.test(port.id));
   const openReferencePorts=referencePorts.filter(port=>!draft.inputs[port.id]&&!draft.elementInputs[port.id]),emptyReference=openReferencePorts[0];
-  const sceneGuide=openJutsuFlash?manifest.inputs.find(port=>port.id===OPENJUTSU_SCENE_GUIDE):undefined;
+  const {sceneGuide,imagePorts}=videoImagePorts(manifest);
   const sceneGuideSelected=!!sceneGuide&&!!(draft.inputs[sceneGuide.id]||draft.elementInputs[sceneGuide.id]);
   const referenceIssue=openJutsuFlash?openJutsuReferenceIssue(
     referencePorts.map(port=>!!(draft.inputs[port.id]||draft.elementInputs[port.id])),
@@ -296,7 +282,6 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
   const locked=!!pending||!canQueue||!!busy||trackingBusy||multiEditBusy||correctionBusy;
   useEffect(()=>{if(locked)setAdvancedOpen(false);},[locked]);
   /* @Image N: picture inputs count in order, so the first picture is @Image 1, the second @Image 2 (user feature, 2026-10-30). */
-  const imagePorts=manifest.inputs.filter(port=>port.type==="image"&&port!==sceneGuide);
   const mentionLabels=imagePorts.map((_,index)=>`@Image ${index+1}`);
   function mentionImage(portId:string){if(locked)return;const index=imagePorts.findIndex(port=>port.id===portId);if(index<0)return;const label=manifest.id==="hyperflow-h3-flash-i2v"&&portId==="end_image"?"the end frame":mentionLabels[index];const area=promptArea.current,value=String(draft.controls.prompt??""),inserted=insertReferenceMention(value,area?.selectionStart??value.length,area?.selectionEnd??value.length,label);setPromptOn(true);changeControl("prompt",inserted.value);requestAnimationFrame(()=>{promptArea.current?.focus();promptArea.current?.setSelectionRange(inserted.caret,inserted.caret);});}
   function changeControl(id:string,value:string|number|boolean){if(locked)return;setDraft(d=>({...d,controls:{...d.controls,[id]:value}}));}
@@ -326,20 +311,12 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
     if(!pending&&usesTextFinish&&!textFinish){setError("Deno upscale is unavailable on this setup. Choose Normal or install the required workflow.");return;}
     setBusy("queue");setError("");setSaved("");
     const consent={...(webcamSelected?{webcam:true}:{}),...(manifest.voiceContract?{voice:voiceConsent}:{})};
-    /* A switched-off prompt is not sent: an empty text is a run without words, not an example prompt. */
-    const rawControls=promptOptional(manifest)&&!promptOn?{...draft.controls,prompt:""}:draft.controls;
-    const endSlot=imagePorts.findIndex(port=>port.id==="end_image")+1;
-    const writtenControls=manifest.id==="hyperflow-h3-flash-i2v"&&typeof rawControls.prompt==="string"?{...rawControls,prompt:describeEndFrameMention(rawControls.prompt,endSlot,!!draft.inputs.end_image)}:rawControls;
-    const availableImages=imagePorts.flatMap((port,index)=>draft.inputs[port.id]||draft.elementInputs?.[port.id]?[index+1]:[]);
-    const referenceControls=!isOpenJutsuAdvanced(manifest.id)&&typeof writtenControls.prompt==="string"&&/@Image\s*\d/i.test(writtenControls.prompt)?{...writtenControls,prompt:modelPromptReferences(writtenControls.prompt,usesH3Prompt(manifest)?"h3":"plain",availableImages)}:writtenControls;
-    const controls=endFrameControls(manifest,renderEndPair,draft.inputs,referenceControls);
     /* Every new request gets a fresh seed; a retried pending intent keeps the seed it was saved with. */
-    if(seed&&!pending){const nextSeed=Math.floor(Math.random()*2147483647);controls[seed.id]=nextSeed;setDraft(d=>({...d,controls:{...d.controls,[seed.id]:nextSeed}}));}
-    const path=cameraMove&&cameraPathModel&&!draft.inputs.end_image&&!imagePorts.some(port=>/reference/i.test(port.id)&&(draft.inputs[port.id]||draft.elementInputs[port.id]))?cameraPathRoute(cameraPathModel,cameraMove,draft.inputs,controls):undefined;
+    const nextSeed=seed&&!pending?Math.floor(Math.random()*2147483647):undefined;
+    if(seed&&nextSeed!==undefined)setDraft(d=>({...d,controls:{...d.controls,[seed.id]:nextSeed}}));
     const finishRequest=!pending&&finish?finish.request():undefined;
     if(finish&&!pending&&!finishRequest){setBusy("");setError("Choose at least one step.");return;}
-    const intent=pending??(finishRequest?submissionIntent({projectId:project.id,workerId,capabilityId:finishRequest.capabilityId,version:finishRequest.version,routeId:"local",inputs:draft.inputs,elementInputs:draft.elementInputs,controls:finishRequest.controls,audioPolicy:finishRequest.audioPolicy,...(finishRequest.finish?.length?{finish:finishRequest.finish}:{})}):undefined)??submissionIntent({projectId:project.id,workerId,...(path?{capabilityId:path.capabilityId,version:path.version,inputs:path.inputs}:textFinish?{capabilityId:textFinish.id,version:textFinish.version,inputs:draft.inputs}:(({capabilityId,version,inputs})=>({capabilityId,version,inputs}))(endFrameRoute(manifest,renderEndPair,draft.inputs))),routeId:"local",elementInputs:draft.elementInputs,controls:path?path.controls:cameraInstruction?{...controls,prompt:`${cameraInstruction}\n\n${String(controls.prompt??"").trim()}`.trim()}:controls,...(draft.presetId?{presetId:draft.presetId}:{}),audioPolicy:draft.audioPolicy,...(Object.keys(consent).length?{consent}:{}),
-      ...(afterSteps.length?{finish:afterSteps.map(({capabilityId,controls})=>({capabilityId,controls}))}:{})});
+    const intent=pending??(finishRequest?submissionIntent({projectId:project.id,workerId,capabilityId:finishRequest.capabilityId,version:finishRequest.version,routeId:"local",inputs:draft.inputs,elementInputs:draft.elementInputs,controls:finishRequest.controls,audioPolicy:finishRequest.audioPolicy,...(finishRequest.finish?.length?{finish:finishRequest.finish}:{})}):undefined)??submissionIntent(videoRunBody({chosen:chosenManifest,catalogue,draft,projectId:project.id,workerId,promptOn,seed:nextSeed,consent,finish:afterSteps.map(({capabilityId,controls})=>({capabilityId,controls}))}));
     saveIntent(intent);
     try {await call<{id:string}>(workspacePath(workspace.id,"runs"),"POST",intent);saveIntent(null);setSaved(`Started · ${new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}`);setRunVersion(v=>v+1);onQueued();}
     catch(e){setError((e as Error).message);if(e instanceof ApiError&&e.status>=400&&e.status<500&&e.status!==401&&e.status!==409)saveIntent(null);}

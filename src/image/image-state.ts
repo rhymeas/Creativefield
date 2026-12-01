@@ -156,6 +156,16 @@ export function bypassFiboPromptEnhancer(manifest:CapabilityManifestV2,draft:Ima
 }
 
 /** The run Image create posts: the draft's project pictures and the saved character on a reference port. */
+/** One body per image: a run-count model gets one run per image, and the same key with a suffix keeps a retried click idempotent. */
+export function imageRunBodies(
+  target: { projectId: string; workerId: string; idempotencyKey: string; routeId: string },
+  manifest: CapabilityManifestV2,
+  draft: ImageDraft,
+) {
+  const drafts = imageRunDrafts(manifest, draft);
+  return drafts.map((each, index) => imageRunBody({...target, idempotencyKey: drafts.length > 1 ? `${target.idempotencyKey}-${index + 1}` : target.idempotencyKey}, manifest, each));
+}
+
 export function imageRunBody(
   target: { projectId: string; workerId: string; idempotencyKey: string; routeId: string },
   manifest: CapabilityManifestV2,

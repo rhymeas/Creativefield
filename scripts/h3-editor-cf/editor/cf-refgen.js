@@ -58,6 +58,13 @@ const KINDS = [
 ];
 const MODELS = [["h3", "H3 Image"], ["klein", "FLUX 3 Klein"], ["qwen", "Qwen Image 2.1"]];
 
+/** The words a reference of this kind is drawn from (the viewer's New draws with them too, cf-viewertools.js);
+ *  an unknown kind, such as a frame, takes the words as they are. Pure. */
+export function wordsFor(kind, looks) {
+  const found = KINDS.find(([id]) => id === kind);
+  return found ? found[3](looks) : String(looks || "");
+}
+
 let bubble = null;
 const close = () => { bubble?.remove(); bubble = null; document.removeEventListener("pointerdown", outside, true); };
 function outside(event) { if (bubble && !bubble.contains(event.target) && !bubble.dataset.busy) close(); }

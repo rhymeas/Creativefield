@@ -25,9 +25,28 @@ export async function load(id) {
       const reply = await fetch(new URL("./cf-workflows/" + id + "/" + file, import.meta.url));
       if (!reply.ok) throw new Error("The workflow " + id + " is not installed in the editor; run scripts/h3-editor-cf/apply.py.");
       return reply.json();
-    })).then(([manifest, template]) => ({ id, manifest, template })).catch((error) => { cache.delete(id); throw error; }));
+    })).then(async ([manifest, template]) => ({ id, manifest, template: preferEncoder(template, ...(await encoders())) }))
+      .catch((error) => { cache.delete(id); throw error; }));
   }
   return cache.get(id);
+}
+
+// The H3 32B text encoder the app prefers (native-workflows/h3-text-encoders.json,), as the server does
+// (memory-guard.ts preferInstalledEncoder): a CLIPLoader naming any of them gets the first one this ComfyUI has.
+let preferred = null;
+function encoders() {
+  preferred ||= Promise.all([
+    fetch(new URL("./cf-workflows/h3-text-encoders.json", import.meta.url)).then((r) => (r.ok ? r.json() : { order: [] })).then((j) => j.order || []),
+    fetch("/object_info/CLIPLoader").then((r) => (r.ok ? r.json() : {})).then((j) => j?.CLIPLoader?.input?.required?.clip_name?.[0] || []),
+  ]).catch(() => [[], []]);
+  return preferred;
+}
+export function preferEncoder(graph, order, installed) {
+  const pick = order.find((name) => installed.includes(name));
+  for (const node of Object.values(graph)) {
+    if (pick && node.class_type === "CLIPLoader" && order.includes(node.inputs?.clip_name)) node.inputs.clip_name = pick;
+  }
+  return graph;
 }
 
 // Takes a node out and every input that read it.

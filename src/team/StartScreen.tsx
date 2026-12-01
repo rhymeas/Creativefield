@@ -4,7 +4,7 @@ import {Block,Button,EmptyState,Hero,RotatingVideo,PresetCard,PresetGrid,SearchF
 import {Box,Brush,Camera,Clapperboard,Film,Flame,Footprints,ImagePlus,Maximize2,MessageCircle,Palette,RotateCw,Shapes,UserRound,UserRoundPen} from "lucide-react";
 import {POOL_VIDEOS} from "./reels";
 import {LOAD_TURN} from "./reload-turn";
-import {START_GROUPS,matchTasks,type StartTask,type StartTaskId} from "./start-tasks";
+import {START_GROUPS,leadFeatured,matchTasks,type StartTask,type StartTaskId} from "./start-tasks";
 
 const ICONS:Record<StartTaskId,ReactNode>={
   ad:<Camera size={20}/>,block:<Camera size={20}/>,"effect-clips":<Flame size={20}/>,"swap-person":<UserRoundPen size={20}/>,"copy-moves":<Footprints size={20}/>,"new-look":<Palette size={20}/>,"swap-thing":<Shapes size={20}/>,
@@ -35,7 +35,7 @@ export function StartScreen({tools,onOpen,hosted=false}:{tools:StartTask[];onOpe
     </Toolbar>
     {shown.length===0?<EmptyState title="No tool matches." action={<Button variant="ghost" onClick={()=>setQuery("")}>Show all tools</Button>}/>:
     <div className="cf-start__tools"><Block label={group}><PresetGrid label={group}>
-      {START_GROUPS.flatMap(g=>shown.filter(t=>t.group===g&&(group==="All"||group===g))).map(t=>{const at=shown.indexOf(t),turn=pool.length?pool.slice((at*3+LOAD_TURN)%pool.length).concat(pool.slice(0,(at*3+LOAD_TURN)%pool.length)):[],entry=examples[t.id],file=typeof entry==="string"?entry:entry?.image,before=typeof entry==="object"&&entry?.before?`/examples/${entry.before}`:undefined,own=file?`/examples/${file}`:t.thumb;return <PresetCard key={t.id} size="tool" featured={t.featured} promo={t.promo} video={t.video} before={before} thumb={own??turn[0]} thumbs={turn} label={t.label} hint={t.text} icon={ICONS[t.id]} onSelect={()=>{if(onOpen)onOpen(t);else location.hash=t.href.slice(1);}}/>;})}
+      {leadFeatured(START_GROUPS.flatMap(g=>shown.filter(t=>t.group===g&&(group==="All"||group===g)))).map(t=>{const at=shown.indexOf(t),turn=pool.length?pool.slice((at*3+LOAD_TURN)%pool.length).concat(pool.slice(0,(at*3+LOAD_TURN)%pool.length)):[],entry=examples[t.id],file=typeof entry==="string"?entry:entry?.image,before=typeof entry==="object"&&entry?.before?`/examples/${entry.before}`:undefined,own=file?`/examples/${file}`:t.thumb;return <PresetCard key={t.id} size="tool" featured={t.featured} promo={t.promo} video={t.video} before={before} thumb={own??turn[0]} thumbs={turn} label={t.label} hint={t.text} icon={ICONS[t.id]} onSelect={()=>{if(onOpen)onOpen(t);else location.hash=t.href.slice(1);}}/>;})}
     </PresetGrid></Block></div>}
   </div>;
 }

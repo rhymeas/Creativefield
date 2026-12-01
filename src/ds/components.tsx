@@ -3,6 +3,7 @@ import {EXAMPLE_DRAG,readExampleFile} from "./example-media";
 import { isTopmostModal,useModalFocus } from "./useModalFocus";
 import { adjacentMedia,MediaSequence,MediaSequenceContext,type MediaDirection } from "./MediaSequence";
 import {useDragDismiss,useSwipeClose} from "./gestures";
+import {MediaQuickTools,MediaToolbar,MediaToolChooser,type MediaQuickStart} from "./MediaToolbar";
 import {linkMediaPlayback} from "./linked-playback";
 import {useMasonry} from "./masonry";
 import {VIEWER_FIT,panViewer,wheelZoomFactor,zoomViewer,type ViewerTransform} from "./viewer-zoom";
@@ -32,7 +33,7 @@ import {
   type PointerEventHandler,
 } from "react";
 import {createPortal} from "react-dom";
-import { AlertCircle, Trash2, ArrowLeftRight, ArrowUpRight, Repeat, Crop, Download, ImagePlus, LayoutGrid, Pencil, Grid3X3, Menu as GripIcon, Link2, Pause, Play, ArrowRight, Check, Copy, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, ImageIcon, Info, Maximize2, Music2, Plus, Search, Sparkles, Video, X } from "lucide-react";
+import { AlertCircle, Trash2, ArrowLeftRight, Repeat, Download, Pencil, Grid3X3, Menu as GripIcon, Link2, Pause, Play, ArrowRight, Check, Copy, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, ImageIcon, Info, Maximize2, Music2, Plus, Search, Sparkles, Video, X } from "lucide-react";
 
 const cx = (...c: Array<string | false | null | undefined>) => c.filter(Boolean).join(" ");
 
@@ -3498,9 +3499,9 @@ function useSurfacePreview<T extends HTMLElement=HTMLDivElement>(options:{info?:
 }
 
 /* Full preview shares image crop and the app's existing editor routes. Cropping always saves a copy. */
-export function MediaViewer({ open, src, name, onClose, actions, onActivate, mediaType = "image",onCrop,compare,info,onRecreate,onDelete,onNavigate }: { /** Recreate for media that is not a run of this project (an example): opens its tool with the same inputs. */ onRecreate?: () => Promise<void> | void; /** Deletes this file after the confirm in the full view; the viewer closes on success. */ onDelete?: () => Promise<void> | void; open: boolean; src: string; name: string; onClose: () => void; actions?: ReactNode; onActivate?: () => void; mediaType?: "image" | "video";onCrop?:SaveCrop;compare?:{src:string;name:string};
-  /** Move within the collection that opened this viewer. */
-  onNavigate?:(direction:MediaDirection)=>void;
+export function MediaViewer({ open, src, name, onClose, actions, onActivate, mediaType = "image",onCrop,compare,info,onRecreate,onDelete,onNavigate,opening }: { /** Recreate for media that is not a run of this project (an example): opens its tool with the same inputs. */ onRecreate?: () => Promise<void> | void; /** Deletes this file after the confirm in the full view; the viewer closes on success. */ onDelete?: () => Promise<void> | void; open: boolean; src: string; name: string; onClose: () => void; actions?: ReactNode; onActivate?: () => void; mediaType?: "image" | "video";onCrop?:SaveCrop;compare?:{src:string;name:string};
+  /** Move within the collection that opened this viewer. */ onNavigate?:(direction:MediaDirection)=>void;
+  /** Open straight in Quick crop or Annotate. */ opening?:MediaQuickStart;
   /** How this was made (mode, prompt, model, quality, references), in a column beside the media. */
   info?: ReactNode }) {
   const panel = useRef<HTMLDivElement>(null);
@@ -3521,6 +3522,7 @@ export function MediaViewer({ open, src, name, onClose, actions, onActivate, med
   /* Opening the full view starts its video; the small previews stay paused (the click opens, it does not preview). */
   useEffect(()=>{if(!open||mediaType!=="video")return;const frame=requestAnimationFrame(()=>{void primary.current?.play().catch(()=>{});});return()=>cancelAnimationFrame(frame);},[open,src,mediaType,compare?.src]);
   useEffect(()=>{const revision=++generation.current;setResult(null);setCrop(null);setAnnotationOpen(false);setBusy(false);setError("");start.current=null;return()=>{if(generation.current===revision)generation.current++;urls.current.forEach(url=>URL.revokeObjectURL(url));urls.current=[];};},[open,src]);
+  useEffect(()=>{if(open&&opening)quick(opening);},[open,opening,src]);
   const current=result??{src,name};
   /* A new picture, a crop or a closed view starts at fit; the wheel zoom never carries over. */
   useEffect(()=>{setView(VIEWER_FIT);pan.current=null;fit.current=null;pairFit.current=null;},[open,src,current.src,showCompare]);
@@ -3576,6 +3578,7 @@ export function MediaViewer({ open, src, name, onClose, actions, onActivate, med
       setCrop(null);
     }catch(cause){if(revision===generation.current)setError((cause as Error).message);}finally{if(revision===generation.current)setBusy(false);}
   }
+  const quick=(mode:MediaQuickStart)=>{fit.current=null;setView(VIEWER_FIT);if(mode==="crop")setCrop({x:.05,y:.05,w:.9,h:.9});else setAnnotationOpen(true);}; /* Quick crop and Annotate open their mode here; `opening` starts the viewer in one (the Simple chat's quick tools). */
   async function edit(intent:"edit"|"modify"){
     if(!editor.onEdit||busy)return;setBusy(true);setError("");
     const revision=generation.current;
@@ -3626,9 +3629,7 @@ export function MediaViewer({ open, src, name, onClose, actions, onActivate, med
         </div>}
         <div className="ds-viewer__actions">
           {crop?<><Button disabled={busy||!crop.w||!crop.h} onClick={()=>void applyCrop()}>Apply crop</Button><Button disabled={busy} onClick={()=>setCrop(null)}>Cancel crop</Button></>:<>
-          {mediaType==="image"&&<Button disabled={busy} onClick={()=>{fit.current=null;setView(VIEWER_FIT);setCrop({x:.05,y:.05,w:.9,h:.9});}}><Crop size={14}/>Quick crop</Button>}
-          {mediaType==="image"&&editor.onEdit&&editor.canAnnotate&&<Button disabled={busy} onClick={()=>{fit.current=null;setView(VIEWER_FIT);setAnnotationOpen(true);}}>Annotate</Button>}
-          {mediaType==="image"&&editor.onEdit&&<Button disabled={busy} onClick={()=>void edit("modify")}><Sparkles size={14}/>Modify with AI</Button>}
+          {mediaType==="image"&&<MediaQuickTools busy={busy} canAnnotate={!!editor.onEdit&&!!editor.canAnnotate} onStart={quick} onModify={editor.onEdit?()=>void edit("modify"):undefined}/>}
           {compare&&<Button aria-pressed={showCompare} onClick={()=>setShowCompare(value=>!value)}><ArrowLeftRight size={14}/>Compare</Button>}
           {mediaType==="video"&&compare&&showCompare&&<Tooltip content={playbackHint||"Playback is linked by elapsed time over the shared duration. Unlink to inspect each clip independently."}><Button aria-pressed={linked} onClick={()=>setLinked(value=>!value)}><Link2 size={14}/>{linked?"Unlink playback":"Link playback"}</Button></Tooltip>}
           {result&&<LinkButton href={result.src} download={result.name}>Download crop</LinkButton>}
@@ -3645,18 +3646,11 @@ export function MediaViewer({ open, src, name, onClose, actions, onActivate, med
       <aside className="ds-viewer__panel" data-details-open={detailsOpen||undefined} aria-label="Actions for this media" onMouseDown={event=>{if(event.target===event.currentTarget)onClose();}}>
         <div className="ds-viewer__info" onMouseDown={event=>{if(event.target===event.currentTarget)onClose();}}>{info??(generationInfo?<MediaViewerInfo {...generationInfo}/>:<MediaViewerInfo facts={[{label:"Name",value:current.name}]}/>)}</div>
         <div className="ds-viewer__tools">
-          {/* One row (rule 67): Recreate is the yellow call to action; the rest are quiet icons with their names as tooltips. */}
-          {(generationInfo?.recreate??onRecreate)&&<Button variant="brand" disabled={busy} onClick={()=>void go((generationInfo?.recreate??onRecreate)!)}><Repeat size={14}/>Recreate</Button>}
-          {tools?.animate&&mediaType==="image"&&<IconButton label="Animate" disabled={busy} onClick={()=>void go(tools.animate!)}><Video size={14}/></IconButton>}
-          {editor.onEdit&&<IconButton label="Edit" disabled={busy} onClick={()=>void edit("edit")}><Pencil size={14}/></IconButton>}
-          {!!tools?.openIn?.length&&<IconButton label="Open in" disabled={busy} onClick={()=>setChooser("openIn")}><LayoutGrid size={14}/></IconButton>}
-          {!!tools?.reference?.length&&<IconButton label="Use as reference" disabled={busy} onClick={()=>tools.reference!.length===1?void go(tools.reference![0].run):setChooser("reference")}><ImagePlus size={14}/></IconButton>}
-          {tools?.upscale&&<Button variant="secondary" disabled={busy} onClick={()=>void go(tools.upscale!)}><ArrowUpRight size={14}/>Upscale</Button>}
-          <a className="ds-iconbtn" href={tools?.downloadHref??current.src} download={current.name} aria-label="Download" title="Download"><Download size={14}/></a>
-          {onDelete&&<IconButton label="Delete" disabled={busy||deleting} onClick={()=>setRemoving(true)}><Trash2 size={14}/></IconButton>}
+          <MediaToolbar tools={tools} mediaType={mediaType} src={current.src} name={current.name} busy={busy||deleting} recreate={generationInfo?.recreate??onRecreate}
+            onEdit={editor.onEdit?()=>void edit("edit"):undefined} onRun={run=>void go(run)} onChoose={setChooser} onDelete={onDelete?()=>setRemoving(true):undefined}/>
         </div>
       </aside>
-      {chooser&&tools&&<ChoiceDialog open title={chooser==="openIn"?"Open in":"Use as reference in"} options={(tools[chooser]??[]).map(choice=>({value:choice.id,label:choice.label,note:choice.note,icon:choice.icon}))} onPick={id=>{const choice=tools[chooser]?.find(item=>item.id===id);setChooser(null);if(choice)void go(choice.run);}} onClose={()=>setChooser(null)}/>}
+      <MediaToolChooser tools={tools} which={chooser} onRun={run=>void go(run)} onClose={()=>setChooser(null)}/>
     </div>,
     document.body,
   );
@@ -4198,9 +4192,9 @@ export function SearchField({ label, value, onChange, placeholder }: { label: st
 }
 
 /* ItemList / ListItem: a list of things you can open (workflows, projects). Icon, title, one line, facts, state. */
-export function ItemList({ children, label }: { children: ReactNode; label: string }) {
+export function ItemList({ children, label, compact }: { children: ReactNode; label: string; /** Sidebar rows (Simple mode's projects and chats): no card behind each row. */ compact?: boolean }) {
   return (
-    <div className="ds-itemlist" role="list" aria-label={label}>
+    <div className={cx("ds-itemlist", compact && "ds-itemlist--compact")} role="list" aria-label={label}>
       {children}
     </div>
   );

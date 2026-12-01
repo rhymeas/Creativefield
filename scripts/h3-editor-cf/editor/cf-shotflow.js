@@ -4,7 +4,10 @@
 //   as in Premiere Pro: a clip whose start has scrolled out of view can still be trimmed left.
 // - An empty clip asks what it is: selecting one with a click opens Write, every time, until it has text.
 // - A gap before or after a clip that is not rendered yet offers "Add a shot" where a bridge cannot be made.
-// - Ctrl+C / Ctrl+V and Alt-drag copy a clip on the timeline.
+// - Ctrl+C / Ctrl+V and Alt-drag copy a clip on the timeline; Ctrl+V also pastes a clip copied in another project
+//   (cf-clipboard.js), where the pointer is over the timeline.
+
+import * as board from "./cf-clipboard.js";
 
 let tools = null;   // () => the editor's toolbox (cfTools), from editor.js
 export const bind = (get) => { tools = get; };
@@ -75,9 +78,11 @@ export function watchEmpty() {
 export function gapLabel(bridgeable) {
   return bridgeable ? "Generate a bridge" : "Add a shot";
 }
-export function addShot(before, after, t) {
+// With `wanted` seconds (the + on a cut, cf-cutplus.js) the shot has that length and the clips after it make room
+// (placeOnTimeline settles them); without, it fills the gap.
+export function addShot(before, after, t, wanted = null) {
   const start = t.itemEnd(before);
-  const seconds = Math.max(1, Math.min(10, Math.round((after.start - start) / t.FPS)));
+  const seconds = wanted ?? Math.max(1, Math.min(10, Math.round((after.start - start) / t.FPS)));
   t.checkpoint();
   const clip = { id: t.uid("c"), name: "Clip " + (t.state.project.clips.length + 1), action: "", camera: "", speaker: "", dialogue: "",
     sound: "", music: "", seconds, takes: [], active: null, cast: t.refs.allRefIds(t.state.project) };
@@ -103,6 +108,7 @@ export function insertPoint(at, items, itemEnd) {
 export function duplicate(item, at, t) {
   const clip = t.clipOf(item.clip);
   if (!clip) return t.toast("The clip of that copy is gone.", true);
+  if (t.state.project.cf_picture_lock) return t.toast("V1 is locked. Click V1 at the left to unlock it.");
   t.checkpoint();
   const timeline = t.state.project.timeline;
   const where = insertPoint(at, timeline, t.itemEnd);
@@ -115,7 +121,30 @@ export function duplicate(item, at, t) {
   t.renderAll();
   t.toast("Copy of " + clip.name + " placed at " + (where / t.FPS).toFixed(1) + " s.", false, t.undoAction);
 }
-let copied = null;
+// A clip copied in another project: it joins this project's clips, with its cast (cf-clipboard.adopt), and is placed
+// like a duplicate.
+export function adoptPasted(data, at, t) {
+  if (t.state.project.cf_picture_lock) return t.toast("V1 is locked. Click V1 at the left to unlock it.");
+  if (data.item.cf_use) return t.toast("A nest pastes only in its own project.", true);
+  t.checkpoint();
+  const project = t.state.project;
+  const { clip, item, cast } = board.adopt(data, project, t.uid);
+  if (cast.length) project.cast = [...(project.cast || []), ...cast];
+  project.clips.push(clip);
+  const bin = t.selectedBin?.();
+  if (bin) clip.bin = bin.id;
+  const timeline = project.timeline;
+  const spot = insertPoint(at, timeline, t.itemEnd);
+  item.start = t.sceneEnd();
+  timeline.push(item);
+  t.rippleMove(item, spot);
+  Object.assign(t.state, { item: item.id, clip: clip.id });
+  t.save();
+  t.renderAll();
+  const brought = cast.length ? ", with " + cast.map((c) => c.name).join(", ") : "";
+  t.toast("Pasted " + clip.name + " at " + (spot / t.FPS).toFixed(1) + " s" + brought + ".", false, t.undoAction);
+}
+
 export function watchClipboard() {
   document.addEventListener("keydown", (event) => {
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
@@ -127,12 +156,18 @@ export function watchClipboard() {
     if (key === "c") {
       const item = (t.state.project.timeline || []).find((i) => i.id === t.state.item);
       if (!item) return;
+      const clip = t.clipOf(item.clip);
+      if (!clip) return;
       event.preventDefault();
-      copied = JSON.parse(JSON.stringify(item));
-      t.toast("Copied " + (t.clipOf(item.clip)?.name || "the clip") + ". Put the playhead where it goes and press Ctrl+V.");
-    } else if (copied) {
+      board.keep(board.pack(item, clip, t.state.project, t.state.folder));
+      t.toast("Copied " + clip.name + ". Point at the timeline, here or in another project, and press Ctrl+V.");
+    } else {
+      const data = board.kept();
+      if (!data || !t.state.project) return;
       event.preventDefault();
-      duplicate(copied, t.state.playhead || 0, t);
+      const at = board.where(t);
+      if (data.from === t.state.folder && t.clipOf(data.item.clip)) duplicate(data.item, at, t);
+      else adoptPasted(data, at, t);
     }
   });
 }

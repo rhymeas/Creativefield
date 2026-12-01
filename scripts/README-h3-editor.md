@@ -71,6 +71,71 @@ Restart the HyperFlow worker afterwards and verify `http://127.0.0.1:8309/h3take
     a location keeps its place and layout with the camera free; a look gives light, colours and grade without its
     content; an outfit is worn by the one person in the shot. A clip of people only keeps the editor's own prompt.
     Role wording adapted from BExplains MiniMax H3 RefPacks (MIT).
+  - **Paste a picture into What happens** (Ctrl+V in the shot's text): it becomes a reference of that shot at once and
+    its `@Name` goes in at the caret, ready to render (`cf-refs.pasteReference`, `cf-mentions.attach`). When the local
+    model sorts it into another kind (Person 3 -> Location 1), every mention follows. Text pastes are unchanged.
+  - **Point and paste a picture** into any picture box (first and last frame and the others that take a drop): Ctrl+V
+    while the pointer is over it, handled like a drop (`editor/cf-paste.js`).
+  - **A shot between two touching clips** (`editor/cf-cutplus.js`): near a cut on Picture 1 a dark line and a + show;
+    the + opens a menu with Bridge from A into B (when both are rendered) and New 3 s shot here (the clips after it
+    make room, Write opens); extra sounds, VFX clips and Picture 2 after the cut move along (`cf-timeline.carry`), a
+    locked line stays. Gaps keep their own button; cuts inside a nest and a locked line have none.
+  - **Full view of a reference or frame** (`editor/cf-viewertools.js`): a prompt field; Edit changes the picture as the
+    words say (MiniMax H3 Image with it as reference 1, its own shape, 6 MP), New draws a fresh one with the reference's
+    template (`cf-refgen.wordsFor`); Crop keeps a dragged frame. Each replaces the picture at once (undo brings it back).
+  - **Calm panels** (theme + `editor/cf-hints.js`, `editor/cf-sections.js`): thin sliders with a small knob, airy text
+    fields, smaller chips; every description (`p.hint`, `p.help`, the colour card's text, the interpreter line) folds
+    behind an "i" at the right of its box (a paragraph with a button or link stays); every right-panel section folds by
+    its heading, kept by name. A group of tabs moves whole by the grip at the right of its tabs (`cf-dock.moveGroup`).
+  - **Copy a clip into another project** (`editor/cf-clipboard.js`, `cf-shotflow.watchClipboard`): Ctrl+C keeps the clip,
+    its timeline trim and its cast in localStorage; Ctrl+V in another project (or tab) adds it where the pointer is over
+    the timeline, else at the playhead, between clips, with the later clips making room. Its cast maps onto the
+    project's own members (same catalog entry, then same name); the others come along. Takes stay in their folder.
+  - **Premiere-style timeline editing** (`editor/cf-timeline.js`, hooks in `hooks_timeline.py`): Shift-click and a
+    marquee on empty track space select several clips (Ctrl+A all), and dragging one moves the whole selection. A whole
+    clip (or selection) dragged over others goes in where a blue line shows, on the cut nearest its leading edge, and
+    pushes them aside; with Ripple on, the hole it left closes (`editor/cf-insert.js`). Dropped on free space it stays
+    where it is. Only an edge trim covers a neighbour (overwrite: the one underneath is trimmed, split or taken out); Ctrl-drag inserts,
+    Alt+Shift-drag swaps. **Ripple** (toggle beside Close gap, on by default) makes Delete and edge trims close the
+    space they leave. Close gap or **G** closes every gap on the track; **C** cuts at the playhead. A trim or a covered
+    part only moves the item's `in`/`out` window into its take, so dragging the edge back restores it at any time.
+    **Nested clips** (`editor/cf-nest.js`): right-click selected clips, Nest. The nest opens in its own tab above the
+    timeline (double-click it, or click the tab; double-click the open tab to rename). On the main track it moves, trims,
+    cuts (C), ripples and is overwritten as one clip; Unnest puts its clips back. Stored as `cf_nests` (its own items)
+    and `cf_nest_uses` (where it sits, which part it shows); the timeline keeps ordinary items for the player and the
+    export. An open tab is saved in that stored form. A nest cannot hold another nest yet.
+    **Groups**: Ctrl+G groups the selected clips (a click on one selects all, they move, cut and go together),
+    Ctrl+Shift+G ungroups; both also in the right-click menu. **Track locks**: click Picture 2, Picture or Sound in the
+    track names; each line locks on its own. Lanes share one height (40 to 180 px). A clip's front edge follows the
+    pointer; with Ripple on, the line closes up (shorter) or makes room (longer) when it is let go; the end edge
+    ripples while dragged. Right-click, "Select this and everything after" picks the rest of a line to drag it.
+    A locked picture line selects and plays but nothing moves, trims, cuts, nests or drops onto it.
+    **Lock the sound line** (click Sound in the track names, `editor/cf-soundlock.js`): each clip's own sound becomes a
+    project sound pointing at its take (`cf_locked`) and the clip goes silent, so clips move, trim, cut and nest while
+    the sound stays put, in the preview and the export. Unlock gives every clip its own sound back, in step with its
+    picture. A clip at another speed keeps its own sound.
+    Checks: `node scripts/h3-editor-cf/test-cf-timeline.mjs`, `test-cf-nest.mjs`, `test-cf-soundlock.mjs`.
+  - **Second picture track, V2 ("Picture 2")** in the timeline (`editor/cf-v2.js`, hooks in `hooks_timeline.py`): a lane
+    above Picture. Drag a clip up onto it (or drop one from Clips): it covers the picture below for its length while
+    V1 runs on. Its clips select, move, trim, cut (C), group and delete like V1's; each line closes up by itself with
+    Ripple. The viewer shows it over V1 (a third video); its sound plays with V1's. Not inside a nest tab.
+    The Resolve / Premiere XML carries it on track 2 (`cf_api.export_nle`).
+  - **Ready-made VFX** (`editor/cf-vfx.js`, `editor/cf-vfx-presets.js`, hooks in `hooks_timeline.py`): the Effects panel
+    lists social transitions (Whip pan, RGB split, Glitch, Flip, Zoom punch, Spin: dropped on a cut of either picture
+    line or the VFX row, they centre on the nearest cut; a click takes the cut nearest the playhead) and Empty, Title,
+    Lower third, Typed text, Film grain (mono or colour, sized to the frame), Blur, Colour correction, Vignette, Glow,
+    Flash, Fade and Shake. A ready-made VFX shows only its sliders (no code) and follows its preset when it improves. Drag one onto the VFX row (empty space makes a clip, a VFX clip takes the effect), or click for the
+    playhead; a drag across the empty VFX row makes an Empty clip of that length. Each is an ordinary VFX module whose
+    controls are sliders in the VFX panel. These clips render themselves when new or out of date (`queued`, picked
+    up by the editor's VFX render), so the export always has them. A VFX clip is drawn over Picture 2 where it covers
+    Picture, and its stamp names the V2 clips under it (`cf_v2.below_rows`). Checks: `node scripts/h3-editor-cf/test-cf-vfx.mjs`.
+  - **V2 in the export** (`cf_v2.py`, hooks in `hooks_v2.py`): `cf_v2` items (the timeline
+    items' shape) are full-frame pictures laid over the V1 cut for their span, each graded like a V1 clip, under the
+    VFX clips and before the whole-cut look (lift, soft finish, film, grain). Their sound mixes in at their place
+    unless muted; V1's sound plays on underneath. The V1 cut sets the length: a V2 item past its end is cut there, one
+    with no take is left out (the export plan counts `v2`, `v2_drafts`, `v2_missing`). No `cf_v2` leaves the export
+    command byte for byte as before. `cf_nle.build(v2=...)` puts V2 on video/audio track 2 and the VFX on track 3.
+    Check: `python scripts/h3-editor-cf/test_cf_v2.py` (runs the hooked export with ffmpeg on generated clips).
   The code lives in its own modules (`cf_studio.py`, `cf_grade.py`, `cf_api.py`, `cf_nle.py`, `cf_refs.py`) copied
   beside the editor; `project.py`, `prompting.py`, `editor_api.py` and `editor.js` get small hooks, each a literal replacement marked
   `CreativeField:`. A hook whose upstream text has moved stops the install with its name instead of half-applying.

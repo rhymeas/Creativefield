@@ -179,6 +179,47 @@ def same_stamp(old, new):
     return relative(old) == relative(new)
 
 
+def item_crop(item, finish="", project=None):
+    """The ffmpeg crop that shows a placed clip's frame (user 2026-11-30, editor/cf-reframe.js: item.cf_frame = zoom 1-4,
+    x and y -1..1), to go before the export's scaling to its output size; "" for the whole picture. Even sizes, so any
+    pixel format takes it. The same visible part as the viewer's object-view-box.
+
+    finish is the export's own chain; its crop=W:H gives the output's shape. Then the window is the largest of that
+    shape in the picture (a 9:16 strip of a 16:9 take), divided by the zoom and placed by x and y, so a portrait or
+    square cut shows each clip where its frame says. Each shape has its own frame (project["cf_shape"] names the cut's:
+    item["cf_frames"][shape]; the project's own shape is item["cf_frame"])."""
+    import re
+    found = re.search(r"crop=(\d+):(\d+)", finish or "")
+    out = int(found.group(1)) / float(found.group(2)) if found and int(found.group(2)) else None
+    shape = (project or {}).get("cf_shape")
+    frame = (((item or {}).get("cf_frames") or {}).get(shape) if shape in ("portrait", "square") else (item or {}).get("cf_frame")) or {}
+    try:
+        zoom = min(4.0, float(frame.get("zoom") or 1))
+        x = max(-1.0, min(1.0, float(frame.get("x") or 0)))
+        y = max(-1.0, min(1.0, float(frame.get("y") or 0)))
+    except (TypeError, ValueError):
+        return ""
+    zoom = max(1.0, zoom)
+    if zoom <= 1.001 and not x and not y:
+        return ""   # the whole picture: the export's own centred crop is the same
+    place = "x=(iw-ow)*%.4f:y=(ih-oh)*%.4f," % ((1 + x) / 2, (1 + y) / 2)
+    if out:   # the commas inside min() are escaped: in a filter graph a bare one ends the filter
+        return "crop=w=trunc(min(iw\\,ih*%.5f)/%.4f/2)*2:h=trunc(min(ih\\,iw/%.5f)/%.4f/2)*2:" % (out, zoom, out, zoom) + place
+    if zoom <= 1.001:
+        return ""
+    return "crop=w=trunc(iw/%.4f/2)*2:h=trunc(ih/%.4f/2)*2:" % (zoom, zoom) + place
+
+
+def frame_wanted(clip, side):
+    """Whether a shot uses its first or last frame (user 2026-11-30, the "Start from" choice in Frames): "refs" uses
+    neither and renders from its references and words; "first" uses only the first. Automatic and "both" use what the
+    shot holds."""
+    mode = (clip or {}).get("cf_start")
+    if mode == "refs":
+        return False
+    return not (mode == "first" and side == "last")
+
+
 def follow_pushes(project, moved, before):
     """settle() pushed clips aside to make room (a clip placed in the middle): each sound and VFX clip that starts on a
     pushed clip moves with it, by that clip's own push. The clip the user moved on purpose takes nothing along.

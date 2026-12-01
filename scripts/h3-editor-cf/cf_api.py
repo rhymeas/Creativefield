@@ -19,6 +19,7 @@ from . import cf_nle
 from . import cf_packs
 from . import cf_region
 from . import cf_studio
+from . import cf_v2
 
 ROUTES = (
     ("POST", "/h3take/api/project/{name}/lut", "upload_lut"),
@@ -282,6 +283,37 @@ async def auto_finish(folder):
         return None
 
 
+# The cut in another shape (user 2026-11-30: "portrait and square export with the frames", editor/cf-reframe.js):
+# project.cf_shape names it; each clip's frame places the window (cf_studio.item_crop). Absent: the project's own size.
+SHAPE_SIZES = {"portrait": (1080, 1920), "square": (1080, 1080)}
+
+
+def shape_size(project):
+    """The export's width and height for the project's cut shape, as export_command takes them, or {}. Pure."""
+    size = SHAPE_SIZES.get((project or {}).get("cf_shape"))
+    return {"width": size[0], "height": size[1]} if size else {}
+
+
+def export_range(project, store):
+    """The cut between the ruler's In and Out (user 2026-11-30: "a clip in and clip out definer which adjusts
+    automatically to the clip length but can be defined before export"), as its own project from frame 0
+    (store.slice_project trims clips, Picture 2, sounds and VFX at the ends). project.cf_export_range holds what was set:
+    {"in": frame?, "out": frame?}; a missing end follows the cut (0 and its end). The whole cut, or no range, comes back
+    as it is. The result carries no range, so applying it twice changes nothing."""
+    chosen = project.get("cf_export_range") if isinstance(project.get("cf_export_range"), dict) else {}
+    end = store.scene_end(project)
+    try:
+        first = max(0, int(chosen.get("in") or 0))
+        last = min(end, int(chosen["out"])) if chosen.get("out") is not None else end
+    except (TypeError, ValueError):
+        return project
+    if last - first < 1 or (first <= 0 and last >= end):
+        return project
+    part = store.slice_project(project, first, last)
+    part.pop("cf_export_range", None)
+    return part
+
+
 async def export_nle(request):
     """An editable copy of the cut for DaVinci Resolve and Premiere Pro: FCP 7 XML, the media it uses and the clips'
     grading LUTs in one folder under the project's exports, and the same folder as a zip. {name?, copy_media?: true}"""
@@ -294,7 +326,7 @@ async def export_nle(request):
     except ValueError:
         body = {}
     body = body if isinstance(body, dict) else {}
-    data = api.read_project(folder)
+    data = export_range(api.read_project(folder), store)  # the ruler's In and Out
     clips = {c["id"]: c for c in data.get("clips", [])}
     stem = store.slug(body["name"]) if str(body.get("name") or "").strip() else folder
     exports = os.path.join(api.root(), folder, "exports")
@@ -365,7 +397,8 @@ async def export_nle(request):
             frames = int(take.get("frames") or effect["frames"])
             effects.append({"name": effect.get("name") or "VFX", "path": place(path), "frames": frames, "start": int(effect["start"]),
                             "length": min(int(effect["frames"]), frames - int(effect.get("skip") or 0))})
-    xml = cf_nle.build(data, data.get("name") or stem, rows, sounds, effects)
+    xml = cf_nle.build(data, data.get("name") or stem, rows, sounds, effects,
+                       v2=await cf_v2.nle_rows(data, store, api, place, sound_of))  # CreativeField: Picture 2 on video track 2
     with open(os.path.join(out, stem + ".xml"), "w", encoding="utf-8") as f:
         f.write(xml)
     with open(os.path.join(out, "README.txt"), "w", encoding="utf-8") as f:

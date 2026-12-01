@@ -1,7 +1,8 @@
 /* CreativeField adaptation of the embedded H3 Editor (inserted by scripts/install-h3-editor.ps1; the editor's own files
    stay unchanged otherwise). Only when CreativeField embeds the editor (?cf_project=...): one quiet top bar.
    - The project shows its CreativeField name (?cf_name=) instead of the folder name cf-<id>.
-   - Render all drafts, Shortcuts and CreativeField's Analyze clip / Open in new tab live in the project menu (...).
+   - Render all drafts, Shortcuts and CreativeField's Analyze clip / Open in new tab live in the project menu (...),
+     and the version with its credit (H3 Editor by Igor LS) at its end.
      The hidden buttons stay in the page, so the editor's own handlers still run when a menu item clicks them.
    - The CSS beside it hides New project and Close, and the checks chip while there is nothing to check.
    - Menu entries (project menu, Generate) show their title; the description is the hover tooltip. */
@@ -35,8 +36,17 @@
       item("Analyze clip", "Measure a clip's camera and add a grey-block previs of it", () => tell("creativefield:analyze")),
       item("Shortcuts", "Every key this editor knows", click("shortcuts")),
       item("Open in new tab", "This editor on a page of its own", () => tell("creativefield:newtab")),
+      item("About this studio", "What it does, where it runs, and whose editor it is", () => tell("creativefield:about")),
     ]) menu.insertBefore(button, first);
     const line = document.createElement("hr"); line.dataset.cfItem = "1"; menu.insertBefore(line, first);
+    // The release label with its credit moves from the bar to the end of this menu (user 2026-11-30: the bar's elements
+    // were "all over the place"). It still names the version and opens the upstream project.
+    const release = document.querySelector(".bar > a.release");
+    if (release) {
+      const end = document.createElement("hr"); end.dataset.cfItem = "1";
+      menu.append(end, item(release.textContent.trim(), "By Igor LS, GPL-3.0. Opens the project on GitHub",
+        () => window.open(release.href, "_blank", "noopener,noreferrer")));
+    }
     // Menus show titles only; each entry's description becomes its hover tooltip (the CSS hides the line itself).
     for (const id of ["projectMenu", "generateMenu"])
       for (const button of document.querySelectorAll(`#${id} > button`)) {

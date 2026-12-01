@@ -1,13 +1,16 @@
 import {useEffect,useId,useLayoutEffect,useRef,useState} from "react";
 import {ArrowUpRight,Check,RefreshCw,X} from "lucide-react";
 import {Button,Notice,SparkleLoader} from "./components";
+import "./job-queue.css";
 
 export type JobQueueItem={id:string;title:string;status:string;progress?:number;/** What the job makes, for example the start of its prompt. */detail?:string;/** Preparation rows have no run to open yet. */selectable?:boolean;/** The job can be stopped from the menu. */cancellable?:boolean};
 
-function ProgressRing({progress}:{progress?:number}){
-  if(progress==null||!Number.isFinite(progress))return <SparkleLoader size="sm"/>;
-  const value=Math.max(0,Math.min(1,progress));
-  return <svg className="ds-job-queue__progress" viewBox="0 0 36 36" aria-hidden="true">
+/** The Jobs ring: how far a job is, or a sparkle while that is unknown. With `spin` it turns in the logo yellow:
+ *  work is running in that place (a chat in the Simple sidebar, rule 80). One ring everywhere. */
+export function ProgressRing({progress,spin,label}:{progress?:number;spin?:boolean;/** Spoken name when it stands alone. */label?:string}){
+  if(!spin&&(progress==null||!Number.isFinite(progress)))return <SparkleLoader size="sm"/>;
+  const value=spin?.28:Math.max(0,Math.min(1,progress??0));
+  return <svg className={spin?"ds-job-queue__progress ds-job-queue__progress--spin":"ds-job-queue__progress"} viewBox="0 0 36 36" role={label?"img":undefined} aria-label={label} aria-hidden={label?undefined:true}>
     <circle className="ds-job-queue__progress-track" cx="18" cy="18" r="15.5" pathLength="100"/>
     <circle className="ds-job-queue__progress-value" cx="18" cy="18" r="15.5" pathLength="100" strokeDasharray={`${value*100} 100`}/>
   </svg>;

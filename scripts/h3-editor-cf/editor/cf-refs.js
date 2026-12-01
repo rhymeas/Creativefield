@@ -9,6 +9,8 @@
 // user picks the kind. Only the sorting state lives here; everything else is the project's cast.
 
 import { askPicture } from "./cf-vision.js";
+import * as vt from "./cf-viewertools.js";
+import { isPicture } from "./cf-paste.js";   // PNG, JPEG or WebP, and not empty
 
 export const KINDS = [
   ["person", "People", "Person"],
@@ -51,7 +53,7 @@ export async function sortPicture(asset) {
 // ed is the editor's toolbox: { project(), upload(file), save(), render(), toast(text, bad), select(id), clipOf(id), uid }
 // clip, when given, takes every new reference into its cast.
 export async function addPictures(files, ed, clip = null) {
-  const pictures = [...files].filter((f) => /^image\/(png|jpeg|webp)$/.test(f.type));
+  const pictures = [...files].filter(isPicture);
   if (!pictures.length) return ed.toast("Drop pictures: PNG, JPEG or WebP files.", true);
   const added = [];
   for (const file of pictures) {
@@ -95,6 +97,38 @@ export async function addPictures(files, ed, clip = null) {
   const where = clip ? " and in " + clip.name : "";
   ed.toast(added.length + (added.length === 1 ? " reference" : " references") + " added" + where + "."
     + (unsure ? " " + unsure + " could not be sorted: pick its kind under Used as." : ""), Boolean(unsure));
+}
+
+// A picture pasted into a shot's What happens (user 2026-11-30: "click into the prompt field and paste it and it auto
+// applies and i can reference it"): it becomes a reference of this shot only, and the caller puts its @Name at the
+// caret. The local model then sorts it like a dropped picture; when that renames it (Person 3 -> Location 1), every
+// @Person 3 in the shots' text follows. rename(old, new) lets the caller keep its caret. Returns the reference.
+export async function pasteReference(file, ed, clip, rename = () => {}) {
+  if (!isPicture(file)) throw new Error("Paste a PNG, JPEG or WebP picture.");
+  const asset = await ed.upload(file);
+  ed.checkpoint();
+  const cast = (ed.project().cast = ed.project().cast || []);
+  const person = { id: ed.uid("p"), name: nextName(cast, "person"), description: "", kind: "person", ...asset };
+  cast.push(person);
+  const live = ed.clipOf(clip.id);
+  if (live && !(live.cast || []).includes(person.id)) live.cast = [...(live.cast || []), person.id];
+  sorting.add(person.id);
+  sortPicture(asset).then((kind) => {
+    sorting.delete(person.id);
+    const now = (ed.project().cast || []).find((p) => p.id === person.id);
+    if (!now || !kind || kind === now.kind) return;
+    const old = now.name;
+    now.kind = kind;
+    if (/^Person \d+$/.test(old)) now.name = nextName(ed.project().cast.filter((p) => p.id !== now.id), kind);
+    if (now.name !== old) {
+      const mention = new RegExp("@" + escape(old) + "(?![\\w-])", "g");
+      for (const shot of ed.project().clips || []) if (shot.action) shot.action = shot.action.replace(mention, "@" + now.name);
+    }
+    ed.save();
+    rename(old, now.name);
+  }).catch(() => sorting.delete(person.id));
+  ed.pack?.();
+  return person;
 }
 
 // A generated picture becomes a reference of the given kind (cf-refgen.js): named (or the next free name of its
@@ -334,7 +368,7 @@ function dress(tile, person) {
 
 // The main picture of a reference swapped for another; its name, kind, clips and other pictures stay.
 export async function replacePicture(person, files) {
-  const file = [...files].find((f) => /^image\/(png|jpeg|webp)$/.test(f.type));
+  const file = [...files].find(isPicture);
   if (!file) return tools().toast("Drop a picture: a PNG, JPEG or WebP file.", true);
   const t = tools();
   try {
@@ -393,7 +427,7 @@ const castHolder = (person) => ({
 export function frameHolder(clip, side, label) {
   const live = () => tools().clipOf(clip.id) || clip;
   const replace = async (files) => {
-    const file = [...files].find((f) => /^image\/(png|jpeg|webp)$/.test(f.type));
+    const file = [...files].find(isPicture);
     const t = tools();
     if (!file) return t.toast("Drop a picture: a PNG, JPEG or WebP file.", true);
     try {
@@ -427,7 +461,8 @@ export function frameHolder(clip, side, label) {
 }
 
 // A picture viewer: the wheel zooms where the pointer is, dragging pans, a double click fits it again.
-// Upscale and Annotate edit the picture here and save it back into the reference (cf-quickedit.js).
+// Upscale and Annotate edit the picture here and save it back into the reference (cf-quickedit.js); a prompt edits
+// it or draws a new one, and Crop cuts it (cf-viewertools.js).
 // Modes: view -> annotate (draw boxes, say what changes) -> working -> view with the new picture; a failure
 // says why and goes back to where it was, boxes kept.
 export function view(person, holder = castHolder(person)) {
@@ -477,7 +512,7 @@ export function view(person, holder = castHolder(person)) {
     const scale = Math.min(s.width / w, s.height / h);
     image.style.width = Math.round(w * scale) + "px";
     image.style.height = Math.round(h * scale) + "px";
-    if (mode === "annotate") cover();
+    if (mode !== "view") cover();
   };
   image.addEventListener("load", fitToStage);
   const watch = new ResizeObserver(fitToStage);
@@ -487,8 +522,8 @@ export function view(person, holder = castHolder(person)) {
   stage.addEventListener("pointerdown", (event) => {
     if (busy) return;
     try { stage.setPointerCapture(event.pointerId); } catch (_) {}
-    if (mode === "annotate") {
-      if (boxes.length >= 8) return t.toast("Up to 8 boxes at once.", true);
+    if (mode === "annotate" || mode === "crop") {
+      if (mode === "annotate" && boxes.length >= 8) return t.toast("Up to 8 boxes at once.", true);
       const r = layer.getBoundingClientRect();
       const fx = (event.clientX - r.left) / r.width, fy = (event.clientY - r.top) / r.height;
       if (fx < 0 || fy < 0 || fx > 1 || fy > 1) return;
@@ -509,6 +544,7 @@ export function view(person, holder = castHolder(person)) {
     const done = drawing;
     drawing = null;
     if (done.w > 0.02 && done.h > 0.02) {
+      if (mode === "crop") boxes = [];   // one frame to keep
       boxes.push({ x: done.x, y: done.y, w: done.w, h: done.h, instruction: "" });
       draw();
       layer.querySelectorAll(".cf-annot-note input")[boxes.length - 1]?.focus();
@@ -522,7 +558,7 @@ export function view(person, holder = castHolder(person)) {
       el.className = "cf-annot-box";
       Object.assign(el.style, { left: b.x * 100 + "%", top: b.y * 100 + "%", width: b.w * 100 + "%", height: b.h * 100 + "%" });
       parts.push(el);
-      if (i >= boxes.length) return;
+      if (i >= boxes.length || mode === "crop") return;
       el.dataset.n = String(i + 1);
       // The note sits under the box, or over it when the box reaches the picture's bottom.
       const note = document.createElement("div");
@@ -564,12 +600,21 @@ export function view(person, holder = castHolder(person)) {
     b.addEventListener("click", click);
     return b;
   };
-  async function work(what, job) {
+  // The progress of a long job in the bar's title.
+  const say = (words) => {
+    busy = words;
+    const title = dialog.querySelector(".cf-viewer-bar b");
+    if (title) title.textContent = words + "...";
+  };
+  async function work(what, job, looks = "") {
     busy = what;
     draw();
     try {
       const blob = await job();
       const done = await holder.replace([new File([blob], "edited.png", { type: "image/png" })]);
+      // A reference drawn anew from words is described by them from now on.
+      const member = looks && (t.project().cast || []).find((p) => p.id === live().id);
+      if (done && member) { member.description = looks; t.save(); }
       if (done) {
         image.src = t.assetUrl(done);
         boxes = [];
@@ -584,9 +629,9 @@ export function view(person, holder = castHolder(person)) {
     }
   }
   function draw() {
-    stage.classList.toggle("annotating", mode === "annotate");
-    layer.hidden = mode !== "annotate";
-    if (mode === "annotate") drawBoxes();
+    stage.classList.toggle("annotating", mode !== "view");
+    layer.hidden = mode === "view";
+    if (mode !== "view") drawBoxes();
     const bar = document.createElement("div");
     bar.className = "cf-viewer-bar";
     const title = document.createElement("b");
@@ -594,13 +639,20 @@ export function view(person, holder = castHolder(person)) {
     const parts = [title];
     if (mode === "view") {
       parts.push(
+        vt.promptRow(busy, (change) => work("Editing", () => vt.quickEdit(t, t.assetUrl(live()), image, change, say)),
+          (looks) => work("Drawing", () => vt.redraw(t, live().kind, looks, image, say), looks)),
         button("Upscale", () => work("Upscaling", () => t.quick.upscale(t.assetUrl(live()))), false, "Enlarge the picture 2x with RealESRGAN and keep it here"),
         button("Annotate", () => { mode = "annotate"; fit(); draw(); }, false, "Draw boxes on the picture and say what should change in each"),
+        button("Crop", () => { mode = "crop"; boxes = []; fit(); draw(); }, false, "Drag a frame over the part to keep"),
       );
       const replace = holder.button();
       replace.disabled = Boolean(busy);
       replace.addEventListener("click", () => dialog.close());
       parts.push(replace);
+    } else if (mode === "crop") {
+      const apply = button("Apply", () => work("Cropping", () => vt.cropBlob(image, boxes[0])), true, "Keep only the part inside the frame");
+      apply.disabled = Boolean(busy) || !boxes.length;
+      parts.push(apply, button("Cancel", () => { mode = "view"; boxes = []; draw(); }));
     } else {
       const apply = button("Apply", () => work("Editing", () => t.quick.annotate(t.assetUrl(live()), boxes,
         (i, n) => { busy = "Editing " + i + " of " + n; title.textContent = busy + "..."; })), true, "Edit every box and save the picture");
@@ -610,13 +662,11 @@ export function view(person, holder = castHolder(person)) {
     bar.append(...parts);
     const list = document.createElement("div");
     list.className = "cf-annot-list";
-    if (mode === "annotate") {
-      if (!boxes.length) {
-        const hint = document.createElement("p");
-        hint.className = "hint";
-        hint.textContent = "Drag a box over what should change, then say what it should become.";
-        list.append(hint);
-      }
+    if (mode !== "view" && !boxes.length) {
+      const hint = document.createElement("p");
+      hint.className = "hint";
+      hint.textContent = mode === "crop" ? "Drag a frame over the part to keep." : "Drag a box over what should change, then say what it should become.";
+      list.append(hint);
     }
     const close = document.createElement("button");
     close.className = "quiet cf-viewer-close";
@@ -625,7 +675,7 @@ export function view(person, holder = castHolder(person)) {
     close.setAttribute("aria-label", "Close");
     close.addEventListener("click", () => dialog.close());
     dialog.replaceChildren(stage, list, bar, close);
-    if (mode === "annotate") requestAnimationFrame(cover);
+    if (mode !== "view") requestAnimationFrame(cover);
   }
   draw();
   if (!dialog.open) dialog.showModal();

@@ -35,6 +35,16 @@ assert.deepEqual(thingsOf([{ name: "Lina" }, { name: "Kip", kind: "item" }, { na
 assert.ok(spaceOf("Seen from inside the train through its rain-streaked window").startsWith("Seen through the glass"));
 assert.ok(spaceOf("Her reflection in a puddle").startsWith("Seen from just above the water") && spaceOf("Her reflection in a puddle").includes("stay upright"));
 assert.equal(spaceOf("Medium shot"), "");   // no people, no people line
+// From behind, over a shoulder: in the Camera words or, when they name no view, in What happens (SH020, 2026-11-30)
+for (const words of ["Insert from inside the wheelhouse behind Ingrid's right shoulder, 85mm", "over her shoulder", "seen from behind @Ingrid",
+  "over Ingrid's left shoulder", "her back to the camera"]) {
+  assert.ok(spaceOf(words).startsWith("Seen from behind and over the shoulder"), words);
+  assert.ok(unusualView(words), words);
+}
+assert.ok(spaceOf("Medium shot", "Inside the wheelhouse, seen from behind @Ingrid: over the shoulder look").startsWith("Seen from behind"));
+assert.ok(spaceOf("Top-down shot", "seen from behind @Ingrid").startsWith("Seen from straight above"));   // the Camera words lead
+assert.ok(spaceOf("behind Ingrid's shoulder, the rain-streaked window").startsWith("Seen from behind"));     // before "through" views
+assert.equal(spaceOf("Medium shot", "the sun breaks from behind the clouds"), "");
 assert.equal(sizeOf("A small robot exactly the size of a golf ball: a glossy yellow sphere"), "the size of a golf ball");
 assert.equal(sizeOf("a coin-sized beetle"), "coin-sized");
 assert.equal(sizeOf("a brass lamp 30 cm tall"), "30 cm tall");

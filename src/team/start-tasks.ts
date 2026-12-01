@@ -9,7 +9,7 @@ export type StartGroup = "Create" | "Change" | "Upscale" | "Film Studio";
 /** What a task needs on this computer, matching the app's own readiness flags. */
 export type StartNeed = "replace" | "motion" | "effects" | "restyle" | "film" | "block" | "h3effects" | "adimage" | "remiximage" | "edit" | "vfx" | "video" | "image" | "audio" | "always";
 /** `workflow` names the one workflow the task opens in the composer; without it the href alone picks the default. */
-export type StartTask = { /** One of a few promoted tiles: picture edge to edge, name in bold on it. */ promo?: boolean; /** A loop that plays on a promoted tile. */ video?: string; /** The product leads with this task: it comes first and wears the brand ring. */ featured?: boolean; /** A picture or loop from public/ that shows the result; the card shows the icon until there is one. */ thumb?: string; id: StartTaskId; group: StartGroup; label: string; text: string; href: string; needs: StartNeed; workflow?: string };
+export type StartTask = { /** One of a few promoted tiles: picture edge to edge, name in bold on it. */ promo?: boolean; /** A loop that plays on a promoted tile. */ video?: string; /** The product leads with this task: it comes first and wears the brand ring (FotoField and Film Studio, user 2026-11-30). */ featured?: boolean; /** A picture or loop from public/ that shows the result; the card shows the icon until there is one. */ thumb?: string; id: StartTaskId; group: StartGroup; label: string; text: string; href: string; needs: StartNeed; workflow?: string };
 
 export const START_TASKS: StartTask[] = [
   { promo: true, video: "/examples/tiles/video.mp4", id: "video", group: "Create", label: "Make a video", text: "From a photo or from a few words.", href: "#video/create", needs: "video", thumb: "/reels/wan22-t2v-5b.png" },
@@ -20,13 +20,13 @@ export const START_TASKS: StartTask[] = [
   { video: "/examples/tiles/model3d.mp4", id: "model3d", group: "Create", label: "3D models", text: "Preview a model you have or browse 3D templates.", href: "#3d", needs: "always" },
   { video: "/examples/tiles/menu-character.mp4", id: "character", group: "Create", label: "My characters", text: "Save a person once, then use them to replace a face, make a picture or fill a shot.", href: "#characters", needs: "always" },
   { promo: true, video: "/examples/welcome-fotofield.mp4", id: "fix-picture", group: "Change", label: "FotoField", text: "Our free, open-source photo editor: layers, masks and AI edits.", href: "#imageedit/layers", needs: "always", thumb: "/examples/fotofield.webp", featured: true },
-  { promo: true, video: "/examples/tiles/swap-person.mp4", id: "swap-person", group: "Change", label: "Replace character", text: "Put a face from a photo onto someone in a video.", href: "#video/transform/person", needs: "replace" },
+  { video: "/examples/tiles/swap-person.mp4", id: "swap-person", group: "Change", label: "Replace character", text: "Put a face from a photo onto someone in a video.", href: "#video/transform/person", needs: "replace" },
   { id: "swap-thing", group: "Change", label: "Swap a thing", text: "Mark something in the clip and turn it into something else.", href: "#video/transform/swap", needs: "edit", thumb: "/reels/feature-swap.png" },
   { id: "new-look", group: "Change", label: "New look", text: "Same video as a cartoon, a painting or at night.", href: "#video/transform/restyle", needs: "restyle", thumb: "/reels/feature-effects.png" },
   { id: "copy-moves", group: "Change", label: "Copy moves", text: "Make your character dance or move like someone in a video.", href: "#motion", needs: "motion" },
   { video: "/examples/tiles/menu-angles.mp4", id: "angles", group: "Change", label: "Turn it around", text: "Turn a photo of an object to new angles.", href: "#image", needs: "image", thumb: "/reels/wan22-i2v-14b.png" },
   { id: "sharpen", group: "Upscale", label: "Upscale", text: "Make a clip sharper, bigger or smoother in one run.", href: "#video/enhance", needs: "vfx" },
-  { video: "/examples/tiles/filmstudio.mp4", id: "filmstudio", group: "Film Studio", label: "Film Studio", text: "Block a scene with grey shapes, line it up to a reference clip, and keep the camera plan as a score.", href: "#block/film", needs: "always" },
+  { promo: true, featured: true, video: "/examples/tiles/filmstudio.mp4", id: "filmstudio", group: "Film Studio", label: "Film Studio", text: "Our film editor: write the shots, make them on your own GPU, cut them with effects and export the film.", href: "#block/film", needs: "always" },
   { video: "/examples/tiles/film.mp4", id: "film", group: "Film Studio", label: "Short film", text: "Write the shots, make each one, get one video.", href: "#video/storyboard", needs: "film", thumb: "/reels/wan22-flf-14b.png" },
   { video: "/examples/tiles/keyframes.mp4", id: "keyframes", group: "Film Studio", label: "Keyframes", text: "Set the key pictures of a shot, then animate between them.", href: "#video/keyframes", needs: "film" },
   { video: "/examples/tiles/block.mp4", id: "block", group: "Film Studio", label: "Block a shot", text: "Draw a grey layout with a camera move, then make it a shot.", href: "#block", needs: "block" },
@@ -49,4 +49,9 @@ export function matchTasks<T extends { label: string; text: string }>(tasks: T[]
 export function changeChoiceFromHash(hash: string): "motion" | "swap" | "restyle" | "person" | "upscale" | "cutout" | "reframe" | undefined {
   const choice = hash.replace(/^#/, "").split("/")[2];
   return choice === "motion" || choice === "swap" || choice === "restyle" || choice === "person" || choice === "upscale" || choice === "cutout" || choice === "reframe" ? choice : undefined;
+}
+
+/** The featured tools (FotoField, Film Studio) lead the grid, the rest keep their order. */
+export function leadFeatured<T extends { featured?: boolean }>(tasks: T[]): T[] {
+  return [...tasks.filter((task) => task.featured), ...tasks.filter((task) => !task.featured)];
 }

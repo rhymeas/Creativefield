@@ -93,6 +93,39 @@ function chips(options, chosen, pick) {
   return row;
 }
 
+// A stepped slider (user 2026-11-30: "these settings should be sliders"): the steps in order under a range input; drag
+// it or click a name. The choice is written when the slider is let go (writing draws the panel again).
+export function steps(options, chosen, pick, label = "") {
+  const box = document.createElement("div");
+  box.className = "cf-steps";
+  const slider = document.createElement("input");
+  slider.type = "range";
+  slider.min = "0";
+  slider.max = String(options.length - 1);
+  slider.step = "1";
+  slider.value = String(Math.max(0, options.findIndex(([value]) => value === chosen)));
+  if (label) slider.setAttribute("aria-label", label);
+  const names = document.createElement("div");
+  names.className = "cf-steps-names";
+  const show = () => {
+    const at = Number(slider.value);
+    slider.setAttribute("aria-valuetext", options[at][1]);
+    [...names.children].forEach((name, i) => name.classList.toggle("on", i === at));
+  };
+  options.forEach(([value, title], i) => {
+    const name = document.createElement("button");
+    name.type = "button";
+    name.textContent = title;
+    name.addEventListener("click", () => { slider.value = String(i); show(); pick(value); });
+    names.append(name);
+  });
+  slider.addEventListener("input", show);
+  slider.addEventListener("change", () => pick(options[Number(slider.value)][0]));
+  show();
+  box.append(slider, names);
+  return box;
+}
+
 // area: long words grow to a few lines, as the editor's Style field does (rule 25), instead of being cut off.
 // t, for a Light field: "From a picture" sits at the right of its label (cf-describe.js) and writes into it.
 function input(label, value, placeholder, onInput, area = false, t = null) {
@@ -180,7 +213,7 @@ export function section(t) {
     const label = document.createElement("span");
     label.className = "cf-colour-label";
     label.textContent = LABELS[key];
-    rows.push(label, chips(values.map((v) => [v, v[0].toUpperCase() + v.slice(1)]), card[key], (v) => set(key, v)));
+    rows.push(label, steps(values.map((v) => [v, v[0].toUpperCase() + v.slice(1)]), card[key], (v) => set(key, v), LABELS[key]));
   }
   preview.textContent = project.cf_colour ? words(card) : "Choose a value to give every shot and Finish this look.";
   rows.push(preview);

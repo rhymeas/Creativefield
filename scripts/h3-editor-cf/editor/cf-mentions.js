@@ -118,6 +118,14 @@ export function attach(area, t) {
     menu.hidden = false;
   };
   area.addEventListener("input", () => { index = 0; paint(); show(); });
+  // A picture pasted here becomes a reference of this shot and its @Name goes in at the caret (user 2026-11-30).
+  // Text pastes are left to the textarea. t.paste(file, rename) adds the reference and returns it.
+  if (t.paste) area.addEventListener("paste", (event) => {
+    const files = [...(event.clipboardData?.files || [])].filter((f) => /^image\//.test(f.type));
+    if (!files.length) return;
+    event.preventDefault();
+    pasted(area, files, t);
+  });
   area.addEventListener("click", show);
   area.addEventListener("blur", () => setTimeout(close, 120));
   area.addEventListener("keydown", (event) => {
@@ -136,6 +144,40 @@ export function attach(area, t) {
     }
   });
   paint();
+}
+
+// Each pasted picture in turn: added as a reference, its @Name put where the caret was. The panel is drawn again to
+// show the new card, so the text box is found again and keeps its caret.
+async function pasted(area, files, t) {
+  let caret = area.selectionStart, end = area.selectionEnd;
+  const box = () => (area.isConnected ? area : document.querySelector(".cf-mention-area")) || area;
+  for (const file of files) {
+    let member;
+    try {
+      member = await t.paste(file, (old, now) => {
+        const live = box();
+        const at = live.selectionStart;
+        live.value = live.value.split("@" + old).join("@" + now);
+        live.setSelectionRange(at + now.length - old.length, at + now.length - old.length);
+        live.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    } catch (error) {
+      t.toast?.(error.message, true);
+      continue;
+    }
+    const live = box();
+    const before = live.value.slice(0, caret);
+    const after = live.value.slice(end);
+    const word = (before && !/\s$/.test(before) ? " " : "") + "@" + member.name + (/^\s/.test(after) ? "" : " ");
+    live.value = before + word + after;
+    caret = end = caret + word.length;
+    live.dispatchEvent(new Event("input", { bubbles: true }));   // the field saves What happens
+    t.chosen(member);
+    t.redraw?.();
+    const again = box();
+    again.focus();
+    again.setSelectionRange(caret, caret);
+  }
 }
 
 // The reference cards of the shot panel, marked in or out without drawing the panel again (the text keeps its focus).

@@ -4,7 +4,10 @@ import type {AiTextProvider,AiTextRequest,AiTextResult} from "../ai-text";
 export type Worker={origin:string;api_prefix:string};
 
 /** ComfyUI's own TextGenerate node with a Qwen3 text model the worker already has. Preferred order, first installed wins. */
-const COMFY_PLANNERS=[{clip:"qwen_3_4b.safetensors",type:"flux2"},{clip:"qwen3vl_8b_int8_convrot.safetensors",type:"qwen_image"}];
+const COMFY_PLANNERS=[{clip:"qwen_3_4b.safetensors",type:"flux2"},{clip:"qwen3vl_8b_int8_convrot.safetensors",type:"qwen_image"},
+  /* The shared prompt expander's Qwen3.5 9B (server/prompt-expander.ts): a worker that can expand prompts can also plan. */
+  {clip:"qwen3.5_9b_prompt_upsampler_w4a8.safetensors",type:"flux3"}];
+const NO_TEXT_MODEL="Local text needs ComfyUI's TextGenerate node and a Qwen3 text model (qwen_3_4b.safetensors).";
 const DEFAULT_MAX_TOKENS=1400;
 
 /** TextGenerate has one prompt slot, so the system instruction and the user turn travel together. */
@@ -27,7 +30,7 @@ export async function comfyGenerate(worker:Worker,prompt:string,maxTokens=DEFAUL
   const loader=await json("/object_info/CLIPLoader").catch(()=>null),generator=await json("/object_info/TextGenerate").catch(()=>null);
   const names:string[]=loader?.CLIPLoader?.input?.required?.clip_name?.[0]??[];
   const pick=COMFY_PLANNERS.find(candidate=>names.includes(candidate.clip));
-  if(!generator?.TextGenerate||!pick)throw new HttpError(503,"Local text needs ComfyUI's TextGenerate node and a Qwen3 text model (qwen_3_4b.safetensors).");
+  if(!generator?.TextGenerate||!pick)throw new HttpError(503,NO_TEXT_MODEL);
   const queued=await json("/prompt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:textGraph(pick,prompt,maxTokens)})});
   if(!queued?.prompt_id)throw new HttpError(503,"ComfyUI did not accept the text request.");
   const until=Date.now()+180000;
@@ -45,9 +48,14 @@ export const localComfyProvider:AiTextProvider={
   id:"local-comfy",
   async generate(request:AiTextRequest,context):Promise<AiTextResult>{
     if(request.images?.length)throw new HttpError(503,"Local ComfyUI text cannot read images yet.");
-    const worker=(await context.pool.query("SELECT origin,api_prefix FROM workers WHERE workspace_id=$1 AND enabled=true ORDER BY checked_at DESC NULLS LAST,id LIMIT 1",[request.workspaceId])).rows[0] as Worker|undefined;
-    if(!worker)throw new HttpError(503,"Local text needs an enabled ComfyUI worker.");
-    const answer=await comfyGenerate(worker,`${request.system}\n\n${request.prompt}`,request.maxTokens);
-    return {provider:"local-comfy",model:answer.model,text:answer.text};
+    /* The first local worker that has a Qwen text model writes the text; one without it, or offline, is skipped. */
+    const workers=(await context.pool.query("SELECT origin,api_prefix FROM workers WHERE workspace_id=$1 AND enabled=true AND kind='local' ORDER BY checked_at DESC NULLS LAST,id",[request.workspaceId])).rows as Worker[];
+    if(!workers.length)throw new HttpError(503,"Local text needs an enabled ComfyUI worker.");
+    let reason=NO_TEXT_MODEL;
+    for(const worker of workers){
+      try{const answer=await comfyGenerate(worker,`${request.system}\n\n${request.prompt}`,request.maxTokens);return {provider:"local-comfy",model:answer.model,text:answer.text};}
+      catch(error){reason=(error as Error).message;if(reason!==NO_TEXT_MODEL&&!/fetch failed|ECONNREFUSED|answered 5\d\d|aborted|timeout/i.test(reason))throw error;}
+    }
+    throw new HttpError(503,reason);
   },
 };

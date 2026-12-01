@@ -281,7 +281,6 @@ export async function picture(prompt, modelId, refs, w, h, t, say = () => {}, se
   const style = cfColour.style(t.state.project);   // the style with the colour card
   const said = pictureWords(prompt, shown, t.state.project.cast || []);   // @names to the picture model's terms
   const words = style && !sheet ? said.replace(/(\nREFERENCES:)/, ". " + style + ".$1") + (/\nREFERENCES:/.test(said) ? "" : ". " + style + ".") : said;
-  if (family === workflows.IMAGE.h3) await freeVideoWeights();
   let sampled = false;
   say("Starting " + title);
   const workflow = await workflows.load(family.ids[shown.length ? 1 : 0]);
@@ -337,6 +336,46 @@ async function make(clip, side, prompt, modelId, refs, t, say = () => {}, megapi
 }
 
 // The right-click menus and the panel: "Generate image" for a clip that is not rendered yet.
+// ---- what a shot starts from (user 2026-11-30: "a toggle to say: generate me a video only from the In this shot
+// references and my prompt, or first and/or last frame") -------------------------------------------------------------
+// clip.cf_start: absent = automatic; "refs" = no pictures drawn and none used (cf_studio.frame_wanted on the server);
+// "first" = a start picture only; "both" = a start and an end picture. The Frames slots of an unused side are dimmed.
+export const START_MODES = [
+  ["auto", "Automatic: a first frame, an end frame for reveals"],
+  ["refs", "References and prompt only"],
+  ["first", "First frame"],
+  ["both", "First and last frame"],
+];
+
+export function startChoice(clip, t) {
+  const row = document.createElement("label");
+  row.className = "choice cf-start";
+  const mode = START_MODES.some(([v]) => v === clip.cf_start) ? clip.cf_start : "auto";
+  row.dataset.mode = mode;
+  const name = document.createElement("span");
+  name.textContent = "Start from";
+  const select = document.createElement("select");
+  select.setAttribute("aria-label", "What this shot starts from");
+  for (const [value, label] of START_MODES) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    option.selected = value === mode;
+    select.append(option);
+  }
+  select.addEventListener("change", () => {
+    const live = t.clipOf(clip.id);
+    if (!live) return;
+    t.checkpoint();
+    if (select.value === "auto") delete live.cf_start;
+    else live.cf_start = select.value;
+    t.save();
+    t.renderAll();
+  });
+  row.append(name, select);
+  return row;
+}
+
 export function menuRow(clip, t, act) {
   if (!clip || t.activeTake(clip) || clip.kind === "footage") return [];
   const side = sideFor(clip);
@@ -405,6 +444,7 @@ export function revealMove(camera) {
 // unless the words say plainly where the camera is now (2026-11-26: "the camera has only moved" gave the same
 // angle; "seen from far above, looking steeply down" gave a real high angle with the same train, sign and light).
 const WAYS = {
+  same: "The same camera as reference 1, at the moment the action has ended",   // First and last frame, no camera move
   up: "Seen from far above, the camera looking steeply down",
   down: "Seen from low down near the ground, the camera looking up",
   wide: "A much wider view from much further back, everything in reference 1 now smaller in the frame",
@@ -418,7 +458,7 @@ export function endView(move, words) {
 
 // A camera position the references do not show: straight down, from the ground looking up, through glass, as a
 // reflection, over a shoulder (user 2026-11-26: clear words and pictures, interesting perspectives).
-const UNUSUAL = /\b(top[- ]down|overhead|bird'?s[- ]eye|straight down|vertically down|from (?:high |far )?above|low[- ]angle|worm'?s[- ]eye|from below|looking (?:steeply )?up|ground level|floor level|track (?:bed|level)|through (?:the |a |an |its |her |his )?(?:[\w-]+ ){0,3}(?:window|glass|windscreen|windshield|doorway|door|gap|fence|bars|leaves|crowd)|reflect\w*|mirror\w*|over (?:the|her|his|their) shoulder|dutch angle|tilted horizon)/i;
+const UNUSUAL = /\b(top[- ]down|overhead|bird'?s[- ]eye|straight down|vertically down|from (?:high |far )?above|low[- ]angle|worm'?s[- ]eye|from below|looking (?:steeply )?up|ground level|floor level|track (?:bed|level)|through (?:the |a |an |its |her |his )?(?:[\w-]+ ){0,3}(?:window|glass|windscreen|windshield|doorway|door|gap|fence|bars|leaves|crowd)|reflect\w*|mirror\w*|over (?:the|her|his|their|@?\w+(?:'s|’s)) (?:right |left )?shoulder|behind (?:@?\w+(?:'s|’s) |her |his |their |the )?(?:right |left )?shoulder|seen from behind|from behind (?:@\w+|her\b|him\b|them\b)|back to (?:the )?(?:camera|lens)|dutch angle|tilted horizon)/i;
 export const unusualView = (camera) => UNUSUAL.test(String(camera || ""));
 
 // Each unusual view spelled out in space, as the end views are (WAYS): with only "Top-down shot straight down onto the
@@ -430,13 +470,20 @@ const SPACES = [
   [/\b(low[- ]angle|worm'?s[- ]eye|from below|looking (?:steeply )?up|ground level|floor level|track (?:bed|level))/i,
     "Seen from very low, close to the ground, the camera looking steeply up"],
   [/\b(reflect\w*|mirror\w*)/i, "Seen from just above the water: the reflection lies in the puddle, glass or mirror in the foreground, upside down only inside it; the picture itself, the floor and the walls stay upright and level"],
+  // Before "through": a shot from behind someone looking out of a window is about them (user 2026-11-30, SH020: "seen
+  // from behind @Ingrid: over the shoulder look" came out side-on, her shoulder small in the middle of the frame).
+  [/\b(over (?:the|her|his|their|@?\w+(?:'s|’s)) (?:right |left )?shoulder|behind (?:@?\w+(?:'s|’s) |her |his |their |the )?(?:right |left )?shoulder|seen from behind|from behind (?:@\w+|her\b|him\b|them\b)|back to (?:the )?(?:camera|lens))/i,
+    "Seen from behind and over the shoulder: the person's back, shoulder and the back of the head fill one side of the near foreground, large, soft and close, turned away from the camera toward what they look at; the face is not seen"],
   [/\bthrough\b/i, "Seen through the glass or opening, its frame dark and close in the foreground"],
-  [/\bover (?:the|her|his|their) shoulder/i, "Seen over a shoulder that fills one side of the frame, soft and close"],
   [/\b(dutch angle|tilted horizon)/i, "The camera tilted, the horizon at a clear angle"],
 ];
-export function spaceOf(camera) {
-  const hit = SPACES.find(([pattern]) => pattern.test(String(camera || "")));
-  return hit ? hit[1] : "";
+// The Camera words first; when they name no such view, What happens (user 2026-11-30: the view was written there).
+export function spaceOf(camera, action = "") {
+  for (const words of [camera, action]) {
+    const hit = SPACES.find(([pattern]) => pattern.test(String(words || "")));
+    if (hit) return hit[1];
+  }
+  return "";
 }
 
 // People are drawn from their words, not their pictures: given a person's reference photo, the picture models copy
@@ -458,18 +505,27 @@ export const thingsOf = (refs) => refs.filter((m) => !PEOPLE.has(m.kind || "pers
 export const pictured = (refs, action) => refs.filter((m) => m.kind === "location" || String(action || "").includes("@" + m.name));
 const making = new Set();
 const shotKey = (clip) => String(clip.camera || "").trim() + "\n" + String(clip.action || "").trim();
+/** True while a shot's start or end picture is drawn before its render: the render buttons say so. */
+export const drawing = (id) => making.has(id);
+
 export async function viewPictures(clip, quality, t) {
   const camera = String(clip?.camera || "").trim();
   if (!clip || quality === "upscale" || clip.kind === "footage" || clip.link || !String(clip.action || "").trim()) return false;
   const was = clip.cf_views && typeof clip.cf_views === "object" ? clip.cf_views : null;
-  if (was && was.key === shotKey(clip)) return false;
+  const chosen = START_MODES.some(([v]) => v === clip.cf_start) ? clip.cf_start : "auto";
+  if (was && was.key === shotKey(clip) && (was.mode || "auto") === chosen) return false;   // a new Start from draws again
   if (typeof clip.cf_views === "string" && clip.cf_views === camera) return false;   // made by the earlier version
   const move = revealMove(camera);
+  // What the shot starts from (user 2026-11-30, startChoice): automatic, references and words only, a first frame,
+  // or a first and a last frame.
+  const mode = chosen;
+  if (mode === "refs") return false;
   const needStart = !(clip.first || clip.cf_mid);
-  const needEnd = Boolean(move) && !clip.last;
+  const needEnd = mode === "first" ? false : mode === "both" ? !clip.last : Boolean(move) && !clip.last;
   if (!needStart && !needEnd) return false;
   if (making.has(clip.id)) return "busy";
   making.add(clip.id);
+  t.renderAll();   // the render buttons show that the start picture is being drawn
   const refs = referencesOf(clip, t);
   const shown = pictured(refs, clip.action);
   const model = "h3refs";
@@ -513,19 +569,19 @@ export async function viewPictures(clip, quality, t) {
     const started = Date.now();
     let live = t.clipOf(clip.id) || clip;
     if (needStart) {
-      const view = move ? (move.start ? "seen from " + move.start : "") : spaceOf(camera);
+      const view = move ? (move.start ? "seen from " + move.start : "") : spaceOf(camera, clip.action);
       await draw("first", await sheet(view, shown.slice(0, 4), false), shown.slice(0, 4));
       live = t.clipOf(clip.id) || live;
     }
     if (needEnd) {
       const opening = { ...(live.first || live.cf_mid), name: "the opening frame", kind: "frame" };
       const pointed = [opening, ...shown].slice(0, 4);
-      const view = WAYS[move.way] + (move.end ? ", " + move.end : "");
+      const view = move ? WAYS[move.way] + (move.end ? ", " + move.end : "") : WAYS.same;
       await draw("last", await sheet(view, pointed, true), pointed);
     }
     live = t.clipOf(clip.id);
     if (!live) return false;
-    live.cf_views = { key: shotKey(live), checks, ...(left.length ? { problems: [...new Set(left)] } : {}) };
+    live.cf_views = { key: shotKey(live), mode, checks, ...(left.length ? { problems: [...new Set(left)] } : {}) };
     t.save();
     t.toast(what[0].toUpperCase() + what.slice(1) + " of " + clip.name + " ready (" + Math.round((Date.now() - started) / 1000) + " s)"
       + (left.length ? ", still: " + [...new Set(left)].join("; ").toLowerCase() + ". Regenerate it in Frames, or render anyway" : "")
@@ -536,6 +592,7 @@ export async function viewPictures(clip, quality, t) {
     return false;
   } finally {
     making.delete(clip.id);
+    t.renderAll();
   }
 }
 
@@ -577,13 +634,9 @@ async function uploadRef(url, index) {
   return (made.subfolder ? made.subfolder + "/" : "") + made.name;
 }
 
-// MiniMax H3 Image (33B) and its 32B text encoder need the room the video model holds: ComfyUI unloads its models
-// before the picture runs (user 2026-11-26: load and offload the weights so the picture model fits).
-async function freeVideoWeights() {
-  try {
-    await fetch("/free", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ unload_models: true, free_memory: true }) });
-  } catch (_) {}
-}
+// No /free before an H3 Image still (it was here from 2026-11-26): the still and the video share the 32B text encoder,
+// and a full /free threw it out only for the still to load it again, and the next clip to reload H3. ComfyUI frees
+// what the picture model needs by itself (, DOC-2796).
 
 // Render draft / final from the timeline's right-click menu on a placeholder (user 2026-11-26). A placeholder with
 // a picture is rendered from what is around it: a bridge already holds the end of the clip before and lands on the

@@ -17,6 +17,11 @@ MARK = "CreativeField:"     # "# CreativeField: ..." in Python, "// CreativeFiel
 # (file, name, upstream text, replacement). The replacement carries MARK so a second run sees it.
 # Earlier versions of a hook's marked line, swapped for the current one on an editor that already has them.
 UPGRADES = {
+    # A final from its draft is cut to what the cut shows and fitted to the card (cf_fromdraft.route); only a fresh final
+    # is refused (user 2026-11-30: a trimmed, nested clip was refused).
+    "a final too long for the GPU is refused": ['    if quality == "final":\n'
+                                                '        cf_fromdraft.check_graph(graph, clip.get("name") or "this clip")  # CreativeField: a final too long for the GPU is refused (2026-11-29)\n',
+                                                '    if quality == "final" and not cf_draft: cf_fromdraft.check_graph(graph, clip.get("name") or "this clip")  # CreativeField: a fresh final too long for the GPU is refused; one from its draft is cut and fitted (2026-11-30)\n'],
     "grain": ["    video = cf_grade.finish_video(project, chains, video)  # CreativeField: grain\n"],
     # The grade went before the editor's fps filter; ffmpeg 7.1 then dropped every graded shot's last frame.
     "grade per clip": ['setpts=(PTS-STARTPTS)/%.5f%s,%s[v%s]" % (index, first, last, speed,  # CreativeField: grading\n'
@@ -77,8 +82,7 @@ HOOKS = [
     ("project.py", "a final too long for the GPU is refused",
      '    cf_draft = cf_fromdraft.source_take(project, clip, quality, active_take)  # CreativeField: a final keeps the approved draft\n',
      '    cf_draft = cf_fromdraft.source_take(project, clip, quality, active_take)  # CreativeField: a final keeps the approved draft\n'
-     '    if quality == "final":\n'
-     '        cf_fromdraft.check_graph(graph, clip.get("name") or "this clip")  # CreativeField: a final too long for the GPU is refused (2026-11-29)\n'),
+     '    if quality == "final" and not cf_draft: cf_fromdraft.fit_fresh(graph, project, clip)  # CreativeField: a fresh final is cut to what the cut shows and fitted to the GPU, refused only when it still does not fit (2026-11-30)\n'),
     ("project.py", "a shifted VFX clip stays current",
      '    return bool(take) and take.get("stamp") != effect_stamp(project, effect)\n',
      '    return bool(take) and not cf_studio.same_stamp(take.get("stamp"), effect_stamp(project, effect))  # CreativeField: a VFX clip moved with the cut stays current\n'),
@@ -597,6 +601,15 @@ HOOKS += REFERENCE_HOOKS
 # The effects panel's hooks (user 2026-11-29) too.
 from hooks_effects import HOOKS as EFFECT_HOOKS  # noqa: E402
 HOOKS += EFFECT_HOOKS
+from hooks_encoders import HOOKS as ENCODER_HOOKS  # noqa: E402
+HOOKS += ENCODER_HOOKS
+# Premiere-style timeline editing (user 2026-11-30): selection, overwrite, ripple, close gaps, cut at the playhead.
+from hooks_timeline import HOOKS as TIMELINE_HOOKS, UPGRADES as TIMELINE_UPGRADES  # noqa: E402
+HOOKS += TIMELINE_HOOKS
+UPGRADES.update(TIMELINE_UPGRADES)
+# The second picture track, V2 (user 2026-11-30): laid over the cut in the export.
+from hooks_v2 import HOOKS as V2_HOOKS  # noqa: E402
+HOOKS += V2_HOOKS
 
 
 def signs():
@@ -630,6 +643,9 @@ def apply(editor):
         os.makedirs(target, exist_ok=True)
         for file in ("manifest.json", "template.api.json"):
             shutil.copyfile(os.path.join(HERE, "..", "..", "native-workflows", workflow, file), os.path.join(target, file))
+    # CreativeField: the preferred H3 text encoders, read by cf-workflows.js and the MODEL_CHOICES hook
+    shutil.copyfile(os.path.join(HERE, "..", "..", "native-workflows", "h3-text-encoders.json"),
+                    os.path.join(editor, "editor", "cf-workflows", "h3-text-encoders.json"))
     texts = {}
     for file, hook, old, new in HOOKS:
         path = os.path.join(editor, file)

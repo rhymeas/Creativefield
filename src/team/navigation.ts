@@ -48,7 +48,7 @@ type ImageMenuAction=
   | {kind:"workflow";workflowId:string};
 type ImageMenuEntry={id:string;title:string;text:string;action:ImageMenuAction};
 export type AccountAction="guide"|"settings"|"connect-comfy"|"sign-out-comfy"|"sign-out";
-type AccountNavigation=
+export type AccountNavigation=
   | {kind:"sign-in"}
   | {kind:"menu";items:AccountAction[];showKeyPrivacy:boolean};
 export type SettingsTabId="account"|"chatgpt"|"members"|"workers"|"aitext"|"providers";
@@ -87,6 +87,8 @@ export type NavigationInput={
   models?:{open:boolean;returnHash?:string};
   openJutsuExperiment?:string;
   filmStudioInstalled?:boolean;
+  /** The person's workspace mode: Simple opens the chat where Studio opens All tools. Read only here. */
+  workspaceMode?:"studio"|"simple";
 };
 
 type RunChoice={target:RunTarget;action:"select"|"sign-in"|"setup"|"consent"|"plan-required"};
@@ -126,7 +128,9 @@ export type ResolvedScreen=
   | {kind:"router";feature:CloudFeature;assetId?:string}
   | {kind:"3d";tool:"image";manifest:CapabilityManifestV2;choices:CapabilityManifestV2[];assetId?:string}
   | {kind:"3d";tool:Exclude<ThreeDTool,"image">|"overview";assetId?:string}
-  | {kind:"openjutsu";selection:OpenJutsuSelection};
+  | {kind:"openjutsu";selection:OpenJutsuSelection}
+  /** Simple mode: the chats of the projects, one open (#chat, #chat/<thread>). */
+  | {kind:"chat";threadId?:string};
 
 const imported=(manifest:CapabilityManifestV2)=>manifest.id.startsWith("imported-");
 const selectableImage=(manifest:CapabilityManifestV2)=>isImageWorkflow(manifest)&&(isSelectedImageModel(manifest.id)||imported(manifest));
@@ -436,7 +440,9 @@ export function resolveScreen(input:NavigationInput){
   const threeDTarget:RunTarget=targets.selected==="cloud"&&canCloudThreeD?"cloud":
     (hosted||targets.selected==="router")&&routerThreeD?"router":hosted?targets.selected:"local";
   const nodes=section==="nodes";
-  const projects=!catalogueAddress&&!nodes&&(section==="projects"||!input.hasProject);
+  /* Simple mode's home is the chat; its sidebar holds the projects, so it opens without one. */
+  const chat=root==="app"&&(section==="chat"||input.workspaceMode==="simple"&&(requestedHash===""||requestedHash==="#"));
+  const projects=!chat&&!catalogueAddress&&!nodes&&(section==="projects"||!input.hasProject);
   const library=section==="library",libraryTab=part==="runs"?"runs":"assets";
   const characters=section==="characters"||section==="influencer";
   const characterTab=section==="influencer"||part==="scenes"?"scenes":"characters";
@@ -448,7 +454,7 @@ export function resolveScreen(input:NavigationInput){
   const blockTarget:RunTarget=blockRouter&&(hosted||targets.selected==="router")?"router":"local";
   const audio=section==="audio",routerAudio=audio&&router("talk");
   const audioTarget:RunTarget=hosted||(targets.selected==="router"&&routerAudio)?"router":"local";
-  const runTargets=projects||catalogueAddress||nodes||library||characters||filmStudio?{selected:targets.selected,choices:[]}
+  const runTargets=chat?{selected:"local" as RunTarget,choices:[]}:projects||catalogueAddress||nodes||library||characters||filmStudio?{selected:targets.selected,choices:[]}
     :block?{selected:blockTarget,choices:targets.choices.filter(choice=>choice.target==="router"?blockRouter:choice.target==="local")}
     :audio?{selected:audioTarget,choices:targets.choices.filter(choice=>
     choice.target==="local"||choice.target==="router"&&routerAudio)}
@@ -508,6 +514,7 @@ export function resolveScreen(input:NavigationInput){
 
   function screen():ResolvedScreen{
     if(root!=="app")return {kind:"standalone",root};
+    if(chat)return {kind:"chat",threadId:section==="chat"?part:undefined};
     if(catalogueAddress)return {kind:"catalogue"};
     if(nodes)return hosted?{kind:"nodes",target:"cloud"}:{kind:"nodes",target:"local",entry:nodeEntry(hash)};
     if(projects)return {kind:"projects"};
@@ -617,7 +624,10 @@ export function resolveScreen(input:NavigationInput){
     return {kind:section as NamedScreen};
   }
 
-  return {requestedHash,redirect,section,screen:screen(),tabs:tabs(),menu,topBarHref,runTargets,runPicker,overlay,catalogueManifests,makeRealEntry,imageWorkflow,videoTabs,projectTabs,finishPacks,
+  /* The chat brings its own sidebar and input: the top bar keeps only brand, Jobs and the account. */
+  const resolvedScreen=screen(),layout:"studio"|"simple"=resolvedScreen.kind==="chat"?"simple":"studio";
+  if(layout==="simple")menu.topBar={...menu.topBar,freeInput:false,addProject:false};
+  return {requestedHash,redirect,section,layout,screen:resolvedScreen,tabs:tabs(),menu,topBarHref,runTargets,runPicker,overlay,catalogueManifests,makeRealEntry,imageWorkflow,videoTabs,projectTabs,finishPacks,
     imageTabs:section==="image"&&imageWorkspace?.active?{...imageWorkspace,active:imageWorkspace.active}:null,
     access:input.access??"ready"};
 }

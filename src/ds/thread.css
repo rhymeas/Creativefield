@@ -1,0 +1,65 @@
+/* Simple mode chat (rule 80). Layout only: surfaces, type and radii come from the parts inside. */
+.ds-thread { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.ds-thread__turns { flex: 1; display: flex; flex-direction: column; gap: var(--space-8); padding: var(--space-6) 0 var(--space-8); }
+.ds-thread__turns > * { width: 100%; max-width: calc(1080px * var(--ui-scale)); margin-inline: auto; }
+.ds-thread__input { position: sticky; bottom: 0; display: flex; justify-content: center; padding-block: var(--gap-block) var(--pad-page-y); background: var(--surface-page); }
+.ds-thread--new { justify-content: center; }
+.ds-thread__start { display: flex; flex-direction: column; align-items: center; gap: var(--gap-section); width: 100%; }
+.ds-thread__start > .ds-empty { flex: none; min-height: 0; padding-block: 0; }
+.ds-thread__start > :not(.ds-empty):not(.ds-thread__examples), .ds-thread__input > * { width: 100%; max-width: calc(880px * var(--ui-scale)); }
+/* The input stands out from the page: one surface step lighter (rule 6). */
+.ds-thread .ds-commandbar { background: var(--surface-control); }
+/* The whole prompt is shown, wrapped: a turn has the room, and it is what people copy. */
+.ds-thread-turn .ds-codeline { align-items: flex-start; }
+.ds-thread-turn .ds-codeline code { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
+/* A turn is a quiet card one step above the page: title, pictures, prompt and next steps with room between them. */
+.ds-thread-turn { display: flex; flex-direction: column; gap: var(--gap-block); min-width: 0; padding: var(--space-6); border-radius: var(--radius-2xl); background: var(--surface-panel); }
+.ds-thread-turn > .ds-toolbar { margin-top: calc(-1 * var(--space-2)); }
+
+.ds-thread-turn__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--gap-block); min-width: 0; }
+.ds-thread-turn__head > .ds-sectionhead { flex: 1; min-width: 0; }
+.ds-thread-turn__refs { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+.ds-thread-turn__refs > * { flex: none; width: calc(56px * var(--ui-scale)); }
+.ds-thread-turn__result { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(320px * var(--ui-scale)), 1fr)); gap: var(--gap-block); min-width: 0; }
+.ds-thread-turn__result:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+
+
+/* The Simple mode screen fills the work area; its sidebar surface meets the window's left edge like the app rail,
+   while its own content keeps the page padding. */
+.cf-team > .cf-team__body:has(> .cf-team__main .ds-thread-layout) { padding: 0; gap: 0; }
+.ds-thread-layout { flex: 1; min-height: 0; display: flex; }
+.ds-thread-layout__side { flex: none; width: var(--panel-w); display: flex; flex-direction: column; gap: var(--gap-block); margin: var(--gap-block) 0 var(--gap-block) var(--gap-block); padding: var(--space-5) var(--gap-block); background: var(--surface-panel); border: 1px solid var(--line-soft); border-radius: var(--radius-2xl); overflow-y: auto; }
+.ds-thread-layout__main { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: var(--pad-page-y) var(--pad-page-x) 0; }
+.ds-thread-layout__side > * { min-width: 0; max-width: 100%; }
+.ds-thread-layout__side .ds-search { width: 100%; min-width: 0; margin-right: 0; }
+/* The #ds showcase frames the screen in a box of its own height. */
+.ds-thread-demo { display: flex; height: calc(560px * var(--ui-scale)); border: 1px solid var(--line-soft); border-radius: var(--radius-xl); overflow: hidden; }
+/* One picture: an editorial card, the picture on the left and its title, facts, prompt and next steps beside it.
+   Several pictures keep the title on top and sit side by side underneath. */
+.ds-thread-turn:has(.ds-mosaic__cell:only-child) { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); grid-auto-rows: min-content; column-gap: var(--space-8); row-gap: var(--gap-block); align-items: start; }
+.ds-thread-turn:has(.ds-mosaic__cell:only-child) > .ds-thread-turn__result { grid-column: 1; grid-row: 1 / span 4; }
+.ds-thread-turn:has(.ds-mosaic__cell:only-child) > :not(.ds-thread-turn__result) { grid-column: 2; }
+.ds-thread-turn:has(.ds-mosaic__cell:only-child) > .ds-thread-turn__head { flex-direction: column-reverse; align-items: flex-start; }
+.ds-thread-turn:has(.ds-mosaic__cell:only-child) > .ds-toolbar { margin-top: 0; }
+.ds-thread-turn:has(.ds-mosaic__cell:only-child) .ds-thread-turn__refs { justify-content: flex-start; }
+
+/* A new chat: three examples fanned above the question, like a hand of prints. */
+.ds-thread__examples { display: flex; justify-content: center; align-items: center; margin-bottom: calc(-1 * var(--space-4)); }
+.ds-thread__examples > .ds-mosaic__cell { width: calc(150px * var(--ui-scale)); margin-inline: calc(-1 * var(--space-2)); }
+.ds-thread__examples > .ds-mosaic__cell:nth-child(1) { transform: rotate(-7deg) translateY(var(--space-2)); }
+.ds-thread__examples > .ds-mosaic__cell:nth-child(2) { z-index: 1; transform: translateY(calc(-1 * var(--space-2))); }
+.ds-thread__examples > .ds-mosaic__cell:nth-child(3) { transform: rotate(7deg) translateY(var(--space-2)); }
+.ds-thread__examples :is(img, video) { aspect-ratio: 4 / 5; width: 100%; height: auto; object-fit: cover; }
+.ds-thread__examples .ds-resulttile__caption { display: none; }
+.ds-thread__start > .ds-hero { width: auto; padding-block: 0; }
+
+/* The free input at the scale of a studio's main field: a roomy card, the pictures given inside it above the words,
+   taller chips and a large Generate. Only the chat sets this; Studio's floating input keeps its size. */
+.ds-thread .ds-commandbar { flex-wrap: wrap; padding: var(--space-4); border-radius: var(--radius-2xl); }
+.ds-thread .ds-commandbar__above { position: static; transform: none; flex-basis: 100%; order: -1; margin-bottom: var(--space-2); }
+.ds-thread .ds-commandbar__input { min-height: calc(52px * var(--ui-scale)); }
+.ds-thread .ds-commandbar__chips :is(.ds-pill--quiet, .ds-pillmenu) { height: calc(32px * var(--ui-scale)); border-radius: var(--radius-md); }
+.ds-thread .ds-commandbar__go { align-self: stretch; align-items: flex-end; }
+.ds-thread .ds-commandbar__go > :is(button, .ds-generate-wrap) { min-width: calc(120px * var(--ui-scale)); min-height: calc(80px * var(--ui-scale)); border-radius: var(--radius-lg); }
+.ds-thread__start > .ds-hero { text-align: center; }
+.ds-thread__start > .ds-hero .ds-hero__copy { align-items: center; margin-inline: auto; }

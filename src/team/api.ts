@@ -1,6 +1,7 @@
 import type {CapabilityManifestV2,Invocation,WorkerInventory} from "../capabilities/types";
 import {afterResponse,answerLocally,restoreFor,trackWrite} from "./browser-library";
-export type User={id:string;email:string;localSingleUser?:boolean;/** A hosted try-out visitor: their own guest workspace, no password, Comfy Cloud with their own key. */guest?:boolean;/** Hosted: this server offers real accounts (Supabase). */accounts?:boolean;/** Hosted: this guest is a signed-in account. */account?:boolean};
+export type User={id:string;email:string;localSingleUser?:boolean;/** A hosted try-out visitor: their own guest workspace, no password, Comfy Cloud with their own key. */guest?:boolean;/** Hosted: this server offers real accounts (Supabase). */accounts?:boolean;/** Hosted: this guest is a signed-in account. */account?:boolean;/** Studio (tool screens) or Simple (chat),. */workspaceMode?:WorkspaceMode};
+export type WorkspaceMode="studio"|"simple";
 /** A visitor's own Comfy Cloud key stays in this browser. It goes with every API call in one header and the server only holds it in memory. */
 export const CLOUD_KEY_STORAGE="creativefield.comfy-cloud-key";
 export function storedCloudKey():string{try{return localStorage.getItem(CLOUD_KEY_STORAGE)??"";}catch{return "";}}
@@ -53,6 +54,8 @@ export const assetThumbUrl=(workspace:string,id:string)=>`${assetUrl(workspace,i
 export type ExportProfileId="mp4-h264-720p24"|"mp4-h264-1080p24";
 /** Makes a new muted MP4 asset from a finished video and returns it. Encoding can take minutes, so this waits longer than a normal call. */
 export const exportAssetMp4=(call:Call,workspace:string,assetId:string,profileId:ExportProfileId)=>call<Asset>(workspacePath(workspace,`assets/${encodeURIComponent(assetId)}/exports`),"POST",{profileId},{timeoutMs:5*60_000});
+/** Every tool, the free input and the Simple chat post runs here (DOC-1752 R02). */
+export const postRun=(call:Call,workspace:string,body:unknown)=>call<Run>(workspacePath(workspace,"runs"),"POST",body);
 export type Catalogue=CapabilityManifestV2[];
 export type Call=<T>(path:string,method?:string,body?:unknown,options?:RequestOptions)=>Promise<T>;
 export function mergeAssets(...groups:Asset[][]):Asset[]{return [...new Map(groups.flat().map(a=>[a.id,a])).values()];}

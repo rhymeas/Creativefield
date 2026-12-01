@@ -8,7 +8,7 @@
 // same cf-refs.js module instance editor.js imports, so its sorting state is shared).
 
 const isVideo = (f) => /^video\//.test(f.type) || /\.(mp4|mov|webm|mkv|m4v)$/i.test(f.name);
-const isPicture = (f) => /^image\/(png|jpeg|webp)$/.test(f.type);
+import { isPicture } from "./cf-paste.js";   // PNG, JPEG or WebP, and not empty
 const hasFiles = (event) => [...(event.dataTransfer?.items || [])].some((row) => row.kind === "file");
 
 async function importVideo(t, file, fields = {}) {

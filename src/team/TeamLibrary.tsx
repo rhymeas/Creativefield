@@ -63,12 +63,14 @@ function fullOnError(event:{currentTarget:HTMLImageElement}){const img=event.cur
 
 export function downloadJson(value:unknown,name:string){const url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:"application/json"}));const link=document.createElement("a");link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 export type RunTitles=Record<string,string>;
+/** A chat's runs and how its screen lays out their tiles; every tile is the Library's own (`runItem`). */
+export type RunThread={id:string;arrange:(tiles:Array<{run:Run;tile:ReactNode}>)=>ReactNode};
 const needsReconciliation=(run:Run)=>run.state==="submission_unknown"||(run.state==="cancel_requested"&&!run.remote_id);
 export const canOpenRunInNodes=(run:Run,localWorkers:Record<string,true>)=>run.state==="succeeded"&&!!run.worker_id&&!!localWorkers[run.worker_id]&&!!run.remote_id;
 const runTone=(state:string)=>/fail|cancel|error|unknown/.test(state)?"warn" as const:/succe|complete|done/.test(state)?"ok" as const:/run|start|submit/.test(state)?"active" as const:"idle" as const;
 const ModelPreview=lazy(()=>import("../image/OrbitPreview").then(m=>({default:m.OrbitPreview})));
-export function TeamRuns({workspace,project,call,canEdit,authorized,version,user,titles={},capabilityId,hero,outputAction,examples,feed,linkedRunId}:{/** The shared feed of this kind (all video or all image results) instead of one workflow's runs. */feed?:FeedScope;linkedRunId?:string;/** Example media under the real runs, so a tool never looks empty. */examples?:"video"|"image";workspace:Workspace;project:Project;call:Call;canEdit:boolean;authorized:boolean;version:number;user:User;titles?:RunTitles;/** Beside a composer: show only this workflow's runs. */capabilityId?:string|string[];/** The tool's encouraging line above its results; it is given the newest finished clip. */hero?:(latest?:string)=>ReactNode;outputAction?:(run:Run)=>ReactNode}){
-  return <ProjectRuns key={`${workspace.id}:${project.id}:${authorized}:${feed?`feed:${feed.kind}`:[capabilityId??""].flat().join(",")}`} {...{workspace,project,call,canEdit,authorized,version,user,titles,capabilityId,hero,outputAction,examples,feed,linkedRunId}}/>;
+export function TeamRuns({workspace,project,call,canEdit,authorized,version,user,titles={},capabilityId,hero,outputAction,examples,feed,linkedRunId,thread}:{/** A Simple mode chat (rule 80): its runs, oldest first, as the same tiles as everywhere, laid out by `arrange`. */thread?:RunThread;/** The shared feed of this kind (all video or all image results) instead of one workflow's runs. */feed?:FeedScope;linkedRunId?:string;/** Example media under the real runs, so a tool never looks empty. */examples?:"video"|"image";workspace:Workspace;project:Project;call:Call;canEdit:boolean;authorized:boolean;version:number;user:User;titles?:RunTitles;/** Beside a composer: show only this workflow's runs. */capabilityId?:string|string[];/** The tool's encouraging line above its results; it is given the newest finished clip. */hero?:(latest?:string)=>ReactNode;outputAction?:(run:Run)=>ReactNode}){
+  return <ProjectRuns key={`${workspace.id}:${project.id}:${authorized}:${thread?`thread:${thread.id}`:feed?`feed:${feed.kind}`:[capabilityId??""].flat().join(",")}`} {...{workspace,project,call,canEdit,authorized,version,user,titles,capabilityId,hero,outputAction,examples,feed,linkedRunId,thread}}/>;
 }
 /** Adds a video to this project's Film Studio timeline (the studio project is created on the first clip). */
 function useAddToStudio(call:Call,workspaceId:string,projectId:string){
@@ -79,7 +81,7 @@ function useAddToStudio(call:Call,workspaceId:string,projectId:string){
   };
 }
 
-function ProjectRuns({workspace,project,call,canEdit,authorized,version,user,titles={},capabilityId,hero,outputAction,examples,feed,linkedRunId}:Parameters<typeof TeamRuns>[0]){
+function ProjectRuns({workspace,project,call,canEdit,authorized,version,user,titles={},capabilityId,hero,outputAction,examples,feed,linkedRunId,thread}:Parameters<typeof TeamRuns>[0]){
   const storyboard=useStoryboardFeed(call,workspace.id,project.id,authorized,!!feed,version),[onlyCurrent,setOnlyCurrent]=useState(false);
   const [feedAssets,setFeedAssets]=useState<Asset[]>([]),[feedAssetError,setFeedAssetError]=useState("");
   useEffect(()=>{if(!authorized||!feed)return;let current=true;let timer:ReturnType<typeof setTimeout>;
@@ -96,8 +98,8 @@ function ProjectRuns({workspace,project,call,canEdit,authorized,version,user,tit
   // Run details name the place a run happened. Only a worker row knows which ones are Comfy Cloud.
   useEffect(()=>{if(!authorized)return;let current=true;void call<Worker[]>(workspacePath(workspace.id,"workers")).then(list=>{if(current){setCloudWorkers(Object.fromEntries(list.filter(worker=>(worker as Worker&{kind?:string}).kind==="cloud").map(worker=>[worker.id,true])));setLocalWorkers(Object.fromEntries(list.filter(worker=>(worker as Worker&{kind?:string}).kind==="local").map(worker=>[worker.id,true])));}}).catch(()=>{});return()=>{current=false;};},[workspace.id,call,authorized]);
   useEffect(()=>{if(!authorized)return;let current=true;let timer:ReturnType<typeof setTimeout>;
-    async function poll(){try{const result=await call<Run[]>(workspacePath(workspace.id,`runs?projectId=${project.id}`));if(current){
-      const next=feed?result.filter(run=>feed.capabilities.includes(run.capability_id)||!!run.output_content_type?.startsWith(`${feed.kind}/`)):capabilityId?result.filter(run=>[capabilityId].flat().includes(run.capability_id)):result;setRuns(old=>unchanged(old,next));setError("");
+    async function poll(){try{const result=await call<Run[]>(workspacePath(workspace.id,thread?`threads/${encodeURIComponent(thread.id)}/runs`:`runs?projectId=${project.id}`));if(current){
+      const next=thread?result:feed?result.filter(run=>feed.capabilities.includes(run.capability_id)||!!run.output_content_type?.startsWith(`${feed.kind}/`)):capabilityId?result.filter(run=>[capabilityId].flat().includes(run.capability_id)):result;setRuns(old=>unchanged(old,next));setError("");
     }}catch(e){if(current)setError((e as Error).message);}finally{if(current)timer=setTimeout(poll,4000);}}
     void poll();return()=>{current=false;clearTimeout(timer);};
   },[workspace.id,project.id,call,authorized,version,update]);
@@ -112,7 +114,7 @@ function ProjectRuns({workspace,project,call,canEdit,authorized,version,user,tit
   useEffect(()=>{if(!outOfMemory){setRescueRun(undefined);return;}if(outOfMemory.invocation){setRescueRun(outOfMemory);return;}let current=true;void call<Run>(workspacePath(workspace.id,`runs/${outOfMemory.id}`)).then(full=>{if(current)setRescueRun(full);}).catch(()=>undefined);return()=>{current=false;};},[outOfMemory?.id]);
   const rescueOffer=rescueRun&&rescueRun.id===outOfMemory?.id?rescue(rescueRun):undefined;
   const dismissRescue=(id:string)=>{const next=[...dismissedRescue,id];setDismissedRescue(next);try{sessionStorage.setItem("cf-rescue-dismissed",JSON.stringify(next));}catch{/* only this session forgets it */}};
-  async function loadDetail(run:Run){if(detail[run.id]||run.invocation)return;try{const full=await call<Run>(workspacePath(workspace.id,`runs/${run.id}`));setDetail(old=>({...old,[run.id]:full}));
+  async function loadDetail(run:Run){if(detail[run.id]||(run.invocation&&!thread))return;try{const full=await call<Run>(workspacePath(workspace.id,`runs/${run.id}`));setDetail(old=>({...old,[run.id]:full}));
     /* The output file itself, so the full view gets its resolution, format and finish provenance even when the
        library feed has not loaded that asset. */
     const missing=full.output_ids.filter(id=>!feedAssets.some(asset=>asset.id===id)&&!detailAssets[id]);
@@ -243,11 +245,11 @@ function ProjectRuns({workspace,project,call,canEdit,authorized,version,user,tit
   return <Block label="Project runs">{hero?.(latestClip?assetUrl(workspace.id,latestClip.output_ids[0]):undefined)}{error&&<Notice priority={20} consequence title="Runs couldn't be updated" actions={<Button variant="secondary" onClick={()=>setUpdate(v=>v+1)}>Check again</Button>} details={error}>The list shows the last runs it read; nothing was cancelled. Checking again reads them once more.</Notice>}
     {rescueOffer&&rescueRun&&<Notice priority={30} title="The graphics card ran out of memory" details={rescueRun.error??undefined}
       actions={<><Button onClick={()=>{rescueOffer.go();dismissRescue(rescueRun.id);}}>Try again smaller</Button><Button variant="ghost" onClick={()=>dismissRescue(rescueRun.id)}>Dismiss</Button></>}>
-      Same inputs and seed, smaller: {rescueOffer.changes.join(", ")}. The tool opens with these settings; nothing runs until you press Generate.</Notice>}{!shown.length&&!examples&&<Meta>{capabilityId?"No runs yet. Runs of this workflow appear here after you queue one.":"No runs yet. Queue a workflow from Video or Motion Control and it will show up here."}</Meta>}
+      Same inputs and seed, smaller: {rescueOffer.changes.join(", ")}. The tool opens with these settings; nothing runs until you press Generate.</Notice>}{!shown.length&&!examples&&!thread&&<Meta>{capabilityId?"No runs yet. Runs of this workflow appear here after you queue one.":"No runs yet. Queue a workflow from Video or Motion Control and it will show up here."}</Meta>}
     {motionRun&&<PerformanceMirror driving={assetUrl(workspace.id,motionRun.invocation!.inputs.motion_video)} result={assetUrl(workspace.id,motionRun.output_ids[0])} caption="Latest motion run · driving performance and result side by side"/>}
     {pickedOutputs.length>0&&<Toolbar><Button variant="secondary" onClick={()=>setSheetOpen(true)}>Contact sheet · {pickedOutputs.length}</Button><Button variant="ghost" onClick={()=>{setPicked({});setSheetOpen(false);}}>Clear</Button></Toolbar>}
     {feedAssetError&&<Notice priority={20} consequence title="Library couldn't be updated" details={feedAssetError}>The feed shows the last media it read.</Notice>}
-    {feed?feedView:examples?<ExampleTiles kind={examples} leading={runTiles} leadingCount={shown.length} videoSources={examples==="video"&&promoReelForCapability(capabilityId)?[...new Set([...FEATURED_VIDEO_EXAMPLES,...SQUAREHEAD_EXAMPLE_VIDEOS,promoReelForCapability(capabilityId)!])]:undefined}/>:<ResultGrid count={shown.length} aspect={0} label="Project runs">{runTiles}</ResultGrid>}
+    {thread?thread.arrange(shown.map(run=>({run,tile:runItem(run,true,compareUrl(runCard(run)))}))):feed?feedView:examples?<ExampleTiles kind={examples} leading={runTiles} leadingCount={shown.length} videoSources={examples==="video"&&promoReelForCapability(capabilityId)?[...new Set([...FEATURED_VIDEO_EXAMPLES,...SQUAREHEAD_EXAMPLE_VIDEOS,promoReelForCapability(capabilityId)!])]:undefined}/>:<ResultGrid count={shown.length} aspect={0} label="Project runs">{runTiles}</ResultGrid>}
     {keepText&&<KeepTextDialog open workspaceId={workspace.id} projectId={project.id} runId={keepText.runId} pictureId={keepText.pictureId} call={call} onClose={()=>setKeepText(undefined)} onDone={()=>setUpdate(v=>v+1)}/>}
     <Dialog wide open={authorized&&sheetOpen&&sheetItems.length>0} title="Selected results" onClose={()=>setSheetOpen(false)} footer={<Button variant="secondary" onClick={()=>setSheetOpen(false)}>Close</Button>}>
       <ContactSheet items={sheetItems} title={`Selected results · ${project.name}`} fileName={`selected-results-${project.id.slice(0,8)}.png`}/>

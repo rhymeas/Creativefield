@@ -72,6 +72,7 @@ export function bind(get) {
   lane.addEventListener("pointerdown", (event) => {
     if (event.button !== 0 || (event.target !== lane && !event.target.classList.contains("gapmark"))) return;
     const t = get();
+    if (t.state.project?.cf_picture_lock) return;   // cf-soundlock.js: the picture line is locked
     const box = lane.getBoundingClientRect();
     const frameAt = (x) => Math.max(0, (x - box.left) / t.state.zoom);
     const x0 = event.clientX, from = frameAt(x0);
@@ -80,6 +81,14 @@ export function bind(get) {
       if (!ghost && Math.abs(ev.clientX - x0) < 6) return;
       const to = frameAt(ev.clientX);
       const a = Math.min(from, to);
+      // A drag that reaches a clip selects clips (cf-timeline's marquee); only a drag over empty track sketches a shot
+      // (user 2026-11-30: the marquee had also made a new shot).
+      if (t.state.project.timeline.some((i) => i.start < Math.max(from, to) && t.itemEnd(i) > a)) {
+        ghost?.remove();
+        ghost = null;
+        span = null;
+        return;
+      }
       const seconds = Math.min(MOST, Math.max(LEAST, Math.round(Math.abs(to - from) / t.FPS / STEP) * STEP));
       span = { start: Math.round(a), seconds };
       if (!ghost) {

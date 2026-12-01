@@ -119,6 +119,7 @@ export function H3FilmStudio({workspace,project,call,canCreate,onOpenShotGenerat
   const [worker,setWorker]=useState<Worker|null>(null);
   const [error,setError]=useState("");
   const [legacy,setLegacy]=useState(false);
+  const [about,setAbout]=useState(false);   // the studio's own info, asked for from the editor's ... menu
   const [clips,setClips]=useState<H3Clip[]>([]);
   const [analysisOpen,setAnalysisOpen]=useState(false);
   const [scanning,setScanning]=useState(false);
@@ -348,17 +349,21 @@ export function H3FilmStudio({workspace,project,call,canCreate,onOpenShotGenerat
     const listen=(event:MessageEvent)=>{
       if(event.origin!==location.origin||typeof event.data?.type!=="string")return;
       if(event.data.type==="creativefield:analyze"&&origin)void openAnalysis();
+      if(event.data.type==="creativefield:about")setAbout(true);
       if(event.data.type==="creativefield:newtab")window.open(`/h3-editor/${workspace.id}/h3take/editor?project=${encodeURIComponent(name)}`,"_blank","noopener");
     };
     addEventListener("message",listen);return()=>removeEventListener("message",listen);
   });
   if(legacy)return <LegacyFilmStudio workspace={workspace} project={project} canCreate={canCreate} onOpenShotGenerator={onOpenShotGenerator} onSendToVideo={onSendToVideo}/>;
+  // The Film Studio has no workspace bar (the editor's bar is its bar): its info opens from the editor's ... menu.
+  const info=<>
+    <Meta>Edit clips on one timeline. Analyze clip measures a clip's camera and adds a grey-block previs of it. More actions are in the editor's ... menu next to the project name.</Meta>
+    <Meta>{worker?`Runs on ${worker.name}`:"Looking for HyperFlow H3 Flash"}</Meta>
+    <SourceCredit credit={{name:"H3 Editor by Igor LS",url:"https://github.com/igorls/comfyui-h3-editor",license:"GPL-3.0",what:"The timeline editor"}}/>
+  </>;
   return <div className="cf-h3studio">
-    <WorkflowDescription title="Film Studio">
-      <Meta>Edit clips on one timeline. Analyze clip measures a clip's camera and adds a grey-block previs of it. More actions are in the editor's ... menu next to the project name.</Meta>
-      <Meta>{worker?`Runs on ${worker.name}`:"Looking for HyperFlow H3 Flash"}</Meta>
-      <SourceCredit credit={{name:"H3 Editor by Igor LS",url:"https://github.com/igorls/comfyui-h3-editor",license:"GPL-3.0",what:"The timeline editor"}}/>
-    </WorkflowDescription>
+    <WorkflowDescription title="Film Studio">{info}</WorkflowDescription>
+    <Dialog open={about} title="Film Studio" onClose={()=>setAbout(false)}>{info}</Dialog>
     {error&&<Notice priority={10} title="The H3 Editor is not reachable" actions={<Button variant="secondary" onClick={()=>{setError("");setLegacy(true);}}>Use classic studio</Button>} details={error}>The editor runs inside the HyperFlow H3 Flash worker. Connect a local worker in Settings and try again.</Notice>}
     {origin
       ?<iframe className="cf-h3studio__frame" title="H3 Editor" src={`/h3-editor/${workspace.id}/h3take/editor?project=${encodeURIComponent(name)}&cf_project=${encodeURIComponent(project.id)}&cf_name=${encodeURIComponent(project.name)}`} allow="clipboard-write; fullscreen"/>

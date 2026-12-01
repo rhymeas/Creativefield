@@ -779,6 +779,16 @@
 .ds-search input::placeholder { color: var(--text-placeholder); }
 .ds-sectionhead--large .ds-sectionhead__title { font-family: var(--font-display); font-weight: var(--weight-bold); font-size: var(--display-xs); line-height: var(--lh-display-xs); }
 .ds-itemlist { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+/* The compact list: sidebar rows (projects and their chats) without a card behind each row. */
+.ds-itemlist--compact { gap: 1px; }
+.ds-itemlist--compact .ds-item { background: transparent; border-radius: var(--radius-md); }
+.ds-itemlist--compact .ds-item:hover { background: var(--surface-control); }
+.ds-itemlist--compact .ds-item[data-selected] { background: var(--surface-control); border-color: transparent; }
+.ds-itemlist--compact .ds-item__main { padding: var(--pad-row); border-radius: var(--radius-md); gap: var(--gap-stack); }
+.ds-itemlist--compact .ds-item__icon { width: auto; height: auto; background: none; }
+.ds-itemlist--compact .ds-item__title { font-weight: var(--weight-regular); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ds-itemlist--compact .ds-item__detail { padding: 0 0 0 var(--gap-block); gap: 1px; }
+.ds-itemlist--compact .ds-item__chev { display: none; }
 .ds-item { border-radius: var(--radius-xl); background: var(--surface-control); border: 1px solid transparent; transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
 .ds-item:hover { background: var(--surface-control-hover); }
 .ds-item[data-static]:hover { background: var(--surface-control); }
@@ -2096,48 +2106,6 @@ button.ds-castcard__main { cursor: pointer; }
 /* Problem bar: in line with the page margin, wide enough for its message. */
 .ds-problembar { max-width: min(100%, 92ch); margin-right: var(--pad-page-x); }
 
-/* Job queue indicator shared by the workspace header. */
-.ds-job-queue { position: relative; flex: none; }
-.ds-job-queue__trigger { display: inline-flex; align-items: center; gap: var(--gap-inline); min-height: var(--control-h); padding: var(--pad-chip); border: 1px solid var(--line-hairline); border-radius: var(--radius-full); background: var(--surface-control); color: var(--text-primary); font: inherit; font-size: var(--text-xs); cursor: pointer; transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
-.ds-job-queue__trigger:hover, .ds-job-queue__trigger[aria-expanded="true"] { background: var(--surface-hover); border-color: var(--line-strong); }
-.ds-job-queue__ring { position: relative; width: var(--pill-h); height: var(--pill-h); display: grid; place-items: center; border-radius: var(--radius-full); color: var(--text-muted); background: var(--surface-subtle); }
-.ds-job-queue__ring > svg { position: absolute; width: 100%; height: 100%; color: var(--accent); }
-.ds-job-queue__ring > span { z-index: 1; color: var(--text-primary); font-size: var(--text-3xs); font-weight: var(--weight-bold); line-height: var(--lh-3xs); }
-.ds-job-queue__ring > .ds-job-queue__progress { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--accent); }
-.ds-job-queue__progress { width: 17px; height: 17px; overflow: visible; color: var(--accent); }
-.ds-job-queue__progress circle { fill: none; stroke: currentColor; stroke-width: 3; }
-.ds-job-queue__progress-track { opacity: .22; }
-.ds-job-queue__progress-value { transform: rotate(-90deg); transform-origin: center; stroke-linecap: round; }
-.ds-job-queue__ring.is-active > svg:not(.ds-job-queue__progress) { animation: ds-job-spin 1.5s linear infinite; }
-@keyframes ds-job-spin { to { transform: rotate(360deg); } }
-.ds-job-queue__panel { position: absolute; z-index: 80; top: calc(100% + var(--space-2)); right: 0; width: min(var(--job-menu-w), calc(100vw - var(--space-6))); max-height: min(70vh, 520px); overflow: auto; padding: var(--pad-panel); border: 1px solid var(--line-hairline); border-radius: var(--radius-xl); background: var(--surface-control); box-shadow: var(--shadow-pop); }
-.ds-job-queue__head { display: flex; align-items: center; justify-content: space-between; padding: var(--space-2); border-bottom: 1px solid var(--line-hairline); }
-.ds-job-queue__head > div { display: grid; gap: var(--space-1); }
-.ds-job-queue__head strong { font-size: var(--text-sm); font-weight: var(--weight-semibold); }
-.ds-job-queue__head span, .ds-job-queue__item small { color: var(--text-secondary); font-size: var(--text-xs); }
-.ds-job-queue__head button { display: grid; place-items: center; width: var(--control-h); height: var(--control-h); border: 0; border-radius: var(--radius-full); background: transparent; color: var(--text-secondary); cursor: pointer; }
-.ds-job-queue__head button:hover { background: var(--surface-hover); color: var(--text-primary); }
-.ds-job-queue__head button:disabled { opacity: .55; cursor: wait; }
-.ds-job-queue__head .is-spinning { animation: ds-job-spin 1s linear infinite; }
-.ds-job-queue__list { display: grid; gap: var(--space-1); padding: var(--space-1) 0; }
-.ds-job-queue__item { display: flex; align-items: center; gap: var(--gap-stack); width: 100%; min-width: 0; padding: var(--pad-row); border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text-primary); text-align: left; cursor: pointer; }
-.ds-job-queue__item:hover, .ds-job-queue__item:focus-visible { background: var(--surface-hover); }
-.ds-job-queue__item > svg { margin-left: auto; flex: none; color: var(--text-muted); }
-/* A row is the job (opens its run) plus, for an active job, a quiet Cancel on the right that brightens on hover. */
-.ds-job-queue__row { position: relative; display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
-.ds-job-queue__row > .ds-job-queue__item { flex: 1; }
-.ds-job-queue__cancel { flex: none; display: grid; place-items: center; width: calc(28px * var(--ui-scale)); height: calc(28px * var(--ui-scale)); padding: 0; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text-muted); cursor: pointer; transition: color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease); }
-.ds-job-queue__cancel:hover, .ds-job-queue__cancel:focus-visible { color: var(--text-primary); background: var(--surface-hover); }
-.ds-job-queue__cancel:disabled { opacity: .4; cursor: default; }
-.ds-job-queue__item-ring { flex: none; display: grid; place-items: center; width: var(--control-h); height: var(--control-h); border-radius: var(--radius-full); background: var(--surface-subtle); color: var(--accent); }
-.ds-job-queue__item-ring > svg:not(.ds-job-queue__progress) { animation: ds-job-spin 1.5s linear infinite; }
-.ds-job-queue__item-copy { display: grid; gap: var(--space-1); min-width: 0; flex: 1; }
-.ds-job-queue__item-copy strong { overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--text-xs); font-weight: var(--weight-medium); }
-.ds-job-queue__empty { padding: var(--space-4) var(--space-2); color: var(--text-secondary); font-size: var(--text-xs); text-align: center; }
-.ds-job-queue__empty button { margin-left: var(--space-1); color: var(--accent); font: inherit; }
-.ds-job-queue__all { display: flex; align-items: center; justify-content: center; gap: var(--gap-inline); width: 100%; padding: var(--space-2); border: 0; border-top: 1px solid var(--line-hairline); background: transparent; color: var(--text-secondary); font: inherit; font-size: var(--text-xs); cursor: pointer; }
-.ds-job-queue__all:hover { color: var(--text-primary); }
-@media (prefers-reduced-motion: reduce) { .ds-job-queue__ring.is-active > svg:not(.ds-job-queue__progress), .ds-job-queue__item-ring > svg:not(.ds-job-queue__progress), .ds-job-queue__head .is-spinning { animation: none; } }
 .ds-annotation { position:relative; width:fit-content; max-width:100%; margin:var(--gap-stack) auto var(--space-8); touch-action:none; }
 .ds-annotation > img { display:block; max-width:100%; max-height:55vh; width:auto; height:auto; user-select:none; }
 .ds-annotation__box { position:absolute; border:2px dashed var(--accent); pointer-events:none; }
@@ -2200,8 +2168,6 @@ button.ds-castcard__main { cursor: pointer; }
 .ds-comparestrip__item[data-result] img { border-color: var(--accent-ring); }
 .ds-comparestrip__item figcaption { font-size: var(--text-2xs); line-height: var(--lh-2xs); color: var(--text-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Jobs menu: the second line says what the job makes, cut to one line. */
-.ds-job-queue__detail { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-meta); font-size: var(--text-2xs); line-height: var(--lh-2xs); }
 
 /* HowItWorks, compact: inside a panel, beside the controls it explains. */
 .ds-howto--compact { max-width: none; margin: 0; padding: 0; }

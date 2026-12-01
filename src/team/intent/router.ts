@@ -7,11 +7,14 @@ export type IntentTarget =
   | "trim"
   | "storyboard"
   | "audio"
+  | "3d"
   | "unknown";
 
-export type IntentOverride = "auto" | "image" | "video";
+/** Auto lets the words decide; any other value is a function the person picked in the mode menu. */
+export type IntentOverride = "auto" | Exclude<IntentTarget, "unknown">;
 
 const rules: Array<{ target: Exclude<IntentTarget, "unknown" | "image" | "video">; pattern: RegExp }> = [
+  { target: "3d", pattern: /\b(3d|3-d|mesh|glb|turntable)\b/i },
   { target: "trim", pattern: /\b(trim|cut|shorten|crop clip|frame range)\b/i },
   { target: "storyboard", pattern: /\b(storyboard|scene list|scenes|multi[- ]shot|shot list)\b/i },
   { target: "motion", pattern: /\b(?:motion transfer|transfer (?:the )?motion|copy (?:the )?(?:motion|moves|movement)|move like|mimic (?:the )?(?:motion|moves|movement))\b/i },
@@ -26,8 +29,7 @@ const audioCue = /\b(audio|voice|speech|music|soundtrack|sound)\b/i;
 export function classifyIntent(text: string, override: IntentOverride = "auto"): IntentTarget {
   const value = text.trim();
   if (!value) return "unknown";
-  if (override === "image") return "image";
-  if (override === "video") return "video";
+  if (override !== "auto") return override;
   for (const rule of rules) {
     if (rule.pattern.test(value)) return rule.target;
   }
@@ -59,6 +61,7 @@ export function intentLabel(target: IntentTarget) {
     case "trim": return "Trim video";
     case "storyboard": return "Storyboard";
     case "audio": return "Audio";
+    case "3d": return "3D";
     default: return "Describe a result";
   }
 }
@@ -73,6 +76,7 @@ export function intentPurpose(target: IntentTarget) {
     case "trim": return "Open Trim in Video for an exact frame range.";
     case "storyboard": return "Open Storyboard to split the idea into shots.";
     case "audio": return "Open Audio for local audio work.";
+    case "3d": return "Open 3D to turn the picture into a model.";
     default: return "Type what you want to make.";
   }
 }

@@ -4,6 +4,8 @@ export const OPENJUTSU_ADVANCED_ID = "openjutsu-h3-advanced";
 export const OPENJUTSU_ADVANCED_FLASH_ID = "openjutsu-h3-advanced-hyperflow";
 export const OPENJUTSU_SCENE_GUIDE = "scene_guide";
 export const isOpenJutsuAdvanced = (id: string) => id === OPENJUTSU_ADVANCED_ID || id === OPENJUTSU_ADVANCED_FLASH_ID;
+/** The HyperFlow OpenJutsu pack: the one with a scene guide and Resolution instead of Size. */
+export const isOpenJutsuFlash = (id: string) => id === OPENJUTSU_ADVANCED_FLASH_ID;
 
 export const openJutsuSceneGuideIssue = (characterCount: number) =>
   characterCount < 2 ? "Add at least two character references to use a scene guide, or remove the guide." : undefined;

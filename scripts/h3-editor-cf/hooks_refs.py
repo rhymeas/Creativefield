@@ -709,4 +709,30 @@ HOOKS = [
     # The Detail pass is NOT in Film Studio finals (user 2026-11-28, after v9: the pasted faces and logos show, the
     # DLSS Enhance over the whole frame made 1920 look less fine than two days before, and it cost 1-3 min a shot).
     # cf_detail.py stays for when it is invisible; it was hooked here in b295c7ba.
+    # While a shot's start picture is drawn before its render (cf-frame viewPictures), the buttons say so and a second
+    # click explains instead of doing nothing (user 2026-11-30: "clicked on render final but it doesnt allow me").
+    ("editor/editor.js", "render buttons show the start picture being drawn",
+     '      button.addEventListener("click", () => renderClip(clip, quality));\n      actions.append(button);\n',
+     '      button.addEventListener("click", () => renderClip(clip, quality));\n'
+     '      if (cfFrame.drawing(clip.id)) {  // CreativeField: the start picture is being drawn, the render follows on its own\n'
+     '        button.disabled = true;\n'
+     '        if (quality === "final") button.textContent = "Drawing start picture";\n'
+     '        button.title = "The start picture of " + clip.name + " is being drawn. The render starts on its own when it is ready.";\n'
+     '      }\n'
+     '      actions.append(button);\n'),
+    ("editor/editor.js", "a second render click says why it waits",
+     '  if (cfEnd === "busy") return;\n',
+     '  if (cfEnd === "busy") return toast(clip.name + " is still drawing its start picture. The render starts on its own when it is ready.");  // CreativeField: say why\n'),
+    # A queued clip that already has pictures showed nothing: the queued stripes sit under its filmstrip (user 2026-11-30).
+    ("editor/editor.css", "a queued clip says so over its pictures",
+     '.block.queued { background: repeating-linear-gradient(135deg, var(--raised) 0 10px, var(--panel) 10px 20px); }\n',
+     '.block.queued { background: repeating-linear-gradient(135deg, var(--raised) 0 10px, var(--panel) 10px 20px); }\n'
+     '.block.queued .film { opacity: 0.45; }  /* CreativeField: a queued clip shows it over its pictures */\n'
+     '.block.queued::before { content: "Queued"; position: absolute; right: 6px; bottom: 5px; z-index: 3; padding: 0 6px; border-radius: 4px; background: rgba(20, 24, 28, 0.78); color: var(--tungsten); font-size: 11px; line-height: 17px; pointer-events: none; }\n'),
+    # Paste a picture into What happens: it becomes a reference of the shot, its @Name at the caret (user 2026-11-30).
+    ("editor/editor.js", "paste a picture into What happens",
+     '    chosen: (m) => { if (!(clip.cast || []).includes(m.id)) { clip.cast = [...(clip.cast || []), m.id]; save(); } cfMentions.markPick(document, m, true); },\n  });\n',
+     '    chosen: (m) => { if (!(clip.cast || []).includes(m.id)) { clip.cast = [...(clip.cast || []), m.id]; save(); } cfMentions.markPick(document, m, true); },\n'
+     '    paste: (file, rename) => cfRefs.pasteReference(file, cfTools(), clip, rename), toast, redraw: renderAll,  // CreativeField: paste a picture, it is referenced\n'
+     '  });\n'),
 ]

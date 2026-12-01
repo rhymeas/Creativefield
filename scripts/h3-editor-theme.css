@@ -267,3 +267,311 @@ button.primary:hover { border-color: var(--cf-glow-border); box-shadow: var(--cf
 .work { grid-template-columns: max(280px, var(--bin-w, 280px)) 6px minmax(0, 1fr) 6px max(410px, var(--insp-w, 410px)); }
 /* What the prompt interpreter adds for the video model: one quiet line under What happens. */
 .cf-says { margin: -6px 0 12px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+
+/* Calm panels (user 2026-11-30: "sliders more elegant, text boxes with enough padding and whitespace, descriptions and
+   how-tos behind an i icon, never an open wall of text, everywhere; a little more padding between title and text;
+   selectable tags smaller, at least three in a row; every section collapsible"). */
+
+/* Sliders, everywhere in the editor: a thin track and a small white knob that rings on hover. */
+input[type="range"] { -webkit-appearance: none; appearance: none; height: 18px; margin: 0; background: transparent; cursor: pointer; }
+input[type="range"]::-webkit-slider-runnable-track { height: 2px; border-radius: 1px; background: rgba(255, 255, 255, 0.16); }
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 12px; height: 12px; margin-top: -5px; border: 0; border-radius: 50%;
+  background: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5); transition: box-shadow 0.12s;
+}
+input[type="range"]:hover::-webkit-slider-thumb { box-shadow: 0 0 0 4px rgba(47, 168, 255, 0.2), 0 1px 3px rgba(0, 0, 0, 0.5); }
+input[type="range"]:focus-visible { outline: none; }
+input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--tungsten); }
+input[type="range"]::-moz-range-track { height: 2px; border-radius: 1px; background: rgba(255, 255, 255, 0.16); }
+input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: var(--text); }
+/* Stepped sliders (colour card): the steps' names quiet, the chosen one only brighter; room between the sliders. */
+.cf-steps { gap: 6px; margin: 4px 0 18px; }
+.cf-steps-names button { font-size: 10.8px; font-weight: 400; color: var(--cf-meta); }
+.cf-steps-names button.on { color: var(--text); font-weight: 500; }
+
+/* Text fields: room around the words, and between one field and the next. */
+.field textarea, .note-box textarea { padding: 12px 14px; line-height: 1.55; border-radius: 14px; }
+.field input, .own-size > input { min-height: 36px; padding: 0 14px; }
+.choice select, .upscale-row select { min-height: 36px; padding-left: 14px; }
+.field > span, .field > span.label-row { margin-bottom: 8px; }
+#inspector .field, #inspector .choice { margin-bottom: 16px; }
+
+/* Title and text: more room under every heading and the box's own title. */
+#inspector .insp-body > .section { padding: 16px 16px 8px; }
+#inspector .section > h3, #inspector .section > summary { margin: 0 0 14px; }
+#inspector .section.cf-folded > h3 { margin-bottom: 0; }
+#inspector .inspector-head { padding: 14px 16px; }
+#inspector .inspector-head > * + * { margin-top: 6px; }
+.cf-card > .panel-head, .cf-group-tabs { margin-bottom: 12px; }
+
+/* Every right-panel section folds by its heading (cf-sections.js): a small chevron at the heading's start. */
+.cf-fold-head { cursor: pointer; user-select: none; }
+.cf-fold-head::before {
+  content: ""; flex: none; width: 6px; height: 6px; margin-right: 8px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted);
+  transform: rotate(45deg) translate(-1px, -1px); transition: transform 0.12s;
+}
+.section.cf-folded > .cf-fold-head::before { transform: rotate(-45deg); }
+.section.cf-folded > :not(.cf-fold-head) { display: none !important; }   /* inner headings (In this shot, Frames) too */
+.cf-fold-head:hover { color: var(--text); }
+.cf-fold-head:focus-visible { outline: 2px solid var(--tungsten); outline-offset: 2px; border-radius: 6px; }
+
+/* Selectable tags (colour card, models, kinds): smaller, so three or more sit in a row. */
+.cf-frame-models { gap: 4px; }
+.cf-frame-models > button, .cf-frame-models > button.quiet { min-height: 0; height: 26px; padding: 0 10px; font-size: 10.8px; }
+
+/* Descriptions behind an "i" (cf-hints.js): the paragraph folds away, the i sits at the right of its box. */
+.cf-hint-folded { display: none !important; }
+.cf-info {
+  flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; min-height: 0; margin-left: auto; padding: 0;
+  border: 1px solid var(--line-hi); border-radius: 50%; background: transparent; color: var(--muted);
+  font-size: 10.8px; font-weight: 600; font-style: italic; line-height: 1; cursor: help; box-shadow: none;
+}
+.cf-info.after { margin-left: 8px; }
+.cf-info:hover, .cf-info[aria-expanded="true"] { border-color: var(--tungsten); color: var(--text); background: transparent; }
+.cf-has-info { position: relative; }
+.cf-info.corner { position: absolute; top: 12px; right: 12px; z-index: 2; }
+.cf-hint-bubble {
+  position: fixed; z-index: 2000; max-width: 300px; padding: 12px 14px; border-radius: 12px; background: var(--raised);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.08); color: var(--text);
+  font-size: 11.7px; line-height: 1.55; pointer-events: none;
+}
+.cf-hint-bubble p { margin: 0; }
+.cf-hint-bubble p + p { margin-top: 8px; }
+
+/* A group of tabs moves whole by its grip at the right of its tabs (cf-dock.js). */
+.cf-group-tabs { align-items: center; }
+.cf-group-grip {
+  flex: none; display: inline-grid; place-items: center; width: 22px; height: 24px; min-height: 0; margin-left: auto; padding: 0;
+  border: 0; border-radius: 6px; background: transparent; color: var(--muted); opacity: 0.55; cursor: grab; box-shadow: none;
+}
+.cf-group-grip svg { width: 8px; height: 13px; fill: currentColor; }
+.cf-group-grip:hover { opacity: 1; background: var(--raised); }
+
+/* The full view's prompt (cf-viewertools.js): a field that grows, Edit and New once it has words. */
+.cf-viewer-prompt { display: flex; flex: 1 1 240px; align-items: center; gap: 6px; min-width: 0; }
+.cf-viewer-prompt input {
+  flex: 1 1 auto; min-width: 0; min-height: 34px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--room); color: var(--text); font: inherit; font-size: 12.6px;
+}
+.cf-viewer-prompt input::placeholder { color: rgba(255, 255, 255, 0.3); }
+.cf-viewer-prompt button[hidden] { display: none; }
+
+/* The + on a cut between touching clips (cf-cutplus.js; user 2026-11-30: "a thick blue line, the plus bigger, blue too,
+   and above"): a 4 px blue line through the lane, the + as a blue disc sitting on the lane's top edge above the clips. */
+.cf-cut-plus::before { top: 2px; bottom: 2px; left: -2px; width: 4px; border-radius: 2px; background: var(--tungsten); box-shadow: 0 0 8px rgba(47, 168, 255, 0.55); }
+.cf-cut-plus button {
+  top: -13px; width: 26px; height: 26px; border: 0; background: var(--tungsten); color: var(--tungsten-ink);
+  box-shadow: 0 0 0 3px var(--cf-box, var(--panel)), 0 2px 10px rgba(47, 168, 255, 0.45);
+}
+.cf-cut-plus button svg { width: 16px; height: 16px; stroke-width: 2.5; }
+.cf-cut-plus button:hover, .cf-cut-plus button:focus-visible { border: 0; background: var(--tungsten-hi); color: var(--tungsten-ink); }
+.cf-cut-plus { z-index: 6; }
+
+/* The shot's render controls on the play row (cf-renderbar.js; user 2026-11-30: "play and pause must stay centred,
+   the render buttons at the right edge"): the bar lies over the row, the upscale controls at its left edge, sound and
+   render at its right edge, play and pause centred as before. Clicks pass through the bar to the play controls under
+   it. Only when its groups would touch the play controls (measured) does it go on a line of its own below. */
+.stage { grid-template-rows: minmax(0, 1fr) auto; }
+.transport { position: relative; flex-wrap: wrap; min-height: 48px; }
+.transport > .cf-renderbar {
+  position: absolute; inset: 0 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  pointer-events: none;
+}
+.transport > .cf-renderbar[hidden] { display: none; }
+.cf-renderbar .inspector-foot { display: contents; }
+.cf-renderbar .inspector-foot > * { pointer-events: auto; }
+.cf-renderbar .inspector-foot .actions { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; margin: 0; }
+.cf-renderbar .inspector-foot .upscale-row { order: -1; margin: 0; }
+.cf-renderbar .inspector-foot .actions button { flex: none; }
+.transport > .cf-renderbar.stacked { position: static; flex: 1 0 100%; padding: 0 12px 8px; }
+
+/* The sound switch (user 2026-11-30: "redesign this toggle, it looks ugly"): a quiet pill with a speaker, "Sound" on,
+   "No sound" with the speaker crossed out when the tick is set. The tick stays inside for the editor and the keyboard. */
+.cf-sound-switch {
+  position: relative; display: inline-flex; align-items: center; gap: 6px; height: 32px; margin: 0 4px 0 0; padding: 0 12px;
+  border-radius: 999px; background: var(--raised); color: var(--text); font-size: 12px; white-space: nowrap; cursor: pointer;
+}
+.cf-sound-switch:hover { background: var(--hover); }
+.cf-sound-switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.cf-sound-switch:has(input:focus-visible) { outline: 2px solid var(--tungsten); outline-offset: 2px; }
+.cf-sound-icon { display: inline-grid; width: 16px; height: 16px; }
+.cf-sound-icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.cf-sound-icon .cross { display: none; }
+.cf-sound-switch.off { color: var(--muted); }
+.cf-sound-switch.off .cf-sound-icon .wave { display: none; }
+.cf-sound-switch.off .cf-sound-icon .cross { display: inline; }
+
+/* The right panel's sections take their own height (user 2026-11-30: a gap opened above the boxes docked at its end
+   when a clip was chosen); what is left over stays below everything. */
+#inspector.cf-docked .insp-body { flex: 0 1 auto; }
+
+/* Clips and References fold whole, as Effects does (cf-dock.js; user 2026-11-30: "cannot expand and collapse the
+   References box"): the box's own name is the fold button, the box keeps only its head. */
+.cf-card.cf-card-folded > :not(.cf-card-head):not(.cf-card-grip) { display: none !important; }
+.cf-card.cf-card-folded { flex: 0 0 auto !important; height: auto !important; max-height: none !important; }
+.cf-card-fold { cursor: pointer; }
+
+/* Effects folds whole (user 2026-11-30: "I cannot collapse the full Effects"): its list's display: grid outranked the
+   hidden attribute its fold button sets, so the list stayed open. */
+#cfEffects[hidden] { display: none !important; }
+
+/* The right panel's tab bar (user 2026-11-30: "why is Project at the right and then another Project box?"): with one tab
+   only (no clip chosen) it repeated the Project box under it, so it goes; its "?" (explanations under each setting)
+   has nothing left to show since every explanation sits behind an "i" (cf-hints.js). */
+#inspTabs:not(:has(> .insp-tab ~ .insp-tab)) { display: none; }
+#inspTabs > .insp-help { display: none; }
+
+/* Track names on one line, always (user 2026-11-30: "never two lines for the timeline's track titles"). */
+.tl-heads .tl-head { white-space: nowrap; }
+.tl-heads .tl-head > :not(button):not(.cf-track-lock) { overflow: hidden; text-overflow: ellipsis; }
+
+/* The Write dialog (user 2026-11-30: "too ugly, too small, too much, not intuitive, components all over the place, no
+   hierarchy"): one column in a clear order. Title on top with the i and Close at its right; the request as the large
+   field; the pictures it sees as one quiet row of small tiles; the model as a footnote; the main button at the foot. */
+#writer { width: min(640px, calc(100vw - 48px)); padding: 0; }
+#writer .keys-head { display: flex; align-items: center; gap: 10px; padding: 20px 22px 16px; border-bottom: 0; }
+#writer .keys-head h2 { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 15px; font-weight: 600; }
+#writer .keys-head .cf-info { order: 1; margin-left: 0; }
+#writer #writerClose { order: 2; }
+#writer .exporter-body { padding: 0 22px 4px; }
+#writer #writerAsk { display: flex; flex-direction: column; gap: 20px; }
+#writer #writerAsk .field { margin: 0; }
+#writer #writerAsk .field > span { margin-bottom: 8px; font-size: 12.6px; font-weight: 500; color: var(--text); }
+#writer #writerAsk textarea { min-height: 112px; padding: 14px 16px; font-size: 13.5px; line-height: 1.55; }
+#writer .writer-pictures { margin: 0; }
+#writer .writer-pictures-head { display: block; margin-bottom: 8px; font-size: 11px; color: var(--muted); }
+#writer .writer-thumbs { display: flex; flex-wrap: nowrap; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+#writer .writer-thumb { flex: none; width: 56px; margin: 0; }
+#writer .writer-thumb img { width: 56px; height: 56px; border-radius: 10px; object-fit: cover; }
+#writer .writer-thumb figcaption { margin-top: 4px; overflow: hidden; color: var(--cf-meta); font-size: 10.8px; white-space: nowrap; text-overflow: ellipsis; }
+#writer .writer-thumb-add { flex: none; width: 56px; height: 56px; padding: 4px; font-size: 10.8px; line-height: 1.25; }
+#writer .writer-using { display: flex; align-items: center; gap: 4px; margin: 0; color: var(--cf-meta); font-size: 10.8px; }
+#writer .writer-using button { min-height: 0; height: 22px; padding: 0 6px; background: transparent; color: var(--muted); font-size: 10.8px; box-shadow: none; }
+#writer .writer-using button:hover { color: var(--text); }
+#writer #writerResult:empty { display: none; }
+#writer .exporter-foot { padding: 16px 22px 20px; border-top: 0; }
+
+/* Folded boxes (user 2026-11-30: "collapsed they must be properly centred"): the title in the middle of its box, every
+   folded box the same height, every title at the same indent as the sections'. */
+#inspector .section.cf-folded, #inspector details.section:not([open]) { padding: 14px 16px; }
+#inspector .section.cf-folded > .cf-fold-head, #inspector details.section:not([open]) > summary { min-height: 32px; margin: 0; align-items: center; }
+.cf-card { padding-left: 16px; }
+.cf-card.cf-card-folded, .cf-card:has(> #cfEffects[hidden]) { padding-top: 14px; padding-bottom: 14px; }
+.cf-card.cf-card-folded > .cf-card-head, .cf-card:has(> #cfEffects[hidden]) > .cf-card-head { min-height: 32px; margin: 0; padding: 0; border: 0; align-items: center; }
+/* In the right panel's scrolling list nothing shrinks: a folded Effects there was pressed to 28 px. */
+#inspector .insp-body > * { flex-shrink: 0; }
+.cf-card:has(> #cfEffects[hidden]) { flex: 0 0 auto !important; height: auto !important; max-height: none !important; }
+
+/* The Project header on one line (user 2026-11-30: "project infos on the same line, at the right, to save vertical
+   space"): the title at the left, its facts at the right. A clip's header keeps its two lines: its name is a field and
+   its status is long. */
+#inspector .inspector-head:has(> h2) { display: flex; align-items: center; gap: 12px; }
+#inspector .inspector-head:has(> h2) > h2 { flex: none; margin: 0; }
+#inspector .inspector-head:has(> h2) > .status { min-width: 0; margin: 0 0 0 auto; overflow: hidden; text-align: right; white-space: nowrap; text-overflow: ellipsis; }
+
+/* Room between the side panels and the timeline (user 2026-11-30: "a padding is missing between the side panels and
+   the timeline below"): only the 6 px drag handle stood between them. */
+aside.bin, #inspector { margin-bottom: var(--cf-gap, 10px); }
+
+/* The embedded bar in order (user 2026-11-30: "all over the place, except the Export button"): the project and More at
+   the left edge of the left panel, the checks and Export at the right edge of the right panel; the version with its
+   credit sits at the end of More (h3-editor-embed.js). A lower bar leaves the picture more room. */
+[data-cf-embed] .bar > a.release { display: none; }
+[data-cf-embed] .bar { padding: 0 var(--cf-gap); }
+[data-cf-embed] .app { grid-template-rows: 52px minmax(0, 1fr) 6px calc(var(--tl-h) + var(--tl-extra, 0px)); }
+/* The bar's hover labels lie over the panels below (user 2026-11-30: "Back to the graph" was cut by the right panel's
+   tab bar, which shares the bar's z-index 2 and comes later in the page). */
+.bar { z-index: 20; }
+
+/* Buttons a size smaller (user 2026-11-30: "the buttons are too large, too high"): every text button and round icon
+   button in the editor's bars and toolbars is 28 px high; the timeline's toolbar row follows. */
+button.quiet, button.primary, .checks-chip, .bar .project-button { min-height: 0; height: 28px; padding-top: 0; padding-bottom: 0; }
+.bar button.tool, .tl-tools button.tool, .transport > button.icon { width: 28px; height: 28px; min-height: 28px; }
+.cf-sound-switch { height: 28px; }
+.timeline { grid-template-rows: 44px minmax(0, 1fr); }
+[data-cf-embed] .app { grid-template-rows: 48px minmax(0, 1fr) 6px calc(var(--tl-h) + var(--tl-extra, 0px)); }
+
+/* Loading (cf-loading.js; user 2026-11-30): the page is covered from its first paint until the project is drawn, a thin
+   blue line running in the middle. The cover lifts by itself after 12 s whatever happens. */
+html:not(.cf-ready) body::before {
+  content: ""; position: fixed; inset: 0; z-index: 2000; background: var(--room); animation: cf-lift 0.2s 12s forwards;
+}
+html:not(.cf-ready) body::after {
+  content: ""; position: fixed; top: 50%; left: 50%; z-index: 2001; width: 180px; height: 2px; margin: -1px 0 0 -90px;
+  border-radius: 1px; background: var(--tungsten); animation: cf-run 1.2s ease-in-out infinite, cf-lift 0.2s 12s forwards;
+}
+@keyframes cf-run { 0% { clip-path: inset(0 100% 0 0); } 50% { clip-path: inset(0 0 0 0); } 100% { clip-path: inset(0 0 0 100%); } }
+@keyframes cf-lift { to { opacity: 0; visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { html:not(.cf-ready) body::after { animation: cf-lift 0.2s 12s forwards; } }
+#project.project-button { min-height: 0; height: 28px; }
+
+/* Chip rows fill their width (cf-chips.js packs them longest first): the chips of a row grow to share it; while
+   cf-chips measures them they keep their natural width. */
+.cf-frame-models { display: flex; flex-wrap: wrap; gap: 4px; }
+.cf-frame-models > button, .cf-frame-models > button.quiet { flex: 1 1 auto; padding: 0 9px; }
+.cf-frame-models.cf-chips-measure > button { flex: 0 0 auto; }
+
+/* Sliders a touch finer (user 2026-11-30: "more elegant, a bit less wide"): inset from the field's edges, a fainter
+   track, a smaller knob with a soft ring. */
+.cf-steps { margin-left: 12px; margin-right: 12px; }
+input[type="range"]::-webkit-slider-runnable-track { height: 2px; background: rgba(255, 255, 255, 0.12); }
+input[type="range"]::-webkit-slider-thumb { width: 10px; height: 10px; margin-top: -4px; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.08), 0 1px 3px rgba(0, 0, 0, 0.5); }
+input[type="range"]:hover::-webkit-slider-thumb { box-shadow: 0 0 0 4px rgba(47, 168, 255, 0.22), 0 1px 3px rgba(0, 0, 0, 0.5); }
+input[type="range"]::-moz-range-thumb { width: 10px; height: 10px; }
+.cf-steps-names button { font-size: 10.4px; }
+
+/* Reference pictures as the design system's picture tile (user 2026-11-30: "rounded squares like in the side panel and
+   the design system"): square, with #ds --radius-md corners (12 px at the 0.9 scale). The References and In this shot
+   tiles, the RefPacks dialog's pictures and the Write dialog's picture tiles alike. */
+.person img, .cf-pack-card .cf-pack-strip img, #writer .writer-thumb img, #writer .writer-thumb-add { border-radius: 10.8px; }
+
+/* A render's status (Queued, Rendering ...) sits right before Cancel render, at the right edge (user 2026-11-30), and
+   shimmers while the job waits or runs: a soft light sweeps across the words. */
+.transport > .cf-renderbar { justify-content: flex-start; }
+.cf-renderbar .inspector-foot > .actions:not(.upscale-row) { margin-left: auto; }
+.cf-renderbar .inspector-foot > .foot-status { margin: 0 0 0 auto; white-space: nowrap; }
+.cf-renderbar .inspector-foot > .foot-status + .actions { margin-left: 10px; }
+.cf-renderbar .foot-status {
+  color: transparent; background: linear-gradient(100deg, var(--tungsten) 0 40%, #d6efff 50%, var(--tungsten) 60% 100%);
+  background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; animation: cf-status-shimmer 2.2s linear infinite;
+}
+@keyframes cf-status-shimmer { from { background-position: 125% 0; } to { background-position: -125% 0; } }
+@media (prefers-reduced-motion: reduce) { .cf-renderbar .foot-status { animation: none; color: var(--tungsten); background: none; } }
+
+/* ---------------------------------------------------------------------------------------------------------------------
+   Spacing, set once (user 2026-11-30: "why is everything so cramped? Can't this be set somewhere automatically, so we
+   don't adjust it by hand everywhere?"). Steps as tokens, and one rhythm for every block in a right-panel section:
+   nothing in a section brings its own margins any more, so a new field, slider or chip row is spaced right by itself.
+     --cf-stack       between any two blocks of a section                    16 px
+     --cf-label-gap   from a label (Saturation, Start from) to its control      8 px
+     --cf-group-gap   above a group heading inside a section (Colour card)     24 px
+   Chips: 30 px high, 12 px inside, 6 px apart. Use these, not pixel values, for anything new.
+   --------------------------------------------------------------------------------------------------------------------- */
+:root {
+  --cf-space-1: 4px; --cf-space-2: 8px; --cf-space-3: 12px; --cf-space-4: 16px; --cf-space-5: 24px;
+  --cf-stack: var(--cf-space-4); --cf-label-gap: var(--cf-space-2); --cf-group-gap: var(--cf-space-5);
+  --cf-chip-h: 30px; --cf-chip-pad: var(--cf-space-3); --cf-chip-gap: 6px;
+}
+#inspector .section > * { margin-top: 0; margin-bottom: 0; }
+#inspector .section > * + * { margin-top: var(--cf-stack); }
+#inspector .section > .cf-fold-head { margin: 0; }
+/* A group heading inside a section starts a new group; a label sits close to the control it names. */
+#inspector .section > :is(h3:not(.cf-fold-head), .cf-colour-title) { margin-top: var(--cf-group-gap); }
+#inspector .section > :is(h3:not(.cf-fold-head), .cf-colour-title, .cf-colour-label) + * { margin-top: var(--cf-label-gap); }
+#inspector .section > .cf-colour-check + .cf-frame-models { margin-top: var(--cf-space-3); }
+#inspector .section > .cf-fold-head + * { margin-top: var(--cf-stack); }
+/* Chips, everywhere. */
+.cf-frame-models { gap: var(--cf-chip-gap); }
+.cf-frame-models > button, .cf-frame-models > button.quiet { height: var(--cf-chip-h); padding: 0 var(--cf-chip-pad); }
+#inspector .section > h3:not(.cf-fold-head) { margin-bottom: 0; }   /* the older 14 px under every h3 outranked the reset */
+
+/* Frame (cf-reframe.js) in a clip's Timeline tab: its label, the zoom slider with its amount, Move in viewer, Reset.
+   While moving, the viewer's picture has a thin dashed edge and the move cursor. */
+.cf-reframe { display: grid; gap: var(--cf-label-gap); margin-top: var(--cf-stack); }
+.cf-reframe-label { color: var(--muted); font-size: 10.8px; }
+.cf-reframe-row { display: flex; align-items: center; gap: var(--cf-space-2); }
+.cf-reframe-row input[type="range"] { flex: 1 1 auto; min-width: 80px; }
+.cf-reframe-amount { min-width: 40px; color: var(--text); font-size: 11.7px; font-variant-numeric: tabular-nums; }
+.cf-reframe-row button[aria-pressed="true"] { color: var(--tungsten); box-shadow: inset 0 0 0 1px var(--tungsten); }
+#screen.cf-placing { cursor: move; }
+#screen.cf-placing video.show { outline: 1px dashed color-mix(in srgb, var(--tungsten) 70%, transparent); outline-offset: -1px; }

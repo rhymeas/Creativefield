@@ -1,4 +1,5 @@
 import type {PoolClient} from "pg";
+import {z} from "zod";
 import type {CapabilityBundle,Invocation} from "../../src/capabilities/types";
 import {HttpError} from "../auth";
 import {newId} from "../crypto";
@@ -10,7 +11,7 @@ import {ROUTER_MODELS,routerInputProblem} from '../../src/capabilities/router-mo
 import {measuredMediaFacts} from "../media";
 
 // Local/storyboard RunRequest and PreparedRun remain unchanged.
-export const admissionSchema=requestSchema.extend({workerId:requestSchema.shape.workerId.optional(),elementInputs:elementInputsSchema.optional()});
+export const admissionSchema=requestSchema.extend({workerId:requestSchema.shape.workerId.optional(),elementInputs:elementInputsSchema.optional(),threadId:z.uuid().optional()});
 type Admission=ReturnType<typeof admissionSchema.parse>;
 
 export async function enqueueDirect(client:PoolClient,catalogue:CapabilityBundle[],registry:DirectRegistry,workspaceId:string,userId:string,body:Admission,requestHash:string,storeFile?:(storageKey:string)=>Promise<string>){

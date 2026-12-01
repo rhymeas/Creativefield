@@ -1,3 +1,5 @@
+import {readFileSync} from "node:fs";
+import path from "node:path";
 /* Memory guard for ComfyUI workers. It never touches how ComfyUI is started: it only reads /system_stats and /queue
    and calls /free. Runs start only while enough system RAM is free, and models are unloaded after a quiet spell.
    A Comfy Cloud worker keeps its own memory, so the guard sends it nothing at all. */
@@ -92,4 +94,25 @@ export class IdleUnloader {
     this.unloaded.add(workerId);
     return "unloaded";
   }
+}
+
+/** MiniMax H3 32B text encoders in order of preference (native-workflows/h3-text-encoders.json,). The
+    INT4/INT8 hybrid needs 10 GB less RAM and runs stills and clips 15-35 % faster; a worker without it keeps INT8. */
+export const H3_ENCODERS: string[] = (() => {
+  try { return JSON.parse(readFileSync(path.resolve("native-workflows", "h3-text-encoders.json"), "utf8")).order; }
+  catch { return []; }
+})();
+
+type ApiGraph = Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+/** A graph whose CLIPLoader names an H3 32B encoder runs on the first one in H3_ENCODERS the worker has installed.
+    `installed` is the worker's CLIPLoader list (/object_info/CLIPLoader); without it the graph stays as it is. */
+export function preferInstalledEncoder<G extends ApiGraph>(graph: G, installed: string[] | null | undefined, order: string[] = H3_ENCODERS): G {
+  if (!installed?.length) return graph;
+  const pick = order.find((name) => installed.includes(name));
+  if (!pick) return graph;
+  for (const node of Object.values(graph)) {
+    const name = node.class_type === "CLIPLoader" ? node.inputs.clip_name : undefined;
+    if (typeof name === "string" && order.includes(name)) node.inputs.clip_name = pick;
+  }
+  return graph;
 }

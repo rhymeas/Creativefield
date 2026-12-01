@@ -63,6 +63,11 @@ export const SHEET_DIRECTIONS = "You are the director of photography of a featur
   + " never add sky, moon, sun, streetlamps or weather the place does not have. LIGHT names only the place's own sources."
   + " Line 1 keeps the given camera position, height and direction exactly; build the FRAME layers from that position."
   + " In SCALE, give each small character its stated size and compare it with something of that size right beside it."
+  // User 2026-11-30, SH020: "seen from behind @Ingrid: over the shoulder look" became a side view with her shoulder
+  // in the middle layer, "no larger than the lamp's base".
+  + " When the camera is behind a person (over the shoulder, from behind), that person is the Near layer: back, shoulder"
+  + " and the back of the head large and soft at one side of the frame, turned away from the lens toward what they look at,"
+  + " the face not visible; SCALE never makes them smaller than the things beyond them."
   // A low camera made the writer lay Lina on the floor and crouch her in the puddle (2026-11-26, in the app).
   + " A low or high camera changes only where the camera is: people keep the body position the shot describes (standing, walking,"
   + " leaning on something) and never lie, kneel, crouch or sit unless the shot says so."

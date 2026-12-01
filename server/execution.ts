@@ -42,7 +42,7 @@ import { member, HttpError } from "./auth";
 import { transaction } from "./db";
 import { hashToken, newId } from "./crypto";
 import type { DiskStore } from "./storage";
-import {hasRoomToStart,IdleUnloader,freeIdleWorkerForMemory,MIN_FREE_RAM_SHARE,ramNote} from "./memory-guard";
+import {hasRoomToStart,IdleUnloader,freeIdleWorkerForMemory,MIN_FREE_RAM_SHARE,ramNote,preferInstalledEncoder} from "./memory-guard";
 import { MediaProbeUnavailableError,probeVideo } from "./media";
 import {BackgroundMaskValidationError,assertBackgroundMaskRegions,fileSha256,inspectMaskCoverage,sourceLinkedMaskSchema,validateMaskPair,verifyMaskedOutput} from "./masked-media";
 import {EffectInputValidationError,verifyEffectInputs} from "./depth-video-admission";
@@ -51,6 +51,8 @@ import {verifyVoiceInput} from "./voice-input";
 import {verifySceneReference} from "./scene-probe-admission";
 import {verifyPosePreviewInputs,posePreviewOutputMetadata} from "./pose-preview-admission";
 import {admissionSchema,enqueueDirect} from "./providers/submission";
+import {listRuns} from "./run-list";
+import {linkThread} from "./threads";
 import {isCloudRoute,prepareCloudInvocation,CLOUD_WORKER_REASON} from "./cloud-readiness";
 import {productionDirectRegistry,type DirectRegistry} from "./providers/registry";
 import {loadWorkspaceCatalogue} from "./workflow-imports";
@@ -525,7 +527,7 @@ export class ExecutionService {
     return fetch(`${worker.origin}${worker.api_prefix}${path}`,{...init,...(headers?{headers}:{}),redirect:"error",signal:AbortSignal.timeout(20000)});
   }
   private async compileWorkerGraph(worker:any,bundle:CapabilityBundle,invocation:Invocation,inputs:Record<string,string>,sourceFrames?:number) {
-    const graph=compileRunGraph(bundle,invocation,inputs,sourceFrames);
+    const graph=worker.kind==="cloud"?compileRunGraph(bundle,invocation,inputs,sourceFrames):preferInstalledEncoder(compileRunGraph(bundle,invocation,inputs,sourceFrames),await this.fetch(worker,"/object_info/CLIPLoader").then(r=>r.ok?r.json():null).then((i:any)=>i?.CLIPLoader?.input?.required?.clip_name?.[0]).catch(()=>null));  // the preferred installed H3 encoder
     if(worker.kind==="cloud"||bundle.manifest.id!==OPENJUTSU_ADVANCED_FLASH_ID)return graph;
     const order=openJutsuRoleOrder(graph);
     if(!order)return graph;
@@ -1489,7 +1491,7 @@ export async function executionRoutes(app:FastifyInstance,pool:Pool,store:DiskSt
   jobFeedRoutes(app,pool,id=>service.developFrame(id));
   app.post(`${base}/runs`,async request=>{
     const {workspaceId}=ws.parse(request.params),user=await member(pool,request,workspaceId,"creator");
-    const body=admissionSchema.parse(request.body),requestHash=hashToken(canonical(body));
+    const parsed=admissionSchema.parse(request.body),{threadId,...body}=parsed,requestHash=hashToken(canonical(parsed));
     const scopedCatalogue=await loadWorkspaceCatalogue(pool,catalogue,workspaceId);
     /* A guest with no Comfy credits left gets one plain sentence here instead of a run Comfy refuses. */
     const guestKey=guestRouterKey(workspaceId),direct=scopedCatalogue.find(b=>b.manifest.id===body.capabilityId)?.manifest.routes.find(r=>r.id===body.routeId)?.execution==="direct_provider";
@@ -1504,26 +1506,20 @@ export async function executionRoutes(app:FastifyInstance,pool:Pool,store:DiskSt
         if(tools.state!=="ready")throw new HttpError(422,tools.state==="install_required"?`Masked editing installation required: ${tools.missing.join(", ")}. ${tools.instructions}`:`Masked editing check incomplete. ${tools.instructions}`);
       }
       const route=bundle?.manifest.routes.find(r=>r.id===body.routeId);
-      if(route?.execution==="direct_provider")return enqueueDirect(client,scopedCatalogue,registry,workspaceId,user.id,body,requestHash,key=>store.file(workspaceId,key));
+      if(route?.execution==="direct_provider")return linkThread(client,workspaceId,threadId,await enqueueDirect(client,scopedCatalogue,registry,workspaceId,user.id,body,requestHash,key=>store.file(workspaceId,key)));
       /* A cloud route is admitted here, with the cloud worker's own probe as its readiness. A panel
          that only knows the pack's local route still reaches the cloud: prepareInvocation asks the
          chosen worker, so every chain and storyboard step keeps the worker a person picked. */
       if(bundle&&isCloudRoute(bundle.manifest,body.routeId)){
         if(body.workerId===undefined)throw new HttpError(422,CLOUD_WORKER_REASON);
         const prepared=await prepareCloudInvocation(client,scopedCatalogue,workspaceId,requestSchema.parse(body));
-        return enqueuePreparedRun(client,workspaceId,user.id,prepared,body.idempotencyKey,requestHash);
+        return linkThread(client,workspaceId,threadId,await enqueuePreparedRun(client,workspaceId,user.id,prepared,body.idempotencyKey,requestHash));
       }
       const prepared=await prepareInvocation(client,scopedCatalogue,workspaceId,requestSchema.parse(body),store);
-      return enqueuePreparedRun(client,workspaceId,user.id,prepared,body.idempotencyKey,requestHash);
+      return linkThread(client,workspaceId,threadId,await enqueuePreparedRun(client,workspaceId,user.id,prepared,body.idempotencyKey,requestHash));
     });
   });
-  app.get(`${base}/runs`,async request=>{const {workspaceId}=ws.parse(request.params);await member(pool,request,workspaceId);const query=z.object({projectId:z.uuid().optional()}).strict().parse(request.query);const rows=(await pool.query(`SELECT ${publicColumns} FROM runs WHERE workspace_id=$1 AND deleted_at IS NULL AND ($2::uuid IS NULL OR project_id=$2) ORDER BY created_at DESC LIMIT 200`,[workspaceId,query.projectId??null])).rows;
-    const ids=[...new Set(rows.flatMap(row=>Array.isArray(row.output_ids)?row.output_ids:[]).filter((id):id is string=>typeof id==="string"&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)))];
-    /* The output's shape travels with the run, so a feed tile keeps its place before its picture arrives. */
-    const assetRows:Array<{id:string;content_type:string;width:string|null;height:string|null}>=ids.length?(await pool.query("SELECT id,content_type,COALESCE(metadata->>'width',metadata->'imageValidation'->>'width') AS width,COALESCE(metadata->>'height',metadata->'imageValidation'->>'height') AS height FROM assets WHERE workspace_id=$1 AND id=ANY($2::uuid[]) AND metadata->>'libraryHidden' IS DISTINCT FROM 'true'",[workspaceId,ids])).rows:[];
-    const types=new Map(assetRows.map(asset=>[asset.id,asset.content_type]));
-    const aspects=new Map(assetRows.flatMap(asset=>{const width=Number(asset.width),height=Number(asset.height);return width>0&&height>0?[[asset.id,Math.round(width/height*1000)/1000] as const]:[];}));
-    return rows.map(row=>{const output_ids=(Array.isArray(row.output_ids)?row.output_ids:[]).filter((id:unknown)=>typeof id==="string"&&types.has(id.toLowerCase()));return {...row,output_ids,remote_id:row.worker_id?row.remote_id:null,output_content_type:types.get(output_ids[0]?.toLowerCase())??null,output_aspect:aspects.get(output_ids[0]?.toLowerCase())??null};});});
+  app.get(`${base}/runs`,async request=>{const {workspaceId}=ws.parse(request.params);await member(pool,request,workspaceId);const query=z.object({projectId:z.uuid().optional()}).strict().parse(request.query);return listRuns(pool,workspaceId,{projectId:query.projectId});});
   app.get(`${base}/runs/:id`,async request=>{const {workspaceId,id}=item.parse(request.params);await member(pool,request,workspaceId);const row=(await pool.query(`SELECT ${publicColumns},invocation FROM runs WHERE workspace_id=$1 AND id=$2`,[workspaceId,id])).rows[0];if(!row)throw new HttpError(404,"Run not found");if(!row.worker_id)row.remote_id=null;
     /* The pinned workflow's model requirements travel with the result so its details can say what ran. */
     const revision=(await pool.query("SELECT manifest FROM workflow_revisions WHERE workspace_id=$1 AND id=(SELECT workflow_revision_id FROM runs WHERE workspace_id=$1 AND id=$2)",[workspaceId,id])).rows[0];

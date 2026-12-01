@@ -1,0 +1,9 @@
+{
+  "_comment": "MiniMax H3 32B text encoders in order of preference. A graph whose CLIPLoader names any of these runs on the first one the worker has installed (server/memory-guard.ts preferInstalledEncoder, Film Studio cf-workflows.js and project.py MODEL_CHOICES). The hybrid is INT4 ConvRot (Merserk) with layers 45-49 and the vision tower from the official INT8 ConvRot file, built by output/experiments/h3-residency/make_hybrid.py; it is not published, so other machines fall back to INT8. Decision.",
+  "order": [
+    "qwen3vl_32b_minimax_h3_int4hybrid_convrot.safetensors",
+    "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+    "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+    "qwen3vl_32b_minimax_h3_bf16.safetensors"
+  ]
+}

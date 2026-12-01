@@ -1,0 +1,55 @@
+import {useState,type ReactNode} from "react";
+import {Folder,Image as ImageIcon,MessageSquare,Plus,Sparkles,SquarePen,Video} from "lucide-react";
+import {Button,CommandBar,Hero,IconButton,ItemList,ListItem,PanelSection,Pill,ProgressRing,ResultTile,SearchField,ThreadLayout,ThreadTurn,ThreadView,Thumb} from "./index";
+
+/* Simple mode (rule 80) for the #ds showcase: the sidebar list, a chat with two turns, and a new chat.
+   In its own file so Showcase.tsx does not grow past its size. */
+
+type SectionFrame=(props:{title:string;children:ReactNode})=>ReactNode;
+const STILL="/examples/landing/jump.webp";
+
+export function SimpleModeDemos({Section}:{Section:SectionFrame}){
+  return <>
+    <Section title="Simple mode chat (rule 80): ThreadLayout, ItemList compact, ThreadView, ThreadTurn"><div className="ds-thread-demo"><ChatDemo/></div></Section>
+    <Section title="Simple mode, new chat: Hero question above the free input"><div className="ds-thread-demo"><ThreadView label="New chat" input={<DemoInput/>}
+      empty={<Hero title="What do you want to make?" text="Describe a scene, a character, a mood or a style."/>}/></div></Section>
+  </>;
+}
+
+function DemoInput(){
+  const [text,setText]=useState(""),[mode,setMode]=useState<"auto"|"image"|"video">("auto");
+  return <CommandBar inline label="Describe the result" placeholder="Describe a picture or a clip" value={text} onChange={setText}
+    mode={{value:mode,onChange:setMode,items:[{id:"auto",label:"Auto",icon:<Sparkles size={16}/>},{id:"image",label:"Image",icon:<ImageIcon size={16}/>},{id:"video",label:"Video",icon:<Video size={16}/>}]}}
+    chips={<Pill quiet aria-label="Add a reference image" title="Add a reference image" onClick={()=>undefined}><Plus size={14}/></Pill>}
+    submitLabel="Generate image" submitText="Generate" onSubmit={()=>setText("")}/>;
+}
+
+function ChatDemo(){
+  const [open,setOpen]=useState(true),[q,setQ]=useState("");
+  const sidebar=<>
+    <Button variant="secondary"><SquarePen size={14}/>New chat</Button>
+    <SearchField label="Search chats" value={q} onChange={setQ} placeholder="Search chats"/>
+    <PanelSection label="Projects" meta={<IconButton label="New project"><Plus size={14}/></IconButton>}>
+      <ItemList compact label="Projects">
+        <ListItem icon={<Folder size={14}/>} title="Harbour film" expanded={open} onClick={()=>setOpen(!open)} detailId="ds-demo-chats">
+          <ItemList compact label="Chats in Harbour film">
+            <ListItem icon={<MessageSquare size={14}/>} title="Ferry at dusk, rain on the deck" selected onClick={()=>undefined}/>
+            <ListItem icon={<MessageSquare size={14}/>} title="Lighthouse keeper portraits" status={<ProgressRing spin label="Working"/>} onClick={()=>undefined}/>
+          </ItemList>
+        </ListItem>
+        <ListItem icon={<Folder size={14}/>} title="Studio tests" onClick={()=>undefined}/>
+      </ItemList>
+    </PanelSection>
+  </>;
+  return <ThreadLayout sidebar={sidebar}>
+    <ThreadView label="Ferry at dusk" input={<DemoInput/>}>
+      <ThreadTurn title="A freckled woman waits on the ferry deck at dusk" prompt="A freckled woman in a yellow bomber jacket waits on the ferry deck at dusk, rain on the railing, soft window light, film still" meta={["FLUX 3 Klein","24 s"]}>
+        <ResultTile><img src={STILL} alt="Ferry deck at dusk"/></ResultTile>
+      </ThreadTurn>
+      <ThreadTurn title="Same moment, she turns towards the lighthouse" prompt="Same moment, she turns towards the lighthouse" meta={["Fibo 2 Edit","31 s"]}
+        references={<Thumb mini src={STILL} label="Reference"/>} actions={<Button variant="ghost">Use as reference</Button>}>
+        <ResultTile><img src={STILL} alt="She turns towards the lighthouse"/></ResultTile>
+      </ThreadTurn>
+    </ThreadView>
+  </ThreadLayout>;
+}

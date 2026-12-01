@@ -24,6 +24,7 @@ import { resourceRoutes } from "./resources";
 import {maskedMediaRoutes} from "./masked-routes";
 import {maskCorrectionRoutes} from "./mask-correction";
 import { executionRoutes } from "./execution";
+import { threadRoutes } from "./threads";
 import {serveTeamUi} from "./ui";
 import {videoFrameInspectionRoutes} from "./video-frame-inspection";
 import {storyboardExecutionRoutes} from "./storyboard-execution";
@@ -44,6 +45,7 @@ import {replaceAnchorRoutes} from "./replace-anchors";
 import {videoProbeSourceRoutes} from "./video-probe";
 import {swapReferenceRoutes} from "./swap-reference";
 import {editPlanRoutes} from "./edit-plan";
+import {intentPlanRoutes} from "./intent-plan";
 import {DirectExecutionService,type ProviderDependencies} from "./providers/execution";
 import {productionDirectRegistry} from "./providers/registry";
 import type {CapabilityBundle} from "../src/capabilities/types";
@@ -160,7 +162,8 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
       const user = await principal(pool, request);
       /* A session from before guests (the old shared demo account) gets its own guest instead. */
       if (config.guestPerBrowser && !user.account && !user.email.endsWith("@guest.creativefield")) throw new HttpError(401, "Session expired");
-      return config.localSingleUser || config.guestPerBrowser ? { ...user, ...facts, ...accountFacts() } : user;
+      const mode = await workspaceMode(user.id);
+      return config.localSingleUser || config.guestPerBrowser ? { ...user, ...facts, ...accountFacts(), workspaceMode: mode } : { ...user, workspaceMode: mode };
     }
     catch (error) {
       if (!(config.localSingleUser || config.guestPerBrowser) || !(error instanceof HttpError) || error.statusCode !== 401) throw error;
@@ -169,8 +172,16 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
       const token = generateOpaqueToken();
       await pool.query("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+($3 * interval '1 hour'))", [hashToken(token), user.id, config.sessionTtlHours]);
       reply.setCookie("cf_session", token, { path: "/", httpOnly: true, sameSite: "strict", secure: config.cookieSecure, maxAge: config.sessionTtlHours * 3600 });
-      return { ...user, ...facts, ...accountFacts() };
+      return { ...user, ...facts, ...accountFacts(), workspaceMode: await workspaceMode(user.id) };
     }
+  });
+  /* Studio or Simple (chat) workspace: one preference per signed-in user, guests included. */
+  const workspaceMode = async (userId: string): Promise<"studio" | "simple"> => (await pool.query("SELECT workspace_mode FROM users WHERE id=$1", [userId])).rows[0]?.workspace_mode ?? "studio";
+  app.patch("/api/v1/auth/me/preferences", async (request) => {
+    const user = await principal(pool, request);
+    const input = z.object({ workspaceMode: z.enum(["studio", "simple"]) }).strict().parse(request.body);
+    await pool.query("UPDATE users SET workspace_mode=$2 WHERE id=$1", [user.id, input.workspaceMode]);
+    return { workspaceMode: input.workspaceMode };
   });
   /* Hosted accounts. The app only offers them when the server has Supabase settings. */
   const accountFacts = () => config.guestPerBrowser && supabaseAuthConfig() ? { accounts: true } : {};
@@ -465,6 +476,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   const directExecution=new DirectExecutionService(pool,store,config.masterKey,{...dependencies,registry});
   app.addHook("onClose",()=>directExecution.close());
   if (config.guestPerBrowser) { const guestCleanup = startGuestCleanup(pool, config.storageRoot); app.addHook("onClose", async () => guestCleanup.close()); }
+  await threadRoutes(app,pool);
   await videoFrameInspectionRoutes(app,pool,store);
   const storyboards=await storyboardExecutionRoutes(app,pool,store,catalogue,registry);
   await storyboardPlanRoutes(app,pool);
@@ -484,6 +496,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   await videoProbeSourceRoutes(app,pool,store);
   await swapReferenceRoutes(app,pool,store);
   await editPlanRoutes(app,pool);
+  await intentPlanRoutes(app,pool);
   const videoExtensions=await videoExtensionRoutes(app,pool,store,catalogue);
   const posePreviews=await posePreviewRoutes(app,pool,store,catalogue);
   const audioProcessing=await audioProcessingRoutes(app,pool,store);
