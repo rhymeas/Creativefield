@@ -374,18 +374,20 @@ export async function resourceRoutes(app: FastifyInstance, pool: Pool, store: Di
       return { id,...body };
     });
   });
-  /* A saved material's name, folder and extracted swatch (rule 81's material library, 2026-12-02). The swatch is a
+  /* A saved material's name, folder, place in the tray and extracted swatch (rule 81's material library, 2026-12-02). The swatch is a
      workspace picture made by a background Extract › Material run; `swatchRun` is that run while it is being made. */
   app.patch(`${base}/elements/:id`, async request => {
     const { workspaceId, id } = z.object({ workspaceId:z.uuid(), id:z.uuid() }).parse(request.params); await member(pool,request,workspaceId,"creator");
-    const body = z.object({ name:name.optional(), folder:z.string().trim().max(80).nullable().optional(), swatch:z.uuid().nullable().optional(), swatchRun:z.uuid().nullable().optional() }).strict().parse(request.body);
+    const body = z.object({ name:name.optional(), folder:z.string().trim().max(80).nullable().optional(), swatch:z.uuid().nullable().optional(), swatchRun:z.uuid().nullable().optional(), order:z.number().int().min(0).max(100_000).nullable().optional() }).strict().parse(request.body);
     const element=(await pool.query("SELECT kind,created_by FROM elements WHERE workspace_id=$1 AND id=$2",[workspaceId,id])).rows[0];
     if(!element)throw new HttpError(404,"Element not found");
-    if((body.folder!==undefined||body.swatch!==undefined||body.swatchRun!==undefined)&&element.kind!=="material")throw new HttpError(400,"Only materials have folders and swatches.");
+    if((body.folder!==undefined||body.swatch!==undefined||body.swatchRun!==undefined||body.order!==undefined)&&element.kind!=="material")throw new HttpError(400,"Only materials have folders, swatches and a place in the tray.");
     if(body.swatch&&!(await pool.query("SELECT 1 FROM assets WHERE workspace_id=$1 AND id=$2 AND media_type='image'",[workspaceId,body.swatch])).rowCount)throw new HttpError(400,"The swatch must be a picture of this workspace.");
     if(body.swatchRun&&!(await pool.query("SELECT 1 FROM runs WHERE workspace_id=$1 AND id=$2",[workspaceId,body.swatchRun])).rowCount)throw new HttpError(400,"Unknown swatch run.");
     const settings:Record<string,unknown>={};
     for(const key of ["folder","swatch","swatchRun"] as const)if(body[key]!==undefined)settings[key]=body[key]||null;
+    /* Its place in the tray (0 first; dragged into place, 2026-12-02). */
+    if(body.order!==undefined)settings.order=body.order;
     return (await pool.query("UPDATE elements SET name=COALESCE($3,name),settings=settings||$4::jsonb WHERE workspace_id=$1 AND id=$2 RETURNING id,name,kind,settings",[workspaceId,id,body.name??null,JSON.stringify(settings)])).rows[0];
   });
   /* A saved style that trained its LoRA once: the run that trained it must have succeeded, used the style

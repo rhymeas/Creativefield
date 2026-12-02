@@ -135,7 +135,7 @@ export async function prepareDrop(context:DropContext,sourceAssetId:string,map:P
     const full=new OffscreenCanvas(source.width,source.height),fc=full.getContext("2d")!;fc.imageSmoothingQuality="high";fc.drawImage(small,0,0,source.width,source.height);
     /* Then grown by a few pixels (about 0.6 % of the picture): the edit covers the part's old outline, so no rim of the
        old material stays around the new one. */
-    const grow=Math.max(3,Math.round(0.006*Math.max(source.width,source.height))),wide=new OffscreenCanvas(source.width,source.height),wc=wide.getContext("2d")!;
+    const grow=Math.max(3,Math.round(0.006*Math.max(source.width,source.height)))+EXTRA_GROW_PX,wide=new OffscreenCanvas(source.width,source.height),wc=wide.getContext("2d")!;
     wc.filter=`blur(${grow}px)`;wc.drawImage(full,0,0);
     const pixels=wc.getImageData(0,0,source.width,source.height);
     for(let i=0;i<pixels.data.length;i+=4){const v=pixels.data[i]>=24?255:0;pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=v;pixels.data[i+3]=255;}
@@ -172,6 +172,9 @@ function scaled(context:DropContext,materialId:string,scale:number){
   });
 }
 
+/** A drop's mask reaches this many pixels further than the measured growth, and its edge fades over this many more
+ *  (user 2026-12-02: the border was a little conservative; +2 px each). */
+export const EXTRA_GROW_PX=2,EXTRA_SOFT_PX=2;
 /** Put a cropped drop's result back into the whole picture through the part's mask, softened a little so no seam
  *  shows; the stitched picture is uploaded as the drop's result. */
 export async function stitchDrop(context:DropContext,sourceAssetId:string,prepared:PreparedDrop,outputAssetId:string):Promise<string>{
@@ -184,7 +187,7 @@ export async function stitchDrop(context:DropContext,sourceAssetId:string,prepar
      and a part the model drew a little wider keeps a sharp edge (a full growth blurred it; two brass-leg runs,
      2026-12-02); the old outline, a full growth inside the edge, stays covered. */
   const alpha=new OffscreenCanvas(box.w,box.h),ac=alpha.getContext("2d",{willReadFrequently:true})!;
-  ac.filter=`blur(${Math.max(1,Math.round(0.003*Math.max(source.width,source.height)))}px)`;ac.drawImage(mask,0,0,box.w,box.h);ac.filter="none";
+  ac.filter=`blur(${Math.max(1,Math.round(0.003*Math.max(source.width,source.height)))+EXTRA_SOFT_PX}px)`;ac.drawImage(mask,0,0,box.w,box.h);ac.filter="none";
   const a=ac.getImageData(0,0,box.w,box.h);for(let i=0;i<a.data.length;i+=4){a.data[i+3]=a.data[i];a.data[i]=a.data[i+1]=a.data[i+2]=255;}ac.putImageData(a,0,0);
   pc.globalCompositeOperation="destination-in";pc.drawImage(alpha,0,0);
   const whole=new OffscreenCanvas(source.width,source.height),wc=whole.getContext("2d")!;wc.drawImage(source,0,0);wc.drawImage(patch,box.x,box.y);

@@ -1,7 +1,8 @@
 /** The Workbench canvas's view (rule 81): world coordinates are the board's; the screen shows world × zoom + offset.
  *  One place for this math: the stage, the board model and the tests use it. */
 export type WorkbenchView={x:number;y:number;zoom:number};
-export const MIN_ZOOM=.1,MAX_ZOOM=4;
+/** Up to 1600 %: a detail of a large picture can be looked at closely (user 2026-12-02: "I want to zoom more"). */
+export const MIN_ZOOM=.1,MAX_ZOOM=16;
 export const clampZoom=(zoom:number)=>Math.min(MAX_ZOOM,Math.max(MIN_ZOOM,zoom));
 export const toWorld=(view:WorkbenchView,point:{x:number;y:number})=>({x:(point.x-view.x)/view.zoom,y:(point.y-view.y)/view.zoom});
 export const toScreen=(view:WorkbenchView,point:{x:number;y:number})=>({x:point.x*view.zoom+view.x,y:point.y*view.zoom+view.y});

@@ -423,13 +423,13 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
       onContextMenuAt={event=>{if(!canEdit)return;const id=itemAt(event);if(!id)return;const ids=selected.includes(id)?selected:[id];setSelected(ids);setMenu(null);setMore({x:event.clientX,y:event.clientY,ids});}}
       onDropFiles={(files,at)=>{if(drop.hovering&&files.length===1&&files[0].type.startsWith("image/")){void drop.release(files[0]);return;}void addFiles(files,at);}}
       onDragAt={at=>{if(at&&!drop.hovering)drop.prefetch(picturesInView(at));drop.over(at?pictureAt(at):undefined,at??{x:0,y:0});}}
-      onDropAsset={async(assetId,at)=>{
-        /* A Library picture or a saved material let go on a part is a material drop (copied into this project first). */
-        /* A saved material is used where it is (a library picture: server/library-assets.ts), never copied. */
-        if(drop.hovering){void drop.release(assetId);return;}const kind="image",aspect=await measure(assetUrl(workspace.id,assetId),kind).catch(()=>1),id=newItemId("m");change(x=>addItems(x,[{id,kind,assetId,x:at.x,y:at.y,...mediaSize(aspect)}]));setSelected([id]);}}
+      onDropAsset={async(assetId,at,from)=>{
+        /* A Library picture or a saved material let go on a part is a material drop; a material is used where it is
+           (a library picture: server/library-assets.ts), never copied. A tray tile let go on no part places nothing. */
+        if(drop.hovering){void drop.release(assetId);return;}if(from.material)return;const kind="image",aspect=await measure(assetUrl(workspace.id,assetId),kind).catch(()=>1),id=newItemId("m");change(x=>addItems(x,[{id,kind,assetId,x:at.x,y:at.y,...mediaSize(aspect)}]));setSelected([id]);}}
       overlay={<>
         {sketch&&<WorkbenchSketchPad label="Sketch: draw on the board; P or Enter places it as a picture" onStart={startStroke} onMove={extendStroke} onEnd={()=>undefined}/>}
-        {!tipOpen&&<WorkbenchCorner place="bottom-left"><MaterialTray items={library.tiles} onRename={canEdit?library.rename:undefined} onMove={canEdit?library.move:undefined}
+        {!tipOpen&&<WorkbenchCorner place="bottom-left"><MaterialTray items={library.tiles} onRename={canEdit?library.rename:undefined} onMove={canEdit?library.move:undefined} onReorder={canEdit?library.reorder:undefined}
           saving={library.saving} fresh={library.fresh} receiving={canEdit&&drag?.kind==="move"&&drag.moved&&drag.ids.length===1&&itemById(b,drag.ids[0])?.kind==="image"}
           onDropAsset={canEdit?assetId=>setMaterialDialog({assetId,name:""}):undefined} onDropFiles={canEdit?files=>void materialFiles(files):undefined}/></WorkbenchCorner>}
         <WorkbenchCorner place="top-left">

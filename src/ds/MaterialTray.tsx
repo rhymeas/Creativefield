@@ -4,6 +4,8 @@
  *  Materials can be named and kept in folders (2026-12-02): right-click a tile to rename it or move it; Shift-click
  *  several and Group puts them in a new folder, named in place. A folder is a tile that opens; the back chip closes it.
  *  A tile shows the material's extracted swatch once it is made (`swatch`), the saved picture until then.
+ *  Tiles are put in order by dragging them along the tray (a line shows where one lands), and into a folder by dropping
+ *  them on it (2026-12-02); the tray's own tiles are never saved again as new materials.
  *  Shown only when there are materials, one is being saved, or a picture is being carried (rule 26). */
 import {useState,type DragEvent,type MouseEvent} from "react";
 import {ChevronLeft,Folder} from "lucide-react";
@@ -22,10 +24,19 @@ export function trayView(items:readonly MaterialTile[],openFolder:string|null){
   return {folders:[...folders.values()].sort((a,b)=>a.name.localeCompare(b.name)),tiles:items.filter(item=>!item.folder)};
 }
 
+/** The ids in their new order when `moving` is let go before (or after) `target`. */
+export function reorderIds(ids:readonly string[],moving:string,target:string,after:boolean):string[]{
+  if(moving===target||!ids.includes(moving)||!ids.includes(target))return [...ids];
+  const rest=ids.filter(id=>id!==moving),at=rest.indexOf(target)+(after?1:0);
+  return [...rest.slice(0,at),moving,...rest.slice(at)];
+}
+
 type Menu={x:number;y:number;ids:string[]};
+/** Where a tile carried along the tray would land: before or after a tile, or into a folder. */
+type Landing={tile:string;after:boolean}|{folder:string};
 type Naming={kind:"material";id:string}|{kind:"folder";ids:string[]}|{kind:"rename-folder";folder:string};
 
-export function MaterialTray({items,label="Materials",saving=0,receiving=false,fresh,onDropAsset,onDropFiles,onRename,onMove}:{
+export function MaterialTray({items,label="Materials",saving=0,receiving=false,fresh,onDropAsset,onDropFiles,onRename,onMove,onReorder}:{
   items:readonly MaterialTile[];label?:string;
   /** Materials being saved right now: one moving stack each. */saving?:number;
   /** A picture is being carried on the board: the tray shows itself as a place to drop it. */receiving?:boolean;
@@ -33,15 +44,24 @@ export function MaterialTray({items,label="Materials",saving=0,receiving=false,f
   /** A Library picture (its asset id) or files from the desktop dropped on the tray. */onDropAsset?:(assetId:string)=>void;onDropFiles?:(files:File[])=>void;
   /** Rename a material (rule 84). */onRename?:(id:string,name:string)=>void;
   /** Put materials in a folder, or take them out (null). */onMove?:(ids:string[],folder:string|null)=>void;
+  /** The tiles shown, in the order they were dragged into. */onReorder?:(ids:string[])=>void;
 }){
   const [over,setOver]=useState(false),[open,setOpen]=useState<string|null>(null),[picked,setPicked]=useState<string[]>([]);
   const [menu,setMenu]=useState<Menu|null>(null),[naming,setNaming]=useState<Naming|null>(null);
+  /* A tile of this tray being carried, and where it would land. */
+  const [carried,setCarried]=useState<string|null>(null),[landing,setLanding]=useState<Landing|null>(null);
   const accepts=!!(onDropAsset||onDropFiles);
   if(!items.length&&!saving&&!receiving&&!over)return null;
   const view=trayView(items,open&&items.some(item=>item.folder===open)?open:null),inFolder=view.folders.length===0&&open!==null&&items.some(item=>item.folder===open);
   const folderNames=[...new Set(items.map(item=>item.folder).filter((f):f is string=>!!f))].sort();
-  const dragOver=(event:DragEvent<HTMLDivElement>)=>{if(!accepts)return;event.preventDefault();event.stopPropagation();event.dataTransfer.dropEffect="copy";setOver(true);};
+  const dragOver=(event:DragEvent<HTMLDivElement>)=>{
+    if(carried){event.preventDefault();event.stopPropagation();event.dataTransfer.dropEffect="move";setLanding(null);return;}
+    if(!accepts)return;event.preventDefault();event.stopPropagation();event.dataTransfer.dropEffect="copy";setOver(true);};
   const drop=(event:DragEvent<HTMLDivElement>)=>{
+    if(carried){event.preventDefault();event.stopPropagation();const moving=carried,to=landing;setCarried(null);setLanding(null);
+      if(to&&"folder" in to)onMove?.([moving],to.folder);
+      else if(to)onReorder?.(reorderIds(view.tiles.map(item=>item.id),moving,to.tile,to.after));
+      return;}
     if(!accepts)return;event.preventDefault();event.stopPropagation();setOver(false);
     const files=[...event.dataTransfer.files].filter(file=>file.type.startsWith("image/"));if(files.length){onDropFiles?.(files);return;}
     try{const data=JSON.parse(event.dataTransfer.getData("application/json")||"null");if(data?.type==="asset"&&typeof data.value==="string")onDropAsset?.(data.value);}catch{/* not a picture */}
@@ -64,6 +84,13 @@ export function MaterialTray({items,label="Materials",saving=0,receiving=false,f
     else if(current.kind==="folder"){onMove?.(current.ids,value);setPicked([]);setOpen(null);}
     else{onMove?.(items.filter(item=>item.folder===current.folder).map(item=>item.id),value);setOpen(value);}
   };
+  /** Over a tile or folder while one of this tray's tiles is carried: say where it would land. */
+  const landOn=(event:DragEvent<HTMLElement>,to:Landing)=>{
+    if(!carried||("tile" in to&&(to.tile===carried||!onReorder))||("folder" in to&&!onMove))return;
+    event.preventDefault();event.stopPropagation();event.dataTransfer.dropEffect="move";
+    setLanding(old=>old&&JSON.stringify(old)===JSON.stringify(to)?old:to);
+  };
+  const half=(event:DragEvent<HTMLElement>)=>{const r=event.currentTarget.getBoundingClientRect();return event.clientX>r.left+r.width/2;};
   const namingValue=naming?.kind==="material"?items.find(item=>item.id===naming.id)?.name??"":naming?.kind==="rename-folder"?naming.folder:"New folder";
   return <div className="ds-mtray" role="list" aria-label={label} data-receiving={receiving||over||undefined}
     onDragOver={dragOver} onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setOver(false);}} onDrop={drop}>
@@ -73,11 +100,14 @@ export function MaterialTray({items,label="Materials",saving=0,receiving=false,f
     {Array.from({length:saving},(_,i)=><div key={`saving-${i}`} role="listitem" className="ds-mtray__tile ds-mtray__stack" aria-label="Saving a material"><span/><span/><span/></div>)}
     {/* A folder is a small stack of its own pictures; its name shows in a tag above on hover. */}
     {view.folders.map(folder=><Tooltip key={folder.name} above content={folder.name}><button type="button" role="listitem" className="ds-mtray__tile ds-mtray__folder" data-count={folder.srcs.length} aria-label={`Folder ${folder.name}, ${folder.count} materials`}
+      data-landing={landing&&"folder" in landing&&landing.folder===folder.name?"into":undefined} onDragOver={event=>landOn(event,{folder:folder.name})}
       onClick={()=>{setOpen(folder.name);setPicked([]);}}>{folder.srcs.map((src,index)=><img key={index} src={src} alt="" draggable={false} decoding="async"/>)}<span className="ds-mtray__badge"><Folder size={10} aria-hidden/>{folder.count}</span></button></Tooltip>)}
     {view.tiles.map(item=><Tooltip key={item.id} above content={item.extracting?`${item.name} · making its swatch`:item.name}><div role="listitem" className="ds-mtray__tile" data-fresh={item.id===fresh||undefined} data-picked={picked.includes(item.id)||undefined} data-extracting={item.extracting||undefined}
-      aria-label={`${item.name}: drag onto a part`} draggable
+      data-carried={carried===item.id||undefined} data-landing={landing&&"tile" in landing&&landing.tile===item.id?(landing.after?"after":"before"):undefined}
+      aria-label={`${item.name}: drag onto a part, or along the tray to move it`} draggable
       onClick={event=>pick(event,item.id)} onContextMenu={event=>openMenu(event,item.id)}
-      onDragStart={event=>{event.dataTransfer.setData("application/json",item.dragData);event.dataTransfer.effectAllowed="copy";}}>
+      onDragStart={event=>{event.dataTransfer.setData("application/json",item.dragData);event.dataTransfer.effectAllowed="copyMove";setCarried(item.id);}}
+      onDragEnd={()=>{setCarried(null);setLanding(null);}} onDragOver={event=>landOn(event,{tile:item.id,after:half(event)})}>
       <img src={item.src} alt="" draggable={false} decoding="async"/></div></Tooltip>)}
     {menu&&<ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.ids)} onClose={()=>setMenu(null)}/>}
   </div>;

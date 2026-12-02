@@ -379,6 +379,11 @@
 .ds-mtray__folder > .ds-mtray__badge { z-index: 4; }
 .ds-mtray__badge { position: absolute; right: 2px; bottom: 2px; display: inline-flex; align-items: center; gap: 2px; padding: 0 var(--pad-min); border-radius: var(--radius-full); background: rgba(0, 0, 0, 0.6); color: var(--text-primary); font-size: var(--text-3xs); line-height: var(--lh-3xs); }
 .ds-mtray__tile[data-picked] { box-shadow: 0 0 0 2px var(--accent); }
+/* A tile carried along the tray: it dims, a line shows where it lands, a folder it would go into rings. */
+.ds-mtray__tile[data-carried] { opacity: 0.4; }
+.ds-mtray__tile[data-landing="before"] { box-shadow: -3px 0 0 0 var(--accent); }
+.ds-mtray__tile[data-landing="after"] { box-shadow: 3px 0 0 0 var(--accent); }
+.ds-mtray__folder[data-landing="into"] > img:nth-child(1) { box-shadow: 0 0 0 2px var(--accent); }
 .ds-mtray__tile[data-extracting] img { opacity: 0.55; }
 .ds-mtray__tile[data-extracting] { animation: ds-phonelink-breathe 1.6s var(--ease) infinite; }
 .ds-mtray__back { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; padding: var(--pad-min) var(--space-2); border: 0; border-radius: var(--radius-full); background: var(--surface-tool-control); color: var(--text-secondary); font: inherit; font-size: var(--text-xs); cursor: pointer; }

@@ -22,7 +22,7 @@ export function WorkbenchStage({view,onView,children,overlay,label,onBackgroundP
   view:WorkbenchView;onView:(view:WorkbenchView)=>void;children:ReactNode;/** Screen-space layers: bars, menus, the marquee. */overlay?:ReactNode;label:string;
   onBackgroundPointerDown?:(event:ReactPointerEvent<HTMLDivElement>,world:{x:number;y:number})=>void;
   onDropFiles?:(files:File[],world:{x:number;y:number})=>void;
-  /** A Library asset dragged in (its id). */onDropAsset?:(assetId:string,world:{x:number;y:number})=>void;
+  /** A Library asset dragged in (its id); `from.material` when it is a tile of the material tray. */onDropAsset?:(assetId:string,world:{x:number;y:number},from:{material?:string})=>void;
   /** Where a dragged file is over the board (world), and null when it leaves: a picture can show where it would land. */onDragAt?:(world:{x:number;y:number}|null)=>void;
 }){
   const ref=useRef<HTMLDivElement>(null),worldRef=useRef<HTMLDivElement>(null);
@@ -85,7 +85,7 @@ export function WorkbenchStage({view,onView,children,overlay,label,onBackgroundP
     onDragOver={event=>{if(onDropFiles||onDropAsset){event.preventDefault();setOver(true);onDragAt?.(dropPoint(event));}}} onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null)){setOver(false);onDragAt?.(null);}}}
     onDrop={event=>{event.preventDefault();setOver(false);onDragAt?.(null);const files=[...event.dataTransfer.files];
       if(files.length)onDropFiles?.(files,dropPoint(event));
-      else{try{const data=JSON.parse(event.dataTransfer.getData("application/json")||"null");if(data?.type==="asset"&&typeof data.value==="string")onDropAsset?.(data.value,dropPoint(event));}catch{/* not ours */}}}}>
+      else{try{const data=JSON.parse(event.dataTransfer.getData("application/json")||"null");if(data?.type==="asset"&&typeof data.value==="string")onDropAsset?.(data.value,dropPoint(event),{material:typeof data.material==="string"?data.material:undefined});}catch{/* not ours */}}}}>
     <div ref={worldRef} className="ds-wb__world" data-wb-background="" style={{transform:`translate(${shown.x}px,${shown.y}px) scale(${shown.zoom})`,["--wb-zoom" as string]:shown.zoom}}>{children}</div>
     {overlay}
   </div>;
