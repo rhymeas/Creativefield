@@ -16,7 +16,8 @@ import {askPicture, visionWorker} from "./reference-describe";
 export const PART_INSTRUCTION = [
   "One part of the object in this picture is tinted blue.",
   "Name that part in one to three plain English words (for a chair: seat cushion, backrest, leg), and name the object.",
-  'Answer with JSON alone, like {"part":"seat cushion","object":"lounge chair"}.',
+  "Then describe the light on that part in at most twelve words: where it comes from, how soft it is, the shadows it casts.",
+  'Answer with JSON alone, like {"part":"seat cushion","object":"lounge chair","light":"soft window light from the left, contact shadow under the cushion"}.',
 ].join("\n");
 export const MATERIAL_INSTRUCTION = [
   "Name the material shown in this picture in at most eight words: its colour, the material and its finish or weave.",
@@ -28,16 +29,21 @@ const short = (name: string) => name.length >= 2 && name.length <= 40 && name.sp
 
 /** The model's answer as `{part, object}`: JSON when it gave JSON, else the first short line as the part. Undefined
  *  when no usable part name came back. */
-export function partFromAnswer(answer: string): {part: string; object?: string} | undefined {
-  let part = "", object = "";
+/** The light on the part, as the vision model saw it: a short plain phrase, or nothing. */
+const lightOf = (value: unknown) => {
+  const text = typeof value === "string" ? value.replace(/[^A-Za-z0-9 ,.\-]/g, " ").replace(/\s+/g, " ").trim().replace(/\.$/, "") : "";
+  return text.length >= 6 && text.split(" ").length <= 16 ? text.charAt(0).toLowerCase() + text.slice(1) : undefined;
+};
+export function partFromAnswer(answer: string): {part: string; object?: string; light?: string} | undefined {
+  let part = "", object = "", light: string | undefined;
   const json = answer.match(/\{[\s\S]*\}/)?.[0];
   try {
     const parsed = json ? JSON.parse(json) : undefined;
-    if (parsed && typeof parsed === "object") { part = clean(parsed.part); object = clean(parsed.object); }
+    if (parsed && typeof parsed === "object") { part = clean(parsed.part); object = clean(parsed.object); light = lightOf(parsed.light); }
   } catch { /* fall back to the first line */ }
   if (!part) part = clean(answer.split(/\r?\n/).map(line => line.trim()).find(Boolean)?.replace(/^.*?:\s*/, ""));
   if (!short(part)) return undefined;
-  return {part, ...(short(object) && object !== part ? {object} : {})};
+  return {part, ...(short(object) && object !== part ? {object} : {}), ...(light ? {light} : {})};
 }
 /** A material's few words, or undefined when the answer is not a short phrase. */
 export function materialFromAnswer(answer: string): string | undefined {
@@ -163,7 +169,7 @@ export async function picturePartsRoutes(app: FastifyInstance, pool: Pool, store
       ask(body.partAssetId, "part", PART_INSTRUCTION, text => {const found = partFromAnswer(text); return found && JSON.stringify(found);}, 60),
       ask(body.materialAssetId, "material", MATERIAL_INSTRUCTION, materialFromAnswer, 40),
     ]);
-    const part = named ? JSON.parse(named) as {part: string; object?: string} : undefined;
-    return {part: part?.part, object: part?.object, material, source: worker ? "local" : "none"};
+    const part = named ? JSON.parse(named) as {part: string; object?: string; light?: string} : undefined;
+    return {part: part?.part, object: part?.object, light: part?.light, material, source: worker ? "local" : "none"};
   });
 }

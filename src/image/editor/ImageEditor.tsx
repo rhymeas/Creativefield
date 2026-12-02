@@ -41,7 +41,7 @@ import {mergeLayerIds,smartObjectIds,createSmartObject,applySmartContents,type M
 import {drawSelectionShimmer,OUTLINE_FRAME_MS,OUTLINE_PHASES} from "./mask-outline";
 import {cropViewport,exposedBorder,hasExposedBorder,normalizeViewport,scaleViewport} from "./crop-extend";
 import {hitObject,imageSignature,type ObjectRegion} from "./region-tools";
-import {MATERIAL_EDIT_PROMPT,analyseRegions,pointRegions,tintedRegion} from "./part-select";
+import {analyseRegions,assetFile,draggedAssetId,namedMaterialPrompt,pointRegions,tintedRegion} from "./part-select";import {MaterialShelf} from "./MaterialShelf";
 import { cropHandleAt, dragCrop, fullCrop, isFullCrop, type CropHandle, type CropRect } from "./crop";
 import { ADJUSTMENTS, addAdjustLayer, aiCropRect, type AdjustKind, groupLayers, groupSelectionState, groupAncestors, isGroupDescendant, moveWithLinks, reorderLayer, isVisible, ratioOf, resetAdjustment, toggleGroup, ungroupGroup, ungroupLayer, type Locks } from "./doc";
 import { groupMergeSource } from "./layer-actions";
@@ -1286,7 +1286,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
   async function dropMaterial(file:File,x:number,y:number){
     const cached=objectRegions.current,current=liveDoc.current;if(!current||cached?.signature!==imageSignature(current)){toast("Use Quick select once on this picture, then drop the material on a part.");return;}
     const index=hitObject(cached.regions,x*current.width,y*current.height,current.width,current.height);if(index<0){toast("Drop the material on a part of the picture.");return;}
-    apply({...current,selection:combine(current,cached.regions[index].canvas,"replace")});await addReference(file,0);setAiPrompt(MATERIAL_EDIT_PROMPT);setEditIntent("modify");setDropTick(tick=>tick+1);
+    apply({...current,selection:combine(current,cached.regions[index].canvas,"replace")});await addReference(file,0);toast("Reading the part and the material");setAiPrompt(await namedMaterialPrompt({workspaceId:workspace.id,projectId:project.id,doc:current,region:cached.regions[index],material:file,uploadPng}));setEditIntent("modify");setDropTick(tick=>tick+1);
   }
   /** Select subject: SAM 3.1 finds the named parts in the visible picture; the mask becomes the selection. */
   function saveSelection() {
@@ -2545,8 +2545,8 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
         <Split>
           <Canvas workspace>
             <Stage ref={stageRef}
-              onDragOver={event=>{if(!subjectRelight&&edit&&canEdit&&authorized&&!aiBusy&&(event.dataTransfer.types.includes(CHARACTER_DRAG_TYPE)||event.dataTransfer.types.includes("text/plain")||event.dataTransfer.types.includes("Files")))event.preventDefault();}}
-              onDrop={event=>{const file=[...event.dataTransfer.files].find(f=>f.type.startsWith("image/")),box=canvasRef.current?.getBoundingClientRect();if(file&&box&&box.width>0){event.preventDefault();event.stopPropagation();void dropMaterial(file,(event.clientX-box.left)/box.width,(event.clientY-box.top)/box.height);return;}const id=characterDropId(event.dataTransfer.getData(CHARACTER_DRAG_TYPE),event.dataTransfer.getData("text/plain"));if(!id)return;event.preventDefault();event.stopPropagation();const canvas=canvasRef.current;if(!canvas)return;const bounds=canvas.getBoundingClientRect();if(bounds.width<=0||bounds.height<=0||event.clientX<bounds.left||event.clientX>bounds.right||event.clientY<bounds.top||event.clientY>bounds.bottom){toast("Drop the character inside the image.");return;}void placeCharacter(id,{x:(event.clientX-bounds.left)/bounds.width,y:(event.clientY-bounds.top)/bounds.height});}}
+              onDragOver={event=>{if(!subjectRelight&&edit&&canEdit&&authorized&&!aiBusy&&(event.dataTransfer.types.includes(CHARACTER_DRAG_TYPE)||event.dataTransfer.types.includes("text/plain")||event.dataTransfer.types.includes("Files")||event.dataTransfer.types.includes("application/json")))event.preventDefault();}}
+              onDrop={event=>{const file=[...event.dataTransfer.files].find(f=>f.type.startsWith("image/")),box=canvasRef.current?.getBoundingClientRect(),dragged=draggedAssetId(event.dataTransfer);/* a saved material or Library picture: the same material drop as a file */if(dragged&&!file&&box&&box.width>0){event.preventDefault();event.stopPropagation();const at={x:(event.clientX-box.left)/box.width,y:(event.clientY-box.top)/box.height};void assetFile(workspace.id,dragged).then(f=>f?dropMaterial(f,at.x,at.y):toast("That picture could not be read."));return;}if(file&&box&&box.width>0){event.preventDefault();event.stopPropagation();void dropMaterial(file,(event.clientX-box.left)/box.width,(event.clientY-box.top)/box.height);return;}const id=characterDropId(event.dataTransfer.getData(CHARACTER_DRAG_TYPE),event.dataTransfer.getData("text/plain"));if(!id)return;event.preventDefault();event.stopPropagation();const canvas=canvasRef.current;if(!canvas)return;const bounds=canvas.getBoundingClientRect();if(bounds.width<=0||bounds.height<=0||event.clientX<bounds.left||event.clientX>bounds.right||event.clientY<bounds.top||event.clientY>bounds.bottom){toast("Drop the character inside the image.");return;}void placeCharacter(id,{x:(event.clientX-bounds.left)/bounds.width,y:(event.clientY-bounds.top)/bounds.height});}}
               /* Rectangle and lasso selections may start beside the picture (Photoshop); a click there with another tool
                  still clears the selection. While such a drag runs the work area forwards the pointer to the canvas logic. */
               onPointerDown={event=>{if(event.target!==event.currentTarget||transformSession.current||event.button!==0)return;if((tool==="rect"||tool==="lasso")&&canEdit){down(event);return;}if(doc.selection)lastSelection.current=doc.selection;if(doc.selection||doc.selectedId)apply({...doc,selection:null,selectedId:null});setMulti([]);}}
@@ -2594,7 +2594,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
                   <Meta>{Math.round((hasExposedBorder(cropPreview,doc.width,doc.height)?Math.floor(cropPreview.w/8)*8:Math.round(cropPreview.w))*Number(cropScale||100)/100)} × {Math.round((hasExposedBorder(cropPreview,doc.width,doc.height)?Math.floor(cropPreview.h/8)*8:Math.round(cropPreview.h))*Number(cropScale||100)/100)} px{hasExposedBorder(cropPreview,doc.width,doc.height)?" · generate border":""}</Meta>
                   <Button variant="primary" disabled={!!aiBusy} onClick={()=>void applyCropPreview()}>Apply</Button>
                 </Toolbar>
-              </div>}
+              </div>}<MaterialShelf workspaceId={workspace.id}/>
             </Stage>
           </Canvas>
           <DockStack inert={transforming} className="cf-editor-side" ref={sideRef} onReorder={order => setDock(d => ({ ...d, order: reorderVisible(d.order, order) }))}>

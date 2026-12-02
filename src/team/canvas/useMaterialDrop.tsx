@@ -13,9 +13,9 @@ import {useEffect,useMemo,useRef,useState,type ReactNode} from "react";
 import {WorkbenchMaskOverlay} from "../../ds";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import type {Call,Worker} from "../api";
-import {isMedia,itemById,updateItem,type Board,type DropRecord,type MediaItem} from "./board";
+import {isMedia,itemById,placeResults,updateItem,type Board,type DropRecord,type MediaItem} from "./board";
 import {uploadAsset} from "./boards-api";
-import {dropRoute,partMaskUrl,partsAt,prepareDrop,readParts,readPoint,sendDrop,warmParts,type DropContext,type PartMap,type PreparedDrop} from "./material-drop";
+import {dropRoute,partMaskUrl,partsAt,prepareDrop,readParts,readPoint,sendDrop,stitchDrop,warmParts,type DropContext,type PartMap,type PreparedDrop} from "./material-drop";
 import {waitForRun} from "./subject";
 
 type Read={state:"reading"|"ready";map?:PartMap};
@@ -114,10 +114,16 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     const next=previous.then(async source=>{
       const prepared=await prepare(source);
       const run=await sendDrop(context,{sourceAssetId:source,prepared,materialAssetId:material,scale});
-      const record:DropRecord={source,part:prepared.part??"",mask:prepared.mask,...(prepared.object?{object:prepared.object}:{}),material,scale};
-      change(b=>{const current=itemById(b,owner.id);return isMedia(current)?updateItem<MediaItem>(b,owner.id,{runs:[...current.runs??[],run.id],
-        labels:{...current.labels,[run.id]:`${title(prepared.part||"Part")}, new material`},drops:{...current.drops,[run.id]:record}}):b;},false);
-      const done=await waitForRun(call,workspaceId,run,1500),made=done.state==="succeeded"?done.output_ids[0]:undefined;
+      const record:DropRecord={source,part:prepared.part??"",mask:prepared.mask,...(prepared.object?{object:prepared.object}:{}),...(prepared.light?{light:prepared.light}:{}),...(prepared.crop?{crop:prepared.crop}:{}),material,scale};
+      /* A whole-picture drop's result is its run's own output; a cropped one is placed once it is stitched back, so the
+         crop itself never lands on the board. */
+      const label=`${title(prepared.part||"Part")}, new material`;
+      change(b=>{const current=itemById(b,owner.id);return isMedia(current)?updateItem<MediaItem>(b,owner.id,{...(prepared.crop?{}:{runs:[...current.runs??[],run.id]}),
+        labels:{...current.labels,[run.id]:label},drops:{...current.drops,[run.id]:record}}):b;},false);
+      const done=await waitForRun(call,workspaceId,run,1500);let made=done.state==="succeeded"?done.output_ids[0]:undefined;
+      if(prepared.crop&&!made)onError(done.error||"The material drop did not finish.");
+      if(prepared.crop&&made){const stitched=made=await stitchDrop(context,source,prepared,made);
+        change(b=>placeResults(b,[{runId:run.id,blockId:owner.id,assetId:stitched,kind:"image",aspect:owner.w/owner.h,name:label}]),false);}
       if(made)inherit(made,reading.current.has(source)?source:owner.assetId);
       /* The edit may have pushed the part model off the GPU: stage it again while the result is looked at. */
       setTimeout(()=>warmParts(context),1500);
@@ -128,16 +134,18 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
   }
 
   /** Let go of a material: a picture on the board (its asset) or a file. True when it landed on a part. */
-  async function release(material:string|File):Promise<boolean>{
+  /** `material` is an asset, a file, or a function that delivers an asset (a saved material copied in from another
+   *  project): the hover is read first, synchronously, because the drop event clears it in the same moment. */
+  async function release(material:string|File|(()=>Promise<string>)):Promise<boolean>{
     const h=hover,precise=active(h);setHover(null);clearTimeout(pointTimer.current);pointAsk.current++;
     const target=targetOf(h?.target);if(!h||!target)return false;
     /* The precise levels when they were lit, otherwise the part map (read now if it was still on its way). */
     const map=precise?.map??await read(target.assetId),list=precise?.list??(map?partsAt(map,h.u,h.v):[]),part=list[Math.min(h.level,list.length-1)];
     if(!map||part===undefined){onError("No part of the picture was found there. Drop the material on the part itself.");return true;}
     try{
-      const asset=typeof material==="string"?material:(await uploadAsset(call,workspaceId,projectId,material)).id;
+      const asset=typeof material==="string"?material:typeof material==="function"?await material():(await uploadAsset(call,workspaceId,projectId,material)).id;
       /* The mask under the key it was lit with: part numbers repeat across precise maps, so the picture id alone showed an older part. */
-      queue(target,partMaskUrl(precise?.key??target.assetId,map,part),source=>prepareDrop(context,source,map,part,asset),asset,1);
+      queue(target,partMaskUrl(precise?.key??target.assetId,map,part),source=>prepareDrop(context,source,map,part,asset,{crop:true}),asset,1);
     }catch(e){onError((e as Error).message);}
     return true;
   }
@@ -152,7 +160,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
   function rescale(result:MediaItem,scale:number){
     const found=dropOf(result);if(!found)return;
     const {owner,record}=found;
-    const prepared:PreparedDrop={mask:record.mask,...(record.part?{part:record.part}:{}),...(record.object?{object:record.object}:{})};
+    const prepared:PreparedDrop={mask:record.mask,...(record.part?{part:record.part}:{}),...(record.object?{object:record.object}:{}),...(record.light?{light:record.light}:{}),...(record.crop?{crop:record.crop}:{})};
     queue({...owner,assetId:record.source},undefined,async()=>prepared,record.material,scale,owner);
   }
 

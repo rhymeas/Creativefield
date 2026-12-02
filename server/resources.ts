@@ -365,7 +365,7 @@ export async function resourceRoutes(app: FastifyInstance, pool: Pool, store: Di
   app.post(`${base}/elements`, async request => {
     const { workspaceId } = ws.parse(request.params), user = await member(pool,request,workspaceId,"creator");
     /* A style learns from up to 30 pictures; other elements keep the usual 16. */
-    const body = z.object({ name, kind:z.enum(["character","product","environment","voice","style"]),description:text.default(""),assetIds:refs.default([]) }).strict()
+    const body = z.object({ name, kind:z.enum(["character","product","environment","voice","style","material"]),description:text.default(""),assetIds:refs.default([]) }).strict()
       .refine(value=>value.kind==="style"||value.assetIds.length<=16,"Too many pictures").parse(request.body);
     return transaction(pool, async client => {
       await ownedAssets(client,workspaceId,body.assetIds); const id=newId();

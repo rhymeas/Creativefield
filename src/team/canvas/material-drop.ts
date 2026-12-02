@@ -9,6 +9,7 @@
  *  3. The drop: a masked edit (manifest `provides: ["material-drop"]`, today Qwen Image) puts the material on that part
  *     alone and pastes it back into the untouched picture. Texture scale tiles the material finer, or enlarges its
  *     middle, before it is sent. */
+import {cropFor,maskBox,workSize,type Box} from "./crop-stitch";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {defaultImageDraft,imageRunBodies} from "../../image/image-state";
 import {assetUrl,postRun,workspacePath,type Call,type Run,type Worker} from "../api";
@@ -26,11 +27,11 @@ export const TEXTURE_SCALES=[{value:0.5,label:"Finer"},{value:1,label:"As droppe
 
 /** The instruction the masked edit runs on: the part by name, the material in the vision model's words when it gave
  *  them, the folds and light kept. */
-export function materialDropPrompt(part?:string,object?:string,material?:string){
+export function materialDropPrompt(part?:string,object?:string,material?:string,light?:string){
   const name=part||"marked part",what=object?`the ${name} of the ${object}`:`the ${name}`;
   const look=material?`${material}, as shown in image 2`:"the material shown in image 2";
   return `Replace the material of ${what} inside the mask with ${look}: its colour, texture, grain, weave and finish. `
-    +`Follow the folds, seams, edges and curvature of the ${name} so it looks made of it. Keep its shape, the lighting, the shadows and everything outside the mask exactly as they are.`;
+    +`Follow the folds, seams, edges and curvature of the ${name} so it looks made of it.${light?` Light it as the picture is lit: ${light}.`:""} Keep its shape, the lighting, the shadows and everything outside the mask exactly as they are.`;
 }
 
 /** Texture scale as drawing steps: below 1 the material repeats n x n times, above 1 its middle is enlarged. */
@@ -110,9 +111,11 @@ const once=(key:string,make:()=>Promise<string>)=>{let made=uploads.get(key);if(
 
 /** Ready to send: the edit's mask uploaded at the picture's size, and the part's, object's and material's names when
  *  the vision model gave them. */
-export type PreparedDrop={mask:string;part?:string;object?:string;material?:string};
-export async function prepareDrop(context:DropContext,sourceAssetId:string,map:PartMap,part:number,materialAssetId:string):Promise<PreparedDrop>{
-  type Named={object?:string;part?:string;material?:string};
+export type PreparedDrop={mask:string;part?:string;object?:string;material?:string;/** The light on the part, as the vision model saw it. */light?:string;
+  /** A small part is edited in a crop (crop-stitch.ts): the crop's box in the picture, the cropped source sent instead of
+   *  the whole picture (`mask` is then the crop's mask), and the result is stitched back by stitchDrop. */crop?:{box:Box;source:string}};
+export async function prepareDrop(context:DropContext,sourceAssetId:string,map:PartMap,part:number,materialAssetId:string,options:{crop?:boolean}={}):Promise<PreparedDrop>{
+  type Named={object?:string;part?:string;material?:string;light?:string};
   /* Names wait behind a render on the same GPU (a queued drop's edit): up to three minutes, then the drop goes without them. */
   const ask=(body:Record<string,string>)=>context.call<Named>(workspacePath(context.workspaceId,"picture-parts"),"POST",{projectId:context.projectId,...body},{timeoutMs:180_000}).catch(()=>({} as Named));
   /* Everything at once: the material is named while the mask is drawn and the part's crop is made and named. */
@@ -129,7 +132,14 @@ export async function prepareDrop(context:DropContext,sourceAssetId:string,map:P
     const pixels=wc.getImageData(0,0,source.width,source.height);
     for(let i=0;i<pixels.data.length;i+=4){const v=pixels.data[i]>=24?255:0;pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=v;pixels.data[i+3]=255;}
     fc.putImageData(pixels,0,0);
-    return upload(context,await pngFile(full,"drop-mask.png"),"mask");
+    /* A small part: the source and the mask cut to the part with room around it, scaled up to the working size. */
+    const area=options.crop?maskBox(pixels.data,source.width,source.height):undefined,box=area&&cropFor(area,source.width,source.height);
+    if(!box)return {mask:await upload(context,await pngFile(full,"drop-mask.png"),"mask")};
+    const work=workSize(box),cut=(from:CanvasImageSource)=>{const c=new OffscreenCanvas(work.width,work.height),cc=c.getContext("2d")!;cc.imageSmoothingQuality="high";cc.drawImage(from,box.x,box.y,box.w,box.h,0,0,work.width,work.height);return c;};
+    const cropMask=cut(full),mc=cropMask.getContext("2d")!,mp=mc.getImageData(0,0,work.width,work.height);
+    for(let i=0;i<mp.data.length;i+=4){const v=mp.data[i]>=128?255:0;mp.data[i]=mp.data[i+1]=mp.data[i+2]=v;mp.data[i+3]=255;}mc.putImageData(mp,0,0);
+    const [mask,cropSource]=await Promise.all([upload(context,await pngFile(cropMask,"drop-mask-crop.png"),"mask"),upload(context,await pngFile(cut(source),"drop-source-crop.png"),"image")]);
+    return {mask,crop:{box,source:cropSource}};
   })();
   const partName=(async()=>{
     /* What the vision model reads: a crop around the part (with room around it), at most 512 px, the part tinted. */
@@ -140,8 +150,8 @@ export async function prepareDrop(context:DropContext,sourceAssetId:string,map:P
     lc.drawImage(tint,box.x*map.size,box.y*map.size,box.w*map.size,box.h*map.size,0,0,w,h);
     return ask({partAssetId:await upload(context,await pngFile(look,"drop-part.png"),"image")});
   })();
-  const [mask,named,materialNamed]=await Promise.all([maskUpload,partName,material]);
-  return {mask,part:named.part,object:named.object,material:materialNamed.material};
+  const [masked,named,materialNamed]=await Promise.all([maskUpload,partName,material]);
+  return {...masked,part:named.part,object:named.object,material:materialNamed.material,...(named.light?{light:named.light}:{})};
 }
 
 function scaled(context:DropContext,materialId:string,scale:number){
@@ -154,16 +164,35 @@ function scaled(context:DropContext,materialId:string,scale:number){
   });
 }
 
+/** Put a cropped drop's result back into the whole picture through the part's mask, softened a little so no seam
+ *  shows; the stitched picture is uploaded as the drop's result. */
+export async function stitchDrop(context:DropContext,sourceAssetId:string,prepared:PreparedDrop,outputAssetId:string):Promise<string>{
+  const crop=prepared.crop;if(!crop)return outputAssetId;
+  const [source,output,mask]=await Promise.all([bitmapOf(context,sourceAssetId),bitmapOf(context,outputAssetId),bitmapOf(context,prepared.mask)]);
+  const {box}=crop,patch=new OffscreenCanvas(box.w,box.h),pc=patch.getContext("2d")!;
+  pc.imageSmoothingQuality="high";pc.drawImage(output,0,0,box.w,box.h);
+  /* The mask as alpha (white is the part), its edge softened over half the mask's growth (about 0.3 % of the
+     picture): the band the edit repainted around the part fades into the original, so no pale rim shows beside it,
+     and a part the model drew a little wider keeps a sharp edge (a full growth blurred it; two brass-leg runs,
+     2026-12-02); the old outline, a full growth inside the edge, stays covered. */
+  const alpha=new OffscreenCanvas(box.w,box.h),ac=alpha.getContext("2d",{willReadFrequently:true})!;
+  ac.filter=`blur(${Math.max(1,Math.round(0.003*Math.max(source.width,source.height)))}px)`;ac.drawImage(mask,0,0,box.w,box.h);ac.filter="none";
+  const a=ac.getImageData(0,0,box.w,box.h);for(let i=0;i<a.data.length;i+=4){a.data[i+3]=a.data[i];a.data[i]=a.data[i+1]=a.data[i+2]=255;}ac.putImageData(a,0,0);
+  pc.globalCompositeOperation="destination-in";pc.drawImage(alpha,0,0);
+  const whole=new OffscreenCanvas(source.width,source.height),wc=whole.getContext("2d")!;wc.drawImage(source,0,0);wc.drawImage(patch,box.x,box.y);
+  return upload(context,await pngFile(whole,"drop-result.png"),"image");
+}
+
 export type DropRequest={sourceAssetId:string;prepared:PreparedDrop;materialAssetId:string;scale:number};
 /** Send one material drop; resolves with the run (its result lands right of the picture it was dropped on). */
 export async function sendDrop(context:DropContext,request:DropRequest):Promise<Run>{
   const edit=dropRoute("edit",context.ready,context.workers);
   if(!edit)throw new Error("No model on this computer can change a part's material. Open Models to set one up.");
   const [source,reference]=await Promise.all([
-    once(`source:${request.sourceAssetId}`,async()=>{const bitmap=await bitmapOf(context,request.sourceAssetId),canvas=new OffscreenCanvas(bitmap.width,bitmap.height);
+    request.prepared.crop?Promise.resolve(request.prepared.crop.source):once(`source:${request.sourceAssetId}`,async()=>{const bitmap=await bitmapOf(context,request.sourceAssetId),canvas=new OffscreenCanvas(bitmap.width,bitmap.height);
       canvas.getContext("2d")!.drawImage(bitmap,0,0);return upload(context,await pngFile(canvas,"drop-source.png"),"image");}),
     request.scale===1?Promise.resolve(request.materialAssetId):scaled(context,request.materialAssetId,request.scale),
   ]);
-  const {mask,part,object,material}=request.prepared;
-  return postRun(context.call,context.workspaceId,runBody(context,edit,crypto.randomUUID(),{source_image:source,reference_image:reference,edit_mask:mask},{prompt:materialDropPrompt(part,object,material)}));
+  const {mask,part,object,material,light}=request.prepared;
+  return postRun(context.call,context.workspaceId,runBody(context,edit,crypto.randomUUID(),{source_image:source,reference_image:reference,edit_mask:mask},{prompt:materialDropPrompt(part,object,material,light)}));
 }

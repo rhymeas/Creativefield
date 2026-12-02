@@ -72,9 +72,38 @@ export async function analyseRegions(o:{
   return {regions:o.regions,sourceId:source.id};
 }
 
-/** The material drop's instruction in FotoField (@Image 1 is the dropped material, the selection is the part). */
-export const MATERIAL_EDIT_PROMPT="Replace the material inside the selection with the material shown in @Image 1: its colour, texture, grain, weave and finish. "
-  +"Follow the folds, seams, edges and curvature of the part so it looks made of it. Keep its shape, the lighting and the shadows.";
+/** The material drop's instruction in FotoField (@Image 1 is the dropped material, the selection is the part): with the
+ *  part, its object, the material and the light when the vision model named them, as the canvas's drop does. */
+export function materialEditPrompt({part,object,material,light}:{part?:string;object?:string;material?:string;light?:string}={}){
+  const name=part||"part",what=part?`the material of the ${part}${object?` of the ${object}`:""} inside the selection`:"the material inside the selection";
+  return `Replace ${what} with ${material?`${material}, as shown in @Image 1`:"the material shown in @Image 1"}: its colour, texture, grain, weave and finish. `
+    +`Follow the folds, seams, edges and curvature of the ${name} so it looks made of it.${light?` Light it as the picture is lit: ${light}.`:""} Keep its shape, the lighting and the shadows.`;
+}
+export const MATERIAL_EDIT_PROMPT=materialEditPrompt();
+
+type UploadPng=(canvas:HTMLCanvasElement,kind:"image"|"mask",name:string,parentId?:string,intermediate?:boolean)=>Promise<{id:string}>;
+/** FotoField's drop instruction from the same local vision model as the canvas (picture-parts): the part tinted in a
+ *  crop with room around it (at most 512 px) names the part, its object and the light; the material picture names the
+ *  material. Without a vision model or on any failure, the general instruction. */
+export async function namedMaterialPrompt(o:{workspaceId:string;projectId:string;doc:Doc;region:ObjectRegion;material:File;uploadPng:UploadPng}):Promise<string>{
+  try{
+    const {width:W,height:H}=o.doc;let x0=W,y0=H,x1=-1,y1=-1;
+    for(let y=0;y<H;y+=2)for(let x=0;x<W;x+=2)if(o.region.alpha[(y*W+x)*4+3]>127){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}
+    if(x1<0)return MATERIAL_EDIT_PROMPT;
+    const padX=Math.max((x1-x0)/2,W/8),padY=Math.max((y1-y0)/2,H/8),sx=Math.max(0,x0-padX),sy=Math.max(0,y0-padY),sw=Math.min(W,x1+padX)-sx,sh=Math.min(H,y1+padY)-sy;
+    const scale=Math.min(1,512/Math.max(sw,sh)),look=blankCanvas(Math.max(1,Math.round(sw*scale)),Math.max(1,Math.round(sh*scale))),lc=look.getContext("2d")!;
+    const flat=blankCanvas(W,H);renderDoc(flat.getContext("2d")!,{...o.doc,selection:null},{background:true});
+    lc.drawImage(flat,sx,sy,sw,sh,0,0,look.width,look.height);
+    /* The part tinted for the vision model (picture content, as the canvas's crop). */
+    lc.globalAlpha=.6;lc.drawImage(tintedRegion(o.region,"rgb(30,120,255)"),sx,sy,sw,sh,0,0,look.width,look.height);lc.globalAlpha=1;
+    const bitmap=await createImageBitmap(o.material),mScale=Math.min(1,512/Math.max(bitmap.width,bitmap.height)),swatch=blankCanvas(Math.max(1,Math.round(bitmap.width*mScale)),Math.max(1,Math.round(bitmap.height*mScale)));
+    swatch.getContext("2d")!.drawImage(bitmap,0,0,swatch.width,swatch.height);
+    const [part,material]=await Promise.all([o.uploadPng(look,"image",`drop-part-${Date.now()}.png`,undefined,true),o.uploadPng(swatch,"image",`drop-material-${Date.now()}.png`,undefined,true)]);
+    const response=await fetch(`/api/v1${workspacePath(o.workspaceId,"picture-parts")}`,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({projectId:o.projectId,partAssetId:part.id,materialAssetId:material.id})});
+    return materialEditPrompt(response.ok?await response.json() as {part?:string;object?:string;material?:string;light?:string}:{});
+  }catch{return MATERIAL_EDIT_PROMPT;}
+}
 
 /** A region in one colour (the hover light, as on the canvas): its alpha kept, made once per region and colour. */
 const tints=new WeakMap<ObjectRegion,{color:string;canvas:HTMLCanvasElement}>();
@@ -83,4 +112,14 @@ export function tintedRegion(region:ObjectRegion,color:string):HTMLCanvasElement
   const canvas=blankCanvas(region.canvas.width,region.canvas.height),c=canvas.getContext("2d")!;
   c.drawImage(region.canvas,0,0);c.globalCompositeOperation="source-in";c.fillStyle=color;c.fillRect(0,0,canvas.width,canvas.height);
   tints.set(region,{color,canvas});return canvas;
+}
+
+/** A Library picture or a saved material dragged in (its asset id): a UUID only, as the drag data comes from a page. */
+export function draggedAssetId(data:DataTransfer):string|undefined{
+  try{const value=JSON.parse(data.getData("application/json")||"null");return value?.type==="asset"&&typeof value.value==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.value)?value.value:undefined;}catch{return undefined;}
+}
+/** That picture as a file, so it takes the same path as a picture dropped from the desktop. */
+export async function assetFile(workspaceId:string,assetId:string):Promise<File|undefined>{
+  const response=await fetch(assetUrl(workspaceId,assetId),{credentials:"same-origin"}).catch(()=>undefined);if(!response?.ok)return undefined;
+  const blob=await response.blob();return blob.type.startsWith("image/")?new File([blob],"material.png",{type:blob.type}):undefined;
 }

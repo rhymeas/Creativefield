@@ -2,8 +2,8 @@
  *  elements (kind "style"), so every board and project can use it. The Style block trains its small LoRA on a saved
  *  style's pictures the first time; the run records its LoRA on the style (styleLora), and later uses load it on the
  *  same worker (Style LoRA, trained) instead of training again (src/capabilities/style-lora.ts). */
-import {assetUrl,workspacePath,type Call} from "../api";
-import {uploadAsset} from "./boards-api";
+import {workspacePath,type Call} from "../api";
+import {assetHere} from "../asset-here";
 import {newStyleKey} from "../../capabilities/style-lora";
 import type {BlockItem,MediaItem} from "./board";
 
@@ -31,17 +31,9 @@ export function styleInputs(block:Pick<BlockItem,"block"|"params">,inputs:readon
   return saved.assets.slice(0,MAX_STYLE_PICTURES).map((asset,index)=>({id:`style-${index}`,kind:"image",assetId:asset.id,x:0,y:0,w:1,h:1}));
 }
 
-/** A run takes pictures of its own project only, so a style saved in another project is copied in once (per session). */
-const copies=new Map<string,string>();
+/** A run takes pictures of its own project only, so a style saved in another project is copied in once (asset-here.ts). */
 export async function styleAssetsHere(call:Call,workspaceId:string,projectId:string,style:SavedStyle):Promise<string[]>{
-  return Promise.all(style.assets.slice(0,MAX_STYLE_PICTURES).map(async(asset,index)=>{
-    if(asset.projectId===projectId)return asset.id;
-    const key=`${projectId}:${asset.id}`,known=copies.get(key);if(known)return known;
-    const response=await fetch(assetUrl(workspaceId,asset.id),{credentials:"same-origin"});
-    if(!response.ok)throw new Error(`A picture of the style "${style.name}" could not be read.`);
-    const blob=await response.blob(),made=await uploadAsset(call,workspaceId,projectId,new File([blob],`${style.name}-${index+1}.png`,{type:blob.type||"image/png"}));
-    copies.set(key,made.id);return made.id;
-  }));
+  return Promise.all(style.assets.slice(0,MAX_STYLE_PICTURES).map((asset,index)=>assetHere(call,workspaceId,projectId,asset,`${style.name}-${index+1}`)));
 }
 
 /** After a style's training run succeeded: the server checks the run and keeps its LoRA key on the style. */

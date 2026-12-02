@@ -15,7 +15,8 @@ export type MediaItem=Box&{kind:MediaKind;assetId:string;/** The run that made i
   /** A 3D card's camera, as last turned on the card: a picture block it is wired into gets this view. */camera?:{azimuth:number;elevation:number};
   /** Material drops made on this picture, by run id: enough to send one again at another texture scale. */drops?:Record<string,DropRecord>};
 /** One material drop: the picture it changed (the picture or an earlier drop's result), the part, the material. */
-export type DropRecord={source:string;part:string;mask:string;object?:string;material:string;scale:number};
+export type DropRecord={source:string;part:string;mask:string;object?:string;material:string;scale:number;light?:string;
+  /** A small part's crop (crop-stitch.ts): its box in the source and the cropped source the edit got; `mask` is the crop's. */crop?:{box:{x:number;y:number;w:number;h:number};source:string}};
 export type BlockItem=Box&{kind:"block";block:BlockType;prompt:string;/** The block's own choices (tab, view, length…), by control id. */params:Record<string,string|number|boolean>;/** A model the person picked; otherwise the task's first ready one. */model?:string;/** Runs this block sent, oldest first. */runs:string[];/** A name for a run's result (Extract › Material: the material it shows), by run id. */labels?:Record<string,string>;
   /** Clips to join into one, in order (Key frames with 3-4 pictures, Continue): each part is a run id or "asset:<id>";
    *  steps are the join runs sent so far, step i joining everything up to part i+1. */chain?:{parts:string[];steps:string[]}};

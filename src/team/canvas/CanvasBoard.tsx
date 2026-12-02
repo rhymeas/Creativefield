@@ -2,8 +2,8 @@
  *  canvas; blocks wired to them; results land to the right. Everything a block runs is an ordinary run of the shared
  *  pipeline (`blocks.ts`), filed under this board, so it is also in the Library and in Jobs. */
 import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,type PointerEvent as ReactPointerEvent} from "react";
-import {ArrowLeft,PencilLine,BookmarkPlus,MoreHorizontal,Type,CircleHelp,Copy,Download,Info,LayoutGrid,Maximize2,Pipette,Scissors,Trash2,MousePointer2,Plus,Redo2,SquareDashed,StickyNote,Undo2,ImageDown} from "lucide-react";
-import {ContextMenu,WorkbenchTip,WorkbenchText,WorkbenchSketch,WorkbenchSketchPad,TextField,ResultSlot,SparkleLoader,chooseDeviceFiles,WorkbenchMedia,Button,Dialog,EmptyState,IconButton,Meta,Notice,PillMenu,ShimmerText,WorkbenchBar,WorkbenchCorner,WorkbenchDivider,WorkbenchFrame,WorkbenchMarquee,WorkbenchFloat,WorkbenchMenu,WorkbenchNote,WorkbenchNoteColors,WorkbenchStage,WorkbenchSwatch,WorkbenchTool,WorkbenchToolbar,WorkbenchWires,MediaViewer,fitView,toScreen,toWorld,zoomAt,type WorkbenchView,type WorkbenchWire,type WorkbenchPorts} from "../../ds";
+import {ArrowLeft,Gem,PencilLine,BookmarkPlus,MoreHorizontal,Type,CircleHelp,Copy,Download,Info,LayoutGrid,Maximize2,Pipette,Scissors,Trash2,MousePointer2,Plus,Redo2,SquareDashed,StickyNote,Undo2,ImageDown} from "lucide-react";
+import {ContextMenu,MaterialTray,WorkbenchTip,WorkbenchText,WorkbenchSketch,WorkbenchSketchPad,TextField,ResultSlot,SparkleLoader,chooseDeviceFiles,WorkbenchMedia,Button,Dialog,EmptyState,IconButton,Meta,Notice,PillMenu,ShimmerText,WorkbenchBar,WorkbenchCorner,WorkbenchDivider,WorkbenchFrame,WorkbenchMarquee,WorkbenchFloat,WorkbenchMenu,WorkbenchNote,WorkbenchNoteColors,WorkbenchStage,WorkbenchSwatch,WorkbenchTool,WorkbenchToolbar,WorkbenchWires,MediaViewer,fitView,toScreen,toWorld,zoomAt,type WorkbenchView,type WorkbenchWire,type WorkbenchPorts} from "../../ds";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {assetUrl,postRun,type Call,type Project,type Worker,type Workspace} from "../api";
 import {composerReadyWorker} from "../state";
@@ -11,6 +11,8 @@ import {copyItems,pasteItems,reorder,type Clip,reorderInput,addBlock,addItems,ar
 import {BLOCKS,materialParts,blockModel,blockModels,blockProblem,blockRunBodies,blockTask,pictureInputs} from "./blocks";
 import {uploadAsset} from "./boards-api";
 import {PhoneUploadDialog} from "./PhoneUpload";
+import {listMaterials,materialDragData,saveMaterial,type SavedMaterial} from "../materials";
+import {assetHere} from "../asset-here";
 import {storyboardRunId,useKeyframeNode} from "./useKeyframeNode";
 import {SKETCH_WIDTH_PX,addPoint,sketchFile,strokePath,type Stroke} from "./sketch";
 import {pictureSrc,viewRect,visibleItems} from "./viewport";
@@ -70,6 +72,9 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
   const [ports,setPorts]=useState<Record<string,WorkbenchPorts>>({}),[pointerOn,setPointerOn]=useState<string|null>(null);
   const [styles,setStyles]=useState<SavedStyle[]>([]),[styleDialog,setStyleDialog]=useState<{blockId:string;assetIds:string[];name:string}|null>(null);
   useEffect(()=>{void listStyles(call,workspace.id).then(setStyles).catch(()=>{});},[call,workspace.id]);
+  /* The material library: saved materials as tiles (bottom left) to drag onto parts; a picture saves itself as one. */
+  const [materials,setMaterials]=useState<SavedMaterial[]>([]),[materialDialog,setMaterialDialog]=useState<{assetId:string;name:string}|null>(null);
+  useEffect(()=>{void listMaterials(call,workspace.id).then(setMaterials).catch(()=>{});},[call,workspace.id]);
   const [error,setError]=useState(""),[sending,setSending]=useState<string[]>([]),[uploading,setUploading]=useState(0),[viewer,setViewer]=useState<MediaItem|null>(null),[model3d,setModel3d]=useState<MediaItem|null>(null),[details,setDetails]=useState<MediaItem|null>(null),[help,setHelp]=useState(false);
   const fitted=useRef(false),[pixels,setPixels]=useState<Record<string,string>>({});
   const url=(item:MediaItem)=>assetUrl(workspace.id,item.assetId);
@@ -361,9 +366,12 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
     <WorkbenchStage label={`Board ${title}`} view={view} onView={setView} onBackgroundPointerDown={pressBackground}
       onDropFiles={(files,at)=>{if(drop.hovering&&files.length===1&&files[0].type.startsWith("image/")){void drop.release(files[0]);return;}void addFiles(files,at);}}
       onDragAt={at=>{if(at&&!drop.hovering)drop.prefetch(picturesInView(at));drop.over(at?pictureAt(at):undefined,at??{x:0,y:0});}}
-      onDropAsset={async(assetId,at)=>{const kind="image",aspect=await measure(assetUrl(workspace.id,assetId),kind).catch(()=>1),id=newItemId("m");change(x=>addItems(x,[{id,kind,assetId,x:at.x,y:at.y,...mediaSize(aspect)}]));setSelected([id]);}}
+      onDropAsset={async(assetId,at)=>{
+        /* A Library picture or a saved material let go on a part is a material drop (copied into this project first). */
+        if(drop.hovering){const saved=materials.find(m=>m.assetId===assetId);void drop.release(()=>assetHere(call,workspace.id,project.id,{id:assetId,projectId:saved?saved.projectId:project.id},saved?.name??"Material"));return;}const kind="image",aspect=await measure(assetUrl(workspace.id,assetId),kind).catch(()=>1),id=newItemId("m");change(x=>addItems(x,[{id,kind,assetId,x:at.x,y:at.y,...mediaSize(aspect)}]));setSelected([id]);}}
       overlay={<>
         {sketch&&<WorkbenchSketchPad label="Sketch: draw on the board; P or Enter places it as a picture" onStart={startStroke} onMove={extendStroke} onEnd={()=>undefined}/>}
+        {!tipOpen&&materials.length>0&&<WorkbenchCorner place="bottom-left"><MaterialTray items={materials.map(m=>({id:m.id,name:m.name,src:pictureSrc(assetUrl(workspace.id,m.assetId),88),dragData:materialDragData(m)}))}/></WorkbenchCorner>}
         <WorkbenchCorner place="top-left">
           <IconButton label="Back to boards" onClick={onBack}><ArrowLeft size={16}/></IconButton>
           <Meta>{title}</Meta>
@@ -405,6 +413,7 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
             {canEdit&&pic.kind==="image"&&actions.pictureModel("cutout",[pic])&&<IconButton label="Remove background" onClick={()=>void actions.runPicture("cutout",pic,[pic],"Cut out")}><Scissors size={16}/></IconButton>}
             {canEdit&&pic.kind==="video"&&<IconButton label="Save frame to canvas" onClick={()=>{const clip=document.querySelector<HTMLVideoElement>(`[data-item="${pic.id}"] video`);void actions.saveFrame(pic,clip?.currentTime??0);}}><ImageDown size={16}/></IconButton>}
             {canEdit&&drop.dropOf(pic)&&<PillMenu label="Texture scale" name="Texture scale" align="left" items={TEXTURE_SCALES.filter(s=>s.value!==drop.dropOf(pic)!.record.scale).map(s=>({id:String(s.value),label:s.label}))} onPick={id=>drop.rescale(pic,Number(id))}/>}
+            {canEdit&&pic.kind==="image"&&<IconButton label="Save as material" onClick={()=>setMaterialDialog({assetId:pic.assetId,name:pic.name??""})}><Gem size={16}/></IconButton>}
             <IconButton label="Details" onClick={()=>setDetails(pic)}><Info size={16}/></IconButton>
             {canEdit&&moreButton([pic.id])}
           </WorkbenchToolbar></WorkbenchFloat>}
@@ -474,6 +483,11 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
       {sketch?.length?<WorkbenchSketch paths={sketch.map(stroke=>({d:strokePath(stroke.points),width:stroke.width}))}/>:null}
     </WorkbenchStage>
     {phone&&<PhoneUploadDialog call={call} workspaceId={workspace.id} projectId={project.id} onArrived={item=>void placeFromPhone(item.id,item.mediaType)} onClose={()=>setPhone(null)}/>}
+    {materialDialog&&<Dialog open title="Save as material" onClose={()=>setMaterialDialog(null)} footer={<><Button variant="secondary" onClick={()=>setMaterialDialog(null)}>Cancel</Button>
+      <Button variant="primary" disabled={!materialDialog.name.trim()} onClick={()=>{const draft=materialDialog;setMaterialDialog(null);void saveMaterial(call,workspace.id,project.id,draft.name.trim(),draft.assetId)
+        .then(saved=>setMaterials(list=>[saved,...list])).catch(e=>setError((e as Error).message));}}>Save</Button></>}>
+      <TextField label="Name" value={materialDialog.name} onChange={name=>setMaterialDialog(d=>d&&{...d,name})} placeholder="Cognac leather" autoFocus/>
+    </Dialog>}
     {styleDialog&&<Dialog open title="Save style" onClose={()=>setStyleDialog(null)} footer={<><Button variant="secondary" onClick={()=>setStyleDialog(null)}>Cancel</Button>
       <Button variant="primary" disabled={!styleDialog.name.trim()} onClick={()=>{const draft=styleDialog;setStyleDialog(null);void saveStyle(call,workspace.id,project.id,draft.name.trim(),draft.assetIds)
         .then(saved=>{setStyles(list=>[saved,...list]);change(x=>{const current=itemById(x,draft.blockId);return isBlock(current)?updateItem<BlockItem>(x,draft.blockId,{params:{...current.params,style:saved.id}}):x;});})
