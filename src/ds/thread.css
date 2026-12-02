@@ -58,7 +58,7 @@
 .ds-thread .ds-commandbar { flex-wrap: wrap; padding: var(--space-4); border-radius: var(--radius-2xl); }
 .ds-thread .ds-commandbar__above { position: static; transform: none; flex-basis: 100%; order: -1; margin-bottom: var(--space-2); }
 .ds-thread .ds-commandbar__input { min-height: calc(52px * var(--ui-scale)); }
-.ds-thread .ds-commandbar__chips :is(.ds-pill--quiet, .ds-pillmenu) { height: calc(32px * var(--ui-scale)); border-radius: var(--radius-md); }
+.ds-thread .ds-commandbar__chips .ds-pill--quiet { height: calc(32px * var(--ui-scale)); border-radius: var(--radius-md); }
 .ds-thread .ds-commandbar__go { align-self: stretch; align-items: flex-end; }
 .ds-thread .ds-commandbar__go > :is(button, .ds-generate-wrap) { min-width: calc(120px * var(--ui-scale)); min-height: calc(80px * var(--ui-scale)); border-radius: var(--radius-lg); }
 .ds-thread__start > .ds-hero { text-align: center; }

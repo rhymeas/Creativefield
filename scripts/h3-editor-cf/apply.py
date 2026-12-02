@@ -603,6 +603,9 @@ from hooks_effects import HOOKS as EFFECT_HOOKS  # noqa: E402
 HOOKS += EFFECT_HOOKS
 from hooks_encoders import HOOKS as ENCODER_HOOKS  # noqa: E402
 HOOKS += ENCODER_HOOKS
+# The app's H3 sound clean-up on every clip in an export (user 2026-12-02), after the effects hooks it extends.
+from hooks_audio import HOOKS as AUDIO_HOOKS  # noqa: E402
+HOOKS += AUDIO_HOOKS
 # Premiere-style timeline editing (user 2026-11-30): selection, overwrite, ripple, close gaps, cut at the playhead.
 from hooks_timeline import HOOKS as TIMELINE_HOOKS, UPGRADES as TIMELINE_UPGRADES  # noqa: E402
 HOOKS += TIMELINE_HOOKS
@@ -646,6 +649,9 @@ def apply(editor):
     # CreativeField: the preferred H3 text encoders, read by cf-workflows.js and the MODEL_CHOICES hook
     shutil.copyfile(os.path.join(HERE, "..", "..", "native-workflows", "h3-text-encoders.json"),
                     os.path.join(editor, "editor", "cf-workflows", "h3-text-encoders.json"))
+    # CreativeField: the one H3 sound clean-up (app and Film Studio), read by cf_audio.py
+    shutil.copyfile(os.path.join(HERE, "..", "..", "native-workflows", "h3-audio-polish.json"),
+                    os.path.join(editor, "editor", "cf-workflows", "h3-audio-polish.json"))
     texts = {}
     for file, hook, old, new in HOOKS:
         path = os.path.join(editor, file)

@@ -1,14 +1,22 @@
 import { access, readdir, readFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
 import { buildCatalogue } from "../src/capabilities/catalogue";
 import { validateCapability } from "../src/capabilities/validate";
 import {posePreviewWorkflow} from "./pose-preview-workflow";
+import {allowLocalPackClasses} from "../src/capabilities/policy";
 import {routerBundles} from './providers/comfy-router';
 import type { ApiGraph } from "../src/workflow/build";
 import type {CapabilityBundle} from "../src/capabilities/types";
 import type { EnhanceManifest, Manifest } from "../src/workflow/manifest";
 
 /** Where the packs are read from. The defaults are the folders in this repository. */
-type CatalogueRoots = { pipelines?: URL; native?: URL; log?: (message: string) => void; onInvalidNative?: (id:string,reason:string)=>void };
+type CatalogueRoots = { pipelines?: URL; native?: URL; /** Extra folders of native packs that only this computer has. */local?: URL[]; log?: (message: string) => void; onInvalidNative?: (id:string,reason:string)=>void };
+
+/** Folders of packs one computer adds without changing the repository (CREATIVEFIELD_LOCAL_WORKFLOWS, separated like PATH),
+ *  for example a local test route. Missing folders are skipped. */
+export function localWorkflowRoots(env: NodeJS.ProcessEnv = process.env): URL[] {
+  return (env.CREATIVEFIELD_LOCAL_WORKFLOWS ?? "").split(process.platform === "win32" ? ";" : ":").map(part => part.trim()).filter(Boolean).map(part => pathToFileURL(`${part.replace(/[\\/]+$/, "")}/`));
+}
 
 const exists = (url: URL) => access(url).then(() => true, () => false);
 const readJson = async (url: URL) => JSON.parse(await readFile(url, "utf8"));
@@ -62,9 +70,13 @@ export async function loadServerCatalogue(options: CatalogueRoots = {}) {
   const catalogue = buildCatalogue(providers);
   const nativeBundles=new Set<unknown>();
   const nativeRoot = asFolder(options.native ?? new URL("../native-workflows/", import.meta.url));
-  for(const folder of (await readdir(nativeRoot,{withFileTypes:true})).filter(x=>x.isDirectory())){
+  const roots=[nativeRoot];
+  for(const extra of (options.local ?? localWorkflowRoots()).map(asFolder)){
+    if(await exists(extra))roots.push(extra);else log(`Skipping local workflow folder ${extra.pathname}: it does not exist`);
+  }
+  for(const root of roots)for(const folder of (await readdir(root,{withFileTypes:true})).filter(x=>x.isDirectory())){
     let native:Awaited<ReturnType<typeof nativePack>>;
-    try{native=await nativePack(folder.name, new URL(`${folder.name}/`, nativeRoot), log);}
+    try{native=await nativePack(folder.name, new URL(`${folder.name}/`, root), log);}
     catch(error){if(!options.onInvalidNative)throw error;options.onInvalidNative(folder.name,(error as Error).message);continue;}
     if (!native) continue;
     if(!native.manifest||typeof native.manifest.id!=="string"||!native.manifest.id.trim()){
@@ -72,6 +84,7 @@ export async function loadServerCatalogue(options: CatalogueRoots = {}) {
       if(!options.onInvalidNative)throw new Error(message);
       options.onInvalidNative(folder.name,message);continue;
     }
+    if(root!==nativeRoot)allowLocalPackClasses(native.manifest.id,native.manifest.routes.flatMap((route:{requirements?:Array<{kind:string;name:string}>})=>(route.requirements??[]).filter(q=>q.kind==="node").map(q=>q.name)));
     const existing=catalogue.findIndex(bundle=>bundle.manifest.id===native.manifest.id);
     if(existing<0){catalogue.push(native);nativeBundles.add(native);}
     else {

@@ -2291,17 +2291,16 @@ function Dropdown({ anchor, align, items, value, onPick, onDismiss }: {
   );
 }
 
-/* InlineSelect: a compact dropdown that shows only its value (Normal ▾). For dense panels. */
+/* InlineSelect: a dropdown that shows only its value (Normal ▾), in the one picker look (picker.css, rule 83). */
 export function InlineSelect<T extends string>({ label, value, options, onChange, disabled }: { label: string; value: T; options: Option<T>[]; onChange: (v: T) => void; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const current = options.find((o) => o.value === value);
   return (
     <div className="ds-inline ds-inline--select" ref={ref}>
-      <button type="button" className="ds-inline__select" aria-label={label} aria-haspopup="menu" aria-expanded={open} disabled={disabled} onClick={() => setOpen((o) => !o)}>
-        {current?.label ?? value}
+      <button type="button" className="ds-picker ds-inline__select" aria-label={label} aria-haspopup="menu" aria-expanded={open} disabled={disabled} onClick={() => setOpen((o) => !o)}>
+        <span className="ds-picker__value">{current?.label ?? value}</span><span className="ds-picker__caret" aria-hidden>▾</span>
       </button>
-      <ChevronDown size={12} className="ds-inline__chev" aria-hidden />
       {open && <Dropdown anchor={ref} align="left" value={value} items={options.map((o) => ({ id: o.value, label: o.label }))} onPick={(id) => { onChange(id as T); setOpen(false); }} onDismiss={() => setOpen(false)} />}
     </div>
   );
@@ -3133,10 +3132,10 @@ export function PillMenu({ icon, label, name, items, value, footer, align = "rig
   const all = footer ? [...items, footer] : items;
   return (
     <span className="ds-popbtn" ref={ref}>
-      <button type="button" className="ds-pillmenu" aria-label={name ? `${name}: ${label}` : undefined} title={name} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="ds-picker ds-pillmenu" aria-label={name ? `${name}: ${label}` : undefined} title={name} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {icon}
-        <span className="ds-pillmenu__label">{label}</span>
-        <ChevronDown size={12} aria-hidden />
+        <span className="ds-picker__value">{label}</span>
+        <span className="ds-picker__caret" aria-hidden>▾</span>
       </button>
       {open && <Dropdown anchor={ref} align={align} value={value ?? ""} items={all} onPick={(id) => { setOpen(false); onPick(id); }} onDismiss={() => setOpen(false)} />}
     </span>

@@ -1,0 +1,25 @@
+{
+  "_comment": "One clean-up for H3 sound everywhere (CONVE-2707): the app's polished track (server/h3-audio-polish.ts) and every clip's sound in a Film Studio export (scripts/h3-editor-cf/cf_audio.py, copied beside the editor by apply.py). cleanup runs on every H3 clip; whine adds a notch at each steady narrow tone the clip carries between from_hz and below_hz (measured 2026-12-02: 13.0 kHz on Fjord clips, which the 14 kHz low-pass misses; output/experiments/h3-audio-noise). loudness is the app's last step for a single clip only; a film export mixes its own levels.",
+  "cleanup": [
+    "highpass=f=80",
+    "lowpass=f=14000",
+    "deesser=i=0.12:m=0.35:f=0.5",
+    "acompressor=threshold=0.125:ratio=1.7:attack=15:release=130"
+  ],
+  "loudness": "loudnorm=I=-16:TP=-2:LRA=11",
+  "whine": {
+    "sample_rate": 48000,
+    "window": 4096,
+    "hop": 2048,
+    "from_hz": 4000,
+    "below_hz": 14000,
+    "neighbour_hz": 300,
+    "prominence_db": 10,
+    "steady_share": 0.6,
+    "quiet_percentile": 30,
+    "max_notches": 4,
+    "min_width_hz": 120,
+    "width_share": 0.0167,
+    "notch_passes": 2
+  }
+}

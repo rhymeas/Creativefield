@@ -202,6 +202,11 @@ export function assertFrozenNodesKept(original: ApiGraph, edited: ApiGraph): voi
 const LORA_PREFIX = new RegExp(`^loras/creativefield(?:/style|-style-${STYLE_KEY.source.slice(1, -1)})$`);
 const AUTHORED_WORKFLOW_CLASSES: Readonly<Record<string, ReadonlySet<string>>> = { "style-lora-z-image": TRAINING_CLASSES, "part-grid-sam3": PART_GRID_CLASSES };
 
+/** Packs this computer adds from its own local workflow folder (CREATIVEFIELD_LOCAL_WORKFLOWS, server/catalogue.ts): the
+ *  person who put a pack there reviewed it, so exactly the node classes its own requirements name are allowed, for that pack only. */
+const LOCAL_PACK_CLASSES = new Map<string, ReadonlySet<string>>();
+export function allowLocalPackClasses(workflowId: string, classes: Iterable<string>): void { LOCAL_PACK_CLASSES.set(workflowId, new Set(classes)); }
+
 export function localWorkflowClasses(workflowId: string): ReadonlySet<string> | undefined {
   if (workflowId === "hyperflow-video-reframe") return HYPERFLOW_REFRAME_CLASSES;
   if (workflowId === "openjutsu-h3-advanced-hyperflow") return OPENJUTSU_ADVANCED_FLASH_CLASSES;
@@ -209,7 +214,7 @@ export function localWorkflowClasses(workflowId: string): ReadonlySet<string> | 
   if (workflowId === "openjutsu-h3-swap-hyperflow") return OPENJUTSU_FLASH_CLASSES;
   if (workflowId === "previs-to-video-hyperflow" || workflowId === "h3-object-swap-hyperflow" || workflowId === "h3-object-swap-hyperflow-area") return HYPERFLOW_CORE_CLASSES;
   if (HYPERFLOW_WORKFLOWS.has(workflowId)) return HYPERFLOW_QUALITY_CLASSES;
-  return AUTHORED_WORKFLOW_CLASSES[workflowId];
+  return AUTHORED_WORKFLOW_CLASSES[workflowId] ?? LOCAL_PACK_CLASSES.get(workflowId);
 }
 
 export function assertLocalGraphPolicy(graph: ApiGraph, additionalClasses: ReadonlySet<string> = new Set()): void {

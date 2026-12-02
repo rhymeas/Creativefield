@@ -1,6 +1,6 @@
 import {Clapperboard,Maximize2,Move,Scissors,Sparkles,Video} from "lucide-react";
 import {isImageWorkflow} from "../capabilities/surfaces";
-import {isSelectedImageModel} from "../capabilities/image-model-selection";
+import {createsImages,isSelectedImageModel} from "../capabilities/image-model-selection";
 import {videoHashPart} from "../ui/studio-route";
 import type {Catalogue} from "./api";
 import type {VideoMenuId} from "./navigation";
@@ -16,7 +16,7 @@ export const isImported=(id:string)=>id.startsWith("imported-");
 export const importedHint=(m:Catalogue[number])=>{const image=m.inputs.some(p=>p.type==="image"),video=m.inputs.some(p=>p.type==="video"),out=m.outputs[0]?.type;return out==="video"?(video?"video edit":image?"image to video":"text to video"):(image?"image edit":"text to image");};
 /** An imported workflow's menu entry: its own title (never empty), its purpose as the hint. */
 export const menuTitle=(m:Catalogue[number])=>m.title.split(" (")[0]||m.id.replace(/^imported-/,"").replace(/-/g," ");
-export const isImageCapability=(manifest:Catalogue[number])=>isImageWorkflow(manifest)&&(isSelectedImageModel(manifest.id)||isImported(manifest.id));
+export const isImageCapability=(manifest:Catalogue[number])=>isImageWorkflow(manifest)&&(isSelectedImageModel(manifest.id)||createsImages(manifest)||isImported(manifest.id));
 /** The icon each Video menu entry shows (Sparkles for the rest). */
 export const VIDEO_MENU_ICONS:Partial<Record<VideoMenuId,typeof Sparkles>>={
   create:Video,trim:Scissors,storyboard:Clapperboard,motion:Move,enhance:Maximize2,

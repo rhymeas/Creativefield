@@ -4,8 +4,8 @@
    their pictures; results land to the right. These parts draw it; the screen keeps the board and the runs. */
 import "./workbench.css";
 import {Children,useEffect,useLayoutEffect,useRef,useState,type DragEvent,type PointerEvent as ReactPointerEvent,type ReactNode} from "react";
-import {Info,Minus,Play,Plus,Send,X} from "lucide-react";
-import {SparkleLoader,Tooltip} from "./components";
+import {Folder,Info,Minus,Play,Plus,Send,X} from "lucide-react";
+import {Meta,SparkleLoader,Tooltip} from "./components";
 import {toWorld,wheelIntent,zoomAt,type WorkbenchView} from "./workbench-view";
 
 const cx=(...names:(string|false|null|undefined)[])=>names.filter(Boolean).join(" ");
@@ -17,7 +17,8 @@ const typing=(target:EventTarget|null)=>target instanceof HTMLElement&&(target.i
 
 /** The infinite stage: dot grid, pan (Space + drag, middle or right drag, two-finger scroll, arrows), zoom (wheel,
  *  pinch, + and −) around the pointer, files dropped at a world point. Children are placed in world coordinates. */
-export function WorkbenchStage({view,onView,children,overlay,label,onBackgroundPointerDown,onDropFiles,onDropAsset,onDragAt}:{
+export function WorkbenchStage({view,onView,children,overlay,label,onBackgroundPointerDown,onDropFiles,onDropAsset,onDragAt,onContextMenuAt}:{
+  /** A right-click that did not pan the board (the selection's menu at the pointer). */onContextMenuAt?:(event:{clientX:number;clientY:number})=>void;
   view:WorkbenchView;onView:(view:WorkbenchView)=>void;children:ReactNode;/** Screen-space layers: bars, menus, the marquee. */overlay?:ReactNode;label:string;
   onBackgroundPointerDown?:(event:ReactPointerEvent<HTMLDivElement>,world:{x:number;y:number})=>void;
   onDropFiles?:(files:File[],world:{x:number;y:number})=>void;
@@ -28,7 +29,7 @@ export function WorkbenchStage({view,onView,children,overlay,label,onBackgroundP
   /* The view on screen. During a pan or zoom it runs ahead of the committed `view`: the world, the grid and the zoom
      variable are moved directly every frame and the board is told once the gesture rests (COMMIT_MS), so a board with
      thousands of items pans and zooms without re-rendering them each frame. */
-  const latest=useRef(view),pending=useRef<number|undefined>(undefined);
+  const latest=useRef(view),pending=useRef<number|undefined>(undefined),panMoved=useRef(false);
   const [space,setSpace]=useState(false),[panning,setPanning]=useState(false),[over,setOver]=useState(false);
   const local=(event:{clientX:number;clientY:number})=>{const r=ref.current!.getBoundingClientRect();return {x:event.clientX-r.left,y:event.clientY-r.top};};
   const paint=(v:WorkbenchView)=>{
@@ -66,9 +67,9 @@ export function WorkbenchStage({view,onView,children,overlay,label,onBackgroundP
     return()=>{window.removeEventListener("keydown",down);window.removeEventListener("keyup",up);};
   },[]);
   const pan=(event:ReactPointerEvent<HTMLDivElement>)=>{
-    const start={x:event.clientX,y:event.clientY},from=latest.current,target=event.currentTarget;let moved=false;
+    const start={x:event.clientX,y:event.clientY},from=latest.current,target=event.currentTarget;let moved=false;panMoved.current=false;
     target.setPointerCapture(event.pointerId);setPanning(true);
-    const move=(e:PointerEvent)=>{moved=true;preview({...from,x:from.x+e.clientX-start.x,y:from.y+e.clientY-start.y});};
+    const move=(e:PointerEvent)=>{if(Math.abs(e.clientX-start.x)+Math.abs(e.clientY-start.y)>3){moved=true;panMoved.current=true;}preview({...from,x:from.x+e.clientX-start.x,y:from.y+e.clientY-start.y});};
     const end=()=>{setPanning(false);target.removeEventListener("pointermove",move);target.removeEventListener("pointerup",end);target.removeEventListener("pointercancel",end);
       if(pending.current!==undefined){clearTimeout(pending.current);commit();}
       if(moved)target.addEventListener("contextmenu",e=>e.preventDefault(),{once:true});};
@@ -80,7 +81,7 @@ export function WorkbenchStage({view,onView,children,overlay,label,onBackgroundP
     style={{backgroundSize:`${grid}px ${grid}px`,backgroundPosition:`${shown.x}px ${shown.y}px`}}
     onPointerDownCapture={event=>{if(space||event.button===1||event.button===2){event.preventDefault();event.stopPropagation();pan(event);}}}
     onPointerDown={event=>{if(event.target===event.currentTarget||(event.target as HTMLElement).dataset.wbBackground!==undefined)onBackgroundPointerDown?.(event,toWorld(latest.current,local(event)));}}
-    onContextMenu={event=>event.preventDefault()}
+    onContextMenu={event=>{event.preventDefault();if(!panMoved.current)onContextMenuAt?.(event);}}
     onDragOver={event=>{if(onDropFiles||onDropAsset){event.preventDefault();setOver(true);onDragAt?.(dropPoint(event));}}} onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null)){setOver(false);onDragAt?.(null);}}}
     onDrop={event=>{event.preventDefault();setOver(false);onDragAt?.(null);const files=[...event.dataTransfer.files];
       if(files.length)onDropFiles?.(files,dropPoint(event));
@@ -105,7 +106,8 @@ export const WorkbenchDivider=()=><span className="ds-wb-bar__divider" aria-hidd
 
 /** One thing on the board at its world box. Selected: the accent outline, its name above, its size below, its
  *  toolbar over it; the + handle on the right edge starts a wire. Labels keep their size at every zoom. */
-export function WorkbenchFrame({x,y,w,h,name,meta,selected,hovered,toolbar,plus,kind="media",onPointerDown,onDoubleClick,onPointerEnter,onPointerLeave,carrying,onHeight,onResizeStart,renaming,onRename,onRenameStart,arriving,children,label}:{
+export function WorkbenchFrame({x,y,w,h,name,meta,selected,hovered,toolbar,plus,kind="media",onPointerDown,onDoubleClick,onPointerEnter,onPointerLeave,carrying,onHeight,onResizeStart,renaming,onRename,onRenameStart,arriving,group,children,label}:{
+  /** A section that is a group (Ctrl+G): a grey outline and a folder in its name chip; folded, a small folder (WorkbenchFolder). */group?:"open"|"folded";
   /** Just landed on the board: it pops in once. */arriving?:boolean;
   /** Renaming: double-click the name (or a section) to edit it in place; Enter or a click away keeps it, Escape keeps the old name. */
   renaming?:boolean;onRenameStart?:()=>void;onRename?:(name:string|null)=>void;
@@ -122,7 +124,7 @@ export function WorkbenchFrame({x,y,w,h,name,meta,selected,hovered,toolbar,plus,
     const el=own.current;if(!el||!onHeight||typeof ResizeObserver==="undefined")return;
     const watch=new ResizeObserver(()=>onHeight(el.offsetHeight));watch.observe(el);return()=>watch.disconnect();
   },[onHeight]);
-  return <div ref={own} className={cx("ds-wb-frame",`ds-wb-frame--${kind}`)} data-selected={selected||undefined} data-hovered={hovered||undefined} data-carrying={carrying||undefined} data-arriving={arriving||undefined} aria-label={label} role="group"
+  return <div ref={own} className={cx("ds-wb-frame",`ds-wb-frame--${kind}`)} data-selected={selected||undefined} data-hovered={hovered||undefined} data-carrying={carrying||undefined} data-arriving={arriving||undefined} data-group={group} aria-label={label} role="group"
     style={kind==="block"?{left:x,top:y,width:w}:{left:x,top:y,width:w,height:h}} onPointerDown={onPointerDown} onDoubleClick={onDoubleClick} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}>
     {name!==undefined&&(selected||kind==="section"||renaming)&&(renaming&&onRename
       ?<input className="ds-wb-frame__name ds-wb-frame__name--edit ds-wb-fixed" aria-label="Name" autoFocus defaultValue={name} maxLength={120}
@@ -130,7 +132,7 @@ export function WorkbenchFrame({x,y,w,h,name,meta,selected,hovered,toolbar,plus,
         onKeyDown={event=>{event.stopPropagation();if(event.key==="Enter")onRename(event.currentTarget.value.trim()||null);if(event.key==="Escape")onRename(null);}}
         onBlur={event=>onRename(event.currentTarget.value.trim()||null)}/>
       :<div className="ds-wb-frame__name ds-wb-fixed" title={onRenameStart?"Double-click to rename":undefined}
-        onDoubleClick={onRenameStart?event=>{event.stopPropagation();onRenameStart();}:undefined}>{name}</div>)}
+        onDoubleClick={onRenameStart?event=>{event.stopPropagation();onRenameStart();}:undefined}>{group&&<Folder size={12} aria-hidden/>}{name}</div>)}
     {children}
     {selected&&onResizeStart&&(["nw","ne","sw","se"] as const).map(corner=><i key={corner} className="ds-wb-frame__corner ds-wb-fixed" data-c={corner}
       onPointerDown={event=>{event.stopPropagation();onResizeStart(corner,event);}}/>)}
@@ -139,6 +141,10 @@ export function WorkbenchFrame({x,y,w,h,name,meta,selected,hovered,toolbar,plus,
     {plus&&<button type="button" className="ds-wb-frame__plus ds-wb-fixed" aria-label={plus.label} title={plus.label}
       onPointerDown={event=>{event.stopPropagation();plus.onPointerDown(event);}}><Plus size={16}/></button>}
   </div>;
+}
+/** A folded group's face (rule 81): a folder and how many things it holds. Double-click opens it on the board. */
+export function WorkbenchFolder({count}:{count:number}){
+  return <div className="ds-wb-folder"><Folder size={28} aria-hidden/><Meta>{count===1?"1 item":`${count} items`}</Meta></div>;
 }
 /** What a media item shows: the picture, the clip (muted, looping) or a 3D view. */
 export function WorkbenchMedia({kind,src,label,children,onSize}:{kind:"image"|"video"|"model";src:string;label:string;/** The 3D view, for a model. */children?:ReactNode;/** The picture's pixel size once it has loaded (shown under it when selected). */onSize?:(width:number,height:number)=>void}){
@@ -233,8 +239,8 @@ export function WorkbenchBlock({icon,title,meta,about,facts,inputs,prompt,body,c
     {/* One last row: the settings on the left, the block's one action on the right (solid, grey until it can run). */}
     {(hasSettings||send)&&<div className="ds-wb-block__foot">
       {hasSettings&&<div ref={settings} className="ds-wb-block__settings">
-        <button type="button" className="ds-wb-block__facts" aria-expanded={open} onClick={()=>setOpen(!open)}>
-          <span>{facts||"Settings"}</span><span className="ds-wb-block__caret" aria-hidden>▾</span>
+        <button type="button" className="ds-picker ds-wb-block__facts" aria-haspopup="dialog" aria-expanded={open} onClick={()=>setOpen(!open)}>
+          <span className="ds-picker__value">{facts||"Settings"}</span><span className="ds-picker__caret" aria-hidden>▾</span>
         </button>
         {open&&<div className="ds-wb-block__pop" role="dialog" aria-label={`${title} settings`} onPointerDown={event=>event.stopPropagation()}>{children}</div>}
       </div>}

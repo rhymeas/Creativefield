@@ -24,12 +24,12 @@ export type BlockItem=Box&{kind:"block";block:BlockType;prompt:string;/** The bl
 export type NoteItem=Box&{kind:"note";text:string;color?:"yellow"|"peach"|"mint"|"sky"|"paper"};
 /** Free text on the board (key T): a title or a label, no paper behind it. */
 export type TextItem=Box&{kind:"text";text:string};
-export type SectionItem=Box&{kind:"section";name:string};
+export type SectionItem=Box&{kind:"section";name:string;/** A group (Ctrl+G): grey outline, folder chip; folded it shows as a small folder and hides what it holds. */group?:boolean;folded?:boolean};
 export type SwatchItem=Box&{kind:"swatch";color:string};
 export type Item=MediaItem|BlockItem|NoteItem|TextItem|SectionItem|SwatchItem;
 export type Edge={id:string;from:string;to:string};
 export type View=WorkbenchView;
-export type Board={version:1;items:Item[];edges:Edge[];view?:View};
+export type Board={version:1;items:Item[];edges:Edge[];view?:View;/** Where a run's result lands when the person moved its placeholder (by run id). */spots?:Record<string,{x:number;y:number}>};
 
 /** Up to four images go into one block, named @1 to @4 in its prompt. */
 export const MAX_INPUTS=4;
@@ -65,6 +65,8 @@ export function moveItems(board:Board,ids:readonly string[],dx:number,dy:number)
 export const updateItem=<T extends Item>(board:Board,id:string,change:Partial<T>):Board=>({...board,items:board.items.map(item=>item.id===id?{...item,...change} as Item:item)});
 
 /** Removes items and every wire touching them. A removed section leaves its contents (Remove section). */
+/** Moves a placeholder: the run's result will land at this spot. */
+export const moveSpot=(board:Board,runId:string,x:number,y:number):Board=>({...board,spots:{...board.spots,[runId]:{x:Math.round(x),y:Math.round(y)}}});
 /** A result still being made is selected as "ghost:<run id>"; deleting it cancels that run. */
 export const GHOST_PREFIX="ghost:";
 export const ghostId=(runId:string)=>`${GHOST_PREFIX}${runId}`;
@@ -155,7 +157,10 @@ export function placeResults(board:Board,outputs:readonly RunOutput[]):Board{
     if(next.items.some(item=>isMedia(item)&&item.assetId===output.assetId&&item.runId===output.runId))continue;
     const owner=itemById(next,output.blockId);
     if(!isBlock(owner)&&!isMedia(owner))continue;
-    const size=output.kind==="model"?{w:MEDIA_SIZE,h:MEDIA_SIZE}:mediaSize(output.aspect),spot=resultSpot(next,output.blockId,size),id=newItemId("r");
+    const size=output.kind==="model"?{w:MEDIA_SIZE,h:MEDIA_SIZE}:mediaSize(output.aspect),moved=next.spots?.[output.runId],id=newItemId("r");
+    /* A placeholder the person moved: the run's results land there, side by side. */
+    const before=moved?next.items.filter(item=>isMedia(item)&&item.runId===output.runId).length:0;
+    const spot=moved?{x:moved.x+before*(size.w+RESULT_GAP),y:moved.y,...size}:resultSpot(next,output.blockId,size);
     const item:MediaItem={id,kind:output.kind,assetId:output.assetId,runId:output.runId,prompt:output.prompt,...(output.name?{name:output.name}:{}),...spot};
     next={...addItems(next,[item]),edges:[...next.edges,{id:newItemId("e"),from:output.blockId,to:id}]};
   }
@@ -171,17 +176,46 @@ export function wrapSection(board:Board,ids:readonly string[],name="Section"):{b
   /* Sections sit under their contents. */
   return {board:{...board,items:[section,...board.items]},id};
 }
+/** Groups the items (Ctrl+G): a section marked as a group, named "Group" until the person names it. */
+export function groupItems(board:Board,ids:readonly string[],name="Group"):{board:Board;id:string}{
+  const made=wrapSection(board,ids,name);
+  return made.id?{board:updateItem<SectionItem>(made.board,made.id,{group:true}),id:made.id}:made;
+}
+/** A folded group shows as a small folder of this size at its corner; what it holds keeps its places. */
+export const FOLDER_SIZE={w:200,h:150};
+export const foldGroup=(board:Board,id:string,folded:boolean):Board=>updateItem<SectionItem>(board,id,{folded});
+/** Items hidden in folded groups: not drawn, not picked, and their wires rest. */
+export function hiddenInFolders(board:Board):Set<string>{
+  const hidden=new Set<string>();
+  for(const item of board.items)if(item.kind==="section"&&item.group&&item.folded)for(const inner of inside(board,item))hidden.add(inner.id);
+  return hidden;
+}
 /** Items whose box lies inside a section. */
 export function inside(board:Board,section:Item){
   return board.items.filter(item=>item.id!==section.id&&item.kind!=="section"&&item.x>=section.x&&item.y>=section.y&&item.x+item.w<=section.x+section.w&&item.y+item.h<=section.y+section.h);
 }
 
-/** Lays items out in a grid in reading order (Arrange). */
+/** The items in reading order as the person laid them out: rows are items whose boxes overlap vertically, each row
+ *  read left to right (sorting by y alone scrambled rows whose items sat a few pixels apart). */
+export function readingOrder<T extends Box>(items:readonly T[]):T[]{
+  const rows:{top:number;bottom:number;items:T[]}[]=[];
+  for(const item of [...items].sort((a,b)=>a.y-b.y||a.x-b.x)){
+    const middle=item.y+item.h/2,row=rows.find(r=>middle>=r.top&&middle<=r.bottom);
+    if(row){row.items.push(item);row.bottom=Math.max(row.bottom,item.y+item.h);}else rows.push({top:item.y,bottom:item.y+item.h,items:[item]});
+  }
+  return rows.flatMap(row=>row.items.sort((a,b)=>a.x-b.x));
+}
+/** Tidies items into a clean grid (Arrange): reading order kept, about as many columns as rows, each column as wide
+ *  as its widest item and each row as tall as its tallest, every item centred in its cell, 32 apart. Sizes never change. */
 export function arrange(board:Board,ids:readonly string[]):Board{
-  const chosen=board.items.filter(item=>ids.includes(item.id)&&item.kind!=="section").sort((a,b)=>a.y-b.y||a.x-b.x);
+  const chosen=readingOrder(board.items.filter(item=>ids.includes(item.id)&&item.kind!=="section"));
   if(chosen.length<2)return board;
-  const columns=Math.ceil(Math.sqrt(chosen.length)),cell={w:Math.max(...chosen.map(i=>i.w)),h:Math.max(...chosen.map(i=>i.h))},origin=bounds(chosen);
-  const place=new Map(chosen.map((item,index)=>[item.id,{x:origin.x+(index%columns)*(cell.w+GAP/2),y:origin.y+Math.floor(index/columns)*(cell.h+GAP/2)}]));
+  const columns=Math.ceil(Math.sqrt(chosen.length)),rowCount=Math.ceil(chosen.length/columns),origin=bounds(chosen);
+  const widths=Array.from({length:columns},(_,c)=>Math.max(0,...chosen.filter((_,i)=>i%columns===c).map(i=>i.w)));
+  const heights=Array.from({length:rowCount},(_,r)=>Math.max(0,...chosen.filter((_,i)=>Math.floor(i/columns)===r).map(i=>i.h)));
+  const left=(c:number)=>origin.x+widths.slice(0,c).reduce((sum,w)=>sum+w+RESULT_GAP,0),top=(r:number)=>origin.y+heights.slice(0,r).reduce((sum,h)=>sum+h+RESULT_GAP,0);
+  const place=new Map(chosen.map((item,index)=>{const c=index%columns,r=Math.floor(index/columns);
+    return [item.id,{x:Math.round(left(c)+(widths[c]-item.w)/2),y:Math.round(top(r)+(heights[r]-item.h)/2)}];}));
   return {...board,items:board.items.map(item=>place.has(item.id)?{...item,...place.get(item.id)}:item)};
 }
 

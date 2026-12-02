@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { hasOwnVideoFinish } from "./chain-upscale";
 import { VIDEO_REFRAME_ID } from "../src/capabilities/video-reframe";
 import { AudioProcessingError, ffmpegPath, probeMedia, runTool, streamsOfType, videoFrameTiming } from "./audio-processing-validation";
+import { AUDIO_POLISH, decodeMono, findWhines, notchFilters } from "./audio-whine";
 
 const h3VideoPacks = new Set([
   VIDEO_REFRAME_ID,
@@ -12,12 +13,10 @@ const h3VideoPacks = new Set([
 
 export const usesH3AudioPolish = (id: string) => hasOwnVideoFinish(id) || h3VideoPacks.has(id);
 
-const cleanupFilters = [
-  "highpass=f=80", "lowpass=f=14000", "deesser=i=0.12:m=0.35:f=0.5",
-  "acompressor=threshold=0.125:ratio=1.7:attack=15:release=130",
-];
+// The clean-up and loudness come from native-workflows/h3-audio-polish.json, which the Film Studio reads too (CONVE-2707).
+const cleanupFilters = AUDIO_POLISH.cleanup;
 // Leave half a dB for AAC encoding overshoot.
-const loudnessFilter = "loudnorm=I=-16:TP=-2:LRA=11";
+const loudnessFilter = AUDIO_POLISH.loudness;
 
 /** Stream-copy the picture and original audio, adding the polished track first. */
 export async function withPolishedH3Audio<T>(source: string, use: (file: string) => Promise<T>): Promise<T> {
@@ -26,7 +25,8 @@ export async function withPolishedH3Audio<T>(source: string, use: (file: string)
   try {
     const originalAudio = streamsOfType(await probeMedia(source, "video"), "audio");
     const duration = originalAudio[0]?.duration;
-    const filters = [...cleanupFilters];
+    // Plus a notch at every steady whine this clip carries below the low-pass (2026-12-02, output/experiments/h3-audio-noise).
+    const filters = [...cleanupFilters, ...notchFilters(findWhines(await decodeMono(source)))];
     // Let the dynamic normalizer finish its lookahead before removing the added silence.
     if (duration !== undefined && Number.isFinite(duration) && duration > 0) {
       if (duration >= 3) filters.push("apad=pad_dur=1");

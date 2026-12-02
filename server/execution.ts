@@ -9,7 +9,7 @@ import { readFile } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { WebSocket } from "ws";
 import {jobFeedRoutes} from "./job-feed";
-import {onThisComputer,laneDecision,localQueueState,gpuLaneEnabled,modelFamily,familyChanged,GPU_BUSY_STATES,GPU_BUSY_STALE_MINUTES} from "./gpu-lane";
+import {onThisComputer,usesGraphicsCard,laneDecision,localQueueState,gpuLaneEnabled,modelFamily,familyChanged,GPU_BUSY_STATES,GPU_BUSY_STALE_MINUTES} from "./gpu-lane";
 import sharp from "sharp";
 import type { CapabilityBundle,Invocation } from "../src/capabilities/types";
 import type { ApiGraph } from "../src/workflow/build";
@@ -451,7 +451,7 @@ export class ExecutionService {
                 this.watchDevelop(run,worker);
                 if(run.state==="pending"){
                   const call=(path:string,init?:RequestInit)=>this.fetch(worker,path,init);
-                  let room=await hasRoomToStart(call,undefined,workerKind(worker));
+                  let room=usesGraphicsCard(worker)?await hasRoomToStart(call,undefined,workerKind(worker)):true;  // a worker without a graphics card loads no models
                   if(!room&&!this.memoryReliefAttempted.has(worker.id)){
                     const result=await freeIdleWorkerForMemory(call,workerKind(worker));
                     if(result!=="busy")this.memoryReliefAttempted.add(worker.id);
@@ -462,7 +462,7 @@ export class ExecutionService {
                     if(!this.memoryWaiting.has(run.id)){this.memoryWaiting.add(run.id);await this.event(run.workspace_id,run.id,"pending",{waiting:"memory",detail:`Waiting for free memory (below ${Math.round(MIN_FREE_RAM_SHARE*100)} %)`}).catch(()=>{});}
                     continue;
                   }
-                  if(gpuLaneEnabled()&&onThisComputer(worker)&&!(await this.gpuLaneOpen(run,worker)))continue;
+                  if(gpuLaneEnabled()&&onThisComputer(worker)&&usesGraphicsCard(worker)&&!(await this.gpuLaneOpen(run,worker)))continue;
                   this.memoryWaiting.delete(run.id);this.memoryNotes.delete(run.id);
                   this.memoryReliefAttempted.delete(worker.id);
                   await this.submit(run,worker);
@@ -482,7 +482,7 @@ export class ExecutionService {
   private gpuFamily=new Map<string,string>();
   /** One run at a time on this computer's graphics card; the other local ComfyUIs unload before a new one takes it. */
   private async gpuLaneOpen(run:any,worker:any):Promise<boolean>{
-    const local=(await this.pool.query("SELECT * FROM workers WHERE enabled=true")).rows.filter(onThisComputer);
+    const local=(await this.pool.query("SELECT * FROM workers WHERE enabled=true")).rows.filter(onThisComputer).filter(usesGraphicsCard);
     // Keyed by ComfyUI address: one ComfyUI can be a worker in several workspaces.
     const origins=[...new Set(local.map((w:any)=>w.origin as string))];
     const busyIds=new Set((await this.pool.query("SELECT DISTINCT worker_id FROM runs WHERE state = ANY($1) AND updated_at > now() - make_interval(mins => $2)",[[...GPU_BUSY_STATES],GPU_BUSY_STALE_MINUTES])).rows.map((r:any)=>r.worker_id as string));

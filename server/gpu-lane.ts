@@ -19,6 +19,13 @@ export function onThisComputer(worker: { kind?: string; origin?: string }): bool
   try { return LOOPBACK.has(new URL(worker.origin).hostname); } catch { return false; }
 }
 
+/** Whether a worker uses this computer's graphics card. One whose last check reported hardware without any device
+ *  (a stand-in such as the local Seedream web route) holds no models, so the GPU lane and the memory guard leave it out. */
+export function usesGraphicsCard(worker: { inventory?: { hardware?: { ramTotal?: number | null; devices?: unknown[] } } | null }): boolean {
+  const hardware = worker.inventory?.hardware;
+  return !(hardware && hardware.ramTotal !== null && hardware.ramTotal !== undefined && Array.isArray(hardware.devices) && hardware.devices.length === 0);
+}
+
 /** Run states that mean a ComfyUI has the job and may be using the card. */
 export const GPU_BUSY_STATES = ["submitting", "submission_unknown", "queued", "running", "cancel_requested"] as const;
 

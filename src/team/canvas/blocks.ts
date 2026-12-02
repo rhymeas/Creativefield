@@ -3,7 +3,7 @@
  *  the Studio panels (`imageRunBodies`, `videoRunBody`). A model added to a task later appears on the canvas by itself. */
 import {keyframeModels} from "../keyframe-run";
 import {frameControls} from "../../capabilities/frame-controls";
-import {roleOf} from "../../capabilities/roles";
+import {roleCandidates,roleOf} from "../../capabilities/roles";
 import {routeTask,taskPacks,type TaskId} from "../../capabilities/tasks";
 import type {CapabilityManifestV2,Control} from "../../capabilities/types";
 import {defaultImageDraft,imageRunBodies} from "../../image/image-state";
@@ -94,7 +94,8 @@ export function blockModels(task:BlockTask,ready:readonly Manifest[],inputs:read
   if(task==="image.style")return ready.filter(m=>m.controls.some(c=>c.id==="train_steps")&&imagePorts(m).length>=2);
   /* Key frames send one clip per pair of pictures, so a first-and-last model needs only two picture inputs. */
   const pictures=inputs.filter(item=>item.kind==="image").length,needed=task==="video.first-last"?Math.min(pictures,2):pictures;
-  const order=taskPacks(task),fits=(m:Manifest)=>imagePorts(m).length>=needed;
+  /* The router's list, then packs whose own manifest role names this task (a model this computer adds). */
+  const order=[...taskPacks(task),...roleCandidates("create",task,ready).map(m=>m.id).filter(id=>!taskPacks(task).includes(id))],fits=(m:Manifest)=>imagePorts(m).length>=needed;
   const candidates=ready.filter(m=>order.includes(m.id)&&fits(m)).sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));
   const first=routeTask(task,candidates)?.pack;
   return first?[first,...candidates.filter(m=>m.id!==first.id)]:candidates;

@@ -7,3 +7,7 @@ const IMAGE_MODEL_WORKFLOWS=new Set([
 ]);
 
 export function isSelectedImageModel(id:string):boolean { return IMAGE_MODEL_WORKFLOWS.has(id); }
+
+/** A pack whose own manifest role puts it in an image task of the Create tool (for example a model one computer adds
+ *  from a local workflow folder): it joins the image pickers like the selected models, after them. */
+export const createsImages=(manifest:{role?:{tool:string;task:string}}):boolean=>manifest.role?.tool==="create"&&manifest.role.task.startsWith("image.");

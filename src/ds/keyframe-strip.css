@@ -76,12 +76,11 @@
 
 /* KeyframeOptions */
 .ds-kopts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
-.ds-kopts > * { box-sizing: border-box; min-width: 0; height: var(--control-h); border-radius: var(--radius-sm); background: var(--surface-control); }
+.ds-kopts > * { box-sizing: border-box; min-width: 0; height: var(--control-h); }
+.ds-kopts > :not(.ds-inline--select) { border-radius: var(--radius-sm); background: var(--surface-control); }
+/* The pickers are the one picker look (rule 83), each filling its cell. */
 .ds-kopts .ds-inline--select { width: 100%; }
-.ds-kopts .ds-inline__select { height: 100%; justify-content: flex-start; padding: 0 var(--space-6) 0 var(--space-3); border: 0; background: transparent; font-size: var(--text-sm); text-align: left; }
-.ds-kopts .ds-inline__select:hover:not(:disabled) { background: var(--surface-control-hover); }
-.ds-kopts .ds-inline__select:disabled { color: var(--text-secondary); cursor: default; }
-.ds-kopts .ds-inline__chev { right: var(--space-3); }
+.ds-kopts .ds-inline__select { width: 100%; height: 100%; justify-content: space-between; }
 .ds-kopts__silent { display: flex; align-items: center; justify-content: center; color: var(--text-secondary); }
 .ds-kopts__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 

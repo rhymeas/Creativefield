@@ -1,4 +1,4 @@
-import {isSelectedImageModel} from "../capabilities/image-model-selection";
+import {createsImages,isSelectedImageModel} from "../capabilities/image-model-selection";
 import {cloudFeature,routerModelsFor,type CloudFeature} from "../capabilities/router-models";
 import {capabilitySurface,isCreateVideoWorkflow,isImageWorkflow,isVideoWorkflow} from "../capabilities/surfaces";
 import {FLASH_EFFECT_CLIPS_ID,isEffectClips,isFlashVideoCreate,isSupersededLocalVideoWorkflow,routeTask,taskPacks} from "../capabilities/tasks";
@@ -135,7 +135,7 @@ export type ResolvedScreen=
   | {kind:"canvas";boardId?:string};
 
 const imported=(manifest:CapabilityManifestV2)=>manifest.id.startsWith("imported-");
-const selectableImage=(manifest:CapabilityManifestV2)=>isImageWorkflow(manifest)&&(isSelectedImageModel(manifest.id)||imported(manifest));
+const selectableImage=(manifest:CapabilityManifestV2)=>isImageWorkflow(manifest)&&(isSelectedImageModel(manifest.id)||createsImages(manifest)||imported(manifest));
 export const remixImageModel=(manifest:CapabilityManifestV2)=>["fibo2-edit","qwen-image-21-edit"].includes(manifest.id)&&selectableImage(manifest);
 export const adImageModel=(manifest:CapabilityManifestV2)=>remixImageModel(manifest)||manifest.id==="flux2-klein-edit"&&selectableImage(manifest);
 const selectableVideo=(manifest:CapabilityManifestV2)=>capabilitySurface(manifest)==="video-enhance"||
