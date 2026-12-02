@@ -65,6 +65,24 @@ export function moveItems(board:Board,ids:readonly string[],dx:number,dy:number)
 export const updateItem=<T extends Item>(board:Board,id:string,change:Partial<T>):Board=>({...board,items:board.items.map(item=>item.id===id?{...item,...change} as Item:item)});
 
 /** Removes items and every wire touching them. A removed section leaves its contents (Remove section). */
+/** A result still being made is selected as "ghost:<run id>"; deleting it cancels that run. */
+export const GHOST_PREFIX="ghost:";
+export const ghostId=(runId:string)=>`${GHOST_PREFIX}${runId}`;
+/** Split a selection into board items and the runs of selected placeholders. */
+export function splitGhosts(ids:readonly string[]):{items:string[];runs:string[]}{
+  return {items:ids.filter(id=>!id.startsWith(GHOST_PREFIX)),runs:ids.filter(id=>id.startsWith(GHOST_PREFIX)).map(id=>id.slice(GHOST_PREFIX.length))};
+}
+/** The board stops waiting for a run: it leaves every item's run list, and a keyframe film ("storyboard:<render>")
+ *  leaves its Keyframes node's renders. Its placeholder disappears with it. */
+export function forgetRun(board:Board,runId:string):Board{
+  const render=runId.startsWith("storyboard:")?runId.slice("storyboard:".length):null;
+  return {...board,items:board.items.map(item=>{
+    if(render&&isBlock(item)&&item.block==="keyframes"){const renders=String(item.params.renders??"").split(",").filter(Boolean);
+      return renders.includes(render)?{...item,params:{...item.params,renders:renders.filter(r=>r!==render).join(",")}}:item;}
+    if(!render&&(isBlock(item)||isMedia(item))&&item.runs?.includes(runId))return {...item,runs:item.runs.filter(r=>r!==runId)};
+    return item;
+  })};
+}
 export function removeItems(board:Board,ids:readonly string[]):Board{
   const gone=new Set(ids);
   return {...board,items:board.items.filter(item=>!gone.has(item.id)),edges:board.edges.filter(edge=>!gone.has(edge.from)&&!gone.has(edge.to))};

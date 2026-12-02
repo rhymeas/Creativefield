@@ -1,41 +1,58 @@
-/** Upload from phone (canvas Insert menu, rule 81): asks the studio for a phone link (server/phone-upload.ts), shows it
- *  as a QR code, and places every picture or clip that arrives on the board. Closing the dialog ends the link. */
+/** Upload from phone (canvas Insert menu, rule 81). usePhoneLink asks the studio for a phone link (server/phone-upload.ts)
+ *  and hands every picture or clip that arrives to the board. The dialog shows the link as PhoneLink.
+ *  States: closed -> opening -> waiting -> arrived (the dialog closes itself; the link stays open a short while so the
+ *  rest of a batch from the phone still lands) -> ended. Closing before anything arrived ends the link at once. */
 import {useEffect,useRef,useState} from "react";
-import {Button,Dialog,Meta,Notice,QrCode,ShimmerText} from "../../ds";
-import {workspacePath,type Call} from "../api";
+import {Button,Dialog,Notice,PhoneLink,type PhoneLinkState} from "../../ds";
+import {assetUrl,workspacePath,type Call} from "../api";
+import {pictureSrc} from "./viewport";
 
 type Link={token:string;url:string;expiresAt:string};
-type Received={id:string;mediaType:string};
+export type PhoneReceived={id:string;mediaType:string};
+/** After the dialog closed with files on the board, the link waits this long for the rest of the batch. */
+export const PHONE_BATCH_GRACE_MS=20_000;
+/** The dialog closes this long after the first file arrived, so the person sees it land. */
+const CLOSE_AFTER_ARRIVAL_MS=900;
 
-export function PhoneUploadDialog({call,workspaceId,projectId,onArrived,onClose}:{
-  call:Call;workspaceId:string;projectId:string;
-  /** One file from the phone, already stored in the project: place it on the board. */onArrived:(item:Received)=>void;onClose:()=>void;
-}){
-  const [link,setLink]=useState<Link|null>(null),[error,setError]=useState(""),[count,setCount]=useState(0);
-  const seen=useRef(new Set<string>()),arrived=useRef(onArrived);arrived.current=onArrived;
+export function usePhoneLink({call,workspaceId,projectId,onArrived}:{call:Call;workspaceId:string;projectId:string;onArrived:(item:PhoneReceived)=>void}){
+  const [session,setSession]=useState(0),sessions=useRef(0),[open,setOpen]=useState(false),[link,setLink]=useState<Link|null>(null);
+  const [error,setError]=useState(""),[received,setReceived]=useState<PhoneReceived[]>([]);
+  const seen=useRef(new Set<string>()),arrived=useRef(onArrived),lastArrival=useRef(0),closedAt=useRef(0);arrived.current=onArrived;
   useEffect(()=>{
+    if(!session)return;
     let token="",stopped=false,timer:ReturnType<typeof setTimeout>|undefined;
+    const end=()=>{stopped=true;if(timer)clearTimeout(timer);if(token)void call(workspacePath(workspaceId,`phone-upload/${token}`),"DELETE").catch(()=>{});setSession(s=>s===session?0:s);};
     const poll=async()=>{
       if(stopped||!token)return;
       try{
-        const state=await call<{received:Received[];ended:boolean}>(workspacePath(workspaceId,`phone-upload/${token}`));
-        for(const item of state.received)if(!seen.current.has(item.id)){seen.current.add(item.id);arrived.current(item);}
-        setCount(seen.current.size);
-        if(state.ended){setError("This link has ended. Close and open Upload from phone again.");return;}
-      }catch(e){setError((e as Error).message);return;}
-      timer=setTimeout(()=>void poll(),2000);
+        const state=await call<{received:PhoneReceived[];ended:boolean}>(workspacePath(workspaceId,`phone-upload/${token}`));
+        const fresh=state.received.filter(item=>!seen.current.has(item.id));
+        for(const item of fresh){seen.current.add(item.id);arrived.current(item);}
+        if(fresh.length){lastArrival.current=Date.now();setReceived(old=>[...old,...fresh]);}
+        if(state.ended){setError("This link has ended. Open Upload from phone again.");end();return;}
+      }catch(e){setError((e as Error).message);end();return;}
+      /* Dialog closed: keep listening only while a batch may still be coming. */
+      if(closedAt.current&&Date.now()-Math.max(closedAt.current,lastArrival.current)>PHONE_BATCH_GRACE_MS){end();return;}
+      timer=setTimeout(()=>void poll(),1500);
     };
     void call<Link>(workspacePath(workspaceId,"phone-upload"),"POST",{projectId})
       .then(made=>{if(stopped)return void call(workspacePath(workspaceId,`phone-upload/${made.token}`),"DELETE").catch(()=>{});token=made.token;setLink(made);void poll();})
       .catch(e=>setError((e as Error).message));
-    return()=>{stopped=true;if(timer)clearTimeout(timer);if(token)void call(workspacePath(workspaceId,`phone-upload/${token}`),"DELETE").catch(()=>{});};
-  },[call,workspaceId,projectId]);
-  return <Dialog open title="Upload from phone" onClose={onClose} footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
+    return end;
+  },[session,call,workspaceId,projectId]);
+  /* The dialog closes itself shortly after the first file lands; the board shows it popping in. */
+  useEffect(()=>{if(!open||!received.length)return;const t=setTimeout(()=>close(),CLOSE_AFTER_ARRIVAL_MS);return()=>clearTimeout(t);},[open,received.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  function start(){seen.current=new Set();lastArrival.current=0;closedAt.current=0;setReceived([]);setError("");setLink(null);setOpen(true);setSession(++sessions.current);}
+  /** Close the dialog: with nothing received the link ends now, otherwise it lingers for the batch. */
+  function close(){setOpen(false);closedAt.current=Date.now();if(!seen.current.size)setSession(0);}
+  const state:PhoneLinkState=error?"ended":received.length?"arrived":link?"waiting":"opening";
+  return {open,start,close,dialog:open?<PhoneUploadDialog url={link?.url??""} state={state} error={error} count={received.length}
+    previews={received.filter(item=>item.mediaType==="image").map(item=>pictureSrc(assetUrl(workspaceId,item.id),44,2))} onClose={close}/>:null};
+}
+
+function PhoneUploadDialog({url,state,error,count,previews,onClose}:{url:string;state:PhoneLinkState;error:string;count:number;previews:string[];onClose:()=>void}){
+  return <Dialog open title="Upload from phone" className="ds-dialog--compact" onClose={onClose} footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
     {error?<Notice inline title="The phone link did not open">{error}</Notice>
-      :link?<>
-        <QrCode value={link.url} label="Phone link: scan it with the phone's camera" size={200}/>
-        <Meta>Scan with your phone's camera while it is on the same Wi-Fi. The link works for 15 minutes and closes with this window.</Meta>
-        <Meta>{count?`${count} ${count===1?"file":"files"} on the board`:<ShimmerText>Waiting for the phone</ShimmerText>}</Meta>
-      </>:<Meta><ShimmerText>Opening a link for your phone</ShimmerText></Meta>}
+      :<PhoneLink url={url} state={state} count={count} previews={previews} note="The link works for 15 minutes and closes with this window."/>}
   </Dialog>;
 }

@@ -121,11 +121,13 @@
   --radius-lg: calc(14px * var(--ui-scale));    /* menus */
   --radius-xl: calc(18px * var(--ui-scale));    /* primary generate button, nodes */
   --radius-2xl: calc(22px * var(--ui-scale));   /* upload slot, prompt, media cards, canvas */
+  --radius-canvas-item: 10px;                   /* pictures, videos, notes, sections on the canvas: in board units, so it zooms with the item */
   --radius-full: 999px; /* pills, avatar, sliders — intentionally unscaled */
 
   /* ── Spacing (4 px grid) ───────────────────────────────────── */
   --space-1: calc(4px * var(--ui-scale));
   --space-2: calc(8px * var(--ui-scale));
+  --pad-min: calc(6px * var(--ui-scale));     /* the smallest padding anything gets (README rule 82); 0 is the only smaller value */
   --space-3: calc(12px * var(--ui-scale));
   --space-4: calc(16px * var(--ui-scale));
   --space-5: calc(20px * var(--ui-scale));

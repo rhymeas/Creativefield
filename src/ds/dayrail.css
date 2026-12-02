@@ -1,0 +1,8 @@
+/* Quick jump to a day (DayRail.tsx, README rule 76). Phone: hidden in mobile.css. */
+.ds-dayrail { position: fixed; right: var(--space-3); top: 50%; transform: translateY(-50%); z-index: 20; display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-1); pointer-events: none; }
+.ds-dayrail__day { pointer-events: auto; border: 0; background: transparent; padding: var(--pad-min) var(--space-2); font: inherit; font-size: var(--text-2xs); line-height: var(--lh-2xs); color: var(--text-meta); cursor: pointer; border-radius: var(--radius-full); transition: color var(--dur-fast) var(--ease); }
+.ds-dayrail__day:hover { color: var(--text-secondary); }
+.ds-dayrail__day[aria-current] { color: var(--text-primary); }
+/* The rail floats at the window edge; while one is shown the page keeps an even gutter on both sides (the frame stays centred under the bar), so the day names never sit over the results (not on a phone, where the rail is hidden). */
+body:has(.ds-dayrail) { --dayrail-gutter: calc(var(--space-3) + 76px * var(--ui-scale)); }
+@media (min-width: 761px) { body:has(.ds-dayrail) .ds-page:not(.ds-page--workspace) { padding-inline: max(var(--pad-page-x), var(--dayrail-gutter)); } }

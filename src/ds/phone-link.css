@@ -1,0 +1,24 @@
+/* Upload from phone (PhoneLink.tsx, rule 81). Tokens only. */
+/* A compact dialog: one card, no wider than it needs to be. */
+.ds-dialog.ds-dialog--compact { width: min(400px, 100%); }
+
+.ds-phonelink { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); padding: var(--space-2) 0; text-align: center; }
+.ds-phonelink__qr {
+  display: grid; place-items: center; width: calc(216px * var(--ui-scale)); aspect-ratio: 1; box-sizing: border-box; padding: var(--space-3);
+  border-radius: var(--radius-xl); background: var(--text-primary);
+}
+.ds-phonelink__qr .ds-qr { width: 100%; height: auto; border-radius: 0; }
+.ds-phonelink__qr-wait { width: 60%; aspect-ratio: 1; border-radius: var(--radius-md); background: var(--surface-control); animation: ds-phonelink-breathe 1.6s var(--ease) infinite; }
+.ds-phonelink__line { margin: 0; font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--text-secondary); }
+.ds-phonelink__status {
+  display: inline-flex; align-items: center; gap: var(--space-2); min-height: calc(32px * var(--ui-scale)); padding: var(--pad-min) var(--space-3);
+  border-radius: var(--radius-full); background: var(--surface-control); font-size: var(--text-xs); color: var(--text-primary);
+}
+.ds-phonelink__dot { width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--accent); }
+.ds-phonelink[data-state="waiting"] .ds-phonelink__dot, .ds-phonelink[data-state="opening"] .ds-phonelink__dot { animation: ds-phonelink-breathe 1.6s var(--ease) infinite; }
+.ds-phonelink[data-state="ended"] .ds-phonelink__dot { background: var(--text-tertiary); }
+.ds-phonelink__previews { display: flex; gap: var(--space-2); }
+.ds-phonelink__previews img { width: calc(44px * var(--ui-scale)); height: calc(44px * var(--ui-scale)); object-fit: cover; border-radius: var(--radius-xs); animation: ds-pop var(--dur-med) var(--ease-spring); }
+.ds-phonelink__note { margin: 0; font-size: var(--text-2xs); line-height: var(--lh-2xs); color: var(--text-meta); }
+@keyframes ds-phonelink-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .ds-phonelink__dot, .ds-phonelink__qr-wait { animation: none; } }

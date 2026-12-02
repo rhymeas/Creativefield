@@ -2,6 +2,7 @@ import {useState,type ReactNode} from "react";
 import {Box,Clapperboard,Download,Info,MousePointer2,Pipette,Plus,Redo2,Rotate3d,Sparkles,SquareDashed,StickyNote,Undo2,WandSparkles} from "lucide-react";
 import {IconButton,InlineSelect,Meta,PillMenu,PromptField,WorkbenchBar,WorkbenchBlock,WorkbenchCorner,WorkbenchDivider,WorkbenchFrame,WorkbenchMedia,WorkbenchMenu,WorkbenchNote,WorkbenchText,WorkbenchSketch,WorkbenchNoteColors,WorkbenchMaskOverlay,WorkbenchTip,WorkbenchAspectGrid,WorkbenchRow,WorkbenchStage,WorkbenchSwatch,WorkbenchTool,WorkbenchToolbar,WorkbenchWires,type WorkbenchView,type NoteColor} from "./index";
 import {QrCode} from "./QrCode";
+import {PhoneLink} from "./PhoneLink";
 import {MaterialTray} from "./MaterialTray";
 
 /* The Workbench (rule 81) for the #ds showcase: a picture wired into a Modify block, its result to the right,
@@ -39,7 +40,7 @@ function Demo(){
     <WorkbenchFrame x={420} y={0} w={320} h={300} kind="block" label="Modify" selected={selected==="b1"} onPointerDown={()=>setSelected("b1")}>
       <WorkbenchBlock icon={<WandSparkles size={16}/>} title="Modify" about="Change a picture with words; more pictures guide it" facts="Fibo 2.0 · 1 MP · 1:1"
         meta="Fibo 2.0 · 1 MP" inputs={[{key:"p1",kind:"image",src:STILL,name:"@1 Shoe sketch",onActivate:()=>setSelected("p1")}]}
-        prompt={arrow=><PromptField compact label="Modify" placeholder="Describe your changes" value={prompt} tokens={["@1"]} onChange={setPrompt} tools={arrow}/>}
+        prompt={<PromptField compact label="Modify" placeholder="Describe your changes" value={prompt} tokens={["@1"]} onChange={setPrompt}/>}
         send={{label:"Generate",onSend:()=>undefined,missing:prompt.trim()?null:"Describe your changes"}}>
         <WorkbenchRow label="Aspect ratio"><WorkbenchAspectGrid label="Aspect ratio" value={aspect} options={["Same as Picture 1","1:1 (Square)","2:3 (Portrait Photo)","3:2 (Photo)","9:16 (Portrait Widescreen)","16:9 (Widescreen)","21:9 (Ultrawide)"]} onChange={setAspect}/></WorkbenchRow>
         <WorkbenchRow label="Size"><InlineSelect label="Size" value="1" onChange={()=>undefined} options={[{value:"1",label:"1 MP"},{value:"2",label:"2 MP"}]}/></WorkbenchRow>
@@ -52,7 +53,11 @@ function Demo(){
     <WorkbenchFrame x={0} y={-80} w={320} h={50} kind="text" label="Text"><WorkbenchText value="Sneaker study, round 2" onChange={()=>undefined}/></WorkbenchFrame>
     {/* Sketch strokes (P): drawn in world space; WorkbenchSketchPad is the surface that draws them while the tool is on. */}
     <WorkbenchSketch paths={[{d:"M360 -70Q400 -110 440 -70Q480 -30 520 -70",width:3},{d:"M370 -40L510 -40",width:3}]}/>
-    <WorkbenchFrame x={940} y={480} w={260} h={70} label="Material library"><MaterialTray items={[{id:"a",name:"Cognac leather",src:"/examples/journal/canvas-mode/thumb.webp",dragData:"{}"}]}/></WorkbenchFrame>
+    {/* Material library: one tile saved, one being saved (the moving stack); a carried picture turns it into a drop place. */}
+    <WorkbenchFrame x={940} y={480} w={300} h={70} label="Material library"><MaterialTray items={[{id:"a",name:"Cognac leather",src:"/examples/journal/canvas-mode/thumb.webp",dragData:"{}"}]} saving={1}/></WorkbenchFrame>
+    <WorkbenchFrame x={940} y={570} w={300} h={70} label="Material library, receiving"><MaterialTray items={[]} receiving/></WorkbenchFrame>
+    {/* Upload from phone: PhoneLink is the compact dialog's card (QR tile, one line, status, previews of what arrived). */}
+    <WorkbenchFrame x={1220} y={0} w={300} h={420} label="Upload from phone"><PhoneLink url="http://192.168.1.20:8790/u/EXAMPLEexampleEXAMPLEexample12" state="arrived" count={2} previews={["/examples/journal/canvas-mode/thumb.webp","/examples/journal/canvas-mode/thumb.webp"]} note="The link works for 15 minutes and closes with this window."/></WorkbenchFrame>
     <WorkbenchFrame x={940} y={300} w={150} h={150} label="Upload from phone"><QrCode value="http://192.168.1.20:8790/u/EXAMPLEexampleEXAMPLEexample12" label="Example phone link" size={150}/></WorkbenchFrame>
     <WorkbenchFrame x={620} y={300} w={290} h={150} label="Feature tip"><WorkbenchTip title="Material drop" text="Drag a material picture onto a part of another picture; let go and only that part takes it." onClose={()=>undefined}/></WorkbenchFrame>
     <WorkbenchFrame x={420} y={300} w={170} h={40} label="Note colours"><WorkbenchToolbar label="Note tools"><WorkbenchNoteColors value={noteColor} onChange={setNoteColor}/></WorkbenchToolbar></WorkbenchFrame>

@@ -29,18 +29,40 @@ export const newLinkToken = () => randomBytes(24).toString("base64url");
 export function linkFromPath(path: string): string | undefined { return /^\/u\/([A-Za-z0-9_-]{32})$/.exec(path)?.[1]; }
 
 /* The phone's page stands outside the React app (no design-system runtime on the phone); its colours mirror the tokens. */
-const page = (_token: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+const page = (_token: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>CreativeField upload</title><style>
-body{margin:0;min-height:100vh;display:flex;flex-direction:column;gap:16px;align-items:stretch;justify-content:center;padding:24px;box-sizing:border-box;background:#0f1113;color:#f7f7f8;font:16px/1.4 system-ui,sans-serif}
-h1{font-size:20px;margin:0}p{margin:0;color:#898a8b}label{display:block;text-align:center;padding:16px;border-radius:12px;background:#2fa8ff;color:#0f1113;font-weight:600}
-input{display:none}#log{font-size:14px;color:#898a8b}</style></head><body>
-<h1>Add to your board</h1><p>Pick pictures or clips; they appear on the canvas on your computer.</p>
-<label>Choose pictures or clips<input id="f" type="file" accept="image/*,video/*" multiple></label><div id="log"></div>
-<script>const log=document.getElementById("log");document.getElementById("f").addEventListener("change",async e=>{
-for(const file of e.target.files){const line=document.createElement("div");line.textContent=file.name+": sending";log.append(line);
-const form=new FormData();form.append("file",file);
-try{const r=await fetch(location.pathname,{method:"POST",body:form});const j=await r.json().catch(()=>({}));line.textContent=file.name+(r.ok?": on your board":": "+(j.error||"not sent"));}
-catch{line.textContent=file.name+": not sent, check the Wi-Fi";}}e.target.value="";});</script></body></html>`;
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;gap:20px;padding:28px 20px calc(28px + env(safe-area-inset-bottom));background:#0f1113;color:#f7f7f8;font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+.brand{font-weight:800;font-size:15px;letter-spacing:-.01em;color:#f7f7f8}.brand b{color:#2fa8ff}
+h1{font-size:24px;line-height:1.2;margin:0;font-weight:700}p{margin:0;color:#9a9b9d;font-size:15px}
+.pick{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:168px;padding:24px;border-radius:22px;background:#1a1d21;box-shadow:inset 0 0 0 1px #2a2e33;text-align:center;cursor:pointer}
+.pick:active{transform:scale(.99)}.pick .icon{display:grid;place-items:center;width:52px;height:52px;border-radius:999px;background:#2fa8ff;color:#0f1113;font-size:28px;font-weight:700}
+.pick strong{font-size:17px}.pick span{font-size:13px;color:#9a9b9d}
+input{display:none}
+#log{display:flex;flex-direction:column;gap:8px}
+.row{display:flex;align-items:center;gap:12px;padding:8px;border-radius:16px;background:#1a1d21}
+.thumb{flex:none;width:48px;height:48px;border-radius:10px;object-fit:cover;background:#24282d}
+.name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.chip{flex:none;padding:6px 10px;border-radius:999px;font-size:12px;background:#24282d;color:#9a9b9d}
+.chip.ok{background:rgba(47,168,255,.16);color:#2fa8ff}.chip.no{background:rgba(255,184,77,.14);color:#ffb84d}
+.done{display:none;align-items:center;gap:12px;padding:14px 16px;border-radius:16px;background:rgba(47,168,255,.12);color:#cfe9ff;font-size:15px}
+.done.show{display:flex}.done i{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:999px;background:#2fa8ff;color:#0f1113;font-style:normal;font-weight:700}
+</style></head><body>
+<div class="brand">Creative<b>Field</b></div>
+<div><h1>Add to your board</h1><p>Pictures and clips you pick land on the canvas on your computer.</p></div>
+<label class="pick"><span class="icon">+</span><strong>Choose pictures or clips</strong><span>From your camera roll or files</span><input id="f" type="file" accept="image/*,video/*" multiple></label>
+<div class="done" id="done"><i>&#10003;</i><span id="doneText">On your board</span></div>
+<div id="log"></div>
+<script>const log=document.getElementById("log"),done=document.getElementById("done"),doneText=document.getElementById("doneText");let sent=0;
+document.getElementById("f").addEventListener("change",async e=>{done.classList.remove("show");
+for(const file of e.target.files){const row=document.createElement("div");row.className="row";
+const thumb=document.createElement(file.type.startsWith("image/")?"img":"div");thumb.className="thumb";if(thumb.tagName==="IMG")thumb.src=URL.createObjectURL(file);
+const name=document.createElement("span");name.className="name";name.textContent=file.name;const chip=document.createElement("span");chip.className="chip";chip.textContent="Sending";
+row.append(thumb,name,chip);log.prepend(row);const form=new FormData();form.append("file",file);
+try{const r=await fetch(location.pathname,{method:"POST",body:form});const j=await r.json().catch(()=>({}));
+if(r.ok){chip.textContent="On your board";chip.className="chip ok";sent++;}else{chip.textContent=j.error||"Not sent";chip.className="chip no";}}
+catch{chip.textContent="Not sent, check the Wi-Fi";chip.className="chip no";}}
+e.target.value="";if(sent){doneText.textContent=sent===1?"1 file is on your board":sent+" files are on your board";done.classList.add("show");}});</script></body></html>`;
 
 export async function phoneUploadRoutes(app: FastifyInstance, pool: Pool, config: ServerConfig) {
   const links = new Map<string, Link>();

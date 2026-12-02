@@ -4,6 +4,8 @@
 .ds-kstrip__card { position: absolute; top: 0; bottom: 0; border-radius: var(--radius-sm); transition: left var(--dur-med) var(--ease), opacity var(--dur-fast) var(--ease); }
 .ds-kstrip[data-dragging] .ds-kstrip__card { transition: opacity var(--dur-fast) var(--ease); }
 .ds-kstrip__card[draggable="true"] { cursor: grab; }
+/* The card is what is dragged; its picture never starts a picture (file) drag of its own. */
+.ds-kstrip__card img, .ds-kstrip__card video { -webkit-user-drag: none; user-select: none; }
 .ds-kstrip__card[draggable="true"]:active { cursor: grabbing; }
 .ds-kstrip__card[data-moving="true"] { opacity: .4; }
 

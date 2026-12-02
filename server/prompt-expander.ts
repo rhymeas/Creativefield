@@ -3,6 +3,7 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import { member, HttpError } from "./auth";
 import { assertWorkerUrl } from "../src/capabilities/policy";
+import { aiTextSettings, generateText } from "./ai-text";
 
 /** One shared prompt expander for every workflow: the small Qwen3.5 9B caption model that already
  *  ships on this machine for FLUX, loaded by the local ComfyUI worker. The app sends the user's
@@ -29,23 +30,30 @@ function expanderWorker(rows: WorkerRow[]): WorkerRow | undefined {
 
 /** The model list in the worker row only covers workflows' required models, so a shared prompt
  *  expander may be installed but absent from the inventory. Ask the worker's own loader list. */
-async function workerWithModel(rows: WorkerRow[]): Promise<{ row: WorkerRow; origin: string } | undefined> {
+/* A worker that had the model recently is used without asking again: a HyperFlow worker does not answer HTTP while it
+   renders or loads, and its request then waits in its queue instead of failing (2026-12-02). */
+const HAD_MODEL_MS = 10 * 60_000;
+const hadModel = new Map<string, number>();
+/** The worker to use, or why each one was passed over (shown in the error, so a missing model is told from a busy worker). */
+async function workerWithModel(rows: WorkerRow[], checked: string[] = []): Promise<{ row: WorkerRow; origin: string } | undefined> {
   const known = expanderWorker(rows);
-  const preferred = (row: WorkerRow) => (/\(H3\)/i.test(row.name) ? 0 : known === row ? 1 : 2);
+  const recent = (row: WorkerRow) => Date.now() - (hadModel.get(row.origin) ?? 0) < HAD_MODEL_MS;
+  const preferred = (row: WorkerRow) => (recent(row) ? 0 : /\(H3\)/i.test(row.name) ? 1 : known === row ? 2 : 3);
   const ordered = [...rows].sort((a, b) => preferred(a) - preferred(b));
   for (const row of ordered) {
-    if (row === known) {
+    if (row === known || recent(row)) {
       try { return { row, origin: assertWorkerUrl(row.origin).origin }; } catch { continue; }
     }
     let origin: string;
-    try { origin = assertWorkerUrl(row.origin).origin; } catch { continue; }
+    try { origin = assertWorkerUrl(row.origin).origin; } catch { checked.push(`${row.name}: not an allowed address`); continue; }
     try {
-      const answer = await fetch(`${origin}/object_info/CLIPLoader`, { signal: AbortSignal.timeout(5000) });
-      if (!answer.ok) continue;
+      const answer = await fetch(`${origin}/object_info/CLIPLoader`, { signal: AbortSignal.timeout(15000) });
+      if (!answer.ok) { checked.push(`${row.name}: answered ${answer.status}`); continue; }
       const info = await answer.json() as { CLIPLoader?: { input?: { required?: { clip_name?: [unknown] } } } };
       const names = info.CLIPLoader?.input?.required?.clip_name?.[0];
-      if (Array.isArray(names) && names.includes(PROMPT_EXPANDER_MODEL)) return { row, origin };
-    } catch { /* try the next worker */ }
+      if (Array.isArray(names) && names.includes(PROMPT_EXPANDER_MODEL)) { hadModel.set(row.origin, Date.now()); return { row, origin }; }
+      checked.push(`${row.name}: model not installed`);
+    } catch (error) { checked.push(`${row.name}: ${(error as Error).name === "TimeoutError" ? "no answer in 15 s" : "not reachable"}`); }
   }
   return undefined;
 }
@@ -116,12 +124,24 @@ export async function promptExpanderRoutes(app: FastifyInstance, pool: Pool) {
     const user = await member(pool, request, workspaceId);
     if (!user) throw new HttpError(403, "Workspace membership is required.");
     const { prompt } = body.parse(request.body);
+    /* One text model everywhere (user 2026-12-02): when the workspace's AI text runs elsewhere (Settings: ChatGPT or an
+       API key), the expander follows that choice; on this computer it is the shared Qwen3.5 9B below. */
+    const active = (await aiTextSettings(pool, workspaceId)).active;
+    if (active && active !== "local-comfy") {
+      const started = Date.now();
+      try {
+        const answer = await Promise.race([generateText(active, { system: PROMPT_EXPANDER_SYSTEM, prompt, maxTokens: 2048, workspaceId }, { pool }),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error("no answer within 20 s")), 20_000))]);
+        if (answer.text.trim()) return { text: answer.text.trim(), model: answer.model, worker: answer.provider, seconds: Number(((Date.now() - started) / 1000).toFixed(1)) };
+      } catch (error) { console.warn(`prompt-expand: ${active} unavailable, using this computer: ${(error as Error).message}`); }
+    }
     const workers = (await pool.query(
       "SELECT name,origin,inventory FROM workers WHERE workspace_id=$1 AND enabled=true AND kind='local' ORDER BY name",
       [workspaceId],
     )).rows as WorkerRow[];
-    const found = await workerWithModel(workers);
-    if (!found) throw new HttpError(422, `No worker has the shared prompt expander (${PROMPT_EXPANDER_MODEL}) installed.`);
+    const checked: string[] = [];
+    const found = await workerWithModel(workers, checked);
+    if (!found) throw new HttpError(422, `No worker could expand the prompt with ${PROMPT_EXPANDER_MODEL}${checked.length ? ` (${checked.join("; ")})` : " (no enabled local worker)"}.`);
     const expanded = await expand(found.origin, prompt);
     return { text: expanded.text, model: PROMPT_EXPANDER_MODEL, worker: found.row.name, seconds: expanded.seconds };
   });

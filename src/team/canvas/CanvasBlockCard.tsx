@@ -51,9 +51,9 @@ export function CanvasBlockCard({block,inputs,thumb,models,model,missing,busy,on
     meta={usesModel?model?.title.split(" (")[0]:undefined}
     inputs={inputs.map((item,index)=>({key:item.id,kind:item.kind==="model"?"model":item.kind==="video"?"video":"image",src:item.kind==="model"?undefined:thumb(item),
       name:`${frameLabel(index)} ${item.name??(item.kind==="model"?"3D model":item.kind==="video"?"Clip":"Picture")} (${role(item,index)})`,onActivate:()=>onFocusInput(item)}))}
-    prompt={promptShown?arrow=><PromptField compact label={def.label} placeholder={def.placeholder} value={block.prompt}
-      tokens={inputs.map((_,index)=>`@${index+1}`)} onChange={prompt=>onChange({prompt})} tools={arrow}/>:undefined}
-    body={block.block==="keyframes"?<KeyframesBody block={block} inputs={inputs} model={model} thumb={thumb} onParams={params=>onChange({params})} onReorder={(from,to)=>onReorderInputs?.(from,to)}/>:undefined}
+    prompt={promptShown?<PromptField compact label={def.label} placeholder={def.placeholder} value={block.prompt}
+      tokens={inputs.map((_,index)=>`@${index+1}`)} onChange={prompt=>onChange({prompt})}/>:undefined}
+    body={block.block==="keyframes"?<KeyframesBody block={block} inputs={inputs} model={model} thumb={thumb} onParams={params=>onChange({params})} onReorder={(from,to)=>onReorderInputs?.(from,to)} models={models} onModel={id=>onChange({model:id})}/>:undefined}
     send={{label:block.block==="extract"&&tab==="color"?"Extract colours":"Generate",text:block.block==="animate"||block.block==="keyframes"?"Animate":block.block==="make3d"?"Make 3D":block.block==="extract"&&tab==="color"?"Extract colours":"Generate",onSend,busy,missing}}>
     {block.block==="extract"&&<SegmentedTabs label="Extract" quiet block value={tab} onChange={value=>setParam("tab",value)}
       items={[{id:"color",label:"Color"},{id:"material",label:"Material"}]}/>}
@@ -91,7 +91,7 @@ export function CanvasBlockCard({block,inputs,thumb,models,model,missing,busy,on
         onChange={next=>setParam(control.id,typeof choices[0]==="number"?Number(next):next)}
         options={choices.map(choice=>({value:String(choice),label:detail?MESH_DETAIL_NAMES[MESH_DETAIL[control.id].indexOf(Number(choice))]??String(choice):control.id==="length"?`${choice} s`:control.id==="strength"?`${Math.round(Number(choice)*100)} %`:control.id==="train_steps"?`${choice} steps`:control.id==="megapixels"?sizeLabel(Number(choice),choices.map(Number)):label(choice)}))}/></WorkbenchRow>;
     })}
-    {usesModel&&models.length>1&&<WorkbenchRow label="Model"><InlineSelect label="Model" value={model?.id??""} onChange={id=>onChange({model:id})}
+    {usesModel&&models.length>1&&block.block!=="keyframes"&&<WorkbenchRow label="Model"><InlineSelect label="Model" value={model?.id??""} onChange={id=>onChange({model:id})}
       options={models.map(m=>({value:m.id,label:m.title.split(" (")[0]}))}/></WorkbenchRow>}
   </WorkbenchBlock>;
 }

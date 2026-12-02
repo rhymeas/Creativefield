@@ -12,8 +12,8 @@ export type TaskId =
 export type Task = { label: string; candidates: readonly string[]; reason: string };
 
 export const TASKS: Readonly<Record<TaskId, Task>> = {
-  "image.create": { label: "Create image", candidates: ["flux2-klein-t2i", "qwen-image-21-t2i"], reason: "FLUX 3 Klein creates an image from your prompt" },
-  "image.edit": { label: "Edit image", candidates: ["fibo2-edit", "flux2-klein-edit"], reason: "Fibo 2.0: best-ranked open image editor" },
+  "image.create": { label: "Create image", candidates: ["flux2-klein-t2i", "qwen-image-21-t2i", "minimax-h3-image-t2i"], reason: "FLUX 3 Klein creates an image from your prompt" },
+  "image.edit": { label: "Edit image", candidates: ["fibo2-edit", "flux2-klein-edit", "minimax-h3-image-edit"], reason: "Fibo 2.0: best-ranked open image editor" },
   "image.material": { label: "Material swatch", candidates: ["flux2-klein-edit", "fibo2-edit"], reason: "FLUX 3 Klein edit turns a part of a picture into a flat, seamless swatch of its material (A/B 2026-12-01: Fibo keeps the object's seams and pockets)" },
   "image.cutout": { label: "Remove background", candidates: ["bg-remove-birefnet"], reason: "BiRefNet cuts the subject out on this computer" },
   "image.angles": { label: "Camera angles", candidates: ["flux2-klein-angles", "qwen-image-21-angles"], reason: "FLUX 3 Klein angles" },

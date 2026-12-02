@@ -3,8 +3,8 @@
    their name above, their size below, a toolbar over them and a + handle on the right edge; blocks are cards wired to
    their pictures; results land to the right. These parts draw it; the screen keeps the board and the runs. */
 import "./workbench.css";
-import {useEffect,useLayoutEffect,useRef,useState,type DragEvent,type PointerEvent as ReactPointerEvent,type ReactNode} from "react";
-import {ArrowUp,Info,Minus,Play,Plus,Send,X} from "lucide-react";
+import {Children,useEffect,useLayoutEffect,useRef,useState,type DragEvent,type PointerEvent as ReactPointerEvent,type ReactNode} from "react";
+import {Info,Minus,Play,Plus,Send,X} from "lucide-react";
 import {SparkleLoader,Tooltip} from "./components";
 import {toWorld,wheelIntent,zoomAt,type WorkbenchView} from "./workbench-view";
 
@@ -105,7 +105,10 @@ export const WorkbenchDivider=()=><span className="ds-wb-bar__divider" aria-hidd
 
 /** One thing on the board at its world box. Selected: the accent outline, its name above, its size below, its
  *  toolbar over it; the + handle on the right edge starts a wire. Labels keep their size at every zoom. */
-export function WorkbenchFrame({x,y,w,h,name,meta,selected,hovered,toolbar,plus,kind="media",onPointerDown,onDoubleClick,onPointerEnter,onPointerLeave,carrying,onHeight,onResizeStart,children,label}:{
+export function WorkbenchFrame({x,y,w,h,name,meta,selected,hovered,toolbar,plus,kind="media",onPointerDown,onDoubleClick,onPointerEnter,onPointerLeave,carrying,onHeight,onResizeStart,renaming,onRename,onRenameStart,arriving,children,label}:{
+  /** Just landed on the board: it pops in once. */arriving?:boolean;
+  /** Renaming: double-click the name (or a section) to edit it in place; Enter or a click away keeps it, Escape keeps the old name. */
+  renaming?:boolean;onRenameStart?:()=>void;onRename?:(name:string|null)=>void;
   /** Drag from a corner to resize; without it no corners are drawn (viewers, blocks). */onResizeStart?:(corner:"nw"|"ne"|"sw"|"se",event:ReactPointerEvent<HTMLElement>)=>void;
   /** A block grows with its fields: told its rendered height (world units) so the board can place around it. */onHeight?:(height:number)=>void;
   x:number;y:number;w:number;h:number;name?:string;meta?:ReactNode;selected?:boolean;/** A wire is being dragged over it and may land here. */hovered?:boolean;
@@ -119,16 +122,22 @@ export function WorkbenchFrame({x,y,w,h,name,meta,selected,hovered,toolbar,plus,
     const el=own.current;if(!el||!onHeight||typeof ResizeObserver==="undefined")return;
     const watch=new ResizeObserver(()=>onHeight(el.offsetHeight));watch.observe(el);return()=>watch.disconnect();
   },[onHeight]);
-  return <div ref={own} className={cx("ds-wb-frame",`ds-wb-frame--${kind}`)} data-selected={selected||undefined} data-hovered={hovered||undefined} data-carrying={carrying||undefined} aria-label={label} role="group"
+  return <div ref={own} className={cx("ds-wb-frame",`ds-wb-frame--${kind}`)} data-selected={selected||undefined} data-hovered={hovered||undefined} data-carrying={carrying||undefined} data-arriving={arriving||undefined} aria-label={label} role="group"
     style={kind==="block"?{left:x,top:y,width:w}:{left:x,top:y,width:w,height:h}} onPointerDown={onPointerDown} onDoubleClick={onDoubleClick} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}>
-    {name!==undefined&&(selected||kind==="section")&&<div className="ds-wb-frame__name ds-wb-fixed">{name}</div>}
+    {name!==undefined&&(selected||kind==="section"||renaming)&&(renaming&&onRename
+      ?<input className="ds-wb-frame__name ds-wb-frame__name--edit ds-wb-fixed" aria-label="Name" autoFocus defaultValue={name} maxLength={120}
+        onPointerDown={event=>event.stopPropagation()} onFocus={event=>event.currentTarget.select()}
+        onKeyDown={event=>{event.stopPropagation();if(event.key==="Enter")onRename(event.currentTarget.value.trim()||null);if(event.key==="Escape")onRename(null);}}
+        onBlur={event=>onRename(event.currentTarget.value.trim()||null)}/>
+      :<div className="ds-wb-frame__name ds-wb-fixed" title={onRenameStart?"Double-click to rename":undefined}
+        onDoubleClick={onRenameStart?event=>{event.stopPropagation();onRenameStart();}:undefined}>{name}</div>)}
     {children}
     {selected&&onResizeStart&&(["nw","ne","sw","se"] as const).map(corner=><i key={corner} className="ds-wb-frame__corner ds-wb-fixed" data-c={corner}
       onPointerDown={event=>{event.stopPropagation();onResizeStart(corner,event);}}/>)}
     {selected&&meta&&<div className="ds-wb-frame__meta ds-wb-fixed">{meta}</div>}
     {selected&&toolbar&&<div className="ds-wb-frame__toolbar ds-wb-fixed" onPointerDown={event=>event.stopPropagation()}>{toolbar}</div>}
     {plus&&<button type="button" className="ds-wb-frame__plus ds-wb-fixed" aria-label={plus.label} title={plus.label}
-      onPointerDown={event=>{event.stopPropagation();plus.onPointerDown(event);}}><Plus size={14}/></button>}
+      onPointerDown={event=>{event.stopPropagation();plus.onPointerDown(event);}}><Plus size={16}/></button>}
   </div>;
 }
 /** What a media item shows: the picture, the clip (muted, looping) or a 3D view. */
@@ -170,7 +179,7 @@ export function WorkbenchBlock({icon,title,meta,about,facts,inputs,prompt,body,c
   icon:ReactNode;title:string;/** Beside the title (design A): the model and its size. */meta?:string;
   /** What the block does, one line: the (i) in the header shows it. */about?:string;/** The settings line (design C): model · size · format. */facts?:string;
   inputs?:WorkbenchInput[];
-  /** The words: a PromptField; the send arrow is given to it as its tools. */prompt?:(arrow:ReactNode)=>ReactNode;
+  /** The words: a PromptField (the block's action sits in its last row). */prompt?:ReactNode;
   /** Content that belongs in the card itself, under the box (the Keyframes node's timeline, transitions and options);
    *  pointer presses in it stay in it, so dragging there does not move the block. */body?:ReactNode;
   /** The settings rows, shown when the facts line is opened. */children?:ReactNode;
@@ -181,12 +190,15 @@ export function WorkbenchBlock({icon,title,meta,about,facts,inputs,prompt,body,c
   /* The settings float over the canvas under the facts line (design C) and close on Escape or a click outside. */
   useEffect(()=>{
     if(!open)return;
-    const away=(event:PointerEvent)=>{if(!settings.current?.contains(event.target as Node))setOpen(false);};
+    /* A choice's own menu opens on the page body (Dropdown portal): a click in it is still inside the settings. */
+    const away=(event:PointerEvent)=>{const target=event.target as Element|null;if(!settings.current?.contains(target)&&!target?.closest?.(".ds-menu"))setOpen(false);};
     const key=(event:KeyboardEvent)=>{if(event.key==="Escape")setOpen(false);};
     const timer=setTimeout(()=>window.addEventListener("pointerdown",away,true),0);window.addEventListener("keydown",key);
     return()=>{clearTimeout(timer);window.removeEventListener("pointerdown",away,true);window.removeEventListener("keydown",key);};
   },[open]);
   const count=inputs?.length??0;
+  /* No Settings button over an empty panel (rows a block leaves out are false or null). */
+  const hasSettings=Children.toArray(children).length>0;
   useLayoutEffect(()=>{
     const el=root.current;if(!el||!onPorts)return;
     const measure=()=>{
@@ -200,7 +212,6 @@ export function WorkbenchBlock({icon,title,meta,about,facts,inputs,prompt,body,c
   });
   const go=()=>{if(send&&!send.missing&&!send.busy)send.onSend();},hintId=`${title}-missing`;
   const aria={"aria-disabled":!!send?.missing||undefined,"aria-describedby":send?.missing?hintId:undefined};
-  const arrow=send&&<button type="button" className="ds-wb-block__send" aria-label={send.label} {...aria} disabled={send.busy} onClick={go}>{send.busy?<SparkleLoader size="sm" label="Generating"/>:<ArrowUp size={14}/>}</button>;
   const pictures=count>0&&<div className="ds-wb-block__inputs">
     {inputs!.map(input=><button key={input.key} type="button" className="ds-wb-block__ref" title={input.name} aria-label={`Select ${input.name}`} onClick={input.onActivate}>
       {input.kind==="model"||!input.src?<span className="ds-wb-block__ref-tile">3D</span>:input.kind==="video"?<video src={`${input.src}#t=0.1`} muted playsInline preload="metadata"/>:<img src={input.src} alt="" draggable={false} decoding="async"/>}</button>)}
@@ -215,18 +226,21 @@ export function WorkbenchBlock({icon,title,meta,about,facts,inputs,prompt,body,c
     <div className="ds-wb-block__box">
       <span className="ds-wb-port ds-wb-port--in" aria-hidden/>
       {pictures}
-      {prompt?.(arrow)}
+      {prompt}
     </div>
     {body&&<div className="ds-wb-block__body" onPointerDown={event=>event.stopPropagation()}>{body}</div>}
-    {(facts||children)&&<div ref={settings} className="ds-wb-block__settings">
-      <button type="button" className="ds-wb-block__facts" aria-expanded={open} onClick={()=>setOpen(!open)}>
-        <span>{facts||"Settings"}</span><span className="ds-wb-block__caret" aria-hidden>▾</span>
-      </button>
-      {open&&<div className="ds-wb-block__pop" role="dialog" aria-label={`${title} settings`} onPointerDown={event=>event.stopPropagation()}>{children}</div>}
-    </div>}
     {send?.missing&&<span className="ds-wb-block__hint" id={hintId}>{send.missing}</span>}
-    {send&&!prompt&&<div className="ds-wb-block__foot"><button type="button" className="ds-wb-block__go" aria-label={send.label} {...aria} disabled={send.busy} onClick={go}>
-      {send.busy?<SparkleLoader size="sm" label="Generating"/>:send.text??send.label}</button></div>}
+    {/* One last row: the settings on the left, the block's one action on the right (solid, grey until it can run). */}
+    {(hasSettings||send)&&<div className="ds-wb-block__foot">
+      {hasSettings&&<div ref={settings} className="ds-wb-block__settings">
+        <button type="button" className="ds-wb-block__facts" aria-expanded={open} onClick={()=>setOpen(!open)}>
+          <span>{facts||"Settings"}</span><span className="ds-wb-block__caret" aria-hidden>▾</span>
+        </button>
+        {open&&<div className="ds-wb-block__pop" role="dialog" aria-label={`${title} settings`} onPointerDown={event=>event.stopPropagation()}>{children}</div>}
+      </div>}
+      {send&&<button type="button" className="ds-wb-block__go" aria-label={send.label} {...aria} disabled={send.busy} onClick={go}>
+        {send.busy?<SparkleLoader size="sm" label="Generating"/>:send.text??send.label}</button>}
+    </div>}
   </div>;
 }
 

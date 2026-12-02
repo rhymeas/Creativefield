@@ -1,4 +1,4 @@
-import {Box,CircleHelp,Github,Clapperboard,Footprints,Image as ImageIcon,LayoutGrid,Library as LibraryIcon,Palette,Plus,Sparkles,Video} from "lucide-react";
+import {Box,CircleHelp,Github,Clapperboard,Footprints,Image as ImageIcon,LayoutGrid,Library as LibraryIcon,Palette,Sparkles,Video} from "lucide-react";
 import {annotationStorageKey,imageAnnotationsSchema} from "../image/annotations";
 import {StartScreen} from "./StartScreen";
 import {GettingStarted} from "./GettingStarted";
@@ -16,7 +16,7 @@ import {changeChoiceFromHash,type StartTask} from "./start-tasks";
 import {ProjectCreateDialog,TeamProjects,useProjectSelection} from "./TeamProjects";
 import {useCallback,useEffect,useRef,useState,type ReactNode} from "react";
 import {beginReferenceEdit} from "./reference-return";
-import {usePhone,IconButton,IconLink,type NavItem,Panel,Reveal,AmbientReelProvider,MediaEditProvider,type MediaEditSource,type MediaToolSet,ScrollFades,useDensity,Button,EmptyState,Page,ProblemBar,Dialog,Notice,TopBar,WorkspaceBar,LinkButton} from "../ds";
+import {usePhone,IconButton,IconLink,PillMenu,type NavItem,Panel,Reveal,AmbientReelProvider,MediaEditProvider,type MediaEditSource,type MediaToolSet,ScrollFades,useDensity,Button,EmptyState,Page,ProblemBar,Dialog,Notice,TopBar,WorkspaceBar,LinkButton} from "../ds";
 import {storeCloudKey,assetUrl,composerAssets,composerResultAssets,mergeAssets,postRun,workspacePath,type Asset,type Call,type Run,type User,type Workspace,type Project,type Worker,type Catalogue,type CharacterRecord} from "./api";
 import {EnhanceVideo} from "./EnhanceVideo";
 import {TeamComposer} from "./TeamComposer";
@@ -911,15 +911,11 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     standalone:()=>null, // Standalone roots are mounted by main.tsx.
   } satisfies Record<ResolvedScreen["kind"],()=>ReactNode>;
 
-  const accountMenu=workspaceMenu.account;
+  const runControls=<>{runOnControl}{workspaceControl}</>;const accountMenu=workspaceMenu.account;
   const signIn=()=>user.accounts?setAccountOpen(true):setCloudSignIn(true);
-  const accountControl=<AccountControl user={user} account={account} menu={accountMenu} workspace={workspace} mode={workspaceMode} onMode={setWorkspaceMode} modeInMenu={phone}
+  const accountControl=<AccountControl user={user} account={account} menu={accountMenu} workspace={workspace} mode={workspaceMode} onMode={setWorkspaceMode} modeInMenu={phone} runOn={phone?undefined:runControls}
     onSignIn={signIn} onGuide={()=>setGuide(true)} onSettings={()=>setSettings("account")}
     onComfyKey={()=>setCloudSignIn(true)} onSignOutComfy={()=>void signOutCloud()} onSignOut={()=>void onSignOut()}/>;
-  const runControls=<>
-    {runOnControl}
-    {workspaceControl}
-  </>;
   return <div className="cf-team">
     <Welcome tools={workspaceMenu.tools} onOpen={openStartTask} onCloud={accountMenu.kind==="sign-in"?signIn:undefined} cloudLabel={user.accounts?"Create free account":undefined}/>
     {accountOpen&&<AccountDialog onClose={()=>setAccountOpen(false)} onSignedIn={onAccount} onComfyKey={()=>setCloudSignIn(true)}/>}
@@ -947,14 +943,10 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
       ]}
       secondary={simple?[]:[
         {label:"Library",href:"#library",icon:<LibraryIcon size={20}/>},
-        {label:"Projects",href:"#projects",suffix:project?.name,dropdown:{
-          items:projects.map(p=>({id:p.id,title:p.name,onSelect:()=>setProjectId(p.id)})),
-          selectedId:projectId,
-          footer:workspaceMenu.topBar.addProject?{id:"add",icon:<Plus size={14}/>,title:"Add project",onSelect:()=>setCreatingProject(true)}:undefined,
-        }},
+        /* The project picker sits in the WorkspaceBar (user 2026-12-02); where it was, the mode switch's lead-in. */
       ]}
       end={<>
-        {!phone&&accountMenu.kind!=="sign-in"&&<ModeSwitch iconOnly mode={workspaceMode} onMode={setWorkspaceMode}/>}{!phone&&runControls}
+        {!phone&&accountMenu.kind!=="sign-in"&&<ModeSwitch iconOnly caption="Choose a mode:" mode={workspaceMode} onMode={setWorkspaceMode}/>}
         <UpdateAlert hosted={hosted}/>
         <IconLink label="Source code on GitHub" href="https://github.com/rhymeas/Creativefield"><Github size={phone?18:16}/></IconLink>
         <IconButton label="How it works" onClick={()=>setGuide(true)}><CircleHelp size={phone?18:16}/></IconButton>
@@ -988,7 +980,8 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
           location.hash=action.href;
         }}
         :undefined}
-      end={<><ProblemBar/>{navigation.section==="make"&&!hosted&&<GettingStarted admin={workspace.role==="admin"} audience={audienceOf(user)} workers={workers} onModels={openModels} onSettings={()=>setSettings("workers")}/>}<OnboardingGate open={onboardingOpen} workspaceId={workspace.id} call={call} onClose={()=>{setOnboardingOpen(false);refresh();}}/></>}
+      end={<><ProblemBar/>{projects.length>0&&<PillMenu name="Project" align="right" label={project?.name??"Projects"} value={projectId} items={projects.map(p=>({id:p.id,label:p.name}))}
+        footer={workspaceMenu.topBar.addProject?{id:"add",label:"Add project"}:undefined} onPick={id=>id==="add"?setCreatingProject(true):setProjectId(id)}/>}{navigation.section==="make"&&!hosted&&<GettingStarted admin={workspace.role==="admin"} audience={audienceOf(user)} workers={workers} onModels={openModels} onSettings={()=>setSettings("workers")}/>}<OnboardingGate open={onboardingOpen} workspaceId={workspace.id} call={call} onClose={()=>{setOnboardingOpen(false);refresh();}}/></>}
       info={<WorkflowInfoButton/>}
       />}
     {cloudDialog&&<CloudRunDialog kind={cloudDialog} onUse={useCloud} onKeep={keepRunTarget}

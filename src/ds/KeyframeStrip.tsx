@@ -41,6 +41,8 @@ const carriesMedia=(data:DataTransfer)=>!data.types.includes(KEYFRAME_DRAG)&&(da
 /** Keyframe cards over a mini timeline. Drag an anchor to change its time (snapped to `positions`),
  * drag a card onto another to rearrange the pictures (times stay), hover or drop media on the timeline
  * to add a keyframe. The picture of each card is the caller's UploadSlot, so drop, paste and pick stay one component. */
+/** The card whose centre is nearest to x (-1 when there are none): where a dragged keyframe lands. */
+export const nearestIndex=(centres:readonly number[],x:number)=>centres.reduce((best,c,i)=>best<0||Math.abs(c-x)<Math.abs(centres[best]-x)?i:best,-1);
 export function KeyframeStrip({frames,fps,maxFrame,disabled=false,activeSegment=-1,media,positions,insertPositions,onMove,onReorder,onInsert,onRemove,mention,onMention,end}:{
  /** One quiet control at the end of the duration line (for example the tool's info button). */
  end?:ReactNode;
@@ -113,19 +115,25 @@ export function KeyframeStrip({frames,fps,maxFrame,disabled=false,activeSegment=
   const frame=snapKeyframeTime(insertPositions,frameAt(p.x),fps);if(frame===undefined)return;
   e.preventDefault();const drop=referenceTrayDrop(e.dataTransfer);setGhost(null);onInsert(frame,drop);
  }
- function cardOver(index:number,e:ReactDragEvent<HTMLDivElement>){
+ /* A keyframe dropped anywhere over the row of cards goes to the nearest card's place, so small cards (a zoomed-out
+    canvas) are still easy to hit. */
+ const nearestCard=(e:ReactDragEvent<HTMLElement>)=>{
+  const cards=[...e.currentTarget.closest('.ds-kstrip__cards')?.querySelectorAll<HTMLElement>('.ds-kstrip__card')??[]];
+  return nearestIndex(cards.map(card=>{const r=card.getBoundingClientRect();return r.left+r.width/2;}),e.clientX);
+ };
+ function cardOver(_index:number,e:ReactDragEvent<HTMLDivElement>){
   if(disabled||!e.dataTransfer.types.includes(KEYFRAME_DRAG))return;
-  e.preventDefault();e.stopPropagation();e.dataTransfer.dropEffect='move';setTarget(index);
+  e.preventDefault();e.stopPropagation();e.dataTransfer.dropEffect='move';const near=nearestCard(e);if(near>=0)setTarget(near);
  }
- function cardDrop(index:number,e:ReactDragEvent<HTMLDivElement>){
+ function cardDrop(_index:number,e:ReactDragEvent<HTMLDivElement>){
   if(!e.dataTransfer.types.includes(KEYFRAME_DRAG))return;
-  e.preventDefault();e.stopPropagation();const from=Number(e.dataTransfer.getData(KEYFRAME_DRAG));setMoving(null);setTarget(null);
-  if(!disabled&&Number.isInteger(from)&&from!==index)onReorder(from,index);
+  e.preventDefault();e.stopPropagation();const from=Number(e.dataTransfer.getData(KEYFRAME_DRAG)),to=nearestCard(e);setMoving(null);setTarget(null);
+  if(!disabled&&Number.isInteger(from)&&to>=0&&from!==to)onReorder(from,to);
  }
  const bubble=dragging!==null?{x:anchors[dragging],frame:frames[dragging].frame}:ghost?{x:at(ghost.frame),frame:ghost.frame}:null;
 
  return <div className="ds-kstrip" data-dragging={dragging!==null||undefined}>
-  <div className="ds-kstrip__cards">{frames.map((f,i)=>{const label=mention?.(i);return <div key={i} className="ds-kstrip__card" style={{left:pct(centres[i]-CARD/2),width:pct(CARD)}} data-filled={f.filled} data-lit={lit===i} data-moving={moving===i} data-target={target===i&&moving!==i} draggable={f.filled&&!disabled} onPointerEnter={()=>setHot(i)} onPointerLeave={()=>setHot(h=>h===i?null:h)} onDragStart={e=>{e.dataTransfer.setData(KEYFRAME_DRAG,String(i));e.dataTransfer.effectAllowed='move';setMoving(i);}} onDragEnd={()=>{setMoving(null);setTarget(null);}} onDragOverCapture={e=>cardOver(i,e)} onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))setTarget(t=>t===i?null:t);}} onDropCapture={e=>cardDrop(i,e)}>
+  <div className="ds-kstrip__cards" onDragEnterCapture={e=>cardOver(-1,e)} onDragOverCapture={e=>cardOver(-1,e)} onDropCapture={e=>cardDrop(-1,e)}>{frames.map((f,i)=>{const label=mention?.(i);return <div key={i} className="ds-kstrip__card" style={{left:pct(centres[i]-CARD/2),width:pct(CARD)}} data-filled={f.filled} data-lit={lit===i} data-moving={moving===i} data-target={target===i&&moving!==i} draggable={f.filled&&!disabled} onPointerEnter={()=>setHot(i)} onPointerLeave={()=>setHot(h=>h===i?null:h)} onDragStart={e=>{e.dataTransfer.setData(KEYFRAME_DRAG,String(i));e.dataTransfer.effectAllowed='move';setMoving(i);}} onDragEnd={()=>{setMoving(null);setTarget(null);}} onDragOverCapture={e=>cardOver(i,e)} onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))setTarget(t=>t===i?null:t);}} onDropCapture={e=>cardDrop(i,e)}>
    <span className="ds-kstrip__time">{keyframeSeconds(f.frame,fps)}s</span>
    {media(i)}
    {!f.filled&&onRemove&&<IconButton className="ds-kstrip__remove ds-corner-x" label={`Remove frame ${i+1}`} disabled={disabled} onClick={()=>onRemove(i)}><X size={12}/></IconButton>}
