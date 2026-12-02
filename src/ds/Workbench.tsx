@@ -142,6 +142,12 @@ export function WorkbenchFrame({x,y,w,h,name,meta,selected,hovered,toolbar,plus,
       onPointerDown={event=>{event.stopPropagation();plus.onPointerDown(event);}}><Plus size={16}/></button>}
   </div>;
 }
+/** A board seen small (the Canvas home, rule 81): up to four of its pictures on the board's dotted ground. */
+export function WorkbenchPreview({srcs,label}:{srcs:readonly string[];label:string}){
+  return <div className="ds-wb-preview" data-count={Math.min(srcs.length,4)} role="img" aria-label={label}>
+    {srcs.slice(0,4).map((src,index)=><img key={index} src={src} alt="" loading="lazy" decoding="async" draggable={false}/>)}
+  </div>;
+}
 /** A folded group's face (rule 81): a folder and how many things it holds. Double-click opens it on the board. */
 export function WorkbenchFolder({count}:{count:number}){
   return <div className="ds-wb-folder"><Folder size={28} aria-hidden/><Meta>{count===1?"1 item":`${count} items`}</Meta></div>;

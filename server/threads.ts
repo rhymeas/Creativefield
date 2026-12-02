@@ -37,7 +37,10 @@ export async function threadRoutes(app:FastifyInstance,pool:Pool){
     const pattern=text?`%${text.replace(/[\\%_]/g,"\\$&")}%`:null;
     /* active: a run of this chat is still being made, so the sidebar can show that work is going on in it. */
     return (await pool.query(`SELECT ${columns},EXISTS(SELECT 1 FROM runs r WHERE r.thread_id=t.id AND r.workspace_id=t.workspace_id AND r.deleted_at IS NULL
-      AND r.state IN ('pending','submitting','submission_unknown','queued','running','cancel_requested')) AS active FROM threads t WHERE t.workspace_id=$1 AND t.kind=$4 AND t.archived_at IS NULL AND ($2::uuid IS NULL OR t.project_id=$2)
+      AND r.state IN ('pending','submitting','submission_unknown','queued','running','cancel_requested')) AS active,
+      /* A board's last four pictures, for its card on the Canvas home. */
+      CASE WHEN t.kind='board' THEN ARRAY(SELECT e.i->>'assetId' FROM jsonb_array_elements(COALESCE(t.board->'items','[]'::jsonb)) WITH ORDINALITY AS e(i,n)
+        WHERE e.i->>'kind'='image' AND e.i->>'assetId' IS NOT NULL ORDER BY e.n DESC LIMIT 4) END AS previews FROM threads t WHERE t.workspace_id=$1 AND t.kind=$4 AND t.archived_at IS NULL AND ($2::uuid IS NULL OR t.project_id=$2)
       AND ($3::text IS NULL OR lower(t.title) LIKE $3 OR EXISTS(SELECT 1 FROM runs r WHERE r.thread_id=t.id AND r.workspace_id=t.workspace_id AND r.deleted_at IS NULL AND lower(r.invocation->'controls'->>'prompt') LIKE $3))
       ORDER BY t.updated_at DESC,t.id LIMIT 200`,[workspaceId,query.projectId??null,pattern,query.kind])).rows;
   });

@@ -1,14 +1,16 @@
 /** Canvas mode: the boards of each project (like files in folders), and one open as a Workbench.
  *  It takes the same props as the Simple chat (ModeScreen); the project list is its scope, as in Simple mode. */
 import {useCallback,useEffect,useState} from "react";
-import {Folder,LayoutGrid,Plus} from "lucide-react";
-import {Button,EmptyState,IconButton,ItemList,ListItem,Notice,Page,PanelSection,ProblemBar,ProgressRing,SectionHeader} from "../../ds";
+import {Folder,LayoutGrid,Plus,SquarePen} from "lucide-react";
+import {Button,EmptyState,IconButton,ItemList,ListItem,MediaCard,Meta,Notice,PanelSection,ProblemBar,ProgressRing,SearchField,SectionHeader,ThreadLayout,WorkbenchPreview} from "../../ds";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import type {Asset,Call,Project,User,Worker,Workspace} from "../api";
 import type {IntentModels} from "../intent/plan";
 import type {IntentTarget} from "../intent/router";
 import {CanvasBoard} from "./CanvasBoard";
 import {createBoard,listBoards,type BoardRecord} from "./boards-api";
+import {assetUrl} from "../api";
+import {pictureSrc} from "./viewport";
 import "./canvas.css";
 
 type Props={
@@ -20,6 +22,9 @@ type Props={
 
 export function CanvasWorkspace({workspace,call,canEdit,authorized,projects,project,onProject,onNewProject,boardId,catalogue,models,workers}:Props){
   const [boards,setBoards]=useState<BoardRecord[]>([]),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+  /* Projects fold like Simple mode's: the current one opens; clicking the current one again folds it (user 2026-12-02). */
+  const [unfolded,setUnfolded]=useState<Record<string,boolean>>({}),[q,setQ]=useState("");
+  useEffect(()=>{if(project)setUnfolded(old=>project.id in old?old:{...old,[project.id]:true});},[project]);
   const load=useCallback(()=>listBoards(call,workspace.id).then(setBoards).catch(e=>setError((e as Error).message)),[call,workspace.id]);
   useEffect(()=>{if(authorized)void load();},[load,authorized,boardId]);
   const open=boards.find(item=>item.id===boardId);
@@ -41,21 +46,45 @@ export function CanvasWorkspace({workspace,call,canEdit,authorized,projects,proj
     </section>;
   }
 
-  return <section className="cf-team__content"><Page narrow>
-    <SectionHeader large title="Canvas" end={canEdit&&project?<Button variant="primary" disabled={busy} onClick={()=>void newBoard(project.id)}>New board</Button>:undefined}/>
+  const byProject=(id:string)=>boards.filter(board=>board.project_id===id);
+  const text=q.trim().toLowerCase(),searching=!!text;
+  const matching=(board:BoardRecord)=>!searching||board.title.toLowerCase().includes(text);
+  const shown=searching?projects.filter(item=>byProject(item.id).some(matching)||item.name.toLowerCase().includes(text)):projects;
+  const choose=(item:Project)=>{onProject(item.id);setUnfolded(old=>({...old,[item.id]:!(old[item.id]&&item.id===project?.id)}));};
+  const mine=project?byProject(project.id):[];
+  const edited=(board:BoardRecord)=>`Edited ${new Date(board.updated_at).toLocaleDateString(undefined,{day:"numeric",month:"short"})}`;
+
+  /* The same two columns as Simple mode (ThreadLayout): projects fold on the left, the open project's boards are cards. */
+  const sidebar=<>
+    {canEdit&&project&&<ItemList compact label="Board"><ListItem icon={<SquarePen size={14}/>} title="New board" onClick={()=>void newBoard(project.id)}/></ItemList>}
+    <SearchField label="Search boards" value={q} onChange={setQ} placeholder="Search boards"/>
+    <PanelSection label="Projects" meta={canEdit?<IconButton label="New project" onClick={onNewProject}><Plus size={14}/></IconButton>:undefined}>
+      <ItemList compact label="Projects">
+        {shown.map(item=><ListItem key={item.id} icon={<Folder size={14}/>} title={item.name} selected={item.id===project?.id}
+          status={byProject(item.id).some(board=>board.active)&&!unfolded[item.id]?<ProgressRing spin label="Working"/>:undefined}
+          expanded={!!unfolded[item.id]||searching} onClick={()=>choose(item)} detailId={`cf-boards-${item.id}`}>
+          <ItemList compact label={`Boards in ${item.name}`}>
+            {byProject(item.id).filter(matching).map(board=><ListItem key={board.id} icon={<LayoutGrid size={14}/>} title={board.title}
+              status={board.active?<ProgressRing spin label="Working"/>:undefined} onClick={()=>{location.hash=`canvas/${board.id}`;}}/>)}
+          </ItemList>
+        </ListItem>)}
+      </ItemList>
+    </PanelSection>
+  </>;
+
+  return <ThreadLayout sidebar={sidebar}><div className="cf-canvas-home">
     <ProblemBar/>
     {error&&<Notice priority={40} title="Boards could not be loaded" actions={<Button variant="secondary" onClick={()=>{setError("");void load();}}>Retry</Button>}>{error}</Notice>}
     {!projects.length?<EmptyState stage title="Start with a project" text="Projects keep your boards and their results together." action={canEdit?<Button variant="primary" onClick={onNewProject}>New project</Button>:undefined}/>
-      :<PanelSection label="Projects" meta={canEdit?<IconButton label="New project" onClick={onNewProject}><Plus size={14}/></IconButton>:undefined}>
-        <ItemList label="Projects and their boards">
-          {projects.map(item=>{const mine=boards.filter(board=>board.project_id===item.id);
-            return <ListItem key={item.id} icon={<Folder size={14}/>} title={item.name} selected={item.id===project?.id} expanded={mine.length>0||item.id===project?.id} detailId={`cf-boards-${item.id}`} onClick={()=>onProject(item.id)}>
-              <ItemList compact label={`Boards in ${item.name}`}>
-                {mine.map(board=><ListItem key={board.id} icon={<LayoutGrid size={14}/>} title={board.title} status={board.active?<ProgressRing spin label="Working"/>:undefined} onClick={()=>{location.hash=`canvas/${board.id}`;}}/>)}
-                {canEdit&&<ListItem icon={<Plus size={14}/>} title="New board" dim onClick={()=>void newBoard(item.id)}/>}
-              </ItemList>
-            </ListItem>;})}
-        </ItemList>
-      </PanelSection>}
-  </Page></section>;
+      :!project?<EmptyState stage title="Choose a project" text="Its boards open here."/>
+      :<>
+        <SectionHeader large title={project.name} meta={<Meta>{mine.length===1?"1 board":`${mine.length} boards`}</Meta>}
+          end={canEdit?<Button variant="primary" disabled={busy} onClick={()=>void newBoard(project.id)}>New board</Button>:undefined}/>
+        {mine.length?<div className="ds-grid cf-canvas-home__boards">
+          {mine.filter(matching).map(board=><MediaCard key={board.id} viewLabel={`Open ${board.title}`} onView={()=>{location.hash=`canvas/${board.id}`;}}
+            media={<WorkbenchPreview label={`${board.title}: ${board.previews?.length?"its latest pictures":"no pictures yet"}`} srcs={(board.previews??[]).map(id=>pictureSrc(assetUrl(workspace.id,id),320))}/>}
+            title={board.title} meta={<Meta>{board.active?"Working":edited(board)}</Meta>}/>)}
+        </div>:<EmptyState stage title="No boards yet" text="A board holds pictures, blocks and their results side by side." action={canEdit?<Button variant="primary" onClick={()=>void newBoard(project.id)}>New board</Button>:undefined}/>}
+      </>}
+  </div></ThreadLayout>;
 }

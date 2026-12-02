@@ -2,7 +2,7 @@
 import {workspacePath,type Asset,type Call,type Run} from "../api";
 import type {Board} from "./board";
 
-export type BoardRecord={id:string;project_id:string;title:string;updated_at:string;created_by:string;active?:boolean};
+export type BoardRecord={id:string;project_id:string;title:string;updated_at:string;created_by:string;active?:boolean;/** Its last four pictures (asset ids), for its card. */previews?:string[]|null};
 export type SavedBoard={id:string;title:string;project_id:string;revision:number;document:Board|null};
 
 export const listBoards=(call:Call,workspace:string)=>call<BoardRecord[]>(workspacePath(workspace,"threads?kind=board"));

@@ -6,3 +6,7 @@
 
 /* Style row: the saved-style picker and the save button side by side (layout only). */
 .cf-canvas__style { display: flex; align-items: center; gap: var(--space-1); }
+
+/* Canvas home (ThreadLayout main): the open project's boards as cards. Layout only. */
+.cf-canvas-home { display: flex; flex-direction: column; gap: var(--gap-block); min-width: 0; }
+.cf-canvas-home__boards { --cols: 3; }

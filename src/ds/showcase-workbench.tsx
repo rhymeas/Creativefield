@@ -1,6 +1,6 @@
 import {useState,type ReactNode} from "react";
 import {Box,Clapperboard,Download,Info,MousePointer2,Pipette,Plus,Redo2,Rotate3d,Sparkles,SquareDashed,StickyNote,Undo2,WandSparkles} from "lucide-react";
-import {IconButton,InlineSelect,Meta,PillMenu,PromptField,WorkbenchBar,WorkbenchBlock,WorkbenchCorner,WorkbenchDivider,WorkbenchFrame,WorkbenchFolder,WorkbenchMedia,WorkbenchMenu,WorkbenchNote,WorkbenchText,WorkbenchSketch,WorkbenchNoteColors,WorkbenchMaskOverlay,WorkbenchTip,WorkbenchAspectGrid,WorkbenchRow,WorkbenchStage,WorkbenchSwatch,WorkbenchTool,WorkbenchToolbar,WorkbenchWires,type WorkbenchView,type NoteColor} from "./index";
+import {IconButton,InlineSelect,Meta,PillMenu,PromptField,WorkbenchBar,WorkbenchBlock,WorkbenchCorner,WorkbenchDivider,WorkbenchFrame,WorkbenchFolder,WorkbenchPreview,WorkbenchMedia,WorkbenchMenu,WorkbenchNote,WorkbenchText,WorkbenchSketch,WorkbenchNoteColors,WorkbenchMaskOverlay,WorkbenchTip,WorkbenchAspectGrid,WorkbenchRow,WorkbenchStage,WorkbenchSwatch,WorkbenchTool,WorkbenchToolbar,WorkbenchWires,type WorkbenchView,type NoteColor} from "./index";
 import {QrCode} from "./QrCode";
 import {PhoneLink} from "./PhoneLink";
 import {MaterialTray} from "./MaterialTray";
@@ -60,6 +60,8 @@ function Demo(){
     <WorkbenchFrame x={1220} y={0} w={300} h={420} label="Upload from phone"><PhoneLink url="http://192.168.1.20:8790/u/EXAMPLEexampleEXAMPLEexample12" state="arrived" count={2} previews={["/examples/journal/canvas-mode/thumb.webp","/examples/journal/canvas-mode/thumb.webp"]} note="The link works for 15 minutes and closes with this window."/></WorkbenchFrame>
     <WorkbenchFrame x={940} y={300} w={150} h={150} label="Upload from phone"><QrCode value="http://192.168.1.20:8790/u/EXAMPLEexampleEXAMPLEexample12" label="Example phone link" size={150}/></WorkbenchFrame>
     <WorkbenchFrame x={620} y={300} w={290} h={150} label="Feature tip"><WorkbenchTip title="Material drop" text="Drag a material picture onto a part of another picture; let go and only that part takes it." onClose={()=>undefined}/></WorkbenchFrame>
+    {/* A board seen small (Canvas home cards): its latest pictures on the dotted ground. */}
+    <WorkbenchFrame x={-560} y={-20} w={260} h={195} label="Board preview"><WorkbenchPreview label="Lamp studies: its latest pictures" srcs={[STILL,"/examples/journal/canvas-mode/thumb.webp",STILL]}/></WorkbenchFrame>
     {/* Groups (Ctrl+G): a grey outline with a folder in the name chip; folded, a small folder that double-click opens. */}
     <WorkbenchFrame x={-260} y={-20} w={220} h={180} kind="section" group="open" name="Lamp studies" label="Lamp studies"><span/></WorkbenchFrame>
     <WorkbenchFrame x={-260} y={220} w={200} h={150} kind="section" group="folded" name="Materials" label="Materials"><WorkbenchFolder count={6}/></WorkbenchFrame>

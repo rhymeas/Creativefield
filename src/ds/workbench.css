@@ -269,6 +269,15 @@
 .ds-wb-frame--section[data-group] { background: transparent; box-shadow: inset 0 0 0 calc(1px / var(--wb-zoom, 1)) var(--line-strong); }
 .ds-wb-frame--section[data-group="folded"] { background: var(--surface-tool); cursor: pointer; }
 .ds-wb-frame--section[data-group] > .ds-wb-frame__name { display: inline-flex; align-items: center; gap: var(--space-1); }
+/* A board seen small: its pictures on the board's dotted ground, 1 alone, 2 side by side, 3-4 as a 2 x 2 grid. */
+.ds-wb-preview {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: var(--space-2);
+  width: 100%; height: 100%; aspect-ratio: 16 / 9; box-sizing: border-box; padding: var(--space-3); /* fills a MediaCard's 16:9 media box */
+  background-color: var(--surface-page); background-image: radial-gradient(circle, rgba(255, 255, 255, 0.12) 1px, transparent 1.4px); background-size: 16px 16px;
+}
+.ds-wb-preview[data-count="1"] { grid-template-columns: minmax(0, 1fr); }
+.ds-wb-preview[data-count="2"] { grid-template-rows: minmax(0, 1fr); align-content: center; }
+.ds-wb-preview img { width: 100%; height: 100%; min-height: 0; object-fit: cover; border-radius: var(--radius-canvas-item); }
 .ds-wb-folder { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); width: 100%; height: 100%; color: var(--text-secondary); }
 .ds-wb-float { position: absolute; z-index: 6; transform: translate(-50%, -100%); }
 .ds-wb-float--below { transform: translate(-50%, 0); }

@@ -47,7 +47,9 @@ export async function createPersistentPostgres(options,dependencies={}){
         borrowed=after;return;
       }
       const {pg_ctl}=await binaries();
-      await execute(pg_ctl,["-D",directory,"-l",path.join(directory,"launcher.log"),"-o",`-p ${options.port}`,"-w","-t","30","start"],{windowsHide:true,detached:true,timeout:35000,maxBuffer:262144});
+      /* Up to 3 minutes: after an unclean shutdown PostgreSQL first recovers and syncs its files. On 2026-12-02 that took
+         36 s after a reboot; with a 30 s wait the app gave up and told the person to restart the computer again. */
+      await execute(pg_ctl,["-D",directory,"-l",path.join(directory,"launcher.log"),"-o",`-p ${options.port}`,"-w","-t","180","start"],{windowsHide:true,detached:true,timeout:185000,maxBuffer:262144});
       owned=await identity();
     }finally{starting=false;}
   };
