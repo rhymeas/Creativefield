@@ -1,5 +1,6 @@
 import type { ApiGraph } from "../workflow/build";
 import type { RouteDefinition } from "./types";
+import { STYLE_KEY } from "./style-lora";
 
 // This is a reviewed-template policy, not a network sandbox. Audit custom node code
 // and use OS/network isolation before claiming a route has no network access.
@@ -179,6 +180,20 @@ const HYPERFLOW_WORKFLOWS = new Set([
 const TRAINING_CLASSES = new Set(["MakeTrainingDataset", "TrainLoraNode", "SaveLoRA", "LoraModelLoader"]);
 /** CreativeField Part Grid (scripts/part-grid, reviewed 2026-12-01): torch on ComfyUI core's SAM 3 model, no files or network. */
 const PART_GRID_CLASSES = new Set(["CreativeFieldPartGrid"]);
+/** A run's graph edited by hand (server/edited-run.ts) may not touch these: training and saving a LoRA keep exactly the
+ *  inputs the app compiled, and no new ones are added, so an edit cannot train other files or overwrite another
+ *  saved style's LoRA (security review 2026-12-01). */
+export const EDIT_FROZEN_CLASSES: ReadonlySet<string> = TRAINING_CLASSES;
+export function assertFrozenNodesKept(original: ApiGraph, edited: ApiGraph): void {
+  for (const [id, node] of Object.entries(edited)) {
+    if (!EDIT_FROZEN_CLASSES.has(node.class_type)) continue;
+    const before = original[id];
+    if (!before || before.class_type !== node.class_type || JSON.stringify(before.inputs, Object.keys(before.inputs).sort()) !== JSON.stringify(node.inputs, Object.keys(node.inputs).sort()))
+      throw new Error(`Keep ${id} (${node.class_type}) as the app made it.`);
+  }
+}
+/** Where SaveLoRA may write: the shared default or one saved style's own key (styleLoraPrefix in style-lora.ts). */
+const LORA_PREFIX = new RegExp(`^loras/creativefield(?:/style|-style-${STYLE_KEY.source.slice(1, -1)})$`);
 const AUTHORED_WORKFLOW_CLASSES: Readonly<Record<string, ReadonlySet<string>>> = { "style-lora-z-image": TRAINING_CLASSES, "part-grid-sam3": PART_GRID_CLASSES };
 
 export function localWorkflowClasses(workflowId: string): ReadonlySet<string> | undefined {
@@ -204,6 +219,7 @@ export function assertLocalGraphPolicy(graph: ApiGraph, additionalClasses: Reado
       if (typeof value === "string" && /^https?:\/\//i.test(value)) throw new Error(`Remote input in local graph: ${id}.${field}`);
     }
     if (node.class_type === "StringFormat") assertPlainFormat(id, node.inputs.f_string);
+    if (node.class_type === "SaveLoRA" && (typeof node.inputs.prefix !== "string" || !LORA_PREFIX.test(node.inputs.prefix))) throw new Error(`SaveLoRA may only write CreativeField style LoRAs at ${id}`);
   }
 }
 
