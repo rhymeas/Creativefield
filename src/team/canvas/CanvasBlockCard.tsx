@@ -1,26 +1,28 @@
 /** One Workbench block on the canvas (, design A with C's settings line): the wired pictures numbered in the
  *  prompt box with the words and the send arrow, then one line of facts that opens the few choices its model has. Every choice is read from the model's manifest; nothing here knows a model by name. */
-import {Layers,PenLine,Shirt,BookmarkPlus,ArrowLeftRight,Box,Brush,Clapperboard,Droplet,FastForward,Film,ImagePlus,Palette,Rotate3d,Shuffle,Sparkles,WandSparkles} from "lucide-react";
+import {Layers,PenLine,Shirt,BookmarkPlus,ArrowLeftRight,Box,Brush,Clapperboard,Droplet,FastForward,Film,ImagePlus,Palette,Rotate3d,Shuffle,Sparkles,WandSparkles,Smartphone,GalleryHorizontal} from "lucide-react";
 import {useState,type ReactNode} from "react";
 import {IconButton,InlineSelect,WorkbenchAspectGrid,PromptField,SegmentedTabs,WorkbenchBlock,WorkbenchRow,type WorkbenchPorts} from "../../ds";
 import {KeyframeSegment} from "../../ds/KeyframeStrip";
 import type {CapabilityManifestV2} from "../../capabilities/types";
+import {KeyframesBody} from "./KeyframesCard";
 import {CAMERA_MOVES,DRAWING_INFLUENCE,RENDER_FINISH,FORMS,MESH_DETAIL,MESH_DETAIL_NAMES,sizeLabel,blockControls,blockDef,blockViews,controlChoices,segmentPrompt,variateCount,type ExtractTab} from "./blocks";
 import type {SavedStyle} from "./styles";
 import type {BlockItem,BlockType,MediaItem} from "./board";
 
 export const blockIcons:Record<BlockType,ReactNode>={
   create:<Sparkles size={16}/>,modify:<WandSparkles size={16}/>,swap:<Layers size={16}/>,tryon:<Shirt size={16}/>,render:<PenLine size={16}/>,style:<Brush size={16}/>,view:<Rotate3d size={16}/>,variate:<Shuffle size={16}/>,extract:<Palette size={16}/>,extend:<FastForward size={16}/>,
-  make3d:<Box size={16}/>,animate:<Clapperboard size={16}/>,iterate:<Film size={16}/>,
+  make3d:<Box size={16}/>,animate:<Clapperboard size={16}/>,iterate:<Film size={16}/>,keyframes:<GalleryHorizontal size={16}/>,
 };
-export const extraIcons={upload:<ImagePlus size={16}/>,color:<Droplet size={16}/>};
+export const extraIcons={upload:<ImagePlus size={16}/>,phone:<Smartphone size={16}/>,color:<Droplet size={16}/>};
 
 const label=(value:string|number)=>typeof value==="number"?String(value):value.replace(/\s*\(.*\)$/,"");
 
-export function CanvasBlockCard({block,inputs,thumb,models,model,missing,busy,onChange,onSend,onFocusInput,onSwap,styles=[],onSaveStyle,onPorts}:{
+export function CanvasBlockCard({block,inputs,thumb,models,model,missing,busy,onChange,onSend,onFocusInput,onSwap,onReorderInputs,styles=[],onSaveStyle,onPorts}:{
   /** Where its ports sit, for the wires. */onPorts?:(ports:WorkbenchPorts)=>void;
   /** Style: the workspace's saved styles, and saving the wired pictures as one. */styles?:SavedStyle[];onSaveStyle?:()=>void;
   /** Key frames with two pictures: swap start and end (⇄). */onSwap?:()=>void;
+  /** Keyframes node: a keyframe dragged across the strip changes the order of the wired pictures. */onReorderInputs?:(from:number,to:number)=>void;
   block:BlockItem;inputs:MediaItem[];thumb:(item:MediaItem)=>string;
   /** The ready models for this block and its inputs, the router's choice first. */models:CapabilityManifestV2[];model?:CapabilityManifestV2;
   missing:string|null;busy:boolean;
@@ -45,13 +47,14 @@ export function CanvasBlockCard({block,inputs,thumb,models,model,missing,busy,on
   const trained=block.block==="style"&&!!styles.find(style=>style.id===block.params.style)?.trained;
   const facts=blockControls(model).map(control=>{const value=block.params[control.id]??control.default;return value===undefined?undefined:control.id==="length"?`${value} s`:control.id==="megapixels"?`${Math.round(Math.sqrt(Number(value))*10)/10}K`:control.id==="strength"?`${Math.round(Number(value)*100)} %`:control.id==="train_steps"?(trained?"Trained":`${value} steps`):label(value as string|number);})
     .concat(block.block==="animate"&&block.params.camera?[CAMERA_MOVES.find(m=>m.id===block.params.camera)?.label]:[]).filter(Boolean).join(" · ");
-  return <WorkbenchBlock icon={blockIcons[block.block]} title={def.label} about={def.line} facts={usesModel?facts:undefined} onPorts={onPorts}
+  return <WorkbenchBlock icon={blockIcons[block.block]} title={def.label} about={def.line} facts={usesModel&&block.block!=="keyframes"?facts:undefined} onPorts={onPorts}
     meta={usesModel?model?.title.split(" (")[0]:undefined}
     inputs={inputs.map((item,index)=>({key:item.id,kind:item.kind==="model"?"model":item.kind==="video"?"video":"image",src:item.kind==="model"?undefined:thumb(item),
       name:`${frameLabel(index)} ${item.name??(item.kind==="model"?"3D model":item.kind==="video"?"Clip":"Picture")} (${role(item,index)})`,onActivate:()=>onFocusInput(item)}))}
     prompt={promptShown?arrow=><PromptField compact label={def.label} placeholder={def.placeholder} value={block.prompt}
       tokens={inputs.map((_,index)=>`@${index+1}`)} onChange={prompt=>onChange({prompt})} tools={arrow}/>:undefined}
-    send={{label:block.block==="extract"&&tab==="color"?"Extract colours":"Generate",text:block.block==="animate"?"Animate":block.block==="make3d"?"Make 3D":block.block==="extract"&&tab==="color"?"Extract colours":"Generate",onSend,busy,missing}}>
+    body={block.block==="keyframes"?<KeyframesBody block={block} inputs={inputs} model={model} thumb={thumb} onParams={params=>onChange({params})} onReorder={(from,to)=>onReorderInputs?.(from,to)}/>:undefined}
+    send={{label:block.block==="extract"&&tab==="color"?"Extract colours":"Generate",text:block.block==="animate"||block.block==="keyframes"?"Animate":block.block==="make3d"?"Make 3D":block.block==="extract"&&tab==="color"?"Extract colours":"Generate",onSend,busy,missing}}>
     {block.block==="extract"&&<SegmentedTabs label="Extract" quiet block value={tab} onChange={value=>setParam("tab",value)}
       items={[{id:"color",label:"Color"},{id:"material",label:"Material"}]}/>}
     {block.block==="variate"&&<>
@@ -77,7 +80,7 @@ export function CanvasBlockCard({block,inputs,thumb,models,model,missing,busy,on
       <PromptField compact label={`Transition ${index+1}`} placeholder={block.prompt||"Describe this segment"} value={String(block.params[`segment_${index+1}`]??"")} onChange={value=>setParam(`segment_${index+1}`,value)}/>
     </KeyframeSegment>)}</div>}
     {views.length>0&&<WorkbenchRow label="View"><InlineSelect label="View" value={String(block.params.view??views[0].id)} onChange={value=>setParam("view",value)} options={views.map(view=>({value:view.id,label:view.label}))}/></WorkbenchRow>}
-    {usesModel&&blockControls(model).map(control=>{
+    {usesModel&&block.block!=="keyframes"&&blockControls(model).map(control=>{
       const choices=controlChoices(control);if(choices.length<2)return null;
       const value=block.params[control.id]??control.default??choices[0];
       /* Rows say what they set in plain words, whatever a model's manifest calls the control. */

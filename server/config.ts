@@ -12,6 +12,8 @@ export type ServerConfig = {
   sessionTtlHours: number;
   inviteTtlHours: number;
   maxUploadBytes: number;
+  /** Upload from phone (server/phone-upload.ts): the port of the LAN-only listener, open only while a phone link is alive. */
+  phoneUploadPort?: number;
   cookieSecure: boolean;
   localSingleUser?: boolean;
   /** Hosted try-out: every browser without a session gets its own guest workspace (GUEST_PER_BROWSER=1). */
@@ -201,6 +203,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     sessionTtlHours: positiveInteger(env.SESSION_TTL_HOURS, 168, "SESSION_TTL_HOURS", 24 * 365),
     inviteTtlHours: positiveInteger(env.INVITE_TTL_HOURS, 72, "INVITE_TTL_HOURS", 24 * 30),
     maxUploadBytes: maxUploadMb * 1024 * 1024,
+    phoneUploadPort: positiveInteger(env.PHONE_UPLOAD_PORT, 8790, "PHONE_UPLOAD_PORT", 65535),
     cookieSecure: new URL(publicOrigin).protocol === "https:",
     localSingleUser: env.LOCAL_SINGLE_USER === "1",
     guestPerBrowser: env.GUEST_PER_BROWSER === "1",

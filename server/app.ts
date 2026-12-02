@@ -26,6 +26,7 @@ import {maskCorrectionRoutes} from "./mask-correction";
 import { executionRoutes } from "./execution";
 import { threadRoutes } from "./threads";
 import { boardRoutes } from "./boards";
+import { phoneUploadRoutes } from "./phone-upload";
 import {serveTeamUi} from "./ui";
 import {videoFrameInspectionRoutes} from "./video-frame-inspection";
 import {storyboardExecutionRoutes} from "./storyboard-execution";
@@ -480,6 +481,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   if (config.guestPerBrowser) { const guestCleanup = startGuestCleanup(pool, config.storageRoot); app.addHook("onClose", async () => guestCleanup.close()); }
   await threadRoutes(app,pool);
   await boardRoutes(app,pool);
+  await phoneUploadRoutes(app,pool,config);
   await videoFrameInspectionRoutes(app,pool,store);
   const storyboards=await storyboardExecutionRoutes(app,pool,store,catalogue,registry);
   await storyboardPlanRoutes(app,pool);

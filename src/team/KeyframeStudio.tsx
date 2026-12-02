@@ -2,16 +2,15 @@ import {Info} from 'lucide-react';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Dialog,GenerateButton,IconButton,InlineSelect,LabeledRow,MediaPickerDialog,Meta,Notice,Panel,PromptField,UploadSlot} from '../ds';
 import type {CapabilityManifestV2} from '../capabilities/types';
-import {hasQualifiedDurationMapping} from '../capabilities/timing';
-import {isFlashVideoCreate,routeTask} from '../capabilities/tasks';
+import {routeTask} from '../capabilities/tasks';
 import {ApiError,assetUrl,composerAssets,mergeAssets,workspacePath,type Asset,type AssetPage,type Call,type Project,type User,type Worker,type Workspace} from './api';
 import {defaultDraft,h3GeneratedAudio,workerReadiness} from './state';
 import {planKeyframeSegments,qualifyKeyframeTiming,keyframePositions,keyframeInsertPositions,insertKeyframe,moveKeyframeImage,fitKeyframesToModel,removeKeyframe,type Keyframe} from './keyframe-plan';
-import {buildKeyframeShots,definitiveKeyframeRejection,keyframeSteps,uncertainKeyframeCreation} from './keyframe-submission';
-import {fillKeyframePrompts} from './keyframe-prompts';
+import {definitiveKeyframeRejection,keyframeSteps,uncertainKeyframeCreation} from './keyframe-submission';
+import {keyframeModels,keyframePortraitOk,prepareKeyframeRender,KeyframeBoardError} from './keyframe-run';
 import {StoryboardResults} from './StoryboardResults';
 import {StoryboardLibrary} from './StoryboardLibrary';
-import {saveOutcome,type Assembly,type Board as SavedBoard,type SaveIntent} from './storyboard-state';
+import {type Assembly} from './storyboard-state';
 import {ProductionContent} from './ProductionWorkspace';
 import {ToolHero} from './heroes';
 import {ExampleTiles} from './ExampleTiles';
@@ -28,7 +27,7 @@ type Pending={board:Board;request:{revision:number;workerId:string;idempotencyKe
 type Draft={modelId:string;frames:Keyframe[];prompts:string[];fps?:number;orientation?:'landscape'|'portrait';turbo?:boolean;steps?:number;sound?:boolean};
 const timeLabel=(frame:number,fps:number)=>`${Number((frame/fps).toFixed(2))}s`;
 const imageTypes='image/png,image/jpeg,image/webp';
-export const keyframeModels=(catalogue:CapabilityManifestV2[])=>catalogue.filter(m=>isFlashVideoCreate(m.id)&&m.coverage.local==='implemented'&&m.audioPolicies.includes('mute')&&[16,24,25,30,60].includes(m.timing?.fps??0)&&m.inputs.some(p=>p.id==='start_image'&&p.type==='image')&&m.inputs.some(p=>p.id==='end_image'&&p.type==='image')&&hasQualifiedDurationMapping(m));
+export {keyframeModels} from './keyframe-run';
 export const draftFrameRate=(draft:Pick<Draft,'modelId'|'fps'>,catalogue:CapabilityManifestV2[],fallback:number)=>draft.fps??catalogue.find(m=>m.id===draft.modelId)?.timing?.fps??fallback;
 function readDraft(key:string):Draft|null{try{const value=JSON.parse(localStorage.getItem(`${key}:draft`)??'null');return value&&typeof value.modelId==='string'&&Array.isArray(value.frames)&&value.frames.length>=2&&value.frames.length<=4&&value.frames.every((f:Keyframe)=>typeof f.assetId==='string'&&Number.isSafeInteger(f.frame)&&f.frame>=0)&&Array.isArray(value.prompts)&&value.prompts.length===value.frames.length-1&&value.prompts.every((p:unknown)=>typeof p==='string')?value:null;}catch{return null;}}
 
@@ -56,7 +55,7 @@ export function KeyframeStudio({workspace,project,user,catalogue,workers,call,au
  const turbo=initialDraft?.turbo!==false;
  const model=models.find(m=>m.id===modelId)??routeTask('video.first-last',models.filter(m=>workers.some(w=>workerReadiness(m,w).state==='ready')))?.pack??routeTask('video.first-last',models)?.pack,fps=model?.timing?.fps??16;
  const stepOptions=keyframeSteps(model),steps=chosenSteps!==undefined&&stepOptions.includes(chosenSteps)?chosenSteps:model?Number(defaultDraft(model).controls.steps):undefined;
- const canChooseOrientation=!!(model?.resolutions?.landscape&&model.resolutions.portrait)||!!model?.controls.find(c=>c.id==='aspect_ratio'&&c.options?.some(v=>typeof v==='string'&&v.startsWith('9:16')));
+ const canChooseOrientation=keyframePortraitOk(model);
  const previousTiming=useRef<{id:string;fps:number}|null>(null);
  useEffect(()=>{if(!model||previousTiming.current?.id===model.id)return;const oldFps=previousTiming.current?.fps??(initialDraft?draftFrameRate(initialDraft,catalogue,fps):16);previousTiming.current={id:model.id,fps};try{setFrames(old=>fitKeyframesToModel(old,oldFps,model));}catch(e){setError((e as Error).message);}},[model?.id]);
  const readyWorker=model?workers.find(w=>workerReadiness(model,w).state==='ready'):undefined;
@@ -111,20 +110,12 @@ export function KeyframeStudio({workspace,project,user,catalogue,workers,call,au
   if(routerModel){await animateOnRouter(routerModel);return;}
   if(pending){await send(pending);return;}
   if(!model||!readyWorker)return;
-  const {shots,width,height,assemblyAudio}=buildKeyframeShots(model,frames,prompts,fps,{orientation:canChooseOrientation?orientation:'landscape',turbo,steps,sound:canGenerateSound&&sound});
-  if(shots.some(shot=>!shot.prompt.trim()))setBusy('prompt');
-  const prepared=await fillKeyframePrompts(shots,call,workspace.id,project.id,readyWorker.id);
-  setPromptFallback(prepared.fallback);setBusy('render');
-  let current=board;
-  if(!current){try{current=await call<Board>(workspacePath(workspace.id,'storyboards'),'POST',{projectId:project.id,name:'Keyframe animation'});setBoard(current);}catch(e){setCreationUncertain(uncertainKeyframeCreation(e instanceof ApiError?e.status:undefined));throw e;}}
-  const intent:SaveIntent={revision:current.revision,shots:prepared.shots.map(s=>({...s,assets:[...s.assets].sort((a,b)=>a.role.localeCompare(b.role))}))};
-  let saved:{revision:number};try{saved=await call<{revision:number}>(workspacePath(workspace.id,`storyboards/${current.id}/shots`),'PUT',intent);}catch(e){
-   if(e instanceof ApiError&&e.status<500)throw e;
-   const latest=await call<SavedBoard>(workspacePath(workspace.id,`storyboards/${current.id}`)).catch(()=>null);
-   if(!latest||saveOutcome(intent,latest)!=='saved')throw e;saved={revision:latest.revision};
-  }
-  current={...current,revision:saved.revision};setBoard(current);
-  const next:Pending={board:current,request:{revision:current.revision,workerId:readyWorker.id,idempotencyKey:crypto.randomUUID(),assembly:{width,height,fps,audioPolicy:assemblyAudio,keyframeBoundaries:true}}};try{sessionStorage.setItem(`${storageKey}:pending`,JSON.stringify(next));}catch{throw new Error('Request tracking is unavailable; no render was submitted.');}setPending(next);await send(next);
+  /* The same preparation as the canvas's Keyframes node (keyframe-run.ts): shots, read prompts, saved storyboard, request. */
+  let made;try{made=await prepareKeyframeRender({call,workspaceId:workspace.id,projectId:project.id,model,workerId:readyWorker.id,frames,prompts,fps,board,
+   options:{orientation:canChooseOrientation?orientation:'landscape',turbo,steps,sound:canGenerateSound&&sound},onReading:()=>setBusy('prompt')});}
+  catch(e){if(e instanceof KeyframeBoardError){setCreationUncertain(uncertainKeyframeCreation(e.cause instanceof ApiError?e.cause.status:undefined));throw e.cause;}throw e;}
+  setPromptFallback(made.promptFallback);setBusy('render');setBoard(made.board);
+  const next:Pending={board:made.board,request:made.request};try{sessionStorage.setItem(`${storageKey}:pending`,JSON.stringify(next));}catch{throw new Error('Request tracking is unavailable; no render was submitted.');}setPending(next);await send(next);
  }catch(e){if(e instanceof ApiError&&definitiveKeyframeRejection(e.status)){setPending(null);try{sessionStorage.removeItem(`${storageKey}:pending`);}catch{}}setError((e as Error).message);}finally{gate.current=false;setBusy('');}}
  return <div className="cf-production cf-keyframes"><Panel footer={<GenerateButton busy={busy==='prompt'||busy==='render'||rendering} label={busy==='prompt'?'Reading keyframes…':pending?'Retry submission':'Animate'} disabled={!canRender||!!busy||rendering||creationUncertain||(routerModel?frames.some(f=>!f.assetId):(!pending&&(!readyWorker||!!problem)))} disabledReason={routerModel?(frames.some(f=>!f.assetId)?'Add a picture to every keyframe':undefined):!localEnabled?'Choose This computer in the top bar to animate':!readyWorker?'A ready local model is needed':problem||undefined} onClick={()=>void generate()}/> }>
   <div className="cf-form">{routerModel&&routerModels.length>1&&<TeamChoice label="Model" display={routerModel.title} value={routerModel.id} disabled={!!busy||rendering} options={routerModels.map(m=>({value:m.id,label:m.title,note:'Comfy Router'}))} onChange={setRouterId}/>}{!localEnabled&&<Meta>{routerModel?`Animates on ${routerModel.title} through Comfy Router, one clip per segment, on your Comfy credits.`:'Choose This computer in the top bar to use local keyframe models.'}</Meta>}

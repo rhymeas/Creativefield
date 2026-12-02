@@ -1,6 +1,7 @@
 /** Canvas mode: what each Workbench block runs. A block never has a model list or a graph of its own:
  *  it names a task of the shared router (`TASKS` / `routeTask`), and its runs come from the same request builders as
  *  the Studio panels (`imageRunBodies`, `videoRunBody`). A model added to a task later appears on the canvas by itself. */
+import {keyframeModels} from "../keyframe-run";
 import {frameControls} from "../../capabilities/frame-controls";
 import {roleOf} from "../../capabilities/roles";
 import {routeTask,taskPacks,type TaskId} from "../../capabilities/tasks";
@@ -17,7 +18,7 @@ type Manifest=CapabilityManifestV2;
 export type ExtractTab="color"|"material";
 /** What a block runs: a router task, or a tool the app already chooses by its manifests (Make 3D like the 3D tool,
  *  Restyle like Change › New look), or Extract's colours read in the browser. */
-export type BlockTask=TaskId|"model.from-image"|"video.restyle"|"image.style"|"model.views"|"video.replace";
+export type BlockTask=TaskId|"model.from-image"|"video.restyle"|"image.style"|"model.views"|"video.replace"|"video.keyframes";
 
 /** A Workbench block, as the + handle menu and Insert (+) list it. */
 export type BlockDef={type:BlockType;label:string;/** One line in the menu. */line:string;/** What may be wired in. */accepts:MediaKind[];max:number;prompt:"required"|"optional"|"none";placeholder:string};
@@ -33,6 +34,7 @@ export const BLOCKS:readonly BlockDef[]=[
   {type:"extract",label:"Extract",line:"Colours and material swatches",accepts:["image"],max:1,prompt:"optional",placeholder:"Which materials (e.g. leather upper, rubber sole)"},
   {type:"make3d",label:"Make 3D",line:"A 3D model of the subject of a picture",accepts:["image"],max:1,prompt:"none",placeholder:""},
   {type:"animate",label:"Animate",line:"A clip from words, one picture, key frames (2 to 4 pictures, joined), a turntable of a person from a 3D card, or a clip with its subject replaced by a picture",accepts:["image","model","video"],max:4,prompt:"optional",placeholder:"Describe the motion"},
+  {type:"keyframes",label:"Keyframes",line:"Studio's Keyframes panel: 2 to 4 pictures on a timeline, a transition between each, one seamless clip with sound",accepts:["image"],max:4,prompt:"none",placeholder:""},
   {type:"extend",label:"Continue video",line:"More of a clip: picks up at its last frame, joined",accepts:["video"],max:1,prompt:"optional",placeholder:"Describe what happens next"},
   {type:"iterate",label:"Restyle video",line:"The same motion in the look of a picture",accepts:["video","image"],max:2,prompt:"optional",placeholder:"Describe the new look"},
 ];
@@ -68,6 +70,8 @@ export function blockTask(block:Pick<BlockItem,"block"|"params">,inputs:readonly
     /* Replace subject: a clip and a picture; the person of the clip becomes the picture's. */
     case "animate":return videos===1?(images===1&&block.params.mode!=="clip"?"video.replace":images===1?"video.from-image":undefined):images>=2?"video.first-last":images===1?"video.from-image":"video.create";
     case "iterate":return videos===1&&images===1?"video.restyle":undefined;
+    /* Keyframes: Studio's Keyframes tool as a node, on its own models and its storyboard pipeline (keyframe-run.ts). */
+    case "keyframes":return images>=2?"video.keyframes":undefined;
   }
 }
 
@@ -77,6 +81,7 @@ const imagePorts=(manifest:Manifest)=>videoImagePorts(manifest).imagePorts;
  *  picture wired in, so Modify with four pictures lists only models with four picture inputs. */
 export function blockModels(task:BlockTask,ready:readonly Manifest[],inputs:readonly MediaItem[]):Manifest[]{
   if(task==="model.from-image")return imageTo3DWorkflows([...ready]);
+  if(task==="video.keyframes")return keyframeModels(ready);
   if(task==="video.restyle")return transformCandidates([...ready]).restyle.map(restylePresentation);
   /* Replace subject: a ready local replacement workflow that takes a clip and a picture. */
   if(task==="video.replace")return ready.filter(m=>m.category==="replacement"&&m.coverage.local==="implemented"&&m.inputs.some(p=>p.type==="video"&&p.required)&&imagePorts(m).length>=1)
@@ -212,7 +217,7 @@ export function promptMentions(prompt:string,inputs:readonly Pick<MediaItem,"kin
 /** A block's problem before it can run, in the words of its one missing step (rule 26), or null. */
 export function blockProblem(block:BlockItem,inputs:readonly MediaItem[],model:Manifest|undefined):string|null{
   const def=blockDef(block.block),task=blockTask(block,inputs);
-  const need=block.block==="iterate"?"Connect a video and a picture":block.block==="extend"?"Connect a video":block.block==="style"?"Connect 2 to 4 pictures of one style":block.block==="view"?"Connect a picture or a 3D card":"Connect a picture";
+  const need=block.block==="keyframes"?"Connect 2 to 4 pictures as keyframes":block.block==="iterate"?"Connect a video and a picture":block.block==="extend"?"Connect a video":block.block==="style"?"Connect 2 to 4 pictures of one style":block.block==="view"?"Connect a picture or a 3D card":"Connect a picture";
   if(def.max&&!inputs.length&&block.block!=="animate")return need;
   if(!task)return need;
   if(task==="palette")return null;

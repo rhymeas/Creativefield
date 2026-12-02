@@ -7,7 +7,7 @@ import type {WorkbenchView} from "../../ds/workbench-view";
 
 export type MediaKind="image"|"video"|"model";
 export type ItemKind=MediaKind|"block"|"note"|"text"|"section"|"swatch";
-export type BlockType="create"|"modify"|"style"|"view"|"variate"|"extract"|"swap"|"render"|"tryon"|"make3d"|"animate"|"extend"|"iterate";
+export type BlockType="create"|"modify"|"style"|"view"|"variate"|"extract"|"swap"|"render"|"tryon"|"make3d"|"animate"|"extend"|"iterate"|"keyframes";
 
 type Box={id:string;x:number;y:number;w:number;h:number;name?:string};
 export type MediaItem=Box&{kind:MediaKind;assetId:string;/** The run that made it, when a block made it. */runId?:string;prompt?:string;

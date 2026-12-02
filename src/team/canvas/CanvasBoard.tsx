@@ -7,9 +7,11 @@ import {ContextMenu,WorkbenchTip,WorkbenchText,WorkbenchSketch,WorkbenchSketchPa
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {assetUrl,postRun,type Call,type Project,type Worker,type Workspace} from "../api";
 import {composerReadyWorker} from "../state";
-import {copyItems,pasteItems,reorder,type Clip,reorderInput,addBlock,addItems,arrange,bounds,connect,connectProblem,disconnect,duplicate,growBlock,inputsOf,isBlock,isMedia,itemById,mediaSize,moveItems,newItemId,placeResults,placeSwatches,removeItems,updateItem,within,wrapSection,type BlockItem,type BlockType,type Board,type Item,type MediaItem,type NoteItem} from "./board";
+import {copyItems,pasteItems,reorder,type Clip,reorderInput,addBlock,addItems,arrange,bounds,connect,connectProblem,disconnect,duplicate,growBlock,inputsOf,isBlock,isMedia,itemById,mediaSize,moveItems,newItemId,placeResults,placeSwatches,removeItems,updateItem,within,wrapSection,type BlockItem,type BlockType,type Board,type Item,type MediaItem,type NoteItem,type RunOutput} from "./board";
 import {BLOCKS,materialParts,blockModel,blockModels,blockProblem,blockRunBodies,blockTask,pictureInputs} from "./blocks";
 import {uploadAsset} from "./boards-api";
+import {PhoneUploadDialog} from "./PhoneUpload";
+import {storyboardRunId,useKeyframeNode} from "./useKeyframeNode";
 import {SKETCH_WIDTH_PX,addPoint,sketchFile,strokePath,type Stroke} from "./sketch";
 import {pictureSrc,viewRect,visibleItems} from "./viewport";
 import {MAX_STYLE_PICTURES,listStyles,markStyleTrained,saveStyle,styleAssetsHere,styleInputs,styleRun,type SavedStyle} from "./styles";
@@ -45,6 +47,8 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
   const {runs,error:runsError}=useBoardRuns(call,workspace.id,boardId,board,place);
   const [dropper,setDropper]=useState<{aspect:DropperAspect;source?:string}|null>(null);
   const actions=useCanvasActions({board,change,runs,ready,catalogue,workers,call,workspaceId:workspace.id,projectId:project.id,boardId,onError:message=>setError(message)});
+  /* Keyframes node: Studio's Keyframes pipeline on the canvas (useKeyframeNode.ts). */
+  const keyframeNode=useKeyframeNode({board,change,place,call,workspaceId:workspace.id,projectId:project.id,workers,onError:message=>setError(message)});
   /* Material drop: carry a picture or a file onto a part of another picture (useMaterialDrop.tsx). */
   const drop=useMaterialDrop({board,change,ready,workers,call,workspaceId:workspace.id,projectId:project.id,boardId,onError:message=>setError(message)});
   /** Copy (Ctrl+C): kept for this tab; Paste (Ctrl+V) puts it at the pointer on a board of the same project. */
@@ -123,6 +127,14 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
       change(b=>addItems(b,[item]));setSelected([item.id]);
     }catch(e){setError((e as Error).message);}finally{setUploading(n=>n-1);}
   }
+  /* Upload from phone (Insert menu): a QR link; what arrives is placed in a row from where the menu opened. */
+  const [phone,setPhone]=useState<{at:{x:number;y:number}}|null>(null),phonePlaced=useRef(0);
+  const placeFromPhone=async(assetId:string,mediaType:string)=>{
+    if(mediaType!=="image"&&mediaType!=="video"||!phone)return;
+    const kind=mediaType,n=phonePlaced.current++;
+    const aspect=await measure(assetUrl(workspace.id,assetId),kind).catch(()=>1),box=mediaSize(aspect),id=newItemId("m");
+    change(x=>addItems(x,[{id,kind,assetId,x:phone.at.x+n*(box.w+24),y:phone.at.y,...box}]));setSelected([id]);
+  };
   const toggleSketch=()=>{if(sketch)void finishSketch();else{setSketch([]);setMenu(null);setDropper(null);setSelected([]);}};
   const addNote=()=>{const c=centre(),id=newItemId("n");change(b=>addItems(b,[{id,kind:"note",text:"",x:c.x-110,y:c.y-70,w:220,h:140}]));setSelected([id]);setEditing(id);};
 
@@ -135,6 +147,8 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
     setSending(s=>[...s,block.id]);setError("");
     try{
       if(task==="palette"){const colors=await readPalette(url(inputs[0]),6);change(b=>placeSwatches(b,block.id,colors));return;}
+      /* Keyframes: Studio's Keyframes pipeline (storyboard and its render); the film lands right of the block. */
+      if(task==="video.keyframes"&&model){await keyframeNode.send(block,inputs,model);return;}
       /* New view of a 3D card: render its angles here (Studio's True angles views); with its picture wired too, each render
          is repainted on the image editor to look like the picture (True angles' own instruction). */
       if(task==="model.views"){
@@ -335,7 +349,9 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
     {id:"delete",label:"Delete",shortcut:"Del",danger:true,onSelect:()=>{change(x=>removeItems(x,ids));setSelected([]);}},
   ];
   /* Rule 62: a run still being made holds the spot where its result will land. */
-  const pending=b.items.flatMap(i=>isBlock(i)||isMedia(i)?(i.runs??[]).filter(id=>{const r=runs.find(x=>x.id===id);return !r||runWorking(r);}).map(id=>({runId:id,blockId:i.id,assetId:`pending-${id}`,kind:"image" as const,aspect:1})):[]);
+  const pending:RunOutput[]=b.items.flatMap(i=>isBlock(i)||isMedia(i)?(i.runs??[]).filter(id=>{const r=runs.find(x=>x.id===id);return !r||runWorking(r);}).map(id=>({runId:id,blockId:i.id,assetId:`pending-${id}`,kind:"image" as const,aspect:1})):[]);
+  /* A keyframe film being made holds its spot too. */
+  for(const w of keyframeNode.waiting)pending.push({runId:storyboardRunId(w.renderId),blockId:w.blockId,assetId:`pending-${w.renderId}`,kind:"video",aspect:16/9});
   const ghosts=pending.length?placeResults(b,pending).items.slice(b.items.length).filter(isMedia):[];
   const failed=runs.find(run=>run.state==="failed"&&b.items.some(i=>isBlock(i)&&i.runs.at(-1)===run.id));
   const blockItems=BLOCKS.map(def=>({id:def.type,label:def.label,line:def.line,icon:blockIcons[def.type]}));
@@ -409,11 +425,11 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
         {drag?.kind==="marquee"&&<WorkbenchMarquee x={drag.start.x} y={drag.start.y} w={drag.end.x-drag.start.x} h={drag.end.y-drag.start.y}/>}
         {menu&&<WorkbenchMenu at={menu.at} label={menu.kind==="insert"?"Insert":"Add a block"} tiles={menu.kind==="insert"}
           query={menu.kind==="handle"?{value:query,onChange:setQuery,placeholder:"What are you creating?",onSubmit:queryRun}:undefined}
-          rows={menu.kind==="insert"?[{id:"upload",label:"Upload a file",shortcut:"I",icon:extraIcons.upload}]:undefined}
+          rows={menu.kind==="insert"?[{id:"upload",label:"Upload a file",shortcut:"I",icon:extraIcons.upload},{id:"phone",label:"Upload from phone",icon:extraIcons.phone}]:undefined}
           items={blockItems.filter(item=>{const def=BLOCKS.find(d=>d.type===item.id)!,kinds=menu.inputs.map(id=>itemById(b,id)?.kind);
             return !kinds.length?menu.kind==="insert"||def.max===0||item.id==="animate":def.max>0&&kinds.every(k=>def.accepts.includes(k as never))&&(item.id!=="iterate"||kinds.includes("video"));})}
           onClose={()=>{setMenu(null);setQuery("");}}
-          onPick={id=>{if(id==="upload"){setMenu(null);chooseFiles(menu.world);return;}newBlock(id as BlockType,menu.inputs,menu.kind==="handle"?menu.world:menu.inputs.length?undefined:{x:menu.world.x-160,y:menu.world.y-150},query.trim());}}/>}
+          onPick={id=>{if(id==="upload"){setMenu(null);chooseFiles(menu.world);return;}if(id==="phone"){setMenu(null);phonePlaced.current=0;setPhone({at:menu.world});return;}newBlock(id as BlockType,menu.inputs,menu.kind==="handle"?menu.world:menu.inputs.length?undefined:{x:menu.world.x-160,y:menu.world.y-150},query.trim());}}/>}
         {!b.items.length&&!uploading&&!sketch&&<div className="cf-canvas__empty"><EmptyState title="Start your board" text="Drop or paste pictures, videos or 3D files anywhere, or start from words."
           action={canEdit?<Button variant="primary" onClick={()=>newBlock("create",[],{x:centre().x-160,y:centre().y-150})}>Create a picture</Button>:undefined}/></div>}
       </>}>
@@ -434,6 +450,7 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
               onPorts={next=>setPorts(old=>JSON.stringify(old[item.id])===JSON.stringify(next)?old:{...old,[item.id]:next})} model={model} busy={busy} missing={canEdit?blockProblem(item,inputs,model):"Viewers cannot run blocks"}
               onChange={patch=>change(x=>updateItem<BlockItem>(x,item.id,patch))} onSend={()=>void send(item)} onFocusInput={input=>setSelected([input.id])}
               onSwap={canEdit?()=>change(x=>reorderInput(x,item.id,0,1)):undefined}
+              onReorderInputs={canEdit?(from,to)=>change(x=>reorderInput(x,item.id,from,to)):undefined}
               styles={styles} onSaveStyle={canEdit?()=>setStyleDialog({blockId:item.id,assetIds:wired.filter(w=>w.kind==="image").map(w=>w.assetId),name:""}):undefined}/>
           </WorkbenchFrame></div>;
         }
@@ -456,6 +473,7 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
       })}
       {sketch?.length?<WorkbenchSketch paths={sketch.map(stroke=>({d:strokePath(stroke.points),width:stroke.width}))}/>:null}
     </WorkbenchStage>
+    {phone&&<PhoneUploadDialog call={call} workspaceId={workspace.id} projectId={project.id} onArrived={item=>void placeFromPhone(item.id,item.mediaType)} onClose={()=>setPhone(null)}/>}
     {styleDialog&&<Dialog open title="Save style" onClose={()=>setStyleDialog(null)} footer={<><Button variant="secondary" onClick={()=>setStyleDialog(null)}>Cancel</Button>
       <Button variant="primary" disabled={!styleDialog.name.trim()} onClick={()=>{const draft=styleDialog;setStyleDialog(null);void saveStyle(call,workspace.id,project.id,draft.name.trim(),draft.assetIds)
         .then(saved=>{setStyles(list=>[saved,...list]);change(x=>{const current=itemById(x,draft.blockId);return isBlock(current)?updateItem<BlockItem>(x,draft.blockId,{params:{...current.params,style:saved.id}}):x;});})

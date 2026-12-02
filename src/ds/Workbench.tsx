@@ -166,11 +166,13 @@ export type WorkbenchPorts={inputs:number[];out:number};
  *  editor) and the send arrow; one input port sits on the left edge beside the pictures. Under it, one quiet line of
  *  facts (model · size · format ▾) opens the settings rows. A block without words ends in its action. While it runs
  *  only the action turns into the loader (rule 57); the missing step stands under it (rule 26). */
-export function WorkbenchBlock({icon,title,meta,about,facts,inputs,prompt,children,send,onPorts}:{
+export function WorkbenchBlock({icon,title,meta,about,facts,inputs,prompt,body,children,send,onPorts}:{
   icon:ReactNode;title:string;/** Beside the title (design A): the model and its size. */meta?:string;
   /** What the block does, one line: the (i) in the header shows it. */about?:string;/** The settings line (design C): model · size · format. */facts?:string;
   inputs?:WorkbenchInput[];
   /** The words: a PromptField; the send arrow is given to it as its tools. */prompt?:(arrow:ReactNode)=>ReactNode;
+  /** Content that belongs in the card itself, under the box (the Keyframes node's timeline, transitions and options);
+   *  pointer presses in it stay in it, so dragging there does not move the block. */body?:ReactNode;
   /** The settings rows, shown when the facts line is opened. */children?:ReactNode;
   send?:{label:string;/** The button's word for a block without words ("Make 3D"…). */text?:string;onSend:()=>void;busy?:boolean;/** The one missing step (rule 26). */missing?:string|null};
   /** Told where the ports are whenever the block's layout changes, so wires land on the input port. */onPorts?:(ports:WorkbenchPorts)=>void;
@@ -215,6 +217,7 @@ export function WorkbenchBlock({icon,title,meta,about,facts,inputs,prompt,childr
       {pictures}
       {prompt?.(arrow)}
     </div>
+    {body&&<div className="ds-wb-block__body" onPointerDown={event=>event.stopPropagation()}>{body}</div>}
     {(facts||children)&&<div ref={settings} className="ds-wb-block__settings">
       <button type="button" className="ds-wb-block__facts" aria-expanded={open} onClick={()=>setOpen(!open)}>
         <span>{facts||"Settings"}</span><span className="ds-wb-block__caret" aria-hidden>▾</span>

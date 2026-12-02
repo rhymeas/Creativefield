@@ -326,3 +326,7 @@
 /* Sketch (WorkbenchSketch, WorkbenchSketchPad): strokes in the world layer, a drawing surface over the board. */
 .ds-wb-sketch { position: absolute; left: 0; top: 0; z-index: 7; overflow: visible; pointer-events: none; fill: none; stroke: var(--text-primary); stroke-linecap: round; stroke-linejoin: round; }
 .ds-wb-sketchpad { position: absolute; inset: 0; z-index: 4; cursor: crosshair; touch-action: none; }
+/* QrCode: a light tile with dark modules, so a phone camera reads it on the dark studio. */
+.ds-qr { display: block; background: var(--text-primary); fill: var(--surface-page); border-radius: var(--radius-xs); }
+/* A block's body (WorkbenchBlock body): content shown in the card itself, under the box. */
+.ds-wb-block__body { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }

@@ -88,3 +88,6 @@ seitanism for ComfyUI-H3-Motion-Context-MultiRef (https://github.com/seitanism/C
 GPL-3.0), where the masked hold was first published, with masked keyframes by Reithan; bbaudio-2025 for
 Comfyui-MMH3-UltimateUpscale (MIT), whose upscaler code Chain Upscale ports. Our earlier ComfyUI-MiniMaxH3-Context-Loop
 dependency (D3voz/openjutsu, GPL-3.0) grew from the same H3 Motion Context work.
+
+Upload from phone draws its QR code with uqr (https://github.com/unjs/uqr, MIT License, Copyright (c) 2023 Anthony Fu),
+which builds on Project Nayuki's QR Code generator (MIT License, Copyright (c) Project Nayuki).

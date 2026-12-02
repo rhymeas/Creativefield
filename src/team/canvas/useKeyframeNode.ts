@@ -1,0 +1,54 @@
+/** The Keyframes node's runs (rule 81): Animate prepares the storyboard exactly as Studio's Keyframes tool does
+ *  (keyframe-run.ts) and starts its render; the block keeps its storyboard and render ids (params.storyboard,
+ *  params.renders). Each render is read until its film is done, then placed right of the block like any result,
+ *  under the run id "storyboard:<render>" (placeResults never places it twice). A failed render is said once. */
+import {useEffect,useRef,useState} from "react";
+import type {CapabilityManifestV2} from "../../capabilities/types";
+import {workspacePath,type Call,type Worker} from "../api";
+import {prepareKeyframeRender} from "../keyframe-run";
+import {workerReadiness} from "../state";
+import {framesParam,nodeFrames,nodeOptions,nodePrompts} from "./keyframes-node";
+import {isBlock,placeResults,updateItem,type BlockItem,type Board,type MediaItem} from "./board";
+
+const renderIds=(block:BlockItem)=>String(block.params.renders??"").split(",").filter(Boolean);
+export const storyboardRunId=(renderId:string)=>`storyboard:${renderId}`;
+type RenderState={state:string;output_asset_id?:string|null;error?:string|null};
+
+export function useKeyframeNode({board,change,place,call,workspaceId,projectId,workers,onError}:{
+  board:Board|undefined;change:(update:(b:Board)=>Board)=>void;/** Places results without an undo step. */place:(update:(b:Board)=>Board)=>void;
+  call:Call;workspaceId:string;projectId:string;workers:Worker[];onError:(message:string)=>void;
+}){
+  const [ended,setEnded]=useState<Set<string>>(new Set());
+  const said=useRef(new Set<string>());
+  /* Renders still to place: on a keyframes block, not on the board yet, not failed. */
+  const waiting=(board?.items??[]).flatMap(item=>isBlock(item)&&item.block==="keyframes"?renderIds(item).filter(id=>!ended.has(id)&&!board!.items.some(other=>"runId" in other&&other.runId===storyboardRunId(id))).map(renderId=>({blockId:item.id,renderId})):[]);
+  const key=waiting.map(w=>w.renderId).join(",");
+  useEffect(()=>{
+    if(!key)return;
+    let stopped=false,timer:ReturnType<typeof setTimeout>|undefined;
+    const poll=async()=>{
+      for(const {blockId,renderId} of waiting){
+        const render=await call<RenderState>(workspacePath(workspaceId,`storyboard-renders/${renderId}`)).catch(()=>null);
+        if(stopped||!render)continue;
+        if(render.output_asset_id){const assetId=render.output_asset_id;place(b=>placeResults(b,[{runId:storyboardRunId(renderId),blockId,assetId,kind:"video",aspect:16/9,name:"Keyframes"}]));}
+        else if(["failed","canceled"].includes(render.state)){setEnded(old=>new Set(old).add(renderId));if(!said.current.has(renderId)){said.current.add(renderId);onError(render.error||"The keyframe animation did not finish.");}}
+      }
+      if(!stopped)timer=setTimeout(()=>void poll(),5000);
+    };
+    void poll();
+    return()=>{stopped=true;if(timer)clearTimeout(timer);};
+  },[key,call,workspaceId]); // eslint-disable-line react-hooks/exhaustive-deps -- waiting is read fresh through key
+
+  /** Animate: the same storyboard preparation as Studio, then its render; the block keeps both ids. */
+  async function send(block:BlockItem,inputs:readonly MediaItem[],model:CapabilityManifestV2){
+    const worker=workers.find(w=>workerReadiness(model,w).state==="ready");
+    if(!worker)throw new Error(`${model.title} has no ready worker. Start it in Models.`);
+    const {frames,problem}=nodeFrames(block,inputs,model);if(problem)throw new Error(problem);
+    const existing=block.params.storyboard?{id:String(block.params.storyboard),revision:Number(block.params.storyboardRevision)}:null;
+    const made=await prepareKeyframeRender({call,workspaceId,projectId,model,workerId:worker.id,frames,prompts:nodePrompts(block,frames.length),fps:model.timing!.fps,options:nodeOptions(block),board:existing,name:"Canvas keyframes"});
+    const render=await call<{id:string}>(workspacePath(workspaceId,`storyboards/${made.board.id}/renders`),"POST",made.request);
+    change(b=>{const current=b.items.find(item=>item.id===block.id);if(!isBlock(current))return b;
+      return updateItem<BlockItem>(b,block.id,{params:{...current.params,frames:framesParam(frames),storyboard:made.board.id,storyboardRevision:made.board.revision,renders:[...renderIds(current),render.id].join(",")}});});
+  }
+  return {send,waiting};
+}

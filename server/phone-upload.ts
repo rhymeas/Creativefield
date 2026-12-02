@@ -1,0 +1,111 @@
+/** Upload from phone (canvas, rule 81): the studio stays on 127.0.0.1. Asking for a phone link starts a second, tiny
+ *  listener on the computer's local network address that only knows /u/<token>: a page to pick pictures or clips, and
+ *  the upload itself. A link is random, lasts 15 minutes, takes at most 30 files and is bound to the person, workspace
+ *  and project that asked for it. Each upload is handed to the studio's own asset route (same checks, storage and
+ *  de-duplication) as that person; the canvas polls the link and places what arrived. When no link is alive, the
+ *  listener closes again, so nothing listens on the network unless a link is open. */
+import type { FastifyInstance } from "fastify";
+import type { Pool } from "pg";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { networkInterfaces } from "node:os";
+import { randomBytes } from "node:crypto";
+import { z } from "zod";
+import { member, HttpError } from "./auth";
+import type { ServerConfig } from "./config";
+
+const TTL_MS = 15 * 60_000, MAX_FILES = 30, SWEEP_MS = 30_000;
+type Link = { token: string; workspaceId: string; projectId: string; userId: string; session: string; expires: number; received: Array<{ id: string; mediaType: string }>; uploads: number };
+
+/** The computer's private IPv4 address on the local network (192.168/16, 10/8, 172.16/12), if it has one. */
+export function lanAddress(interfaces: ReturnType<typeof networkInterfaces> = networkInterfaces()): string | undefined {
+  const all = Object.values(interfaces).flat().filter((entry): entry is NonNullable<typeof entry> => !!entry && entry.family === "IPv4" && !entry.internal);
+  return all.map(entry => entry.address).find(address => /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address));
+}
+export const newLinkToken = () => randomBytes(24).toString("base64url");
+/** A path on the phone listener names one link: /u/<32 url-safe characters>; anything else is not served. */
+export function linkFromPath(path: string): string | undefined { return /^\/u\/([A-Za-z0-9_-]{32})$/.exec(path)?.[1]; }
+
+/* The phone's page stands outside the React app (no design-system runtime on the phone); its colours mirror the tokens. */
+const page = (_token: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CreativeField upload</title><style>
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;gap:16px;align-items:stretch;justify-content:center;padding:24px;box-sizing:border-box;background:#0f1113;color:#f7f7f8;font:16px/1.4 system-ui,sans-serif}
+h1{font-size:20px;margin:0}p{margin:0;color:#898a8b}label{display:block;text-align:center;padding:16px;border-radius:12px;background:#2fa8ff;color:#0f1113;font-weight:600}
+input{display:none}#log{font-size:14px;color:#898a8b}</style></head><body>
+<h1>Add to your board</h1><p>Pick pictures or clips; they appear on the canvas on your computer.</p>
+<label>Choose pictures or clips<input id="f" type="file" accept="image/*,video/*" multiple></label><div id="log"></div>
+<script>const log=document.getElementById("log");document.getElementById("f").addEventListener("change",async e=>{
+for(const file of e.target.files){const line=document.createElement("div");line.textContent=file.name+": sending";log.append(line);
+const form=new FormData();form.append("file",file);
+try{const r=await fetch(location.pathname,{method:"POST",body:form});const j=await r.json().catch(()=>({}));line.textContent=file.name+(r.ok?": on your board":": "+(j.error||"not sent"));}
+catch{line.textContent=file.name+": not sent, check the Wi-Fi";}}e.target.value="";});</script></body></html>`;
+
+export async function phoneUploadRoutes(app: FastifyInstance, pool: Pool, config: ServerConfig) {
+  const links = new Map<string, Link>();
+  let listener: Server | undefined, port = 0;
+  const alive = (link: Link | undefined) => !!link && link.expires > Date.now();
+  const sweep = setInterval(() => {
+    for (const [token, link] of links) if (!alive(link)) links.delete(token);
+    if (!links.size && listener) { listener.close(); listener = undefined; }
+  }, SWEEP_MS);
+  sweep.unref();
+  app.addHook("onClose", async () => { clearInterval(sweep); listener?.close(); });
+
+  const send = (res: ServerResponse, status: number, body: string, type = "application/json") => {
+    res.writeHead(status, { "content-type": type, "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" });
+    res.end(body);
+  };
+  async function serve(req: IncomingMessage, res: ServerResponse) {
+    const token = linkFromPath(new URL(req.url ?? "/", "http://phone").pathname), link = token ? links.get(token) : undefined;
+    if (!token || !alive(link)) return send(res, 410, JSON.stringify({ error: "This link has ended. Make a new one on the canvas." }));
+    if (req.method === "GET") return send(res, 200, page(token), "text/html; charset=utf-8");
+    if (req.method !== "POST") return send(res, 405, JSON.stringify({ error: "Not allowed" }));
+    if (link!.uploads >= MAX_FILES) return send(res, 429, JSON.stringify({ error: "This link has taken its 30 files. Make a new one." }));
+    if (!/^multipart\/form-data;/i.test(req.headers["content-type"] ?? "")) return send(res, 415, JSON.stringify({ error: "Send a picture or a clip" }));
+    const chunks: Buffer[] = [];let size = 0;
+    for await (const chunk of req) { size += chunk.length; if (size > config.maxUploadBytes + 64 * 1024) { req.destroy(); return; } chunks.push(chunk as Buffer); }
+    link!.uploads++;
+    /* The studio's own upload route checks, stores and de-duplicates the file, as the person who opened the link. */
+    const answer = await app.inject({ method: "POST", url: `/api/v1/workspaces/${link!.workspaceId}/assets?projectId=${link!.projectId}`, payload: Buffer.concat(chunks),
+      headers: { "content-type": req.headers["content-type"]!, cookie: `cf_session=${link!.session}`, origin: config.publicOrigin } });
+    if (answer.statusCode >= 300) return send(res, answer.statusCode, JSON.stringify({ error: answer.json<{ error?: string }>()?.error ?? "Not stored" }));
+    const asset = answer.json<{ id: string; media_type: string }>();
+    if (!link!.received.some(item => item.id === asset.id)) link!.received.push({ id: asset.id, mediaType: asset.media_type });
+    send(res, 200, JSON.stringify({ ok: true }));
+  }
+  async function listen(address: string) {
+    if (listener) return;
+    const server = createServer((req, res) => { void serve(req, res).catch(() => { if (!res.headersSent) send(res, 500, JSON.stringify({ error: "Not stored" })); }); });
+    await new Promise<void>((ok, fail) => { server.once("error", fail); server.listen((config.phoneUploadPort ?? 8790), address, () => ok()); });
+    listener = server; port = (server.address() as { port: number }).port;
+  }
+
+  const scope = z.object({ workspaceId: z.uuid() });
+  app.post("/api/v1/workspaces/:workspaceId/phone-upload", async request => {
+    const { workspaceId } = scope.parse(request.params), user = await member(pool, request, workspaceId, "creator");
+    const body = z.object({ projectId: z.uuid() }).strict().parse(request.body);
+    if (!(await pool.query("SELECT id FROM projects WHERE workspace_id=$1 AND id=$2", [workspaceId, body.projectId])).rowCount) throw new HttpError(404, "Project not found");
+    const address = lanAddress();
+    if (!address) throw new HttpError(409, "This computer is not on a local network, so a phone cannot reach it.");
+    try { await listen(address); } catch { throw new HttpError(409, `The phone link could not open port ${(config.phoneUploadPort ?? 8790)}. Close the program using it or set PHONE_UPLOAD_PORT.`); }
+    const token = newLinkToken(), expires = Date.now() + TTL_MS;
+    links.set(token, { token, workspaceId, projectId: body.projectId, userId: user.id, session: request.cookies.cf_session!, expires, received: [], uploads: 0 });
+    return { token, url: `http://${address}:${port}/u/${token}`, expiresAt: new Date(expires).toISOString() };
+  });
+  const own = (request: { params: unknown }, userId: string) => {
+    const { workspaceId, token } = z.object({ workspaceId: z.uuid(), token: z.string().regex(/^[A-Za-z0-9_-]{32}$/) }).parse(request.params);
+    const link = links.get(token);
+    if (!link || link.workspaceId !== workspaceId || link.userId !== userId) throw new HttpError(404, "Link not found");
+    return link;
+  };
+  app.get("/api/v1/workspaces/:workspaceId/phone-upload/:token", async request => {
+    const user = await member(pool, request, scope.parse({ workspaceId: (request.params as { workspaceId: string }).workspaceId }).workspaceId, "creator");
+    const link = own(request, user.id);
+    return { received: link.received, expiresAt: new Date(link.expires).toISOString(), ended: !alive(link) };
+  });
+  app.delete("/api/v1/workspaces/:workspaceId/phone-upload/:token", async request => {
+    const user = await member(pool, request, scope.parse({ workspaceId: (request.params as { workspaceId: string }).workspaceId }).workspaceId, "creator");
+    links.delete(own(request, user.id).token);
+    if (!links.size && listener) { listener.close(); listener = undefined; }
+    return { ended: true };
+  });
+}

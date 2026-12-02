@@ -23,3 +23,4 @@ export {ThreadLayout,ThreadTurn,ThreadView} from "./Thread";
 export {MediaQuickTools,MediaToolbar,MediaToolChooser,type MediaChooser,type MediaQuickStart} from "./MediaToolbar";
 export {WorkbenchStage,WorkbenchCorner,WorkbenchBar,WorkbenchTool,WorkbenchDivider,WorkbenchFrame,WorkbenchMedia,WorkbenchToolbar,WorkbenchBlock,WorkbenchWires,WorkbenchMenu,WorkbenchNote,WorkbenchText,WorkbenchSketch,WorkbenchSketchPad,WorkbenchNoteColors,WorkbenchMaskOverlay,WorkbenchTip,WorkbenchAspectGrid,NOTE_COLORS,type NoteColor,WorkbenchSwatch,WorkbenchMarquee,WorkbenchRow,WorkbenchFloat,type WorkbenchWire,type WorkbenchMenuItem,type WorkbenchInput,type WorkbenchPorts,wirePath} from "./Workbench";
 export {fitView,toScreen,toWorld,zoomAt,clampZoom,type WorkbenchView} from "./workbench-view";
+export {QrCode} from "./QrCode";
