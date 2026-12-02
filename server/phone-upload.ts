@@ -2,7 +2,8 @@
  *  listener on the computer's local network address that only knows /u/<token>: a page to pick pictures or clips, and
  *  the upload itself. A link is random, lasts 15 minutes, takes at most 30 files and is bound to the person, workspace
  *  and project that asked for it. Each upload is handed to the studio's own asset route (same checks, storage and
- *  de-duplication) as that person; the canvas polls the link and places what arrived. When no link is alive, the
+ *  de-duplication) as that person, through a server session made for the link alone and deleted when it ends (never
+ *  the person's own login). Only the local single-user studio offers it, never a hosted server; the canvas polls the link and places what arrived. When no link is alive, the
  *  listener closes again, so nothing listens on the network unless a link is open. */
 import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
@@ -11,9 +12,11 @@ import { networkInterfaces } from "node:os";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { member, HttpError } from "./auth";
+import { generateOpaqueToken, hashToken } from "./crypto";
 import type { ServerConfig } from "./config";
 
 const TTL_MS = 15 * 60_000, MAX_FILES = 30, SWEEP_MS = 30_000;
+/** `session` is the link's own short-lived server session (made for the link, deleted when it ends), never the person's login. */
 type Link = { token: string; workspaceId: string; projectId: string; userId: string; session: string; expires: number; received: Array<{ id: string; mediaType: string }>; uploads: number };
 
 /** The computer's private IPv4 address on the local network (192.168/16, 10/8, 172.16/12), if it has one. */
@@ -43,12 +46,16 @@ export async function phoneUploadRoutes(app: FastifyInstance, pool: Pool, config
   const links = new Map<string, Link>();
   let listener: Server | undefined, port = 0;
   const alive = (link: Link | undefined) => !!link && link.expires > Date.now();
-  const sweep = setInterval(() => {
-    for (const [token, link] of links) if (!alive(link)) links.delete(token);
+  /* Ending a link deletes its session too; the listener closes when no link is left. */
+  const end = (token: string) => {
+    const link = links.get(token);if (!link) return;
+    links.delete(token);
+    void pool.query("DELETE FROM sessions WHERE token_hash=$1", [hashToken(link.session)]).catch(() => {});
     if (!links.size && listener) { listener.close(); listener = undefined; }
-  }, SWEEP_MS);
+  };
+  const sweep = setInterval(() => { for (const [token, link] of links) if (!alive(link)) end(token); }, SWEEP_MS);
   sweep.unref();
-  app.addHook("onClose", async () => { clearInterval(sweep); listener?.close(); });
+  app.addHook("onClose", async () => { clearInterval(sweep); for (const token of [...links.keys()]) end(token); listener?.close(); });
 
   const send = (res: ServerResponse, status: number, body: string, type = "application/json") => {
     res.writeHead(status, { "content-type": type, "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" });
@@ -81,14 +88,17 @@ export async function phoneUploadRoutes(app: FastifyInstance, pool: Pool, config
 
   const scope = z.object({ workspaceId: z.uuid() });
   app.post("/api/v1/workspaces/:workspaceId/phone-upload", async request => {
+    /* Only the local single-user studio opens a door on its own network; a hosted server (guests, a public origin) never does. */
+    if (!config.localSingleUser || config.guestPerBrowser) throw new HttpError(404, "Upload from phone works in the local studio only.");
     const { workspaceId } = scope.parse(request.params), user = await member(pool, request, workspaceId, "creator");
     const body = z.object({ projectId: z.uuid() }).strict().parse(request.body);
     if (!(await pool.query("SELECT id FROM projects WHERE workspace_id=$1 AND id=$2", [workspaceId, body.projectId])).rowCount) throw new HttpError(404, "Project not found");
     const address = lanAddress();
     if (!address) throw new HttpError(409, "This computer is not on a local network, so a phone cannot reach it.");
     try { await listen(address); } catch { throw new HttpError(409, `The phone link could not open port ${(config.phoneUploadPort ?? 8790)}. Close the program using it or set PHONE_UPLOAD_PORT.`); }
-    const token = newLinkToken(), expires = Date.now() + TTL_MS;
-    links.set(token, { token, workspaceId, projectId: body.projectId, userId: user.id, session: request.cookies.cf_session!, expires, received: [], uploads: 0 });
+    const token = newLinkToken(), expires = Date.now() + TTL_MS, session = generateOpaqueToken();
+    await pool.query("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,$3)", [hashToken(session), user.id, new Date(expires)]);
+    links.set(token, { token, workspaceId, projectId: body.projectId, userId: user.id, session, expires, received: [], uploads: 0 });
     return { token, url: `http://${address}:${port}/u/${token}`, expiresAt: new Date(expires).toISOString() };
   });
   const own = (request: { params: unknown }, userId: string) => {
@@ -104,8 +114,7 @@ export async function phoneUploadRoutes(app: FastifyInstance, pool: Pool, config
   });
   app.delete("/api/v1/workspaces/:workspaceId/phone-upload/:token", async request => {
     const user = await member(pool, request, scope.parse({ workspaceId: (request.params as { workspaceId: string }).workspaceId }).workspaceId, "creator");
-    links.delete(own(request, user.id).token);
-    if (!links.size && listener) { listener.close(); listener = undefined; }
+    end(own(request, user.id).token);
     return { ended: true };
   });
 }

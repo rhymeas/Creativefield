@@ -10,7 +10,11 @@ import {workerReadiness} from "../state";
 import {framesParam,nodeFrames,nodeOptions,nodePrompts} from "./keyframes-node";
 import {isBlock,placeResults,updateItem,type BlockItem,type Board,type MediaItem} from "./board";
 
-const renderIds=(block:BlockItem)=>String(block.params.renders??"").split(",").filter(Boolean);
+/* Board params are shared data: a storyboard or render id is used only when it is a UUID, so a changed board cannot
+   point anyone's browser at another API path (security review 2026-12-02). */
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isId=(value:unknown):value is string=>typeof value==="string"&&UUID.test(value);
+const renderIds=(block:BlockItem)=>String(block.params.renders??"").split(",").filter(isId);
 export const storyboardRunId=(renderId:string)=>`storyboard:${renderId}`;
 type RenderState={state:string;output_asset_id?:string|null;error?:string|null};
 
@@ -28,7 +32,7 @@ export function useKeyframeNode({board,change,place,call,workspaceId,projectId,w
     let stopped=false,timer:ReturnType<typeof setTimeout>|undefined;
     const poll=async()=>{
       for(const {blockId,renderId} of waiting){
-        const render=await call<RenderState>(workspacePath(workspaceId,`storyboard-renders/${renderId}`)).catch(()=>null);
+        const render=await call<RenderState>(workspacePath(workspaceId,`storyboard-renders/${encodeURIComponent(renderId)}`)).catch(()=>null);
         if(stopped||!render)continue;
         if(render.output_asset_id){const assetId=render.output_asset_id;place(b=>placeResults(b,[{runId:storyboardRunId(renderId),blockId,assetId,kind:"video",aspect:16/9,name:"Keyframes"}]));}
         else if(["failed","canceled"].includes(render.state)){setEnded(old=>new Set(old).add(renderId));if(!said.current.has(renderId)){said.current.add(renderId);onError(render.error||"The keyframe animation did not finish.");}}
@@ -44,9 +48,9 @@ export function useKeyframeNode({board,change,place,call,workspaceId,projectId,w
     const worker=workers.find(w=>workerReadiness(model,w).state==="ready");
     if(!worker)throw new Error(`${model.title} has no ready worker. Start it in Models.`);
     const {frames,problem}=nodeFrames(block,inputs,model);if(problem)throw new Error(problem);
-    const existing=block.params.storyboard?{id:String(block.params.storyboard),revision:Number(block.params.storyboardRevision)}:null;
+    const existing=isId(block.params.storyboard)&&Number.isSafeInteger(Number(block.params.storyboardRevision))?{id:block.params.storyboard,revision:Number(block.params.storyboardRevision)}:null;
     const made=await prepareKeyframeRender({call,workspaceId,projectId,model,workerId:worker.id,frames,prompts:nodePrompts(block,frames.length),fps:model.timing!.fps,options:nodeOptions(block),board:existing,name:"Canvas keyframes"});
-    const render=await call<{id:string}>(workspacePath(workspaceId,`storyboards/${made.board.id}/renders`),"POST",made.request);
+    const render=await call<{id:string}>(workspacePath(workspaceId,`storyboards/${encodeURIComponent(made.board.id)}/renders`),"POST",made.request);
     change(b=>{const current=b.items.find(item=>item.id===block.id);if(!isBlock(current))return b;
       return updateItem<BlockItem>(b,block.id,{params:{...current.params,frames:framesParam(frames),storyboard:made.board.id,storyboardRevision:made.board.revision,renders:[...renderIds(current),render.id].join(",")}});});
   }
