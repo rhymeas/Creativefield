@@ -35,6 +35,8 @@ import {
 import {createPortal} from "react-dom";
 import { AlertCircle, Trash2, ArrowLeftRight, Repeat, Download, Pencil, Grid3X3, Menu as GripIcon, Link2, Pause, Play, ArrowRight, Check, Copy, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, ImageIcon, Info, Maximize2, Music2, Plus, Search, Sparkles, Video, X } from "lucide-react";
 
+import { ItemList, ListItem } from "./ItemList";
+import { RenameText } from "./Rename";
 const cx = (...c: Array<string | false | null | undefined>) => c.filter(Boolean).join(" ");
 
 /* ── TopBar ─────────────────────────────────────────────────── */
@@ -1261,7 +1263,7 @@ export function LinkButton({ variant = "secondary", ...rest }: AnchorHTMLAttribu
 }
 
 /* MediaCard: one stored file in a grid (shared assets). Preview, name, facts, actions. */
-export function MediaCard({ media, title, meta, actions, tag, info, quiet, onView, viewLabel = "View media", dragAsset, onRemove, removeLabel = "Remove", onRecreate }: { /** Opens the tool this was made in with the same inputs and settings: the hover button bottom right. */ onRecreate?: () => void; /** A small round X on the card's top-right corner (rule 65). */ onRemove?: () => void; removeLabel?: string; /** Makes the card draggable onto any upload slot or reference tray. */ dragAsset?: { id: string; url: string; contentType?: string }; media: ReactNode; title?: ReactNode; meta?: ReactNode; actions?: ReactNode; /** Small quiet tag top left, the same as a result tile's mode label. */ tag?: ReactNode; info?: ReactNode; quiet?: boolean; onView?: () => void; viewLabel?: string }) {
+export function MediaCard({ media, title, meta, actions, tag, info, quiet, onView, viewLabel = "View media", dragAsset, onRemove, removeLabel = "Remove", onRecreate, onRename }: { /** Double-click the title to rename it in place (rule 84). */ onRename?: (title: string) => void; /** Opens the tool this was made in with the same inputs and settings: the hover button bottom right. */ onRecreate?: () => void; /** A small round X on the card's top-right corner (rule 65). */ onRemove?: () => void; removeLabel?: string; /** Makes the card draggable onto any upload slot or reference tray. */ dragAsset?: { id: string; url: string; contentType?: string }; media: ReactNode; title?: ReactNode; meta?: ReactNode; actions?: ReactNode; /** Small quiet tag top left, the same as a result tile's mode label. */ tag?: ReactNode; info?: ReactNode; quiet?: boolean; onView?: () => void; viewLabel?: string }) {
   const preview=useSurfacePreview({onRecreate});
   const mediaKind=isValidElement(media)&&typeof media.type==="string"?(media.type==="img"?"image":media.type):undefined;
   return (
@@ -1275,7 +1277,7 @@ export function MediaCard({ media, title, meta, actions, tag, info, quiet, onVie
       </div>
       {!quiet && (title || meta) && (
         <div className="ds-mediacard__body">
-          {title && <span className="ds-mediacard__title" title={typeof title === "string" ? title : undefined}>{title}</span>}
+          {title && <span className="ds-mediacard__title" title={typeof title === "string" ? title : undefined}>{onRename && typeof title === "string" ? <RenameText value={title} label={`Rename ${title}`} onRename={onRename}/> : title}</span>}
           {meta}
         </div>
       )}
@@ -4190,63 +4192,7 @@ export function SearchField({ label, value, onChange, placeholder }: { label: st
   );
 }
 
-/* ItemList / ListItem: a list of things you can open (workflows, projects). Icon, title, one line, facts, state. */
-export function ItemList({ children, label, compact }: { children: ReactNode; label: string; /** Sidebar rows (Simple mode's projects and chats): no card behind each row. */ compact?: boolean }) {
-  return (
-    <div className={cx("ds-itemlist", compact && "ds-itemlist--compact")} role="list" aria-label={label}>
-      {children}
-    </div>
-  );
-}
-export function ListItem({
-  icon,
-  title,
-  text,
-  meta,
-  status,
-  selected,
-  dim,
-  onClick,
-  expanded,
-  detailId,
-  children,
-}: {
-  icon?: ReactNode;
-  title: ReactNode;
-  text?: ReactNode;
-  meta?: ReactNode;
-  status?: ReactNode;
-  selected?: boolean;
-  /** Not available yet: drawn quieter. */
-  dim?: boolean;
-  onClick?: () => void;
-  expanded?: boolean;
-  detailId?: string;
-  /** Shown under the row while expanded. */
-  children?: ReactNode;
-}) {
-  const interactive=!!onClick||children!==undefined;
-  const content=<>
-    {icon && <span className="ds-item__icon">{icon}</span>}
-    <span className="ds-item__copy">
-      <span className="ds-item__title">{title}</span>
-      {text && <span className="ds-item__text">{text}</span>}
-      {meta}
-    </span>
-    {status && <span className="ds-item__status">{status}</span>}
-    {interactive&&<ChevronRight size={14} className="ds-item__chev" aria-hidden />}
-  </>;
-  return (
-    <article className="ds-item" role="listitem" data-selected={selected || undefined} data-dim={dim || undefined} data-static={!interactive||undefined}>
-      {interactive?<button type="button" className="ds-item__main" onClick={onClick} aria-expanded={children !== undefined ? !!expanded : undefined} aria-controls={detailId} aria-current={selected ? "true" : undefined}>{content}</button>:<div className="ds-item__main">{content}</div>}
-      {expanded && children && (
-        <div className="ds-item__detail" id={detailId}>
-          {children}
-        </div>
-      )}
-    </article>
-  );
-}
+export { ItemList, ListItem } from "./ItemList";
 
 /** The one way to pick one of several: a dialog of boxes (icon, name, one line, status), the picked one outlined.
  *  `Row` with options and the team's choice triggers both open this, so every dropdown looks the same. */

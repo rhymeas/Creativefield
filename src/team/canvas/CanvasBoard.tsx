@@ -3,7 +3,7 @@
  *  pipeline (`blocks.ts`), filed under this board, so it is also in the Library and in Jobs. */
 import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,type PointerEvent as ReactPointerEvent} from "react";
 import {ArrowLeft,Gem,PencilLine,BookmarkPlus,MoreHorizontal,Type,CircleHelp,Copy,Download,Info,LayoutGrid,Maximize2,Pipette,Scissors,Trash2,MousePointer2,Plus,Redo2,SquareDashed,StickyNote,Undo2,ImageDown} from "lucide-react";
-import {ContextMenu,MaterialTray,WorkbenchTip,WorkbenchText,WorkbenchSketch,WorkbenchSketchPad,TextField,ResultSlot,SparkleLoader,chooseDeviceFiles,WorkbenchMedia,Button,Dialog,EmptyState,IconButton,Meta,Notice,PillMenu,ShimmerText,WorkbenchBar,WorkbenchCorner,WorkbenchDivider,WorkbenchFrame,WorkbenchMarquee,WorkbenchFloat,WorkbenchFolder,WorkbenchMenu,WorkbenchNote,WorkbenchNoteColors,WorkbenchStage,WorkbenchSwatch,WorkbenchTool,WorkbenchToolbar,WorkbenchWires,MediaViewer,fitView,toScreen,toWorld,zoomAt,type WorkbenchView,type WorkbenchWire,type WorkbenchPorts} from "../../ds";
+import {ContextMenu,MaterialTray,RenameText,WorkbenchTip,WorkbenchText,WorkbenchSketch,WorkbenchSketchPad,TextField,ResultSlot,SparkleLoader,chooseDeviceFiles,WorkbenchMedia,Button,Dialog,EmptyState,IconButton,Meta,Notice,PillMenu,ShimmerText,WorkbenchBar,WorkbenchCorner,WorkbenchDivider,WorkbenchFrame,WorkbenchMarquee,WorkbenchFloat,WorkbenchFolder,WorkbenchMenu,WorkbenchNote,WorkbenchNoteColors,WorkbenchStage,WorkbenchSwatch,WorkbenchTool,WorkbenchToolbar,WorkbenchWires,MediaViewer,fitView,toScreen,toWorld,zoomAt,type WorkbenchView,type WorkbenchWire,type WorkbenchPorts} from "../../ds";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {assetUrl,postRun,workspacePath,type Call,type Project,type Worker,type Workspace} from "../api";
 import {composerReadyWorker} from "../state";
@@ -40,9 +40,9 @@ type Menu={at:{x:number;y:number};world:{x:number;y:number};inputs:string[];kind
 type Drag={kind:"resize";id:string;corner:"nw"|"ne"|"sw"|"se";start:{x:number;y:number};box:{x:number;y:number;w:number;h:number};keep:boolean}|{kind:"move";ids:string[];start:{x:number;y:number};last:{x:number;y:number};moved:boolean}|{kind:"marquee";start:{x:number;y:number};end:{x:number;y:number};add:boolean}|{kind:"wire";from:string;to:{x:number;y:number}}|{kind:"spot";runId:string;grab:{x:number;y:number}};
 const SHORTCUTS:[string,string][]=[["Pan","Space + drag, middle or right drag, two-finger scroll, arrows"],["Zoom","Wheel, pinch, + and −"],["Fit all / selection / 100 %","Shift + 1 / 2 / 0"],["Modify the selected pictures","Q"],["Smart Dropper: sample a picture, then click the one to change","Y"],["Upload","I"],["Note","N"],["Section around the selection","Shift + S"],["Duplicate","Ctrl + D"],["Delete","Delete"],["Undo / Redo","Ctrl + Z / Ctrl + Shift + Z"],["Generate in a block","Ctrl + Enter"]];
 
-export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalogue,ready,workers,onBack}:{
+export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalogue,ready,workers,onBack,onRename}:{
   workspace:Workspace;project:Project;call:Call;canEdit:boolean;boardId:string;title:string;
-  catalogue:CapabilityManifestV2[];/** Every ready capability. */ready:readonly CapabilityManifestV2[];workers:Worker[];onBack:()=>void;
+  catalogue:CapabilityManifestV2[];/** Every ready capability. */ready:readonly CapabilityManifestV2[];workers:Worker[];onBack:()=>void;/** Double-click the board's name to rename it (rule 84). */onRename?:(title:string)=>void;
 }){
   const {state,change,checkpoint,undo,redo}=useBoard(call,workspace.id,boardId);
   const board=state.status==="ready"?state.board:undefined;
@@ -440,7 +440,7 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
           onDropAsset={canEdit?assetId=>setMaterialDialog({assetId,name:""}):undefined} onDropFiles={canEdit?files=>void materialFiles(files):undefined}/></WorkbenchCorner>}
         <WorkbenchCorner place="top-left">
           <IconButton label="Back to boards" onClick={onBack}><ArrowLeft size={16}/></IconButton>
-          <Meta>{title}</Meta>
+          <Meta>{onRename?<RenameText value={title} label="Rename board" onRename={onRename}/>:title}</Meta>
           {state.saving&&<Meta><ShimmerText>Saving</ShimmerText></Meta>}
           {sketch&&<Meta>Sketching · Enter places it · Ctrl+Z takes back a stroke</Meta>}
         </WorkbenchCorner>

@@ -1,5 +1,6 @@
 // Design system entry point. Import styles once (main.tsx) and components from here.
 export * from "./components";
+export {RenameInput,RenameText} from "./Rename";
 export {WordWave} from "./WordWave";
 export {VisemeStrip} from "./VisemeStrip";
 export {PoseOverlay,PoseStrip} from "./PoseStrip";

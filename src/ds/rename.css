@@ -1,0 +1,11 @@
+/* Rename in place (Rename.tsx, rule 84). Tokens only. */
+.ds-rename {
+  width: 100%; min-width: 0; box-sizing: border-box; padding: var(--pad-min) var(--space-2); border: 0; border-radius: var(--radius-xs);
+  background: var(--surface-tool-control); color: var(--text-primary); font: inherit; outline: 2px solid var(--accent-ring); outline-offset: 0;
+}
+.ds-rename-text { cursor: text; }
+/* ListItem: the pencil shows on hover or focus only (rule 26). */
+.ds-item { position: relative; }
+.ds-item__rename { position: absolute; top: var(--pad-min); right: var(--space-6); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.ds-item > .ds-item__main:hover ~ .ds-item__rename, .ds-item__rename:hover, .ds-item__rename:focus-visible { opacity: 1; }
+.ds-item__main--renaming { display: flex; align-items: center; gap: var(--space-2); }

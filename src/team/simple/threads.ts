@@ -7,6 +7,8 @@ import {composerReadyWorker} from "../state";
 
 export type Thread={id:string;workspace_id:string;project_id:string;created_by:string;title:string;created_at:string;updated_at:string;archived_at:string|null;/** A run of this chat is still being made. */active?:boolean};
 
+/** Renames a chat in place (rule 84). */
+export const renameThread=(call:Call,workspace:string,id:string,title:string)=>call<Thread>(workspacePath(workspace,`threads/${id}`),"PATCH",{title});
 export const listThreads=(call:Call,workspace:string,q="")=>call<Thread[]>(workspacePath(workspace,`threads${q.trim()?`?q=${encodeURIComponent(q.trim())}`:""}`));
 export const createThread=(call:Call,workspace:string,projectId:string,title:string)=>call<Thread>(workspacePath(workspace,"threads"),"POST",{projectId,title});
 

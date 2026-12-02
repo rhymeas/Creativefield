@@ -8,7 +8,7 @@ import type {Asset,Call,Project,User,Worker,Workspace} from "../api";
 import type {IntentModels} from "../intent/plan";
 import type {IntentTarget} from "../intent/router";
 import {CanvasBoard} from "./CanvasBoard";
-import {createBoard,listBoards,type BoardRecord} from "./boards-api";
+import {createBoard,listBoards,renameBoard,type BoardRecord} from "./boards-api";
 import {assetUrl} from "../api";
 import {pictureSrc} from "./viewport";
 import "./canvas.css";
@@ -31,6 +31,11 @@ export function CanvasWorkspace({workspace,call,canEdit,authorized,projects,proj
   /* Opening a board of another project makes that project current. Projects without boards stay folded, except the current one. */
   useEffect(()=>{if(open&&open.project_id!==project?.id)onProject(open.project_id);},[open,project?.id,onProject]);
 
+  /* Rename in place (rule 84): the list shows the new name at once and goes back if the server refuses. */
+  async function rename(board:BoardRecord,title:string){
+    const before=board.title;setBoards(list=>list.map(item=>item.id===board.id?{...item,title}:item));
+    try{await renameBoard(call,workspace.id,board.id,title);}catch(e){setBoards(list=>list.map(item=>item.id===board.id?{...item,title:before}:item));setError((e as Error).message);}
+  }
   async function newBoard(projectId:string){
     if(busy)return;setBusy(true);setError("");
     try{const count=boards.filter(item=>item.project_id===projectId).length;const made=await createBoard(call,workspace.id,projectId,`Board ${count+1}`);location.hash=`canvas/${made.id}`;}
@@ -42,7 +47,7 @@ export function CanvasWorkspace({workspace,call,canEdit,authorized,projects,proj
     if(!open||!owner)return <section className="cf-team__content cf-canvas">{error?<EmptyState stage title="This board did not open" text={error} action={<Button variant="primary" onClick={()=>void load()}>Retry</Button>}/>:<EmptyState stage plain title="Opening the board"/>}</section>;
     return <section className="cf-team__content cf-canvas"><ProblemBar/>
       <CanvasBoard key={open.id} workspace={workspace} project={owner} call={call} canEdit={canEdit} boardId={open.id} title={open.title}
-        catalogue={catalogue} ready={models.ready} workers={workers} onBack={()=>{location.hash="canvas";}}/>
+        catalogue={catalogue} ready={models.ready} workers={workers} onBack={()=>{location.hash="canvas";}} onRename={canEdit?title=>void rename(open,title):undefined}/>
     </section>;
   }
 
@@ -65,7 +70,7 @@ export function CanvasWorkspace({workspace,call,canEdit,authorized,projects,proj
           expanded={!!unfolded[item.id]||searching} onClick={()=>choose(item)} detailId={`cf-boards-${item.id}`}>
           <ItemList compact label={`Boards in ${item.name}`}>
             {byProject(item.id).filter(matching).map(board=><ListItem key={board.id} icon={<LayoutGrid size={14}/>} title={board.title}
-              status={board.active?<ProgressRing spin label="Working"/>:undefined} onClick={()=>{location.hash=`canvas/${board.id}`;}}/>)}
+              status={board.active?<ProgressRing spin label="Working"/>:undefined} onClick={()=>{location.hash=`canvas/${board.id}`;}} onRename={canEdit?title=>void rename(board,title):undefined}/>)}
           </ItemList>
         </ListItem>)}
       </ItemList>
@@ -83,7 +88,7 @@ export function CanvasWorkspace({workspace,call,canEdit,authorized,projects,proj
         {mine.length?<div className="ds-grid cf-canvas-home__boards">
           {mine.filter(matching).map(board=><MediaCard key={board.id} viewLabel={`Open ${board.title}`} onView={()=>{location.hash=`canvas/${board.id}`;}}
             media={<WorkbenchPreview label={`${board.title}: ${board.previews?.length?"its latest pictures":"no pictures yet"}`} srcs={(board.previews??[]).map(id=>pictureSrc(assetUrl(workspace.id,id),320))}/>}
-            title={board.title} meta={<Meta>{board.active?"Working":edited(board)}</Meta>}/>)}
+            title={board.title} onRename={canEdit?title=>void rename(board,title):undefined} meta={<Meta>{board.active?"Working":edited(board)}</Meta>}/>)}
         </div>:<EmptyState stage title="No boards yet" text="A board holds pictures, blocks and their results side by side." action={canEdit?<Button variant="primary" onClick={()=>void newBoard(project.id)}>New board</Button>:undefined}/>}
       </>}
   </div></ThreadLayout>;

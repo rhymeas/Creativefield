@@ -14,7 +14,7 @@ import {TeamRuns} from "../TeamLibrary";
 import {ExampleTiles} from "../ExampleTiles";
 import {ContinueClip,PipelineActions,ViewsFrom3D} from "../canvas/PipelineActions";
 import {MaterialDropTarget} from "./MaterialDropTarget";
-import {chatRunBodies,createThread,listThreads,runsInChat,threadTitle,turnOf,turnsOf,turnTitle,type Thread} from "./threads";
+import {chatRunBodies,createThread,listThreads,renameThread,runsInChat,threadTitle,turnOf,turnsOf,turnTitle,type Thread} from "./threads";
 
 type Target=Exclude<IntentTarget,"unknown">;
 type Props={
@@ -172,6 +172,7 @@ export function SimpleWorkspace({workspace,call,canEdit,authorized,user,version,
           expanded={!!open[item.id]||searching} onClick={()=>choose(item)} detailId={`cf-chats-${item.id}`}>
           <ItemList compact label={`Chats in ${item.name}`}>
             {byProject(item.id).map(chat=><ListItem key={chat.id} icon={<MessageSquare size={14}/>} title={chat.title} selected={chat.id===threadId}
+              onRename={canEdit?title=>{const before=chat.title;setThreads(list=>list.map(t=>t.id===chat.id?{...t,title}:t));void renameThread(call,workspace.id,chat.id,title).catch(e=>{setThreads(list=>list.map(t=>t.id===chat.id?{...t,title:before}:t));setError((e as Error).message);});}:undefined}
               status={chat.active?<ProgressRing spin label="Working"/>:undefined} onClick={()=>{location.hash=`chat/${chat.id}`;}}/>)}
           </ItemList>
         </ListItem>)}
