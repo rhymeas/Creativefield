@@ -5,7 +5,7 @@ import { PRESETS, presetOf } from "./editor/cf-vfx-presets.js";
 // A stand-in 2D canvas: every drawing call is accepted, image data is real, nothing is drawn.
 const context = () => new Proxy({ filter: "none", globalAlpha: 1 }, {
   get: (target, key) => key in target ? target[key]
-    : key === "createImageData" ? (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) })
+    : key === "createImageData" || key === "getImageData" ? (...a) => ({ data: new Uint8ClampedArray(a.at(-2) * a.at(-1) * 4) })
     : key === "createRadialGradient" || key === "createLinearGradient" ? () => ({ addColorStop() {} })
     : () => {},
   set: (target, key, value) => { target[key] = value; return true; },
@@ -34,6 +34,41 @@ for (const preset of PRESETS) {
       module.frame({ canvas: new OffscreenCanvas(192, 108), width: 192, height: 108, fps: 24, frames, params, below }, k);
     }
   }
+}
+
+// Motion aberration (user 2026-11-30): the block search finds a known move, still pictures give no move, and the split
+// moves red and blue apart along it while green stays.
+{
+  const { motionField, splitChannels } = await import("./editor/cf-vfx-motion.js");
+  const aw = 96, ah = 54, pic = (sx, sy) => {
+    const g = new Float32Array(aw * ah);
+    for (let y = 0; y < ah; y++) for (let x = 0; x < aw; x++) {
+      const u = x - sx, v = y - sy;
+      g[y * aw + x] = 128 + 60 * Math.sin(u * 0.7) * Math.cos(v * 0.5) + 50 * Math.sin((u + v) * 0.23);
+    }
+    return g;
+  };
+  const still = motionField(pic(0, 0), pic(0, 0), aw, ah, 8, 8);
+  assert.ok(still.vx.every((v) => v === 0) && still.vy.every((v) => v === 0));
+  const moved = motionField(pic(0, 0), pic(3, -2), aw, ah, 8, 8);
+  const mid = Math.floor(moved.gy / 2) * moved.gx + Math.floor(moved.gx / 2);
+  assert.ok(Math.abs(moved.vx[mid] - 3) < 0.35 && Math.abs(moved.vy[mid] + 2) < 0.35, moved.vx[mid] + "," + moved.vy[mid]);
+  const flat = motionField(new Float32Array(aw * ah).fill(90), new Float32Array(aw * ah).fill(90), aw, ah, 8, 8);
+  assert.ok(flat.vx.every((v) => v === 0));
+  const w = 20, h = 4, src = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; src[i] = src[i + 1] = src[i + 2] = x === 10 ? 255 : 0; }
+  const out = new Uint8ClampedArray(src.length), one = (v) => new Float32Array([v]);
+  splitChannels(src, out, w, h, 1, 1, one(3), one(0), 0);
+  const row = (c) => [...Array(w).keys()].filter((x) => out[(1 * w + x) * 4 + c] > 0);
+  assert.deepEqual(row(0), [13]); assert.deepEqual(row(1), [10]); assert.deepEqual(row(2), [7]);
+  splitChannels(src, out, w, h, 1, 1, one(0.2), one(0), 0);   // under half a pixel: unchanged
+  assert.deepEqual(row(0), [10]);
+  // The module itself: frames in order measure the move; a jump waits for the next frame.
+  const look = presetOf("motionrgb");
+  assert.ok(look && look.group === "Motion");
+  const module = await import("data:text/javascript," + encodeURIComponent(look.source));
+  const params = Object.fromEntries(Object.entries(module.meta.controls).map(([k, c]) => [k, c.default]));
+  for (const k of [0, 1, 2, 40, 41]) module.frame({ canvas: new OffscreenCanvas(192, 108), width: 192, height: 108, fps: 24, frames: 72, params, below: { width: 64, height: 36 } }, k);
 }
 
 // Ready-made clips render a moment after a change, never while queued, with an error, or when written by hand.

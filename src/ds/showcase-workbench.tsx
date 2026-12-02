@@ -1,0 +1,54 @@
+import {useState,type ReactNode} from "react";
+import {Box,Clapperboard,Download,Info,MousePointer2,Pipette,Plus,Redo2,Rotate3d,Sparkles,SquareDashed,StickyNote,Undo2,WandSparkles} from "lucide-react";
+import {IconButton,InlineSelect,Meta,PillMenu,PromptField,WorkbenchBar,WorkbenchBlock,WorkbenchCorner,WorkbenchDivider,WorkbenchFrame,WorkbenchMedia,WorkbenchMenu,WorkbenchNote,WorkbenchText,WorkbenchNoteColors,WorkbenchMaskOverlay,WorkbenchTip,WorkbenchAspectGrid,WorkbenchRow,WorkbenchStage,WorkbenchSwatch,WorkbenchTool,WorkbenchToolbar,WorkbenchWires,type WorkbenchView,type NoteColor} from "./index";
+
+/* The Workbench (rule 81) for the #ds showcase: a picture wired into a Modify block, its result to the right,
+   swatches, a note, the tool bar and the + handle menu. In its own file so Showcase.tsx does not grow. */
+type SectionFrame=(props:{title:string;children:ReactNode})=>ReactNode;
+const STILL="/examples/landing/jump.webp";
+
+export function WorkbenchDemos({Section}:{Section:SectionFrame}){
+  return <Section title="Workbench canvas (rule 81): WorkbenchStage, WorkbenchBar, WorkbenchFrame, WorkbenchBlock, WorkbenchWires, WorkbenchMenu, WorkbenchNote, WorkbenchText, WorkbenchNoteColors, WorkbenchMaskOverlay, WorkbenchTip, WorkbenchAspectGrid, WorkbenchSwatch, WorkbenchFloat"><div className="ds-wb-demo"><Demo/></div></Section>;
+}
+
+function Demo(){
+  const [view,setView]=useState<WorkbenchView>({x:40,y:90,zoom:.8}),[selected,setSelected]=useState("p1"),[prompt,setPrompt]=useState("Render @1 in brushed aluminium, studio light"),[menu,setMenu]=useState(false),[noteColor,setNoteColor]=useState<NoteColor>("mint"),[aspect,setAspect]=useState("16:9 (Widescreen)");
+  return <WorkbenchStage label="Workbench demo" view={view} onView={setView} onBackgroundPointerDown={()=>setSelected("")}
+    overlay={<>
+      <WorkbenchCorner place="top-left"><Meta>Running shoe</Meta></WorkbenchCorner>
+      <WorkbenchCorner place="top"><WorkbenchBar label="Tools">
+        <WorkbenchTool label="Insert" shortcut="I" active={menu} onClick={()=>setMenu(m=>!m)}><Plus size={16}/></WorkbenchTool><WorkbenchDivider/>
+        <WorkbenchTool label="Select" active={!menu} onClick={()=>setMenu(false)}><MousePointer2 size={16}/></WorkbenchTool>
+        <WorkbenchTool label="Note" shortcut="N" onClick={()=>undefined}><StickyNote size={16}/></WorkbenchTool>
+        <WorkbenchTool label="Section" shortcut="Shift + S" onClick={()=>undefined}><SquareDashed size={16}/></WorkbenchTool><WorkbenchDivider/>
+        <WorkbenchTool label="Undo" onClick={()=>undefined}><Undo2 size={16}/></WorkbenchTool><WorkbenchTool label="Redo" onClick={()=>undefined}><Redo2 size={16}/></WorkbenchTool>
+      </WorkbenchBar></WorkbenchCorner>
+      <WorkbenchCorner place="top-right"><PillMenu label={`${Math.round(view.zoom*100)}%`} name="Zoom" items={[{id:"in",label:"Zoom in"},{id:"out",label:"Zoom out"}]} onPick={()=>undefined}/></WorkbenchCorner>
+      {menu&&<WorkbenchMenu at={{x:260,y:64}} label="Insert" tiles onClose={()=>setMenu(false)} onPick={()=>setMenu(false)}
+        rows={[{id:"upload",label:"Upload a file",shortcut:"I"}]}
+        items={[{id:"create",label:"Create",icon:<Sparkles size={16}/>},{id:"modify",label:"Modify",icon:<WandSparkles size={16}/>},{id:"view",label:"New view",icon:<Rotate3d size={16}/>},{id:"extract",label:"Extract",icon:<Pipette size={16}/>},{id:"make3d",label:"Make 3D",icon:<Box size={16}/>},{id:"animate",label:"Animate",icon:<Clapperboard size={16}/>}]}/>}
+    </>}>
+    <WorkbenchWires wires={[{id:"w1",from:{x:320,y:110},to:{x:420,y:92},awake:selected==="p1"||selected==="b1"},{id:"w2",from:{x:740,y:110},to:{x:820,y:110},active:true}]} onRemove={()=>undefined}/>
+    <WorkbenchFrame x={0} y={0} w={320} h={220} name="Shoe sketch" meta="1600 × 1100" label="Picture" selected={selected==="p1"} onPointerDown={()=>setSelected("p1")}
+      plus={{label:"Connect to a block",onPointerDown:()=>undefined}}
+      toolbar={<WorkbenchToolbar label="Picture tools"><IconButton label="Details" onClick={()=>undefined}><Info size={16}/></IconButton><IconButton label="Download" onClick={()=>undefined}><Download size={16}/></IconButton></WorkbenchToolbar>}>
+      <WorkbenchMedia kind="image" src={STILL} label="Shoe sketch"/>
+    </WorkbenchFrame>
+    <WorkbenchFrame x={420} y={0} w={320} h={300} kind="block" label="Modify" selected={selected==="b1"} onPointerDown={()=>setSelected("b1")}>
+      <WorkbenchBlock icon={<WandSparkles size={16}/>} title="Modify" about="Change a picture with words; more pictures guide it" facts="Fibo 2.0 · 1 MP · 1:1"
+        meta="Fibo 2.0 · 1 MP" inputs={[{key:"p1",kind:"image",src:STILL,name:"@1 Shoe sketch",onActivate:()=>setSelected("p1")}]}
+        prompt={arrow=><PromptField compact label="Modify" placeholder="Describe your changes" value={prompt} tokens={["@1"]} onChange={setPrompt} tools={arrow}/>}
+        send={{label:"Generate",onSend:()=>undefined,missing:prompt.trim()?null:"Describe your changes"}}>
+        <WorkbenchRow label="Aspect ratio"><WorkbenchAspectGrid label="Aspect ratio" value={aspect} options={["Same as Picture 1","1:1 (Square)","2:3 (Portrait Photo)","3:2 (Photo)","9:16 (Portrait Widescreen)","16:9 (Widescreen)","21:9 (Ultrawide)"]} onChange={setAspect}/></WorkbenchRow>
+        <WorkbenchRow label="Size"><InlineSelect label="Size" value="1" onChange={()=>undefined} options={[{value:"1",label:"1 MP"},{value:"2",label:"2 MP"}]}/></WorkbenchRow>
+      </WorkbenchBlock>
+    </WorkbenchFrame>
+    <WorkbenchFrame x={820} y={0} w={320} h={220} name="Result" label="Result" selected={selected==="r1"} onPointerDown={()=>setSelected("r1")}><WorkbenchMedia kind="image" src={STILL} label="Result"/><WorkbenchMaskOverlay at={{x:.5,y:.45}} label="Reading the picture"/></WorkbenchFrame>
+    {["#d9d4c7","#3b3f44","#c46a2b"].map((color,index)=><WorkbenchFrame key={color} x={820+index*90} y={250} w={72} h={96} kind="swatch" label={color}><WorkbenchSwatch color={color}/></WorkbenchFrame>)}
+    <WorkbenchFrame x={0} y={260} w={220} h={120} kind="note" label="Note"><WorkbenchNote value="Keep the sole thin; try a darker lace." onChange={()=>undefined}/></WorkbenchFrame>
+    <WorkbenchFrame x={240} y={260} w={160} h={120} kind="note" label="Note"><WorkbenchNote value="Mint: ask about the cork." color="mint" onChange={()=>undefined}/></WorkbenchFrame>
+    <WorkbenchFrame x={0} y={-80} w={320} h={50} kind="text" label="Text"><WorkbenchText value="Sneaker study, round 2" onChange={()=>undefined}/></WorkbenchFrame>
+    <WorkbenchFrame x={620} y={300} w={290} h={150} label="Feature tip"><WorkbenchTip title="Material drop" text="Drag a material picture onto a part of another picture; let go and only that part takes it." onClose={()=>undefined}/></WorkbenchFrame>
+    <WorkbenchFrame x={420} y={300} w={170} h={40} label="Note colours"><WorkbenchToolbar label="Note tools"><WorkbenchNoteColors value={noteColor} onChange={setNoteColor}/></WorkbenchToolbar></WorkbenchFrame>
+  </WorkbenchStage>;
+}

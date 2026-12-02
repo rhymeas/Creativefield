@@ -1,0 +1,169 @@
+/* Material drop on the canvas: names, only when a material is dropped. The local vision model (Qwen3-VL on
+   a worker that has it, reference-describe.ts visionWorker) reads the picture at most 512 px with the chosen part tinted
+   blue and names that part and the object, and names the dropped material in a few words, for the masked edit's
+   instruction. The geometry (which part is under the pointer) never waits on this: it comes from the part grid.
+   Each answer is read once per picture and cached. Nothing is generated here. */
+import {readFile} from "node:fs/promises";
+import {createHash} from "node:crypto";
+import sharp from "sharp";
+import type {FastifyInstance} from "fastify";
+import type {Pool} from "pg";
+import {z} from "zod";
+import {HttpError, member} from "./auth";
+import type {DiskStore} from "./storage";
+import {askPicture, visionWorker} from "./reference-describe";
+
+export const PART_INSTRUCTION = [
+  "One part of the object in this picture is tinted blue.",
+  "Name that part in one to three plain English words (for a chair: seat cushion, backrest, leg), and name the object.",
+  'Answer with JSON alone, like {"part":"seat cushion","object":"lounge chair"}.',
+].join("\n");
+export const MATERIAL_INSTRUCTION = [
+  "Name the material shown in this picture in at most eight words: its colour, the material and its finish or weave.",
+  'For example "cognac brown full-grain leather" or "brushed brass with fine grain". Answer with the words alone.',
+].join("\n");
+
+const clean = (name: unknown) => typeof name === "string" ? name.toLowerCase().replace(/[^a-z0-9 \-]/g, " ").replace(/\s+/g, " ").trim() : "";
+const short = (name: string) => name.length >= 2 && name.length <= 40 && name.split(" ").length <= 4;
+
+/** The model's answer as `{part, object}`: JSON when it gave JSON, else the first short line as the part. Undefined
+ *  when no usable part name came back. */
+export function partFromAnswer(answer: string): {part: string; object?: string} | undefined {
+  let part = "", object = "";
+  const json = answer.match(/\{[\s\S]*\}/)?.[0];
+  try {
+    const parsed = json ? JSON.parse(json) : undefined;
+    if (parsed && typeof parsed === "object") { part = clean(parsed.part); object = clean(parsed.object); }
+  } catch { /* fall back to the first line */ }
+  if (!part) part = clean(answer.split(/\r?\n/).map(line => line.trim()).find(Boolean)?.replace(/^.*?:\s*/, ""));
+  if (!short(part)) return undefined;
+  return {part, ...(short(object) && object !== part ? {object} : {})};
+}
+/** A material's few words, or undefined when the answer is not a short phrase. */
+export function materialFromAnswer(answer: string): string | undefined {
+  const words = answer.split(/\r?\n/).map(line => line.trim()).filter(Boolean)[0]?.replace(/^["'“”\s]+|["'“”.\s]+$/g, "").replace(/\s+/g, " ") ?? "";
+  return words && words.length <= 80 && words.split(" ").length <= 10 ? words.toLowerCase() : undefined;
+}
+
+const requestSchema = z.object({
+  projectId: z.uuid(),
+  /** The picture with the chosen part tinted. */ partAssetId: z.uuid().optional(),
+  /** The material picture to name. */ materialAssetId: z.uuid().optional(),
+}).strict().refine(body => body.partAssetId || body.materialAssetId, "Name a picture");
+
+/* Part grids read straight from a worker (the CreativeField Part Grid node's direct route): bytes of the picture in, the
+   packed parts PNG out, about twice as fast as a queued graph. Kept per worker and picture; a busy worker says 409 and the
+   canvas falls back to the queued part grid workflow. */
+const grids = new Map<string, Buffer>();
+/* The fast path is the worker's part grid sidecar (scripts/part-grid/sidecar.py, its own process and SAM 3.1). The worker
+   only says which port it listens on; the address is the stored worker's own host and that port, never a host, path or
+   credentials the worker names (so a worker cannot point this server anywhere else). Kept for a minute. */
+const sidecars = new Map<string, {url: string; at: number}>();
+export function sidecarUrl(workerOrigin: string, answer: unknown): string | undefined {
+  const reported = typeof answer === "object" && answer ? (answer as {port?: unknown; url?: unknown}) : {};
+  let port = typeof reported.port === "number" ? reported.port : NaN;
+  if (Number.isNaN(port) && typeof reported.url === "string") { try { port = Number(new URL(reported.url).port); } catch { /* not a URL */ } }
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) return undefined;
+  const origin = new URL(workerOrigin);
+  if (origin.protocol !== "http:" && origin.protocol !== "https:") return undefined;
+  return `${origin.protocol}//${origin.hostname.includes(":") ? `[${origin.hostname}]` : origin.hostname}:${port}`;
+}
+async function sidecarOf(worker: {origin: string; api_prefix: string}): Promise<string | undefined> {
+  const known = sidecars.get(worker.origin);
+  if (known && Date.now() - known.at < 60_000) return known.url;
+  const answer = await fetch(`${worker.origin}${worker.api_prefix}/creativefield/part-grid/where`, {signal: AbortSignal.timeout(3_000), redirect: "error"})
+    .then(response => response.ok ? response.json() : undefined).catch(() => undefined);
+  const url = sidecarUrl(worker.origin, answer);
+  if (url) sidecars.set(worker.origin, {url, at: Date.now()});
+  return url;
+}
+const GRID_CACHE = 128;
+const gridSchema = z.object({projectId: z.uuid(), assetId: z.uuid(), workerId: z.uuid()}).strict();
+
+export async function picturePartsRoutes(app: FastifyInstance, pool: Pool, store: DiskStore) {
+  /* Stage SAM 3.1 on a worker's GPU before a picture is read (a carry started, an edit just finished). The worker skips it
+     while a render runs (202); nothing waits on the answer. */
+  app.post("/api/v1/workspaces/:workspaceId/part-grid/warm", async (request) => {
+    const {workspaceId} = z.object({workspaceId: z.uuid()}).parse(request.params);
+    await member(pool, request, workspaceId, "creator");
+    const {workerId} = z.object({workerId: z.uuid()}).strict().parse(request.body ?? {});
+    const worker = (await pool.query("SELECT origin,api_prefix FROM workers WHERE workspace_id=$1 AND id=$2 AND enabled=true AND kind='local' AND inventory->'nodes' ? 'CreativeFieldPartGrid'", [workspaceId, workerId])).rows[0] as {origin: string; api_prefix: string} | undefined;
+    if (!worker) return {warm: false};
+    const side = await sidecarOf(worker);
+    if (!side) return {warm: false};
+    const response = await fetch(`${side}/warm`, {method: "POST", signal: AbortSignal.timeout(20_000), redirect: "error"}).catch(() => undefined);
+    return {warm: response?.status === 200};
+  });
+  /* The parts at one point (the pointer rests on a picture): the worker decodes SAM's three levels there from the
+     picture's kept encoding (~0.1 s). A worker that no longer keeps it reads the picture again first. */
+  const pointSchema = z.object({projectId: z.uuid(), assetId: z.uuid(), workerId: z.uuid(), u: z.number().min(0).lt(1), v: z.number().min(0).lt(1)}).strict();
+  app.post("/api/v1/workspaces/:workspaceId/part-grid/point", async (request, reply) => {
+    const {workspaceId} = z.object({workspaceId: z.uuid()}).parse(request.params);
+    await member(pool, request, workspaceId, "creator");
+    const body = pointSchema.parse(request.body ?? {});
+    const worker = (await pool.query("SELECT origin,api_prefix FROM workers WHERE workspace_id=$1 AND id=$2 AND enabled=true AND kind='local' AND inventory->'nodes' ? 'CreativeFieldPartGrid'", [workspaceId, body.workerId])).rows[0] as {origin: string; api_prefix: string} | undefined;
+    if (!worker) throw new HttpError(404, "No worker here can find a picture's parts");
+    const asset = (await pool.query("SELECT storage_key,content_type FROM assets WHERE workspace_id=$1 AND project_id=$2 AND id=$3", [workspaceId, body.projectId, body.assetId])).rows[0];
+    if (!asset || !["image/png", "image/jpeg", "image/webp"].includes(asset.content_type)) throw new HttpError(404, "Picture not found");
+    const side = await sidecarOf(worker);
+    if (!side) throw new HttpError(404, "This worker has no part grid sidecar");
+    const bytes = await readFile(await store.file(workspaceId, asset.storage_key)), key = createHash("sha1").update(bytes).digest("hex");
+    const ask = () => fetch(`${side}/point`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({key, x: body.u, y: body.v}), signal: AbortSignal.timeout(10_000), redirect: "error"}).catch(() => undefined);
+    let response = await ask();
+    if (response?.status === 404) {
+      const read = await fetch(`${side}/part-grid`, {method: "POST", body: bytes, headers: {"Content-Type": "application/octet-stream"}, signal: AbortSignal.timeout(30_000), redirect: "error"}).catch(() => undefined);
+      if (read?.ok) response = await ask();
+    }
+    if (response?.status === 409) throw new HttpError(409, "The worker is busy");
+    if (!response?.ok || response.headers.get("content-type") !== "image/png") throw new HttpError(502, "The worker could not find the part");
+    return reply.type("image/png").send(Buffer.from(await response.arrayBuffer()));
+  });
+  app.post("/api/v1/workspaces/:workspaceId/part-grid", async (request, reply) => {
+    const {workspaceId} = z.object({workspaceId: z.uuid()}).parse(request.params);
+    await member(pool, request, workspaceId, "creator");
+    const body = gridSchema.parse(request.body ?? {});
+    const worker = (await pool.query("SELECT origin,api_prefix FROM workers WHERE workspace_id=$1 AND id=$2 AND enabled=true AND kind='local' AND inventory->'nodes' ? 'CreativeFieldPartGrid'", [workspaceId, body.workerId])).rows[0] as {origin: string; api_prefix: string} | undefined;
+    if (!worker) throw new HttpError(404, "No worker here can find a picture's parts");
+    const asset = (await pool.query("SELECT storage_key,sha256,content_type FROM assets WHERE workspace_id=$1 AND project_id=$2 AND id=$3", [workspaceId, body.projectId, body.assetId])).rows[0];
+    if (!asset || !["image/png", "image/jpeg", "image/webp"].includes(asset.content_type)) throw new HttpError(404, "Picture not found");
+    const key = `${worker.origin}|${asset.sha256}`;
+    let png = grids.get(key);
+    if (!png) {
+      const side = await sidecarOf(worker);
+      if (!side) throw new HttpError(404, "This worker has no part grid sidecar");
+      const response = await fetch(`${side}/part-grid`, {method: "POST", body: await readFile(await store.file(workspaceId, asset.storage_key)),
+        headers: {"Content-Type": "application/octet-stream"}, signal: AbortSignal.timeout(30_000), redirect: "error"}).catch(() => undefined);
+      if (response?.status === 409) throw new HttpError(409, "The worker is busy");
+      if (!response?.ok || response.headers.get("content-type") !== "image/png") throw new HttpError(502, "The worker could not find the parts");
+      png = Buffer.from(await response.arrayBuffer());
+      if (png.length > 4 * 1024 * 1024) throw new HttpError(502, "The worker's answer was too large");
+      grids.set(key, png);
+      while (grids.size > GRID_CACHE) grids.delete(grids.keys().next().value!);
+    }
+    return reply.type("image/png").header("Cache-Control", "private, max-age=86400").send(png);
+  });
+  app.post("/api/v1/workspaces/:workspaceId/picture-parts", async (request) => {
+    const {workspaceId} = z.object({workspaceId: z.uuid()}).parse(request.params);
+    await member(pool, request, workspaceId, "creator");
+    const body = requestSchema.parse(request.body ?? {});
+    /* The server picks the worker that can read pictures (it has TextGenerate and the vision model). */
+    const worker = await visionWorker(pool, workspaceId);
+    const picture = async (id: string) => {
+      const asset = (await pool.query("SELECT storage_key,sha256,content_type FROM assets WHERE workspace_id=$1 AND project_id=$2 AND id=$3", [workspaceId, body.projectId, id])).rows[0];
+      if (!asset || !["image/png", "image/jpeg", "image/webp"].includes(asset.content_type)) return undefined;
+      /* The vision model reads at most 512 px: a quarter of the picture tokens of a 1 MP picture, the same answer. */
+      const bytes = await sharp(await readFile(await store.file(workspaceId, asset.storage_key))).resize(512, 512, {fit: "inside", withoutEnlargement: true}).png().toBuffer();
+      return {bytes, mediaType: "image/png", sha256: asset.sha256 as string, scope: workspaceId};
+    };
+    const ask = async (id: string | undefined, kind: string, instruction: string, parse: (text: string) => string | undefined, tokens: number) => {
+      const read = worker && id ? await picture(id) : undefined;
+      return read && worker ? askPicture(worker, read, instruction, parse, `${workspaceId}|${worker.origin}|${kind}|${read.sha256}`, tokens) : undefined;
+    };
+    const [named, material] = await Promise.all([
+      ask(body.partAssetId, "part", PART_INSTRUCTION, text => {const found = partFromAnswer(text); return found && JSON.stringify(found);}, 60),
+      ask(body.materialAssetId, "material", MATERIAL_INSTRUCTION, materialFromAnswer, 40),
+    ]);
+    const part = named ? JSON.parse(named) as {part: string; object?: string} : undefined;
+    return {part: part?.part, object: part?.object, material, source: worker ? "local" : "none"};
+  });
+}

@@ -90,10 +90,44 @@ def test_range_retakes_only_those_frames():
     region = graph["10"]["inputs"]["region"]
     assert graph[region[0]]["class_type"] == "ImageToMask"
     held = [v["inputs"]["amount"] for v in graph.values() if v["class_type"] == "RepeatImageBatch"]
-    assert sum(held) == 124   # black before, a soft ramp, the range, a ramp, black after
+    # only the range and a second each side render (90 frames, from 15): black, a soft ramp, the range, a ramp, black
+    assert sum(held) == 90 and graph["6"]["inputs"] == {"file": "h3take_projects/p/clips/c_t1.mp4", "first": 15, "last": 105}
+    assert graph["10"]["inputs"]["length"] == 90 and graph["10"]["inputs"]["hold_frames"] == 90
     # a range and a note without one: the whole take
     both = notes + [NOTES[1]]
     assert cf_region.from_notes({"notes": both}, CLIP, TAKE)["window"] is None
+
+
+def test_range_renders_its_part_and_splices_it_in():
+    take = dict(TAKE, frames=243)
+    notes = [{"id": "r1", "clip": "c1", "take": "t1", "frame": 150, "range": {"from": 150, "to": 179}, "status": "open",
+              "text": "she turns round", "shape": None}]
+    edit = cf_region.from_notes({"notes": notes}, CLIP, take)
+    graph = draft_graph()
+    for node in ("10", "80"):
+        graph[node]["inputs"]["length"] = 243
+    graph = cf_region.route(graph, {}, dict(CLIP, cf_region=edit))
+    assert cf_region.context_cut(edit, 243) == (120, 90)          # 30 frames + 2 x 24 = 78 -> 90 on the 5 + 17k grid
+    assert graph["6"]["inputs"]["first"] == 120 and graph["6"]["inputs"]["last"] == 210
+    assert graph["10"]["inputs"]["length"] == 90
+    # the source's frames 0-119 and 210-242 around the rendered part, at its size, with the whole take's sound
+    video = graph["18"]["inputs"]
+    loads = sorted((v["inputs"]["first"], v["inputs"]["last"]) for k, v in graph.items()
+                   if v["class_type"] == "H3LoadClip" and int(k) >= cf_region.SPLICE)
+    assert loads == [(0, 120), (0, 243), (210, 243)]
+    assert video["audio"] == [str(cf_region.SPLICE + 20), 1] and graph[video["images"][0]]["class_type"] == "ImageBatch"
+    assert not any(v["class_type"] == "H3SaveHold" for v in graph.values())
+    # the anchor frame is read where the note is in the take
+    anchor = [v["inputs"] for k, v in graph.items() if v["class_type"] == "H3LoadClip" and k == str(cf_region.ANCHOR)]
+    assert anchor == [{"file": "h3take_projects/p/clips/c_t1.mp4", "first": 150, "last": 151}]
+
+
+def test_range_at_the_start_and_short_takes():
+    at = lambda a, b, frames: cf_region.context_cut({"window": [a, b], "frames": frames}, frames)
+    assert at(0, 20, 243) == (0, 73)            # nothing before it: the part starts at frame 0
+    assert at(230, 243, 243) == (170, 73)       # at the end: the part ends on the last frame
+    assert at(10, 100, 124) is None             # the cut would save less than a step: the whole take
+    assert cf_region.context_cut({"window": None, "frames": 243}, 243) is None
 
 
 def test_untouched_without_notes():

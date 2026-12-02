@@ -1,4 +1,5 @@
 import { secondsToWanFrames, type ApiGraph } from "../workflow/build";
+import { styleLoraFile, styleLoraPrefix } from "./style-lora";
 import type { CapabilityBundle, Invocation } from "./types";
 import { assertCloudGraphPolicy, assertLocalGraphPolicy, assertRoutePolicy, localWorkflowClasses } from "./policy";
 import {buildHyperflowFirstLastFinish, buildHyperflowQuality, selectHyperflowTextFinish, type HyperflowQuality} from "./hyperflow-quality";
@@ -86,6 +87,8 @@ export function compileLocal(bundle: CapabilityBundle, invocation: Invocation,op
     }
     if (control.type === "select" && !control.options?.includes(value as string | number)) throw new Error(`Unsupported option: ${control.id}`);
     if (binding.transform === "seconds_to_wan_frames") value = secondsToWanFrames(Number(value), manifest.timing!.fps);
+    if (binding.transform === "style_lora_prefix") value = styleLoraPrefix(value);
+    if (binding.transform === "style_lora_file") value = styleLoraFile(value);
     if (binding.transform === "divide_native_scale") value = Number(value) / manifest.nativeScale!;
     /* Seconds of the source to load: the loader's own frame rate (force_rate) times the seconds, as its frame cap. */
     if (binding.transform === "seconds_to_loader_frames") value = Math.max(1, Math.round(Number(value) * Number(graph[binding.node].inputs.force_rate || 24)));

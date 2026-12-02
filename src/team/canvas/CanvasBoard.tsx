@@ -1,0 +1,463 @@
+/** Canvas mode's Workbench (, rule 81), set up as a workbench: pictures, videos and 3D cards on an infinite
+ *  canvas; blocks wired to them; results land to the right. Everything a block runs is an ordinary run of the shared
+ *  pipeline (`blocks.ts`), filed under this board, so it is also in the Library and in Jobs. */
+import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,type PointerEvent as ReactPointerEvent} from "react";
+import {ArrowLeft,BookmarkPlus,MoreHorizontal,Type,CircleHelp,Copy,Download,Info,LayoutGrid,Maximize2,Pipette,Scissors,Trash2,MousePointer2,Plus,Redo2,SquareDashed,StickyNote,Undo2,ImageDown} from "lucide-react";
+import {ContextMenu,WorkbenchTip,WorkbenchText,TextField,ResultSlot,SparkleLoader,chooseDeviceFiles,WorkbenchMedia,Button,Dialog,EmptyState,IconButton,Meta,Notice,PillMenu,ShimmerText,WorkbenchBar,WorkbenchCorner,WorkbenchDivider,WorkbenchFrame,WorkbenchMarquee,WorkbenchFloat,WorkbenchMenu,WorkbenchNote,WorkbenchNoteColors,WorkbenchStage,WorkbenchSwatch,WorkbenchTool,WorkbenchToolbar,WorkbenchWires,MediaViewer,fitView,toScreen,toWorld,zoomAt,type WorkbenchView,type WorkbenchWire,type WorkbenchPorts} from "../../ds";
+import type {CapabilityManifestV2} from "../../capabilities/types";
+import {assetUrl,postRun,type Call,type Project,type Worker,type Workspace} from "../api";
+import {composerReadyWorker} from "../state";
+import {copyItems,pasteItems,reorder,type Clip,reorderInput,addBlock,addItems,arrange,bounds,connect,connectProblem,disconnect,duplicate,growBlock,inputsOf,isBlock,isMedia,itemById,mediaSize,moveItems,newItemId,placeResults,placeSwatches,removeItems,updateItem,within,wrapSection,type BlockItem,type BlockType,type Board,type Item,type MediaItem,type NoteItem} from "./board";
+import {BLOCKS,materialParts,blockModel,blockModels,blockProblem,blockRunBodies,blockTask,pictureInputs} from "./blocks";
+import {uploadAsset} from "./boards-api";
+import {pictureSrc,viewRect,visibleItems} from "./viewport";
+import {MAX_STYLE_PICTURES,listStyles,markStyleTrained,saveStyle,styleAssetsHere,styleInputs,styleRun,type SavedStyle} from "./styles";
+import {MESH_FORMATS,type MeshFormat} from "../../image/mesh-export";
+import {turntable,viewsFrom3D} from "./PipelineActions";
+import {subjectForMesh,waitForRun} from "./subject";
+import {CanvasBlockCard,blockIcons,extraIcons} from "./CanvasBlockCard";
+import {readPalette} from "./palette";
+import {useMaterialDrop} from "./useMaterialDrop";
+import {TEXTURE_SCALES} from "./material-drop";
+import {useBoard} from "./useBoard";
+import {runWorking,useBoardRuns} from "./useBoardRuns";
+import {clipSeconds,useCanvasActions} from "./useCanvasActions";
+import type {DropperAspect} from "./blocks";
+
+const DROPPER_LABELS:Record<DropperAspect,string>={style:"Style",colors:"Colours",environment:"Setting"};
+
+/** Copied items (one per tab): pasted only into a board of the same project, whose assets they use. */
+let clipboard:{projectId:string;clip:Clip}|null=null;
+const TIP_KEY="cf.canvas.tip.material-drop";
+const OrbitPreview=lazy(()=>import("../../image/OrbitPreview").then(m=>({default:m.OrbitPreview})));
+type Menu={at:{x:number;y:number};world:{x:number;y:number};inputs:string[];kind:"handle"|"insert";/** The + handle the wire came from: it stays drawn to the menu. */from?:string};
+type Drag={kind:"resize";id:string;corner:"nw"|"ne"|"sw"|"se";start:{x:number;y:number};box:{x:number;y:number;w:number;h:number};keep:boolean}|{kind:"move";ids:string[];start:{x:number;y:number};last:{x:number;y:number};moved:boolean}|{kind:"marquee";start:{x:number;y:number};end:{x:number;y:number};add:boolean}|{kind:"wire";from:string;to:{x:number;y:number}};
+const SHORTCUTS:[string,string][]=[["Pan","Space + drag, middle or right drag, two-finger scroll, arrows"],["Zoom","Wheel, pinch, + and −"],["Fit all / selection / 100 %","Shift + 1 / 2 / 0"],["Modify the selected pictures","Q"],["Smart Dropper: sample a picture, then click the one to change","Y"],["Upload","I"],["Note","N"],["Section around the selection","Shift + S"],["Duplicate","Ctrl + D"],["Delete","Delete"],["Undo / Redo","Ctrl + Z / Ctrl + Shift + Z"],["Generate in a block","Ctrl + Enter"]];
+
+export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalogue,ready,workers,onBack}:{
+  workspace:Workspace;project:Project;call:Call;canEdit:boolean;boardId:string;title:string;
+  catalogue:CapabilityManifestV2[];/** Every ready capability. */ready:readonly CapabilityManifestV2[];workers:Worker[];onBack:()=>void;
+}){
+  const {state,change,checkpoint,undo,redo}=useBoard(call,workspace.id,boardId);
+  const board=state.status==="ready"?state.board:undefined;
+  const place=useCallback((update:(b:Board)=>Board)=>change(update,false),[change]);
+  const {runs,error:runsError}=useBoardRuns(call,workspace.id,boardId,board,place);
+  const [dropper,setDropper]=useState<{aspect:DropperAspect;source?:string}|null>(null);
+  const actions=useCanvasActions({board,change,runs,ready,catalogue,workers,call,workspaceId:workspace.id,projectId:project.id,boardId,onError:message=>setError(message)});
+  /* Material drop: carry a picture or a file onto a part of another picture (useMaterialDrop.tsx). */
+  const drop=useMaterialDrop({board,change,ready,workers,call,workspaceId:workspace.id,projectId:project.id,boardId,onError:message=>setError(message)});
+  /** Copy (Ctrl+C): kept for this tab; Paste (Ctrl+V) puts it at the pointer on a board of the same project. */
+  const copySelection=(ids:readonly string[])=>{if(board)clipboard={projectId:project.id,clip:copyItems(board,ids)};};
+  const pointerAt=useRef<{x:number;y:number}|null>(null);
+  /** The topmost picture under a world point. */
+  /** The pictures on screen, nearest to a point first (what a carried material may land on). */
+  const picturesInView=(near:{x:number;y:number;w?:number;h?:number},except?:string)=>board?visibleItems(board.items,viewRect(view,size()),new Set()).filter((i):i is MediaItem=>isMedia(i)&&i.kind==="image"&&i.id!==except)
+    .sort((a,b)=>Math.hypot(a.x-near.x,a.y-near.y)-Math.hypot(b.x-near.x,b.y-near.y)):[];
+  const pictureAt=(at:{x:number;y:number})=>board?[...board.items].reverse().find((i):i is MediaItem=>isMedia(i)&&i.kind==="image"&&at.x>=i.x&&at.x<=i.x+i.w&&at.y>=i.y&&at.y<=i.y+i.h):undefined;
+  const stage=useRef<HTMLDivElement>(null);
+  const [view,setView]=useState<WorkbenchView>({x:120,y:120,zoom:1}),[selected,setSelected]=useState<string[]>([]),[drag,setDrag]=useState<Drag|null>(null);
+  /* The … menu of a selection: where it opens and for which items. */
+  const [more,setMore]=useState<{x:number;y:number;ids:string[]}|null>(null);
+  const [tipOpen,setTipOpen]=useState(()=>{try{return !localStorage.getItem(TIP_KEY);}catch{return false;}});
+  const [menu,setMenu]=useState<Menu|null>(null),[query,setQuery]=useState(""),[editing,setEditing]=useState<string|null>(null),[hover,setHover]=useState<string|null>(null);
+  /* Saved styles: the workspace's named picture sets the Style block can learn from on any board. */
+  /* Where each block's ports sit (measured by the block), and what the pointer is over: wires land on their input row and wake. */
+  const [ports,setPorts]=useState<Record<string,WorkbenchPorts>>({}),[pointerOn,setPointerOn]=useState<string|null>(null);
+  const [styles,setStyles]=useState<SavedStyle[]>([]),[styleDialog,setStyleDialog]=useState<{blockId:string;assetIds:string[];name:string}|null>(null);
+  useEffect(()=>{void listStyles(call,workspace.id).then(setStyles).catch(()=>{});},[call,workspace.id]);
+  const [error,setError]=useState(""),[sending,setSending]=useState<string[]>([]),[uploading,setUploading]=useState(0),[viewer,setViewer]=useState<MediaItem|null>(null),[model3d,setModel3d]=useState<MediaItem|null>(null),[details,setDetails]=useState<MediaItem|null>(null),[help,setHelp]=useState(false);
+  const fitted=useRef(false),[pixels,setPixels]=useState<Record<string,string>>({});
+  const url=(item:MediaItem)=>assetUrl(workspace.id,item.assetId);
+  const size=()=>({w:stage.current?.clientWidth??1200,h:stage.current?.clientHeight??800});
+  const centre=()=>toWorld(view,{x:size().w/2,y:size().h/2});
+
+  /* Open where the work is (Shift+1), once. */
+  useEffect(()=>{if(!board||fitted.current)return;fitted.current=true;if(board.items.length)setView(fitView(bounds(board.items),size()));},[board]);
+
+  /* ── adding things ── */
+  async function addFiles(files:File[],at:{x:number;y:number}){
+    if(!canEdit)return;
+    const usable=files.filter(f=>/^(image|video)\//.test(f.type)||/\.(glb|gltf)$/i.test(f.name));
+    if(!usable.length){setError("Drop pictures, videos or .glb 3D files.");return;}
+    setUploading(n=>n+usable.length);
+    let x=at.x;
+    for(const f of usable){
+      try{
+        const asset=await uploadAsset(call,workspace.id,project.id,f);
+        const kind=f.type.startsWith("video/")?"video":f.type.startsWith("image/")?"image":"model";
+        const aspect=kind==="model"?1:await measure(assetUrl(workspace.id,asset.id),kind);
+        const box={x,y:at.y,...mediaSize(aspect)};x+=box.w+24;
+        const item:MediaItem={id:newItemId("m"),kind,assetId:asset.id,name:f.name.replace(/\.[^.]+$/,""),...box};
+        change(b=>addItems(b,[item]));setSelected([item.id]);
+      }catch(e){setError((e as Error).message);}
+      finally{setUploading(n=>n-1);}
+    }
+  }
+  const chooseFiles=(at?:{x:number;y:number})=>{const where=at??centre();void chooseDeviceFiles({accept:"image/*,video/*,.glb,.gltf",multiple:true}).then(files=>{if(files.length)void addFiles(files,where);});};
+  useEffect(()=>{
+    const paste=(event:ClipboardEvent)=>{if(isTyping(event.target))return;const files=[...event.clipboardData?.files??[]];if(files.length){event.preventDefault();void addFiles(files,centre());}};
+    window.addEventListener("paste",paste);return()=>window.removeEventListener("paste",paste);
+  });
+  const autoSend=useRef<string|null>(null);
+  function newBlock(type:BlockType,inputs:string[],at?:{x:number;y:number},prompt="",run=false){
+    if(!board)return;
+    let id="";change(b=>{const made=addBlock(b,type,inputs,at,prompt);id=made.id;return made.board;});
+    setSelected([id]);setMenu(null);setQuery("");
+    if(run)autoSend.current=id;
+  }
+  /* Words typed into the + handle menu make the block and run it at once. */
+  useEffect(()=>{const id=autoSend.current,block=id&&board?itemById(board,id):undefined;if(isBlock(block)){autoSend.current=null;void send(block);}},[board]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* Free text (key T): placed at the centre, typed straight away. */
+  const addText=()=>{const c=centre(),id=newItemId("t");change(b=>addItems(b,[{id,kind:"text",text:"",x:c.x-160,y:c.y-30,w:320,h:60}]));setSelected([id]);setEditing(id);};
+  const addNote=()=>{const c=centre(),id=newItemId("n");change(b=>addItems(b,[{id,kind:"note",text:"",x:c.x-110,y:c.y-70,w:220,h:140}]));setSelected([id]);setEditing(id);};
+
+  /* ── running blocks ── */
+  const modelFor=(block:BlockItem,inputs:MediaItem[])=>{const task=blockTask(block,inputs);return task&&task!=="palette"?blockModel(task,ready,inputs,block.model):undefined;};
+  async function send(block:BlockItem){
+    if(!board||sending.includes(block.id))return;
+    const wired=inputsOf(board,block.id),inputs=styleInputs(block,pictureInputs(block,wired),styles),task=blockTask(block,inputs),model=modelFor(block,inputs);
+    if(blockProblem(block,inputs,model))return;
+    setSending(s=>[...s,block.id]);setError("");
+    try{
+      if(task==="palette"){const colors=await readPalette(url(inputs[0]),6);change(b=>placeSwatches(b,block.id,colors));return;}
+      /* New view of a 3D card: render its angles here (Studio's True angles views); with its picture wired too, each render
+         is repainted on the image editor to look like the picture (True angles' own instruction). */
+      if(task==="model.views"){
+        const mesh=inputs.find(item=>item.kind==="model")!,picture=inputs.find(item=>item.kind==="image");
+        const made=await viewsFrom3D({modelUrl:url(mesh),pictureId:picture?.assetId,viewSet:String(block.params.views??"four"),method:block.params.subject==="person"?"turnaround":"repaint",block,
+          context:{catalogue,ready,workers,call,workspaceId:workspace.id,projectId:project.id,threadId:boardId}});
+        const place=(part:Omit<typeof made,"later">)=>{
+          if(part.renders.length)change(b=>placeResults(b,part.renders.map(render=>({runId:`render-${render.assetId}`,blockId:block.id,assetId:render.assetId,kind:"image" as const,aspect:1,name:render.label}))));
+          if(part.runs.length)change(b=>{const current=itemById(b,block.id);return isBlock(current)?updateItem<BlockItem>(b,block.id,{runs:[...current.runs,...part.runs.map(r=>r.id)],labels:{...current.labels,...Object.fromEntries(part.runs.map(r=>[r.id,r.label]))}}):b;},false);
+        };
+        place(made);
+        /* A turnaround's pictures come once its clip is made; the block is free for another press meanwhile. */
+        made.later?.then(place,e=>setError((e as Error).message));
+        return;
+      }
+      /* Animate › Turntable: a 3D card and its picture make one full turn, as the subject of the picture. */
+      const mesh=wired.find(item=>item.kind==="model"),still=wired.find(item=>item.kind==="image");
+      if(block.block==="animate"&&block.params.mode==="turntable"&&mesh&&still){
+        const made=await turntable({modelUrl:url(mesh),pictureId:still.assetId,context:{catalogue,ready,workers,call,workspaceId:workspace.id,projectId:project.id,threadId:boardId}});
+        change(b=>{const current=itemById(b,block.id);return isBlock(current)?updateItem<BlockItem>(b,block.id,{runs:[...current.runs,made.id],labels:{...current.labels,[made.id]:"Turntable"}}):b;},false);
+        return;
+      }
+      if(!model)return;
+      /* Style with a saved style: trains once, then loads the trained LoRA (styles.ts styleRun). */
+      const savedStyle=block.block==="style"?styles.find(style=>style.id===block.params.style):undefined;
+      const plan=styleRun(savedStyle,model,ready,(m,preferred)=>composerReadyWorker(m,workers,undefined,preferred)),workerId=plan.workerId;
+      if(!workerId)throw new Error("No worker is ready for this model. Open Models to set it up.");
+      /* Continue video: the clip model starts from the source clip's last frame. */
+      /* Make 3D: the picture's subject alone, on white (subject.ts), as the Simple chat's Make 3D sends it. */
+      /* Replace subject: the swap takes clips of its Length range (OpenJutsu: 5 to 15 s); say so before a render is spent. */
+      if(task==="video.replace"){
+        const clip=inputs.find(item=>item.kind==="video"),least=model.controls.find(control=>control.id==="seconds")?.min;
+        const seconds=clip&&least?await clipSeconds(url(clip)):0;
+        if(least&&seconds&&seconds<least-0.05)throw new Error(`Replace subject needs a clip of at least ${least} s; this one is ${seconds.toFixed(1)} s. Continue the clip first, or use a longer one.`);
+      }
+      /* Style training a saved style: its pictures, copied into this project when they live in another one. */
+      if(savedStyle&&plan.trains){const ids=await styleAssetsHere(call,workspace.id,project.id,savedStyle);ids.forEach((assetId,index)=>{if(inputs[index])inputs[index]={...inputs[index],assetId};});}
+      /* A wired 3D card is the picture of its current camera view: rendered here, with its own texture. */
+      const pictures=await Promise.all(inputs.map(async(item,index)=>wired[index]?.kind!=="model"?item:{...item,assetId:await actions.cardPicture(wired[index])}));
+      const runInputs=block.block==="extend"?[await actions.continueFrame(inputs[0])]
+        :task==="model.from-image"?[{...inputs[0],assetId:await subjectForMesh(inputs[0].assetId,{ready,workers,call,workspaceId:workspace.id,projectId:project.id})}]:pictures;
+      const bodies=blockRunBodies(block,runInputs,plan.model,catalogue,{projectId:project.id,workerId,idempotencyKey:crypto.randomUUID(),threadId:boardId,seed:Math.floor(Math.random()*2147483647),styleKey:plan.styleKey});
+      const made:string[]=[];
+      for(const body of bodies)made.push((await postRun(call,workspace.id,body)).id);
+      /* A saved style's training run, once it succeeded, is recorded on the style: later uses skip the training. */
+      if(savedStyle&&plan.trains&&made[0])void waitForRun(call,workspace.id,{id:made[0],state:"queued"} as Parameters<typeof waitForRun>[2])
+        .then(run=>run.state==="succeeded"?markStyleTrained(call,workspace.id,savedStyle.id,run.id):undefined)
+        .then(trained=>{if(trained)setStyles(list=>list.map(style=>style.id===savedStyle.id?{...style,trained}:style));},()=>{});
+      /* Key frames (3-4 pictures) and Continue end as one clip: the board joins the parts in order. */
+      if(block.block==="extend")actions.startChain(block,[`asset:${inputs[0].assetId}`,...made],Object.fromEntries(made.map(id=>[id,"Continuation"])));
+      else if(block.block==="animate"&&made.length>1)actions.startChain(block,made,Object.fromEntries(made.map((id,index)=>[id,`Key frames ${index+1} to ${index+2}`])));
+      /* Extract › Material: each result is named after the material it shows. */
+      const parts=block.block==="extract"&&block.params.tab==="material"?materialParts(block.prompt):[];
+      const labels=parts.length===made.length?Object.fromEntries(made.map((id,index)=>[id,parts[index]])):{};
+      change(b=>{const current=itemById(b,block.id);return isBlock(current)?updateItem<BlockItem>(b,block.id,{runs:[...current.runs,...made],labels:{...current.labels,...labels}}):b;},false);
+    }catch(e){setError((e as Error).message);}
+    finally{setSending(s=>s.filter(id=>id!==block.id));}
+  }
+
+  /* ── pointer: move, marquee, wires ── */
+  const world=(event:{clientX:number;clientY:number})=>{const r=stage.current!.getBoundingClientRect();return toWorld(view,{x:event.clientX-r.left,y:event.clientY-r.top});};
+  const local=(event:{clientX:number;clientY:number})=>{const r=stage.current!.getBoundingClientRect();return {x:event.clientX-r.left,y:event.clientY-r.top};};
+  const itemAt=(event:{clientX:number;clientY:number},except?:string)=>document.elementsFromPoint(event.clientX,event.clientY).map(el=>(el as HTMLElement).closest<HTMLElement>("[data-item]")?.dataset.item).find(id=>id&&id!==except);
+  function pressItem(event:ReactPointerEvent<HTMLDivElement>,item:Item){
+    if(event.button!==0||!canEdit||editing===item.id)return;
+    if((event.target as HTMLElement).closest("input,textarea,select,button,[role=tab],[role=menu],.ds-thumb,canvas"))return;
+    event.stopPropagation();
+    /* Smart Dropper (Y): first the picture to sample, then the picture to change. */
+    if(dropper&&isMedia(item)&&item.kind==="image"){
+      if(!dropper.source){setDropper({...dropper,source:item.id});setSelected([item.id]);return;}
+      if(dropper.source!==item.id){const source=itemById(board!,dropper.source);if(isMedia(source))void actions.runPicture(dropper.aspect,item,[item,source],DROPPER_LABELS[dropper.aspect]);setSelected([item.id]);if(!event.shiftKey)setDropper(null);return;}
+    }
+    const ids=event.shiftKey?(selected.includes(item.id)?selected.filter(id=>id!==item.id):[...selected,item.id]):selected.includes(item.id)?selected:[item.id];
+    setSelected(ids);setEditing(null);setMenu(null);
+    if(!event.shiftKey){const p=world(event);checkpoint();setDrag({kind:"move",ids,start:p,last:p,moved:false});}
+  }
+  function pressBackground(event:ReactPointerEvent<HTMLDivElement>){
+    if(event.button!==0)return;
+    setMenu(null);setEditing(null);
+    const p=local(event);setDrag({kind:"marquee",start:p,end:p,add:event.shiftKey});
+    if(!event.shiftKey)setSelected([]);
+  }
+  function pressPlus(event:ReactPointerEvent<HTMLButtonElement>,item:Item){
+    if(!canEdit)return;
+    setSelected(s=>s.includes(item.id)?s:[item.id]);setDrag({kind:"wire",from:item.id,to:world(event)});
+  }
+  useEffect(()=>{
+    if(!drag)return;
+    const move=(event:PointerEvent)=>{
+      if(drag.kind==="resize"){
+        /* Corners resize; pictures, clips and 3D cards keep their shape. */
+        const p=world(event),dx=p.x-drag.start.x,dy=p.y-drag.start.y,left=drag.corner.endsWith("w"),top=drag.corner.startsWith("n");
+        let w=Math.max(48,drag.box.w+(left?-dx:dx)),h=Math.max(48,drag.box.h+(top?-dy:dy));
+        if(drag.keep){const ratio=drag.box.w/drag.box.h;if(Math.abs(dx)>=Math.abs(dy))h=w/ratio;else w=h*ratio;}
+        change(b=>updateItem(b,drag.id,{w:Math.round(w),h:Math.round(h),x:Math.round(left?drag.box.x+drag.box.w-w:drag.box.x),y:Math.round(top?drag.box.y+drag.box.h-h:drag.box.y)}),false);
+      }
+      else if(drag.kind==="move"){const p=world(event),dx=p.x-drag.last.x,dy=p.y-drag.last.y;change(b=>moveItems(b,drag.ids,dx,dy),false);setDrag({...drag,last:p,moved:true});setHover(drag.ids.length===1?itemAt(event,drag.ids[0])??null:null);
+        const carried=drag.ids.length===1&&board?itemById(board,drag.ids[0]):undefined,under=itemAt(event,drag.ids[0]),target=under&&board?itemById(board,under):undefined;
+        /* Carrying a picture may end in a material drop: from its first move the pictures in view are read, nearest first. */
+        if(!drag.moved&&isMedia(carried)&&carried.kind==="image")drop.prefetch(picturesInView(carried,carried.id));
+        drop.over(isMedia(carried)&&carried.kind==="image"&&isMedia(target)?target:undefined,p);}
+      else if(drag.kind==="marquee")setDrag({...drag,end:local(event)});
+      else {setDrag({...drag,to:world(event)});setHover(itemAt(event,drag.from)??null);}
+    };
+    const up=(event:PointerEvent)=>{
+      setDrag(null);setHover(null);
+      if(!board)return;
+      /* A picture let go on a part of another picture is a material drop; it goes back where it was. */
+      const carried=drag.kind==="move"&&drag.ids.length===1?itemById(board,drag.ids[0]):undefined;
+      if(drag.kind==="move"&&drag.moved&&drop.hovering&&isMedia(carried)){change(b=>moveItems(b,drag.ids,drag.start.x-drag.last.x,drag.start.y-drag.last.y),false);void drop.release(carried.assetId);return;}
+      if(drag.kind==="move"&&drag.moved&&drag.ids.length===1){
+        /* A picture dropped on a block is wired into it and goes back where it was. */
+        const target=itemAt(event,drag.ids[0]);
+        if(target&&!connectProblem(board,drag.ids[0],target)){change(b=>connect(moveItems(b,drag.ids,drag.start.x-drag.last.x,drag.start.y-drag.last.y),drag.ids[0],target),false);}
+      }
+      if(drag.kind==="marquee"){
+        const a=toWorld(view,drag.start),b=toWorld(view,drag.end),hit=within(board,{x:a.x,y:a.y,w:b.x-a.x,h:b.y-a.y});
+        if(Math.abs(drag.end.x-drag.start.x)+Math.abs(drag.end.y-drag.start.y)>4)setSelected(s=>drag.add?[...new Set([...s,...hit])]:hit);
+      }
+      if(drag.kind==="wire"){
+        const target=itemAt(event,drag.from);
+        if(target&&isBlock(itemById(board,target))){change(b=>connect(b,drag.from,target));return;}
+        const inputs=[...new Set([drag.from,...selected])].filter(id=>isMedia(itemById(board,id)));
+        setMenu({at:local(event),world:drag.to,inputs,kind:"handle",from:drag.from});
+      }
+    };
+    window.addEventListener("pointermove",move);window.addEventListener("pointerup",up,{once:true});
+    return()=>{window.removeEventListener("pointermove",move);window.removeEventListener("pointerup",up);};
+  });
+
+  /* ── keys ── */
+  useEffect(()=>{
+    const key=(event:KeyboardEvent)=>{
+      if(isTyping(event.target)||!board||viewer||model3d||details||help)return;
+      const mod=event.ctrlKey||event.metaKey,k=event.key.toLowerCase();
+      const media=selected.filter(id=>isMedia(itemById(board,id)));
+      const run=(fn:()=>void)=>{event.preventDefault();fn();};
+      if(mod&&k==="z")return run(event.shiftKey?redo:undo);
+      if(mod&&k==="y")return run(redo);
+      if(mod&&k==="d"&&selected.length)return run(()=>{let ids:string[]=[];change(b=>{const r=duplicate(b,selected);ids=r.ids;return r.board;});setTimeout(()=>setSelected(ids));});
+      if(mod&&k==="a")return run(()=>setSelected(board.items.map(i=>i.id)));
+      if(mod&&k==="c"&&selected.length)return run(()=>copySelection(selected));
+      if(mod&&k==="v"&&canEdit&&clipboard?.projectId===project.id)return run(()=>{const at=pointerAt.current??centre();let made:string[]=[];change(b=>{const r=pasteItems(b,clipboard!.clip,at);made=r.ids;return r.board;});setTimeout(()=>setSelected(made));});
+      if(mod)return;
+      if(event.shiftKey&&event.code==="Digit1")return run(()=>setView(fitView(bounds(board.items),size())));
+      if(event.shiftKey&&event.code==="Digit2"&&selected.length)return run(()=>setView(fitView(bounds(board.items.filter(i=>selected.includes(i.id))),size())));
+      if(event.shiftKey&&event.code==="Digit0")return run(()=>setView(v=>zoomAt(v,{x:size().w/2,y:size().h/2},1/v.zoom)));
+      if(event.shiftKey&&k==="s"&&selected.length&&canEdit)return run(()=>change(b=>wrapSection(b,selected).board));
+      if(k==="+"||k==="=")return run(()=>setView(v=>zoomAt(v,{x:size().w/2,y:size().h/2},1.2)));
+      if(k==="-")return run(()=>setView(v=>zoomAt(v,{x:size().w/2,y:size().h/2},1/1.2)));
+      if(k.startsWith("arrow"))return run(()=>setView(v=>({...v,x:v.x+(k==="arrowleft"?60:k==="arrowright"?-60:0),y:v.y+(k==="arrowup"?60:k==="arrowdown"?-60:0)})));
+      if(!canEdit)return;
+      if(event.key==="]"&&selected.length)return run(()=>change(b=>reorder(b,selected,"front")));
+      if(event.key==="["&&selected.length)return run(()=>change(b=>reorder(b,selected,"back")));
+      if((k==="delete"||k==="backspace")&&selected.length)return run(()=>{change(b=>removeItems(b,selected));setSelected([]);});
+      if(k==="escape")return run(()=>{setSelected([]);setMenu(null);setDropper(null);});
+      if(k==="y")return run(()=>setDropper(d=>d?null:{aspect:"style"}));
+      if(k==="q")return run(()=>newBlock("modify",media.slice(0,4),media.length?undefined:centre()));
+      if(k==="n")return run(addNote);
+      if(k==="t")return run(addText);
+      if(k==="i")return run(()=>chooseFiles());
+    };
+    window.addEventListener("keydown",key);return()=>window.removeEventListener("keydown",key);
+  });
+
+  const wires=useMemo<WorkbenchWire[]>(()=>board?board.edges.flatMap(edge=>{
+    const a=itemById(board,edge.from),b=itemById(board,edge.to);if(!a||!b)return [];
+    /* Only wires into a block are drawn; results sit beside what made them without a line. */
+    if(!isBlock(b))return [];
+    const active=isBlock(a)?false:isBlock(b)&&b.runs.some(id=>runWorking(runs.find(r=>r.id===id)));
+    /* Into its own input row (design B); before the block has measured itself, its middle. */
+    const row=board.edges.filter(e=>e.to===b.id&&isMedia(itemById(board,e.from))).findIndex(e=>e.id===edge.id),port=ports[b.id]?.inputs[row];
+    const awake=[a.id,b.id].some(id=>selected.includes(id)||id===pointerOn);
+    return [{id:edge.id,from:{x:a.x+a.w,y:a.y+a.h/2},to:{x:b.x,y:b.y+(port??b.h/2)},active,awake}];
+  }):[],[board,runs,ports,selected,pointerOn]);
+  const wireSource=drag?.kind==="wire"?drag.from:menu?.from;
+  const wireFrom=wireSource&&board?itemById(board,wireSource):undefined,wireTo=drag?.kind==="wire"?drag.to:menu?.from?menu.world:undefined;
+
+  if(state.status==="loading")return <div className="cf-canvas__stage"><EmptyState stage plain title="Opening the board" text="Laying out its pictures and blocks."/></div>;
+  if(state.status==="failed")return <EmptyState stage title="This board did not open" text={state.error} action={<Button variant="primary" onClick={onBack}>Back to boards</Button>}/>;
+  const b=state.board,single=selected.length===1?itemById(b,selected[0]):undefined;
+  const chosen=b.items.filter(i=>selected.includes(i.id)),pic=single&&isMedia(single)?single:undefined,note=single?.kind==="note"&&canEdit?single:undefined;
+  /* A single block or section gets a floating …. */
+  const solo=single&&(isBlock(single)||single.kind==="section")&&canEdit?single:undefined;
+  const box=chosen.length>1||pic||note||solo?bounds(chosen):undefined,top=box?toScreen(view,{x:box.x+box.w/2,y:box.y}):undefined,bottom=box?toScreen(view,{x:0,y:box.y+box.h}).y:0;
+  const stylePictures=chosen.filter((item):item is MediaItem=>isMedia(item)&&item.kind==="image");
+  const multi=top&&(chosen.length>1&&canEdit||pic||note||solo)?(top.y-30>=110?{x:top.x,y:top.y-30,below:false}:{x:top.x,y:bottom+32,below:true}):undefined;
+  const moreButton=(ids:string[])=><IconButton label="More" onClick={event=>{const r=event.currentTarget.getBoundingClientRect();setMore({x:r.left,y:r.bottom+6,ids});}}><MoreHorizontal size={16}/></IconButton>;
+  const moreItems=(ids:string[])=>[
+    {id:"section",label:"Wrap in section",shortcut:"Shift+S",onSelect:()=>change(x=>wrapSection(x,ids).board)},
+    {id:"front",label:"Bring to front",shortcut:"]",onSelect:()=>change(x=>reorder(x,ids,"front"))},
+    {id:"back",label:"Send to back",shortcut:"[",onSelect:()=>change(x=>reorder(x,ids,"back"))},
+    {id:"copy",label:"Copy",shortcut:"Ctrl+C",onSelect:()=>copySelection(ids)},
+    {id:"duplicate",label:"Duplicate",shortcut:"Ctrl+D",onSelect:()=>{let made:string[]=[];change(x=>{const r=duplicate(x,ids);made=r.ids;return r.board;});setTimeout(()=>setSelected(made));}},
+    {id:"delete",label:"Delete",shortcut:"Del",danger:true,onSelect:()=>{change(x=>removeItems(x,ids));setSelected([]);}},
+  ];
+  /* Rule 62: a run still being made holds the spot where its result will land. */
+  const pending=b.items.flatMap(i=>isBlock(i)||isMedia(i)?(i.runs??[]).filter(id=>{const r=runs.find(x=>x.id===id);return !r||runWorking(r);}).map(id=>({runId:id,blockId:i.id,assetId:`pending-${id}`,kind:"image" as const,aspect:1})):[]);
+  const ghosts=pending.length?placeResults(b,pending).items.slice(b.items.length).filter(isMedia):[];
+  const failed=runs.find(run=>run.state==="failed"&&b.items.some(i=>isBlock(i)&&i.runs.at(-1)===run.id));
+  const blockItems=BLOCKS.map(def=>({id:def.type,label:def.label,line:def.line,icon:blockIcons[def.type]}));
+  const queryRun=()=>{if(!menu)return;const words=query.trim();newBlock(menu.inputs.length?"modify":"create",menu.inputs,menu.world,words,true);};
+
+  return <div className="cf-canvas__stage" ref={stage} onPointerMove={event=>{pointerAt.current=world(event);}}>
+    <WorkbenchStage label={`Board ${title}`} view={view} onView={setView} onBackgroundPointerDown={pressBackground}
+      onDropFiles={(files,at)=>{if(drop.hovering&&files.length===1&&files[0].type.startsWith("image/")){void drop.release(files[0]);return;}void addFiles(files,at);}}
+      onDragAt={at=>{if(at&&!drop.hovering)drop.prefetch(picturesInView(at));drop.over(at?pictureAt(at):undefined,at??{x:0,y:0});}}
+      onDropAsset={async(assetId,at)=>{const kind="image",aspect=await measure(assetUrl(workspace.id,assetId),kind).catch(()=>1),id=newItemId("m");change(x=>addItems(x,[{id,kind,assetId,x:at.x,y:at.y,...mediaSize(aspect)}]));setSelected([id]);}}
+      overlay={<>
+        <WorkbenchCorner place="top-left">
+          <IconButton label="Back to boards" onClick={onBack}><ArrowLeft size={16}/></IconButton>
+          <Meta>{title}</Meta>
+          {state.saving&&<Meta><ShimmerText>Saving</ShimmerText></Meta>}
+        </WorkbenchCorner>
+        {canEdit&&<WorkbenchCorner place="top"><WorkbenchBar label="Tools">
+          <WorkbenchTool label="Insert" shortcut="I" active={menu?.kind==="insert"} onClick={()=>setMenu(m=>m?.kind==="insert"?null:{kind:"insert",at:{x:size().w/2-150,y:64},world:centre(),inputs:selected.filter(id=>isMedia(itemById(b,id)))})}><Plus size={16}/></WorkbenchTool>
+          <WorkbenchDivider/>
+          <WorkbenchTool label="Select" shortcut="Esc" active={!menu} onClick={()=>setMenu(null)}><MousePointer2 size={16}/></WorkbenchTool>
+          <WorkbenchTool label="Text" shortcut="T" onClick={addText}><Type size={16}/></WorkbenchTool>
+          <WorkbenchTool label="Note" shortcut="N" onClick={addNote}><StickyNote size={16}/></WorkbenchTool>
+          <WorkbenchTool label="Section" shortcut="Shift + S" onClick={()=>{if(selected.length)change(x=>wrapSection(x,selected).board);}}><SquareDashed size={16}/></WorkbenchTool>
+          <WorkbenchTool label="Smart Dropper" shortcut="Y" active={!!dropper} onClick={()=>setDropper(d=>d?null:{aspect:"style"})}><Pipette size={16}/></WorkbenchTool>
+          {dropper&&<PillMenu label={DROPPER_LABELS[dropper.aspect]} name="Copy" align="left" value={dropper.aspect} onPick={id=>setDropper(d=>d&&{...d,aspect:id as DropperAspect})}
+            items={(Object.keys(DROPPER_LABELS) as DropperAspect[]).map(id=>({id,label:DROPPER_LABELS[id]}))}/>}
+          <WorkbenchDivider/>
+          <WorkbenchTool label="Undo" shortcut="Ctrl + Z" onClick={undo}><Undo2 size={16}/></WorkbenchTool>
+          <WorkbenchTool label="Redo" shortcut="Ctrl + Shift + Z" onClick={redo}><Redo2 size={16}/></WorkbenchTool>
+        </WorkbenchBar></WorkbenchCorner>}
+        <WorkbenchCorner place="top-right">
+          {uploading>0&&<Meta><ShimmerText>Uploading</ShimmerText></Meta>}
+          <PillMenu label={`${Math.round(view.zoom*100)}%`} name="Zoom" onPick={id=>{const c={x:size().w/2,y:size().h/2};
+            if(id==="in")setView(v=>zoomAt(v,c,1.2));if(id==="out")setView(v=>zoomAt(v,c,1/1.2));if(id==="fit")setView(fitView(bounds(b.items),size()));if(id==="100")setView(v=>zoomAt(v,c,1/v.zoom));}}
+            items={[{id:"in",label:"Zoom in"},{id:"out",label:"Zoom out"},{id:"fit",label:"Zoom to fit"},{id:"100",label:"Zoom to 100%"}]}/>
+        </WorkbenchCorner>
+        {/* The material drop has no button: a new board with two pictures says once how it works. */}
+        {tipOpen&&drop.can&&b.items.filter(i=>isMedia(i)&&i.kind==="image").length>=2&&<WorkbenchCorner place="bottom-left">
+          <WorkbenchTip title="Material drop" text="Drag a material picture onto a part of another picture. The part lights up (Tab or the wheel for a larger part); let go and only that part takes the material." onClose={()=>{setTipOpen(false);try{localStorage.setItem(TIP_KEY,"1");}catch{/* private mode */}}}/>
+        </WorkbenchCorner>}
+        <WorkbenchCorner place="bottom-right"><IconButton label="Keyboard shortcuts" onClick={()=>setHelp(true)}><CircleHelp size={16}/></IconButton></WorkbenchCorner>
+        {multi&&!drag&&pic&&<WorkbenchFloat x={multi.x} y={multi.y} below={multi.below}><WorkbenchToolbar label="Picture tools">
+            <Button variant="ghost" onClick={()=>pic.kind==="model"?setModel3d(pic):setViewer(pic)}>View</Button>
+            {pic.kind==="model"?<PillMenu label="Download" name="Download as" align="left" items={MESH_FORMATS.map(f=>({id:f.id,label:f.label}))}
+              onPick={id=>void import("../../image/mesh-export").then(m=>m.downloadMesh(url(pic),id as MeshFormat,pic.name??"model")).catch(e=>setError((e as Error).message))}/>
+            :<IconButton label="Download" onClick={()=>{const a=document.createElement("a");a.href=url(pic);a.download=pic.name??"download";a.click();}}><Download size={16}/></IconButton>}
+            {canEdit&&pic.kind==="image"&&actions.pictureModel("upscale",[pic])&&<IconButton label="Upscale" onClick={()=>void actions.runPicture("upscale",pic,[pic],"Upscaled")}><Maximize2 size={16}/></IconButton>}
+            {canEdit&&pic.kind==="image"&&actions.pictureModel("cutout",[pic])&&<IconButton label="Remove background" onClick={()=>void actions.runPicture("cutout",pic,[pic],"Cut out")}><Scissors size={16}/></IconButton>}
+            {canEdit&&pic.kind==="video"&&<IconButton label="Save frame to canvas" onClick={()=>{const clip=document.querySelector<HTMLVideoElement>(`[data-item="${pic.id}"] video`);void actions.saveFrame(pic,clip?.currentTime??0);}}><ImageDown size={16}/></IconButton>}
+            {canEdit&&drop.dropOf(pic)&&<PillMenu label="Texture scale" name="Texture scale" align="left" items={TEXTURE_SCALES.filter(s=>s.value!==drop.dropOf(pic)!.record.scale).map(s=>({id:String(s.value),label:s.label}))} onPick={id=>drop.rescale(pic,Number(id))}/>}
+            <IconButton label="Details" onClick={()=>setDetails(pic)}><Info size={16}/></IconButton>
+            {canEdit&&moreButton([pic.id])}
+          </WorkbenchToolbar></WorkbenchFloat>}
+        {multi&&!drag&&note&&<WorkbenchFloat x={multi.x} y={multi.y} below={multi.below}><WorkbenchToolbar label="Note tools">
+          <WorkbenchNoteColors value={note.color} onChange={color=>change(x=>updateItem<NoteItem>(x,note.id,{color}))}/>
+        </WorkbenchToolbar></WorkbenchFloat>}
+        {multi&&!drag&&!pic&&!note&&!solo&&<WorkbenchFloat x={multi.x} y={multi.y} below={multi.below}><WorkbenchToolbar label="Selection tools">
+          {/* Styles: 2 to 30 selected pictures become a named style any Style block can learn from. */}
+          {stylePictures.length>=2&&stylePictures.length===chosen.length&&stylePictures.length<=MAX_STYLE_PICTURES&&<IconButton label="Save as style" onClick={()=>setStyleDialog({blockId:"",assetIds:stylePictures.map(item=>item.assetId),name:""})}><BookmarkPlus size={16}/></IconButton>}
+          <IconButton label="Arrange" onClick={()=>change(x=>arrange(x,selected))}><LayoutGrid size={16}/></IconButton>
+          <IconButton label="Section" onClick={()=>change(x=>wrapSection(x,selected).board)}><SquareDashed size={16}/></IconButton>
+          <IconButton label="Duplicate" onClick={()=>{let ids:string[]=[];change(x=>{const r=duplicate(x,selected);ids=r.ids;return r.board;});setTimeout(()=>setSelected(ids));}}><Copy size={16}/></IconButton>
+          <IconButton label="Delete" onClick={()=>{change(x=>removeItems(x,selected));setSelected([]);}}><Trash2 size={16}/></IconButton>
+          {moreButton(selected)}
+        </WorkbenchToolbar></WorkbenchFloat>}
+        {multi&&!drag&&solo&&<WorkbenchFloat x={multi.x} y={multi.y} below={multi.below}><WorkbenchToolbar label={isBlock(solo)?"Block tools":"Section tools"}>{moreButton([solo.id])}</WorkbenchToolbar></WorkbenchFloat>}
+        {more&&<ContextMenu x={more.x} y={more.y} items={moreItems(more.ids)} onClose={()=>setMore(null)}/>}
+        {drag?.kind==="marquee"&&<WorkbenchMarquee x={drag.start.x} y={drag.start.y} w={drag.end.x-drag.start.x} h={drag.end.y-drag.start.y}/>}
+        {menu&&<WorkbenchMenu at={menu.at} label={menu.kind==="insert"?"Insert":"Add a block"} tiles={menu.kind==="insert"}
+          query={menu.kind==="handle"?{value:query,onChange:setQuery,placeholder:"What are you creating?",onSubmit:queryRun}:undefined}
+          rows={menu.kind==="insert"?[{id:"upload",label:"Upload a file",shortcut:"I",icon:extraIcons.upload}]:undefined}
+          items={blockItems.filter(item=>{const def=BLOCKS.find(d=>d.type===item.id)!,kinds=menu.inputs.map(id=>itemById(b,id)?.kind);
+            return !kinds.length?menu.kind==="insert"||def.max===0||item.id==="animate":def.max>0&&kinds.every(k=>def.accepts.includes(k as never))&&(item.id!=="iterate"||kinds.includes("video"));})}
+          onClose={()=>{setMenu(null);setQuery("");}}
+          onPick={id=>{if(id==="upload"){setMenu(null);chooseFiles(menu.world);return;}newBlock(id as BlockType,menu.inputs,menu.kind==="handle"?menu.world:menu.inputs.length?undefined:{x:menu.world.x-160,y:menu.world.y-150},query.trim());}}/>}
+        {!b.items.length&&!uploading&&<div className="cf-canvas__empty"><EmptyState title="Start your board" text="Drop or paste pictures, videos or 3D files anywhere, or start from words."
+          action={canEdit?<Button variant="primary" onClick={()=>newBlock("create",[],{x:centre().x-160,y:centre().y-150})}>Create a picture</Button>:undefined}/></div>}
+      </>}>
+      <WorkbenchWires wires={wires} onRemove={canEdit?id=>change(x=>disconnect(x,id)):undefined}
+        draft={wireFrom&&wireTo?{from:{x:wireFrom.x+wireFrom.w,y:wireFrom.y+wireFrom.h/2},to:wireTo}:undefined}/>
+      {ghosts.map(ghost=><WorkbenchFrame key={ghost.id} x={ghost.x} y={ghost.y} w={ghost.w} h={ghost.h} kind="media" label="Generating"><ResultSlot status={<SparkleLoader size="sm" label="Generating"/>}><ShimmerText>Generating</ShimmerText></ResultSlot></WorkbenchFrame>)}
+      {visibleItems(b.items,viewRect(view,size()),new Set([...selected,...(drag?.kind==="move"?drag.ids:[])])).map(item=>{
+        const resize=canEdit&&!isBlock(item)?(corner:"nw"|"ne"|"sw"|"se",event:ReactPointerEvent<HTMLElement>)=>{checkpoint();setDrag({kind:"resize",id:item.id,corner,start:world(event),box:{x:item.x,y:item.y,w:item.w,h:item.h},keep:isMedia(item)});}:undefined;
+        const isSel=selected.includes(item.id),common={key:item.id,onResizeStart:resize,x:item.x,y:item.y,w:item.w,h:item.h,selected:isSel,hovered:hover===item.id&&isBlock(item),onPointerDown:(e:ReactPointerEvent<HTMLDivElement>)=>pressItem(e,item),
+          onPointerEnter:()=>setPointerOn(item.id),onPointerLeave:()=>setPointerOn(on=>on===item.id?null:on)};
+        if(isBlock(item)){
+          const wired=inputsOf(b,item.id),inputs=styleInputs(item,pictureInputs(item,wired),styles),task=blockTask(item,inputs),models=task&&task!=="palette"?blockModels(task,ready,inputs):[],model=modelFor(item,inputs);
+          /* Only the request locks the arrow: pressing again while takes render adds another take; the takes hold their places. */
+          const busy=sending.includes(item.id);
+          return <div key={item.id} data-item={item.id}><WorkbenchFrame {...common} kind="block" label={BLOCKS.find(d=>d.type===item.block)?.label??item.block}
+            onHeight={height=>{if(Math.abs(height-item.h)>8)change(x=>growBlock(x,item.id,Math.round(height)),false);}}>
+            <CanvasBlockCard block={item} inputs={wired} thumb={input=>pictureSrc(url(input),40)} models={models}
+              onPorts={next=>setPorts(old=>JSON.stringify(old[item.id])===JSON.stringify(next)?old:{...old,[item.id]:next})} model={model} busy={busy} missing={canEdit?blockProblem(item,inputs,model):"Viewers cannot run blocks"}
+              onChange={patch=>change(x=>updateItem<BlockItem>(x,item.id,patch))} onSend={()=>void send(item)} onFocusInput={input=>setSelected([input.id])}
+              onSwap={canEdit?()=>change(x=>reorderInput(x,item.id,0,1)):undefined}
+              styles={styles} onSaveStyle={canEdit?()=>setStyleDialog({blockId:item.id,assetIds:wired.filter(w=>w.kind==="image").map(w=>w.assetId),name:""}):undefined}/>
+          </WorkbenchFrame></div>;
+        }
+        if(item.kind==="note")return <div key={item.id} data-item={item.id}><WorkbenchFrame {...common} kind="note" label="Note" onDoubleClick={()=>canEdit&&setEditing(item.id)}>
+          <WorkbenchNote value={item.text} color={item.color} editing={editing===item.id} onChange={text=>change(x=>updateItem(x,item.id,{text}))}/></WorkbenchFrame></div>;
+        if(item.kind==="text")return <div key={item.id} data-item={item.id}><WorkbenchFrame {...common} kind="text" label="Text" onDoubleClick={()=>canEdit&&setEditing(item.id)}>
+          <WorkbenchText value={item.text} editing={editing===item.id} onChange={text=>change(x=>updateItem(x,item.id,{text}))}/></WorkbenchFrame></div>;
+        if(item.kind==="section")return <div key={item.id} data-item={item.id}><WorkbenchFrame {...common} kind="section" label={item.name} name={item.name}><span/></WorkbenchFrame></div>;
+        if(item.kind==="swatch")return <div key={item.id} data-item={item.id}><WorkbenchFrame {...common} kind="swatch" label={item.color}><WorkbenchSwatch color={item.color}/></WorkbenchFrame></div>;
+        return <div key={item.id} data-item={item.id}><WorkbenchFrame {...common} kind="media" label={item.name??item.kind} name={item.name??(item.kind==="model"?"3D model":item.kind==="video"?"Video":"Picture")}
+          /* The size under a frame is for one picked item: with several picked, close frames' sizes ran into the next name. */
+          meta={selected.length>1?undefined:item.kind==="model"?"3D model":pixels[item.assetId]}
+          plus={canEdit?{label:"Connect to a block",onPointerDown:e=>pressPlus(e,item)}:undefined}
+          onDoubleClick={()=>item.kind==="model"?setModel3d(item):setViewer(item)}
+          carrying={drop.hovering&&drag?.kind==="move"&&drag.ids[0]===item.id}
+>
+          <WorkbenchMedia kind={item.kind} src={item.kind==="image"?pictureSrc(url(item),item.w*view.zoom,window.devicePixelRatio||1):url(item)} label={item.name??item.kind} onSize={(w,h)=>setPixels(p=>p[item.assetId]?p:{...p,[item.assetId]:`${w} × ${h}`})}>{item.kind==="model"&&<Suspense fallback={null}><OrbitPreview url={url(item)} compact camera={item.camera} onCamera={camera=>change(x=>updateItem<MediaItem>(x,item.id,{camera}))}/></Suspense>}</WorkbenchMedia>
+          {drop.overlayFor(item)}
+        </WorkbenchFrame></div>;
+      })}
+    </WorkbenchStage>
+    {styleDialog&&<Dialog open title="Save style" onClose={()=>setStyleDialog(null)} footer={<><Button variant="secondary" onClick={()=>setStyleDialog(null)}>Cancel</Button>
+      <Button variant="primary" disabled={!styleDialog.name.trim()} onClick={()=>{const draft=styleDialog;setStyleDialog(null);void saveStyle(call,workspace.id,project.id,draft.name.trim(),draft.assetIds)
+        .then(saved=>{setStyles(list=>[saved,...list]);change(x=>{const current=itemById(x,draft.blockId);return isBlock(current)?updateItem<BlockItem>(x,draft.blockId,{params:{...current.params,style:saved.id}}):x;});})
+        .catch(e=>setError((e as Error).message));}}>Save</Button></>}>
+      <TextField label="Name" value={styleDialog.name} onChange={name=>setStyleDialog(d=>d&&{...d,name})} placeholder="Golden hour film" autoFocus/>
+    </Dialog>}
+    {(error||state.error||runsError)&&<Notice priority={40} title="The canvas could not do that" actions={<Button variant="secondary" onClick={()=>setError("")}>Dismiss</Button>}>{error||state.error||runsError}</Notice>}
+    {failed&&<Notice priority={35} title="A block's run failed" actions={<Button variant="secondary" onClick={()=>{const owner=b.items.find(i=>isBlock(i)&&i.runs.includes(failed.id));if(isBlock(owner))void send(owner);}}>Try again</Button>}>{failed.error??"The run stopped without a result."}</Notice>}
+    <MediaViewer open={!!viewer} src={viewer?url(viewer):""} name={viewer?.name??"Picture"} mediaType={viewer?.kind==="video"?"video":"image"} onClose={()=>setViewer(null)}/>
+    <Dialog open={!!model3d} title={model3d?.name??"3D model"} onClose={()=>setModel3d(null)} footer={<Button onClick={()=>setModel3d(null)}>Close</Button>}>
+      {model3d&&<Suspense fallback={null}><OrbitPreview url={url(model3d)} standalone/></Suspense>}</Dialog>
+    <Dialog open={!!details} title="How it was made" onClose={()=>setDetails(null)} footer={<Button onClick={()=>setDetails(null)}>Close</Button>}>
+      <Meta>{details?.prompt||"Uploaded to this board."}</Meta></Dialog>
+    <Dialog open={help} title="Keyboard shortcuts" onClose={()=>setHelp(false)} footer={<Button onClick={()=>setHelp(false)}>Close</Button>}>
+      {SHORTCUTS.map(([what,keys])=><Meta key={what} parts={[what,keys]}/>)}
+    </Dialog>
+  </div>;
+}
+
+const isTyping=(target:EventTarget|null)=>target instanceof HTMLElement&&(target.isContentEditable||["INPUT","TEXTAREA","SELECT"].includes(target.tagName));
+/** Width / height of a picture or clip, for its box on the board. */
+function measure(src:string,kind:"image"|"video"|"model"):Promise<number>{
+  return new Promise(resolve=>{
+    if(kind==="video"){const v=document.createElement("video");v.preload="metadata";v.onloadedmetadata=()=>resolve(v.videoWidth/v.videoHeight||16/9);v.onerror=()=>resolve(16/9);v.src=src;return;}
+    const i=new Image();i.onload=()=>resolve(i.naturalWidth/i.naturalHeight||1);i.onerror=()=>resolve(1);i.src=src;
+  });
+}

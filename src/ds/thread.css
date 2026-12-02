@@ -2,7 +2,7 @@
 .ds-thread { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .ds-thread__turns { flex: 1; display: flex; flex-direction: column; gap: var(--space-8); padding: var(--space-6) 0 var(--space-8); }
 .ds-thread__turns > * { width: 100%; max-width: calc(1080px * var(--ui-scale)); margin-inline: auto; }
-.ds-thread__input { position: sticky; bottom: 0; display: flex; justify-content: center; padding-block: var(--gap-block) var(--pad-page-y); background: var(--surface-page); }
+.ds-thread__input { position: sticky; bottom: 0; z-index: 4; /* above tile overlays (Recreate, actions) scrolled under it */ display: flex; justify-content: center; padding-block: var(--gap-block) var(--pad-page-y); background: var(--surface-page); }
 .ds-thread--new { justify-content: center; }
 .ds-thread__start { display: flex; flex-direction: column; align-items: center; gap: var(--gap-section); width: 100%; }
 .ds-thread__start > .ds-empty { flex: none; min-height: 0; padding-block: 0; }

@@ -4,7 +4,7 @@ import type {CapabilityManifestV2} from "../../capabilities/types";
 import type {Call,Project,User,Worker,Workspace} from "../api";
 import {TeamComposer} from "../TeamComposer";
 import {bestWorkerReadiness} from "../state";
-export function textReferenceWorkflows(catalogue:CapabilityManifestV2[]){return catalogue.filter(m=>m.category==="image"&&m.outputs.some(p=>p.type==="image")&&!m.inputs.some(p=>p.required)&&m.routes.some(r=>r.execution==="local_comfy"&&r.implementation==="implemented"));}
+export function textReferenceWorkflows(catalogue:CapabilityManifestV2[]){return catalogue.filter(m=>m.category==="image"&&!m.appOnly&&m.outputs.some(p=>p.type==="image")&&!m.inputs.some(p=>p.required)&&m.routes.some(r=>r.execution==="local_comfy"&&r.implementation==="implemented"));}
 export function TextTo3DPanel({catalogue,user,workspace,project,workers,call,canEdit,authorized,onQueued}:{catalogue:CapabilityManifestV2[];user:User;workspace:Workspace;project:Project;workers:Worker[];call:Call;canEdit:boolean;authorized:boolean;onQueued:()=>void}){
  const choices=textReferenceWorkflows(catalogue),[selected,setSelected]=useState("");const manifest=choices.find(m=>m.id===selected)??choices.find(m=>bestWorkerReadiness(m,workers).state==="ready")??choices[0];
  if(!manifest)return <Page narrow><EmptyState title="Text reference generation is unavailable" text="No local text-to-image contract is loaded. You can use an existing Library image to create a 3D model." action={<Button variant="secondary" onClick={()=>{location.hash="3d/image";}}>Use a Library image</Button>}/></Page>;

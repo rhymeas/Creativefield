@@ -28,7 +28,7 @@ const isRestyle=(manifest:CapabilityManifestV2)=>manifest.id===FLASH_RESTYLE_ID;
 /** Names for the same workflow when it is presented as a style tool. Keep the
  * input IDs, bindings and original manifest untouched: OpenJutsu uses them too. */
 export function restylePresentation(manifest:CapabilityManifestV2):CapabilityManifestV2{
-  if(manifest.id!==FLASH_RESTYLE_ID)return manifest;
+  if(!isRestyle(manifest))return manifest;
   return {...manifest,title:"HyperFlow H3 Flash",description:"Use reference pictures and your instructions to give a video a new look.",inputs:manifest.inputs.map(port=>{
     const match=/^reference_image(?:_([2-4]))?$/.exec(port.id);
     return match?{...port,label:match[1]?`Style reference ${match[1]}`:"Style reference 1"}:port;

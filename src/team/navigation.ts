@@ -87,8 +87,8 @@ export type NavigationInput={
   models?:{open:boolean;returnHash?:string};
   openJutsuExperiment?:string;
   filmStudioInstalled?:boolean;
-  /** The person's workspace mode: Simple opens the chat where Studio opens All tools. Read only here. */
-  workspaceMode?:"studio"|"simple";
+  /** The person's workspace mode (,): Simple opens the chat and Canvas the boards where Studio opens All tools. Read only here. */
+  workspaceMode?:"studio"|"simple"|"canvas";
 };
 
 type RunChoice={target:RunTarget;action:"select"|"sign-in"|"setup"|"consent"|"plan-required"};
@@ -130,7 +130,9 @@ export type ResolvedScreen=
   | {kind:"3d";tool:Exclude<ThreeDTool,"image">|"overview";assetId?:string}
   | {kind:"openjutsu";selection:OpenJutsuSelection}
   /** Simple mode: the chats of the projects, one open (#chat, #chat/<thread>). */
-  | {kind:"chat";threadId?:string};
+  | {kind:"chat";threadId?:string}
+  /** Canvas mode: the project's boards, or one open as an infinite Workbench canvas (#canvas, #canvas/<board>). */
+  | {kind:"canvas";boardId?:string};
 
 const imported=(manifest:CapabilityManifestV2)=>manifest.id.startsWith("imported-");
 const selectableImage=(manifest:CapabilityManifestV2)=>isImageWorkflow(manifest)&&(isSelectedImageModel(manifest.id)||imported(manifest));
@@ -273,7 +275,7 @@ function resolveImageMenu(hosted:boolean,models:Models,router:RouterAvailability
   return entries;
 }
 
-function resolveMenu(input:NavigationInput,section:string,models:Models,router:RouterAvailability){
+function resolveMenu(input:NavigationInput,models:Models,router:RouterAvailability){
   const hosted=input.audience!=="local",signedIn=input.audience==="signed-in-guest";
   const cloudJobs=signedIn&&input.cloud.canSubmit===true;
   const sections=["video","image","3d",...(!hosted?["audio"]:[]),"make",...(!hosted||cloudJobs?["catalogue","nodes"]:[]),"library","projects"];
@@ -350,7 +352,8 @@ function resolveMenu(input:NavigationInput,section:string,models:Models,router:R
     tabs:settingsTabs,workerSetup,canSignOut:account.kind==="menu"&&account.items.includes("sign-out"),
   };
   const jobs=signedIn||!hosted&&!!(input.hasWorkers||input.cloud.connected);
-  const topBar={jobs,freeInput:jobs&&section!=="openjutsu",workspacePicker:(input.workspaceCount??0)>1,addProject:input.canCreate};
+  /* No free input in the top bar: Simple and Canvas are the free-input workspaces (user 2026-12-01). */
+  const topBar={jobs,workspacePicker:(input.workspaceCount??0)>1,addProject:input.canCreate};
   return {sections,video,image,threeD,tools,account,settings,topBar,
     videoWorkflows:videoWorkflows.filter(manifest=>!finishing||!finishRoleOf(manifest)).map(manifest=>manifest.id),imageWorkflows:hosted?[]:models.image.map(manifest=>manifest.id),
     videoFooter:footer,imageFooter:footer};
@@ -380,7 +383,7 @@ export function resolveScreen(input:NavigationInput){
   const [,part,detail,assetId]=hash.replace(/^#/,"").split("/");
   const hosted=input.audience!=="local";
   const router:RouterAvailability=feature=>input.routerFeatures?.has(feature)??routerModelsFor(feature).length>0;
-  const models=modelAvailability(input),menu=resolveMenu(input,section,models,router);
+  const models=modelAvailability(input),menu=resolveMenu(input,models,router);
   const catalogueAddress=section==="catalogue";
   const previousHash=input.models?.returnHash;
   const returnHash=previousHash&&sectionFromHash(previousHash)!=="catalogue"?previousHash:"#make";
@@ -441,8 +444,11 @@ export function resolveScreen(input:NavigationInput){
     (hosted||targets.selected==="router")&&routerThreeD?"router":hosted?targets.selected:"local";
   const nodes=section==="nodes";
   /* Simple mode's home is the chat; its sidebar holds the projects, so it opens without one. */
-  const chat=root==="app"&&(section==="chat"||input.workspaceMode==="simple"&&(requestedHash===""||requestedHash==="#"));
-  const projects=!chat&&!catalogueAddress&&!nodes&&(section==="projects"||!input.hasProject);
+  const home=requestedHash===""||requestedHash==="#";
+  const chat=root==="app"&&(section==="chat"||input.workspaceMode==="simple"&&home);
+  /* Canvas mode's home is its boards; like the chat it brings its own scope. */
+  const board=root==="app"&&!chat&&(section==="canvas"||input.workspaceMode==="canvas"&&home);
+  const projects=!chat&&!board&&!catalogueAddress&&!nodes&&(section==="projects"||!input.hasProject);
   const library=section==="library",libraryTab=part==="runs"?"runs":"assets";
   const characters=section==="characters"||section==="influencer";
   const characterTab=section==="influencer"||part==="scenes"?"scenes":"characters";
@@ -454,7 +460,7 @@ export function resolveScreen(input:NavigationInput){
   const blockTarget:RunTarget=blockRouter&&(hosted||targets.selected==="router")?"router":"local";
   const audio=section==="audio",routerAudio=audio&&router("talk");
   const audioTarget:RunTarget=hosted||(targets.selected==="router"&&routerAudio)?"router":"local";
-  const runTargets=chat?{selected:"local" as RunTarget,choices:[]}:projects||catalogueAddress||nodes||library||characters||filmStudio?{selected:targets.selected,choices:[]}
+  const runTargets=chat||board?{selected:"local" as RunTarget,choices:[]}:projects||catalogueAddress||nodes||library||characters||filmStudio?{selected:targets.selected,choices:[]}
     :block?{selected:blockTarget,choices:targets.choices.filter(choice=>choice.target==="router"?blockRouter:choice.target==="local")}
     :audio?{selected:audioTarget,choices:targets.choices.filter(choice=>
     choice.target==="local"||choice.target==="router"&&routerAudio)}
@@ -515,6 +521,7 @@ export function resolveScreen(input:NavigationInput){
   function screen():ResolvedScreen{
     if(root!=="app")return {kind:"standalone",root};
     if(chat)return {kind:"chat",threadId:section==="chat"?part:undefined};
+    if(board)return {kind:"canvas",boardId:section==="canvas"?part:undefined};
     if(catalogueAddress)return {kind:"catalogue"};
     if(nodes)return hosted?{kind:"nodes",target:"cloud"}:{kind:"nodes",target:"local",entry:nodeEntry(hash)};
     if(projects)return {kind:"projects"};
@@ -624,9 +631,9 @@ export function resolveScreen(input:NavigationInput){
     return {kind:section as NamedScreen};
   }
 
-  /* The chat brings its own sidebar and input: the top bar keeps only brand, Jobs and the account. */
-  const resolvedScreen=screen(),layout:"studio"|"simple"=resolvedScreen.kind==="chat"?"simple":"studio";
-  if(layout==="simple")menu.topBar={...menu.topBar,freeInput:false,addProject:false};
+  /* The chat and the canvas bring their own scope and input: the top bar keeps only brand, Jobs and the account. */
+  const resolvedScreen=screen(),layout:"studio"|"simple"|"canvas"=resolvedScreen.kind==="chat"?"simple":resolvedScreen.kind==="canvas"?"canvas":"studio";
+  if(layout!=="studio")menu.topBar={...menu.topBar,addProject:false};
   return {requestedHash,redirect,section,layout,screen:resolvedScreen,tabs:tabs(),menu,topBarHref,runTargets,runPicker,overlay,catalogueManifests,makeRealEntry,imageWorkflow,videoTabs,projectTabs,finishPacks,
     imageTabs:section==="image"&&imageWorkspace?.active?{...imageWorkspace,active:imageWorkspace.active}:null,
     access:input.access??"ready"};

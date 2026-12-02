@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import { styleKeyOk } from "../src/capabilities/style-lora";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { member, HttpError } from "./auth";
@@ -121,7 +122,8 @@ export async function attachGenerationFacts(pool:Pool,workspaceId:string,items:A
   }
 }
 
-const refs = z.array(z.uuid()).max(16).refine(a => new Set(a).size === a.length, "Duplicate reference");
+/* An element's pictures: 16, a style up to 30 (checked where elements are made). */
+const refs = z.array(z.uuid()).max(30).refine(a => new Set(a).size === a.length, "Duplicate reference");
 /* A worker saves results under its own names (`Flux2-Klein_00032_.png`, `image-1792885667649.webp`).
    Those are number soup in a download folder, so a saved file is named after its project, the
    workflow that made it and the minute it was made, unless the stored name already reads well. */
@@ -353,7 +355,7 @@ export async function resourceRoutes(app: FastifyInstance, pool: Pool, store: Di
     const { workspaceId } = ws.parse(request.params); await member(pool,request,workspaceId);
     const {projectId}=z.object({projectId:z.uuid().optional()}).strict().parse(request.query);
     if(projectId&&!(await pool.query("SELECT id FROM projects WHERE workspace_id=$1 AND id=$2",[workspaceId,projectId])).rowCount)throw new HttpError(404,"Project not found");
-    return (await pool.query(`SELECT e.id,e.name,e.kind,e.description,e.created_at,
+    return (await pool.query(`SELECT e.id,e.name,e.kind,e.description,e.settings,e.created_at,
       COALESCE(array_agg(a.id ORDER BY ea.asset_id) FILTER(WHERE a.id IS NOT NULL),'{}') AS asset_ids,
       COALESCE(jsonb_agg(jsonb_build_object('id',a.id,'project_id',a.project_id,'name',a.name,'media_type',a.media_type,'content_type',a.content_type,'sha256',a.sha256,'bytes',a.bytes,'parent_id',a.parent_id,'created_at',a.created_at,'metadata',a.metadata) ORDER BY ea.asset_id) FILTER(WHERE a.id IS NOT NULL),'[]') AS assets
       FROM elements e LEFT JOIN element_assets ea ON ea.workspace_id=e.workspace_id AND ea.element_id=e.id
@@ -362,13 +364,27 @@ export async function resourceRoutes(app: FastifyInstance, pool: Pool, store: Di
   });
   app.post(`${base}/elements`, async request => {
     const { workspaceId } = ws.parse(request.params), user = await member(pool,request,workspaceId,"creator");
-    const body = z.object({ name, kind:z.enum(["character","product","environment","voice","style"]),description:text.default(""),assetIds:refs.default([]) }).strict().parse(request.body);
+    /* A style learns from up to 30 pictures; other elements keep the usual 16. */
+    const body = z.object({ name, kind:z.enum(["character","product","environment","voice","style"]),description:text.default(""),assetIds:refs.default([]) }).strict()
+      .refine(value=>value.kind==="style"||value.assetIds.length<=16,"Too many pictures").parse(request.body);
     return transaction(pool, async client => {
       await ownedAssets(client,workspaceId,body.assetIds); const id=newId();
       await client.query("INSERT INTO elements(id,workspace_id,name,kind,description,created_by) VALUES($1,$2,$3,$4,$5,$6)",[id,workspaceId,body.name,body.kind,body.description,user.id]);
       for(const assetId of body.assetIds) await client.query("INSERT INTO element_assets(workspace_id,element_id,asset_id) VALUES($1,$2,$3)",[workspaceId,id,assetId]);
       return { id,...body };
     });
+  });
+  /* A saved style that trained its LoRA once: the run that trained it must have succeeded, used the style
+     key, and belong to this workspace, so a later use loads that LoRA instead of training again. */
+  app.put(`${base}/elements/:id/style-lora`, async request => {
+    const { workspaceId,id } = item.parse(request.params); await member(pool,request,workspaceId,"creator");
+    const body=z.object({ runId:z.uuid() }).strict().parse(request.body);
+    const run=(await pool.query("SELECT state,worker_id,invocation FROM runs WHERE workspace_id=$1 AND id=$2",[workspaceId,body.runId])).rows[0];
+    const key=run?.invocation?.controls?.style_key;
+    if(!run||run.state!=="succeeded"||!styleKeyOk(key))throw new HttpError(409,"That run did not train this style");
+    const updated=await pool.query("UPDATE elements SET settings=settings||jsonb_build_object('styleLora',jsonb_build_object('key',$3::text,'workerId',$4::text)) WHERE workspace_id=$1 AND id=$2 AND kind='style' RETURNING settings",[workspaceId,id,key,run.worker_id]);
+    if(!updated.rowCount)throw new HttpError(404,"Style not found");
+    return updated.rows[0].settings;
   });
   const shot = z.object({ planKey:z.uuid().optional(), prompt:text, durationSeconds:z.number().positive().max(120), settings:z.object({ title:z.string().max(500).optional(), generation:generationSchema.optional(), capabilityId:z.string().max(120).optional(),cameraHint:z.string().max(500).optional(),audioPolicy:z.enum(["preserve","replace","mix","mute"]).default("mute"),elementInputs:elementInputsSchema.default({}) }).strict().default({audioPolicy:"mute",elementInputs:{}}), assets:z.array(z.object({role:z.enum(["start_image","end_image","motion_video","reference","mask","audio"]),assetId:z.uuid()}).strict()).max(16).default([]) }).strict();
   app.get(`${base}/storyboards`, async request => {

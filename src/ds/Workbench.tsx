@@ -1,0 +1,372 @@
+/* The Workbench: an infinite canvas of pictures and blocks (rule 81, Canvas mode,). Laid out as a
+   workbench: a floating tool bar at the top centre, the file at the top left, zoom at the top right; pictures carry
+   their name above, their size below, a toolbar over them and a + handle on the right edge; blocks are cards wired to
+   their pictures; results land to the right. These parts draw it; the screen keeps the board and the runs. */
+import "./workbench.css";
+import {useEffect,useLayoutEffect,useRef,useState,type DragEvent,type PointerEvent as ReactPointerEvent,type ReactNode} from "react";
+import {ArrowUp,Info,Minus,Play,Plus,Send,X} from "lucide-react";
+import {SparkleLoader,Tooltip} from "./components";
+import {toWorld,wheelIntent,zoomAt,type WorkbenchView} from "./workbench-view";
+
+const cx=(...names:(string|false|null|undefined)[])=>names.filter(Boolean).join(" ");
+/** How long a pan or zoom rests before the board is told its new view (one re-render per gesture, not per frame). */
+const COMMIT_MS=120;
+/** The board shows a sparse, faint dot grid: the dots stay 35-80 screen pixels apart at every zoom. */
+const gridStep=(zoom:number)=>{let grid=48*zoom;while(grid<35)grid*=2;while(grid>80)grid/=2;return grid;};
+const typing=(target:EventTarget|null)=>target instanceof HTMLElement&&(target.isContentEditable||["INPUT","TEXTAREA","SELECT"].includes(target.tagName));
+
+/** The infinite stage: dot grid, pan (Space + drag, middle or right drag, two-finger scroll, arrows), zoom (wheel,
+ *  pinch, + and −) around the pointer, files dropped at a world point. Children are placed in world coordinates. */
+export function WorkbenchStage({view,onView,children,overlay,label,onBackgroundPointerDown,onDropFiles,onDropAsset,onDragAt}:{
+  view:WorkbenchView;onView:(view:WorkbenchView)=>void;children:ReactNode;/** Screen-space layers: bars, menus, the marquee. */overlay?:ReactNode;label:string;
+  onBackgroundPointerDown?:(event:ReactPointerEvent<HTMLDivElement>,world:{x:number;y:number})=>void;
+  onDropFiles?:(files:File[],world:{x:number;y:number})=>void;
+  /** A Library asset dragged in (its id). */onDropAsset?:(assetId:string,world:{x:number;y:number})=>void;
+  /** Where a dragged file is over the board (world), and null when it leaves: a picture can show where it would land. */onDragAt?:(world:{x:number;y:number}|null)=>void;
+}){
+  const ref=useRef<HTMLDivElement>(null),worldRef=useRef<HTMLDivElement>(null);
+  /* The view on screen. During a pan or zoom it runs ahead of the committed `view`: the world, the grid and the zoom
+     variable are moved directly every frame and the board is told once the gesture rests (COMMIT_MS), so a board with
+     thousands of items pans and zooms without re-rendering them each frame. */
+  const latest=useRef(view),pending=useRef<number|undefined>(undefined);
+  const [space,setSpace]=useState(false),[panning,setPanning]=useState(false),[over,setOver]=useState(false);
+  const local=(event:{clientX:number;clientY:number})=>{const r=ref.current!.getBoundingClientRect();return {x:event.clientX-r.left,y:event.clientY-r.top};};
+  const paint=(v:WorkbenchView)=>{
+    const stage=ref.current,world=worldRef.current;if(!stage||!world)return;
+    world.style.transform=`translate(${v.x}px,${v.y}px) scale(${v.zoom})`;world.style.setProperty("--wb-zoom",String(v.zoom));
+    const grid=gridStep(v.zoom);stage.style.backgroundSize=`${grid}px ${grid}px`;stage.style.backgroundPosition=`${v.x}px ${v.y}px`;
+  };
+  const tell=useRef(onView);tell.current=onView;
+  const commit=()=>{pending.current=undefined;delete ref.current?.dataset.moving;tell.current(latest.current);};
+  const preview=(v:WorkbenchView)=>{
+    latest.current=v;paint(v);
+    if(ref.current)ref.current.dataset.moving="";
+    if(pending.current!==undefined)clearTimeout(pending.current);
+    pending.current=window.setTimeout(commit,COMMIT_MS);
+  };
+  /* A view set from outside (fit, keys, a loaded board) wins over a gesture's preview. */
+  useLayoutEffect(()=>{if(pending.current===undefined){latest.current=view;paint(view);}},[view]);
+  useEffect(()=>()=>{if(pending.current!==undefined)clearTimeout(pending.current);},[]);
+  useEffect(()=>{
+    const stage=ref.current;if(!stage)return;
+    const wheel=(event:WheelEvent)=>{
+      event.preventDefault();const v=latest.current;
+      /* About ×1.4 per wheel notch. */
+      if(wheelIntent(event)==="zoom")preview(zoomAt(v,local(event),Math.exp(-event.deltaY*(event.ctrlKey||event.metaKey?.0034:.0034))));
+      else preview({...v,x:v.x-event.deltaX,y:v.y-event.deltaY});
+    };
+    stage.addEventListener("wheel",wheel,{passive:false});
+    return()=>stage.removeEventListener("wheel",wheel);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- preview reads refs only
+  },[]);
+  useEffect(()=>{
+    const down=(event:KeyboardEvent)=>{if(event.code==="Space"&&!typing(event.target)){event.preventDefault();setSpace(true);}};
+    const up=(event:KeyboardEvent)=>{if(event.code==="Space")setSpace(false);};
+    window.addEventListener("keydown",down);window.addEventListener("keyup",up);
+    return()=>{window.removeEventListener("keydown",down);window.removeEventListener("keyup",up);};
+  },[]);
+  const pan=(event:ReactPointerEvent<HTMLDivElement>)=>{
+    const start={x:event.clientX,y:event.clientY},from=latest.current,target=event.currentTarget;let moved=false;
+    target.setPointerCapture(event.pointerId);setPanning(true);
+    const move=(e:PointerEvent)=>{moved=true;preview({...from,x:from.x+e.clientX-start.x,y:from.y+e.clientY-start.y});};
+    const end=()=>{setPanning(false);target.removeEventListener("pointermove",move);target.removeEventListener("pointerup",end);target.removeEventListener("pointercancel",end);
+      if(pending.current!==undefined){clearTimeout(pending.current);commit();}
+      if(moved)target.addEventListener("contextmenu",e=>e.preventDefault(),{once:true});};
+    target.addEventListener("pointermove",move);target.addEventListener("pointerup",end);target.addEventListener("pointercancel",end);
+  };
+  const shown=latest.current,grid=gridStep(shown.zoom);
+  const dropPoint=(event:DragEvent)=>toWorld(latest.current,local(event));
+  return <div ref={ref} className={cx("ds-wb",space&&"ds-wb--hand",panning&&"ds-wb--panning",over&&"ds-wb--drop")} role="application" aria-label={label} tabIndex={0}
+    style={{backgroundSize:`${grid}px ${grid}px`,backgroundPosition:`${shown.x}px ${shown.y}px`}}
+    onPointerDownCapture={event=>{if(space||event.button===1||event.button===2){event.preventDefault();event.stopPropagation();pan(event);}}}
+    onPointerDown={event=>{if(event.target===event.currentTarget||(event.target as HTMLElement).dataset.wbBackground!==undefined)onBackgroundPointerDown?.(event,toWorld(latest.current,local(event)));}}
+    onContextMenu={event=>event.preventDefault()}
+    onDragOver={event=>{if(onDropFiles||onDropAsset){event.preventDefault();setOver(true);onDragAt?.(dropPoint(event));}}} onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null)){setOver(false);onDragAt?.(null);}}}
+    onDrop={event=>{event.preventDefault();setOver(false);onDragAt?.(null);const files=[...event.dataTransfer.files];
+      if(files.length)onDropFiles?.(files,dropPoint(event));
+      else{try{const data=JSON.parse(event.dataTransfer.getData("application/json")||"null");if(data?.type==="asset"&&typeof data.value==="string")onDropAsset?.(data.value,dropPoint(event));}catch{/* not ours */}}}}>
+    <div ref={worldRef} className="ds-wb__world" data-wb-background="" style={{transform:`translate(${shown.x}px,${shown.y}px) scale(${shown.zoom})`,["--wb-zoom" as string]:shown.zoom}}>{children}</div>
+    {overlay}
+  </div>;
+}
+
+/** A floating group of controls at an edge of the stage (file top left, tools top centre, zoom top right). */
+export function WorkbenchCorner({place,children}:{place:"top-left"|"top"|"top-right"|"bottom-right"|"bottom-left";children:ReactNode}){
+  return <div className={`ds-wb-corner ds-wb-corner--${place}`}>{children}</div>;
+}
+/** The tool bar: one glass row of tools; the active tool is the accent. */
+export function WorkbenchBar({label,children}:{label:string;children:ReactNode}){
+  return <div className="ds-wb-bar" role="toolbar" aria-label={label}>{children}</div>;
+}
+export function WorkbenchTool({label,shortcut,active,onClick,children}:{label:string;shortcut?:string;active?:boolean;onClick:()=>void;children:ReactNode}){
+  return <Tooltip content={shortcut?`${label} (${shortcut})`:label}><button type="button" className="ds-wb-tool" aria-label={label} aria-pressed={active} onClick={onClick}>{children}</button></Tooltip>;
+}
+export const WorkbenchDivider=()=><span className="ds-wb-bar__divider" aria-hidden/>;
+
+/** One thing on the board at its world box. Selected: the accent outline, its name above, its size below, its
+ *  toolbar over it; the + handle on the right edge starts a wire. Labels keep their size at every zoom. */
+export function WorkbenchFrame({x,y,w,h,name,meta,selected,hovered,toolbar,plus,kind="media",onPointerDown,onDoubleClick,onPointerEnter,onPointerLeave,carrying,onHeight,onResizeStart,children,label}:{
+  /** Drag from a corner to resize; without it no corners are drawn (viewers, blocks). */onResizeStart?:(corner:"nw"|"ne"|"sw"|"se",event:ReactPointerEvent<HTMLElement>)=>void;
+  /** A block grows with its fields: told its rendered height (world units) so the board can place around it. */onHeight?:(height:number)=>void;
+  x:number;y:number;w:number;h:number;name?:string;meta?:ReactNode;selected?:boolean;/** A wire is being dragged over it and may land here. */hovered?:boolean;
+  /** Carried onto another picture as a material (rule 81): it fades so the part it will land on shows. */carrying?:boolean;
+  toolbar?:ReactNode;plus?:{label:string;onPointerDown:(event:ReactPointerEvent<HTMLButtonElement>)=>void};
+  kind?:"media"|"block"|"note"|"text"|"section"|"swatch";label:string;
+  onPointerDown?:(event:ReactPointerEvent<HTMLDivElement>)=>void;onDoubleClick?:()=>void;onPointerEnter?:()=>void;onPointerLeave?:()=>void;children:ReactNode;
+}){
+  const own=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    const el=own.current;if(!el||!onHeight||typeof ResizeObserver==="undefined")return;
+    const watch=new ResizeObserver(()=>onHeight(el.offsetHeight));watch.observe(el);return()=>watch.disconnect();
+  },[onHeight]);
+  return <div ref={own} className={cx("ds-wb-frame",`ds-wb-frame--${kind}`)} data-selected={selected||undefined} data-hovered={hovered||undefined} data-carrying={carrying||undefined} aria-label={label} role="group"
+    style={kind==="block"?{left:x,top:y,width:w}:{left:x,top:y,width:w,height:h}} onPointerDown={onPointerDown} onDoubleClick={onDoubleClick} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}>
+    {name!==undefined&&(selected||kind==="section")&&<div className="ds-wb-frame__name ds-wb-fixed">{name}</div>}
+    {children}
+    {selected&&onResizeStart&&(["nw","ne","sw","se"] as const).map(corner=><i key={corner} className="ds-wb-frame__corner ds-wb-fixed" data-c={corner}
+      onPointerDown={event=>{event.stopPropagation();onResizeStart(corner,event);}}/>)}
+    {selected&&meta&&<div className="ds-wb-frame__meta ds-wb-fixed">{meta}</div>}
+    {selected&&toolbar&&<div className="ds-wb-frame__toolbar ds-wb-fixed" onPointerDown={event=>event.stopPropagation()}>{toolbar}</div>}
+    {plus&&<button type="button" className="ds-wb-frame__plus ds-wb-fixed" aria-label={plus.label} title={plus.label}
+      onPointerDown={event=>{event.stopPropagation();plus.onPointerDown(event);}}><Plus size={14}/></button>}
+  </div>;
+}
+/** What a media item shows: the picture, the clip (muted, looping) or a 3D view. */
+export function WorkbenchMedia({kind,src,label,children,onSize}:{kind:"image"|"video"|"model";src:string;label:string;/** The 3D view, for a model. */children?:ReactNode;/** The picture's pixel size once it has loaded (shown under it when selected). */onSize?:(width:number,height:number)=>void}){
+  /* Decoded off the main thread; the board asks for a small cached copy while the picture is shown small. */
+  if(kind==="image")return <img className="ds-wb-media" src={src} alt={label} draggable={false} decoding="async" loading="lazy" onLoad={event=>onSize?.(event.currentTarget.naturalWidth,event.currentTarget.naturalHeight)}/>;
+  /* Not LazyVideo: its visibility observer does not follow the canvas's transformed world, so the clip never loaded.
+     A board holds few clips; each loads its metadata and loops muted. */
+  /* A clip rests on its first frame with a play mark and plays while the pointer is over it. */
+  if(kind==="video")return <WorkbenchClip src={src} label={label}/>;
+  return <div className="ds-wb-media ds-wb-media--model">{children}</div>;
+}
+/** A clip on the board: it rests on its first frame; the round play mark plays it once, inline and muted,
+ *  and comes back when it ends or is clicked again. */
+function WorkbenchClip({src,label}:{src:string;label:string}){
+  const clip=useRef<HTMLVideoElement>(null),[playing,setPlaying]=useState(false);
+  const toggle=()=>{const el=clip.current;if(!el)return;if(el.paused){el.currentTime=el.ended?0:el.currentTime;void el.play().then(()=>setPlaying(true)).catch(()=>undefined);}else{el.pause();setPlaying(false);}};
+  return <div className="ds-wb-media ds-wb-media--video" data-playing={playing||undefined}>
+    <video ref={clip} src={`${src}#t=0.1`} aria-label={label} muted playsInline preload="metadata" onEnded={()=>setPlaying(false)}/>
+    <button type="button" className="ds-wb-media__play ds-wb-fixed" aria-label={playing?`Pause ${label}`:`Play ${label}`} onPointerDown={event=>event.stopPropagation()} onClick={toggle}><Play size={22}/></button>
+  </div>;
+}
+/** The quiet row of actions over a selected picture (Edit, Download, Quick actions, Details…). */
+export function WorkbenchToolbar({label,children}:{label:string;children:ReactNode}){
+  return <div className="ds-wb-toolbar" role="toolbar" aria-label={label}>{children}</div>;
+}
+
+/** One wired input of a block: its picture (numbered @1…@4 inside the prompt box) and its name. */
+export type WorkbenchInput={key:string;/** What the input is and where its picture is: a picture, a clip (its first frame) or a 3D card (a tile). */kind:"image"|"video"|"model";src?:string;name:string;onActivate?:()=>void};
+/** Where a block's ports sit, from its top edge (world units): where each input's wire lands, and the out port. */
+export type WorkbenchPorts={inputs:number[];out:number};
+
+/** A block (the user's pick, 2026-12-01: design A with design C's settings line). Header: icon and title, the out port.
+ *  One inset prompt box holds the wired pictures as numbered thumbnails, the words (they grow, then offer the larger
+ *  editor) and the send arrow; one input port sits on the left edge beside the pictures. Under it, one quiet line of
+ *  facts (model · size · format ▾) opens the settings rows. A block without words ends in its action. While it runs
+ *  only the action turns into the loader (rule 57); the missing step stands under it (rule 26). */
+export function WorkbenchBlock({icon,title,meta,about,facts,inputs,prompt,children,send,onPorts}:{
+  icon:ReactNode;title:string;/** Beside the title (design A): the model and its size. */meta?:string;
+  /** What the block does, one line: the (i) in the header shows it. */about?:string;/** The settings line (design C): model · size · format. */facts?:string;
+  inputs?:WorkbenchInput[];
+  /** The words: a PromptField; the send arrow is given to it as its tools. */prompt?:(arrow:ReactNode)=>ReactNode;
+  /** The settings rows, shown when the facts line is opened. */children?:ReactNode;
+  send?:{label:string;/** The button's word for a block without words ("Make 3D"…). */text?:string;onSend:()=>void;busy?:boolean;/** The one missing step (rule 26). */missing?:string|null};
+  /** Told where the ports are whenever the block's layout changes, so wires land on the input port. */onPorts?:(ports:WorkbenchPorts)=>void;
+}){
+  const root=useRef<HTMLDivElement>(null),settings=useRef<HTMLDivElement>(null),reported=useRef(""),[open,setOpen]=useState(false),[aboutOpen,setAboutOpen]=useState(false);
+  /* The settings float over the canvas under the facts line (design C) and close on Escape or a click outside. */
+  useEffect(()=>{
+    if(!open)return;
+    const away=(event:PointerEvent)=>{if(!settings.current?.contains(event.target as Node))setOpen(false);};
+    const key=(event:KeyboardEvent)=>{if(event.key==="Escape")setOpen(false);};
+    const timer=setTimeout(()=>window.addEventListener("pointerdown",away,true),0);window.addEventListener("keydown",key);
+    return()=>{clearTimeout(timer);window.removeEventListener("pointerdown",away,true);window.removeEventListener("keydown",key);};
+  },[open]);
+  const count=inputs?.length??0;
+  useLayoutEffect(()=>{
+    const el=root.current;if(!el||!onPorts)return;
+    const measure=()=>{
+      const top=(node:HTMLElement)=>{let y=node.offsetHeight/2,n:HTMLElement|null=node;while(n&&n!==el){y+=n.offsetTop;n=n.offsetParent as HTMLElement|null;}return y;};
+      const inPort=el.querySelector<HTMLElement>(".ds-wb-port--in"),out=el.querySelector<HTMLElement>(".ds-wb-port--out"),y=inPort?top(inPort):out?top(out):24;
+      const ports={inputs:Array.from({length:Math.max(count,1)},()=>y),out:out?top(out):24},key=JSON.stringify(ports);
+      if(key!==reported.current){reported.current=key;onPorts(ports);}
+    };
+    measure();
+    const watch=typeof ResizeObserver!=="undefined"?new ResizeObserver(measure):null;watch?.observe(el);return()=>watch?.disconnect();
+  });
+  const go=()=>{if(send&&!send.missing&&!send.busy)send.onSend();},hintId=`${title}-missing`;
+  const aria={"aria-disabled":!!send?.missing||undefined,"aria-describedby":send?.missing?hintId:undefined};
+  const arrow=send&&<button type="button" className="ds-wb-block__send" aria-label={send.label} {...aria} disabled={send.busy} onClick={go}>{send.busy?<SparkleLoader size="sm" label="Generating"/>:<ArrowUp size={14}/>}</button>;
+  const pictures=count>0&&<div className="ds-wb-block__inputs">
+    {inputs!.map(input=><button key={input.key} type="button" className="ds-wb-block__ref" title={input.name} aria-label={`Select ${input.name}`} onClick={input.onActivate}>
+      {input.kind==="model"||!input.src?<span className="ds-wb-block__ref-tile">3D</span>:input.kind==="video"?<video src={`${input.src}#t=0.1`} muted playsInline preload="metadata"/>:<img src={input.src} alt="" draggable={false} decoding="async"/>}</button>)}
+  </div>;
+  return <div ref={root} className="ds-wb-block" onKeyDown={event=>{if(event.key==="Enter"&&(event.ctrlKey||event.metaKey)&&send&&!send.missing&&!send.busy){event.preventDefault();send.onSend();}}}>
+    <div className="ds-wb-block__head">
+      <span className="ds-wb-block__icon" aria-hidden>{icon}</span><span className="ds-wb-block__title">{title}</span>{meta&&<span className="ds-wb-block__meta">{meta}</span>}
+      {about&&<button type="button" className="ds-wb-block__about-btn" aria-label={`About ${title}`} aria-expanded={aboutOpen} onClick={()=>setAboutOpen(!aboutOpen)}><Info size={12}/></button>}
+      <span className="ds-wb-port ds-wb-port--out" aria-hidden/>
+    </div>
+    {about&&aboutOpen&&<span className="ds-wb-block__about">{about}</span>}
+    <div className="ds-wb-block__box">
+      <span className="ds-wb-port ds-wb-port--in" aria-hidden/>
+      {pictures}
+      {prompt?.(arrow)}
+    </div>
+    {(facts||children)&&<div ref={settings} className="ds-wb-block__settings">
+      <button type="button" className="ds-wb-block__facts" aria-expanded={open} onClick={()=>setOpen(!open)}>
+        <span>{facts||"Settings"}</span><span className="ds-wb-block__caret" aria-hidden>▾</span>
+      </button>
+      {open&&<div className="ds-wb-block__pop" role="dialog" aria-label={`${title} settings`} onPointerDown={event=>event.stopPropagation()}>{children}</div>}
+    </div>}
+    {send?.missing&&<span className="ds-wb-block__hint" id={hintId}>{send.missing}</span>}
+    {send&&!prompt&&<div className="ds-wb-block__foot"><button type="button" className="ds-wb-block__go" aria-label={send.label} {...aria} disabled={send.busy} onClick={go}>
+      {send.busy?<SparkleLoader size="sm" label="Generating"/>:send.text??send.label}</button></div>}
+  </div>;
+}
+
+/** One setting of a block: its name on the left, the choice on the right (Aspect ratio · Original). */
+export function WorkbenchRow({label,children}:{label:string;children:ReactNode}){
+  return <div className="ds-wb-row" role="group" aria-label={label}><span className="ds-wb-row__label">{label}</span><span className="ds-wb-row__value">{children}</span></div>;
+}
+
+export type WorkbenchWire={id:string;from:{x:number;y:number};to:{x:number;y:number};/** Its block is running. */active?:boolean;
+  /** A thing it joins is selected or under the pointer: the wire comes to full strength (the ComfyUI rework's quiet wires). */awake?:boolean};
+/** A smooth connector that leaves and enters horizontally (the node-graph curve). */
+export const wirePath=(a:{x:number;y:number},b:{x:number;y:number})=>{
+  const dx=Math.max(40,Math.abs(b.x-a.x)*0.5);
+  return `M ${a.x} ${a.y} C ${a.x+dx} ${a.y}, ${b.x-dx} ${b.y}, ${b.x} ${b.y}`;
+};
+const path=wirePath;
+/** Wires from pictures into blocks. They rest quiet and wake when a thing they join is selected or hovered; hover a
+ *  wire and press − to disconnect. */
+export function WorkbenchWires({wires,draft,onRemove}:{wires:WorkbenchWire[];/** The wire being dragged from a + handle. */draft?:{from:{x:number;y:number};to:{x:number;y:number}};onRemove?:(id:string)=>void}){
+  /* The − sits where the pointer meets the wire (a long wire's middle may be off screen), snapped onto the curve. */
+  const [hover,setHover]=useState<{id:string;at:{x:number;y:number}}|null>(null);
+  const shown=hover?wires.find(wire=>wire.id===hover.id):undefined;
+  const meet=(id:string,event:ReactPointerEvent<SVGPathElement>)=>{
+    const line=event.currentTarget,m=line.getScreenCTM();if(!m)return;
+    const inv=m.inverse(),px=inv.a*event.clientX+inv.c*event.clientY+inv.e,py=inv.b*event.clientX+inv.d*event.clientY+inv.f;
+    /* The nearest of 48 points along the curve: close enough at any zoom, cheap on every move. */
+    const length=line.getTotalLength();let best={x:px,y:py},d=Infinity;
+    for(let i=0;i<=48;i++){const p=line.getPointAtLength(length*i/48),e=(p.x-px)**2+(p.y-py)**2;if(e<d){d=e;best={x:p.x,y:p.y};}}
+    setHover({id,at:best});
+  };
+  return <>
+    <svg className="ds-wb-wires" aria-hidden>
+      {wires.map(wire=><g key={wire.id}>
+        <path className={cx("ds-wb-wire",wire.awake&&"ds-wb-wire--awake",wire.active&&"ds-wb-wire--active",hover?.id===wire.id&&"ds-wb-wire--hover")} d={path(wire.from,wire.to)}/>
+        {onRemove&&<path className="ds-wb-wire__hit" d={path(wire.from,wire.to)} onPointerEnter={event=>meet(wire.id,event)} onPointerMove={event=>meet(wire.id,event)}
+          onPointerLeave={event=>{const to=event.relatedTarget as Element|null;if(!to?.closest?.(".ds-wb-wire__remove"))setHover(h=>h?.id===wire.id?null:h);}}/>}
+      </g>)}
+      {draft&&<path className="ds-wb-wire ds-wb-wire--draft" d={path(draft.from,draft.to)}/>}
+    </svg>
+    {shown&&hover&&onRemove&&<button type="button" className="ds-wb-wire__remove ds-wb-fixed" aria-label="Disconnect" title="Disconnect"
+      style={{left:hover.at.x,top:hover.at.y}}
+      onPointerLeave={()=>setHover(null)} onPointerDown={event=>event.stopPropagation()}
+      onClick={()=>{onRemove(shown.id);setHover(null);}}><Minus size={12}/></button>}
+  </>;
+}
+
+export type WorkbenchMenuItem={id:string;label:string;line?:string;icon?:ReactNode;shortcut?:string};
+/** The menu a + handle or Insert (+) opens: an optional "What are you creating?" field, upload rows, then the blocks
+ *  as a list or as tiles. Escape or a click outside closes it. */
+export function WorkbenchMenu({at,label,query,rows,items,tiles,onPick,onClose}:{
+  at:{x:number;y:number};label:string;query?:{value:string;onChange:(v:string)=>void;placeholder:string;onSubmit:()=>void};
+  rows?:WorkbenchMenuItem[];items:WorkbenchMenuItem[];tiles?:boolean;onPick:(id:string)=>void;onClose:()=>void;
+}){
+  const ref=useRef<HTMLDivElement>(null),field=useRef<HTMLInputElement>(null);
+  useEffect(()=>{
+    (field.current??ref.current?.querySelector<HTMLButtonElement>("button"))?.focus({preventScroll:true});
+    const away=(event:PointerEvent)=>{if(!ref.current?.contains(event.target as Node))onClose();};
+    const key=(event:KeyboardEvent)=>{if(event.key==="Escape")onClose();};
+    const timer=setTimeout(()=>window.addEventListener("pointerdown",away),0);window.addEventListener("keydown",key);
+    return()=>{clearTimeout(timer);window.removeEventListener("pointerdown",away);window.removeEventListener("keydown",key);};
+  },[onClose]);
+  const [place,setPlace]=useState(at);
+  useLayoutEffect(()=>{
+    const menu=ref.current,stage=menu?.parentElement;if(!menu||!stage)return;
+    const pad=12,x=Math.max(pad,Math.min(at.x,stage.clientWidth-menu.offsetWidth-pad)),y=Math.max(pad,Math.min(at.y,stage.clientHeight-menu.offsetHeight-pad));
+    setPlace(old=>old.x===x&&old.y===y?old:{x,y});
+  },[at.x,at.y]);
+  return <div ref={ref} className={cx("ds-wb-menu",tiles&&"ds-wb-menu--tiles")} role="menu" aria-label={label} style={{left:place.x,top:place.y}} onPointerDown={event=>event.stopPropagation()}>
+    {query&&<form className="ds-wb-menu__query" onSubmit={event=>{event.preventDefault();if(query.value.trim())query.onSubmit();}}>
+      <input ref={field} className="ds-wb-menu__field" aria-label={query.placeholder} placeholder={query.placeholder} value={query.value} onChange={event=>query.onChange(event.target.value)}/>
+      <button type="submit" className="ds-wb-block__send" aria-label="Create" aria-disabled={!query.value.trim()||undefined}><Send size={14}/></button>
+    </form>}
+    {rows?.length?<div className="ds-wb-menu__rows">{rows.map(row=><button key={row.id} type="button" role="menuitem" className="ds-wb-menu__row" onClick={()=>onPick(row.id)}>
+      {row.icon}<span>{row.label}</span>{row.shortcut&&<kbd>{row.shortcut}</kbd>}</button>)}</div>:null}
+    {query&&<div className="ds-wb-menu__heading">Blocks</div>}
+    <div className="ds-wb-menu__items">{items.map(item=><button key={item.id} type="button" role="menuitem" className="ds-wb-menu__item" title={item.line} onClick={()=>onPick(item.id)}>
+      <span className="ds-wb-menu__icon">{item.icon}</span><span className="ds-wb-menu__label">{item.label}</span>{item.shortcut&&<kbd>{item.shortcut}</kbd>}</button>)}</div>
+  </div>;
+}
+
+/** Something held over the stage at a screen point, centred above it (the multi-select toolbar). */
+export function WorkbenchFloat({x,y,below,children}:{x:number;y:number;/** Hang under the point instead (no room above). */below?:boolean;children:ReactNode}){
+  return <div className={cx("ds-wb-float",below&&"ds-wb-float--below")} style={{left:x,top:y}}>{children}</div>;
+}
+/** A sticky note (N): plain words on the board. */
+/** The five post-it papers a note can be (tokens --note-*). */
+export const NOTE_COLORS=["yellow","peach","mint","sky","paper"] as const;
+export type NoteColor=typeof NOTE_COLORS[number];
+const NOTE_NAMES:Record<NoteColor,string>={yellow:"Yellow",peach:"Peach",mint:"Mint",sky:"Sky",paper:"Paper"};
+/** A note: a post-it in one of five paper colours. */
+export function WorkbenchNote({value,onChange,editing,color="yellow"}:{value:string;onChange:(value:string)=>void;editing?:boolean;color?:NoteColor}){
+  return editing?<textarea className="ds-wb-note" data-color={color} aria-label="Note" autoFocus value={value} onChange={event=>onChange(event.target.value)} onPointerDown={event=>event.stopPropagation()}/>
+    :<div className={value?"ds-wb-note":"ds-wb-note ds-wb-note--empty"} data-color={color}>{value||"Note"}</div>;
+}
+/** The paper colours of a selected note, as round dots (in the note's floating toolbar). */
+export function WorkbenchNoteColors({value="yellow",onChange}:{value?:NoteColor;onChange:(color:NoteColor)=>void}){
+  return <div className="ds-wb-notecolors" role="group" aria-label="Note colour">
+    {NOTE_COLORS.map(color=><button key={color} type="button" className="ds-wb-notecolors__dot" data-color={color} aria-label={NOTE_NAMES[color]} aria-pressed={color===value} onClick={()=>onChange(color)}/>)}
+  </div>;
+}
+/** A colour swatch: the colour and its hex code (Extract › Color). */
+export function WorkbenchSwatch({color}:{color:string}){
+  return <div className="ds-wb-swatch"><span className="ds-wb-swatch__chip" style={{background:color}}/><span className="ds-wb-swatch__hex">{color}</span></div>;
+}
+/** The rectangle being dragged on empty canvas to select (screen coordinates). */
+export function WorkbenchMarquee({x,y,w,h}:{x:number;y:number;w:number;h:number}){
+  return <div className="ds-wb-marquee" style={{left:Math.min(x,x+w),top:Math.min(y,y+h),width:Math.abs(w),height:Math.abs(h)}}/>;
+}
+/** Material drop (rule 81): one part of a picture lit in the accent, from its mask picture (white on black), with its
+ *  name in a chip at the pointer. `pending` pulses a part waiting for its drop; without a mask the whole picture
+ *  pulses (it is being read). Sits inside a picture's frame and never takes the pointer. */
+export function WorkbenchMaskOverlay({mask,label,at,pending,fill=true}:{mask?:string;label?:string;/** Where the chip sits, 0..1 of the frame. */at?:{x:number;y:number};pending?:boolean;/** False: only the chip (nothing to light here). */fill?:boolean}){
+  const className=`ds-wb-maskhi${mask?"":" ds-wb-maskhi--whole"}${pending?" ds-wb-maskhi--pending":""}`;
+  return <div className={className} aria-hidden style={mask?{["--ds-mask" as string]:`url("${mask}")`}:undefined}>
+    {fill&&<div className="ds-wb-maskhi__fill"/>}
+    {label&&<span className="ds-wb-maskhi__label" style={{left:`${(at?.x??0.5)*100}%`,top:`${(at?.y??0.5)*100}%`}}>{label}</span>}
+  </div>;
+}
+/** A new feature, said once: a short title and line, Got it closes it for good (the caller keeps
+ *  that). Accent card, one per screen, placed by the caller (a WorkbenchCorner). */
+export function WorkbenchTip({title,text,onClose}:{title:string;text:string;onClose:()=>void}){
+  return <div className="ds-wb-tip" role="note">
+    <div className="ds-wb-tip__head"><span className="ds-wb-tip__badge">New</span><span className="ds-wb-tip__title">{title}</span>
+      <button type="button" className="ds-wb-tip__close" aria-label="Close" onClick={onClose}><X size={14}/></button></div>
+    <p className="ds-wb-tip__text">{text}</p>
+    <button type="button" className="ds-wb-tip__ok" onClick={onClose}>Got it</button>
+  </div>;
+}
+/** Aspect ratio as tiles of their shape: options are the model's own ("16:9 (Widescreen)"); one
+ *  that is no ratio ("Same as Picture 1") is the Original tile. In a block's settings panel. */
+export function WorkbenchAspectGrid({label,value,options,onChange}:{label:string;value:string;options:string[];onChange:(value:string)=>void}){
+  return <div className="ds-wb-aspect" role="radiogroup" aria-label={label}>
+    {options.map(option=>{
+      const ratio=/^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)/.exec(option),w=ratio?Number(ratio[1]):1,h=ratio?Number(ratio[2]):1,scale=16/Math.max(w,h);
+      return <button key={option} type="button" role="radio" aria-checked={option===value} className="ds-wb-aspect__tile" title={option} onClick={()=>onChange(option)}>
+        <span className={ratio?"ds-wb-aspect__shape":"ds-wb-aspect__shape ds-wb-aspect__shape--free"} style={{width:`calc(${Math.max(5,w*scale)}px * var(--ui-scale))`,height:`calc(${Math.max(5,h*scale)}px * var(--ui-scale))`}}/>
+        <span className="ds-wb-aspect__label">{ratio?`${ratio[1]}:${ratio[2]}`:"Original"}</span>
+      </button>;
+    })}
+  </div>;
+}
+/** Free text on the board (key T): large quiet type with no paper behind it; empty, it says Text. */
+export function WorkbenchText({value,onChange,editing}:{value:string;onChange:(value:string)=>void;editing?:boolean}){
+  return editing?<textarea className="ds-wb-text" aria-label="Text" autoFocus value={value} placeholder="Text" onChange={event=>onChange(event.target.value)} onPointerDown={event=>event.stopPropagation()}/>
+    :<div className={value?"ds-wb-text":"ds-wb-text ds-wb-text--empty"}>{value||"Text"}</div>;
+}

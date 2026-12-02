@@ -9,7 +9,7 @@ export type MediaType = "image" | "video" | "audio" | "mask" | "layer" | "refere
 export type ExecutionRoute = "local_comfy" | "comfy_cloud" | "comfy_partner" | "direct_provider";
 export type ReadinessState = "ready" | "install_required" | "download_required" | "credentials_required" | "incompatible" | "offline" | "unsupported";
 export type Implementation = "implemented" | "experimental" | "planned";
-export type Binding = { node: string; field: string; transform?: "seconds_to_wan_frames" | "divide_native_scale" | "seconds_to_loader_frames" };
+export type Binding = { node: string; field: string; transform?: "seconds_to_wan_frames" | "divide_native_scale" | "seconds_to_loader_frames" | "style_lora_prefix" | "style_lora_file" };
 export type Port = { id: string; label: string; type: MediaType; required: boolean; binding?: Binding; representation?: "image" | "video"; omitWhenMissing?: boolean;
   /** A wide or tall reference picture goes on a square canvas before upload (H3 scales every picture to a 1024 px short edge). */
   squareReference?: boolean;
@@ -142,6 +142,11 @@ export type CapabilityManifestV2 = {
   schemaVersion: 2; id: string; version: string; title: string; category: string; description: string;
   /** A workflow that only makes an intermediate step for another tool: its runs and outputs stay out of result galleries and the library. */
   feedHidden?: boolean;
+  /** Started only by the app with values it owns (a saved style's trained LoRA, src/capabilities/style-lora.ts): never offered in a model picker. */
+  appOnly?: boolean;
+  /** What the workflow does for a feature that picks it by this (not by id): "part-grid" returns every part of one
+   *  picture packed as bits (canvas material drop); "material-drop" changes only a masked part to a reference's material. */
+  provides?: Array<"part-grid"|"material-drop">;
   /** This workflow is a finish pass on one of its video inputs: the server records the producing run and
    *  the scale in the invocation, so the library can label the result and pair it with its source. */
   upscaleFinish?: {sourceInput:string; scaleControl:string};

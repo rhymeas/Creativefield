@@ -172,6 +172,15 @@ const HYPERFLOW_WORKFLOWS = new Set([
   "hyperflow-h3-flash-flf2v-deno",
 ]);
 
+/** ComfyUI core LoRA training (comfy_extras/nodes_train.py), reviewed 2026-12-01 for the authored Style LoRA graph
+ *  only: it trains on the run's own pictures and writes the LoRA under loras/creativefield or, for a saved
+ *  style, output/loras/creativefield-style-<key> (the key passes STYLE_KEY in style-lora.ts; no free text reaches the
+ *  path). Allowed for that workflow, not globally. */
+const TRAINING_CLASSES = new Set(["MakeTrainingDataset", "TrainLoraNode", "SaveLoRA", "LoraModelLoader"]);
+/** CreativeField Part Grid (scripts/part-grid, reviewed 2026-12-01): torch on ComfyUI core's SAM 3 model, no files or network. */
+const PART_GRID_CLASSES = new Set(["CreativeFieldPartGrid"]);
+const AUTHORED_WORKFLOW_CLASSES: Readonly<Record<string, ReadonlySet<string>>> = { "style-lora-z-image": TRAINING_CLASSES, "part-grid-sam3": PART_GRID_CLASSES };
+
 export function localWorkflowClasses(workflowId: string): ReadonlySet<string> | undefined {
   if (workflowId === "hyperflow-video-reframe") return HYPERFLOW_REFRAME_CLASSES;
   if (workflowId === "openjutsu-h3-advanced-hyperflow") return OPENJUTSU_ADVANCED_FLASH_CLASSES;
@@ -179,6 +188,7 @@ export function localWorkflowClasses(workflowId: string): ReadonlySet<string> | 
   if (workflowId === "openjutsu-h3-swap-hyperflow") return OPENJUTSU_FLASH_CLASSES;
   if (workflowId === "previs-to-video-hyperflow" || workflowId === "h3-object-swap-hyperflow" || workflowId === "h3-object-swap-hyperflow-area") return HYPERFLOW_CORE_CLASSES;
   if (HYPERFLOW_WORKFLOWS.has(workflowId)) return HYPERFLOW_QUALITY_CLASSES;
+  return AUTHORED_WORKFLOW_CLASSES[workflowId];
 }
 
 export function assertLocalGraphPolicy(graph: ApiGraph, additionalClasses: ReadonlySet<string> = new Set()): void {

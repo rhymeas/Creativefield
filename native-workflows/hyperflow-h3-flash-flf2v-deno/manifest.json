@@ -141,7 +141,15 @@
       }
     }
   ],
-  "presets": [],
+  "presets": [
+    {
+      "id": "product-commercial",
+      "title": "Product commercial",
+      "values": {
+        "prompt": "High-end futuristic product commercial featuring the product from the first frame. Preserve its exact design, proportions, button and control placement, screen, materials and original appearance in every moment.\n\nENVIRONMENT AND STYLE: an infinite black studio with a subtly polished obsidian floor that gives delicate reflections beneath the product. Saturated electric-blue light and fiery amber-orange highlights. Soft directional light reveals the surfaces, textures, precision-moulded edges and mechanical details. Dark, sophisticated and futuristic. The background stays the same throughout.\n\nFRAME IN, THE REVEAL: begin on the exact composition of the first frame. The product rests on the reflective floor. A blue light slowly rises on one side, then a warm orange rim light on the other. The camera pushes slowly toward the product, revealing its shape and details.\n\nPRECISION AND DETAIL: an extreme macro tracking move across the product's controls, edges and textured surfaces. A narrow amber spotlight travels across it while cool blue reflections add depth. Very shallow depth of field with controlled focus pulls.\n\nFRAME OUT, THE HERO SHOT: a low-angle beauty shot. The product lifts a few centimetres above the floor and turns in a smooth, controlled rotation; blue and orange highlights travel along its edges. The movement slows and the product settles exactly into the composition of the last frame, lit against the black background.\n\nDIRECTION: luxury hardware advertising, precision macro cinematography, photorealistic materials, physically accurate light and reflections, sophisticated camera moves, premium commercial quality. No transparent materials, exposed circuitry, internal parts, extra objects, floating elements, text overlays or changes to the environment."
+      }
+    }
+  ],
   "timing": {
     "fps": 24,
     "minSeconds": 1,

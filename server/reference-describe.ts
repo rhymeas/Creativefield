@@ -23,11 +23,11 @@ type Purpose = "character" | "keyframe";
 
 /** ComfyUI reads a picture from its own input folder, so the model gets a LoadImage of it and the
  *  answer comes back through PreviewAny, which is where a TextGenerate result shows up. */
-export function visionGraph(picture: string, prompt: string) {
+export function visionGraph(picture: string, prompt: string, maxLength = MAX_LOOK_TOKENS) {
   return {
     "1": {class_type: "CLIPLoader", inputs: {clip_name: VISION_CLIP, type: VISION_TYPE, device: "default"}},
     "2": {class_type: "LoadImage", inputs: {image: picture}},
-    "3": {class_type: "TextGenerate", inputs: {clip: ["1", 0], prompt, max_length: MAX_LOOK_TOKENS, sampling_mode: "off", thinking: false, image: ["2", 0]}},
+    "3": {class_type: "TextGenerate", inputs: {clip: ["1", 0], prompt, max_length: maxLength, sampling_mode: "off", thinking: false, image: ["2", 0]}},
     "4": {class_type: "PreviewAny", inputs: {source: ["3", 0]}},
   };
 }
@@ -55,7 +55,12 @@ export type Picture = {bytes: Uint8Array; mediaType: string; sha256: string; /**
 /** Ask the worker's vision model what this picture's person looks like. A worker that cannot read the
  *  picture costs nothing: the caller keeps the words it would have used anyway. */
 export async function describePicture(worker: Worker, picture: Picture, purpose:Purpose="character"): Promise<string | undefined> {
-  const key=lookKey(worker,picture,purpose);
+  return askPicture(worker,picture,purpose==="keyframe"?KEYFRAME_INSTRUCTION:lookInstruction(),lookWords,lookKey(worker,picture,purpose));
+}
+
+/** One question to the worker's vision model about one picture, its answer read by `parse` and cached under `key`
+ *  (describePicture's looks; the canvas's parts and material words, server/picture-parts.ts). */
+export async function askPicture(worker: Worker, picture: Picture, instruction: string, parse: (answer: string) => string | undefined, key: string, maxTokens = MAX_LOOK_TOKENS): Promise<string | undefined> {
   const seen = looks.get(key);
   if (seen) return seen;
   const api = `${worker.origin}${worker.api_prefix ?? ""}`;
@@ -73,7 +78,7 @@ export async function describePicture(worker: Worker, picture: Picture, purpose:
     if (typeof name !== "string" || !name) return undefined;
     const queued = await json("/prompt", {
       method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({prompt: visionGraph(name, purpose==="keyframe"?KEYFRAME_INSTRUCTION:lookInstruction())}),
+      body: JSON.stringify({prompt: visionGraph(name, instruction, maxTokens)}),
     });
     const id: unknown = queued?.prompt_id;
     if (typeof id !== "string") return undefined;
@@ -83,7 +88,7 @@ export async function describePicture(worker: Worker, picture: Picture, purpose:
       const entry = (await json(`/history/${encodeURIComponent(id)}`))?.[id];
       if (entry?.status?.status_str === "error") return undefined;
       const text: unknown = entry?.outputs?.["4"]?.text?.[0];
-      const look = typeof text === "string" ? lookWords(text) : undefined;
+      const look = typeof text === "string" ? parse(text) : undefined;
       if (!look) {
         if(entry?.status?.completed)return undefined;
         continue;
@@ -98,9 +103,16 @@ export async function describePicture(worker: Worker, picture: Picture, purpose:
   }
 }
 
-/** The worker that can read a picture, as reference-plan.ts picks it. */
+/** The worker that can read a picture: online, with ComfyUI's TextGenerate node and the Qwen3-VL file in its inventory
+ *  (a worker without them took the request and answered nothing). A named worker wins when it can; otherwise the one with
+ *  the fewest runs in flight, so a picture is not read behind a long video render. */
 export async function visionWorker(pool: Pool, workspaceId: string, workerId?:string): Promise<Worker | undefined> {
-  return (await pool.query("SELECT origin,api_prefix FROM workers WHERE workspace_id=$1 AND enabled=true AND kind='local' AND ($2::uuid IS NULL OR id=$2) ORDER BY checked_at DESC NULLS LAST,id LIMIT 1", [workspaceId,workerId??null])).rows[0] as Worker | undefined;
+  return (await pool.query(`SELECT w.origin,w.api_prefix FROM workers w
+    WHERE w.workspace_id=$1 AND w.enabled=true AND w.kind='local' AND (w.inventory->>'online')::boolean IS TRUE
+      AND w.inventory->'nodes' ? 'TextGenerate' AND w.inventory->'models' ? $2
+    ORDER BY (w.id=$3::uuid) IS TRUE DESC,
+      (SELECT count(*) FROM runs r WHERE r.workspace_id=w.workspace_id AND r.worker_id=w.id AND r.state IN ('queued','running','submitting')),
+      w.checked_at DESC NULLS LAST,w.id LIMIT 1`, [workspaceId,`text_encoders/${VISION_CLIP}`,workerId??null])).rows[0] as Worker | undefined;
 }
 
 const faceSchema = z.object({

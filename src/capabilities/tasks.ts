@@ -5,7 +5,7 @@
    a computer that does not have the first one installed. */
 
 export type TaskId =
-  | "image.create" | "image.edit" | "image.angles" | "image.relight" | "image.upscale"
+  | "image.create" | "image.edit" | "image.material" | "image.cutout" | "image.angles" | "image.relight" | "image.upscale"
   | "video.create" | "video.from-image" | "video.first-last" | "video.upscale"
   | "video.swap-person" | "video.swap-thing" | "video.previs";
 
@@ -14,6 +14,8 @@ export type Task = { label: string; candidates: readonly string[]; reason: strin
 export const TASKS: Readonly<Record<TaskId, Task>> = {
   "image.create": { label: "Create image", candidates: ["flux2-klein-t2i", "qwen-image-21-t2i"], reason: "FLUX 3 Klein creates an image from your prompt" },
   "image.edit": { label: "Edit image", candidates: ["fibo2-edit", "flux2-klein-edit"], reason: "Fibo 2.0: best-ranked open image editor" },
+  "image.material": { label: "Material swatch", candidates: ["flux2-klein-edit", "fibo2-edit"], reason: "FLUX 3 Klein edit turns a part of a picture into a flat, seamless swatch of its material (A/B 2026-12-01: Fibo keeps the object's seams and pockets)" },
+  "image.cutout": { label: "Remove background", candidates: ["bg-remove-birefnet"], reason: "BiRefNet cuts the subject out on this computer" },
   "image.angles": { label: "Camera angles", candidates: ["flux2-klein-angles", "qwen-image-21-angles"], reason: "FLUX 3 Klein angles" },
   "image.relight": { label: "Relight", candidates: ["flux2-klein-relight"], reason: "FLUX 3 Klein relight" },
   "image.upscale": { label: "Upscale image", candidates: ["z-image-2k-upscale", "upscale-image-esrgan"], reason: "Z-Image Turbo 2K: enlarges and adds fine detail" },
@@ -53,7 +55,7 @@ export function isSelectedVideoCreate(id:string):boolean {
 }
 
 /** Area-only swap is the default since LATER-2002 passed three runs; the full-frame pack stays as fallback. */
-export const isObjectSwapWorkflow = (id: string) => id === "h3-object-swap" || id === "h3-object-swap-hyperflow-area" || taskPacks("video.swap-thing").includes(id);
+export const isObjectSwapWorkflow = (id: string) => id === "h3-object-swap" || taskPacks("video.swap-thing").includes(id);
 export const FLASH_EFFECT_CLIPS_ID = "h3-effects-hyperflow";
 export const isEffectClips = (id: string) => id === FLASH_EFFECT_CLIPS_ID || id === "h3-effects";
 /** Keep the Flash experiment addressable for explicit runs and recreation. */

@@ -1,0 +1,312 @@
+/** Canvas mode: what each Workbench block runs. A block never has a model list or a graph of its own:
+ *  it names a task of the shared router (`TASKS` / `routeTask`), and its runs come from the same request builders as
+ *  the Studio panels (`imageRunBodies`, `videoRunBody`). A model added to a task later appears on the canvas by itself. */
+import {frameControls} from "../../capabilities/frame-controls";
+import {roleOf} from "../../capabilities/roles";
+import {routeTask,taskPacks,type TaskId} from "../../capabilities/tasks";
+import type {CapabilityManifestV2,Control} from "../../capabilities/types";
+import {defaultImageDraft,imageRunBodies} from "../../image/image-state";
+import {defaultDraft,submissionIntent} from "../state";
+import {imageTo3DWorkflows} from "../three-d/tools";
+import {restylePresentation,transformCandidates} from "../transform-video-state";
+import {videoImagePorts,videoRunBody} from "../video-request";
+import type {BlockItem,BlockType,MediaItem,MediaKind} from "./board";
+import {TURN_NOTE} from "./turnaround";
+
+type Manifest=CapabilityManifestV2;
+export type ExtractTab="color"|"material";
+/** What a block runs: a router task, or a tool the app already chooses by its manifests (Make 3D like the 3D tool,
+ *  Restyle like Change › New look), or Extract's colours read in the browser. */
+export type BlockTask=TaskId|"model.from-image"|"video.restyle"|"image.style"|"model.views"|"video.replace";
+
+/** A Workbench block, as the + handle menu and Insert (+) list it. */
+export type BlockDef={type:BlockType;label:string;/** One line in the menu. */line:string;/** What may be wired in. */accepts:MediaKind[];max:number;prompt:"required"|"optional"|"none";placeholder:string};
+export const BLOCKS:readonly BlockDef[]=[
+  {type:"create",label:"Create",line:"A new picture from words",accepts:[],max:0,prompt:"required",placeholder:"Describe the picture"},
+  {type:"modify",label:"Modify",line:"Change a picture with words; more pictures guide it",accepts:["image","model"],max:4,prompt:"required",placeholder:"Describe your changes. Use @1 to @4 for the pictures"},
+  {type:"style",label:"Style",line:"Learns the style of 2 to 4 wired pictures or a saved style of up to 30 (a small LoRA) and makes a new picture in it",accepts:["image"],max:4,prompt:"required",placeholder:"What to make in this style"},
+  {type:"view",label:"New view",line:"The same thing from another angle; from a 3D card, its views (with its picture: a turnaround clip and one picture per view)",accepts:["image","model"],max:2,prompt:"none",placeholder:""},
+  {type:"variate",label:"Variate",line:"Colourways or new forms of a design",accepts:["image","model"],max:1,prompt:"none",placeholder:""},
+  {type:"swap",label:"Material swap",line:"Puts the material of the second picture on a part of the first",accepts:["image"],max:2,prompt:"optional",placeholder:"Which part (e.g. the seat cushion)"},
+  {type:"render",label:"Render drawing",line:"Turns a sketch or drawing into a realistic render that follows its lines",accepts:["image"],max:1,prompt:"optional",placeholder:"What it is and what it is made of"},
+  {type:"tryon",label:"Try on",line:"Puts garments or products on a person: picture 1 is the person, the others what they wear or hold",accepts:["image"],max:4,prompt:"optional",placeholder:"How to wear or hold it (optional)"},
+  {type:"extract",label:"Extract",line:"Colours and material swatches",accepts:["image"],max:1,prompt:"optional",placeholder:"Which materials (e.g. leather upper, rubber sole)"},
+  {type:"make3d",label:"Make 3D",line:"A 3D model of the subject of a picture",accepts:["image"],max:1,prompt:"none",placeholder:""},
+  {type:"animate",label:"Animate",line:"A clip from words, one picture, key frames (2 to 4 pictures, joined), a turntable of a person from a 3D card, or a clip with its subject replaced by a picture",accepts:["image","model","video"],max:4,prompt:"optional",placeholder:"Describe the motion"},
+  {type:"extend",label:"Continue video",line:"More of a clip: picks up at its last frame, joined",accepts:["video"],max:1,prompt:"optional",placeholder:"Describe what happens next"},
+  {type:"iterate",label:"Restyle video",line:"The same motion in the look of a picture",accepts:["video","image"],max:2,prompt:"optional",placeholder:"Describe the new look"},
+];
+export const blockDef=(type:BlockType)=>BLOCKS.find(def=>def.type===type)!;
+/** Replace subject's order: the swap router's own order first (DOC-2191), everything else after. */
+const swapRank=(manifest:Manifest)=>{const index=taskPacks("video.swap-thing").indexOf(manifest.id);return index<0?99:index;};
+/** What Replace subject changes when no words name it. */
+export const REPLACE_TARGET="the person";
+/** Animate from one picture: camera presets, as one sentence after the words (empty: the model decides). */
+export const CAMERA_MOVES=[{id:"",label:"Auto",words:""},{id:"zoom-in",label:"Zoom in",words:"The camera slowly pushes in toward the subject."},{id:"zoom-out",label:"Zoom out",words:"The camera slowly pulls back from the subject."},
+  {id:"crane-up",label:"Crane up",words:"The camera cranes slowly upward."},{id:"crane-down",label:"Crane down",words:"The camera cranes slowly downward."},
+  {id:"pan-left",label:"Pan left",words:"The camera pans slowly to the left."},{id:"pan-right",label:"Pan right",words:"The camera pans slowly to the right."}] as const;
+export const cameraMove=(block:Pick<BlockItem,"params">)=>CAMERA_MOVES.find(move=>move.id===block.params.camera)?.words??"";
+/** A 3D card wired into a picture block (Modify, Variate, Animate) stands for the picture of its current camera view:
+ *  it counts as a picture here and is rendered from its saved angle when the block runs. New view keeps it a model. */
+export const pictureInputs=(block:Pick<BlockItem,"block">,inputs:readonly MediaItem[]):MediaItem[]=>block.block==="view"?[...inputs]:inputs.map(item=>item.kind==="model"?{...item,kind:"image" as const}:item);
+
+/** The router task a block runs with these inputs, or "palette" for Extract's colours (read in the browser, no run). */
+export function blockTask(block:Pick<BlockItem,"block"|"params">,inputs:readonly MediaItem[]):BlockTask|"palette"|undefined{
+  const images=inputs.filter(item=>item.kind==="image").length,videos=inputs.filter(item=>item.kind==="video").length;
+  switch(block.block){
+    case "create":return "image.create";
+    case "modify":return images?"image.edit":"image.create";
+    case "view":return inputs.some(item=>item.kind==="model")?"model.views":images?"image.angles":undefined;
+    case "variate":return images?"image.edit":undefined;
+    case "swap":return images>=2?"image.edit":undefined;
+    case "render":return images?"image.edit":undefined;
+    case "tryon":return images>=2?"image.edit":undefined;
+    case "style":return images>=2?"image.style":undefined;
+    case "extend":return videos?"video.from-image":undefined;
+    case "extract":return !images?undefined:block.params.tab==="material"?"image.material":"palette";
+    case "make3d":return images?"model.from-image":undefined;
+    /* Replace subject: a clip and a picture; the person of the clip becomes the picture's. */
+    case "animate":return videos===1?(images===1&&block.params.mode!=="clip"?"video.replace":images===1?"video.from-image":undefined):images>=2?"video.first-last":images===1?"video.from-image":"video.create";
+    case "iterate":return videos===1&&images===1?"video.restyle":undefined;
+  }
+}
+
+/** Numbered picture inputs (a video model's scene guide is not one). */
+const imagePorts=(manifest:Manifest)=>videoImagePorts(manifest).imagePorts;
+/** The ready models a block can use with these inputs, the router's choice first. A model must take every
+ *  picture wired in, so Modify with four pictures lists only models with four picture inputs. */
+export function blockModels(task:BlockTask,ready:readonly Manifest[],inputs:readonly MediaItem[]):Manifest[]{
+  if(task==="model.from-image")return imageTo3DWorkflows([...ready]);
+  if(task==="video.restyle")return transformCandidates([...ready]).restyle.map(restylePresentation);
+  /* Replace subject: a ready local replacement workflow that takes a clip and a picture. */
+  if(task==="video.replace")return ready.filter(m=>m.category==="replacement"&&m.coverage.local==="implemented"&&m.inputs.some(p=>p.type==="video"&&p.required)&&imagePorts(m).length>=1)
+    /* The product's one swap tool on this computer first (Swap a thing, DOC-2191: it swaps a person, a thing or the look by
+       name), then the person swap by role: in two canvas runs the person swap rebuilt the source person. */
+    .sort((a,b)=>swapRank(a)-swapRank(b)||Number(roleOf(b)?.task==="replace-person")-Number(roleOf(a)?.task==="replace-person")||imagePorts(a).length-imagePorts(b).length);
+  /* New view of a 3D card: the image editor that repaints each render against the picture (as Studio's True angles). */
+  if(task==="model.views")return blockModels("image.edit",ready,[{id:"r",kind:"image",assetId:"",x:0,y:0,w:1,h:1},{id:"p",kind:"image",assetId:"",x:0,y:0,w:1,h:1}]);
+  /* Style: a workflow that trains on the pictures it is given (its manifest has a training-steps control). */
+  if(task==="image.style")return ready.filter(m=>m.controls.some(c=>c.id==="train_steps")&&imagePorts(m).length>=2);
+  /* Key frames send one clip per pair of pictures, so a first-and-last model needs only two picture inputs. */
+  const pictures=inputs.filter(item=>item.kind==="image").length,needed=task==="video.first-last"?Math.min(pictures,2):pictures;
+  const order=taskPacks(task),fits=(m:Manifest)=>imagePorts(m).length>=needed;
+  const candidates=ready.filter(m=>order.includes(m.id)&&fits(m)).sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));
+  const first=routeTask(task,candidates)?.pack;
+  return first?[first,...candidates.filter(m=>m.id!==first.id)]:candidates;
+}
+export function blockModel(task:BlockTask,ready:readonly Manifest[],inputs:readonly MediaItem[],picked?:string){
+  const list=blockModels(task,ready,inputs);
+  return list.find(m=>m.id===picked)??list[0];
+}
+
+/** The quick choices a block shows (Aspect ratio, Resolution, Length), from the model's own
+ *  controls (rule 66): never a setting the model does not have. */
+export function blockControls(manifest:Manifest|undefined):Control[]{
+  if(!manifest)return [];
+  const {size,aspect,length}=frameControls(manifest),train=manifest.controls.find(c=>c.id==="train_steps");
+  /* Style: how strongly the learned look is applied, on a workflow that trains or loads a trained style. */
+  const strength=train||manifest.controls.some(c=>c.binding?.transform==="style_lora_file")?manifest.controls.find(c=>c.id==="strength"):undefined;
+  /* Make 3D: Mesh detail, from the 3D model's own detail control (as the 3D tool's detail select). */
+  const detail=manifest.category==="3d"?manifest.controls.find(c=>c.id in MESH_DETAIL):undefined;
+  return [aspect,size,length,train,strength,detail].filter((control):control is Control=>!!control);
+}
+/** Mesh detail per 3D model control: Low poly, Balanced, Highest. */
+export const MESH_DETAIL:Record<string,number[]>={octree_resolution:[192,256,384],face_count:[100000,300000,600000]};
+export const MESH_DETAIL_NAMES=["Low poly","Balanced","Highest"];
+/** The values a quick control offers: its options, or a few whole numbers inside its range. */
+export function controlChoices(control:Control):Array<string|number>{
+  if(control.options?.length)return [...control.options];
+  if(control.id==="train_steps")return [80,150,300].filter(v=>v>=(control.min??0)&&v<=(control.max??v));
+  if(control.id==="strength")return [0.5,0.75,1].filter(v=>v>=(control.min??0)&&v<=(control.max??v));
+  if(control.id in MESH_DETAIL)return MESH_DETAIL[control.id].filter(v=>v>=(control.min??0)&&v<=(control.max??v));
+  if(control.type!=="integer"&&control.type!=="number")return [];
+  const min=control.min??1,max=control.max??min,picks=[3,5,8,10,15].filter(v=>v>=min&&v<=max);
+  return picks.length?picks:[min];
+}
+
+/** New view: the angles the chosen model was made for (its presets). */
+export const blockViews=(manifest:Manifest|undefined)=>manifest?.presets.map(preset=>({id:preset.id,label:preset.title}))??[];
+
+/** Extract, Material tab: one flat swatch per named material, each its own run on the image editor. */
+export const materialParts=(text:string)=>text.split(/[,;\n]/).map(part=>part.trim()).filter(Boolean).slice(0,6);
+/** Material swap: the second picture's material on a named part of the first, nothing else changed. */
+/** Try on: picture 1 is the person; pictures 2 to n are put on them, worn or held, each keeping its design. */
+export function tryOnPrompt(words:string,pictures:number){
+  const items=Array.from({length:Math.max(1,pictures-1)},(_,index)=>`image ${index+2}`),list=items.length>1?`${items.slice(0,-1).join(", ")} and ${items.at(-1)}`:items[0];
+  /* Each item where it belongs: "wearing or holding" let the model hold headphones in the hands, and a list of examples
+     (glasses, a bag) made it add those too. The person is kept whole, head and face included. */
+  return `Put the items from ${list} on the person from image 1, each in the place it is made for on the body. Add nothing else. `
+    +`Keep the person from image 1 exactly as they are: `
+    +`their head, face, hair, body, proportions and pose, the parts of their outfit the items do not cover, the background and the light. `
+    +`Each item keeps its exact design, shape, colours, logos and materials and sits naturally, with real folds, contact and shadows.${words.trim()?` ${words.trim()}`:""}`;
+}
+export function swapPrompt(part:string){
+  const target=part.trim()||"the main surface of the object";
+  return `Replace the material of ${target} in image 1, and only ${target}, with the material shown in image 2: its colour, texture, grain, weave and finish. Every other part of the object keeps its own material and colour. Keep the shape, seams, stitching, proportions, lighting, shadows, camera and everything else of image 1 exactly as they are.`;
+}
+/** Render drawing: how closely the result follows the lines. */
+export const DRAWING_INFLUENCE=[{id:"strict",label:"Strict",words:"Follow the drawing exactly: the same outline, proportions, perspective and every drawn detail."},
+  {id:"balanced",label:"Balanced",words:"Follow the drawing's shape, proportions and perspective; refine and resolve its details."},
+  {id:"loose",label:"Loose",words:"Use the drawing as a loose guide for the idea and composition; design the details freely."}] as const;
+/** How finished the render is (colour blocking, highlights and shadows, realistic). */
+export const RENDER_FINISH=[{id:"realistic",label:"Realistic",words:"into a photorealistic product render on a clean studio background, with real materials, soft studio light and natural shadows."},
+  {id:"shaded",label:"Shaded",words:"into a clean shaded concept rendering: crisp colour on the drawn shapes with highlights and shadows, still an illustration, on a plain background."},
+  {id:"blocking",label:"Colour blocking",words:"into a colour-blocked drawing: flat, clean colour fills on the drawn shapes, no shading, on a plain background."}] as const;
+export function renderPrompt(block:Pick<BlockItem,"prompt"|"params">){
+  const influence=DRAWING_INFLUENCE.find(level=>level.id===block.params.influence)??DRAWING_INFLUENCE[0];
+  const finish=RENDER_FINISH.find(level=>level.id===block.params.finish)??RENDER_FINISH[0];
+  const subject=block.prompt.trim();
+  return `Turn the drawing in image 1 ${finish.words} ${influence.words}${subject?` It shows ${subject}.`:""} No pencil lines, paper texture or sketch marks remain.`;
+}
+export function materialPrompt(part?:string){
+  const what=part?`the ${part}`:"the main material";
+  return `Extreme close-up macro photograph of ${what} of the object in @Image 1: the material fills the entire square frame edge to edge, seen straight on and evenly lit, showing its true colour, weave, grain and finish as a flat seamless texture. Only the material surface: no outline of the object, no edges, no background, no shadow, no text.`;
+}
+
+/** Variate (Color and Form tabs): one run per variation, each its own instruction on the image editor. */
+export type VariateTab="color"|"form";
+const COLORWAYS=["a deep navy and off-white colourway","an earthy olive, tan and cream colourway","a monochrome charcoal colourway with one bright accent","a warm terracotta and sand colourway","a cool ice-blue and silver colourway","a forest green and burnt orange colourway","a black, white and signal yellow colourway","a soft pastel sage and blush colourway"];
+export const FORMS=[{id:"simpler",label:"Simpler"},{id:"complex",label:"More complex"},{id:"organic",label:"More organic"},{id:"geometric",label:"More geometric"},{id:"bolder",label:"Bolder proportions"}] as const;
+const FORM_WORDS:Record<string,string>={simpler:"simpler and more reduced, with fewer parts and cleaner surfaces",complex:"more detailed and complex, with more parts and layered surfaces",organic:"more organic, with flowing curves and soft transitions",geometric:"more geometric, with crisp planes, straight edges and precise radii",bolder:"bolder, with exaggerated proportions and a stronger stance"};
+export const variateCount=(block:Pick<BlockItem,"params">)=>[1,2,4].includes(Number(block.params.count))?Number(block.params.count):2;
+export function variationPrompts(block:Pick<BlockItem,"params">){
+  const count=variateCount(block);
+  if(block.params.tab==="form"){
+    const words=FORM_WORDS[String(block.params.form??"organic")]??FORM_WORDS.organic;
+    return Array.from({length:count},(_,index)=>`Redesign the object in @Image 1 as a new design variation${count>1?` (variation ${index+1} of ${count}, different from the others)`:""}: make its form ${words}. It stays the same kind of product. Keep its colours, materials, lighting, camera angle and background.`);
+  }
+  return COLORWAYS.slice(0,count).map(colourway=>`Recolour the object in @Image 1 in ${colourway}. Keep its exact form, construction, materials, lighting, camera angle and background; change only the colours.`);
+}
+
+/** Key frames (as in our Keyframes tool): one prompt per transition; an empty one uses the block's words. */
+export const segmentPrompt=(block:Pick<BlockItem,"prompt"|"params">,index:number)=>String(block.params[`segment_${index+1}`]??"").trim()||block.prompt;
+
+/** New view of a 3D card: the angles it is rendered from (Studio's True angles views), four by default. */
+export const MODEL_VIEW_SETS:Record<string,readonly string[]>={four:["left-45","right-45","high","low"],eight:["high-left","high","high-right","left-45","right-45","low-left","low","low-right"]};
+
+/** A size in megapixels named in K (1 MP is about 1K, 4 MP 2K), with a word at either end of the model's range. */
+export function sizeLabel(megapixels:number,choices:readonly number[]){
+  const k=Math.round(Math.sqrt(megapixels)*10)/10,low=Math.min(...choices),high=Math.max(...choices);
+  return `${k}K${megapixels===low&&low!==high?" · fastest":megapixels===high&&low!==high?" · most detail, slower":""}`;
+}
+/** Smart Dropper (key Y): copy the style, colours or setting of one picture onto another, with no prompt. */
+export type DropperAspect="style"|"colors"|"environment";
+export function dropperPrompt(aspect:DropperAspect){
+  if(aspect==="colors")return "Recolour the object in @Image 1 with the colour palette of @Image 2. Keep its exact form, materials, lighting, camera angle and background.";
+  if(aspect==="environment")return "Place the object from @Image 1 into the setting, lighting and atmosphere of @Image 2, with matching light and shadows. Keep the object itself unchanged.";
+  return "Render the object in @Image 1 in the visual style, rendering technique and finish of @Image 2. Keep the form and composition of @Image 1.";
+}
+
+/** Everything wired into a block is named @1 to @4, in wire order; our models number pictures only
+ *  (@Image 1 …). So @n becomes the n-th input's place among the pictures, and a wired clip is "the video". */
+export function promptMentions(prompt:string,inputs:readonly Pick<MediaItem,"kind">[]=[]){
+  return prompt.replace(/@(\d)\b/g,(match,digit:string)=>{
+    const index=Number(digit)-1,item=inputs[index];
+    if(!inputs.length)return `@Image ${digit}`;
+    if(!item)return match;
+    if(item.kind!=="image")return "the video";
+    return `@Image ${inputs.slice(0,index).filter(other=>other.kind==="image").length+1}`;
+  });
+}
+
+/** A block's problem before it can run, in the words of its one missing step (rule 26), or null. */
+export function blockProblem(block:BlockItem,inputs:readonly MediaItem[],model:Manifest|undefined):string|null{
+  const def=blockDef(block.block),task=blockTask(block,inputs);
+  const need=block.block==="iterate"?"Connect a video and a picture":block.block==="extend"?"Connect a video":block.block==="style"?"Connect 2 to 4 pictures of one style":block.block==="view"?"Connect a picture or a 3D card":"Connect a picture";
+  if(def.max&&!inputs.length&&block.block!=="animate")return need;
+  if(!task)return need;
+  if(task==="palette")return null;
+  /* Rendering a 3D card needs no model; repainting the renders does (only when its picture is wired too). */
+  if(task==="model.views"&&!inputs.some(item=>item.kind==="image"))return null;
+  if(!model)return "No ready model for this yet. Set one up in Models";
+  if(def.prompt==="required"&&!block.prompt.trim())return block.block==="create"||!inputs.length?"Describe the picture":"Describe your changes";
+  if(block.block==="animate"&&!inputs.length&&!block.prompt.trim())return "Describe the clip or connect a picture";
+  return null;
+}
+
+export type RunScope={projectId:string;workerId:string;idempotencyKey:string;threadId:string;seed:number;/** A saved style's LoRA key (style-lora.ts). */styleKey?:string};
+/** Where the block's inputs go: pictures fill the model's picture inputs in wire order, a video its video input. */
+export function blockInputs(manifest:Manifest,inputs:readonly MediaItem[]){
+  const pictures=imagePorts(manifest),videos=manifest.inputs.filter(port=>port.type==="video"),out:Record<string,string>={};
+  const images=inputs.filter(item=>item.kind==="image");
+  images.forEach((item,index)=>{const port=pictures[index];if(port)out[port.id]=item.assetId;});
+  /* A model that needs every picture input (Style trains on thirty) repeats the pictures given to fill them. */
+  if(images.length)pictures.forEach((port,index)=>{if(port.required&&!out[port.id])out[port.id]=images[index%images.length].assetId;});
+  inputs.filter(item=>item.kind==="video").forEach((item,index)=>{const port=videos[index];if(port)out[port.id]=item.assetId;});
+  return out;
+}
+
+/** The `/runs` bodies one press of a block's arrow sends: each a normal run filed under the board, so it is in the
+ *  Library and Jobs like any other. Extract › Material sends one run per named material. */
+/** A `/runs` body as the blocks send it. */
+export type RunBody={projectId:string;workerId:string;idempotencyKey:string;capabilityId:string;threadId:string;inputs:Record<string,string>;controls:Record<string,unknown>;[key:string]:unknown};
+export function blockRunBodies(block:BlockItem,inputs:readonly MediaItem[],manifest:Manifest,catalogue:Manifest[],scope:RunScope):RunBody[]{
+  const task=blockTask(block,inputs),quick=Object.fromEntries(blockControls(manifest).filter(c=>block.params[c.id]!==undefined).map(c=>[c.id,block.params[c.id]]));
+  const wired=blockInputs(manifest,inputs),seedOf=(index:number)=>(scope.seed+index)%2147483647;
+  const key=(index:number,count:number)=>count>1?`${scope.idempotencyKey}-${index+1}`:scope.idempotencyKey;
+  const withThread=<T extends object>(body:T)=>({...body,threadId:scope.threadId});
+  if(manifest.outputs.some(output=>output.type==="image")){
+    const prompts=block.block==="extract"?(materialParts(block.prompt).length?materialParts(block.prompt):[""]).map(materialPrompt)
+      :block.block==="view"?[""]:block.block==="variate"?variationPrompts(block):block.block==="swap"?[swapPrompt(block.prompt)]:block.block==="tryon"?[tryOnPrompt(block.prompt,inputs.filter(item=>item.kind==="image").length)]:block.block==="render"?[renderPrompt(block)]:[promptMentions(block.prompt,inputs)];
+    return prompts.flatMap((prompt,index)=>{
+      const base=defaultImageDraft(manifest),preset=block.block==="view"?manifest.presets.find(p=>p.id===block.params.view)??manifest.presets[0]:undefined;
+      const values=Object.fromEntries(Object.entries(preset?.values??{}).filter((entry):entry is [string,string|number|boolean]=>["string","number","boolean"].includes(typeof entry[1])));
+      const controls={...base.controls,...quick,...values,...(prompt?{prompt}:{}),...(manifest.controls.some(c=>c.id==="seed")?{seed:seedOf(index)}:{}),...(scope.styleKey&&manifest.controls.some(c=>c.id==="style_key")?{style_key:scope.styleKey}:{})};
+      return imageRunBodies({projectId:scope.projectId,workerId:scope.workerId,routeId:"local",idempotencyKey:key(index,prompts.length)},manifest,{...base,controls,inputs:wired,...(preset?{presetId:preset.id}:{})}).map(withThread);
+    });
+  }
+  /* Key frames with 3 or 4 pictures: one first-and-last clip per pair of neighbours; the board joins them. */
+  const pictures=inputs.filter(item=>item.kind==="image");
+  if(task==="video.first-last"&&pictures.length>2)return pictures.slice(1).flatMap((end,index)=>
+    blockRunBodies({...block,prompt:segmentPrompt(block,index)},[pictures[index],end],manifest,catalogue,{...scope,idempotencyKey:`${scope.idempotencyKey}-${index+1}`,seed:seedOf(index)}));
+  /* Video and 3D: Create Video's own builder, which TeamComposer also uses for Make 3D. */
+  const base=defaultDraft(manifest);
+  /* Two key frames: Segment 1's own words when given. */
+  const motion=task==="video.from-image"&&block.block==="animate"?cameraMove(block):"";
+  /* Replace subject on a swap that is told what to change (its prompt is a target phrase, "jacket" by default): the
+     block's words, or the person. A person swap's own instruction stays when nothing is typed. */
+  const target=task==="video.replace"&&roleOf(manifest)?.task!=="replace-person"?(block.prompt.trim()||REPLACE_TARGET):"";
+  const words=target||[task==="video.first-last"&&pictures.length===2?segmentPrompt(block,0):block.prompt,motion].filter(part=>part.trim()).join(" ");
+  const draft={...base,inputs:wired,controls:{...base.controls,...quick,...(words.trim()?{prompt:promptMentions(words,inputs)}:{})}};
+  const body=videoRunBody({chosen:manifest,catalogue,draft,projectId:scope.projectId,workerId:scope.workerId,promptOn:!!words.trim()||task==="video.restyle",seed:scope.seed});
+  return [withThread(submissionIntent(body,scope.idempotencyKey))];
+}
+
+/** One run from a picture itself: the task's model, the picture(s) in its
+ *  picture inputs, and for the Dropper its fixed instruction. */
+export type PictureAction="upscale"|"cutout"|DropperAspect;
+export const pictureTask=(action:PictureAction):TaskId=>action==="upscale"?"image.upscale":action==="cutout"?"image.cutout":"image.edit";
+export function pictureRunBodies(action:PictureAction,inputs:readonly MediaItem[],manifest:Manifest,scope:RunScope){
+  const base=defaultImageDraft(manifest),prompt=action==="upscale"||action==="cutout"?undefined:dropperPrompt(action);
+  const controls={...base.controls,...(prompt?{prompt}:{}),...(manifest.controls.some(c=>c.id==="seed")?{seed:scope.seed}:{})};
+  return imageRunBodies({projectId:scope.projectId,workerId:scope.workerId,routeId:"local",idempotencyKey:scope.idempotencyKey},manifest,{...base,controls,inputs:blockInputs(manifest,inputs)}).map(body=>({...body,threadId:scope.threadId}));
+}
+
+/** Join two clips (Key frames, Continue): the qualified two-clip join, found by its inputs. */
+export const joinModel=(ready:readonly Manifest[])=>ready.find(m=>m.inputs.some(p=>p.id==="first_video"&&p.type==="video")&&m.inputs.some(p=>p.id==="second_video"&&p.type==="video")&&m.outputs.some(o=>o.type==="video"));
+export function joinRunBody(manifest:Manifest,catalogue:Manifest[],first:string,second:string,size:{width:number;height:number},scope:RunScope){
+  const base=defaultDraft(manifest),even=(v:number)=>Math.max(64,Math.round(v/2)*2);
+  const draft={...base,inputs:{first_video:first,second_video:second},controls:{...base.controls,width:even(size.width),height:even(size.height)}};
+  return {...submissionIntent(videoRunBody({chosen:manifest,catalogue,draft,projectId:scope.projectId,workerId:scope.workerId,promptOn:false}),scope.idempotencyKey),threadId:scope.threadId};
+}
+/** Turnaround of a 3D element (turnaround.ts): Grey-block to video turns the clay clip into the subject of the picture,
+ *  square, as long as the clip. Ports come from the manifest: its video input and its first picture input. */
+export const turnModel=(ready:readonly Manifest[])=>blockModel("video.previs",ready,[]);
+export function turnaroundRunBody(manifest:Manifest,catalogue:Manifest[],clip:string,picture:string,seconds:number,scope:RunScope){
+  const base=defaultDraft(manifest),has=(id:string)=>manifest.controls.some(c=>c.id===id);
+  const video=manifest.inputs.find(p=>p.type==="video")!,still=manifest.inputs.find(p=>p.type==="image")!;
+  const controls={...base.controls,prompt:TURN_NOTE,...(has("aspect_ratio")?{aspect_ratio:"1:1 (Square)"}:{}),...(has("length")?{length:Math.min(15,Math.max(2,Math.ceil(seconds)))}:{}),
+    ...(has("use_original_audio")?{use_original_audio:false}:{}),...(has("seed")?{seed:scope.seed}:{})};
+  const draft={...base,inputs:{[video.id]:clip,[still.id]:picture},controls};
+  return {...submissionIntent(videoRunBody({chosen:manifest,catalogue,draft,projectId:scope.projectId,workerId:scope.workerId,promptOn:true}),scope.idempotencyKey),threadId:scope.threadId};
+}
+/** The next join a chain needs, or undefined: step i joins (everything so far) with part i+1, once both exist. */
+export function nextJoin(chain:{parts:string[];steps:string[]},output:(part:string)=>string|undefined){
+  const index=chain.steps.length;
+  if(index>=chain.parts.length-1)return undefined;
+  const first=index===0?output(chain.parts[0]):output(chain.steps[index-1]),second=output(chain.parts[index+1]);
+  return first&&second?{index,first,second}:undefined;
+}
+
+/** What a finished run puts on the board. */
+export const outputKind=(contentType:string|undefined):MediaKind=>contentType?.startsWith("video/")?"video":contentType?.startsWith("model/")||contentType==="application/octet-stream"?"model":"image";

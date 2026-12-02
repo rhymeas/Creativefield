@@ -16,7 +16,7 @@ import {changeChoiceFromHash,type StartTask} from "./start-tasks";
 import {ProjectCreateDialog,TeamProjects,useProjectSelection} from "./TeamProjects";
 import {useCallback,useEffect,useRef,useState,type ReactNode} from "react";
 import {beginReferenceEdit} from "./reference-return";
-import {usePhone,IconButton,IconLink,type NavItem,Panel,Reveal,ExpandToggle,AmbientReelProvider,MediaEditProvider,type MediaEditSource,type MediaToolSet,ScrollFades,useDensity,Button,EmptyState,Page,ProblemBar,Dialog,Notice,TopBar,WorkspaceBar,LinkButton} from "../ds";
+import {usePhone,IconButton,IconLink,type NavItem,Panel,Reveal,AmbientReelProvider,MediaEditProvider,type MediaEditSource,type MediaToolSet,ScrollFades,useDensity,Button,EmptyState,Page,ProblemBar,Dialog,Notice,TopBar,WorkspaceBar,LinkButton} from "../ds";
 import {storeCloudKey,assetUrl,composerAssets,composerResultAssets,mergeAssets,postRun,workspacePath,type Asset,type Call,type Run,type User,type Workspace,type Project,type Worker,type Catalogue,type CharacterRecord} from "./api";
 import {EnhanceVideo} from "./EnhanceVideo";
 import {TeamComposer} from "./TeamComposer";
@@ -47,12 +47,11 @@ import type {AudioRequirements} from "./audio/state";
 import {videoModeFromHash,type VideoEditRequirements} from "./video-edit/state";
 import {AudioStudio,CharacterWorkspace,ChatgptImageStudio,CloudRenderStudio,ComfyNodes,ImageEditor,ImageStudio,ImageTo3DPanel,KeyframeStudio,ModelToolsPanel,TeamSettings,TeamStoryboard,TextTo3DPanel,ThreeDStudio,TransformVideo,VideoEditStudio} from "./lazy-screens";
 import {ComfyLibraryPanel} from "./ComfyLibrary";
-import {IntentDock} from "./intent/IntentDock";
 import {useIntentReference} from "./intent/useIntentReference";
 import {prefillComposer} from "./intent/prefill";
-import {SimpleWorkspace} from "./simple/SimpleWorkspace";
-import {AccountControl,useWorkspaceMode} from "./AccountControl";
-import {chooseIntent,intentDraft,intentModelItems,intentModelsReady,type IntentModels} from "./intent/plan";
+import {ChatgptUnavailable,ModeScreen,pipelineChoices} from "./ModeScreen";
+import {AccountControl,ModeSwitch,useWorkspaceMode} from "./AccountControl";
+import {chooseIntent,intentDraft,intentModelsReady,type IntentModels} from "./intent/plan";
 import type {IntentTarget} from "./intent/router";
 import {nativeWorkflowHash,videoWorkflowMode,type VideoWorkspaceMode} from "./workflow-navigation";
 import {isOpenJutsuAdvanced} from "../capabilities/openjutsu-advanced";
@@ -97,13 +96,12 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   const [storyboardIdea,setStoryboardIdea]=useState<{projectId:string;workspaceId:string;text:string}|null>(null);
   /* The draft each image tab was left with, so a tab switch returns to the same picture and preset. */
   const imageDraftMemory=useRef<Record<string,ImageDraft>>({});
-  const [intentText,setIntentText]=useState(""),[intentMode,setIntentMode]=useState(()=>{try{return localStorage.getItem("comfyfield.intent-mode")==="1";}catch{return false;}});
+  /* Free input lives in the Simple and Canvas workspaces now (user 2026-12-01): Studio has no free input bar. */
   const [error,setError]=useState(""),[version,setVersion]=useState(0),[checking,setChecking]=useState(false),[audioRequirements,setAudioRequirements]=useState<AudioRequirements|null>(null),[videoEditRequirements,setVideoEditRequirements]=useState<VideoEditRequirements|null>(null);
   const cloudDraftRef=useRef<{workspaceId:string;projectId:string;inputs:Record<string,string>;prompt:string}>();
   const [routerIncoming,setRouterIncoming]=useState<{workspaceId:string;projectId:string;inputs:Record<string,string>;prompt:string}>();
   const [routerImageTab,setRouterImageTab]=useState<ImageTab>("create");
   const [runOn,setRunOn]=useState<RunTarget>("local"),[cloudDialog,setCloudDialog]=useState<CloudRunDialogKind|null>(null);
-  useEffect(()=>{try{localStorage.setItem("comfyfield.intent-mode",intentMode?"1":"0");}catch{}},[intentMode]);
   const [settings,setSettings]=useState<"account"|"workers"|null>(null);
   const modelsReturnHash=useRef(route==="catalogue"?"#make":routeHash);
   const closeSettings=useCallback(()=>setSettings(null),[]);
@@ -147,7 +145,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   /* A guest never runs on this computer: before signing in Run on is Comfy Router, whose panel offers the sign-in. */
   useEffect(()=>{if(!user.guest)return;const cloudJobs=!!account?.connected&&account.canSubmit!==false&&!!cloudWorker;if(runOn==="local"||runOn==="cloud"&&!cloudJobs)setRunOn(cloudJobs?"cloud":"router");},[user.guest,account?.connected,account?.canSubmit,cloudWorker,runOn]);
   const canCreate=workspace.role!=="viewer"&&authorized&&!offline;
-  const [intentModel,setIntentModel]=useState<string>(),intent=useIntentReference({workspaceId:workspace.id,projectId:project?.id,canCreate,call}),{reference:intentReference,setReference:setIntentReference,setError:setIntentReferenceError}=intent;
+  const intent=useIntentReference({workspaceId:workspace.id,projectId:project?.id,canCreate,call}),{reference:intentReference,setReference:setIntentReference,setError:setIntentReferenceError}=intent;
   const audioReady=canCreate&&audioRequirements?.state==="ready";
   const trimReady=workspace.role!=="viewer"&&authorized&&videoEditRequirements?.trim.state==="ready";
   const statuses:Record<string,Readiness>=Object.fromEntries(catalogue.map(m=>{
@@ -371,7 +369,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     const tab=projectTabs?.items.find(item=>item.id===id);
     if(tab)location.hash=tab.href;
   }
-  const intentModels:IntentModels={images:readyImages,ready:readyManifests,active:manifest,activeReady:!!manifest&&statuses[manifest.id]?.state==="ready",preferred:intentModel};
+  const intentModels:IntentModels={images:readyImages,ready:readyManifests,active:manifest,activeReady:!!manifest&&statuses[manifest.id]?.state==="ready",preferred:undefined};
   const intentAvailable={...intentModelsReady(intentModels,!!intentReference),edit:readyEdit,trim:trimReady,storyboard:!!project&&canCreate,audio:audioReady,"3d":workspaceMenu.threeD.tools.some(tool=>tool.id==="image")};
   const choose=(id:string)=>{const selected=catalogue.find(m=>m.id===id);if(!selected||statuses[id]?.state!=="ready")return;setCapabilityId(id);if(isImageCapability(selected))setImageDraft(defaultImageDraft(selected));setVideoMode(videoWorkflowMode(selected));location.hash=nativeWorkflowHash(selected);};
   /** A workflow picked on the video screen takes its place in the address, so reload and back keep it. */
@@ -434,7 +432,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     }catch(e){setError((e as Error).message);}
   }
   const prefill=(target:Catalogue[number],text:string)=>prefillComposer({userId:user.id,workspaceId:workspace.id,projectId:project?.id},target,text);
-  function runIntent(target:Exclude<IntentTarget,"unknown">,typed=intentText,reference=intentReference){
+  function runIntent(target:Exclude<IntentTarget,"unknown">,typed="",reference=intentReference){
     const text=typed.trim();if(!text)return;
     const choice=chooseIntent(target,intentModels,reference??undefined),ref=(port:string)=>({port,assetId:reference!.id});
     if(choice.kind==="open"&&choice.target==="3d"){location.hash=`3d/image${reference?`/auto/${reference.id}`:""}`;return;}
@@ -534,7 +532,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     ...imageMenu.features.filter(entry=>entry.id!=="create-image"&&entry.id!=="fotofield").map(entry=>({...entry,medium:"image" as const,row:imageEntryTool(entry.id)}))]);
   videoMenu.groups=byMedium.video;imageMenu.groups=byMedium.image;
   const section=sectionOf(route);
-  const simple=navigation.layout==="simple",workspaceBar=!catalogueScreen&&!nodes&&section!=="3d"&&!simple;
+  const simple=navigation.layout!=="studio",workspaceBar=!catalogueScreen&&!nodes&&section!=="3d"&&!simple;
   useDensity();
   /* While the server is away the problem bar already states the cause, so the body waits quietly. */
   const waiting=offline||!authorized||(!!error&&!catalogue.length);
@@ -597,7 +595,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     const animate=animateTarget?send(animateTarget.pack,animateTarget.inputId,videoWorkflowHash(animateTarget.pack.id),"create"):undefined;
     const swapFirst=canCreate&&image&&objectSwapLocal&&statuses[objectSwapLocal.id]?.state==="ready"&&objectSwapLocal.inputs.some(port=>port.id==="first_frame")?objectSwapLocal:undefined;
     const toMotion=motionReady?send(motionTarget!,image?"start_image":"motion_video","video/transform/motion","transform"):undefined;
-    const openIn:NonNullable<MediaToolSet["openIn"]>=[
+    const openIn:NonNullable<MediaToolSet["openIn"]>=[...canCreate&&image?pipelineChoices({asset:()=>mediaAssetId(media),catalogue,ready:readyManifests,workers:localWorkers,call,workspaceId:workspace.id,projectId:project.id}):[],
       ...(animate&&animateTarget?[{id:"animate",label:"Make a video",note:"Image to video",icon:<Video size={16}/>,run:animate}]:[]),
       ...(swapFirst?[{id:"swap-first-frame",label:"Swap a thing",note:"As the first frame",icon:<Sparkles size={16}/>,run:send(swapFirst,"first_frame","video/transform/swap","transform")}]:[]),
       ...(toMotion?[{id:"motion",label:"Motion transfer",note:image?"As the character picture":"As the driving video",icon:<Footprints size={16}/>,run:toMotion}]:[]),
@@ -781,7 +779,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     presetTool={presetTool} onTarget={setRunOn}
     onRouter={(id,prompt)=>setRouterIncoming({workspaceId:workspace.id,projectId:project.id,inputs:{source_video:id},prompt})}/>,"fill"));
   const renderEdit=inProject(project=>editScreen&&page(<ImageEditor key={`${user.id}:${workspace.id}:${project.id}:${editScreen.assetId??""}`}
-    openAssetId={editScreen.assetId} openEntry={editScreen.entry} userId={user.id} freeInput={intentMode}
+    openAssetId={editScreen.assetId} openEntry={editScreen.entry} userId={user.id} freeInput={false}
     {...screenAccess} project={project} authorized={authorized}
     inpaint={inpaintRoute} edit={editRoute} editOptions={editRoutes} segment={routeFor("sam3-image-segment")}
     precision={routeFor("flux2-klein-preserve-edit")} maskedEdit={routeFor("qwen-image-21-masked-edit")}
@@ -823,11 +821,11 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   const renderComposer=inProject(project=>page(composerManifest?<TeamComposer key={`${project.id}:${composerManifest.id}`} manifest={composerManifest}
       workflowIds={effects?[effects.id]:motion?.workflowIds} onCapability={chooseWorkflow} {...composerProps} project={project} workers={makeReal?localWorkers:runWorkers}
       finishPacks={makeReal||effects||motion?undefined:navigation.finishPacks}/>:null,composerManifest?"fill":undefined));
-  const screenRenderers={
+  const modeScreen=()=><ModeScreen {...studioAccess} screen={resolved} version={version} projects={projects} project={project} onProject={setProjectId}
+      onNewProject={()=>setCreatingProject(true)} catalogue={catalogue} models={intentModels} workers={localWorkers} tools={intentAvailable} onTool={runIntent}/>;
+  const screenRenderers={chat:modeScreen,canvas:modeScreen,
     openjutsu:inProject(project=>openJutsuScreen&&<section className="cf-team__content ds-page ds-page--fill">{renderOpenJutsu(project,openJutsuScreen.selection)}</section>),
-    "chatgpt-unavailable":inProject(()=><section className="cf-team__content"><Page narrow><EmptyState title="ChatGPT edits images here" text="This feature uses a different renderer. Choose this computer to continue here, or open the image editor for ChatGPT." action={<Button variant="secondary" onClick={()=>setRunOn("local")}>Use this computer</Button>}/></Page></section>),
-    chat:()=><SimpleWorkspace {...studioAccess} version={version} projects={projects} project={project} onProject={setProjectId}
-      onNewProject={()=>setCreatingProject(true)} threadId={resolved.kind==="chat"?resolved.threadId:undefined} catalogue={catalogue} models={intentModels} workers={localWorkers} tools={intentAvailable} onTool={runIntent}/>,
+    "chatgpt-unavailable":inProject(()=><ChatgptUnavailable onLocal={()=>setRunOn("local")}/>),
     chatgpt:inProject(project=>chatgpt&&<section className="cf-team__content">
         <ChatgptImageStudio key={`${workspace.id}:${project.id}:${routeHash}:${chatgpt.feature}`} feature={chatgpt.feature}
           {...screenAccess} incoming={incoming} project={project} user={user} version={version} onQueued={refresh}/>
@@ -915,11 +913,10 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
 
   const accountMenu=workspaceMenu.account;
   const signIn=()=>user.accounts?setAccountOpen(true):setCloudSignIn(true);
-  const accountControl=<AccountControl user={user} account={account} menu={accountMenu} workspace={workspace} mode={workspaceMode} onMode={setWorkspaceMode}
+  const accountControl=<AccountControl user={user} account={account} menu={accountMenu} workspace={workspace} mode={workspaceMode} onMode={setWorkspaceMode} modeInMenu={phone}
     onSignIn={signIn} onGuide={()=>setGuide(true)} onSettings={()=>setSettings("account")}
     onComfyKey={()=>setCloudSignIn(true)} onSignOutComfy={()=>void signOutCloud()} onSignOut={()=>void onSignOut()}/>;
   const runControls=<>
-    {workspaceMenu.topBar.freeInput&&<ExpandToggle icon={<Sparkles size={16}/>} label="Free input" on={intentMode} onChange={setIntentMode}/>}
     {runOnControl}
     {workspaceControl}
   </>;
@@ -957,7 +954,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
         }},
       ]}
       end={<>
-        {!phone&&runControls}
+        {!phone&&accountMenu.kind!=="sign-in"&&<ModeSwitch iconOnly mode={workspaceMode} onMode={setWorkspaceMode}/>}{!phone&&runControls}
         <UpdateAlert hosted={hosted}/>
         <IconLink label="Source code on GitHub" href="https://github.com/rhymeas/Creativefield"><Github size={phone?18:16}/></IconLink>
         <IconButton label="How it works" onClick={()=>setGuide(true)}><CircleHelp size={phone?18:16}/></IconButton>
@@ -1001,7 +998,6 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     {!authorized&&!offline&&<Notice priority={90} title="Reconnect to continue" actions={<Button variant="secondary" onClick={onReconnect}>Reconnect</Button>}>Your draft is preserved.</Notice>}
     {error&&!offline&&authorized&&failure&&<Notice priority={50} title={failure.title||undefined} actions={<Button variant="secondary" onClick={refresh}>Try again</Button>} details={error}>{failure.text}</Notice>}
     {screenRenderers[resolved.kind]()}
-    {intentMode&&route!=="openjutsu"&&route!=="imageedit"&&workspaceBar&&project&&<IntentDock imageWorkspace={["image","remix","marketing"].includes(route)} videoWorkspace={route==="video"||route==="motion"} value={intentText} onChange={setIntentText} onSubmit={runIntent} available={intentAvailable} busy={imageBusy||intent.uploading} {...intent.dock} model={{value:intentModel,onChange:setIntentModel,itemsFor:intentModelItems(intentModels,intentReference??undefined)}}/>}
     </div>
     </div>
     </AmbientReelProvider></RecreateMediaProvider></RescueProvider></RecreateProvider></MediaEditProvider></WorkflowInfoProvider>

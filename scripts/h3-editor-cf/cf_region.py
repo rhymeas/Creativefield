@@ -66,7 +66,8 @@ def anchor_nodes(graph, edit, file, frame, region):
         str(b["instruction"]).strip().rstrip(".") + "." for b in edit["boxes"][:MAX_BOXES] if str(b.get("instruction", "")).strip())
         + " Keep the framing, size, perspective, light and everything else exactly as it is.")
     graph.update({
-        n(0): {"class_type": "H3LoadClip", "inputs": {"file": file, "first": frame, "last": frame + 1}},
+        n(0): {"class_type": "H3LoadClip", "inputs": {"file": file, "first": int(edit.get("first", 0)) + frame,
+                                                      "last": int(edit.get("first", 0)) + frame + 1}},
         n(1): {"class_type": "ImageScaleToTotalPixels", "inputs": {"upscale_method": "lanczos", "megapixels": 1, "resolution_steps": 16, "image": [n(0), 0]}},
         n(2): {"class_type": "GetImageSize", "inputs": {"image": [n(1), 0]}},
         n(3): {"class_type": "UNETLoader", "inputs": {"unet_name": KLEIN["unet"], "weight_dtype": "default"}},
@@ -104,7 +105,17 @@ def route(graph, project, clip, editor=None):
     source = edit["source"]
     file = "%s/%s" % (source["subfolder"], source["file"]) if source.get("subfolder") else source["file"]
     length = int(take["length"])
-    graph["6"] = {"class_type": "H3LoadClip", "inputs": {"file": file, "first": 0, "last": length}}
+    whole = int(edit.get("frames") or length)
+    cut = context_cut(edit, length)
+    if cut:
+        # A range retake renders the range and about a second each side, not the whole take (faster on long clips);
+        # the frames before and after are put back from the source afterwards (splice).
+        first, length = cut
+        a, b = edit["window"]
+        edit = dict(edit, first=first, frames=length, window=[int(a) - first, min(int(b), whole) - first],
+                    frame=min(max(0, int(edit.get("frame", 0)) - first), length - 1))
+    first = int(edit.get("first", 0))
+    graph["6"] = {"class_type": "H3LoadClip", "inputs": {"file": file, "first": first, "last": first + length}}
     src = pad_source(graph, int(edit.get("frames") or length), length)
     if edit.get("follow", True):
         region = track_nodes(graph, edit, file, [int(take["width"]), int(take["height"])])
@@ -129,6 +140,8 @@ def route(graph, project, clip, editor=None):
             "source_video": src, "source_audio": ["6", 1], "audio_hold": "full", "region": region,
             "anchor": "none",
         })
+        if cut:
+            graph[node]["inputs"]["length"] = length
         for pin in ("start_image", "end_image"):
             graph[node]["inputs"].pop(pin, None)
         if anchor:
@@ -143,7 +156,58 @@ def route(graph, project, clip, editor=None):
             else:
                 graph[node]["inputs"].update({"mid_images.mid_image_0": [fitted, 0], "mid_frames": str(frame)})
     paste_back(graph, region, src)
+    if cut:
+        splice(graph, file, first, length, whole)
     return graph
+
+
+CONTEXT = 24      # frames of the take a range retake keeps on each side of the range (one second)
+SPLICE = 1400     # node ids after the window (1300+)
+
+
+def context_cut(edit, length):
+    """(first frame, frame count) of the source a range retake renders: the range with CONTEXT frames each side, on
+    H3's 5 + 17k grid, inside the take. None renders the whole take: no range, or a take too short to gain a step."""
+    window = edit.get("window")
+    frames = min(int(edit.get("frames") or length), int(length))
+    if not window:
+        return None
+    a, b = max(0, int(window[0])), min(int(window[1]), frames)
+    need = max(5, b - a + 2 * CONTEXT)
+    count = 5 + 17 * ((need - 5 + 16) // 17)
+    if count + 17 > frames:
+        return None
+    return min(max(0, a - (count - (b - a)) // 2), frames - count), count
+
+
+def splice(graph, file, first, count, frames):
+    """The rendered part back between the source's frames before and after it, at the rendered size, with the
+    source's sound for the whole take. The take's latent covers only the part, so no hold is saved (a final from
+    this draft is a fresh final, cf_fromdraft)."""
+    n = lambda i: str(SPLICE + i)
+    video = next(k for k, v in graph.items() if v["class_type"] == "CreateVideo")
+    part = graph[video]["inputs"]["images"]
+    graph[n(0)] = {"class_type": "GetImageSize", "inputs": {"image": part}}
+    pieces = []
+    for i, span in enumerate(((0, first), None, (first + count, frames))):
+        if span is None:
+            pieces.append(part)
+            continue
+        a, b = span
+        if b - a < 1:
+            continue
+        graph[n(1 + 2 * i)] = {"class_type": "H3LoadClip", "inputs": {"file": file, "first": a, "last": b}}
+        graph[n(2 + 2 * i)] = {"class_type": "ImageScale", "inputs": {"image": [n(1 + 2 * i), 0], "upscale_method": "lanczos",
+                                                                    "width": [n(0), 0], "height": [n(0), 1], "crop": "disabled"}}
+        pieces.append([n(2 + 2 * i), 0])
+    out = pieces[0]
+    for i, piece in enumerate(pieces[1:]):
+        graph[n(10 + i)] = {"class_type": "ImageBatch", "inputs": {"image1": out, "image2": piece}}
+        out = [n(10 + i), 0]
+    graph[n(20)] = {"class_type": "H3LoadClip", "inputs": {"file": file, "first": 0, "last": frames}}
+    graph[video]["inputs"].update({"images": out, "audio": [n(20), 1]})
+    for key in [k for k, v in graph.items() if v["class_type"] == "H3SaveHold"]:
+        graph.pop(key)
 
 
 PAD = 1090
@@ -309,7 +373,8 @@ def track_nodes(graph, edit, file, size):
     w = TRACK_WIDTH
     h = max(16, int(round(TRACK_WIDTH * size[1] / float(size[0]) / 16.0)) * 16)
     graph[n(0)] = {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": SAM3}}
-    graph[n(1)] = {"class_type": "H3LoadClip", "inputs": {"file": file, "first": 0, "last": frames}}
+    first = int(edit.get("first", 0))   # a range retake tracks only the part it renders
+    graph[n(1)] = {"class_type": "H3LoadClip", "inputs": {"file": file, "first": first, "last": first + frames}}
     graph[n(2)] = {"class_type": "ImageScale", "inputs": {"image": [n(1), 0], "upscale_method": "area", "width": w, "height": h, "crop": "disabled"}}
     graph[n(3)] = {"class_type": "ImageFromBatch", "inputs": {"image": [n(2), 0], "batch_index": frame, "length": 1}}
     starts = []

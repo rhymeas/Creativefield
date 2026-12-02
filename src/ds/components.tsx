@@ -309,7 +309,7 @@ export function SegmentedTabs<T extends string>({
   label,
   quiet,
   block,
-  large,
+  large, iconOnly,
 }: {
   items: TabItem<T>[];
   value: T;
@@ -319,7 +319,7 @@ export function SegmentedTabs<T extends string>({
   /** Fills the panel width in equal parts (a mode switch such as Motion transfer / Objects swap). */
   block?: boolean;
   /** Page-level filters: bigger targets and text. */
-  large?: boolean;
+  large?: boolean; /** Icons only, the names as tooltips (a tight top bar). */ iconOnly?: boolean;
 }) {
   return (
     <div className={cx("ds-seg", quiet && "ds-seg--quiet", block && "ds-seg--block", large && "ds-seg--large")} role="tablist" aria-label={label}>
@@ -330,11 +330,11 @@ export function SegmentedTabs<T extends string>({
           className="ds-seg__item"
           aria-selected={t.id === value}
           disabled={t.disabled}
-          title={t.disabled ? "Coming in a later milestone" : undefined}
+          title={t.disabled ? "Coming in a later milestone" : iconOnly ? t.label : undefined}
           onClick={() => onChange(t.id)}
         >
           {t.icon}
-          {t.label}
+          {iconOnly ? <span className="ds-sr-only">{t.label}</span> : t.label}
         </button>
       ))}
     </div>
@@ -3314,7 +3314,7 @@ export function Working({ label, hint }: { label: string; hint?: string }) {
 }
 
 /* ContextMenu: a short list at the pointer (right-click). Closes on any click elsewhere or Escape. */
-export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; items: Array<{ id: string; label: string; onSelect: () => void; danger?: boolean }>; onClose: () => void }) {
+export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; items: Array<{ id: string; label: string; onSelect: () => void; danger?: boolean; /** Its key, shown on the right. */ shortcut?: string }>; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y });
   useLayoutEffect(() => {
@@ -3331,7 +3331,7 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
   return createPortal(
     <div ref={box} className="ds-menu ds-dropdown ds-contextmenu" role="menu" style={{ position: "fixed", left: pos.x, top: pos.y, bottom: "auto", zIndex: 100 }}>
       {items.map((i) => (
-        <button key={i.id} type="button" role="menuitem" className="ds-menu__item" data-danger={i.danger || undefined} onClick={() => { onClose(); i.onSelect(); }}>{i.label}</button>
+        <button key={i.id} type="button" role="menuitem" className="ds-menu__item" data-danger={i.danger || undefined} onClick={() => { onClose(); i.onSelect(); }}>{i.shortcut ? <><span>{i.label}</span><small>{i.shortcut}</small></> : i.label}</button>
       ))}
     </div>,
     document.body,

@@ -36,6 +36,18 @@ export function openJutsuFlashSourceFrames(video: unknown, runId: string): numbe
   if (Number.isSafeInteger(frames) && frames > 0) return frames;
 }
 
+/** The loader reads the whole padded source. The Duration chip shows the clip's own length and the output check
+ * expects every source frame, so the manifest's 5 s `source_seconds` default must not cap a longer clip
+ * (2026-11-30: a 10 s clip loaded 120 frames, rendered 107 for 15 min and was then refused). */
+export function loadWholeOpenJutsuFlashSource(graph: Record<string, {inputs: Record<string, unknown>}>, binding: {node: string; field: string} | undefined, runId: string, maxSeconds = 15): void {
+  const loader = binding && graph[binding.node];
+  const frames = loader && openJutsuFlashSourceFrames(loader.inputs[binding.field], runId);
+  if (!frames || !("frame_load_cap" in loader.inputs)) return;
+  // The manifest's longest clip still bounds the GPU work; a longer clip is trimmed by the person, never silently.
+  if (frames > Math.round(maxSeconds * FPS)) throw new AudioProcessingError(`Replace character takes clips up to ${maxSeconds} s. Trim the clip and try again.`);
+  loader.inputs.frame_load_cap = frames + TAIL_FRAMES;
+}
+
 export async function withPaddedOpenJutsuFlashSource<T>(source: string, use: (file: string, suffix: string) => Promise<T>): Promise<T> {
   const {streams} = await probeMedia(source, "video");
   const audio = streams.find(stream => stream.codecType === "audio");

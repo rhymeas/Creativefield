@@ -5,6 +5,7 @@
   "title": "Qwen Image 2.1 masked canvas edit",
   "category": "image",
   "description": "Qwen guided edit aligned and composited into the original using an explicit selection mask.",
+  "provides": ["material-drop"],
   "inputs": [
     {
       "id": "source_image",

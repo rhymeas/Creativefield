@@ -25,6 +25,7 @@ import {maskedMediaRoutes} from "./masked-routes";
 import {maskCorrectionRoutes} from "./mask-correction";
 import { executionRoutes } from "./execution";
 import { threadRoutes } from "./threads";
+import { boardRoutes } from "./boards";
 import {serveTeamUi} from "./ui";
 import {videoFrameInspectionRoutes} from "./video-frame-inspection";
 import {storyboardExecutionRoutes} from "./storyboard-execution";
@@ -35,6 +36,7 @@ import {runEstimateRoutes} from "./run-estimate";
 import {aiTextSettings,setActiveTextProvider} from "./ai-text";
 import {referencePlanRoutes} from "./reference-plan";
 import {referenceDescribeRoutes} from "./reference-describe";
+import {picturePartsRoutes} from "./picture-parts";
 import {referenceAnalysisRoutes} from "./reference-analysis";
 import {referenceShotsRoutes} from "./reference-shots";
 import {blockoutClipRoutes} from "./blockout-clips";
@@ -175,11 +177,11 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
       return { ...user, ...facts, ...accountFacts(), workspaceMode: await workspaceMode(user.id) };
     }
   });
-  /* Studio or Simple (chat) workspace: one preference per signed-in user, guests included. */
-  const workspaceMode = async (userId: string): Promise<"studio" | "simple"> => (await pool.query("SELECT workspace_mode FROM users WHERE id=$1", [userId])).rows[0]?.workspace_mode ?? "studio";
+  /* Studio, Simple (chat) or Canvas (boards,) workspace: one preference per signed-in user, guests included. */
+  const workspaceMode = async (userId: string): Promise<"studio" | "simple" | "canvas"> => (await pool.query("SELECT workspace_mode FROM users WHERE id=$1", [userId])).rows[0]?.workspace_mode ?? "studio";
   app.patch("/api/v1/auth/me/preferences", async (request) => {
     const user = await principal(pool, request);
-    const input = z.object({ workspaceMode: z.enum(["studio", "simple"]) }).strict().parse(request.body);
+    const input = z.object({ workspaceMode: z.enum(["studio", "simple", "canvas"]) }).strict().parse(request.body);
     await pool.query("UPDATE users SET workspace_mode=$2 WHERE id=$1", [user.id, input.workspaceMode]);
     return { workspaceMode: input.workspaceMode };
   });
@@ -477,6 +479,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   app.addHook("onClose",()=>directExecution.close());
   if (config.guestPerBrowser) { const guestCleanup = startGuestCleanup(pool, config.storageRoot); app.addHook("onClose", async () => guestCleanup.close()); }
   await threadRoutes(app,pool);
+  await boardRoutes(app,pool);
   await videoFrameInspectionRoutes(app,pool,store);
   const storyboards=await storyboardExecutionRoutes(app,pool,store,catalogue,registry);
   await storyboardPlanRoutes(app,pool);
@@ -485,6 +488,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   await runEstimateRoutes(app,pool);
   await referencePlanRoutes(app,pool);
   await referenceDescribeRoutes(app,pool,store);
+  await picturePartsRoutes(app,pool,store);
   await referenceAnalysisRoutes(app,pool);
   await referenceShotsRoutes(app,pool);
   await blockoutClipRoutes(app,pool,store);

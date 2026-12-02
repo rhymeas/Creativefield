@@ -11,6 +11,7 @@ const BELOW = `  const c = env.canvas.getContext('2d');
   else { c.fillStyle = '#000'; c.fillRect(0, 0, w, h); }`;
 
 import { CUT_LOOKS } from "./cf-vfx-cuts.js";   // the cut transitions as looks on a VFX clip (group Cut, not listed)
+import { MOTION_LOOKS } from "./cf-vfx-motion.js";   // effects that measure the movement below (motion aberration)
 
 const EASE = `const ease = (t) => 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3);`;
 
@@ -370,6 +371,6 @@ export function frame(env, k) {
 ` },
 ];
 
-PRESETS.push(...CUT_LOOKS);
+PRESETS.push(...MOTION_LOOKS, ...CUT_LOOKS);
 
 export const presetOf = (id) => PRESETS.find((p) => p.id === id) || null;

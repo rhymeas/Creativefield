@@ -1,0 +1,94 @@
+/** One Workbench block on the canvas (, design A with C's settings line): the wired pictures numbered in the
+ *  prompt box with the words and the send arrow, then one line of facts that opens the few choices its model has. Every choice is read from the model's manifest; nothing here knows a model by name. */
+import {Layers,PenLine,Shirt,BookmarkPlus,ArrowLeftRight,Box,Brush,Clapperboard,Droplet,FastForward,Film,ImagePlus,Palette,Rotate3d,Shuffle,Sparkles,WandSparkles} from "lucide-react";
+import {useState,type ReactNode} from "react";
+import {IconButton,InlineSelect,WorkbenchAspectGrid,PromptField,SegmentedTabs,WorkbenchBlock,WorkbenchRow,type WorkbenchPorts} from "../../ds";
+import {KeyframeSegment} from "../../ds/KeyframeStrip";
+import type {CapabilityManifestV2} from "../../capabilities/types";
+import {CAMERA_MOVES,DRAWING_INFLUENCE,RENDER_FINISH,FORMS,MESH_DETAIL,MESH_DETAIL_NAMES,sizeLabel,blockControls,blockDef,blockViews,controlChoices,segmentPrompt,variateCount,type ExtractTab} from "./blocks";
+import type {SavedStyle} from "./styles";
+import type {BlockItem,BlockType,MediaItem} from "./board";
+
+export const blockIcons:Record<BlockType,ReactNode>={
+  create:<Sparkles size={16}/>,modify:<WandSparkles size={16}/>,swap:<Layers size={16}/>,tryon:<Shirt size={16}/>,render:<PenLine size={16}/>,style:<Brush size={16}/>,view:<Rotate3d size={16}/>,variate:<Shuffle size={16}/>,extract:<Palette size={16}/>,extend:<FastForward size={16}/>,
+  make3d:<Box size={16}/>,animate:<Clapperboard size={16}/>,iterate:<Film size={16}/>,
+};
+export const extraIcons={upload:<ImagePlus size={16}/>,color:<Droplet size={16}/>};
+
+const label=(value:string|number)=>typeof value==="number"?String(value):value.replace(/\s*\(.*\)$/,"");
+
+export function CanvasBlockCard({block,inputs,thumb,models,model,missing,busy,onChange,onSend,onFocusInput,onSwap,styles=[],onSaveStyle,onPorts}:{
+  /** Where its ports sit, for the wires. */onPorts?:(ports:WorkbenchPorts)=>void;
+  /** Style: the workspace's saved styles, and saving the wired pictures as one. */styles?:SavedStyle[];onSaveStyle?:()=>void;
+  /** Key frames with two pictures: swap start and end (⇄). */onSwap?:()=>void;
+  block:BlockItem;inputs:MediaItem[];thumb:(item:MediaItem)=>string;
+  /** The ready models for this block and its inputs, the router's choice first. */models:CapabilityManifestV2[];model?:CapabilityManifestV2;
+  missing:string|null;busy:boolean;
+  onChange:(change:Partial<Pick<BlockItem,"prompt"|"params"|"model">>)=>void;onSend:()=>void;onFocusInput:(item:MediaItem)=>void;
+}){
+  const [open,setOpen]=useState(0);
+  const segmentLength=Number(block.params.length??model?.controls.find(c=>c.id==="length")?.default??5);
+  const def=blockDef(block.block),tab:ExtractTab=block.params.tab==="material"?"material":"color";
+  const setParam=(id:string,value:string|number|boolean)=>onChange({params:{...block.params,[id]:value}});
+  const usesModel=!(block.block==="extract"&&tab==="color");
+  /* Key frames are pictures only: a clip wired in makes it Replace subject, a 3D card a Turntable. */
+  const keyframes=inputs.every(item=>item.kind==="image");
+  const views=block.block==="view"?blockViews(model):[];
+  const promptShown=def.prompt!=="none"&&(block.block!=="extract"||tab==="material");
+  /* Key frames name their pictures Start, 2, 3, End. */
+  const frameLabel=(index:number)=>block.block==="animate"&&inputs.length>1?(index===0?"Start":index===inputs.length-1?"End":String(index+1)):`@${index+1}`;
+  /* Each input's role: key frames Start…End, a clip or 3D card by kind, else the main picture and its references. */
+  const role=(item:MediaItem,index:number)=>block.block==="animate"&&keyframes&&inputs.length>1?frameLabel(index):item.kind==="video"?"Clip":item.kind==="model"?"3D card":block.block==="style"?"Style":block.block==="tryon"?(index===0?"Person":"Item"):index===0?"Main":"Reference";
+  /* One line of facts in the header: the model and its first two quick choices (size, aspect, length…). */
+  /* The settings line holds only the settings (the model is named beside the title): the model's quick choices and the block's own. */
+  /* A saved style that trained once says so where its steps stood: it loads that LoRA instead of training (styles.ts). */
+  const trained=block.block==="style"&&!!styles.find(style=>style.id===block.params.style)?.trained;
+  const facts=blockControls(model).map(control=>{const value=block.params[control.id]??control.default;return value===undefined?undefined:control.id==="length"?`${value} s`:control.id==="megapixels"?`${Math.round(Math.sqrt(Number(value))*10)/10}K`:control.id==="strength"?`${Math.round(Number(value)*100)} %`:control.id==="train_steps"?(trained?"Trained":`${value} steps`):label(value as string|number);})
+    .concat(block.block==="animate"&&block.params.camera?[CAMERA_MOVES.find(m=>m.id===block.params.camera)?.label]:[]).filter(Boolean).join(" · ");
+  return <WorkbenchBlock icon={blockIcons[block.block]} title={def.label} about={def.line} facts={usesModel?facts:undefined} onPorts={onPorts}
+    meta={usesModel?model?.title.split(" (")[0]:undefined}
+    inputs={inputs.map((item,index)=>({key:item.id,kind:item.kind==="model"?"model":item.kind==="video"?"video":"image",src:item.kind==="model"?undefined:thumb(item),
+      name:`${frameLabel(index)} ${item.name??(item.kind==="model"?"3D model":item.kind==="video"?"Clip":"Picture")} (${role(item,index)})`,onActivate:()=>onFocusInput(item)}))}
+    prompt={promptShown?arrow=><PromptField compact label={def.label} placeholder={def.placeholder} value={block.prompt}
+      tokens={inputs.map((_,index)=>`@${index+1}`)} onChange={prompt=>onChange({prompt})} tools={arrow}/>:undefined}
+    send={{label:block.block==="extract"&&tab==="color"?"Extract colours":"Generate",text:block.block==="animate"?"Animate":block.block==="make3d"?"Make 3D":block.block==="extract"&&tab==="color"?"Extract colours":"Generate",onSend,busy,missing}}>
+    {block.block==="extract"&&<SegmentedTabs label="Extract" quiet block value={tab} onChange={value=>setParam("tab",value)}
+      items={[{id:"color",label:"Color"},{id:"material",label:"Material"}]}/>}
+    {block.block==="variate"&&<>
+      <SegmentedTabs label="Variate" quiet block value={block.params.tab==="form"?"form":"color"} onChange={value=>setParam("tab",value)}
+        items={[{id:"color",label:"Color"},{id:"form",label:"Form"}]}/>
+      {block.params.tab==="form"&&<WorkbenchRow label="Direction"><InlineSelect label="Direction" value={String(block.params.form??"organic")} onChange={value=>setParam("form",value)} options={FORMS.map(form=>({value:form.id,label:form.label}))}/></WorkbenchRow>}
+      <WorkbenchRow label={block.params.tab==="form"?"Variations":"Colourways"}><InlineSelect label="Count" value={String(variateCount(block))} onChange={value=>setParam("count",Number(value))} options={[1,2,4].map(n=>({value:String(n),label:String(n)}))}/></WorkbenchRow>
+    </>}
+    {block.block==="view"&&inputs.some(item=>item.kind==="model")&&<WorkbenchRow label="Views"><InlineSelect label="Views" value={String(block.params.views??"four")} onChange={value=>setParam("views",value)} options={[{value:"four",label:"Four"},{value:"eight",label:"Eight"}]}/></WorkbenchRow>}
+    {block.block==="view"&&inputs.some(item=>item.kind==="model")&&inputs.some(item=>item.kind==="image")&&<WorkbenchRow label="Subject"><InlineSelect label="Subject" value={String(block.params.subject??"object")} onChange={value=>setParam("subject",value)} options={[{value:"object",label:"Object"},{value:"person",label:"Person"}]}/></WorkbenchRow>}
+    {block.block==="style"&&(styles.length>0||inputs.length>=2)&&<WorkbenchRow label="Style"><span className="cf-canvas__style">
+      {styles.length>0&&<InlineSelect label="Style" value={String(block.params.style??"")} onChange={value=>setParam("style",value)} options={[{value:"",label:"These pictures"},...styles.map(style=>({value:style.id,label:style.name}))]}/>}
+      {!block.params.style&&inputs.filter(item=>item.kind==="image").length>=2&&onSaveStyle&&<IconButton label="Save these pictures as a style" onClick={onSaveStyle}><BookmarkPlus size={14}/></IconButton>}
+    </span></WorkbenchRow>}
+    {block.block==="render"&&<WorkbenchRow label="Finish"><InlineSelect label="Finish" value={String(block.params.finish??"realistic")} onChange={value=>setParam("finish",value)} options={RENDER_FINISH.map(level=>({value:level.id,label:level.label}))}/></WorkbenchRow>}
+    {block.block==="render"&&<WorkbenchRow label="Follow the drawing"><InlineSelect label="Follow the drawing" value={String(block.params.influence??"strict")} onChange={value=>setParam("influence",value)} options={DRAWING_INFLUENCE.map(level=>({value:level.id,label:level.label}))}/></WorkbenchRow>}
+    {block.block==="animate"&&inputs.some(item=>item.kind==="model")&&inputs.some(item=>item.kind==="image")&&<WorkbenchRow label="Mode"><InlineSelect label="Mode" value={String(block.params.mode??"clip")} onChange={value=>setParam("mode",value)} options={[{value:"clip",label:"Clip"},{value:"turntable",label:"Turntable"}]}/></WorkbenchRow>}
+    {block.block==="animate"&&inputs.some(item=>item.kind==="video")&&inputs.some(item=>item.kind==="image")&&<WorkbenchRow label="Mode"><InlineSelect label="Mode" value={block.params.mode==="clip"?"clip":"replace"} onChange={value=>setParam("mode",value)} options={[{value:"replace",label:"Replace subject"},{value:"clip",label:"Clip from the picture"}]}/></WorkbenchRow>}
+    {block.block==="animate"&&inputs.length===1&&<WorkbenchRow label="Camera"><InlineSelect label="Camera" value={String(block.params.camera??"")} onChange={value=>setParam("camera",value)} options={CAMERA_MOVES.map(move=>({value:move.id,label:move.label}))}/></WorkbenchRow>}
+    {block.block==="animate"&&keyframes&&inputs.length===2&&onSwap&&<WorkbenchRow label="Frames"><IconButton label="Swap start and end" onClick={onSwap}><ArrowLeftRight size={14}/></IconButton></WorkbenchRow>}
+    {block.block==="animate"&&keyframes&&inputs.length>=2&&<div>{inputs.slice(1).map((_,index)=><KeyframeSegment key={index} time={`${index*segmentLength}–${(index+1)*segmentLength}s`} title={`Segment ${index+1}`}
+      summary={segmentPrompt(block,index)} open={open===index} onToggle={()=>setOpen(open===index?-1:index)}>
+      <PromptField compact label={`Transition ${index+1}`} placeholder={block.prompt||"Describe this segment"} value={String(block.params[`segment_${index+1}`]??"")} onChange={value=>setParam(`segment_${index+1}`,value)}/>
+    </KeyframeSegment>)}</div>}
+    {views.length>0&&<WorkbenchRow label="View"><InlineSelect label="View" value={String(block.params.view??views[0].id)} onChange={value=>setParam("view",value)} options={views.map(view=>({value:view.id,label:view.label}))}/></WorkbenchRow>}
+    {usesModel&&blockControls(model).map(control=>{
+      const choices=controlChoices(control);if(choices.length<2)return null;
+      const value=block.params[control.id]??control.default??choices[0];
+      /* Rows say what they set in plain words, whatever a model's manifest calls the control. */
+      const detail=control.id in MESH_DETAIL,name=detail?"Mesh detail":control.id==="aspect_ratio"?"Aspect ratio":control.id==="megapixels"?"Resolution":control.label;
+      /* Aspect ratio as tiles of their shape. */
+      if(control.id==="aspect_ratio")return <WorkbenchRow key={control.id} label={name}><WorkbenchAspectGrid label={name} value={String(value)} options={choices.map(String)} onChange={next=>setParam(control.id,next)}/></WorkbenchRow>;
+      return <WorkbenchRow key={control.id} label={name}><InlineSelect label={name} value={String(value)}
+        onChange={next=>setParam(control.id,typeof choices[0]==="number"?Number(next):next)}
+        options={choices.map(choice=>({value:String(choice),label:detail?MESH_DETAIL_NAMES[MESH_DETAIL[control.id].indexOf(Number(choice))]??String(choice):control.id==="length"?`${choice} s`:control.id==="strength"?`${Math.round(Number(choice)*100)} %`:control.id==="train_steps"?`${choice} steps`:control.id==="megapixels"?sizeLabel(Number(choice),choices.map(Number)):label(choice)}))}/></WorkbenchRow>;
+    })}
+    {usesModel&&models.length>1&&<WorkbenchRow label="Model"><InlineSelect label="Model" value={model?.id??""} onChange={id=>onChange({model:id})}
+      options={models.map(m=>({value:m.id,label:m.title.split(" (")[0]}))}/></WorkbenchRow>}
+  </WorkbenchBlock>;
+}

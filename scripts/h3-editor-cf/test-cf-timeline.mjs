@@ -224,4 +224,13 @@ assert.equal(offered({ id: "a" }, { id: "b" }, { cf_picture_lock: true }), false
   assert.equal(frameOf(placed, { cf_shape: "square" }), null);
   assert.deepEqual(kept({ zoom: 1.234, x: 0.12345, y: -2 }), { zoom: 1.23, x: 0.123, y: -1 });
 }
+// Retake I to O (cf-retake.js): the range's part on a clip, or nothing when it covers under two frames of it.
+{
+  const { span } = await import("./editor/cf-retake.js");
+  const item = { start: 100 };
+  assert.deepEqual(span({ a: 80, b: 150 }, item, 200), { a: 100, b: 150 });
+  assert.deepEqual(span({ a: 120, b: 260 }, item, 200), { a: 120, b: 200 });
+  assert.equal(span({ a: 199, b: 260 }, item, 200), null);
+  assert.equal(span(null, item, 200), null);
+}
 console.log("cf-timeline: all checks passed");

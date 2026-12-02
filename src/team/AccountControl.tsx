@@ -1,5 +1,5 @@
-import {useState} from "react";
-import {CircleHelp,LogOut,Settings,Sparkles} from "lucide-react";
+import {useState,type ReactNode} from "react";
+import {CircleHelp,LayoutGrid,LogOut,MessageSquare,Settings,Sparkles,Workflow} from "lucide-react";
 import {Button,LinkButton,Meta,SegmentedTabs,UserMenu,type UserMenuItem} from "../ds";
 import {type Call,type User,type Workspace,type WorkspaceMode} from "./api";
 import {audienceOf,settingsLabel,workspaceFacts} from "./audience";
@@ -11,17 +11,24 @@ import type {AccountAction,AccountNavigation} from "./navigation";
  *  Only the navigation model reads it; screens never do. */
 export function useWorkspaceMode(user:User,call:Call):[WorkspaceMode,(mode:WorkspaceMode)=>void]{
   const key=`creativefield.workspace-mode:${user.id}`;
-  const [mode,setMode]=useState<WorkspaceMode>(()=>{try{const saved=localStorage.getItem(key);if(saved==="simple"||saved==="studio")return saved;}catch{}return user.workspaceMode??"studio";});
+  const [mode,setMode]=useState<WorkspaceMode>(()=>{try{const saved=localStorage.getItem(key);if(saved==="simple"||saved==="studio"||saved==="canvas")return saved;}catch{}return user.workspaceMode??"studio";});
   return [mode,next=>{
     setMode(next);try{localStorage.setItem(key,next);}catch{}
     void call("/auth/me/preferences","PATCH",{workspaceMode:next}).catch(()=>undefined);
-    location.hash=next==="simple"?"chat":"make";
+    location.hash=next==="simple"?"chat":next==="canvas"?"canvas":"make";
   }];
 }
 
-/** The account control in the top bar: Sign in, or the account menu with the Studio / Simple switch. */
-export function AccountControl({user,account,menu,workspace,mode,onMode,onSignIn,onGuide,onSettings,onComfyKey,onSignOutComfy,onSignOut}:{
-  user:User;account:CloudAccountFacts|null;menu:AccountNavigation;workspace:Workspace;mode:WorkspaceMode;onMode:(mode:WorkspaceMode)=>void;
+const MODES:Array<{id:WorkspaceMode;label:string;icon:ReactNode}>=[{id:"studio",label:"Studio",icon:<LayoutGrid size={15}/>},{id:"simple",label:"Simple",icon:<MessageSquare size={15}/>},{id:"canvas",label:"Canvas",icon:<Workflow size={15}/>}];
+/** The Studio / Simple / Canvas switch, in the top bar so a mode is one click away (user 2026-12-01; it was only in the
+ *  account menu). On a phone the top bar has no room, so the account menu keeps it there. */
+export function ModeSwitch({mode,onMode,iconOnly=false}:{mode:WorkspaceMode;onMode:(mode:WorkspaceMode)=>void;iconOnly?:boolean}){
+  return <SegmentedTabs label="Workspace mode" quiet iconOnly={iconOnly} value={mode} onChange={onMode} items={MODES}/>;
+}
+
+/** The account control in the top bar: Sign in, or the account menu (with the mode switch when the bar has no room). */
+export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMenu=false,onSignIn,onGuide,onSettings,onComfyKey,onSignOutComfy,onSignOut}:{
+  user:User;account:CloudAccountFacts|null;menu:AccountNavigation;workspace:Workspace;mode:WorkspaceMode;onMode:(mode:WorkspaceMode)=>void;modeInMenu?:boolean;
   onSignIn:()=>void;onGuide:()=>void;onSettings:()=>void;onComfyKey:()=>void;onSignOutComfy:()=>void;onSignOut:()=>void;
 }){
   if(menu.kind==="sign-in")return <Button variant="primary" onClick={onSignIn}>Sign in</Button>;
@@ -40,8 +47,7 @@ export function AccountControl({user,account,menu,workspace,mode,onMode,onSignIn
       ?<><Meta>{account.email}</Meta><Meta>{account.workspace}</Meta></>
       :<Meta parts={workspaceFacts(audience,workspace)}/>}
     extra={<>
-      <SegmentedTabs label="Workspace mode" quiet value={mode} onChange={onMode}
-        items={[{id:"studio",label:"Studio"},{id:"simple",label:"Simple"}]}/>
+      {modeInMenu&&<ModeSwitch mode={mode} onMode={onMode}/>}
       {account?.connected&&<>
         {typeof account.credits==="number"&&<span className="ds-usermenu__row">
           <Meta>{account.credits.toLocaleString()+" credits"}</Meta>

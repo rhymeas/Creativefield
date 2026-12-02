@@ -1,0 +1,80 @@
+/** A picture's parts as bits (the part grid sidecar and the part grid workflow, scripts/part-grid): read once, then a
+ *  pointer's parts are one lookup. Shared by the canvas material drop and FotoField's quick select. */
+/** Every part of a picture: bit k of `bits[y * size + x]` is set where part k covers that point; parts are sorted by
+ *  area, smallest first, so the set bits of a point read from the smallest part to the largest. */
+export type PartMap={size:number;bits:Uint32Array;count:number;areas:number[]};
+/** The packed picture's bytes (RGBA, size x size) read into a part map: red holds parts 0-7, green 8-15, blue 16-23. */
+export function partMapFromPixels(rgba:ArrayLike<number>,size:number):PartMap{
+  const bits=new Uint32Array(size*size),counts=new Array<number>(24).fill(0);
+  for(let i=0;i<size*size;i++){
+    const value=(rgba[i*4]|(rgba[i*4+1]<<8)|(rgba[i*4+2]<<16))>>>0;bits[i]=value;
+    for(let k=0,v=value;v;k++,v>>>=1)if(v&1)counts[k]++;
+  }
+  const count=counts.reduce((last,c,k)=>c>0?k+1:last,0);
+  return {size,bits,count,areas:counts.slice(0,count).map(c=>c/(size*size))};
+}
+/** Packed parts come smallest first; a map whose areas rise out of order (beyond the packing's coarse view) was misread. */
+export const partsInOrder=(map:PartMap)=>map.areas.every((area,k)=>k===0||area>=map.areas[k-1]*0.8-0.002);
+export const bitsList=(value:number)=>{const list:number[]=[];for(let k=0,v=value;v;k++,v>>>=1)if(v&1)list.push(k);return list;};
+/** The parts under a point (0..1 of the picture), smallest first; a point just off a part (within `reach`) takes the
+ *  nearest part, so a thin leg is easy to hit. */
+export function partsAt(map:PartMap,u:number,v:number,reach=0.015):number[]{
+  if(u<0||u>=1||v<0||v>=1)return [];
+  const x=Math.floor(u*map.size),y=Math.floor(v*map.size),here=map.bits[y*map.size+x];
+  if(here)return bitsList(here);
+  const r=Math.ceil(reach*map.size);let best=0,bestDistance=Infinity;
+  for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){
+    const nx=x+dx,ny=y+dy,d=dx*dx+dy*dy;
+    if(nx<0||ny<0||nx>=map.size||ny>=map.size||d>r*r||d>=bestDistance)continue;
+    const value=map.bits[ny*map.size+nx];if(value){best=value;bestDistance=d;}
+  }
+  return bitsList(best);
+}
+/** One part as bytes (RGBA, the map's size): white on black, or `tint` on transparent. */
+export function partPixels(map:PartMap,part:number,tint?:[number,number,number,number]):Uint8ClampedArray{
+  const out=new Uint8ClampedArray(map.size*map.size*4),bit=1<<part;
+  for(let i=0;i<map.bits.length;i++){
+    const on=(map.bits[i]&bit)!==0;
+    if(tint){if(on){out[i*4]=tint[0];out[i*4+1]=tint[1];out[i*4+2]=tint[2];out[i*4+3]=tint[3];}}
+    else{const v=on?255:0;out[i*4]=out[i*4+1]=out[i*4+2]=v;out[i*4+3]=255;}
+  }
+  return out;
+}
+/** One part at another size (a picture's), as white RGBA whose alpha is the part: each pixel samples the map bilinearly
+ *  and is on from half, the same edge a smoothed canvas upscale gives, but computed here, with no pixels read back from
+ *  a canvas (three full-size readbacks per resting point made FotoField's pointer stall for up to a second). */
+export function partAlpha(map:PartMap,part:number,width:number,height:number):{rgba:Uint8ClampedArray;area:number}{
+  const {size,bits}=map,bit=1<<part,rgba=new Uint8ClampedArray(width*height*4);
+  const axis=(n:number)=>{const lo=new Int32Array(n),hi=new Int32Array(n),f=new Float32Array(n);
+    for(let i=0;i<n;i++){const s=Math.min(size-1,Math.max(0,(i+0.5)*size/n-0.5)),a=Math.floor(s);lo[i]=a;hi[i]=Math.min(size-1,a+1);f[i]=s-a;}return {lo,hi,f};};
+  const xs=axis(width),ys=axis(height);let area=0;
+  for(let y=0;y<height;y++){
+    const r0=ys.lo[y]*size,r1=ys.hi[y]*size,fy=ys.f[y];
+    for(let x=0;x<width;x++){
+      const x0=xs.lo[x],x1=xs.hi[x],fx=xs.f[x];
+      const top=((bits[r0+x0]&bit)?1-fx:0)+((bits[r0+x1]&bit)?fx:0),bottom=((bits[r1+x0]&bit)?1-fx:0)+((bits[r1+x1]&bit)?fx:0);
+      const i=(y*width+x)*4;rgba[i]=rgba[i+1]=rgba[i+2]=255;
+      if(top*(1-fy)+bottom*fy>=0.5){rgba[i+3]=255;area++;}
+    }
+  }
+  return {rgba,area};
+}
+/** Packed parts (PNG) read into a part map. They are bits, not colours: no colour profile and no premultiplied alpha
+ *  may touch a byte, and a map whose parts are not ordered by size (as packed) was misread and is refused. */
+export async function mapFromBlob(blob:Blob):Promise<PartMap>{
+  const bitmap=await createImageBitmap(blob,{colorSpaceConversion:"none",premultiplyAlpha:"none"});
+  const canvas=new OffscreenCanvas(bitmap.width,bitmap.height),c=canvas.getContext("2d",{colorSpace:"srgb",willReadFrequently:true})!;/* read once, never drawn: a CPU canvas, no GPU readback */
+  c.drawImage(bitmap,0,0);
+  const map=partMapFromPixels(c.getImageData(0,0,bitmap.width,bitmap.height,{colorSpace:"srgb"}).data,bitmap.width);
+  if(!partsInOrder(map))throw new Error("The parts of this picture could not be read. Try the drop again.");
+  return map;
+}
+/** The box (0..1 of the picture) around a part with room around it: half its size on each side, at least a quarter of
+ *  the picture, so the vision model sees what the part belongs to. */
+export function partBox(map:PartMap,part:number){
+  let x0=map.size,y0=map.size,x1=-1,y1=-1;const bit=1<<part;
+  for(let y=0;y<map.size;y++)for(let x=0;x<map.size;x++)if(map.bits[y*map.size+x]&bit){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}
+  if(x1<0)return {x:0,y:0,w:1,h:1};
+  const side=(lo:number,hi:number)=>{const size=(hi-lo+1)/map.size,want=Math.min(1,Math.max(0.25,size*2)),mid=(lo+hi+1)/2/map.size,start=Math.min(1-want,Math.max(0,mid-want/2));return [start,want];};
+  const [x,w]=side(x0,x1),[y,h]=side(y0,y1);return {x,y,w,h};
+}

@@ -147,3 +147,5 @@
 .cf-keeptext { position:relative; display:grid; place-items:center; }
 .cf-keeptext__frames { display:flex; flex-wrap:wrap; gap:var(--space-3); }
 .cf-keeptext img { display:block; max-width:100%; max-height:min(60vh,560px); cursor:crosshair; user-select:none; }
+/* Simple chat: a result picture that takes a material drop (MaterialDropTarget); layout only, the light is the DS overlay. */
+.cf-simple__drop { position: relative; width: 100%; height: 100%; }

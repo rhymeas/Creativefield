@@ -1,0 +1,282 @@
+"""CreativeField Part Grid (2026-12-01,: material drop on the canvas).
+
+Every part of a picture, found once, so the canvas can light the part under the pointer with no model call while the
+pointer moves. SAM 3.1's image encoder runs once; its mask decoder then takes a grid of single-point prompts in batches
+(three mask levels per point: detail, part, whole). Weak masks are dropped (predicted IoU, stability), near duplicates
+are merged by IoU (one matrix product on the GPU), the rest are sorted by area, smallest first, and packed as bits:
+mask k sets bit k % 8 of colour channel k // 8 of one 512 x 512 picture (up to 24 masks). The canvas reads that picture
+into a Uint32 array: a hover is one lookup, and the set bits are the nested parts under the point, smallest first.
+
+Built on ComfyUI core's SAM 3 model (comfy/ldm/sam3, the code path of SAM3_Detect's point prompts); only torch.
+The node itself reads no files and opens no network. At start the pack launches sidecar.py (the canvas's fast path, its
+own process and its own SAM 3.1 on 127.0.0.1) unless it already runs, and answers GET /creativefield/part-grid/where
+with its address; no model work ever runs inside ComfyUI's server. Credit: Meta's SAM 3 / SAM 3.1 (Segment Anything) for the model and the point-grid
+"segment everything" method of SAM's automatic mask generator.
+"""
+import logging
+import time
+import numpy as np
+import torch
+import torch.nn.functional as F
+import comfy.model_management
+import comfy.utils
+
+SIZE = 1008          # SAM 3's input size
+OUT = 512            # the packed picture's size
+MAX_MASKS = 24       # three 8-bit channels
+
+
+def pack_bits(masks):
+    """masks [K, H, W] bool (K <= 24, smallest first) -> image [1, H, W, 3] whose bytes hold bit k of mask k.
+    Each byte is stored as (byte + 0.5) / 255 so ComfyUI's float -> uint8 save truncates back to the exact byte."""
+    k, h, w = masks.shape
+    # One GPU op: bit k of a 24-bit word per pixel, then its three bytes as channels.
+    shifts = torch.arange(k, device=masks.device, dtype=torch.int32)[:, None, None]
+    word = (masks.to(torch.int32) << shifts).sum(dim=0) if k else torch.zeros(h, w, dtype=torch.int32, device=masks.device)
+    packed = torch.stack([(word >> 0) & 255, (word >> 8) & 255, (word >> 16) & 255])
+    return ((packed.float() + 0.5) / 255.0).permute(1, 2, 0).unsqueeze(0).clamp(0, 1)
+
+
+def select_masks(masks, scores, iou_limit=0.7, max_masks=MAX_MASKS, min_area=0.0015, max_area=0.95):
+    """masks [M, H, W] bool, scores [M]: drop too small / too large, keep the best of near duplicates (IoU above
+    `iou_limit`), at most `max_masks`, returned smallest first."""
+    if masks.shape[0] == 0:
+        return masks
+    # Overlaps on a 128 x 128 view: the M x M product stays small (M is up to three masks per grid point).
+    step = max(1, masks.shape[-1] // 128)
+    flat = masks[:, ::step, ::step].flatten(1).float()
+    area = flat.mean(1)
+    keep = (area >= min_area) & (area <= max_area)
+    masks, flat, scores, area = masks[keep], flat[keep], scores[keep], area[keep]
+    order = torch.argsort(scores, descending=True)
+    masks, flat, area = masks[order], flat[order], area[order]
+    inter = flat @ flat.T
+    union = flat.sum(1)[:, None] + flat.sum(1)[None, :] - inter
+    # One copy to the CPU: the greedy loop below reads single values, which on the GPU would wait once per read.
+    iou = (inter / union.clamp(min=1)).cpu()
+    chosen = []
+    for index in range(masks.shape[0]):
+        if all(iou[index, other] <= iou_limit for other in chosen):
+            chosen.append(index)
+        if len(chosen) >= max_masks:
+            break
+    chosen = torch.tensor(chosen, dtype=torch.long, device=masks.device)
+    masks, area = masks[chosen], area[chosen]
+    return masks[torch.argsort(area)]
+
+
+def smooth(masks):
+    """Close then open with a 3 x 3 square on the GPU: fills one-pixel gaps, then shaves one-pixel spurs and specks."""
+    if masks.shape[0] == 0:
+        return masks
+    grow = lambda t: F.max_pool2d(t, 3, 1, 1)
+    shrink = lambda t: -F.max_pool2d(-t, 3, 1, 1)
+    m = masks.float()[:, None]
+    m = grow(shrink(shrink(grow(m))))
+    return m[:, 0] > 0.5
+
+
+def tidy(masks, island=0.05, hole=None):
+    """Each part as one body: pieces smaller than `island` of the part are dropped (specks in a backdrop), and holes
+    smaller than `hole` pixels or 2 % of the part are filled (pinholes from a highlight or a texture, a backdrop's ragged
+    edge); large openings such as the space between legs stay open."""
+    if masks.shape[0] == 0:
+        return masks
+    import cv2
+    h, w = masks.shape[-2:]
+    hole = hole or max(16, int(h * w * 0.00025))
+    out = []
+    for m in masks.cpu().numpy().astype(np.uint8):
+        n, labels, stats, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
+        if n > 2:
+            areas = stats[1:, cv2.CC_STAT_AREA]
+            m = np.isin(labels, np.nonzero(areas >= max(4, island * areas.sum()))[0] + 1).astype(np.uint8)
+        n, labels, stats, _ = cv2.connectedComponentsWithStats(1 - m, connectivity=4)
+        if n > 1:
+            x, y, bw, bh, area = (stats[1:, i] for i in range(5))
+            # The limit grows with the part (2 % of it): a backdrop's ragged edge closes, the space between legs stays.
+            limit = max(hole, int(0.02 * m.sum()))
+            m = np.maximum(m, np.isin(labels, np.nonzero(area < limit)[0] + 1).astype(np.uint8))
+        out.append(m)
+    return torch.from_numpy(np.stack(out)).bool().to(masks.device)
+
+
+def clean(masks):
+    """The parts as they are shown and edited: smoothed, one body each, empty ones dropped, smallest first again."""
+    masks = tidy(smooth(masks))
+    areas = masks.flatten(1).sum(1)
+    masks = masks[areas > 0]
+    return masks[torch.argsort(masks.flatten(1).sum(1))]
+
+
+def detail_map(frame, size=128, threshold=0.03):
+    """Where the picture has edges or texture (size x size): the second pass prompts only there, so no point lands on a
+    flat backdrop and SAM is never asked to invent parts in empty studio light."""
+    gray = F.adaptive_avg_pool2d(frame.float().mean(1, keepdim=True), (size, size))
+    gx = F.pad(gray[..., :, 2:] - gray[..., :, :-2], (1, 1, 0, 0))
+    gy = F.pad(gray[..., 2:, :] - gray[..., :-2, :], (0, 0, 1, 1))
+    edges = ((gx * gx + gy * gy).sqrt() > threshold).float()
+    return (F.max_pool2d(edges, 5, 1, 2) > 0)[0, 0]
+
+
+def uncovered_points(covered, count, size=SIZE):
+    """Up to `count` points (in SAM's size-pixel space) spread evenly over the pixels no part covers yet: the second
+    pass finds thin parts (legs, rims) a coarse grid steps over, without a denser grid everywhere."""
+    open_ = ~covered
+    ys, xs = torch.nonzero(open_, as_tuple=True)
+    if ys.numel() == 0 or count <= 0:
+        return torch.zeros(0, 2)
+    pick = torch.linspace(0, ys.numel() - 1, steps=min(count, ys.numel())).round().long()
+    scale = size / covered.shape[-1]
+    return torch.stack([(xs[pick].float() + 0.5) * scale, (ys[pick].float() + 0.5) * scale], dim=1)
+
+
+def point_parts(enc, x, y, size=1024):
+    """The three mask levels SAM gives for one point (detail, part, whole) on a kept encoding, at `size`, near
+    duplicates and empty ones dropped, smallest first. `x`, `y` are 0..1 of the picture."""
+    with torch.no_grad():
+        point = torch.tensor([[[x * SIZE, y * SIZE]]], device=enc["device"], dtype=enc["dtype"])
+        sparse, dense = enc["encoder"](points=(point, torch.ones(1, 1, dtype=torch.int32, device=enc["device"])), boxes=None, masks=None)
+        low, ious, _, _ = enc["decoder"](image_embeddings=enc["feat"], image_pe=enc["image_pe"], sparse_prompt_embeddings=sparse.to(enc["feat"]),
+                                         dense_prompt_embeddings=dense.to(enc["feat"]), high_res_features=enc["high_res"], multimask_output=True, return_all=True)
+        # The logits are enlarged before the threshold: smooth, close edges at the full size.
+        masks = F.interpolate(low.float(), size=(size, size), mode="bilinear", align_corners=False)[0] > 0
+        return clean(select_masks(masks, ious.float()[0], iou_limit=0.9, max_masks=3, min_area=0.0002, max_area=0.98))
+
+
+class CreativeFieldPartGrid:
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {
+            "model": ("MODEL",),
+            "image": ("IMAGE",),
+            "points_per_side": ("INT", {"default": 16, "min": 4, "max": 32}),
+            "extra_points": ("INT", {"default": 64, "min": 0, "max": 256}),
+            "pred_iou_thresh": ("FLOAT", {"default": 0.7, "min": 0.0, "max": 1.0, "step": 0.01}),
+            "stability_thresh": ("FLOAT", {"default": 0.9, "min": 0.0, "max": 1.0, "step": 0.01}),
+        }}
+
+    RETURN_TYPES = ("IMAGE",)
+    RETURN_NAMES = ("parts",)
+    FUNCTION = "run"
+    CATEGORY = "CreativeField"
+
+    def run(self, model, image, points_per_side=16, extra_points=64, pred_iou_thresh=0.7, stability_thresh=0.9, keep=None):
+        """`keep` (a dict, direct route only) receives the picture's encoding, so points can be asked about later."""
+        marks = [("start", time.perf_counter())]
+        # Loading a model that is already on the GPU still costs ~150 ms in ComfyUI: only load when it is not there.
+        if model not in comfy.model_management.loaded_models():
+            comfy.model_management.load_model_gpu(model)
+        marks.append(("load", time.perf_counter()))
+        device = comfy.model_management.get_torch_device()
+        dtype = model.model.get_dtype()
+        sam3 = model.model.diffusion_model
+        frame = comfy.utils.common_upscale(image[:1, :, :, :3].movedim(-1, 1), SIZE, SIZE, "bilinear", crop="disabled").to(device=device, dtype=dtype)
+        with torch.no_grad():
+            # Encoder once (as forward_segment does it).
+            bb = sam3.detector.backbone["vision_backbone"]
+            if bb.multiplex:
+                _, _, features, _ = bb(frame, tracker_mode="interactive")
+            else:
+                _, _, features, _ = bb(frame, need_tracker=True)
+                if sam3.detector.scalp > 0:
+                    features = features[:-sam3.detector.scalp]
+            high_res = list(features[:-1])
+            feat = features[-1]
+            b, c, h, w = feat.shape
+            tracker = sam3.tracker
+            no_mem = getattr(tracker, "interactivity_no_mem_embed", None)
+            if no_mem is None:
+                no_mem = getattr(tracker, "no_mem_embed", None)
+            if no_mem is not None:
+                flat = feat.flatten(2).permute(0, 2, 1)
+                feat = (flat + no_mem.to(flat)).view(b, h, w, c).permute(0, 3, 1, 2)
+            torch.cuda.synchronize(); marks.append(("encode", time.perf_counter()))
+            encoder = getattr(tracker, "interactive_sam_prompt_encoder", None) or tracker.sam_prompt_encoder
+            decoder = getattr(tracker, "interactive_sam_mask_decoder", None) or tracker.sam_mask_decoder
+            image_pe = encoder.get_dense_pe().to(feat)
+            if keep is not None:
+                keep.update(feat=feat, high_res=high_res, encoder=encoder, decoder=decoder, image_pe=image_pe, device=device, dtype=dtype)
+            found, scores = [], []
+
+            def decode(points):
+                """The decoder on single-point prompts, in batches; all three levels per point; the good masks kept."""
+                for start in range(0, points.shape[0], 64):
+                    batch = points[start:start + 64].to(device=device, dtype=dtype)
+                    n = batch.shape[0]
+                    sparse, dense = encoder(points=(batch[:, None, :], torch.ones(n, 1, dtype=torch.int32, device=device)), boxes=None, masks=None)
+                    low, ious, _, object_logits = decoder(
+                        image_embeddings=feat.expand(n, -1, -1, -1), image_pe=image_pe,
+                        sparse_prompt_embeddings=sparse.to(feat), dense_prompt_embeddings=dense.to(feat),
+                        high_res_features=[f.expand(n, -1, -1, -1) for f in high_res], multimask_output=True, return_all=True)
+                    low = low.float()
+                    # Stability: the mask hardly changes when its threshold moves (as SAM's automatic mask generator).
+                    stable = ((low > 1).flatten(2).sum(-1).float() / (low > -1).flatten(2).sum(-1).clamp(min=1).float())
+                    good = (ious.float() >= pred_iou_thresh) & (stable >= stability_thresh) & (object_logits.float() > 0).view(n, 1)
+                    # Only the masks that pass are enlarged to the packed size.
+                    kept = low[good]
+                    found.append(F.interpolate(kept[:, None], size=(OUT, OUT), mode="bilinear", align_corners=False)[:, 0] > 0 if kept.shape[0] else torch.zeros(0, OUT, OUT, dtype=torch.bool, device=device))
+                    scores.append(ious.float()[good])
+
+            # Pass 1: a coarse grid. Pass 2: points only where no good mask landed yet (thin legs, rims, handles).
+            step = SIZE / points_per_side
+            decode(torch.tensor([[(x + 0.5) * step, (y + 0.5) * step] for y in range(points_per_side) for x in range(points_per_side)]))
+            torch.cuda.synchronize(); marks.append(("pass1", time.perf_counter()))
+            covered = torch.zeros(OUT, OUT, dtype=torch.bool, device=device)
+            for masks in found:
+                if masks.shape[0]:
+                    covered |= masks.any(0)
+            # Uncovered and with picture detail: never a point on a flat backdrop.
+            decode(uncovered_points((covered[::4, ::4] | ~detail_map(frame)).cpu(), extra_points))
+            torch.cuda.synchronize(); marks.append(("pass2", time.perf_counter()))
+            masks = torch.cat(found) if found else torch.zeros(0, OUT, OUT, dtype=torch.bool, device=device)
+            picked = clean(select_masks(masks, torch.cat(scores) if scores else torch.zeros(0, device=device), min_area=0.0008))
+            torch.cuda.synchronize(); marks.append(("select", time.perf_counter()))
+        out = pack_bits(picked).cpu()
+        marks.append(("pack", time.perf_counter()))
+        logging.info("CreativeField Part Grid: %d parts; %s", picked.shape[0], ", ".join(f"{name} {1000 * (t - marks[i][1]):.0f} ms" for i, (name, t) in enumerate(marks[1:])))
+        return (out,)
+
+
+NODE_CLASS_MAPPINGS = {"CreativeFieldPartGrid": CreativeFieldPartGrid}
+NODE_DISPLAY_NAME_MAPPINGS = {"CreativeFieldPartGrid": "CreativeField Part Grid (SAM 3)"}
+
+
+# ── No routes inside ComfyUI (2026-12-01): a direct route here ran SAM 3 while ComfyUI's job thread unloaded every
+# model after a job (/free), and that thread died (HostBuffer.truncate failed); the worker then ran no more jobs.
+# ComfyUI's model management is not made for a second thread, so the fast path is a separate process with its own
+# SAM 3 (scripts/part-grid/sidecar.py); this pack only serves the queued graph. ──
+
+try:
+    import atexit
+    import os
+    import socket
+    import subprocess
+    import sys
+    from aiohttp import web
+    from server import PromptServer
+
+    SIDECAR_PORT = int(os.environ.get("CF_PART_GRID_PORT", "8199"))
+
+    def _sidecar_running():
+        try:
+            socket.create_connection(("127.0.0.1", SIDECAR_PORT), timeout=0.3).close()
+            return True
+        except OSError:
+            return False
+
+    if os.environ.get("CF_PART_GRID_SIDECAR", "1") == "1" and not _sidecar_running():
+        here = os.path.dirname(os.path.abspath(__file__))
+        comfy_dir = os.path.dirname(os.path.dirname(here))
+        log = open(os.path.join(comfy_dir, "user", "creativefield-part-grid.log"), "a", encoding="utf-8")
+        _sidecar = subprocess.Popen([sys.executable, "-s", os.path.join(here, "sidecar.py"), "--comfy", comfy_dir, "--port", str(SIDECAR_PORT)],
+                                    stdout=log, stderr=log, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        atexit.register(_sidecar.terminate)
+        logging.info("CreativeField Part Grid: sidecar started on 127.0.0.1:%d", SIDECAR_PORT)
+
+    @PromptServer.instance.routes.get("/creativefield/part-grid/where")
+    async def creativefield_part_grid_where(request):
+        """The port the part grid's own process listens on, on this machine (no model work here)."""
+        return web.json_response({"port": SIDECAR_PORT})
+except Exception as error:  # outside ComfyUI (tests) there is no server to register on
+    logging.debug("CreativeField Part Grid: no sidecar (%s)", error)

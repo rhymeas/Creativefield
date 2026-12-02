@@ -19,7 +19,7 @@ const TYPE = "application/x-cf-vfx";
 const CUT = "application/x-cf-effect";   // a cut transition dragged from the panel (cf-effects.js)
 const SETTLE = 1500;   // ms a change must rest before a ready-made clip renders again
 const GLYPH = { empty: "", title: "T", lower: "L", typewriter: "Ab", grain: "::", blur: "~", colour: "C", vignette: "O", glow: "*",
-  flash: "!", fade: "F", shake: "S", whip: ">>", rgb: "RGB", glitch: "#", flip: "|", punch: "+", spin: "@" };
+  flash: "!", fade: "F", shake: "S", whip: ">>", rgb: "RGB", glitch: "#", flip: "|", punch: "+", spin: "@", motionrgb: "RGB~" };
 
 let tools = null, extra = null;
 const t = () => tools();

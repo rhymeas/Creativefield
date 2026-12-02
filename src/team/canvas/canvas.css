@@ -1,0 +1,8 @@
+/* Canvas mode screen: layout only (rule 18). The Workbench draws itself (src/ds/workbench.css). */
+.cf-canvas { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: var(--space-3); gap: var(--space-2); }
+.cf-canvas__stage { position: relative; display: flex; flex: 1; min-height: 0; }
+.cf-canvas__empty { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.cf-canvas__empty > * { pointer-events: auto; }
+
+/* Style row: the saved-style picker and the save button side by side (layout only). */
+.cf-canvas__style { display: flex; align-items: center; gap: var(--space-1); }

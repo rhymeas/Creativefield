@@ -35,10 +35,12 @@ const DEFAULT_LENS=45;
 const verticalFov=(mm:number)=>2*Math.atan(12/mm)*180/Math.PI;
 
 /** Live inspection of the real GLB. The eight fixed views remain the source for painting. */
-export const OrbitPreview=forwardRef<OrbitPreviewHandle,{url:string;standalone?:boolean;compact?:boolean;onStatusChange?:(status:"loading"|"ready"|"failed")=>void}>(function OrbitPreview({url,standalone=false,compact=false,onStatusChange},ref){
+export const OrbitPreview=forwardRef<OrbitPreviewHandle,{url:string;standalone?:boolean;compact?:boolean;onStatusChange?:(status:"loading"|"ready"|"failed")=>void;
+  /** Where the camera starts, and where it is after each turn (the canvas keeps a 3D card's angle). */
+  camera?:{azimuth:number;elevation:number};onCamera?:(camera:{azimuth:number;elevation:number})=>void}>(function OrbitPreview({url,standalone=false,compact=false,onStatusChange,camera,onCamera},ref){
   const canvas=useRef<HTMLCanvasElement>(null),draw=useRef<(azimuth:number,elevation:number)=>void>(()=>{}),paint=useRef<(shading:OrbitShading)=>void>(()=>{}),tint=useRef<(token:string)=>void>(()=>{}),lensSet=useRef<(mm:number)=>void>(()=>{});
   const drag=useRef<{x:number;y:number;azimuth:number;elevation:number}|null>(null);
-  const [azimuth,setAzimuth]=useState(0),[elevation,setElevation]=useState(0);
+  const [azimuth,setAzimuth]=useState(camera?.azimuth??0),[elevation,setElevation]=useState(camera?.elevation??0);
   const [shading,setShading]=useState<OrbitShading>("textured"),[view,setView]=useState("free");
   const [backdrop,setBackdrop]=useState("--surface-page"),[lens,setLens]=useState(DEFAULT_LENS);
   const [status,setStatus]=useState<"loading"|"ready"|"failed">("loading");
@@ -74,7 +76,8 @@ export const OrbitPreview=forwardRef<OrbitPreviewHandle,{url:string;standalone?:
         tint.current=token=>{const value=getComputedStyle(element).getPropertyValue(token).trim();if(value)scene.background=new Color(value);};
         renderer=new WebGLRenderer({canvas:element,antialias:true,preserveDrawingBuffer:true});
         renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
-        renderer.setSize(compact?160:640,compact?160:640,false);
+        /* Compact previews sit in cards that can be shown large (the canvas's 3D card), so they render at 512. */
+        renderer.setSize(compact?512:640,compact?512:640,false);
         draw.current=(az,el)=>{
           camera.position.set(...orbitPosition(az,el,radius));
           camera.lookAt(0,0,0);
@@ -110,7 +113,7 @@ export const OrbitPreview=forwardRef<OrbitPreviewHandle,{url:string;standalone?:
   function pickView(id:string){
     const next=VIEWS.find(item=>item.id===id);if(!next)return;
     setView(id);
-    if(next.azimuth!==null&&next.elevation!==null){setAzimuth(next.azimuth);setElevation(next.elevation);}
+    if(next.azimuth!==null&&next.elevation!==null){setAzimuth(next.azimuth);setElevation(next.elevation);onCamera?.({azimuth:next.azimuth,elevation:next.elevation});}
   }
 
   return <div className="cf-orbit-preview" data-compact={compact||undefined} data-standalone={standalone||undefined}>
@@ -118,7 +121,7 @@ export const OrbitPreview=forwardRef<OrbitPreviewHandle,{url:string;standalone?:
     <canvas ref={canvas} role="img" aria-label="Interactive 3D orbit preview of the generated mesh" className="ds-orbit-preview"
       onPointerDown={event=>{event.currentTarget.setPointerCapture(event.pointerId);drag.current={x:event.clientX,y:event.clientY,azimuth,elevation};setView("free");}}
       onPointerMove={event=>{if(!drag.current)return;setAzimuth(clamp(drag.current.azimuth-(event.clientX-drag.current.x)*0.45,-180,180));setElevation(clamp(drag.current.elevation+(event.clientY-drag.current.y)*0.3,-30,40));}}
-      onPointerUp={event=>{drag.current=null;if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);}}
+      onPointerUp={event=>{if(drag.current)onCamera?.({azimuth,elevation});drag.current=null;if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);}}
       onPointerCancel={()=>{drag.current=null;}}/>
     {standalone&&status==="ready"&&<>
       <div className="cf-orbit-preview__tools">

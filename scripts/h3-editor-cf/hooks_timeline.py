@@ -410,3 +410,15 @@ UPGRADES = {
     "VFX drawn over V2": ['  const item = cfTimeline.v2.at(frame) || leading(frame);  // CreativeField: picture 2 lies under a VFX clip where it covers V1\n'],
     "VFX preview over V2": ['  const cfCover = cfTimeline.v2.cover();  // CreativeField: picture 2 lies under a VFX clip in the live preview too\n'],
 }
+
+# Retake I to O from a clip's menu (editor/cf-retake.js, user 2026-11-30): the range note, where people look for it.
+HOOKS.append(("editor/editor.js", "retake menu import",
+              'import * as cfEffects from "./cf-effects.js";  // CreativeField: effects panel\n',
+              'import * as cfEffects from "./cf-effects.js";  // CreativeField: effects panel\n'
+              'import * as cfRetake from "./cf-retake.js";  // CreativeField: Retake I to O in the clip menu\n'))
+HOOKS.append(("editor/editor.js", "retake in the item menu",
+              '    act("Render final", () => cfFrame.renderFrom(item, clip, "final", cfTools()), { off: cfRenderOff(clip, busy) }),\n'
+              '    ...cfFrame.menuRow(clip, cfTools(), act),\n',
+              '    act("Render final", () => cfFrame.renderFrom(item, clip, "final", cfTools()), { off: cfRenderOff(clip, busy) }),\n'
+              '    ...cfFrame.menuRow(clip, cfTools(), act),\n'
+              '    ...cfRetake.menuRow(item, cfTools(), act, startNote, rendered),  // CreativeField: Retake I to O\n'))

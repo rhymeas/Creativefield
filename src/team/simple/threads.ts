@@ -57,9 +57,11 @@ export function turnTitle(prompt:string){
   return `${(space>80?cut.slice(0,space):cut).trimEnd()}…`;
 }
 
-/** What a turn shows from its run: the words asked and the pictures given. */
-export function turnOf(run:Pick<Run,"invocation">){
-  const prompt=String(run.invocation?.controls?.prompt??"");
-  const references=Object.values(run.invocation?.inputs??{}).filter((value):value is string=>typeof value==="string"&&value.length>0);
-  return {prompt,references};
+/** What a turn shows from its run: the words asked (not the model's built-in default, `builtIn`) and the media given; `videos` are the references given as clips
+ *  (a video input such as first_video or source_video), shown by their first frame. */
+export function turnOf(run:Pick<Run,"invocation">,builtIn?:unknown){
+  /* A model's own default words (an upscaler's "masterpiece, 8k") are not what the person asked: the turn has none. */
+  const words=String(run.invocation?.controls?.prompt??""),prompt=builtIn!==undefined&&words===String(builtIn)?"":words;
+  const given=Object.entries(run.invocation?.inputs??{}).filter((entry):entry is [string,string]=>typeof entry[1]==="string"&&entry[1].length>0);
+  return {prompt,references:given.map(([,id])=>id),videos:given.filter(([port])=>/video/.test(port)).map(([,id])=>id)};
 }

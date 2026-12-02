@@ -38,9 +38,10 @@ import {createBrushStroke,compositeBrushStroke,brushEdgeBlur,paintSuperSoftRound
 import {useDocuments} from "./use-documents";
 import {RecentDocuments} from "./RecentDocuments";
 import {mergeLayerIds,smartObjectIds,createSmartObject,applySmartContents,type MergeMode} from "./layer-actions";
-import {drawSelectionShimmer,maskOutlinePath,OUTLINE_FRAME_MS,OUTLINE_PHASES} from "./mask-outline";
+import {drawSelectionShimmer,OUTLINE_FRAME_MS,OUTLINE_PHASES} from "./mask-outline";
 import {cropViewport,exposedBorder,hasExposedBorder,normalizeViewport,scaleViewport} from "./crop-extend";
-import {QUICK_SELECT_FIRST,quickSelectPlan,sameRegion,hitObject,imageSignature,type ObjectRegion} from "./region-tools";
+import {hitObject,imageSignature,type ObjectRegion} from "./region-tools";
+import {MATERIAL_EDIT_PROMPT,analyseRegions,pointRegions,tintedRegion} from "./part-select";
 import { cropHandleAt, dragCrop, fullCrop, isFullCrop, type CropHandle, type CropRect } from "./crop";
 import { ADJUSTMENTS, addAdjustLayer, aiCropRect, type AdjustKind, groupLayers, groupSelectionState, groupAncestors, isGroupDescendant, moveWithLinks, reorderLayer, isVisible, ratioOf, resetAdjustment, toggleGroup, ungroupGroup, ungroupLayer, type Locks } from "./doc";
 import { groupMergeSource } from "./layer-actions";
@@ -279,7 +280,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
   /* Quick select analysis: idle (null) -> analysing (n of N concepts) -> ready | failed, per picture signature. */
   const [objectScan,setObjectScan]=useState<{signature:string;status:"analysing"|"ready"|"failed";done:number;total:number}|null>(null);
   const scanToken=useRef(0);
-  const objectRegions=useRef<{signature:string;regions:ObjectRegion[]}|null>(null),hoveredObject=useRef(-1);
+  const objectRegions=useRef<{signature:string;regions:ObjectRegion[];sourceId?:string}|null>(null),hoveredObject=useRef(-1),hoverAt=useRef({x:-1,y:-1}),pointTimer=useRef<ReturnType<typeof setTimeout>>(),pointPart=useRef<ObjectRegion|null>(null),pointAsk=useRef(0),[dropTick,setDropTick]=useState(0);
   const ringRef = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<null | { x: number; y: number; items: Array<{ id: string; label: string; onSelect: () => void; danger?: boolean }> }>(null);
   const [subject, setSubject] = useState("");
@@ -434,10 +435,6 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
         if(cached){ctx.save();ctx.globalAlpha=.24;ctx.drawImage(cached.canvas,0,0,d.width,d.height);ctx.restore();}
       }
       if(mask&&outlineCtx)drawSelectionShimmer(outlineCtx,mask,outlineRevision.current,d.width/Math.max(1,canvas.getBoundingClientRect().width),style.getPropertyValue("--accent").trim()||"#2fa8ff");
-    }
-    if(tool==="subject"&&objectRegions.current?.signature===imageSignature(d)&&hoveredObject.current>=0){
-      const region=objectRegions.current.regions[hoveredObject.current],style=getComputedStyle(canvas);
-      if(region&&outlineCtx)drawSelectionShimmer(outlineCtx,region.canvas,0,d.width/Math.max(1,canvas.getBoundingClientRect().width),style.getPropertyValue("--accent").trim()||"#2fa8ff",.6);
     }
     if (tool === "crop") {
       const box = cropBox.current ?? fullCrop(dims(d));
@@ -829,6 +826,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       and cropped placement; fill/harmonize retain their existing composite behavior. */
   /** `only`: the annotation boxes of this run (one at a time, see requestAi). The run starts from the
    *  canvas as it is now, so a second box builds on the first box's layer. True when a layer was added. */
+  useEffect(()=>{if(dropTick)void runAi("modify");},[dropTick]); // eslint-disable-line react-hooks/exhaustive-deps
   async function runAi(mode: AiMode, only?: ImageAnnotation[]) {
     const boxes=only??annotations,live=liveDoc.current??doc;
     if (!live || !edit || aiBusy || !canEdit || !authorized || (mode !== "harmonize" && !aiPrompt.trim()&&!boxes.length)) return false;
@@ -1149,8 +1147,9 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[tool,pictureSignature,segment,canEdit,authorized,aiBusy]);
 
-  /* Quick select on the picture: while analysing a light band sweeps the whole image and the outlines found so
-     far march; when ready every region keeps a quiet outline. Drawn on the overlay, never into the image. */
+  /* Quick select on the picture: while analysing a light band sweeps the whole image; the part under the pointer is
+     filled in the accent (as on the canvas), and a click makes it the selection with its moving outline. Drawn on the
+     overlay, never into the image. */
   useEffect(()=>{
     if(tool!=="subject"||!objectScan||quickProgress)return;
     let frame=0;
@@ -1169,12 +1168,10 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
           sheen.addColorStop(0,"rgba(255,255,255,0)");sheen.addColorStop(.5,"rgba(255,255,255,.22)");sheen.addColorStop(1,"rgba(255,255,255,0)");
           ctx.fillStyle=sheen;ctx.fillRect(left,top,canvasRect.width,canvasRect.height);
         }
-        const regions=objectRegions.current?.signature===imageSignature(doc)?objectRegions.current.regions:[];
-        if(regions.length){
-          ctx.save();ctx.translate(left,top);ctx.scale(scale,scale);
-          ctx.lineWidth=1.25/scale;ctx.strokeStyle=getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()||"#2fa8ff";ctx.globalAlpha=analysing?.8:.45;
-          if(analysing){ctx.setLineDash([5/scale,5/scale]);ctx.lineDashOffset=-(now/60)/scale;}
-          for(const region of regions)ctx.stroke(maskOutlinePath(region.canvas));
+        const hovered=objectRegions.current?.signature===imageSignature(doc)?objectRegions.current.regions[hoveredObject.current]:undefined;
+        if(hovered){
+          ctx.save();ctx.translate(left,top);ctx.scale(scale,scale);ctx.globalAlpha=.42;
+          ctx.drawImage(tintedRegion(hovered,getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()||"#2fa8ff"),0,0);
           ctx.restore();
         }
       }
@@ -1272,41 +1269,24 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
 
   async function analyseObjects():Promise<ObjectRegion[]|undefined>{
     if(!doc||!segment||!canEdit||!authorized)return;
-    const snapshot=doc,signature=imageSignature(doc),token=++scanToken.current;let total=QUICK_SELECT_FIRST.length+quickSelectPlan(true).length;
+    const snapshot=doc,signature=imageSignature(doc),token=++scanToken.current;
     const current=()=>token===scanToken.current&&alive.current&&!!liveDoc.current&&imageSignature(liveDoc.current)===signature;
-    hoveredObject.current=-1;objectRegions.current={signature,regions:[]};setObjectScan({signature,status:"analysing",done:0,total});
+    hoveredObject.current=-1;objectRegions.current={signature,regions:[]};setObjectScan({signature,status:"analysing",done:0,total:1});
     try{
-      const flat=blankCanvas(doc.width,doc.height);renderDoc(flat.getContext("2d")!,{...doc,selection:null},{background:true});
-      const source=await uploadPng(flat,"image",`objects-source-${Date.now()}.png`);
-      // Masks are cleaned before they become regions: a light blur and threshold fills pinholes and drops specks.
-      const soften=Math.max(2,Math.round(Math.min(snapshot.width,snapshot.height)*.006));
-      const concepts:string[]=[...QUICK_SELECT_FIRST];
-      for(let index=0;index<concepts.length;index++){
-        const concept=concepts[index];
-        if(!current())return;
-        if(concept==="person"){/* parts are planned once it is known whether there is a person */}
-        const done=await runAndWait(segment,{source_image:source.id},{prompt:concept,individual_masks:true});
-        if(!done||!current())return;
-        if(done.state!=="succeeded")throw new Error(done.error||"The picture could not be analysed.");
-        let found=false;
-        for(const id of done.output_ids.slice(0,6)){
-          const {bitmap}=await loadBitmap(assetUrl(workspace.id,id)),canvas=blankCanvas(snapshot.width,snapshot.height),c=canvas.getContext("2d",{willReadFrequently:true})!;
-          c.filter=`blur(${soften}px)`;c.drawImage(bitmap,0,0,snapshot.width,snapshot.height);c.filter="none";
-          const pixels=c.getImageData(0,0,snapshot.width,snapshot.height);let area=0;
-          for(let i=0;i<pixels.data.length;i+=4){const v=pixels.data[i]>127?255:0;pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=255;pixels.data[i+3]=v;if(v)area++;}
-          // Specks are not regions anyone clicks: at least 0.2 % of the picture, and not a copy of one found already.
-          const region={canvas,alpha:pixels.data,area,label:concept};
-          if(area>snapshot.width*snapshot.height*.002&&!objectRegions.current.regions.some(other=>sameRegion(other,region))){c.putImageData(pixels,0,0);objectRegions.current.regions.push(region);found=true;}
-        }
-        if(!current())return;
-        if(concept==="person"){concepts.push(...quickSelectPlan(found));total=concepts.length;}
-        setObjectScan({signature,status:"analysing",done:index+1,total});
-      }
-      setObjectScan({signature,status:"ready",done:total,total});
-      return objectRegions.current.regions;
+      /* The part grid when the worker has it (every part in about half a second), otherwise SAM 3 concept by concept. */
+      const found=await analyseRegions({doc:snapshot,current,workspaceId:workspace.id,projectId:project.id,segment,uploadPng,runAndWait,regions:objectRegions.current.regions,onProgress:(done,total)=>setObjectScan({signature,status:"analysing",done,total})});
+      if(!found||!current())return;
+      objectRegions.current.sourceId=found.sourceId;setObjectScan({signature,status:"ready",done:1,total:1});return found.regions;
     }catch(error){
-      if(token===scanToken.current&&alive.current){setObjectScan({signature,status:"failed",done:0,total});toast((error as Error).message);}
+      if(token===scanToken.current&&alive.current){setObjectScan({signature,status:"failed",done:0,total:1});toast((error as Error).message);}
     }
+  }
+  /* A material picture dropped on the picture (the canvas's material drop): the part under the drop point is selected,
+     the material becomes @Image 1 and the edit runs with the material instruction (dropTick starts it once state is in). */
+  async function dropMaterial(file:File,x:number,y:number){
+    const cached=objectRegions.current,current=liveDoc.current;if(!current||cached?.signature!==imageSignature(current)){toast("Use Quick select once on this picture, then drop the material on a part.");return;}
+    const index=hitObject(cached.regions,x*current.width,y*current.height,current.width,current.height);if(index<0){toast("Drop the material on a part of the picture.");return;}
+    apply({...current,selection:combine(current,cached.regions[index].canvas,"replace")});await addReference(file,0);setAiPrompt(MATERIAL_EDIT_PROMPT);setEditIntent("modify");setDropTick(tick=>tick+1);
   }
   /** Select subject: SAM 3.1 finds the named parts in the visible picture; the mask becomes the selection. */
   function saveSelection() {
@@ -2085,7 +2065,9 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
   function moveEvent(event: React.PointerEvent<HTMLElement>) {
     if(tool==="subject"&&doc&&!pointerDown.current){
       const cached=objectRegions.current,p=point(event),index=cached?.signature===imageSignature(doc)?hitObject(cached.regions,p.x,p.y,doc.width,doc.height):-1;
-      if(index!==hoveredObject.current){hoveredObject.current=index;paint(doc);}return;
+      hoverAt.current=p;if(index!==hoveredObject.current){hoveredObject.current=index;paint(doc);}
+      /* Where the pointer rests, SAM's precise levels join the regions (labelled part); the smallest under it lights. */
+      /* No new ask while the pointer stays inside the smallest precise part it has; a late answer for an older point is dropped. */clearTimeout(pointTimer.current);const inside=!!pointPart.current&&!!cached?.regions.includes(pointPart.current)&&hitObject([pointPart.current],p.x,p.y,doc.width,doc.height)===0;if(cached?.sourceId&&segment&&!inside){const ask=++pointAsk.current;pointTimer.current=setTimeout(()=>void pointRegions({workspaceId:workspace.id,projectId:project.id,workerId:segment.workerId},cached.sourceId!,p.x/doc.width,p.y/doc.height,doc.width,doc.height).then(found=>{if(!found||objectRegions.current!==cached||ask!==pointAsk.current)return;cached.regions=[...cached.regions.filter(region=>region.label!=="part"),...found];pointPart.current=found[0];hoveredObject.current=hitObject(cached.regions,hoverAt.current.x,hoverAt.current.y,doc.width,doc.height);paint(liveDoc.current??doc);}),70);}return;
     }
     if (cropDrag.current && doc) {
       if(cropStart.current)setCropBox(dragCrop(cropStart.current.rect,cropDrag.current,cropStart.current.point,point(event),dims(doc),autoExtend));
@@ -2563,8 +2545,8 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
         <Split>
           <Canvas workspace>
             <Stage ref={stageRef}
-              onDragOver={event=>{if(!subjectRelight&&edit&&canEdit&&authorized&&!aiBusy&&(event.dataTransfer.types.includes(CHARACTER_DRAG_TYPE)||event.dataTransfer.types.includes("text/plain")))event.preventDefault();}}
-              onDrop={event=>{const id=characterDropId(event.dataTransfer.getData(CHARACTER_DRAG_TYPE),event.dataTransfer.getData("text/plain"));if(!id)return;event.preventDefault();event.stopPropagation();const canvas=canvasRef.current;if(!canvas)return;const bounds=canvas.getBoundingClientRect();if(bounds.width<=0||bounds.height<=0||event.clientX<bounds.left||event.clientX>bounds.right||event.clientY<bounds.top||event.clientY>bounds.bottom){toast("Drop the character inside the image.");return;}void placeCharacter(id,{x:(event.clientX-bounds.left)/bounds.width,y:(event.clientY-bounds.top)/bounds.height});}}
+              onDragOver={event=>{if(!subjectRelight&&edit&&canEdit&&authorized&&!aiBusy&&(event.dataTransfer.types.includes(CHARACTER_DRAG_TYPE)||event.dataTransfer.types.includes("text/plain")||event.dataTransfer.types.includes("Files")))event.preventDefault();}}
+              onDrop={event=>{const file=[...event.dataTransfer.files].find(f=>f.type.startsWith("image/")),box=canvasRef.current?.getBoundingClientRect();if(file&&box&&box.width>0){event.preventDefault();event.stopPropagation();void dropMaterial(file,(event.clientX-box.left)/box.width,(event.clientY-box.top)/box.height);return;}const id=characterDropId(event.dataTransfer.getData(CHARACTER_DRAG_TYPE),event.dataTransfer.getData("text/plain"));if(!id)return;event.preventDefault();event.stopPropagation();const canvas=canvasRef.current;if(!canvas)return;const bounds=canvas.getBoundingClientRect();if(bounds.width<=0||bounds.height<=0||event.clientX<bounds.left||event.clientX>bounds.right||event.clientY<bounds.top||event.clientY>bounds.bottom){toast("Drop the character inside the image.");return;}void placeCharacter(id,{x:(event.clientX-bounds.left)/bounds.width,y:(event.clientY-bounds.top)/bounds.height});}}
               /* Rectangle and lasso selections may start beside the picture (Photoshop); a click there with another tool
                  still clears the selection. While such a drag runs the work area forwards the pointer to the canvas logic. */
               onPointerDown={event=>{if(event.target!==event.currentTarget||transformSession.current||event.button!==0)return;if((tool==="rect"||tool==="lasso")&&canEdit){down(event);return;}if(doc.selection)lastSelection.current=doc.selection;if(doc.selection||doc.selectedId)apply({...doc,selection:null,selectedId:null});setMulti([]);}}
@@ -2594,7 +2576,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
                 </div>
               </div>)}>
               <div ref={ringRef} className="ds-brushring" aria-hidden />
-              <canvas ref={canvasRef} tabIndex={0} aria-label="Image" data-tool={tool === "brush" && altHeld && !quickMask ? "eyedropper" : tool} className="cf-editor-canvas" onPointerDown={down} onPointerMove={moveEvent} onPointerUp={up} onPointerCancel={cancelGesture} onLostPointerCapture={() => { if (!preview.current?.poly) cancelGesture(); }} onPointerLeave={() => { if (ringRef.current) ringRef.current.style.display = "none";if(hoveredObject.current>=0){hoveredObject.current=-1;paint(doc);} }} />
+              <canvas ref={canvasRef} tabIndex={0} aria-label="Image" data-tool={tool === "brush" && altHeld && !quickMask ? "eyedropper" : tool} className="cf-editor-canvas" onPointerDown={down} onPointerMove={moveEvent} onPointerUp={up} onPointerCancel={cancelGesture} onLostPointerCapture={() => { if (!preview.current?.poly) cancelGesture(); }} onPointerLeave={() => { if (ringRef.current) ringRef.current.style.display = "none";/* a precise answer still on its way must not light the last spot again */clearTimeout(pointTimer.current);pointAsk.current++;hoverAt.current={x:-1,y:-1};if(hoveredObject.current>=0){hoveredObject.current=-1;paint(doc);} }} />
               <canvas ref={outlineCanvasRef} className="cf-editor-outline" aria-hidden="true" />
               <div className="cf-editor-quicklayer"><canvas ref={quickOverlayRef} className="cf-editor-quickoverlay" aria-hidden="true" /></div>
               {(upscale||detailUpscale)&&doc&&canEdit&&authorized&&<QuickUpscaleLaunch busy={!!aiBusy||!!quickProgress} detail={!!detailUpscale} onRun={mode=>void quickUpscaleVisible(mode)}/>}

@@ -1,0 +1,170 @@
+{
+  "schemaVersion": 2,
+  "id": "part-grid-sam3",
+  "version": "0.2.0",
+  "title": "Part grid (SAM 3.1)",
+  "feedHidden": true,
+  "appOnly": true,
+  "category": "canvas",
+  "description": "Every part of a picture at once, for the canvas material drop: SAM 3.1 encodes the picture once; its mask decoder takes a 16 x 16 grid of single points, then up to 64 points where no part landed yet (thin legs, rims); the parts (up to 24, smallest first) come back packed as bits in one 512 x 512 picture.",
+  "provides": [
+    "part-grid"
+  ],
+  "inputs": [
+    {
+      "id": "source_image",
+      "label": "Image",
+      "type": "image",
+      "required": true,
+      "binding": {
+        "node": "1",
+        "field": "image"
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "id": "parts",
+      "label": "Packed parts",
+      "type": "image",
+      "required": true
+    }
+  ],
+  "controls": [
+    {
+      "id": "points_per_side",
+      "label": "Points per side",
+      "type": "integer",
+      "min": 4,
+      "max": 32,
+      "step": 1,
+      "default": 16,
+      "binding": {
+        "node": "3",
+        "field": "points_per_side"
+      }
+    },
+    {
+      "id": "extra_points",
+      "label": "Points where nothing was found",
+      "type": "integer",
+      "min": 0,
+      "max": 256,
+      "step": 8,
+      "default": 64,
+      "binding": {
+        "node": "3",
+        "field": "extra_points"
+      }
+    },
+    {
+      "id": "pred_iou_thresh",
+      "label": "Least predicted quality",
+      "type": "number",
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "default": 0.7,
+      "binding": {
+        "node": "3",
+        "field": "pred_iou_thresh"
+      }
+    },
+    {
+      "id": "stability_thresh",
+      "label": "Least stability",
+      "type": "number",
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "default": 0.9,
+      "binding": {
+        "node": "3",
+        "field": "stability_thresh"
+      }
+    }
+  ],
+  "presets": [],
+  "routes": [
+    {
+      "id": "local",
+      "execution": "local_comfy",
+      "provider": "comfy-local",
+      "upstreamProviders": [],
+      "implementation": "implemented",
+      "workflowId": "part-grid-sam3",
+      "requirements": [
+        {
+          "id": "node:LoadImage",
+          "kind": "node",
+          "name": "LoadImage",
+          "instructions": "Install a ComfyUI version providing LoadImage."
+        },
+        {
+          "id": "node:CheckpointLoaderSimple",
+          "kind": "node",
+          "name": "CheckpointLoaderSimple",
+          "instructions": "Install a ComfyUI version providing CheckpointLoaderSimple."
+        },
+        {
+          "id": "node:CreativeFieldPartGrid",
+          "kind": "node",
+          "name": "CreativeFieldPartGrid",
+          "instructions": "Install the CreativeField Part Grid node (scripts/part-grid) into ComfyUI custom_nodes."
+        },
+        {
+          "id": "node:SaveImage",
+          "kind": "node",
+          "name": "SaveImage",
+          "instructions": "Install a ComfyUI version providing SaveImage."
+        },
+        {
+          "id": "model:sam3.1-multiplex-fp16",
+          "kind": "model",
+          "name": "sam3.1_multiplex_fp16.safetensors",
+          "location": "checkpoints",
+          "version": "sha256:9ba99c92703c2e8b4f47de2d34a539bb8e18923049e238b780d70dbe6368eb03",
+          "source": "https://huggingface.co/Comfy-Org/sam3.1/blob/main/checkpoints/sam3.1_multiplex_fp16.safetensors",
+          "instructions": "Install the SAM 3.1 multiplex FP16 checkpoint into models/checkpoints and verify its SHA-256; review the Meta SAM license before use."
+        }
+      ],
+      "evidence": [
+        "2026-12-01, local ComfyUI 8188 / RTX 4090, 1024 x 1024 pictures: a lounge chair gives 7 nested parts (each leg, the crossbar, the seat cushion, the shell, the whole chair, the backdrop), headphones 8 (each yoke, both ear cushions, the outer cup, the headband, the whole, the backdrop), a sneaker 4. Inside the node, warm: model to GPU about 150 ms, encode 70-200 ms, pass 1 (16 x 16) about 280 ms, pass 2 (64 uncovered points) about 55 ms.",
+        "The queued graph takes about 1.7 s warm. The canvas's fast path is the pack's sidecar (scripts/part-grid/sidecar.py, its own process and SAM 3.1, started by the pack): identical part maps in 0.40 s warm, a point (SAM's three levels at 1024 px) in 0.06-0.07 s from the kept encoding; this graph is the fallback. A first try ran the same work on a route inside ComfyUI's server and killed ComfyUI's job thread when it unloaded models after a job (2026-12-01), so no model work runs in ComfyUI's process. A 12 x 12 grid or a 1008 px JPEG input lost parts, so the defaults stay 16 x 16 + 64 on the lossless picture.",
+        "2026-12-01 (0.2.0, the user saw specks in a backdrop and rings in a cushion): every part is cleaned before packing - closed then opened with a 3 x 3 square on the GPU, one body per part (pieces under 5 % of it dropped, holes under 0.025 % of the picture filled), stability at least 0.9, and the second pass prompts only where the picture has edges. Chair and headphones: solid parts, no specks or rings (sheet in WORKL)."
+      ]
+    }
+  ],
+  "coverage": {
+    "local": "implemented",
+    "hosted": "planned"
+  },
+  "licenses": {
+    "software": "CreativeField Part Grid node (this repository) on ComfyUI core SAM 3 (GPL-3.0).",
+    "weights": [
+      {
+        "name": "SAM 3.1 multiplex FP16 checkpoint",
+        "license": "Meta SAM License for SAM 3 / 3.1 weights (custom license). Review the license file in the source repository before any distribution or commercial use.",
+        "source": "https://huggingface.co/Comfy-Org/sam3.1"
+      }
+    ]
+  },
+  "sources": [
+    {
+      "url": "https://huggingface.co/Comfy-Org/sam3.1",
+      "observedAt": "2026-12-01",
+      "kind": "implementation"
+    },
+    {
+      "url": "https://github.com/facebookresearch/segment-anything",
+      "observedAt": "2026-12-01",
+      "kind": "documentation"
+    }
+  ],
+  "tickets": [
+    ""
+  ],
+  "audioPolicies": [
+    "mute"
+  ]
+}

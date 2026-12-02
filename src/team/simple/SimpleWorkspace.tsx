@@ -12,6 +12,8 @@ import {catalogueTitles} from "../job-queue";
 import {renderTime} from "../RunDevelop";
 import {TeamRuns} from "../TeamLibrary";
 import {ExampleTiles} from "../ExampleTiles";
+import {ContinueClip,PipelineActions,ViewsFrom3D} from "../canvas/PipelineActions";
+import {MaterialDropTarget} from "./MaterialDropTarget";
 import {chatRunBodies,createThread,listThreads,runsInChat,threadTitle,turnOf,turnsOf,turnTitle,type Thread} from "./threads";
 
 type Target=Exclude<IntentTarget,"unknown">;
@@ -129,18 +131,27 @@ export function SimpleWorkspace({workspace,call,canEdit,authorized,user,version,
     const tileOf=new Map(tiles.map(item=>[item.run.id,item.tile]));
     latest.current=[...tiles].reverse().find(item=>item.run.state==="succeeded"&&item.run.output_content_type?.startsWith("image/"))?.run.output_ids[0];
     return <>{turnsOf(tiles.map(item=>item.run)).map(group=>{
-      const first=group[0],turn=turnOf(first),picture=group.find(run=>run.state==="succeeded"&&run.output_content_type?.startsWith("image/"))?.output_ids[0];
+      const first=group[0],turn=turnOf(first,catalogue.find(m=>m.id===first.capability_id)?.controls.find(c=>c.id==="prompt")?.default),picture=group.find(run=>run.state==="succeeded"&&run.output_content_type?.startsWith("image/"))?.output_ids[0];
+      const clip=group.find(run=>run.state==="succeeded"&&run.output_content_type?.startsWith("video/"))?.output_ids[0];
+      const mesh=group.find(run=>run.state==="succeeded"&&/^model\/|gltf|glb/.test(run.output_content_type??""));
       return <ThreadTurn key={first.id} title={turnTitle(turn.prompt)||titles[first.capability_id]||"Result"} prompt={turn.prompt}
         meta={[titles[first.capability_id],renderTime(first)]}
-        references={turn.references.length?turn.references.map(id=><Thumb key={id} mini src={assetUrl(workspace.id,id)} label="Picture given"/>):undefined}
+        references={turn.references.length?turn.references.map(id=>{const clip=turn.videos.includes(id);return <Thumb key={id} mini video={clip} src={assetUrl(workspace.id,id)} label={clip?"Clip given":"Picture given"}/>;}):undefined}
         actions={canEdit&&picture?<>
           <Button variant="ghost" onClick={()=>intent.fromAsset(picture)}><ImagePlus size={14}/>Use as reference</Button>
           {canAnimate&&<Button variant="ghost" onClick={()=>{intent.fromAsset(picture);setMode("video");}}><Clapperboard size={14}/>Animate</Button>}
+          {project&&threadId&&<PipelineActions assetId={picture} catalogue={catalogue} ready={models.ready} workers={workers} call={call} workspaceId={workspace.id}
+            projectId={project.id} threadId={threadId} onSent={()=>setSent(v=>v+1)} onError={setError}/>}
           <TurnTools src={assetUrl(workspace.id,picture)} name={`${turnTitle(turn.prompt)||"picture"}.png`}/>
-        </>:undefined}>
+        </>:canEdit&&clip&&project&&threadId?<ContinueClip assetId={clip} prompt={turn.prompt} catalogue={catalogue} ready={models.ready} workers={workers} call={call}
+          workspaceId={workspace.id} projectId={project.id} threadId={threadId} onSent={()=>setSent(v=>v+1)} onError={setError}/>
+        :canEdit&&mesh&&project&&threadId?<ViewsFrom3D assetId={mesh.output_ids[0]} pictureId={turn.references[0]} catalogue={catalogue} ready={models.ready} workers={workers} call={call}
+          workspaceId={workspace.id} projectId={project.id} threadId={threadId} onSent={()=>setSent(v=>v+1)} onError={setError}/>:undefined}>
         {/* The Library feed's own mosaic: one picture large in its own shape; several as even boxes, three in a row, two or four as two per row. */}
         <MosaicGrid label={`Results: ${turn.prompt.slice(0,60)}`} square={group.length>1} maxColumns={group.length===1?1:group.length===2||group.length===4?2:3}>
-          {group.map(run=><MosaicTile key={run.id} shape={run.output_aspect}>{tileOf.get(run.id)}</MosaicTile>)}
+          {/* A result picture takes a material dropped on one of its parts (MaterialDropTarget). */}
+          {group.map(run=><MosaicTile key={run.id} shape={run.output_aspect}>{canEdit&&project&&threadId&&run.state==="succeeded"&&run.output_content_type?.startsWith("image/")?<MaterialDropTarget assetId={run.output_ids[0]} call={call} workspaceId={workspace.id} projectId={project.id} threadId={threadId}
+            ready={models.ready} workers={workers} onSent={()=>setSent(v=>v+1)} onError={setError}>{tileOf.get(run.id)}</MaterialDropTarget>:tileOf.get(run.id)}</MosaicTile>)}
         </MosaicGrid>
       </ThreadTurn>;
     })}<ScrollEnd count={tiles.length}/></>;

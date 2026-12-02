@@ -23,7 +23,7 @@ import {inspectReplaceClip} from "./replace-clip-check";
 import {isOpenJutsuAdvanced,OPENJUTSU_ADVANCED_FLASH_ID} from "../src/capabilities/openjutsu-advanced";
 import {openJutsuFlashSourceFrames,withExactOpenJutsuFlashOutput,withPaddedOpenJutsuFlashSource} from "./openjutsu-flash-timeline";
 import {readOpenJutsuTracking} from "./openjutsu-tracking";
-import {addOpenJutsuRoleRepair,OPENJUTSU_ROLE_RESOLVER,openJutsuRoleOrder} from "./openjutsu-role-repair";
+import {prepareOpenJutsuFlashGraph} from "./openjutsu-flash-graph";
 import {inspectCharacterReference,needsOpenJutsuReferencePreparation,prepareOpenJutsuUpload} from "./openjutsu-reference";
 import {requestSchema,serverRunRequest,publicColumns,canonical,extension,prepareInvocation,enqueuePreparedRun,cancelRun} from "./run-submission";
 import {applyStoredRunGraphEdits} from "./run-graph-edits";
@@ -526,15 +526,11 @@ export class ExecutionService {
     const headers=workerRequestHeaders(worker,init.headers);
     return fetch(`${worker.origin}${worker.api_prefix}${path}`,{...init,...(headers?{headers}:{}),redirect:"error",signal:AbortSignal.timeout(20000)});
   }
-  private async compileWorkerGraph(worker:any,bundle:CapabilityBundle,invocation:Invocation,inputs:Record<string,string>,sourceFrames?:number) {
+  private async compileWorkerGraph(worker:any,bundle:CapabilityBundle,invocation:Invocation,inputs:Record<string,string>,sourceFrames?:number,runId=""){
     const graph=worker.kind==="cloud"?compileRunGraph(bundle,invocation,inputs,sourceFrames):preferInstalledEncoder(compileRunGraph(bundle,invocation,inputs,sourceFrames),await this.fetch(worker,"/object_info/CLIPLoader").then(r=>r.ok?r.json():null).then((i:any)=>i?.CLIPLoader?.input?.required?.clip_name?.[0]).catch(()=>null));  // the preferred installed H3 encoder
     if(worker.kind==="cloud"||bundle.manifest.id!==OPENJUTSU_ADVANCED_FLASH_ID)return graph;
-    const order=openJutsuRoleOrder(graph);
-    if(!order)return graph;
-    // Check the live node list so a stale worker inventory cannot break normal submissions.
-    const info=await this.fetch(worker,`/object_info/${OPENJUTSU_ROLE_RESOLVER}`)
-      .then(response=>response.ok?response.json():null).catch(()=>null);
-    return info?.[OPENJUTSU_ROLE_RESOLVER]?addOpenJutsuRoleRepair(graph,order):graph;
+    return prepareOpenJutsuFlashGraph(graph,bundle.manifest,runId,nodeClass=>this.fetch(worker,`/object_info/${nodeClass}`)
+      .then(response=>response.ok?response.json():null).then((info:any)=>!!info?.[nodeClass]).catch(()=>false));
   }
   /** Upload one input file and keep the name the graph already refers to. */
   private async uploadInput(worker:any,filename:string,data:Blob,role:string):Promise<string>{
@@ -697,7 +693,7 @@ export class ExecutionService {
       }
       const sourceFrames=await this.replaceSourceFrames(run,assets,bundle.manifest);
       const inputs=await this.uploadInputs(run,worker,assets,undefined,(isObjectSwapWorkflow(bundle.manifest.id)||isOpenJutsuAdvanced(bundle.manifest.id)),(isObjectSwapWorkflow(bundle.manifest.id)||isOpenJutsuAdvanced(bundle.manifest.id)),worker.kind!=="cloud"?bundle.manifest.id:"",squareReferenceRoles(bundle.manifest));
-      const graph=await applyStoredRunGraphEdits(this.pool,run.workspace_id,run.id,await this.compileWorkerGraph(worker,bundle,run.invocation,inputs,sourceFrames),bundle.manifest);
+      const graph=await applyStoredRunGraphEdits(this.pool,run.workspace_id,run.id,await this.compileWorkerGraph(worker,bundle,run.invocation,inputs,sourceFrames,run.id),bundle.manifest);
       // A cancellation before prompt submission can complete without touching the worker queue.
       const current=(await this.pool.query("SELECT state FROM runs WHERE workspace_id=$1 AND id=$2",[run.workspace_id,run.id])).rows[0];
       if(current.state==="cancel_requested") { await this.finish(run,"canceled");return; }
@@ -754,7 +750,7 @@ export class ExecutionService {
       const cloud=worker.kind==="cloud";
       const named=Object.fromEntries(assets.map(asset=>[asset.role,`comfyfield-${run.id}-${asset.id}.${extension(asset.content_type)}`]));
       const inputs=cloud?named:await this.uploadInputs(run,worker,assets,undefined,(isObjectSwapWorkflow(bundle.manifest.id)||isOpenJutsuAdvanced(bundle.manifest.id)),(isObjectSwapWorkflow(bundle.manifest.id)||isOpenJutsuAdvanced(bundle.manifest.id)),bundle.manifest.id,squareReferenceRoles(bundle.manifest));
-      const graph=await applyStoredRunGraphEdits(this.pool,run.workspace_id,run.id,await this.compileWorkerGraph(worker,bundle,run.invocation,inputs,sourceFrames),bundle.manifest);
+      const graph=await applyStoredRunGraphEdits(this.pool,run.workspace_id,run.id,await this.compileWorkerGraph(worker,bundle,run.invocation,inputs,sourceFrames,run.id),bundle.manifest);
       const current=(await this.pool.query("SELECT state FROM runs WHERE workspace_id=$1 AND id=$2",[run.workspace_id,run.id])).rows[0];
       if(current.state==="cancel_requested"){await this.finish(run,"canceled");return;}
       await this.pool.query("UPDATE runs SET graph=$1,updated_at=now() WHERE workspace_id=$2 AND id=$3",[JSON.stringify(graph),run.workspace_id,run.id]);
