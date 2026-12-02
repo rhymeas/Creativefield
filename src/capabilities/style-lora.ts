@@ -18,7 +18,14 @@ export function styleLoraFile(key:unknown):string{
   return `creativefield-style-${key}_00001_.safetensors`;
 }
 /** A fresh key for one training of a saved style: the style's id and a random part, so retraining never collides. */
+const keyBase=(styleId:string)=>styleId.toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,32)||"style";
 export function newStyleKey(styleId:string,random:()=>string=()=>Math.random().toString(36).slice(2,10)):string{
-  const base=styleId.toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,32)||"style";
-  return `${base}-${random().replace(/[^a-z0-9]/g,"").padEnd(8,"0").slice(0,8)}`;
+  return `${keyBase(styleId)}-${random().replace(/[^a-z0-9]/g,"").padEnd(8,"0").slice(0,8)}`;
+}
+/** A key may be recorded on a style only when it was made for that style (newStyleKey starts it with the style's id). */
+export function styleKeyBelongs(styleId:string,key:unknown):key is string{return styleKeyOk(key)&&key.startsWith(`${keyBase(styleId)}-`);}
+/** The run trained that key: its compiled graph has a SaveLoRA writing exactly the key's prefix. */
+export function graphSavesStyle(graph:unknown,key:string):boolean{
+  if(!graph||typeof graph!=="object")return false;
+  return Object.values(graph as Record<string,{class_type?:unknown;inputs?:Record<string,unknown>}>).some(node=>node?.class_type==="SaveLoRA"&&node.inputs?.prefix===styleLoraPrefix(key));
 }

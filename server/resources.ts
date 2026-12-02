@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { styleKeyOk } from "../src/capabilities/style-lora";
+import { graphSavesStyle, styleKeyBelongs } from "../src/capabilities/style-lora";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { member, HttpError } from "./auth";
@@ -379,9 +379,10 @@ export async function resourceRoutes(app: FastifyInstance, pool: Pool, store: Di
   app.put(`${base}/elements/:id/style-lora`, async request => {
     const { workspaceId,id } = item.parse(request.params); await member(pool,request,workspaceId,"creator");
     const body=z.object({ runId:z.uuid() }).strict().parse(request.body);
-    const run=(await pool.query("SELECT state,worker_id,invocation FROM runs WHERE workspace_id=$1 AND id=$2",[workspaceId,body.runId])).rows[0];
+    const run=(await pool.query("SELECT state,worker_id,invocation,graph FROM runs WHERE workspace_id=$1 AND id=$2",[workspaceId,body.runId])).rows[0];
+    /* Bound to this style: the key was made for it, and the run's own graph saved a LoRA under exactly that key. */
     const key=run?.invocation?.controls?.style_key;
-    if(!run||run.state!=="succeeded"||!styleKeyOk(key))throw new HttpError(409,"That run did not train this style");
+    if(!run||run.state!=="succeeded"||!styleKeyBelongs(id,key)||!graphSavesStyle(run.graph,key))throw new HttpError(409,"That run did not train this style");
     const updated=await pool.query("UPDATE elements SET settings=settings||jsonb_build_object('styleLora',jsonb_build_object('key',$3::text,'workerId',$4::text)) WHERE workspace_id=$1 AND id=$2 AND kind='style' RETURNING settings",[workspaceId,id,key,run.worker_id]);
     if(!updated.rowCount)throw new HttpError(404,"Style not found");
     return updated.rows[0].settings;

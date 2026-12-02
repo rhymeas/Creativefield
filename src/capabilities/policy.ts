@@ -185,11 +185,17 @@ const PART_GRID_CLASSES = new Set(["CreativeFieldPartGrid"]);
  *  saved style's LoRA (security review 2026-12-01). */
 export const EDIT_FROZEN_CLASSES: ReadonlySet<string> = TRAINING_CLASSES;
 export function assertFrozenNodesKept(original: ApiGraph, edited: ApiGraph): void {
-  for (const [id, node] of Object.entries(edited)) {
-    if (!EDIT_FROZEN_CLASSES.has(node.class_type)) continue;
-    const before = original[id];
-    if (!before || before.class_type !== node.class_type || JSON.stringify(before.inputs, Object.keys(before.inputs).sort()) !== JSON.stringify(node.inputs, Object.keys(node.inputs).sort()))
-      throw new Error(`Keep ${id} (${node.class_type}) as the app made it.`);
+  /* Each frozen node and everything feeding it (its upstream closure, followed through its links) must be exactly as
+     compiled: otherwise an edit could keep SaveLoRA's key and change the pictures, captions or settings it trains on. */
+  const same = (a: ApiGraph[string], b: ApiGraph[string]) => a.class_type === b.class_type && JSON.stringify(a.inputs, Object.keys(a.inputs).sort()) === JSON.stringify(b.inputs, Object.keys(b.inputs).sort());
+  const seen = new Set<string>(), stack = Object.keys(edited).filter(id => EDIT_FROZEN_CLASSES.has(edited[id].class_type));
+  while (stack.length) {
+    const id = stack.pop()!;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const node = edited[id], before = original[id];
+    if (!node || !before || !same(before, node)) throw new Error(`Keep ${id} (${node?.class_type ?? before?.class_type ?? "node"}) as the app made it.`);
+    for (const value of Object.values(node.inputs)) if (Array.isArray(value) && typeof value[0] === "string") stack.push(value[0]);
   }
 }
 /** Where SaveLoRA may write: the shared default or one saved style's own key (styleLoraPrefix in style-lora.ts). */
