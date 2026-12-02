@@ -7,7 +7,9 @@ import { createReadStream, openAsBlob } from "node:fs";
 import {withVideoAudio} from "./silent-video-audio";
 import { readFile } from "node:fs/promises";
 import { Readable } from "node:stream";
-import { WebSocket } from "ws";
+import type { WebSocket } from "ws";
+import {FrozenJobs,StallWatch,stopStalled,watchDevelopSocket,type DevelopFrame} from "./run-watch";
+import {restartFrozenWorker} from "./worker-restart";
 import {jobFeedRoutes} from "./job-feed";
 import {onThisComputer,usesGraphicsCard,laneDecision,localQueueState,gpuLaneEnabled,modelFamily,familyChanged,GPU_BUSY_STATES,GPU_BUSY_STALE_MINUTES} from "./gpu-lane";
 import sharp from "sharp";
@@ -224,8 +226,7 @@ function boundedImageStream(body:ReadableStream<Uint8Array>,maxBytes:number):Rea
   };
   return Readable.from(chunks());
 }
-export type DevelopFrame={preview:Buffer;contentType:"image/jpeg"|"image/png";value:number|null;max:number|null;node:string|null;seq:number;updatedAt:number};
-const MAX_DEVELOP_PREVIEW_BYTES=4*1024*1024;
+export type {DevelopFrame} from "./run-watch";
 const MAX_SDK_OUTPUT_BYTES=64*1024*1024;
 class PermanentArtifactError extends Error{}
 export function permanentArtifactFailure(error:unknown):boolean{
@@ -331,6 +332,10 @@ export class ExecutionService {
   private readonly developSockets=new Map<string,WebSocket>();
   /** At most eight failed/cancelled previews (32 MiB maximum); no timer or disk persistence. */
   private readonly terminalDevelop=new Set<string>();
+  /** Running jobs that stop showing signs of life are stopped and their worker freed (run-watch.ts). */
+  private readonly stall=new StallWatch();
+  /** Stopped jobs a worker keeps running (a hung node ignores cancel): the worker is restarted after a few minutes. */
+  private readonly frozen=new FrozenJobs();
   private readonly memoryReliefAttempted=new Set<string>();
   waitingForMemory(id:string){return this.memoryWaiting.has(id);}
   memoryNote(id:string){return this.memoryNotes.get(id);}
@@ -353,49 +358,8 @@ export class ExecutionService {
       }
     }else{this.terminalDevelop.delete(id);this.develop.delete(id);}
   }
-  private watchDevelop(run:any,worker:any):void{
-    // SDK jobs are submitted by the local proxy with its own client id; the app
-    // cannot attach the native run preview socket reliably, so those runs keep
-    // the honest skeleton/no-preview state instead of a guessed socket.
-    if(run.transport==="sdk"||this.developSockets.has(run.id)||["succeeded","failed","canceled"].includes(run.state))return;
-    let url:string;
-    try{
-      const origin=new URL(worker.origin);
-      origin.protocol=origin.protocol==="https:"?"wss:":"ws:";
-      url=`${origin.origin}${worker.api_prefix}${origin.pathname.replace(/\/$/,"")}/ws?clientId=${encodeURIComponent(run.id)}`;
-    }catch{return;}
-    let socket:WebSocket;
-    try{socket=new WebSocket(url);}catch{return;}
-    this.developSockets.set(run.id,socket);
-    const current=()=>this.developSockets.get(run.id)===socket;
-    socket.on("message",(raw:any,isBinary:boolean)=>{
-      if(!current())return;
-      if(!isBinary){
-        let message:any;
-        try{message=JSON.parse(raw.toString());}catch{return;}
-        if(message?.type!=="progress")return;
-        const data=message.data??{};
-        if(typeof data.prompt_id==="string"&&run.remote_id&&data.prompt_id!==run.remote_id)return;
-        const value=typeof data.value==="number"?data.value:null,max=typeof data.max==="number"?data.max:null,node=typeof data.node==="string"?data.node:null;
-        const prior=this.develop.get(run.id);
-        this.develop.set(run.id,prior?{...prior,value,max,node,updatedAt:Date.now()}:{preview:Buffer.alloc(0),contentType:"image/jpeg",value,max,node,seq:0,updatedAt:Date.now()});
-        return;
-      }
-      const bytes=Buffer.isBuffer(raw)?raw:Buffer.from(raw as ArrayBuffer);
-      if(bytes.length<8||bytes.length>MAX_DEVELOP_PREVIEW_BYTES)return;
-      const event=bytes.readUInt32BE(0),format=bytes.readUInt32BE(4);
-      if(event!==1||(format!==1&&format!==2))return;
-      const prior=this.develop.get(run.id);
-      this.develop.set(run.id,{
-        preview:Buffer.from(bytes.subarray(8)),
-        contentType:format===2?"image/png":"image/jpeg",
-        value:prior?.value??null,max:prior?.max??null,node:prior?.node??null,
-        seq:(prior?.seq??0)+1,updatedAt:Date.now(),
-      });
-    });
-    socket.on("close",()=>{if(current())this.developSockets.delete(run.id);});
-    socket.on("error",()=>{if(current())this.developSockets.delete(run.id);});
-  }
+  /** The run's ComfyUI socket: live previews, and signs of life for the stall watch (run-watch.ts). */
+  private watchDevelop(run:any,worker:any):void{watchDevelopSocket(run,worker,this.develop,this.developSockets,id=>this.stall.sign(id));}
   async event(workspaceId:string,id:string,state:string,detail:Record<string,unknown>={}) {
     await this.pool.query("INSERT INTO run_events(workspace_id,run_id,state,detail) VALUES($1,$2,$3,$4)",[workspaceId,id,state,JSON.stringify(detail)]);
   }
@@ -474,6 +438,7 @@ export class ExecutionService {
         } finally { lock.release(); }
       }
       await this.unloadIdleModels();
+      if(this.frozen.size)await this.frozen.check(async worker=>await (await this.fetch(worker,"/queue")).json() as {queue_running?:unknown[][]},origin=>restartFrozenWorker(origin));
   }
   /** Address of the ComfyUI on this computer that used the graphics card last (see gpu-lane.ts). */
   private gpuOwner:string|null=null;
@@ -517,9 +482,15 @@ export class ExecutionService {
   private async unloadIdleModels():Promise<void>{
     if(Date.now()-this.lastIdleCheck<30_000)return;
     this.lastIdleCheck=Date.now();
-    const all=(await this.pool.query("SELECT w.*, EXISTS(SELECT 1 FROM runs r WHERE r.workspace_id=w.workspace_id AND r.worker_id=w.id AND r.state IN ('pending','submitting','submission_unknown','queued','running','cancel_requested')) AS has_runs FROM workers w WHERE w.enabled=true")).rows;
+    const all=(await this.pool.query("SELECT w.*, EXISTS(SELECT 1 FROM runs r WHERE r.workspace_id=w.workspace_id AND r.worker_id=w.id AND r.state IN ('pending','submitting','submission_unknown','queued','running','cancel_requested')) AS has_runs FROM workers w WHERE w.enabled=true OR w.kind='local'")).rows.filter((w:any)=>w.enabled||onThisComputer(w));  // a disabled (retired) ComfyUI on this computer unloads too
     for(const worker of all){
       try{await this.idle.check(worker.id,(path,init)=>this.fetch(worker,path,init),worker.has_runs,workerKind(worker));}catch{/* offline worker: nothing to unload */}
+      /* A job this ComfyUI still runs although its CreativeField run has ended (stopped, cancelled) is frozen: it holds the card. */
+      if(onThisComputer(worker))try{
+        const queue=await (await this.fetch(worker,"/queue")).json() as {queue_running?:any[][]};
+        const jobs=(queue.queue_running??[]).map(item=>[item?.[1],item?.[3]?.comfyfield?.runId] as [string,string]).filter(([remote,run])=>typeof remote==="string"&&/^[0-9a-f-]{36}$/.test(String(run)));
+        if(jobs.length){const ended=new Set((await this.pool.query("SELECT id FROM runs WHERE id=ANY($1::uuid[]) AND state IN ('succeeded','failed','canceled')",[jobs.map(([,run])=>run)])).rows.map((r:any)=>r.id));for(const [remote,run] of jobs)if(ended.has(run))this.frozen.add(worker,remote);}
+      }catch{/* offline worker: nothing frozen to see */}
     }
   }
   private async fetch(worker:any,path:string,init:RequestInit={}) {
@@ -991,6 +962,11 @@ export class ExecutionService {
     this.missingOnWorker.delete(run.id);
     if(pending||running) {
       const state=running?"running":"queued";
+      /* A job that has stalled on the worker blocks the card and the queue behind it: stop that one job and free the worker. */
+      const stalled=running&&run.state==="running"?this.stall.check(run,this.developSockets.has(run.id)):null;
+      if(stalled){const cancel=`/jobs/${encodeURIComponent(run.remote_id)}/cancel`;this.stall.forget(run.id);console.warn(`[runs] ${run.id}: ${stalled}`);
+        await stopStalled(stalled,{note:()=>this.event(run.workspace_id,run.id,"running",{stalled:true,detail:stalled}),cancel:()=>this.fetch(worker.api_prefix?worker:{...worker,api_prefix:"/api"},cancel,{method:"POST"}),
+          free:()=>this.fetch(worker,"/free",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({unload_models:true,free_memory:true})}),fail:reason=>this.finish(run,"failed",reason)});this.frozen.add(worker,run.remote_id);return;}
       if(run.state!==state){await this.pool.query("UPDATE runs SET state=$1,error=NULL,updated_at=now() WHERE workspace_id=$2 AND id=$3 AND state<>'cancel_requested'",[state,run.workspace_id,run.id]);await this.event(run.workspace_id,run.id,state);}
     }
   }
