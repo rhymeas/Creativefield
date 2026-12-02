@@ -2,14 +2,15 @@
  *  canvas; blocks wired to them; results land to the right. Everything a block runs is an ordinary run of the shared
  *  pipeline (`blocks.ts`), filed under this board, so it is also in the Library and in Jobs. */
 import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,type PointerEvent as ReactPointerEvent} from "react";
-import {ArrowLeft,BookmarkPlus,MoreHorizontal,Type,CircleHelp,Copy,Download,Info,LayoutGrid,Maximize2,Pipette,Scissors,Trash2,MousePointer2,Plus,Redo2,SquareDashed,StickyNote,Undo2,ImageDown} from "lucide-react";
-import {ContextMenu,WorkbenchTip,WorkbenchText,TextField,ResultSlot,SparkleLoader,chooseDeviceFiles,WorkbenchMedia,Button,Dialog,EmptyState,IconButton,Meta,Notice,PillMenu,ShimmerText,WorkbenchBar,WorkbenchCorner,WorkbenchDivider,WorkbenchFrame,WorkbenchMarquee,WorkbenchFloat,WorkbenchMenu,WorkbenchNote,WorkbenchNoteColors,WorkbenchStage,WorkbenchSwatch,WorkbenchTool,WorkbenchToolbar,WorkbenchWires,MediaViewer,fitView,toScreen,toWorld,zoomAt,type WorkbenchView,type WorkbenchWire,type WorkbenchPorts} from "../../ds";
+import {ArrowLeft,PencilLine,BookmarkPlus,MoreHorizontal,Type,CircleHelp,Copy,Download,Info,LayoutGrid,Maximize2,Pipette,Scissors,Trash2,MousePointer2,Plus,Redo2,SquareDashed,StickyNote,Undo2,ImageDown} from "lucide-react";
+import {ContextMenu,WorkbenchTip,WorkbenchText,WorkbenchSketch,WorkbenchSketchPad,TextField,ResultSlot,SparkleLoader,chooseDeviceFiles,WorkbenchMedia,Button,Dialog,EmptyState,IconButton,Meta,Notice,PillMenu,ShimmerText,WorkbenchBar,WorkbenchCorner,WorkbenchDivider,WorkbenchFrame,WorkbenchMarquee,WorkbenchFloat,WorkbenchMenu,WorkbenchNote,WorkbenchNoteColors,WorkbenchStage,WorkbenchSwatch,WorkbenchTool,WorkbenchToolbar,WorkbenchWires,MediaViewer,fitView,toScreen,toWorld,zoomAt,type WorkbenchView,type WorkbenchWire,type WorkbenchPorts} from "../../ds";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {assetUrl,postRun,type Call,type Project,type Worker,type Workspace} from "../api";
 import {composerReadyWorker} from "../state";
 import {copyItems,pasteItems,reorder,type Clip,reorderInput,addBlock,addItems,arrange,bounds,connect,connectProblem,disconnect,duplicate,growBlock,inputsOf,isBlock,isMedia,itemById,mediaSize,moveItems,newItemId,placeResults,placeSwatches,removeItems,updateItem,within,wrapSection,type BlockItem,type BlockType,type Board,type Item,type MediaItem,type NoteItem} from "./board";
 import {BLOCKS,materialParts,blockModel,blockModels,blockProblem,blockRunBodies,blockTask,pictureInputs} from "./blocks";
 import {uploadAsset} from "./boards-api";
+import {SKETCH_WIDTH_PX,addPoint,sketchFile,strokePath,type Stroke} from "./sketch";
 import {pictureSrc,viewRect,visibleItems} from "./viewport";
 import {MAX_STYLE_PICTURES,listStyles,markStyleTrained,saveStyle,styleAssetsHere,styleInputs,styleRun,type SavedStyle} from "./styles";
 import {MESH_FORMATS,type MeshFormat} from "../../image/mesh-export";
@@ -109,6 +110,20 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
   useEffect(()=>{const id=autoSend.current,block=id&&board?itemById(board,id):undefined;if(isBlock(block)){autoSend.current=null;void send(block);}},[board]); // eslint-disable-line react-hooks/exhaustive-deps
   /* Free text (key T): placed at the centre, typed straight away. */
   const addText=()=>{const c=centre(),id=newItemId("t");change(b=>addItems(b,[{id,kind:"text",text:"",x:c.x-160,y:c.y-30,w:320,h:60}]));setSelected([id]);setEditing(id);};
+  /* Sketch (P): strokes while the tool is on; putting it away turns them into one picture where they were drawn. */
+  const [sketch,setSketch]=useState<Stroke[]|null>(null);
+  const startStroke=(event:ReactPointerEvent<HTMLDivElement>)=>{const p=world(event);setSketch(s=>s&&[...s,{points:[p],width:SKETCH_WIDTH_PX/view.zoom}]);};
+  const extendStroke=(event:ReactPointerEvent<HTMLDivElement>)=>{const p=world(event);setSketch(s=>s?.length?[...s.slice(0,-1),addPoint(s[s.length-1],p,view.zoom)]:s);};
+  async function finishSketch(){
+    const strokes=sketch;setSketch(null);if(!strokes?.length||!canEdit)return;
+    setUploading(n=>n+1);
+    try{
+      const made=await sketchFile(strokes);if(!made)return;
+      const asset=await uploadAsset(call,workspace.id,project.id,made.file),item:MediaItem={id:newItemId("m"),kind:"image",assetId:asset.id,name:"Sketch",...made.box};
+      change(b=>addItems(b,[item]));setSelected([item.id]);
+    }catch(e){setError((e as Error).message);}finally{setUploading(n=>n-1);}
+  }
+  const toggleSketch=()=>{if(sketch)void finishSketch();else{setSketch([]);setMenu(null);setDropper(null);setSelected([]);}};
   const addNote=()=>{const c=centre(),id=newItemId("n");change(b=>addItems(b,[{id,kind:"note",text:"",x:c.x-110,y:c.y-70,w:220,h:140}]));setSelected([id]);setEditing(id);};
 
   /* ── running blocks ── */
@@ -257,6 +272,8 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
       const mod=event.ctrlKey||event.metaKey,k=event.key.toLowerCase();
       const media=selected.filter(id=>isMedia(itemById(board,id)));
       const run=(fn:()=>void)=>{event.preventDefault();fn();};
+      /* While sketching: Ctrl+Z takes back the last stroke; P, Enter or Escape places the sketch. */
+      if(sketch){if(mod&&k==="z")return run(()=>setSketch(x=>x&&x.slice(0,-1)));if(!mod&&(k==="p"||k==="enter"||k==="escape"))return run(()=>void finishSketch());return;}
       if(mod&&k==="z")return run(event.shiftKey?redo:undo);
       if(mod&&k==="y")return run(redo);
       if(mod&&k==="d"&&selected.length)return run(()=>{let ids:string[]=[];change(b=>{const r=duplicate(b,selected);ids=r.ids;return r.board;});setTimeout(()=>setSelected(ids));});
@@ -280,6 +297,7 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
       if(k==="q")return run(()=>newBlock("modify",media.slice(0,4),media.length?undefined:centre()));
       if(k==="n")return run(addNote);
       if(k==="t")return run(addText);
+      if(k==="p")return run(toggleSketch);
       if(k==="i")return run(()=>chooseFiles());
     };
     window.addEventListener("keydown",key);return()=>window.removeEventListener("keydown",key);
@@ -329,16 +347,19 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
       onDragAt={at=>{if(at&&!drop.hovering)drop.prefetch(picturesInView(at));drop.over(at?pictureAt(at):undefined,at??{x:0,y:0});}}
       onDropAsset={async(assetId,at)=>{const kind="image",aspect=await measure(assetUrl(workspace.id,assetId),kind).catch(()=>1),id=newItemId("m");change(x=>addItems(x,[{id,kind,assetId,x:at.x,y:at.y,...mediaSize(aspect)}]));setSelected([id]);}}
       overlay={<>
+        {sketch&&<WorkbenchSketchPad label="Sketch: draw on the board; P or Enter places it as a picture" onStart={startStroke} onMove={extendStroke} onEnd={()=>undefined}/>}
         <WorkbenchCorner place="top-left">
           <IconButton label="Back to boards" onClick={onBack}><ArrowLeft size={16}/></IconButton>
           <Meta>{title}</Meta>
           {state.saving&&<Meta><ShimmerText>Saving</ShimmerText></Meta>}
+          {sketch&&<Meta>Sketching · Enter places it · Ctrl+Z takes back a stroke</Meta>}
         </WorkbenchCorner>
         {canEdit&&<WorkbenchCorner place="top"><WorkbenchBar label="Tools">
           <WorkbenchTool label="Insert" shortcut="I" active={menu?.kind==="insert"} onClick={()=>setMenu(m=>m?.kind==="insert"?null:{kind:"insert",at:{x:size().w/2-150,y:64},world:centre(),inputs:selected.filter(id=>isMedia(itemById(b,id)))})}><Plus size={16}/></WorkbenchTool>
           <WorkbenchDivider/>
-          <WorkbenchTool label="Select" shortcut="Esc" active={!menu} onClick={()=>setMenu(null)}><MousePointer2 size={16}/></WorkbenchTool>
+          <WorkbenchTool label="Select" shortcut="Esc" active={!menu&&!sketch} onClick={()=>{setMenu(null);if(sketch)void finishSketch();}}><MousePointer2 size={16}/></WorkbenchTool>
           <WorkbenchTool label="Text" shortcut="T" onClick={addText}><Type size={16}/></WorkbenchTool>
+          <WorkbenchTool label="Sketch" shortcut="P" active={!!sketch} onClick={toggleSketch}><PencilLine size={16}/></WorkbenchTool>
           <WorkbenchTool label="Note" shortcut="N" onClick={addNote}><StickyNote size={16}/></WorkbenchTool>
           <WorkbenchTool label="Section" shortcut="Shift + S" onClick={()=>{if(selected.length)change(x=>wrapSection(x,selected).board);}}><SquareDashed size={16}/></WorkbenchTool>
           <WorkbenchTool label="Smart Dropper" shortcut="Y" active={!!dropper} onClick={()=>setDropper(d=>d?null:{aspect:"style"})}><Pipette size={16}/></WorkbenchTool>
@@ -393,7 +414,7 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
             return !kinds.length?menu.kind==="insert"||def.max===0||item.id==="animate":def.max>0&&kinds.every(k=>def.accepts.includes(k as never))&&(item.id!=="iterate"||kinds.includes("video"));})}
           onClose={()=>{setMenu(null);setQuery("");}}
           onPick={id=>{if(id==="upload"){setMenu(null);chooseFiles(menu.world);return;}newBlock(id as BlockType,menu.inputs,menu.kind==="handle"?menu.world:menu.inputs.length?undefined:{x:menu.world.x-160,y:menu.world.y-150},query.trim());}}/>}
-        {!b.items.length&&!uploading&&<div className="cf-canvas__empty"><EmptyState title="Start your board" text="Drop or paste pictures, videos or 3D files anywhere, or start from words."
+        {!b.items.length&&!uploading&&!sketch&&<div className="cf-canvas__empty"><EmptyState title="Start your board" text="Drop or paste pictures, videos or 3D files anywhere, or start from words."
           action={canEdit?<Button variant="primary" onClick={()=>newBlock("create",[],{x:centre().x-160,y:centre().y-150})}>Create a picture</Button>:undefined}/></div>}
       </>}>
       <WorkbenchWires wires={wires} onRemove={canEdit?id=>change(x=>disconnect(x,id)):undefined}
@@ -433,6 +454,7 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
           {drop.overlayFor(item)}
         </WorkbenchFrame></div>;
       })}
+      {sketch?.length?<WorkbenchSketch paths={sketch.map(stroke=>({d:strokePath(stroke.points),width:stroke.width}))}/>:null}
     </WorkbenchStage>
     {styleDialog&&<Dialog open title="Save style" onClose={()=>setStyleDialog(null)} footer={<><Button variant="secondary" onClick={()=>setStyleDialog(null)}>Cancel</Button>
       <Button variant="primary" disabled={!styleDialog.name.trim()} onClick={()=>{const draft=styleDialog;setStyleDialog(null);void saveStyle(call,workspace.id,project.id,draft.name.trim(),draft.assetIds)

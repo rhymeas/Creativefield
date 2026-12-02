@@ -323,3 +323,6 @@
   color: var(--text-primary); font: inherit; font-size: var(--text-board); line-height: 1.2; font-weight: var(--weight-semibold); white-space: pre-wrap;
 }
 .ds-wb-text::placeholder, .ds-wb-text--empty { color: var(--text-placeholder); }
+/* Sketch (WorkbenchSketch, WorkbenchSketchPad): strokes in the world layer, a drawing surface over the board. */
+.ds-wb-sketch { position: absolute; left: 0; top: 0; z-index: 7; overflow: visible; pointer-events: none; fill: none; stroke: var(--text-primary); stroke-linecap: round; stroke-linejoin: round; }
+.ds-wb-sketchpad { position: absolute; inset: 0; z-index: 4; cursor: crosshair; touch-action: none; }

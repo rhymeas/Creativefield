@@ -1,6 +1,6 @@
 import {useState,type ReactNode} from "react";
 import {Box,Clapperboard,Download,Info,MousePointer2,Pipette,Plus,Redo2,Rotate3d,Sparkles,SquareDashed,StickyNote,Undo2,WandSparkles} from "lucide-react";
-import {IconButton,InlineSelect,Meta,PillMenu,PromptField,WorkbenchBar,WorkbenchBlock,WorkbenchCorner,WorkbenchDivider,WorkbenchFrame,WorkbenchMedia,WorkbenchMenu,WorkbenchNote,WorkbenchText,WorkbenchNoteColors,WorkbenchMaskOverlay,WorkbenchTip,WorkbenchAspectGrid,WorkbenchRow,WorkbenchStage,WorkbenchSwatch,WorkbenchTool,WorkbenchToolbar,WorkbenchWires,type WorkbenchView,type NoteColor} from "./index";
+import {IconButton,InlineSelect,Meta,PillMenu,PromptField,WorkbenchBar,WorkbenchBlock,WorkbenchCorner,WorkbenchDivider,WorkbenchFrame,WorkbenchMedia,WorkbenchMenu,WorkbenchNote,WorkbenchText,WorkbenchSketch,WorkbenchNoteColors,WorkbenchMaskOverlay,WorkbenchTip,WorkbenchAspectGrid,WorkbenchRow,WorkbenchStage,WorkbenchSwatch,WorkbenchTool,WorkbenchToolbar,WorkbenchWires,type WorkbenchView,type NoteColor} from "./index";
 
 /* The Workbench (rule 81) for the #ds showcase: a picture wired into a Modify block, its result to the right,
    swatches, a note, the tool bar and the + handle menu. In its own file so Showcase.tsx does not grow. */
@@ -8,7 +8,7 @@ type SectionFrame=(props:{title:string;children:ReactNode})=>ReactNode;
 const STILL="/examples/landing/jump.webp";
 
 export function WorkbenchDemos({Section}:{Section:SectionFrame}){
-  return <Section title="Workbench canvas (rule 81): WorkbenchStage, WorkbenchBar, WorkbenchFrame, WorkbenchBlock, WorkbenchWires, WorkbenchMenu, WorkbenchNote, WorkbenchText, WorkbenchNoteColors, WorkbenchMaskOverlay, WorkbenchTip, WorkbenchAspectGrid, WorkbenchSwatch, WorkbenchFloat"><div className="ds-wb-demo"><Demo/></div></Section>;
+  return <Section title="Workbench canvas (rule 81): WorkbenchStage, WorkbenchBar, WorkbenchFrame, WorkbenchBlock, WorkbenchWires, WorkbenchMenu, WorkbenchNote, WorkbenchText, WorkbenchSketch, WorkbenchSketchPad, WorkbenchNoteColors, WorkbenchMaskOverlay, WorkbenchTip, WorkbenchAspectGrid, WorkbenchSwatch, WorkbenchFloat"><div className="ds-wb-demo"><Demo/></div></Section>;
 }
 
 function Demo(){
@@ -48,6 +48,8 @@ function Demo(){
     <WorkbenchFrame x={0} y={260} w={220} h={120} kind="note" label="Note"><WorkbenchNote value="Keep the sole thin; try a darker lace." onChange={()=>undefined}/></WorkbenchFrame>
     <WorkbenchFrame x={240} y={260} w={160} h={120} kind="note" label="Note"><WorkbenchNote value="Mint: ask about the cork." color="mint" onChange={()=>undefined}/></WorkbenchFrame>
     <WorkbenchFrame x={0} y={-80} w={320} h={50} kind="text" label="Text"><WorkbenchText value="Sneaker study, round 2" onChange={()=>undefined}/></WorkbenchFrame>
+    {/* Sketch strokes (P): drawn in world space; WorkbenchSketchPad is the surface that draws them while the tool is on. */}
+    <WorkbenchSketch paths={[{d:"M360 -70Q400 -110 440 -70Q480 -30 520 -70",width:3},{d:"M370 -40L510 -40",width:3}]}/>
     <WorkbenchFrame x={620} y={300} w={290} h={150} label="Feature tip"><WorkbenchTip title="Material drop" text="Drag a material picture onto a part of another picture; let go and only that part takes it." onClose={()=>undefined}/></WorkbenchFrame>
     <WorkbenchFrame x={420} y={300} w={170} h={40} label="Note colours"><WorkbenchToolbar label="Note tools"><WorkbenchNoteColors value={noteColor} onChange={setNoteColor}/></WorkbenchToolbar></WorkbenchFrame>
   </WorkbenchStage>;
