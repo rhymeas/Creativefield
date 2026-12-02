@@ -12,6 +12,7 @@ import {z} from "zod";
 import {HttpError, member} from "./auth";
 import type {DiskStore} from "./storage";
 import {askPicture, visionWorker} from "./reference-describe";
+import { projectOrLibraryAsset } from "./library-assets";
 
 export const PART_INSTRUCTION = [
   "One part of the object in this picture is tinted blue.",
@@ -155,7 +156,8 @@ export async function picturePartsRoutes(app: FastifyInstance, pool: Pool, store
     /* The server picks the worker that can read pictures (it has TextGenerate and the vision model). */
     const worker = await visionWorker(pool, workspaceId);
     const picture = async (id: string) => {
-      const asset = (await pool.query("SELECT storage_key,sha256,content_type FROM assets WHERE workspace_id=$1 AND project_id=$2 AND id=$3", [workspaceId, body.projectId, id])).rows[0];
+      /* The part's crop is this project's; the material may be a library picture of any project (library-assets.ts). */
+      const asset = await projectOrLibraryAsset<{storage_key: string; sha256: string; content_type: string}>(pool, workspaceId, body.projectId, id, "a.storage_key,a.sha256,a.content_type");
       if (!asset || !["image/png", "image/jpeg", "image/webp"].includes(asset.content_type)) return undefined;
       /* The vision model reads at most 512 px: a quarter of the picture tokens of a 1 MP picture, the same answer. */
       const bytes = await sharp(await readFile(await store.file(workspaceId, asset.storage_key))).resize(512, 512, {fit: "inside", withoutEnlargement: true}).png().toBuffer();

@@ -367,3 +367,13 @@
 .ds-mtray__tile[data-fresh] { animation: ds-wb-pop 560ms var(--ease-spring) both; }
 @media (prefers-reduced-motion: reduce) { .ds-mtray__stack > span, .ds-mtray__tile[data-fresh] { animation: none; } }
 .ds-mtray__tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* Folders, picks and swatches being made (2026-12-02). */
+.ds-mtray__folder { position: relative; padding: 0; border: 0; background: var(--surface-control); cursor: pointer; box-shadow: 0 0 0 1px var(--line-strong), 3px -3px 0 -1px var(--surface-control-hover); }
+.ds-mtray__badge { position: absolute; right: 2px; bottom: 2px; display: inline-flex; align-items: center; gap: 2px; padding: 0 var(--pad-min); border-radius: var(--radius-full); background: rgba(0, 0, 0, 0.6); color: var(--text-primary); font-size: var(--text-3xs); line-height: var(--lh-3xs); }
+.ds-mtray__tile[data-picked] { box-shadow: 0 0 0 2px var(--accent); }
+.ds-mtray__tile[data-extracting] img { opacity: 0.55; }
+.ds-mtray__tile[data-extracting] { animation: ds-phonelink-breathe 1.6s var(--ease) infinite; }
+.ds-mtray__back { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; padding: var(--pad-min) var(--space-2); border: 0; border-radius: var(--radius-full); background: var(--surface-tool-control); color: var(--text-secondary); font: inherit; font-size: var(--text-xs); cursor: pointer; }
+.ds-mtray__back:hover { color: var(--text-primary); background: var(--surface-tool-control-hover); }
+.ds-mtray__name { flex: none; width: calc(140px * var(--ui-scale)); }
+@media (prefers-reduced-motion: reduce) { .ds-mtray__tile[data-extracting] { animation: none; } }

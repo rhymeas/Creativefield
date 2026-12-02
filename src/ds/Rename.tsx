@@ -8,11 +8,13 @@ export const keptName=(old:string,typed:string,cancelled:boolean):string|null=>{
 
 /** The field itself, for a component that decides when renaming starts (ListItem's pencil). */
 export function RenameInput({value,label,onDone}:{value:string;label:string;/** The new name, or null when nothing changes. */onDone:(name:string|null)=>void}){
-  const cancel=useRef(false);
+  /* Enter, Escape or leaving the field ends it once; Enter and Escape do not wait for the field to lose focus. */
+  const ended=useRef(false);
+  const end=(typed:string,cancelled:boolean)=>{if(ended.current)return;ended.current=true;onDone(keptName(value,typed,cancelled));};
   return <input className="ds-rename" aria-label={label} autoFocus defaultValue={value} maxLength={120}
     onClick={event=>event.stopPropagation()} onPointerDown={event=>event.stopPropagation()} onFocus={event=>event.currentTarget.select()}
-    onKeyDown={event=>{event.stopPropagation();if(event.key==="Enter"){event.preventDefault();event.currentTarget.blur();}if(event.key==="Escape"){cancel.current=true;event.currentTarget.blur();}}}
-    onBlur={event=>{onDone(keptName(value,event.currentTarget.value,cancel.current));cancel.current=false;}}/>;
+    onKeyDown={event=>{event.stopPropagation();if(event.key==="Enter"){event.preventDefault();end(event.currentTarget.value,false);}if(event.key==="Escape"){event.preventDefault();end(event.currentTarget.value,true);}}}
+    onBlur={event=>end(event.currentTarget.value,false)}/>;
 }
 
 /** A name that a double-click turns into RenameInput (a card's title, an open board's name). */

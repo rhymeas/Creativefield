@@ -11,13 +11,12 @@ import {copyItems,pasteItems,reorder,type Clip,reorderInput,addBlock,addItems,ar
 import {BLOCKS,materialParts,blockModel,blockModels,blockProblem,blockRunBodies,blockTask,pictureInputs} from "./blocks";
 import {uploadAsset} from "./boards-api";
 import {usePhoneLink} from "./PhoneUpload";
-import {listMaterials,materialDragData,saveMaterial,type SavedMaterial} from "../materials";
-import {assetHere} from "../asset-here";
+import {useMaterialLibrary} from "./useMaterialLibrary";
 import {storyboardRunId,useKeyframeNode} from "./useKeyframeNode";
 import {FOLDER_SIZE,foldGroup,forgetRun,ghostId,groupItems,hiddenInFolders,inside,moveSpot,splitGhosts,type SectionItem} from "./board";
 import {SKETCH_WIDTH_PX,addPoint,sketchFile,strokePath,type Stroke} from "./sketch";
 import {pictureSrc,viewRect,visibleItems} from "./viewport";
-import {MAX_STYLE_PICTURES,listStyles,markStyleTrained,saveStyle,styleAssetsHere,styleInputs,styleRun,type SavedStyle} from "./styles";
+import {MAX_STYLE_PICTURES,listStyles,markStyleTrained,saveStyle,styleInputs,styleRun,type SavedStyle} from "./styles";
 import {MESH_FORMATS,type MeshFormat} from "../../image/mesh-export";
 import {turntable,viewsFrom3D} from "./PipelineActions";
 import {subjectForMesh,waitForRun} from "./subject";
@@ -73,16 +72,11 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
   const [ports,setPorts]=useState<Record<string,WorkbenchPorts>>({}),[pointerOn,setPointerOn]=useState<string|null>(null);
   const [styles,setStyles]=useState<SavedStyle[]>([]),[styleDialog,setStyleDialog]=useState<{blockId:string;assetIds:string[];name:string}|null>(null);
   useEffect(()=>{void listStyles(call,workspace.id).then(setStyles).catch(()=>{});},[call,workspace.id]);
-  /* The material library: saved materials as tiles (bottom left) to drag onto parts; a picture saves itself as one. */
-  const [materials,setMaterials]=useState<SavedMaterial[]>([]),[materialDialog,setMaterialDialog]=useState<{assetId:string;name:string}|null>(null);
-  useEffect(()=>{void listMaterials(call,workspace.id).then(setMaterials).catch(()=>{});},[call,workspace.id]);
-  /* Saving a material: the tray shows a moving stack per save, then the new tile pops in. */
-  const [materialSaving,setMaterialSaving]=useState(0),[freshMaterial,setFreshMaterial]=useState<string>();
-  const saveAsMaterial=(assetId:string,name:string)=>{
-    setMaterialSaving(n=>n+1);
-    void saveMaterial(call,workspace.id,project.id,name,assetId).then(saved=>{setMaterials(list=>[saved,...list]);setFreshMaterial(saved.id);})
-      .catch(e=>setError((e as Error).message)).finally(()=>setMaterialSaving(n=>n-1));
-  };
+  /* The material library: saved materials as tiles (bottom left) to drag onto parts; a picture saves itself as one,
+     and gets its extracted swatch in the background (useMaterialLibrary). */
+  const [materialDialog,setMaterialDialog]=useState<{assetId:string;name:string}|null>(null);
+  const library=useMaterialLibrary({call,workspaceId:workspace.id,projectId:project.id,boardId,ready,catalogue,workers,onError:message=>setError(message)});
+  const saveAsMaterial=(assetId:string,name:string)=>void library.save(assetId,name);
   /* Desktop files dropped on the tray are uploaded and saved under their file names. */
   const materialFiles=async(files:File[])=>{for(const file of files){try{const asset=await uploadAsset(call,workspace.id,project.id,file);saveAsMaterial(asset.id,file.name.replace(/\.[^.]+$/,""));}catch(e){setError((e as Error).message);}}};
   const [error,setError]=useState(""),[sending,setSending]=useState<string[]>([]),[uploading,setUploading]=useState(0),[viewer,setViewer]=useState<MediaItem|null>(null),[model3d,setModel3d]=useState<MediaItem|null>(null),[details,setDetails]=useState<MediaItem|null>(null),[help,setHelp]=useState(false);
@@ -236,7 +230,6 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
         if(least&&seconds&&seconds<least-0.05)throw new Error(`Replace subject needs a clip of at least ${least} s; this one is ${seconds.toFixed(1)} s. Continue the clip first, or use a longer one.`);
       }
       /* Style training a saved style: its pictures, copied into this project when they live in another one. */
-      if(savedStyle&&plan.trains){const ids=await styleAssetsHere(call,workspace.id,project.id,savedStyle);ids.forEach((assetId,index)=>{if(inputs[index])inputs[index]={...inputs[index],assetId};});}
       /* A wired 3D card is the picture of its current camera view: rendered here, with its own texture. */
       const pictures=await Promise.all(inputs.map(async(item,index)=>wired[index]?.kind!=="model"?item:{...item,assetId:await actions.cardPicture(wired[index])}));
       const runInputs=block.block==="extend"?[await actions.continueFrame(inputs[0])]
@@ -432,11 +425,12 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
       onDragAt={at=>{if(at&&!drop.hovering)drop.prefetch(picturesInView(at));drop.over(at?pictureAt(at):undefined,at??{x:0,y:0});}}
       onDropAsset={async(assetId,at)=>{
         /* A Library picture or a saved material let go on a part is a material drop (copied into this project first). */
-        if(drop.hovering){const saved=materials.find(m=>m.assetId===assetId);void drop.release(()=>assetHere(call,workspace.id,project.id,{id:assetId,projectId:saved?saved.projectId:project.id},saved?.name??"Material"));return;}const kind="image",aspect=await measure(assetUrl(workspace.id,assetId),kind).catch(()=>1),id=newItemId("m");change(x=>addItems(x,[{id,kind,assetId,x:at.x,y:at.y,...mediaSize(aspect)}]));setSelected([id]);}}
+        /* A saved material is used where it is (a library picture: server/library-assets.ts), never copied. */
+        if(drop.hovering){void drop.release(assetId);return;}const kind="image",aspect=await measure(assetUrl(workspace.id,assetId),kind).catch(()=>1),id=newItemId("m");change(x=>addItems(x,[{id,kind,assetId,x:at.x,y:at.y,...mediaSize(aspect)}]));setSelected([id]);}}
       overlay={<>
         {sketch&&<WorkbenchSketchPad label="Sketch: draw on the board; P or Enter places it as a picture" onStart={startStroke} onMove={extendStroke} onEnd={()=>undefined}/>}
-        {!tipOpen&&<WorkbenchCorner place="bottom-left"><MaterialTray items={materials.map(m=>({id:m.id,name:m.name,src:pictureSrc(assetUrl(workspace.id,m.assetId),88),dragData:materialDragData(m)}))}
-          saving={materialSaving} fresh={freshMaterial} receiving={canEdit&&drag?.kind==="move"&&drag.moved&&drag.ids.length===1&&itemById(b,drag.ids[0])?.kind==="image"}
+        {!tipOpen&&<WorkbenchCorner place="bottom-left"><MaterialTray items={library.tiles} onRename={canEdit?library.rename:undefined} onMove={canEdit?library.move:undefined}
+          saving={library.saving} fresh={library.fresh} receiving={canEdit&&drag?.kind==="move"&&drag.moved&&drag.ids.length===1&&itemById(b,drag.ids[0])?.kind==="image"}
           onDropAsset={canEdit?assetId=>setMaterialDialog({assetId,name:""}):undefined} onDropFiles={canEdit?files=>void materialFiles(files):undefined}/></WorkbenchCorner>}
         <WorkbenchCorner place="top-left">
           <IconButton label="Back to boards" onClick={onBack}><ArrowLeft size={16}/></IconButton>

@@ -1,33 +1,82 @@
 /** Saved materials as a row of small tiles (rule 81, the material library): drag a tile onto a part of a picture and
  *  only that part takes the material. Drop a picture (from the board, the Library or the desktop) on the tray to save it
  *  as a material: while it is saved a small stack of tiles moves in its place, then the new tile pops in.
+ *  Materials can be named and kept in folders (2026-12-02): right-click a tile to rename it or move it; Shift-click
+ *  several and Group puts them in a new folder, named in place. A folder is a tile that opens; the back chip closes it.
+ *  A tile shows the material's extracted swatch once it is made (`swatch`), the saved picture until then.
  *  Shown only when there are materials, one is being saved, or a picture is being carried (rule 26). */
-import {useState,type DragEvent} from "react";
-import {Meta} from "./components";
+import {useState,type DragEvent,type MouseEvent} from "react";
+import {ChevronLeft,Folder} from "lucide-react";
+import {ContextMenu,Meta} from "./components";
+import {RenameInput} from "./Rename";
 
-export type MaterialTile={id:string;name:string;src:string;/** What a drop target reads (a Library picture's drag data). */dragData:string};
-export function MaterialTray({items,label="Materials",saving=0,receiving=false,fresh,onDropAsset,onDropFiles}:{
+export type MaterialTile={id:string;name:string;src:string;/** What a drop target reads (a Library picture's drag data). */dragData:string;
+  /** The folder it is kept in. */folder?:string|null;/** Its extracted swatch is still being made. */extracting?:boolean};
+
+/** What the tray shows: inside a folder its tiles; otherwise the folders (with a cover and a count) and the loose tiles. */
+export function trayView(items:readonly MaterialTile[],openFolder:string|null){
+  if(openFolder!==null)return {folders:[],tiles:items.filter(item=>item.folder===openFolder)};
+  const folders=new Map<string,{name:string;count:number;src:string}>();
+  for(const item of items)if(item.folder){const known=folders.get(item.folder);if(known)known.count++;else folders.set(item.folder,{name:item.folder,count:1,src:item.src});}
+  return {folders:[...folders.values()].sort((a,b)=>a.name.localeCompare(b.name)),tiles:items.filter(item=>!item.folder)};
+}
+
+type Menu={x:number;y:number;ids:string[]};
+type Naming={kind:"material";id:string}|{kind:"folder";ids:string[]}|{kind:"rename-folder";folder:string};
+
+export function MaterialTray({items,label="Materials",saving=0,receiving=false,fresh,onDropAsset,onDropFiles,onRename,onMove}:{
   items:readonly MaterialTile[];label?:string;
   /** Materials being saved right now: one moving stack each. */saving?:number;
   /** A picture is being carried on the board: the tray shows itself as a place to drop it. */receiving?:boolean;
   /** The id of a tile that just arrived: it pops in. */fresh?:string;
   /** A Library picture (its asset id) or files from the desktop dropped on the tray. */onDropAsset?:(assetId:string)=>void;onDropFiles?:(files:File[])=>void;
+  /** Rename a material (rule 84). */onRename?:(id:string,name:string)=>void;
+  /** Put materials in a folder, or take them out (null). */onMove?:(ids:string[],folder:string|null)=>void;
 }){
-  const [over,setOver]=useState(false);
+  const [over,setOver]=useState(false),[open,setOpen]=useState<string|null>(null),[picked,setPicked]=useState<string[]>([]);
+  const [menu,setMenu]=useState<Menu|null>(null),[naming,setNaming]=useState<Naming|null>(null);
   const accepts=!!(onDropAsset||onDropFiles);
   if(!items.length&&!saving&&!receiving&&!over)return null;
+  const view=trayView(items,open&&items.some(item=>item.folder===open)?open:null),inFolder=view.folders.length===0&&open!==null&&items.some(item=>item.folder===open);
+  const folderNames=[...new Set(items.map(item=>item.folder).filter((f):f is string=>!!f))].sort();
   const dragOver=(event:DragEvent<HTMLDivElement>)=>{if(!accepts)return;event.preventDefault();event.stopPropagation();event.dataTransfer.dropEffect="copy";setOver(true);};
   const drop=(event:DragEvent<HTMLDivElement>)=>{
     if(!accepts)return;event.preventDefault();event.stopPropagation();setOver(false);
     const files=[...event.dataTransfer.files].filter(file=>file.type.startsWith("image/"));if(files.length){onDropFiles?.(files);return;}
     try{const data=JSON.parse(event.dataTransfer.getData("application/json")||"null");if(data?.type==="asset"&&typeof data.value==="string")onDropAsset?.(data.value);}catch{/* not a picture */}
   };
+  const editable=!!(onRename||onMove);
+  const pick=(event:MouseEvent,id:string)=>{if(event.shiftKey&&editable){event.preventDefault();setPicked(list=>list.includes(id)?list.filter(x=>x!==id):[...list,id]);}else setPicked([]);};
+  const openMenu=(event:MouseEvent,id:string)=>{if(!editable)return;event.preventDefault();const ids=picked.includes(id)?picked:[id];setPicked(ids);setMenu({x:event.clientX,y:event.clientY,ids});};
+  const menuItems=(ids:string[])=>{
+    const one=ids.length===1?items.find(item=>item.id===ids[0]):undefined,foldered=ids.some(id=>items.find(item=>item.id===id)?.folder);
+    return [
+      ...(one&&onRename?[{id:"rename",label:"Rename",onSelect:()=>setNaming({kind:"material",id:one.id})}]:[]),
+      ...(onMove?[{id:"group",label:ids.length>1?"Group into a new folder":"Move to a new folder",onSelect:()=>setNaming({kind:"folder",ids})}]:[]),
+      ...(onMove?folderNames.filter(name=>!ids.every(id=>items.find(item=>item.id===id)?.folder===name)).map(name=>({id:`to-${name}`,label:`Move to ${name}`,onSelect:()=>{onMove(ids,name);setPicked([]);}})):[]),
+      ...(onMove&&foldered?[{id:"out",label:"Take out of the folder",onSelect:()=>{onMove(ids,null);setPicked([]);}}]:[]),
+    ];
+  };
+  const named=(value:string|null)=>{
+    const current=naming;setNaming(null);if(!current||!value)return;
+    if(current.kind==="material")onRename?.(current.id,value);
+    else if(current.kind==="folder"){onMove?.(current.ids,value);setPicked([]);setOpen(null);}
+    else{onMove?.(items.filter(item=>item.folder===current.folder).map(item=>item.id),value);setOpen(value);}
+  };
+  const namingValue=naming?.kind==="material"?items.find(item=>item.id===naming.id)?.name??"":naming?.kind==="rename-folder"?naming.folder:"New folder";
   return <div className="ds-mtray" role="list" aria-label={label} data-receiving={receiving||over||undefined}
     onDragOver={dragOver} onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setOver(false);}} onDrop={drop}>
-    <Meta>{receiving||over?"Drop to save as a material":label}</Meta>
+    {naming?<span className="ds-mtray__name"><RenameInput value={namingValue} label={naming.kind==="material"?"Material name":"Folder name"} onDone={named}/></span>
+      :inFolder?<button type="button" className="ds-mtray__back" onClick={()=>setOpen(null)} onDoubleClick={()=>onMove&&setNaming({kind:"rename-folder",folder:open!})} title="Back to all materials · double-click to rename the folder"><ChevronLeft size={12} aria-hidden/>{open}</button>
+      :<Meta>{receiving||over?"Drop to save as a material":label}</Meta>}
     {Array.from({length:saving},(_,i)=><div key={`saving-${i}`} role="listitem" className="ds-mtray__tile ds-mtray__stack" aria-label="Saving a material"><span/><span/><span/></div>)}
-    {items.map(item=><div key={item.id} role="listitem" className="ds-mtray__tile" data-fresh={item.id===fresh||undefined} title={item.name} aria-label={`${item.name}: drag onto a part`} draggable
+    {view.folders.map(folder=><button key={folder.name} type="button" role="listitem" className="ds-mtray__tile ds-mtray__folder" title={`${folder.name} · ${folder.count}`} aria-label={`Folder ${folder.name}, ${folder.count} materials`}
+      onClick={()=>{setOpen(folder.name);setPicked([]);}}><img src={folder.src} alt="" draggable={false} decoding="async"/><span className="ds-mtray__badge"><Folder size={10} aria-hidden/>{folder.count}</span></button>)}
+    {view.tiles.map(item=><div key={item.id} role="listitem" className="ds-mtray__tile" data-fresh={item.id===fresh||undefined} data-picked={picked.includes(item.id)||undefined} data-extracting={item.extracting||undefined}
+      title={item.extracting?`${item.name} · making its swatch`:item.name} aria-label={`${item.name}: drag onto a part`} draggable
+      onClick={event=>pick(event,item.id)} onContextMenu={event=>openMenu(event,item.id)}
       onDragStart={event=>{event.dataTransfer.setData("application/json",item.dragData);event.dataTransfer.effectAllowed="copy";}}>
       <img src={item.src} alt="" draggable={false} decoding="async"/></div>)}
+    {menu&&<ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.ids)} onClose={()=>setMenu(null)}/>}
   </div>;
 }

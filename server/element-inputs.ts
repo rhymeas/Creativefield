@@ -3,6 +3,7 @@ import {z} from "zod";
 import {assetMatchesPort} from "../src/capabilities/assets";
 import type {CapabilityManifestV2,ElementAssetSnapshotV1,MediaType} from "../src/capabilities/types";
 import {HttpError} from "./auth";
+import {projectOrLibraryAsset} from "./library-assets";
 
 export const MAX_ELEMENT_INPUTS=16;
 export const elementInputBindingSchema=z.object({elementId:z.uuid(),assetId:z.uuid()}).strict();
@@ -34,7 +35,8 @@ export async function resolveRunInputs(client:PoolClient,manifest:CapabilityMani
   validateRunInputSelections(manifest,directInputs,elementInputs);
   const inputIds:Record<string,string>={},assets:Record<string,ResolvedRunAsset>={},elementInputSnapshots:Record<string,ElementAssetSnapshotV1>={};
   for(const [inputPort,assetId] of Object.entries(directInputs)){
-    const asset=(await client.query("SELECT id,project_id,parent_id,media_type,content_type,sha256,metadata,storage_key FROM assets WHERE workspace_id=$1 AND id=$2 AND project_id=$3",[workspaceId,assetId,projectId])).rows[0] as ResolvedRunAsset|undefined;
+    /* This project's picture, or a library picture (a saved material, its swatch, a style's picture) used where it is. */
+    const asset=await projectOrLibraryAsset<ResolvedRunAsset>(client,workspaceId,projectId,assetId,"a.id,a.project_id,a.parent_id,a.media_type,a.content_type,a.sha256,a.metadata,a.storage_key");
     if(!asset)throw new HttpError(404,"Input asset not found");
     const port=manifest.inputs.find(candidate=>candidate.id===inputPort)!;
     if(!assetMatchesPort(asset,port))throw new HttpError(400,"Input media does not match the workflow port");

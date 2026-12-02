@@ -15,11 +15,12 @@ import type {CapabilityManifestV2} from "../../capabilities/types";
 import type {Call,Worker} from "../api";
 import {isMedia,itemById,placeResults,updateItem,type Board,type DropRecord,type MediaItem} from "./board";
 import {uploadAsset} from "./boards-api";
-import {dropRoute,partMaskUrl,partsAt,prepareDrop,readParts,readPoint,sendDrop,stitchDrop,warmParts,type DropContext,type PartMap,type PreparedDrop} from "./material-drop";
+import {dropRoute,partMaskUrl,partsAt,prepareDrop,readParts,readPoint,restingAt,sendDrop,stitchDrop,warmParts,type DropContext,type PartMap,type PointerSpot,type PreparedDrop} from "./material-drop";
 import {waitForRun} from "./subject";
 
 type Read={state:"reading"|"ready";map?:PartMap};
 type Hover={target:string;u:number;v:number;level:number};
+
 type Pending={id:string;target:string;mask?:string};
 /** SAM's levels at the point the pointer rested on (precise, 1024 px), for one picture. */
 type Point={target:string;u:number;v:number;map:PartMap};
@@ -34,7 +35,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
   const can=!!dropRoute("parts",ready,workers)&&!!dropRoute("edit",ready,workers);
   const [reads,setReads]=useState<Record<string,Read>>({}),[hover,setHover]=useState<Hover|null>(null),[pending,setPending]=useState<Pending[]>([]);
   const reading=useRef(new Map<string,Promise<PartMap|undefined>>()),chains=useRef(new Map<string,Promise<string>>());
-  const [point,setPoint]=useState<Point|null>(null),pointTimer=useRef<ReturnType<typeof setTimeout>>(),pointAsk=useRef(0);
+  const [point,setPoint]=useState<Point|null>(null),pointTimer=useRef<ReturnType<typeof setTimeout>>(),pointAsk=useRef(0),asked=useRef<PointerSpot|null>(null);
   const line=useRef<Promise<unknown>>(Promise.resolve()),lined=useRef(new Set<string>()),seen=useRef<Set<string>|null>(null);
 
   function read(assetId:string){
@@ -92,8 +93,12 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     setHover(h=>({target:target.id,u,v,level:h?.target===target.id?h.level:0}));
     /* When the pointer rests (70 ms) outside the precise part it has, ask for the precise levels at that point. */
     if(point&&point.target===target.id&&partsAt(point.map,u,v,0).includes(0))return;
+    /* Still resting where the last question was asked: keep it and its answer. A carried tray tile fires dragover about
+       every 50 ms without moving, which restarted the 70 ms wait forever and threw away answers on their way, so the
+       preview stayed on the coarse part (a head instead of the mask on it, 2026-12-02). */
+    if(restingAt(asked.current,{target:target.id,u,v}))return;
     clearTimeout(pointTimer.current);
-    const ask=++pointAsk.current;
+    const ask=++pointAsk.current;asked.current={target:target.id,u,v};
     pointTimer.current=setTimeout(()=>{void readPoint(context,target.assetId,u,v).then(map=>{if(map&&ask===pointAsk.current&&map.count)setPoint({target:target.id,u,v,map});});},70);
   }
   /* While carrying: the wheel and Tab widen or narrow the part instead of zooming or moving focus. */
@@ -137,7 +142,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
   /** `material` is an asset, a file, or a function that delivers an asset (a saved material copied in from another
    *  project): the hover is read first, synchronously, because the drop event clears it in the same moment. */
   async function release(material:string|File|(()=>Promise<string>)):Promise<boolean>{
-    const h=hover,precise=active(h);setHover(null);clearTimeout(pointTimer.current);pointAsk.current++;
+    const h=hover,precise=active(h);setHover(null);clearTimeout(pointTimer.current);pointAsk.current++;asked.current=null;
     const target=targetOf(h?.target);if(!h||!target)return false;
     /* The precise levels when they were lit, otherwise the part map (read now if it was still on its way). */
     const map=precise?.map??await read(target.assetId),list=precise?.list??(map?partsAt(map,h.u,h.v):[]),part=list[Math.min(h.level,list.length-1)];
@@ -176,5 +181,5 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
       :<WorkbenchMaskOverlay key="lit" at={at} label="Finding the parts"/>;
     return <>{waiting}{lit}</>;
   }
-  return {can,hovering:!!hover,prefetch,over,release,cancel:()=>{setHover(null);clearTimeout(pointTimer.current);pointAsk.current++;},overlayFor,dropOf,rescale};
+  return {can,hovering:!!hover,prefetch,over,release,cancel:()=>{setHover(null);clearTimeout(pointTimer.current);pointAsk.current++;asked.current=null;},overlayFor,dropOf,rescale};
 }

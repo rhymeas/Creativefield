@@ -3,7 +3,6 @@
  *  style's pictures the first time; the run records its LoRA on the style (styleLora), and later uses load it on the
  *  same worker (Style LoRA, trained) instead of training again (src/capabilities/style-lora.ts). */
 import {workspacePath,type Call} from "../api";
-import {assetHere} from "../asset-here";
 import {newStyleKey} from "../../capabilities/style-lora";
 import type {BlockItem,MediaItem} from "./board";
 
@@ -29,11 +28,6 @@ export function styleInputs(block:Pick<BlockItem,"block"|"params">,inputs:readon
   const saved=styles.find(style=>style.id===block.params.style);
   if(!saved)return [...inputs];
   return saved.assets.slice(0,MAX_STYLE_PICTURES).map((asset,index)=>({id:`style-${index}`,kind:"image",assetId:asset.id,x:0,y:0,w:1,h:1}));
-}
-
-/** A run takes pictures of its own project only, so a style saved in another project is copied in once (asset-here.ts). */
-export async function styleAssetsHere(call:Call,workspaceId:string,projectId:string,style:SavedStyle):Promise<string[]>{
-  return Promise.all(style.assets.slice(0,MAX_STYLE_PICTURES).map((asset,index)=>assetHere(call,workspaceId,projectId,asset,`${style.name}-${index+1}`)));
 }
 
 /** After a style's training run succeeded: the server checks the run and keeps its LoRA key on the style. */

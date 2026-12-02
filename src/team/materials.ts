@@ -1,19 +1,49 @@
 /** Saved materials (user brief 2026-12-01: a material library): a material is one named picture kept in the
  *  workspace's elements (kind "material"), so every board, project and FotoField can use it. A MaterialTray shows
  *  them as tiles; dragging one onto a part of a picture is a material drop. A tile carries the same drag data as a
- *  Library picture, so every drop target that reads Library pictures reads materials too. */
-import {workspacePath,type Call} from "./api";
+ *  Library picture, so every drop target that reads Library pictures reads materials too.
+ *  2026-12-02: a material has a folder and, once its background Extract run is done, a swatch (material-swatch.ts);
+ *  the swatch is what its tile shows and what a drop applies. A material stays where it was saved and is used there from
+ *  every project (a library picture, server/library-assets.ts): nothing is copied. */
+import {workspacePath,type Call,type Run} from "./api";
 
-export type SavedMaterial={id:string;name:string;assetId:string;projectId:string|null};
-type ElementRow={id:string;name:string;kind:string;assets:Array<{id:string;project_id:string|null}>};
+export type SavedMaterial={id:string;name:string;assetId:string;projectId:string|null;folder:string|null;
+  /** The extracted flat material, once made. */swatchAssetId:string|null;/** The run making it. */swatchRun:string|null};
+export type ElementRow={id:string;name:string;kind:string;settings?:{folder?:string|null;swatch?:string|null;swatchRun?:string|null}|null;assets:Array<{id:string;project_id:string|null}>};
 
 export async function listMaterials(call:Call,workspaceId:string):Promise<SavedMaterial[]>{
-  const rows=await call<ElementRow[]>(workspacePath(workspaceId,"elements"));
-  return rows.filter(row=>row.kind==="material"&&row.assets.length>0).map(row=>({id:row.id,name:row.name,assetId:row.assets[0].id,projectId:row.assets[0].project_id}));
+  return materialsFromRows(await call<ElementRow[]>(workspacePath(workspaceId,"elements")));
+}
+/** The materials among the workspace's elements (one parser for the canvas and FotoField). */
+export function materialsFromRows(rows:readonly ElementRow[]):SavedMaterial[]{
+  return rows.filter(row=>row.kind==="material"&&row.assets.length>0).map(row=>({id:row.id,name:row.name,assetId:row.assets[0].id,projectId:row.assets[0].project_id,
+    folder:row.settings?.folder??null,swatchAssetId:row.settings?.swatch??null,swatchRun:row.settings?.swatchRun??null}));
 }
 export async function saveMaterial(call:Call,workspaceId:string,projectId:string,name:string,assetId:string):Promise<SavedMaterial>{
   const made=await call<{id:string;name:string}>(workspacePath(workspaceId,"elements"),"POST",{name,kind:"material",assetIds:[assetId]});
-  return {id:made.id,name:made.name,assetId,projectId};
+  return {id:made.id,name:made.name,assetId,projectId,folder:null,swatchAssetId:null,swatchRun:null};
 }
+/** Rename, file into a folder (null takes it out), or record its swatch run or swatch. */
+export const updateMaterial=(call:Call,workspaceId:string,id:string,patch:{name?:string;folder?:string|null;swatch?:string|null;swatchRun?:string|null})=>
+  call(workspacePath(workspaceId,`elements/${id}`),"PATCH",patch);
+/** The picture a material stands for: its swatch once made, the saved picture until then. */
+export const materialAsset=(material:Pick<SavedMaterial,"assetId"|"swatchAssetId">)=>material.swatchAssetId??material.assetId;
 /** A tile's drag data: a Library picture's ({type:"asset"}), so the canvas, FotoField and the Simple chat read it as is. */
-export const materialDragData=(material:Pick<SavedMaterial,"assetId">)=>JSON.stringify({type:"asset",value:material.assetId});
+export const materialDragData=(material:Pick<SavedMaterial,"assetId"|"swatchAssetId">)=>JSON.stringify({type:"asset",value:materialAsset(material)});
+
+/** A tray tile for a material: its swatch (or picture) at `src`, its folder, and whether its swatch is being made. */
+export const materialTile=(material:SavedMaterial,src:(assetId:string)=>string)=>({id:material.id,name:material.name,src:src(materialAsset(material)),
+  dragData:materialDragData(material),folder:material.folder,extracting:!!material.swatchRun&&!material.swatchAssetId});
+
+/** Finishes swatches whose runs are done: a succeeded run's picture becomes the swatch; a failed or cancelled one
+ *  clears the run and the saved picture stays. Returns the list with what changed. */
+export async function settleSwatches(call:Call,workspaceId:string,materials:readonly SavedMaterial[]):Promise<SavedMaterial[]>{
+  return Promise.all(materials.map(async material=>{
+    if(!material.swatchRun||material.swatchAssetId)return material;
+    const run=await call<Run>(workspacePath(workspaceId,`runs/${material.swatchRun}`)).catch(()=>null);
+    if(!run)return material;
+    if(run.state==="succeeded"&&run.output_ids[0]){await updateMaterial(call,workspaceId,material.id,{swatch:run.output_ids[0],swatchRun:null});return {...material,swatchAssetId:run.output_ids[0],swatchRun:null};}
+    if(run.state==="failed"||run.state==="canceled"){await updateMaterial(call,workspaceId,material.id,{swatchRun:null});return {...material,swatchRun:null};}
+    return material;
+  }));
+}

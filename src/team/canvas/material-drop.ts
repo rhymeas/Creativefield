@@ -83,6 +83,14 @@ export async function readParts(context:DropContext,assetId:string):Promise<Part
 }
 /** The parts at one point, precisely (the pointer rests): SAM's levels there (detail, part, whole), 1024 x 1024,
  *  smallest first; undefined when the worker cannot answer now (busy), then the part map's parts stay. */
+/** Where the precise levels were asked for: a picture and a point on it (0..1). */
+export type PointerSpot={target:string;u:number;v:number};
+/** How far (in picture widths and heights) the pointer may drift and still count as resting where it asked. */
+export const REST_RADIUS=0.004;
+/** Whether the pointer is still where the precise levels were last asked for (same picture, within REST_RADIUS).
+ *  A dragged tile fires dragover about every 50 ms without moving; only a real move asks again (2026-12-02). */
+export const restingAt=(asked:PointerSpot|null,now:PointerSpot)=>!!asked&&asked.target===now.target&&Math.hypot(asked.u-now.u,asked.v-now.v)<=REST_RADIUS;
+
 export async function readPoint(context:DropContext,assetId:string,u:number,v:number):Promise<PartMap|undefined>{
   const route=dropRoute("parts",context.ready,context.workers);
   if(!route)return undefined;
