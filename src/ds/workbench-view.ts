@@ -16,12 +16,10 @@ export function fitView(box:{x:number;y:number;w:number;h:number},size:{w:number
   const zoom=clampZoom(Math.min(1,(size.w-margin*2)/box.w,(size.h-margin*2)/box.h));
   return {zoom,x:size.w/2-(box.x+box.w/2)*zoom,y:size.h/2-(box.y+box.h/2)*zoom};
 }
-/** A mouse wheel zooms, a trackpad's two-finger scroll pans, a pinch (ctrl + wheel) zooms. A wheel notch is a whole
- *  step in device pixels: on a scaled display (150 %) it arrives as 66.67 CSS px, which once read as a trackpad and
- *  panned (user 2026-12-02: "zoom without having to press shift"). */
-export function wheelIntent(event:Pick<WheelEvent,"ctrlKey"|"metaKey"|"deltaMode"|"deltaX"|"deltaY">,pixelRatio=typeof window==="undefined"?1:window.devicePixelRatio||1):"zoom"|"pan"{
-  if(event.ctrlKey||event.metaKey)return "zoom";
-  if(event.deltaMode===1)return "zoom";
-  const device=Math.abs(event.deltaY)*pixelRatio;
-  return event.deltaX===0&&Math.abs(event.deltaY)>=30&&Math.abs(device-Math.round(device))<0.05?"zoom":"pan";
+/** Scrolling zooms (user 2026-12-02: "scroll zoom without shift"); only a scroll that also moves sideways (a trackpad's
+ *  two-finger move) pans, and a pinch (ctrl + wheel) zooms. A notch-size test failed on high-resolution mouse wheels,
+ *  which send many small steps like a trackpad. Panning with a mouse: Space + drag, middle or right drag. */
+export function wheelIntent(event:Pick<WheelEvent,"ctrlKey"|"metaKey"|"deltaMode"|"deltaX"|"deltaY">):"zoom"|"pan"{
+  if(event.ctrlKey||event.metaKey||event.deltaMode===1)return "zoom";
+  return event.deltaX===0&&event.deltaY!==0?"zoom":"pan";
 }

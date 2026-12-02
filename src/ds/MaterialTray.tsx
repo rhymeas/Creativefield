@@ -7,17 +7,18 @@
  *  Shown only when there are materials, one is being saved, or a picture is being carried (rule 26). */
 import {useState,type DragEvent,type MouseEvent} from "react";
 import {ChevronLeft,Folder} from "lucide-react";
-import {ContextMenu,Meta} from "./components";
+import {ContextMenu,Meta,Tooltip} from "./components";
 import {RenameInput} from "./Rename";
 
 export type MaterialTile={id:string;name:string;src:string;/** What a drop target reads (a Library picture's drag data). */dragData:string;
   /** The folder it is kept in. */folder?:string|null;/** Its extracted swatch is still being made. */extracting?:boolean};
 
-/** What the tray shows: inside a folder its tiles; otherwise the folders (with a cover and a count) and the loose tiles. */
+/** What the tray shows: inside a folder its tiles; otherwise the folders (a stack of up to three of their pictures and
+ *  a count) and the loose tiles. */
 export function trayView(items:readonly MaterialTile[],openFolder:string|null){
   if(openFolder!==null)return {folders:[],tiles:items.filter(item=>item.folder===openFolder)};
-  const folders=new Map<string,{name:string;count:number;src:string}>();
-  for(const item of items)if(item.folder){const known=folders.get(item.folder);if(known)known.count++;else folders.set(item.folder,{name:item.folder,count:1,src:item.src});}
+  const folders=new Map<string,{name:string;count:number;srcs:string[]}>();
+  for(const item of items)if(item.folder){const known=folders.get(item.folder);if(known){known.count++;if(known.srcs.length<3)known.srcs.push(item.src);}else folders.set(item.folder,{name:item.folder,count:1,srcs:[item.src]});}
   return {folders:[...folders.values()].sort((a,b)=>a.name.localeCompare(b.name)),tiles:items.filter(item=>!item.folder)};
 }
 
@@ -70,13 +71,14 @@ export function MaterialTray({items,label="Materials",saving=0,receiving=false,f
       :inFolder?<button type="button" className="ds-mtray__back" onClick={()=>setOpen(null)} onDoubleClick={()=>onMove&&setNaming({kind:"rename-folder",folder:open!})} title="Back to all materials · double-click to rename the folder"><ChevronLeft size={12} aria-hidden/>{open}</button>
       :<Meta>{receiving||over?"Drop to save as a material":label}</Meta>}
     {Array.from({length:saving},(_,i)=><div key={`saving-${i}`} role="listitem" className="ds-mtray__tile ds-mtray__stack" aria-label="Saving a material"><span/><span/><span/></div>)}
-    {view.folders.map(folder=><button key={folder.name} type="button" role="listitem" className="ds-mtray__tile ds-mtray__folder" title={`${folder.name} · ${folder.count}`} aria-label={`Folder ${folder.name}, ${folder.count} materials`}
-      onClick={()=>{setOpen(folder.name);setPicked([]);}}><img src={folder.src} alt="" draggable={false} decoding="async"/><span className="ds-mtray__badge"><Folder size={10} aria-hidden/>{folder.count}</span></button>)}
-    {view.tiles.map(item=><div key={item.id} role="listitem" className="ds-mtray__tile" data-fresh={item.id===fresh||undefined} data-picked={picked.includes(item.id)||undefined} data-extracting={item.extracting||undefined}
-      title={item.extracting?`${item.name} · making its swatch`:item.name} aria-label={`${item.name}: drag onto a part`} draggable
+    {/* A folder is a small stack of its own pictures; its name shows in a tag above on hover. */}
+    {view.folders.map(folder=><Tooltip key={folder.name} above content={folder.name}><button type="button" role="listitem" className="ds-mtray__tile ds-mtray__folder" data-count={folder.srcs.length} aria-label={`Folder ${folder.name}, ${folder.count} materials`}
+      onClick={()=>{setOpen(folder.name);setPicked([]);}}>{folder.srcs.map((src,index)=><img key={index} src={src} alt="" draggable={false} decoding="async"/>)}<span className="ds-mtray__badge"><Folder size={10} aria-hidden/>{folder.count}</span></button></Tooltip>)}
+    {view.tiles.map(item=><Tooltip key={item.id} above content={item.extracting?`${item.name} · making its swatch`:item.name}><div role="listitem" className="ds-mtray__tile" data-fresh={item.id===fresh||undefined} data-picked={picked.includes(item.id)||undefined} data-extracting={item.extracting||undefined}
+      aria-label={`${item.name}: drag onto a part`} draggable
       onClick={event=>pick(event,item.id)} onContextMenu={event=>openMenu(event,item.id)}
       onDragStart={event=>{event.dataTransfer.setData("application/json",item.dragData);event.dataTransfer.effectAllowed="copy";}}>
-      <img src={item.src} alt="" draggable={false} decoding="async"/></div>)}
+      <img src={item.src} alt="" draggable={false} decoding="async"/></div></Tooltip>)}
     {menu&&<ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.ids)} onClose={()=>setMenu(null)}/>}
   </div>;
 }
