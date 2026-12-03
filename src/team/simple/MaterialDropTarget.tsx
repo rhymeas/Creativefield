@@ -9,7 +9,7 @@ import type {CapabilityManifestV2} from "../../capabilities/types";
 import {assetThumbUrl,assetUrl,type Call,type Worker} from "../api";
 import {firstLevel,firstLevelNow} from "../../image/part-edges";
 import {uploadAsset} from "../canvas/boards-api";
-import {dropRoute,partMaskUrl,partsAt,prepareDrop,readParts,readPoint,restingAt,sendDrop,type DropContext,type PartMap,type PointerSpot} from "../canvas/material-drop";
+import {dropRoute,partMaskReady,partMaskUrl,partsAt,prepareDrop,readParts,readPoint,restingAt,sendDrop,type DropContext,type PartMap,type PointerSpot} from "../canvas/material-drop";
 import {isWholeLevel} from "../canvas/useMaterialDrop";
 import {finishDrop} from "../canvas/drop-resume";
 
@@ -48,7 +48,7 @@ export function MaterialDropTarget({assetId,children,call,workspaceId,projectId,
     const level=map&&list.length?await firstLevel(assetThumbUrl(workspaceId,assetId),map,list):0,part=list[level];
     if(!map||part===undefined){onError("No part of the picture was found there. Drop the material on the part itself.");return;}
     /* The part glitters while the drop is made (the canvas's placeholder). */
-    setBusy(partMaskUrl(`${assetId}@drop`,map,part));
+    setBusy(await partMaskReady(`${assetId}@drop`,map,part));
     let runId:string|undefined;
     try{
       /* A saved material is used where it is (a library picture of any project: server/library-assets.ts), never copied. */
@@ -60,10 +60,12 @@ export function MaterialDropTarget({assetId,children,call,workspaceId,projectId,
     }catch(error){onError((error as Error).message);}finally{setBusy(null);if(runId)onStitching(runId,false);onSent();}
   };
   const map=hover?.point&&partsAt(hover.point,hover.u,hover.v,0).includes(0)?hover.point:hover?.map,list=hover&&map?partsAt(map,hover.u,hover.v):[];
+  /* Lit masks are made in the part worker; the last one stays lit until the next is made. */
+  const lit=useRef<string>();
   const part=map&&list.length?list[firstLevelNow(assetThumbUrl(workspaceId,assetId),map,list,()=>setEdgesRead(n=>n+1))??0]:undefined;
   return <div ref={box} className="cf-simple__drop" onDragOver={over} onDragLeave={event=>{if(!box.current?.contains(event.relatedTarget as Node)){setHover(null);asked.current=null;}}} onDrop={event=>void drop(event)}>
     {children}
-    {hover&&(map&&part!==undefined?<WorkbenchMaskOverlay mask={partMaskUrl(`${assetId}@${hover.point===map?`${hover.u.toFixed(3)},${hover.v.toFixed(3)}`:"grid"}`,map,part)} at={{x:hover.u,y:hover.v}} label="Drop on this part"/>
+    {hover&&(map&&part!==undefined?<WorkbenchMaskOverlay mask={lit.current=partMaskUrl(`${assetId}@${hover.point===map?`${hover.u.toFixed(3)},${hover.v.toFixed(3)}`:"grid"}`,map,part,()=>setEdgesRead(n=>n+1))??lit.current} at={{x:hover.u,y:hover.v}} label="Drop on this part"/>
       :<WorkbenchMaskOverlay at={{x:hover.u,y:hover.v}} label="Finding the parts"/>)}
     {busy&&<WorkbenchMaskOverlay mask={busy} photo={assetUrl(workspaceId,assetId)} pending/>}
   </div>;

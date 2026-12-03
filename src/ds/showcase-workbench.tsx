@@ -1,6 +1,6 @@
 import {useState,type ReactNode} from "react";
 import {Box,Clapperboard,Download,Info,MousePointer2,Pipette,Plus,Redo2,Rotate3d,Sparkles,SquareDashed,StickyNote,Undo2,WandSparkles} from "lucide-react";
-import {IconButton,InlineSelect,ItemList,ListItem,RenameText,Meta,PillMenu,PromptField,WorkbenchBar,WorkbenchBlock,WorkbenchCorner,WorkbenchDivider,WorkbenchFrame,WorkbenchFolder,WorkbenchPreview,WorkbenchMedia,WorkbenchMenu,WorkbenchNote,WorkbenchText,WorkbenchSketch,WorkbenchNoteColors,WorkbenchMaskOverlay,WorkbenchTip,WorkbenchAspectGrid,WorkbenchRow,WorkbenchStage,WorkbenchSwatch,WorkbenchTool,WorkbenchToolbar,WorkbenchWires,type WorkbenchView,type NoteColor} from "./index";
+import {IconButton,InlineSelect,ItemList,ListItem,RenameText,Meta,PillMenu,PromptField,WorkbenchBar,WorkbenchBlock,WorkbenchCorner,WorkbenchDivider,WorkbenchFar,WorkbenchFrame,WorkbenchFolder,WorkbenchPreview,WorkbenchMedia,WorkbenchMenu,WorkbenchNote,WorkbenchText,WorkbenchSketch,WorkbenchNoteColors,WorkbenchMaskOverlay,WorkbenchTip,WorkbenchAspectGrid,WorkbenchRow,WorkbenchStage,WorkbenchSwatch,WorkbenchTool,WorkbenchToolbar,WorkbenchWires,type WorkbenchView,type NoteColor} from "./index";
 import {QrCode} from "./QrCode";
 import {PhoneLink} from "./PhoneLink";
 import {MaterialTray} from "./MaterialTray";
@@ -13,7 +13,7 @@ type SectionFrame=(props:{title:string;children:ReactNode})=>ReactNode;
 const STILL="/examples/landing/jump.webp";
 
 export function WorkbenchDemos({Section}:{Section:SectionFrame}){
-  return <Section title="Workbench canvas (rule 81): WorkbenchStage, WorkbenchBar, WorkbenchFrame, WorkbenchBlock, WorkbenchWires, WorkbenchMenu, WorkbenchNote, WorkbenchText, WorkbenchSketch, WorkbenchSketchPad, WorkbenchNoteColors, WorkbenchMaskOverlay, WorkbenchTip, WorkbenchAspectGrid, WorkbenchSwatch, WorkbenchFloat, QrCode (Upload from phone), MaterialTray (the material library)"><div className="ds-wb-demo"><Demo/></div></Section>;
+  return <Section title="Workbench canvas (rule 81): WorkbenchStage, WorkbenchBar, WorkbenchFrame, WorkbenchFar, WorkbenchBlock, WorkbenchWires, WorkbenchMenu, WorkbenchNote, WorkbenchText, WorkbenchSketch, WorkbenchSketchPad, WorkbenchNoteColors, WorkbenchMaskOverlay, WorkbenchTip, WorkbenchAspectGrid, WorkbenchSwatch, WorkbenchFloat, QrCode (Upload from phone), MaterialTray (the material library)"><div className="ds-wb-demo"><Demo/></div></Section>;
 }
 
 function Demo(){
@@ -77,6 +77,9 @@ function Demo(){
     {/* Groups (Ctrl+G): a grey outline with a folder in the name chip; folded, a small folder that double-click opens. */}
     <WorkbenchFrame x={-260} y={-20} w={220} h={180} kind="section" group="open" name="Lamp studies" label="Lamp studies"><span/></WorkbenchFrame>
     <WorkbenchFrame x={-260} y={220} w={200} h={150} kind="section" group="folded" name="Materials" label="Materials"><WorkbenchFolder count={6}/></WorkbenchFrame>
+    {/* Seen from far (zoomed out under ~128 px a card): a block and a 3D card keep only their icon and title. */}
+    <WorkbenchFrame x={-560} y={380} w={320} h={220} kind="block" far label="Modify, seen from far"><WorkbenchFar icon={<WandSparkles size={16}/>} title="Modify"/></WorkbenchFrame>
+    <WorkbenchFrame x={-220} y={380} w={220} h={220} far label="3D card, seen from far"><WorkbenchFar icon={<Box size={16}/>} title="Lamp"/></WorkbenchFrame>
     <WorkbenchFrame x={420} y={300} w={170} h={40} label="Note colours"><WorkbenchToolbar label="Note tools"><WorkbenchNoteColors value={noteColor} onChange={setNoteColor}/></WorkbenchToolbar></WorkbenchFrame>
   </WorkbenchStage>;
 }

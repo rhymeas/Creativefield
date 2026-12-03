@@ -18,6 +18,7 @@ import {elementInputsSchema} from "./element-inputs";
 import {deleteLibraryAsset} from "./asset-deletion";
 import {inspectGlb} from "../src/team/three-d/glb-document";
 import {deleteRun} from "./runs";
+import {markUsed,noteWritten,startThumbSweeps,thumbsRoot} from "./thumb-cache";
 import {guestsOnly} from "./cloud-keys";
 import {measuredMediaFacts,probeVideo} from "./media";
 
@@ -43,27 +44,36 @@ async function smallCopySlot<T>(work:()=>Promise<T>):Promise<T>{
   smallCopyJobs++;
   try{return await work();}finally{smallCopyJobs--;smallCopyWaiting.shift()?.();}
 }
-/** A WebP copy of a picture at most `width` wide, written once. The copy is named by the workspace, the stored file
+/** The widths a picture is served at besides its original (the board's picture pyramid,). */
+export const COPY_WIDTHS=["64","160","320","640","1280","2560"] as const;
+/** A WebP copy of a picture at most `width` wide, written once. Copies under 640 are made from the 640 copy, so a
+    zoomed-out board of thousands of pictures decodes each original once, not once per size. The copy is named by the workspace, the stored file
     and that file's size and time, so it can never stand in for another workspace's or a replaced file's picture.
     Only real PNG, JPEG and WebP data of a sane size is decoded. */
 function smallCopy(file:string,workspaceId:string,storageKey:string,width:number):Promise<string>{
   return (async()=>{
     const info=await stat(file);
     const name=createHash("sha256").update(`${storageKey}|${info.size}|${info.mtimeMs}`).digest("hex").slice(0,32);
-    const dir=nodePath.resolve(process.env.COMFYFIELD_HOME?.trim()||".comfyfield","thumbs",workspaceId),target=nodePath.join(dir,`${name}-${width}.webp`);
+    const dir=nodePath.join(thumbsRoot(),workspaceId),target=nodePath.join(dir,`${name}-${width}.webp`);
     let pending=smallCopies.get(target);
     if(!pending){
-      pending=smallCopySlot(async()=>{
+      pending=(async()=>{
         if(await stat(target).then(()=>true,()=>false))return target;
-        await mkdir(dir,{recursive:true});
-        const {default:sharp}=await import("sharp"),options={limitInputPixels:120_000_000,failOn:"error" as const,sequentialRead:true};
-        const format=(await sharp(file,options).metadata()).format;
-        if(format!=="png"&&format!=="jpeg"&&format!=="webp")throw new Error("not a supported picture");
-        const part=`${target}.${process.pid}.part`;
-        await sharp(file,options).rotate().resize({width,withoutEnlargement:true}).webp({quality:80}).toFile(part);
-        await rename(part,target);
-        return target;
-      });
+        /* Asked for before taking a decode slot: the 640 copy needs one of its own. */
+        const source=width<640?await smallCopy(file,workspaceId,storageKey,640):file;
+        return smallCopySlot(async()=>{
+          await mkdir(dir,{recursive:true});
+          const {default:sharp}=await import("sharp"),options={limitInputPixels:120_000_000,failOn:"error" as const,sequentialRead:true};
+          const format=(await sharp(source,options).metadata()).format;
+          if(format!=="png"&&format!=="jpeg"&&format!=="webp")throw new Error("not a supported picture");
+          const part=`${target}.${process.pid}.part`;
+          /* Large copies stand in for the original up close, so they keep more detail. */
+          await sharp(source,options).rotate().resize({width,withoutEnlargement:true}).webp({quality:width>=1280?90:80}).toFile(part);
+          await rename(part,target);
+          noteWritten((await stat(target)).size);
+          return target;
+        });
+      })();
       smallCopies.set(target,pending);
       void pending.catch(()=>{}).finally(()=>smallCopies.delete(target));
     }
@@ -156,6 +166,7 @@ async function ownedAssets(client: PoolClient, workspaceId: string, ids: string[
 }
 
 export async function resourceRoutes(app: FastifyInstance, pool: Pool, store: DiskStore) {
+  startThumbSweeps();
   app.get(`${base}/projects`, async request => {
     const { workspaceId } = ws.parse(request.params); await member(pool,request,workspaceId);
     return (await pool.query("SELECT id,name,description,created_at,updated_at FROM projects WHERE workspace_id=$1 ORDER BY updated_at DESC", [workspaceId])).rows;
@@ -297,12 +308,13 @@ export async function resourceRoutes(app: FastifyInstance, pool: Pool, store: Di
     /* A released file lives in the guest's browser only; its row stays until the workspace goes. */
     const file=await store.file(workspaceId,asset.storage_key).catch(()=>null);
     if(!file)throw new HttpError(404,"This file is kept in your browser.");
-    const query=z.object({download:z.enum(["1"]).optional(),w:z.enum(["640"]).optional()}).strict().parse(request.query);
-    /* Tiles ask for a small copy (?w=640): a feed of full-size originals costs the browser about a gigabyte of
+    const query=z.object({download:z.enum(["1"]).optional(),w:z.enum(COPY_WIDTHS).optional()}).strict().parse(request.query);
+    /* Tiles ask for a small copy (?w=640; the board any of COPY_WIDTHS): a feed of full-size originals costs the browser about a gigabyte of
        decoded pictures. Made once per file, kept on disk, and the original is the fallback for anything sharp
        cannot read. A file never changes under its id, so the browser may keep the small copy for good. */
     if(query.w&&!query.download&&/^image\/(png|jpeg|webp)$/.test(asset.content_type)){
       const small=await smallCopy(file,workspaceId,asset.storage_key,Number(query.w)).catch(()=>undefined);
+      if(small)markUsed(small);
       if(small)return reply.header("Content-Type","image/webp").header("Cache-Control","private, max-age=31536000, immutable").header("Content-Length",(await stat(small)).size).send(createReadStream(small));
     }
     const size=(await stat(file)).size;

@@ -17,8 +17,17 @@ export function visibleItems<T extends Box&{id:string}>(items:readonly T[],rect:
   return items.filter(item=>keep.has(item.id)||meets(item,rect));
 }
 
-/** The server's small copy is 640 px wide; used while the picture is shown at or below that many device pixels. */
+/** Under this many screen pixels wide a card is seen from far (WorkbenchFar): its fields could not be read anyway. */
+export const FAR_PX=128;
+export const seenFar=(item:{w:number},zoom:number)=>item.w*zoom<FAR_PX;
+
+/** The picture pyramid: the server keeps WebP copies at these widths, each made once and cached for good. */
+export const COPY_WIDTHS=[64,160,320,640,1280,2560] as const;
 export const SMALL_COPY=640;
+/** The smallest copy at least as wide as the picture is shown, in device pixels; the original above the largest. */
 export function pictureSrc(base:string,shownWidth:number,devicePixelRatio=1){
-  return shownWidth*devicePixelRatio<=SMALL_COPY?`${base}${base.includes("?")?"&":"?"}w=${SMALL_COPY}`:base;
+  const need=shownWidth*devicePixelRatio,width=COPY_WIDTHS.find(w=>w>=need);
+  return width?`${base}${base.includes("?")?"&":"?"}w=${width}`:base;
 }
+/** Whether a src is the picture's original file (its natural size is the picture's size). */
+export const isOriginal=(src:string)=>!/[?&]w=\d+/.test(src);

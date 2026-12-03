@@ -1,8 +1,9 @@
 /** The picture side of part-level.ts in the browser: a picture's edges are read once (its small copy, at the level
  *  grid) and kept, and each part map's first level is worked out once. Shared by the canvas material drop and the Simple
  *  chat's, so both light the same part first. */
-import {edgeStrength,firstRealLevel,labOf,levelGrid} from "./part-level";
+import {edgeStrength,labOf,levelGrid} from "./part-level";
 import type {PartMap} from "./part-map";
+import {workFirstLevel} from "./part-work";
 
 const KEEP=24;
 const loading=new Map<string,Promise<Float32Array|undefined>>(),ready=new Map<string,Float32Array>();
@@ -32,22 +33,29 @@ export function pictureEdges(url:string,grid:number):Promise<Float32Array|undefi
   return made;
 }
 
-const firsts=new WeakMap<PartMap,Map<string,number>>();
-/** The level to light first (an index into `list`), when the picture's edges are already read; otherwise undefined,
- *  and they are read now (`onReady` hears when). */
+const firsts=new WeakMap<PartMap,Map<string,number|Promise<number>>>();
+/** The first level of `list` once its picture's edges are read: from the cache, else worked out (in the part worker). */
+function workOut(url:string,map:PartMap,list:readonly number[],grid:number,edges:Float32Array):number|Promise<number>{
+  let known=firsts.get(map);if(!known){known=new Map();firsts.set(map,known);}
+  const key=list.join(","),had=known.get(key);if(had!==undefined)return had;
+  /* Worked out in the part worker (part-work.ts): 100-280 ms per new map on the page's thread made a carried material stutter. */
+  const picture=`${grid}|${url}`,pending=workFirstLevel(picture,map,list,grid,edges,colours.get(picture)).then(first=>{known!.set(key,first);return first;});
+  known.set(key,pending);
+  return pending;
+}
+/** The level to light first (an index into `list`) when it is known; otherwise undefined while the picture's edges are
+ *  read or the level is worked out (`onReady` hears when). */
 export function firstLevelNow(url:string,map:PartMap,list:readonly number[],onReady?:()=>void):number|undefined{
   if(list.length<2)return 0;
   const grid=levelGrid(map.size),edges=ready.get(`${grid}|${url}`);
   if(!edges){void pictureEdges(url,grid).then(made=>{if(made)onReady?.();});return undefined;}
-  let known=firsts.get(map);if(!known){known=new Map();firsts.set(map,known);}
-  const key=list.join(",");
-  let first=known.get(key);
-  if(first===undefined){first=firstRealLevel(map,list,edges,grid,colours.get(`${grid}|${url}`));known.set(key,first);}
-  return first;
+  const first=workOut(url,map,list,grid,edges);
+  if(typeof first==="number")return first;
+  void first.then(()=>onReady?.());return undefined;
 }
-/** The same, waiting for the edges: for a drop that is let go before they were read. */
+/** The same, waiting for the edges and the judgement: for a drop that is let go before they were ready. */
 export async function firstLevel(url:string,map:PartMap,list:readonly number[]):Promise<number>{
   if(list.length<2)return 0;
-  await pictureEdges(url,levelGrid(map.size));
-  return firstLevelNow(url,map,list)??0;
+  const grid=levelGrid(map.size),edges=await pictureEdges(url,grid);
+  return edges?workOut(url,map,list,grid,edges):0;
 }

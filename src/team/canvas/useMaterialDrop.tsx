@@ -16,7 +16,7 @@ import {assetThumbUrl,assetUrl,workspacePath,type Call,type Run,type Worker} fro
 import {firstLevel,firstLevelNow} from "../../image/part-edges";
 import {isMedia,itemById,placeResults,updateItem,type Board,type DropRecord,type MediaItem} from "./board";
 import {uploadAsset} from "./boards-api";
-import {dropRoute,partMaskUrl,partsAt,prepareDrop,readParts,readPoint,restingAt,sendDrop,warmParts,type DropContext,type PartMap,type PointerSpot,type PreparedDrop} from "./material-drop";
+import {dropRoute,partMaskReady,partMaskUrl,partsAt,prepareDrop,readParts,readPoint,restingAt,sendDrop,warmParts,type DropContext,type PartMap,type PointerSpot,type PreparedDrop} from "./material-drop";
 import {markedDrops,preparedOf,stitchRun,unmarkDrop} from "./drop-resume";
 import {waitForRun} from "./subject";
 import {dropStageText,stageOfRun,type DropStage} from "./drop-stage";
@@ -130,7 +130,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
   const preciseLit=(h:Hover,p:Point)=>{
     const last=Math.max(0,p.map.count-1),target=targetOf(p.target);
     if(h.stepped||!target)return Math.min(h.level,last);
-    return firstLevelNow(assetThumbUrl(workspaceId,target.assetId),p.map,Array.from({length:p.map.count},(_,k)=>k))??0;
+    return firstLevelNow(assetThumbUrl(workspaceId,target.assetId),p.map,Array.from({length:p.map.count},(_,k)=>k),()=>setEdgesRead(n=>n+1))??0;
   };
   /* A picture's edges arrive once (part-edges.ts): the lit level is worked out again then. */
   const [,setEdgesRead]=useState(0);
@@ -290,8 +290,13 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
   }
 
   /* A waiting drop: Enter applies it, Escape cancels it, Tab and Shift+Tab widen and narrow it, another carry replaces it. */
-  const proposalMask=(p:Proposal)=>partMaskUrl(p.key,p.map,p.list[p.level]);
-  const apply=()=>{if(!proposal)return;setProposal(null);proposal.apply(proposal.list[proposal.level],proposalMask(proposal),isWholeLevel(proposal.list.length,proposal.level));};
+  /* Lit masks are made in the part worker (material-drop.ts partMaskUrl): until a new one is made, the last one lit on the
+     same picture stays, so the overlay never blinks off while the pointer moves. */
+  const lastLit=useRef<{target:string;url:string}|null>(null);
+  const shownMask=(target:string,url:string|undefined)=>{if(url){lastLit.current={target,url};return url;}return lastLit.current?.target===target?lastLit.current.url:undefined;};
+  const proposalMask=(p:Proposal)=>shownMask(p.target,partMaskUrl(p.key,p.map,p.list[p.level],()=>setEdgesRead(n=>n+1)));
+  const apply=()=>{if(!proposal)return;setProposal(null);const p=proposal,part=p.list[p.level];
+    void partMaskReady(p.key,p.map,part).then(mask=>p.apply(part,mask,isWholeLevel(p.list.length,p.level)));};
   const widen=(level:number)=>setProposal(p=>p&&{...p,level:Math.max(0,Math.min(level,p.list.length-1))});
   useEffect(()=>{
     if(!proposal)return;
@@ -315,7 +320,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     }
     if(hover?.target!==item.id)return waiting.length?waiting:null;
     const at={x:hover.u,y:hover.v},read=reads[item.assetId],now=active(hover),list=now?.list??[],part=list.length?list[levelOf(hover,now)]:undefined;
-    const lit=now&&part!==undefined?<WorkbenchMaskOverlay key="lit" mask={partMaskUrl(now.key,now.map,part)} at={at} label="Drop on this part"/>
+    const lit=now&&part!==undefined?<WorkbenchMaskOverlay key="lit" mask={shownMask(item.id,partMaskUrl(now.key,now.map,part,()=>setEdgesRead(n=>n+1)))} at={at} label="Drop on this part"/>
       :read?.state==="ready"?<WorkbenchMaskOverlay key="lit" at={at} label="No part here" fill={false}/>
       :<WorkbenchMaskOverlay key="lit" at={at} label="Finding the parts"/>;
     return <>{waiting}{lit}</>;

@@ -3,7 +3,8 @@
  *  at that point (detail, part, whole). A worker without the sidecar answers 404: then the named concepts run as before.
  *  Moved out of ImageEditor.tsx (its object analysis) so the editor stays the composer. */
 import {workspacePath,type Run} from "../../team/api";
-import {guideFromSource,guideFromUrl,mapFromBlob,partAlpha,type PartMap} from "../part-map";
+import {guideFromSource,guideFromUrl,partAlpha,type PartMap} from "../part-map";
+import {workMapFromBlob} from "../part-work";
 import {assetUrl} from "../../team/api";
 import {blankCanvas,loadBitmap} from "./bitmaps";
 import {renderDoc} from "./render";
@@ -15,7 +16,7 @@ type PartScope={workspaceId:string;projectId:string;workerId:string};
 async function readMap(scope:PartScope,path:"part-grid"|"part-grid/point",body:Record<string,unknown>):Promise<PartMap|undefined>{
   const response=await fetch(`/api/v1${workspacePath(scope.workspaceId,path)}`,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({projectId:scope.projectId,workerId:scope.workerId,...body})}).catch(()=>undefined);
-  return response?.ok?mapFromBlob(await response.blob()).catch(()=>undefined):undefined;
+  return response?.ok?workMapFromBlob(await response.blob()).catch(()=>undefined):undefined;
 }
 /** One part of a map as a FotoField region at the picture's size (white, its alpha the part, edges smoothed). */
 export function regionOf(map:PartMap,part:number,width:number,height:number,label?:string):ObjectRegion{

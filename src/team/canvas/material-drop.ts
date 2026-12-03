@@ -17,8 +17,8 @@ import {assetUrl,postRun,workspacePath,type Call,type Run,type Worker} from "../
 import {composerReadyWorker} from "../state";
 import {uploadAsset} from "./boards-api";
 import {waitForRun} from "./subject";
-import {guideFromUrl,mapFromBlob,partBox,partPixels,partShape,type PartMap} from "../../image/part-map";
-import {partOutline} from "../../image/part-outline";
+import {guideFromUrl,partBox,partPixels,type PartMap} from "../../image/part-map";
+import {workMapFromBlob,workPartMask} from "../../image/part-work";
 /* The part map itself lives in src/image/part-map.ts (FotoField reads it too). */
 export {partMapFromPixels,partsAt,partPixels,partsInOrder,partBox,mapFromBlob,type PartMap} from "../../image/part-map";
 
@@ -82,7 +82,7 @@ export async function readParts(context:DropContext,assetId:string):Promise<Part
     if(!packed)return undefined;
     blob=await (await fetch(assetUrl(context.workspaceId,packed),{credentials:"same-origin"})).blob();
   }
-  const map=await mapFromBlob(blob);
+  const map=await workMapFromBlob(blob);
   map.guide=map.size===512?await guide:await guideFromUrl(url,map.size);
   return map;
 }
@@ -102,7 +102,7 @@ export async function readPoint(context:DropContext,assetId:string,u:number,v:nu
   const url=assetUrl(context.workspaceId,assetId),guide=guideFromUrl(url,1024);
   const response=await fetch(`/api/v1${workspacePath(context.workspaceId,"part-grid/point")}`,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({projectId:context.projectId,assetId,workerId:route.workerId,u,v})}).catch(()=>undefined);
-  const map=response?.ok?await mapFromBlob(await response.blob()).catch(()=>undefined):undefined;
+  const map=response?.ok?await workMapFromBlob(await response.blob()).catch(()=>undefined):undefined;
   if(map)map.guide=map.size===1024?await guide:await guideFromUrl(url,map.size);
   return map;
 }
@@ -110,25 +110,23 @@ export async function readPoint(context:DropContext,assetId:string,u:number,v:nu
 /** How far the lit part reaches past the part, in pixels of a 1024 map. Its edge is the drawn path's own anti-aliasing,
  *  one pixel, with no blur (user 2026-12-03: "the quick selector softness just 1px, no roundness"). */
 export const PREVIEW_GROW=1;
-/** One part as a white-on-black data URL for the lit part (made once per part). */
-const hoverMasks=new Map<string,string>();
-export function partMaskUrl(key:string,map:PartMap,part:number){
-  const id=`${key}:${part}`;let url=hoverMasks.get(id);
-  if(!url){
-    /* Drawn from the part's outline (part-outline.ts: straight runs and real corners, no pixel steps; user 2026-12-03:
-       a coarse map's steps showed on a lampshade), at least 1024 a side whatever the map's size, one pixel past the
-       part (a stroke with sharp joins), its edge only the path's anti-aliasing. */
-    const side=Math.max(1024,map.size),scale=side/map.size,px=side/1024;
-    const canvas=document.createElement("canvas");canvas.width=canvas.height=side;const c=canvas.getContext("2d")!;
-    c.fillStyle="#000";c.fillRect(0,0,side,side);
-    c.beginPath();
-    for(const loop of partOutline(partShape(map,part),map.size)){c.moveTo(loop[0]*scale,loop[1]*scale);for(let i=2;i<loop.length;i+=2)c.lineTo(loop[i]*scale,loop[i+1]*scale);c.closePath();}
-    c.fillStyle=c.strokeStyle="#fff";c.lineJoin="miter";c.lineWidth=2*PREVIEW_GROW*px;
-    c.fill("evenodd");c.stroke();
-    url=canvas.toDataURL("image/png");hoverMasks.set(id,url);
-    /* Precise parts make one mask per resting point: the oldest go. */
-    while(hoverMasks.size>96)hoverMasks.delete(hoverMasks.keys().next().value!);}
-  return url;
+/** One part as a white-on-black PNG for the lit part (part-mask-draw.ts), made once per part in the part worker. */
+const hoverMasks=new Map<string,{url?:string;made:Promise<string>}>();
+export function partMaskReady(key:string,map:PartMap,part:number):Promise<string>{
+  const id=`${key}:${part}`,had=hoverMasks.get(id);if(had)return had.made;
+  const entry:{url?:string;made:Promise<string>}={made:workPartMask(map,part,PREVIEW_GROW).then(blob=>entry.url=URL.createObjectURL(blob))};
+  hoverMasks.set(id,entry);
+  void entry.made.catch(()=>hoverMasks.delete(id));
+  /* Precise parts make one mask per resting point: the oldest go, and their files with them. */
+  while(hoverMasks.size>96){const [old,gone]=hoverMasks.entries().next().value!;hoverMasks.delete(old);void gone.made.then(url=>URL.revokeObjectURL(url),()=>{});}
+  return entry.made;
+}
+/** The lit part's mask when it is made; otherwise undefined while it is made (`onReady` hears when). The page never
+ *  waits for it: about half a second of work per part ran in the render before (user 2026-12-03: drags froze). */
+export function partMaskUrl(key:string,map:PartMap,part:number,onReady?:()=>void):string|undefined{
+  const entry=hoverMasks.get(`${key}:${part}`);if(entry?.url)return entry.url;
+  void partMaskReady(key,map,part).then(()=>onReady?.(),()=>{});
+  return undefined;
 }
 
 const pngFile=async(canvas:OffscreenCanvas,name:string)=>new File([await canvas.convertToBlob({type:"image/png"})],name,{type:"image/png"});

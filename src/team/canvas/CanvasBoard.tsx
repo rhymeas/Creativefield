@@ -2,8 +2,8 @@
  *  canvas; blocks wired to them; results land to the right. Everything a block runs is an ordinary run of the shared
  *  pipeline (`blocks.ts`), filed under this board, so it is also in the Library and in Jobs. */
 import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,type PointerEvent as ReactPointerEvent} from "react";
-import {ArrowLeft,Gem,PencilLine,BookmarkPlus,MoreHorizontal,Type,CircleHelp,Copy,Download,Info,LayoutGrid,Maximize2,Pipette,Scissors,Trash2,MousePointer2,Plus,Redo2,SquareDashed,StickyNote,Undo2,ImageDown} from "lucide-react";
-import {ContextMenu,MaterialTray,MenuButton,RenameText,ShortcutSheet,type ShortcutGroup,WorkbenchTip,WorkbenchText,WorkbenchSketch,WorkbenchSketchPad,TextField,ResultSlot,SparkleLoader,chooseDeviceFiles,WorkbenchMedia,Button,Dialog,EmptyState,IconButton,Meta,Notice,PillMenu,ShimmerText,WorkbenchBar,WorkbenchCorner,WorkbenchDivider,WorkbenchFrame,WorkbenchMarquee,WorkbenchMaskOverlay,WorkbenchFloat,WorkbenchFolder,WorkbenchMenu,WorkbenchNote,WorkbenchNoteColors,WorkbenchStage,WorkbenchSwatch,WorkbenchTool,WorkbenchToolbar,WorkbenchWires,MediaViewer,fitView,toScreen,toWorld,zoomAt,type WorkbenchView,type WorkbenchWire,type WorkbenchPorts} from "../../ds";
+import {ArrowLeft,Box as Box3D,Gem,PencilLine,BookmarkPlus,MoreHorizontal,Type,CircleHelp,Copy,Download,Info,LayoutGrid,Maximize2,Pipette,Scissors,Trash2,MousePointer2,Plus,Redo2,SquareDashed,StickyNote,Undo2,ImageDown} from "lucide-react";
+import {ContextMenu,MaterialTray,MenuButton,RenameText,ShortcutSheet,type ShortcutGroup,WorkbenchTip,WorkbenchText,WorkbenchSketch,WorkbenchSketchPad,TextField,ResultSlot,SparkleLoader,chooseDeviceFiles,WorkbenchMedia,Button,Dialog,EmptyState,IconButton,Meta,Notice,PillMenu,ShimmerText,WorkbenchBar,WorkbenchCorner,WorkbenchDivider,WorkbenchFar,WorkbenchFrame,WorkbenchMarquee,WorkbenchMaskOverlay,WorkbenchFloat,WorkbenchFolder,WorkbenchMenu,WorkbenchNote,WorkbenchNoteColors,WorkbenchStage,WorkbenchSwatch,WorkbenchTool,WorkbenchToolbar,WorkbenchWires,MediaViewer,fitView,toScreen,toWorld,zoomAt,type WorkbenchView,type WorkbenchWire,type WorkbenchPorts} from "../../ds";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {assetUrl,postRun,workspacePath,type Call,type Project,type Worker,type Workspace} from "../api";
 import {composerReadyWorker} from "../state";
@@ -17,7 +17,7 @@ import {PictureDetails} from "./PictureDetails";
 import {storyboardRunId,useKeyframeNode} from "./useKeyframeNode";
 import {FOLDER_SIZE,foldGroup,forgetRun,ghostId,groupItems,hiddenInFolders,inside,moveSpot,splitGhosts,type SectionItem} from "./board";
 import {SKETCH_WIDTH_PX,addPoint,sketchFile,strokePath,type Stroke} from "./sketch";
-import {pictureSrc,viewRect,visibleItems} from "./viewport";
+import {isOriginal,pictureSrc,seenFar,viewRect,visibleItems} from "./viewport";
 import {MAX_STYLE_PICTURES,listStyles,markStyleTrained,saveStyle,styleInputs,styleRun,type SavedStyle} from "./styles";
 import {MESH_FORMATS,type MeshFormat} from "../../image/mesh-export";
 import {turntable,viewsFrom3D} from "./PipelineActions";
@@ -548,8 +548,13 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
               :<ResultSlot status={<SparkleLoader size="sm" label="Generating"/>}><ShimmerText>Generating</ShimmerText></ResultSlot>;})()}</WorkbenchFrame>)}
       {visibleItems(b.items,viewRect(view,size()),new Set([...selected,...(drag?.kind==="move"?drag.ids:[])])).filter(item=>!hidden.has(item.id)).map(item=>{
         const resize=canEdit&&!isBlock(item)?(corner:"nw"|"ne"|"sw"|"se",event:ReactPointerEvent<HTMLElement>)=>{checkpoint();setDrag({kind:"resize",id:item.id,corner,start:world(event),box:{x:item.x,y:item.y,w:item.w,h:item.h},keep:isMedia(item)});}:undefined;
-        const isSel=selected.includes(item.id),common={key:item.id,arriving:arriving.has(item.id),onResizeStart:resize,x:item.x,y:item.y,w:item.w,h:item.h,selected:isSel,hovered:hover===item.id&&isBlock(item),onPointerDown:(e:ReactPointerEvent<HTMLDivElement>)=>pressItem(e,item),
+        const isSel=selected.includes(item.id);
+        /* Seen from far: a block or 3D card under ~128 px on screen is its icon and title only; picked or edited items stay whole. */
+        const far=seenFar(item,view.zoom)&&!isSel&&editing!==item.id&&renaming!==item.id;
+        const common={key:item.id,arriving:arriving.has(item.id),onResizeStart:resize,x:item.x,y:item.y,w:item.w,h:item.h,selected:isSel,hovered:hover===item.id&&isBlock(item),onPointerDown:(e:ReactPointerEvent<HTMLDivElement>)=>pressItem(e,item),
           onPointerEnter:()=>setPointerOn(item.id),onPointerLeave:()=>setPointerOn(on=>on===item.id?null:on)};
+        if(isBlock(item)&&far)return <div key={item.id} data-item={item.id}><WorkbenchFrame {...common} far kind="block" label={BLOCKS.find(d=>d.type===item.block)?.label??item.block}>
+          <WorkbenchFar icon={blockIcons[item.block]} title={BLOCKS.find(d=>d.type===item.block)?.label??item.block}/></WorkbenchFrame></div>;
         if(isBlock(item)){
           const wired=inputsOf(b,item.id),inputs=styleInputs(item,pictureInputs(item,wired),styles),task=blockTask(item,inputs),models=task&&task!=="palette"?blockModels(task,ready,inputs):[],model=modelFor(item,inputs);
           /* Only the request locks the arrow: pressing again while takes render adds another take; the takes hold their places. */
@@ -584,14 +589,16 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
             {folded?<WorkbenchFolder count={inside(b,item).length}/>:<span/>}</WorkbenchFrame></div>;
         }
         if(item.kind==="swatch")return <div key={item.id} data-item={item.id}><WorkbenchFrame {...common} kind="swatch" label={item.color}><WorkbenchSwatch color={item.color}/></WorkbenchFrame></div>;
-        return <div key={item.id} data-item={item.id}><WorkbenchFrame {...common} {...rename} kind="media" label={item.name??item.kind} name={item.name??(item.kind==="model"?"3D model":item.kind==="video"?"Video":"Picture")}
+        if(item.kind==="model"&&far)return <div key={item.id} data-item={item.id}><WorkbenchFrame {...common} far kind="media" label={item.name??"3D model"}
+          onDoubleClick={()=>setModel3d(item)}><WorkbenchFar icon={<Box3D size={16}/>} title={item.name??"3D model"}/></WorkbenchFrame></div>;
+        return <div key={item.id} data-item={item.id}><WorkbenchFrame {...common} {...rename} far={far} kind="media" label={item.name??item.kind} name={item.name??(item.kind==="model"?"3D model":item.kind==="video"?"Video":"Picture")}
           /* The size under a frame is for one picked item: with several picked, close frames' sizes ran into the next name. */
-          meta={selected.length>1?undefined:item.kind==="model"?"3D model":pixels[item.assetId]}
+          meta={selected.length>1?undefined:item.kind==="model"?"3D model":lone?.id===item.id&&lonePixels?`${lonePixels.width} × ${lonePixels.height}`:pixels[item.assetId]}
           plus={canEdit?{label:"Connect to a block",onPointerDown:e=>pressPlus(e,item)}:undefined}
           onDoubleClick={()=>item.kind==="model"?setModel3d(item):setViewer(item)}
           carrying={drop.hovering&&drag?.kind==="move"&&drag.ids[0]===item.id}
 >
-          <WorkbenchMedia kind={item.kind} src={item.kind==="image"?pictureSrc(url(item),item.w*view.zoom,window.devicePixelRatio||1):url(item)} label={item.name??item.kind} onSize={(w,h)=>setPixels(p=>p[item.assetId]?p:{...p,[item.assetId]:`${w} × ${h}`})}>{item.kind==="model"&&<Suspense fallback={null}><OrbitPreview url={url(item)} compact camera={item.camera} onCamera={camera=>change(x=>updateItem<MediaItem>(x,item.id,{camera}))}/></Suspense>}</WorkbenchMedia>
+          <WorkbenchMedia kind={item.kind} src={item.kind==="image"?pictureSrc(url(item),item.w*view.zoom,window.devicePixelRatio||1):url(item)} label={item.name??item.kind} onSize={(w,h,src)=>isOriginal(src)&&setPixels(p=>p[item.assetId]?p:{...p,[item.assetId]:`${w} × ${h}`})}>{item.kind==="model"&&<Suspense fallback={null}><OrbitPreview url={url(item)} compact camera={item.camera} onCamera={camera=>change(x=>updateItem<MediaItem>(x,item.id,{camera}))}/></Suspense>}</WorkbenchMedia>
           {drop.overlayFor(item)}
         </WorkbenchFrame></div>;
       })}

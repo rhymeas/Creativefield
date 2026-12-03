@@ -211,6 +211,7 @@
   --note-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 18px rgba(0, 0, 0, 0.28);
   /* Free text on a canvas board is content (a board title, a label), not interface text: one larger size. */
   --text-board: calc(28px * var(--ui-scale));
+  --text-board-far: calc(40px * var(--ui-scale)); /* a block's title when the board is seen from far (WorkbenchFar), in board units */
 }
 
 /* One scale across desktop sizes; the content frame adds breathing room on wider screens. */

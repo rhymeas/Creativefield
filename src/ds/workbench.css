@@ -289,6 +289,15 @@
 .ds-wb-preview[data-count="1"] { grid-template-columns: minmax(0, 1fr); }
 .ds-wb-preview[data-count="2"] { grid-template-rows: minmax(0, 1fr); align-content: center; }
 .ds-wb-preview img { width: 100%; height: 100%; min-height: 0; object-fit: cover; border-radius: var(--radius-canvas-item); }
+/* A block or 3D card seen from far (rule 81): its surface, icon and title in board units and nothing else to lay out. */
+.ds-wb-far {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); width: 100%; height: 100%; box-sizing: border-box; padding: var(--space-4);
+  border-radius: var(--radius-2xl); background: var(--surface-tool); box-shadow: 0 0 0 1px var(--line-hairline); color: var(--text-secondary);
+  font-size: var(--text-board-far); line-height: 1.15; font-weight: var(--weight-medium); text-align: center; overflow: hidden;
+}
+.ds-wb-far > svg { flex: none; width: 1em; height: 1em; }
+.ds-wb-far > span { max-width: 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.ds-wb-frame--media > .ds-wb-far { border-radius: var(--radius-canvas-item); }
 .ds-wb-folder { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); width: 100%; height: 100%; color: var(--text-secondary); }
 .ds-wb-float { position: absolute; z-index: 6; transform: translate(-50%, -100%); }
 .ds-wb-float--below { transform: translate(-50%, 0); }

@@ -112,13 +112,14 @@ export const WorkbenchDivider=()=><span className="ds-wb-bar__divider" aria-hidd
 
 /** One thing on the board at its world box. Selected: the accent outline, its name above, its size below, its
  *  toolbar over it; the + handle on the right edge starts a wire. Labels keep their size at every zoom. */
-export function WorkbenchFrame({x,y,w,h,name,meta,selected,hovered,toolbar,plus,kind="media",onPointerDown,onDoubleClick,onPointerEnter,onPointerLeave,carrying,onHeight,onResizeStart,renaming,onRename,onRenameStart,arriving,group,children,label}:{
+export function WorkbenchFrame({far,x,y,w,h,name,meta,selected,hovered,toolbar,plus,kind="media",onPointerDown,onDoubleClick,onPointerEnter,onPointerLeave,carrying,onHeight,onResizeStart,renaming,onRename,onRenameStart,arriving,group,children,label}:{
   /** A section that is a group (Ctrl+G): a grey outline and a folder in its name chip; folded, a small folder (WorkbenchFolder). */group?:"open"|"folded";
   /** Just landed on the board: it pops in once. */arriving?:boolean;
   /** Renaming: double-click the name (or a section) to edit it in place; Enter or a click away keeps it, Escape keeps the old name. */
   renaming?:boolean;onRenameStart?:()=>void;onRename?:(name:string|null)=>void;
   /** Drag from a corner to resize; without it no corners are drawn (viewers, blocks). */onResizeStart?:(corner:"nw"|"ne"|"sw"|"se",event:ReactPointerEvent<HTMLElement>)=>void;
   /** A block grows with its fields: told its rendered height (world units) so the board can place around it. */onHeight?:(height:number)=>void;
+  /** Seen from far (rule 81): no + handle and no measuring; a block keeps its last height and shows WorkbenchFar. */far?:boolean;
   x:number;y:number;w:number;h:number;name?:string;meta?:ReactNode;selected?:boolean;/** A wire is being dragged over it and may land here. */hovered?:boolean;
   /** Carried onto another picture as a material (rule 81): it fades so the part it will land on shows. */carrying?:boolean;
   toolbar?:ReactNode;plus?:{label:string;onPointerDown:(event:ReactPointerEvent<HTMLButtonElement>)=>void};
@@ -127,12 +128,12 @@ export function WorkbenchFrame({x,y,w,h,name,meta,selected,hovered,toolbar,plus,
 }){
   const own=useRef<HTMLDivElement>(null);
   useEffect(()=>{
-    const el=own.current;if(!el||!onHeight||typeof ResizeObserver==="undefined")return;
+    const el=own.current;if(!el||!onHeight||far||typeof ResizeObserver==="undefined")return;
     /* A hidden or detached frame measures 0: never tell that (the board then refused to save, items.N.h must be > 0). */
     const watch=new ResizeObserver(()=>{if(el.offsetHeight>0)onHeight(el.offsetHeight);});watch.observe(el);return()=>watch.disconnect();
-  },[onHeight]);
-  return <div ref={own} className={cx("ds-wb-frame",`ds-wb-frame--${kind}`)} data-selected={selected||undefined} data-hovered={hovered||undefined} data-carrying={carrying||undefined} data-arriving={arriving||undefined} data-group={group} aria-label={label} role="group"
-    style={kind==="block"?{left:x,top:y,width:w}:{left:x,top:y,width:w,height:h}} onPointerDown={onPointerDown} onDoubleClick={onDoubleClick} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}>
+  },[onHeight,far]);
+  return <div ref={own} className={cx("ds-wb-frame",`ds-wb-frame--${kind}`)} data-far={far||undefined} data-selected={selected||undefined} data-hovered={hovered||undefined} data-carrying={carrying||undefined} data-arriving={arriving||undefined} data-group={group} aria-label={label} role="group"
+    style={kind==="block"&&!far?{left:x,top:y,width:w}:{left:x,top:y,width:w,height:h}} onPointerDown={onPointerDown} onDoubleClick={onDoubleClick} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}>
     {name!==undefined&&(selected||kind==="section"||renaming)&&(renaming&&onRename
       ?<input className="ds-wb-frame__name ds-wb-frame__name--edit ds-wb-fixed" aria-label="Name" autoFocus defaultValue={name} maxLength={120}
         onPointerDown={event=>event.stopPropagation()} onFocus={event=>event.currentTarget.select()}
@@ -145,9 +146,15 @@ export function WorkbenchFrame({x,y,w,h,name,meta,selected,hovered,toolbar,plus,
       onPointerDown={event=>{event.stopPropagation();onResizeStart(corner,event);}}/>)}
     {selected&&meta&&<div className="ds-wb-frame__meta ds-wb-fixed">{meta}</div>}
     {selected&&toolbar&&<div className="ds-wb-frame__toolbar ds-wb-fixed" onPointerDown={event=>event.stopPropagation()}>{toolbar}</div>}
-    {plus&&<button type="button" className="ds-wb-frame__plus ds-wb-fixed" aria-label={plus.label} title={plus.label}
+    {plus&&!far&&<button type="button" className="ds-wb-frame__plus ds-wb-fixed" aria-label={plus.label} title={plus.label}
       onPointerDown={event=>{event.stopPropagation();plus.onPointerDown(event);}}><Plus size={16}/></button>}
   </div>;
+}
+/** A block or 3D card seen from far (rule 81): only its icon and title, in board units, on the card's surface. The board
+ *  draws it when the card is under about 128 px on screen, where its fields could not be read, so a zoomed-out board lays
+ *  out a few elements per card instead of the whole block. */
+export function WorkbenchFar({icon,title}:{icon?:ReactNode;title:string}){
+  return <div className="ds-wb-far">{icon}<span>{title}</span></div>;
 }
 /** A board seen small (the Canvas home, rule 81): up to four of its pictures on the board's dotted ground. */
 export function WorkbenchPreview({srcs,label}:{srcs:readonly string[];label:string}){
@@ -160,14 +167,26 @@ export function WorkbenchFolder({count}:{count:number}){
   return <div className="ds-wb-folder"><Folder size={28} aria-hidden/><Meta>{count===1?"1 item":`${count} items`}</Meta></div>;
 }
 /** What a media item shows: the picture, the clip (muted, looping) or a 3D view. */
-export function WorkbenchMedia({kind,src,label,children,onSize}:{kind:"image"|"video"|"model";src:string;label:string;/** The 3D view, for a model. */children?:ReactNode;/** The picture's pixel size once it has loaded (shown under it when selected). */onSize?:(width:number,height:number)=>void}){
-  /* Decoded off the main thread; the board asks for a small cached copy while the picture is shown small. */
-  if(kind==="image")return <img className="ds-wb-media" src={src} alt={label} draggable={false} decoding="async" loading="lazy" onLoad={event=>onSize?.(event.currentTarget.naturalWidth,event.currentTarget.naturalHeight)}/>;
+export function WorkbenchMedia({kind,src,label,children,onSize}:{kind:"image"|"video"|"model";src:string;label:string;/** The 3D view, for a model. */children?:ReactNode;/** The loaded file's pixel size and src (a smaller copy has its own size). */onSize?:(width:number,height:number,src:string)=>void}){
+  /* Decoded off the main thread; the board asks for the copy that fits the size it is shown at. */
+  if(kind==="image")return <WorkbenchPicture src={src} label={label} onSize={onSize}/>;
   /* Not LazyVideo: its visibility observer does not follow the canvas's transformed world, so the clip never loaded.
      A board holds few clips; each loads its metadata and loops muted. */
   /* A clip rests on its first frame with a play mark and plays while the pointer is over it. */
   if(kind==="video")return <WorkbenchClip src={src} label={label}/>;
   return <div className="ds-wb-media ds-wb-media--model">{children}</div>;
+}
+/** A picture that changes copy (zooming in asks for a larger one) keeps showing the copy it has until the new one is
+ *  decoded, so it sharpens in place instead of going blank. */
+function WorkbenchPicture({src,label,onSize}:{src:string;label:string;onSize?:(width:number,height:number,src:string)=>void}){
+  const [shown,setShown]=useState(src);
+  useEffect(()=>{
+    if(src===shown)return;
+    let alive=true;const next=new Image();next.decoding="async";next.src=src;
+    next.decode().catch(()=>undefined).then(()=>{if(alive)setShown(src);});
+    return()=>{alive=false;};
+  },[src,shown]);
+  return <img className="ds-wb-media" src={shown} alt={label} draggable={false} decoding="async" loading="lazy" onLoad={event=>onSize?.(event.currentTarget.naturalWidth,event.currentTarget.naturalHeight,shown)}/>;
 }
 /** A clip on the board: it rests on its first frame; the round play mark plays it once, inline and muted,
  *  and comes back when it ends or is clicked again. */
