@@ -9,11 +9,13 @@ threads). This process loads its own SAM 3.1 with ComfyUI's code and answers ove
   POST /warm       stage SAM 3.1 on the GPU (a carry started, an edit finished)
   GET  /health
 One worker thread does all model work. After `--idle` seconds unused, SAM 3.1 and the kept encodings leave the GPU so
-renders get the memory back. Started by the node pack (creativefield-part-grid) with ComfyUI's own python:
+renders get the memory back; after `--release` seconds, or sooner when Windows commit runs out, SAM 3.1 leaves RAM too
+(grid.rest_step) and the next part read loads it again. Started by the node pack (creativefield-part-grid) with ComfyUI's own python:
   python -s sidecar.py --comfy <ComfyUI folder> --port 8199
 """
 import argparse
 import asyncio
+import gc
 import hashlib
 import importlib.util
 import io
@@ -28,6 +30,7 @@ options = argparse.ArgumentParser()
 options.add_argument("--comfy", required=True)
 options.add_argument("--port", type=int, default=8199)
 options.add_argument("--idle", type=float, default=180.0)
+options.add_argument("--release", type=float, default=600.0)
 cli = options.parse_args()
 sys.argv = [sys.argv[0]]  # ComfyUI's own argument parser must see none of ours
 sys.path.insert(0, cli.comfy)
@@ -47,9 +50,13 @@ spec.loader.exec_module(grid)
 
 CHECKPOINT = "sam3.1_multiplex_fp16.safetensors"
 KEEP = 8
+KEEP_RAM = 4      # pictures kept in RAM while SAM 3.1 is off the GPU
 logging.basicConfig(level=logging.INFO, format="[part-grid sidecar] %(message)s")
-state = {"model": None, "used": time.time(), "warm": False}
+state = {"model": None, "used": time.time(), "warm": False, "on_gpu": False}
 encodings = OrderedDict()
+# The prompt encoder and mask decoder every kept picture answers points with (grid.keep_light): a few MB that stay
+# when SAM 3.1 leaves the GPU, so a point on a picture already read never waits for the image encoder.
+light = {}
 lock = threading.Lock()
 
 
@@ -73,8 +80,9 @@ def read_parts(data, side, extra):
         picture = np.asarray(Image.open(io.BytesIO(data)).convert("RGB"), dtype=np.float32) / 255.0
         enc = {}
         packed = grid.CreativeFieldPartGrid().run(model(), torch.from_numpy(picture)[None], side, extra, keep=enc)[0]
+        state["on_gpu"] = True
         key = hashlib.sha1(data).hexdigest()
-        encodings[key] = enc
+        encodings[key] = grid.keep_light(enc, light)
         encodings.move_to_end(key)
         while len(encodings) > KEEP:
             encodings.popitem(last=False)
@@ -88,11 +96,18 @@ def read_point(key, x, y):
         if enc is None:
             return None
         encodings.move_to_end(key)
+        # Kept in RAM while a render had the card: only this picture's tensors and the small decoder come back.
+        grid.ready_for_point(enc, light)
+        state["on_gpu"] = True
         return png_of(grid.pack_bits(grid.point_parts(enc, x, y)).cpu())
 
 
 def warm():
+    """Stage SAM 3.1 ahead of a read; not while a render holds the card (False then)."""
     with lock:
+        loaded = state["model"] is not None and state["model"] in comfy.model_management.loaded_models()
+        if not loaded and free_gb() < ROOM_GB:
+            return False
         state["used"] = time.time()
         m = model()
         if m not in comfy.model_management.loaded_models():
@@ -100,22 +115,60 @@ def warm():
         if not state["warm"]:
             grid.CreativeFieldPartGrid().run(m, torch.zeros(1, 64, 64, 3), 4, 0)
             state["warm"] = True
+        state["on_gpu"] = True
+        return True
+
+
+# A render needs the card (2026-12-03: a MiniMax H3 Image edit stages 20 GB and waited 11 minutes at "Model
+# Initializing" while SAM 3.1 sat here): below SHORT free, SAM leaves the GPU once unused for BUSY seconds, and a warm-up
+# does not stage it below ROOM free (the first real read loads it).
+SHORT_GB, ROOM_GB, BUSY_S = 3.0, 6.0, 20.0
+
+
+def free_gb():
+    try:
+        return torch.cuda.mem_get_info()[0] / 2**30
+    except Exception:  # no CUDA: nothing to share
+        return float("inf")
+
+
+def rest_step():
+    loaded, on_gpu = state["model"] is not None, state["on_gpu"]
+    return grid.rest_step(time.time() - state["used"], loaded, on_gpu, free_gb() if loaded and on_gpu else float("inf"),
+                          grid.commit_free_share() if loaded else None, cli.idle, cli.release, BUSY_S, SHORT_GB)
 
 
 def rest():
-    """Give the GPU back after `--idle` seconds unused (renders share the card)."""
+    """Give the GPU back after `--idle` seconds unused, or sooner when a render runs short of memory; give RAM back after
+    `--release` seconds, or sooner when Windows commit runs out."""
     while True:
-        time.sleep(15)
-        if time.time() - state["used"] < cli.idle or state["model"] is None:
+        time.sleep(5)
+        if rest_step() == "keep":
             continue
         with lock:
-            if time.time() - state["used"] < cli.idle:
+            step = rest_step()
+            if step == "keep":
                 continue
-            if encodings or state["model"] in comfy.model_management.loaded_models():
-                encodings.clear()
-                comfy.model_management.unload_all_models()
+            # The pictures already read stay, in RAM (the latest KEEP_RAM, about 64 MB each): their points are answered
+            # again without the image encoder.
+            while len(encodings) > KEEP_RAM:
+                encodings.popitem(last=False)
+            for enc in encodings.values():
+                grid.place_encoding(enc, "cpu")
+            grid.place_light(light, "cpu")
+            comfy.model_management.unload_all_models()
+            comfy.model_management.soft_empty_cache()
+            state["on_gpu"] = False
+            kept = (len(encodings), sum(grid.encoding_mb(e) for e in encodings.values()))
+            if step == "release":
+                state["model"], state["warm"] = None, False
+                gc.collect()
                 comfy.model_management.soft_empty_cache()
-                logging.info("idle: SAM 3.1 left the GPU")
+                # Measured 2026-12-03: 10.8 GB committed after a read, 6.5 GB off the GPU, 4.7 GB released; the rest is the CUDA
+                # runtime, which stays until the process ends.
+                logging.info("idle: SAM 3.1 left RAM (reloads on the next part read); %d pictures kept (%.0f MB)", *kept)
+            else:
+                logging.info("idle: SAM 3.1 left the GPU; %d pictures kept in RAM (%.0f MB)", *kept)
 
 
 async def run_in_worker(fn, *args):
@@ -144,12 +197,13 @@ async def point(request):
 
 
 async def warm_route(_request):
-    await run_in_worker(warm)
-    return web.json_response({"warm": True})
+    staged = await run_in_worker(warm)
+    return web.json_response({"warm": staged}, status=200 if staged else 202)
 
 
 async def health(_request):
-    return web.json_response({"ok": True, "loaded": state["model"] is not None, "kept": len(encodings)})
+    gpu_mb = torch.cuda.memory_allocated() / 2**20 if torch.cuda.is_available() else 0
+    return web.json_response({"ok": True, "loaded": state["model"] is not None, "kept": len(encodings), "on_gpu": state["on_gpu"], "gpu_mb": round(gpu_mb)})
 
 
 @web.middleware

@@ -150,6 +150,9 @@ export type CapabilityManifestV2 = {
   /** This workflow is a finish pass on one of its video inputs: the server records the producing run and
    *  the scale in the invocation, so the library can label the result and pair it with its source. */
   upscaleFinish?: {sourceInput:string; scaleControl:string};
+  /** A blend in the graph set by the source picture's size (src/capabilities/size-blend.ts): the server measures the
+   *  source, the compiler writes the clean share (0 below `sharpenBelowMegapixels`, 1 above `cleanAboveMegapixels`). */
+  sourceSizeBlend?: import("./size-blend").SourceSizeBlend;
   /** "open_crushed_shadows": the server opens the shadows of a still whose blacks are crushed (server/still-tone.ts),
    *  before it is stored, so every later step (video, edit) starts from the toned picture. */
   stillTone?: "open_crushed_shadows";
@@ -222,6 +225,8 @@ export type WorkerInventory = {
   hardware?:WorkerHardware;
   /** Consecutive failed probes; one failure keeps the previous inventory so a blip cannot reject work. */
   probeFailures?:number;
+  /** When it last answered (ISO time): a local worker that died within a day is started again (server/worker-revive.ts). */
+  lastOnlineAt?:string;
 };
 /** Read-only view of one ComfyUI server for the Models page. */
 export type ComfyModelFolder = { name: string; files: string[]; error?: "request_failed" | "invalid_response" };

@@ -18,7 +18,7 @@ export const TASKS: Readonly<Record<TaskId, Task>> = {
   "image.cutout": { label: "Remove background", candidates: ["bg-remove-birefnet"], reason: "BiRefNet cuts the subject out on this computer" },
   "image.angles": { label: "Camera angles", candidates: ["flux2-klein-angles", "qwen-image-21-angles"], reason: "FLUX 3 Klein angles" },
   "image.relight": { label: "Relight", candidates: ["flux2-klein-relight"], reason: "FLUX 3 Klein relight" },
-  "image.upscale": { label: "Upscale image", candidates: ["z-image-2k-upscale", "upscale-image-esrgan"], reason: "Z-Image Turbo 2K: enlarges and adds fine detail" },
+  "image.upscale": { label: "Upscale image", candidates: ["minimax-h3-refine-upscale", "z-image-2k-upscale", "upscale-image-esrgan"], reason: "MiniMax H3 Refine: enlarges to 4, 8, 12 or 20 MP while locking onto the picture" },
   "video.create": { label: "Create video", candidates: ["hyperflow-h3-flash-t2v"], reason: "HyperFlow H3 Flash creates video with sound from a description" },
   "video.from-image": { label: "Picture to video", candidates: ["hyperflow-h3-flash-i2v"], reason: "HyperFlow H3 Flash animates a reference image" },
   "video.first-last": { label: "First and last frame", candidates: ["hyperflow-h3-flash-flf2v"], reason: "HyperFlow H3 Flash animates between two images" },

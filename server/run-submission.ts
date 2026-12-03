@@ -205,8 +205,9 @@ export async function prepareInvocation(client:PoolClient,catalogue:CapabilityBu
   if(Object.keys(resolved.elementInputSnapshots).length)invocation.elementInputSnapshots=resolved.elementInputSnapshots;
   if(imageInputSnapshot)invocation.imageInputSnapshot=imageInputSnapshot;
   /* H3 Image edits and the FLUX edit family keep Picture 1's proportions; the chosen megapixel count
-     becomes the canvas, so the server measures the source once and lets the compiler size it. */
-  if(store&&["minimax-h3-image-edit","flux2-klein-edit","flux2-klein-angles","flux2-klein-relight","qwen-image-21-edit","qwen-image-21-angles","qwen-image-21-masked-edit","fibo2-edit"].includes(bundle.manifest.id)){
+     becomes the canvas, so the server measures the source once and lets the compiler size it. A workflow with a
+     source-size blend (the Z-Image 2K upscale) is measured the same way. */
+  if(store&&(["minimax-h3-image-edit","flux2-klein-edit","flux2-klein-angles","flux2-klein-relight","qwen-image-21-edit","qwen-image-21-angles","qwen-image-21-masked-edit","fibo2-edit"].includes(bundle.manifest.id)||!!bundle.manifest.sourceSizeBlend||bundle.manifest.controls.some(c=>c.id==="megapixels"&&c.sizeChoice))){
     const source=assets.source_image;
     if(source?.storage_key){
       try{

@@ -1,6 +1,6 @@
 import {useState,type ReactNode} from "react";
 import {Folder,Image as ImageIcon,MessageSquare,Plus,Sparkles,SquarePen,Video} from "lucide-react";
-import {Button,CommandBar,Hero,IconButton,ItemList,ListItem,PanelSection,Pill,ProgressRing,ResultTile,SearchField,ThreadLayout,ThreadTurn,ThreadView,Thumb} from "./index";
+import {Button,CommandBar,Hero,IconButton,ItemList,ListItem,PanelSection,Pill,ProgressRing,ResultTile,SearchField,ThreadLayout,ThreadTurn,ThreadView,Thumb,UsageMeter} from "./index";
 
 /* Simple mode (rule 80) for the #ds showcase: the sidebar list, a chat with two turns, and a new chat.
    In its own file so Showcase.tsx does not grow past its size. */
@@ -13,6 +13,11 @@ export function SimpleModeDemos({Section}:{Section:SectionFrame}){
     <Section title="Simple mode chat (rule 80): ThreadLayout, ItemList compact, ThreadView, ThreadTurn"><div className="ds-thread-demo"><ChatDemo/></div></Section>
     <Section title="Simple mode, new chat: Hero question above the free input"><div className="ds-thread-demo"><ThreadView label="New chat" input={<DemoInput/>}
       empty={<Hero title="What do you want to make?" text="Describe a scene, a character, a mood or a style."/>}/></div></Section>
+    {/* A top-bar part kept here so Showcase.tsx does not grow. */}
+    <Section title="Performance meter (rule 85): UsageMeter, opt-in in the account menu"><div style={{display:"flex",justifyContent:"flex-end",alignItems:"flex-end",minHeight:360}}>
+      <UsageMeter summary="GPU 10.8/24 · RAM 31/64 GB" note="Peaks of the whole computer while each workflow ran here, other programs included."
+        sections={[{title:"This computer",rows:[{id:"gpu",name:"NVIDIA GeForce RTX 4090",detail:"ComfyUI holds 9.1 GB",value:"10.8 of 24 GB"},{id:"ram",name:"System RAM",value:"31 of 64 GB"}]},
+          {title:"What workflows used here",rows:[{id:"up",name:"Upscale to 2K, creative",detail:"5 runs · median 26 s · ComfyUI's own 14.2 GB",value:"GPU 20.6 of 24 · RAM 33 GB"}],empty:"Shown after a workflow's first run"}]}/></div></Section>
   </>;
 }
 

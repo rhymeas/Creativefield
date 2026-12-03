@@ -1,3 +1,4 @@
+import {IMAGE_MODEL_BAKEOFF} from "./image-model-bakeoff";
 import {CANVAS_MODE} from "./canvas-mode";
 import {FILM_STUDIO_SIMPLE_CHAT} from "./film-studio-simple-chat";
 import {CREATE_VIDEO_GUIDE,EFFECTS_GUIDE,FILM_STUDIO_GUIDE} from "./guides";
@@ -9,6 +10,6 @@ import type {JournalPost} from "./types";
 export type {JournalPost} from "./types";
 
 /** The journal on the landing page, newest and most important first. */
-export const JOURNAL: JournalPost[] = [CANVAS_MODE, FILM_STUDIO_SIMPLE_CHAT, MINIATURE_SET, THE_LAST_CROSSING, MAYA_HEIST, FILM_STUDIO_GUIDE, EFFECTS_GUIDE, CREATE_VIDEO_GUIDE];
+export const JOURNAL: JournalPost[] = [IMAGE_MODEL_BAKEOFF, CANVAS_MODE, FILM_STUDIO_SIMPLE_CHAT, MINIATURE_SET, THE_LAST_CROSSING, MAYA_HEIST, FILM_STUDIO_GUIDE, EFFECTS_GUIDE, CREATE_VIDEO_GUIDE];
 
 export const journalPost = (slug: string) => JOURNAL.find(post => post.slug === slug);

@@ -1,5 +1,7 @@
 import {readFileSync} from "node:fs";
 import path from "node:path";
+import type {CommitState} from "./commit-charge";
+export {commitState} from "./commit-charge";
 /* Memory guard for ComfyUI workers. It never touches how ComfyUI is started: it only reads /system_stats and /queue
    and calls /free. Runs start only while enough system RAM is free, and models are unloaded after a quiet spell.
    A Comfy Cloud worker keeps its own memory, so the guard sends it nothing at all. */
@@ -19,6 +21,25 @@ export function idleUnloadMs(raw: string | undefined = process.env.COMFYFIELD_ID
   return raw !== undefined && raw.trim() !== "" && Number.isFinite(minutes) && minutes >= 1 && minutes <= 1440 ? minutes * 60_000 : 5 * 60_000;
 }
 export const IDLE_UNLOAD_MS = idleUnloadMs();
+/** Share of the Windows commit limit (RAM + page file) that must stay free (commit-charge.ts). Below it no run starts
+    on this computer and idle workers here unload at once instead of after the idle window. COMFYFIELD_MIN_FREE_COMMIT_SHARE
+    (0.02–0.5) changes it; anything else falls back to 10 %. */
+export function minFreeCommitShare(raw: string | undefined = process.env.COMFYFIELD_MIN_FREE_COMMIT_SHARE): number {
+  const value = Number(raw);
+  return raw !== undefined && raw.trim() !== "" && Number.isFinite(value) && value >= 0.02 && value <= 0.5 ? value : 0.1;
+}
+export const MIN_FREE_COMMIT_SHARE = minFreeCommitShare();
+/** True when programs have reserved so much that Windows is close to refusing allocations. Unknown is not low. */
+export function commitLow(state: CommitState | null | undefined, min = MIN_FREE_COMMIT_SHARE): boolean {
+  return !!state && state.free / state.limit < min;
+}
+/** "76.2 of 80 GB reserved by programs, needs 8.0 GB free" */
+export function commitWaitNote(state: CommitState, min = MIN_FREE_COMMIT_SHARE): string {
+  const gb = (bytes: number) => (bytes / 1e9).toFixed(1);
+  return `${gb(state.limit - state.free)} of ${Math.round(state.limit / 1e9)} GB reserved by programs, needs ${gb(state.limit * min)} GB free`;
+}
+/** Reads this computer's commit state; passed only for a worker on this computer. */
+export type CommitRead = () => Promise<CommitState | null>;
 
 type Call = (path: string, init?: RequestInit) => Promise<Response>;
 /** A local ComfyUI answers /system_stats and /free. Comfy Cloud keeps its own memory,
@@ -40,9 +61,11 @@ export function memoryWaitNote(total: number, free: number, min = MIN_FREE_RAM_S
   const gb = (bytes: number) => (bytes / 1e9).toFixed(1);
   return `${gb(free)} of ${Math.round(total / 1e9)} GB free, needs ${gb(total * min)} GB`;
 }
-export async function ramNote(call: Call, kind: WorkerKind = "local", min = MIN_FREE_RAM_SHARE): Promise<string | undefined> {
+export async function ramNote(call: Call, kind: WorkerKind = "local", min = MIN_FREE_RAM_SHARE, commit?: CommitRead): Promise<string | undefined> {
   if (kind === "cloud") return undefined;
   try {
+    const reserved = commit ? await commit() : null;
+    if (reserved && commitLow(reserved)) return commitWaitNote(reserved);
     const res = await call("/system_stats");
     if (!res.ok) return undefined;
     const sys = ((await res.json()) as any)?.system;
@@ -51,8 +74,11 @@ export async function ramNote(call: Call, kind: WorkerKind = "local", min = MIN_
   } catch { return undefined; }
 }
 
-export async function hasRoomToStart(call: Call, min = MIN_FREE_RAM_SHARE, kind: WorkerKind = "local"): Promise<boolean> {
-  try { const share = await freeRamShare(call, kind); return share === null || share > min; }
+export async function hasRoomToStart(call: Call, min = MIN_FREE_RAM_SHARE, kind: WorkerKind = "local", commit?: CommitRead): Promise<boolean> {
+  try {
+    if (kind !== "cloud" && commit && commitLow(await commit().catch(() => null))) return false;
+    const share = await freeRamShare(call, kind); return share === null || share > min;
+  }
   catch { return true; /* an unreachable worker is handled by submit itself */ }
 }
 
@@ -82,16 +108,18 @@ export class IdleUnloader {
   private lastBusy = new Map<string, number>();
   private unloaded = new Set<string>();
   constructor(private readonly idleMs = IDLE_UNLOAD_MS, private readonly now = () => Date.now()) {}
-  /** `hasOwnRuns` is true while ComfyField itself still has an unfinished run on this worker. */
-  async check(workerId: string, call: Call, hasOwnRuns: boolean, kind: WorkerKind = "local"): Promise<"busy" | "idle" | "unloaded"> {
+  /** `hasOwnRuns` is true while ComfyField itself still has an unfinished run on this worker. `pressure` (commit nearly
+      used up on this computer) unloads an idle worker at once instead of after the idle window, and says so in the log. */
+  async check(workerId: string, call: Call, hasOwnRuns: boolean, kind: WorkerKind = "local", pressure = false): Promise<"busy" | "idle" | "unloaded"> {
     if (kind === "cloud") return "idle";
     const t = this.now();
     if (hasOwnRuns || (await queueBusy(call))) { this.lastBusy.set(workerId, t); this.unloaded.delete(workerId); return "busy"; }
     const since = this.lastBusy.get(workerId) ?? (this.lastBusy.set(workerId, t), t);
-    if (t - since < this.idleMs || this.unloaded.has(workerId)) return "idle";
+    if ((!pressure && t - since < this.idleMs) || this.unloaded.has(workerId)) return "idle";
     const res = await call("/free", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ unload_models: true, free_memory: true }) });
     if (!res.ok) return "idle";
     this.unloaded.add(workerId);
+    if (pressure && t - since < this.idleMs) console.log(`[memory] Windows commit nearly used up: unloaded idle worker ${workerId} now instead of after the idle window`);
     return "unloaded";
   }
 }

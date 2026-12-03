@@ -11,9 +11,11 @@ import type {MediaItem} from "./board";
 import type {PipelineContext} from "./PipelineActions";
 
 /** Wait for a run to end; the chat's Continue and the cut-out before Make 3D use it. */
-export async function waitForRun(call:Call,workspaceId:string,run:Run,interval=3000):Promise<Run>{
+/** `onPoll` hears each state read on the way (a drop's stage chip). */
+export async function waitForRun(call:Call,workspaceId:string,run:Run,interval=3000,onPoll?:(run:Run)=>void):Promise<Run>{
   let done=run;
-  while(!["succeeded","failed","canceled"].includes(done.state)){await new Promise(r=>setTimeout(r,interval));done=await call<Run>(workspacePath(workspaceId,`runs/${run.id}`));}
+  onPoll?.(done);
+  while(!["succeeded","failed","canceled"].includes(done.state)){await new Promise(r=>setTimeout(r,interval));done=await call<Run>(workspacePath(workspaceId,`runs/${run.id}`));onPoll?.(done);}
   return done;
 }
 

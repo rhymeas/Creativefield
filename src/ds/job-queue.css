@@ -45,3 +45,16 @@
 .ds-job-queue__all { display: flex; align-items: center; justify-content: center; gap: var(--gap-inline); width: 100%; padding: var(--space-2); border: 0; border-top: 1px solid var(--line-hairline); background: transparent; color: var(--text-secondary); font: inherit; font-size: var(--text-xs); cursor: pointer; }
 .ds-job-queue__all:hover { color: var(--text-primary); }
 @media (prefers-reduced-motion: reduce) { .ds-job-queue__ring.is-active > svg:not(.ds-job-queue__progress), .ds-job-queue__item-ring > svg:not(.ds-job-queue__progress), .ds-job-queue__head .is-spinning { animation: none; } }
+/* The performance meter (rule 85): the Jobs pill and panel, with rows of a name and a number. It lives at the bottom
+   right (a screen's slot, else the dock), so its panel opens upward. */
+.ds-usage-dock { position: fixed; z-index: 60; right: var(--space-4); bottom: calc(var(--space-8) + var(--space-1)); } /* above the version line */
+.ds-usage-slot { display: contents; }
+.ds-usage .ds-usage__panel { top: auto; bottom: calc(100% + var(--space-2)); }
+.ds-usage .ds-job-queue__trigger { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.ds-usage .ds-job-queue__trigger[data-warn] { color: var(--status-danger); }
+.ds-usage__section + .ds-usage__section { margin-top: var(--space-2); }
+.ds-usage__row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding: var(--space-2); }
+.ds-usage__name { display: grid; gap: var(--space-1); min-width: 0; font-size: var(--text-xs); color: var(--text-primary); }
+.ds-usage__name > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-usage__value { flex: none; font-size: var(--text-xs); color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.ds-usage__note { margin: var(--space-2) 0 0; padding: var(--space-2); border-top: 1px solid var(--line-hairline); }

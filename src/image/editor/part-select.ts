@@ -3,7 +3,7 @@
  *  at that point (detail, part, whole). A worker without the sidecar answers 404: then the named concepts run as before.
  *  Moved out of ImageEditor.tsx (its object analysis) so the editor stays the composer. */
 import {workspacePath,type Run} from "../../team/api";
-import {mapFromBlob,partAlpha,type PartMap} from "../part-map";
+import {guideFromSource,guideFromUrl,mapFromBlob,partAlpha,type PartMap} from "../part-map";
 import {assetUrl} from "../../team/api";
 import {blankCanvas,loadBitmap} from "./bitmaps";
 import {renderDoc} from "./render";
@@ -27,8 +27,11 @@ const regionsOf=(map:PartMap,width:number,height:number,label?:string)=>Array.fr
 
 /** SAM's precise levels where the pointer rests (0..1 of the picture), as regions; undefined when the worker cannot say. */
 export async function pointRegions(scope:PartScope,assetId:string,u:number,v:number,width:number,height:number){
+  const url=assetUrl(scope.workspaceId,assetId),guide=guideFromUrl(url,1024);
   const map=await readMap(scope,"part-grid/point",{assetId,u,v});
-  return map?.count?regionsOf(map,width,height,"part"):undefined;
+  if(!map?.count)return undefined;
+  map.guide=map.size===1024?await guide:await guideFromUrl(url,map.size);
+  return regionsOf(map,width,height,"part");
 }
 
 /** Quick select's analysis: the flattened picture uploaded once, then its parts (the part grid), or, without it, SAM 3
@@ -45,7 +48,7 @@ export async function analyseRegions(o:{
   const source=await o.uploadPng(flat,"image",`objects-source-${Date.now()}.png`);
   if(!o.current())return;
   const map=await readMap({workspaceId:o.workspaceId,projectId:o.projectId,workerId:o.segment.workerId},"part-grid",{assetId:source.id});
-  if(map?.count&&o.current()){o.regions.push(...regionsOf(map,snapshot.width,snapshot.height));return {regions:o.regions,sourceId:source.id};}
+  if(map?.count&&o.current()){map.guide=guideFromSource(flat,map.size);o.regions.push(...regionsOf(map,snapshot.width,snapshot.height));return {regions:o.regions,sourceId:source.id};}
   // Masks are cleaned before they become regions: a light blur and threshold fills pinholes and drops specks.
   const soften=Math.max(2,Math.round(Math.min(snapshot.width,snapshot.height)*.006));
   const concepts:string[]=[...QUICK_SELECT_FIRST];let total=QUICK_SELECT_FIRST.length+quickSelectPlan(true).length;

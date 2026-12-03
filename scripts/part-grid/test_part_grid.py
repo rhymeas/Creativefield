@@ -58,3 +58,35 @@ flat[:, :, 100:160, 100:160] = 0.2       # an object
 detail = grid.detail_map(flat, size=128)
 assert detail[64, 50] and not detail[5, 5], "detail map"
 print("clean-up ok")
+
+# A kept encoding survives SAM leaving the GPU: its own small prompt encoder and mask decoder, shared by every
+# kept picture, and its tensors moved where the point is answered.
+light = {}
+first = {"encoder": torch.nn.Linear(2, 2), "decoder": torch.nn.Linear(2, 2), "feat": torch.ones(1, 4, 8, 8), "image_pe": torch.ones(1, 4, 8, 8), "high_res": [torch.ones(1, 2, 16, 16)]}
+second = dict(first)
+sam_decoder = first["decoder"]
+grid.keep_light(first, light); grid.keep_light(second, light)
+assert first["decoder"] is light["decoder"] and second["decoder"] is light["decoder"], "one shared copy"
+assert light["decoder"] is not sam_decoder, "a copy, not SAM 3.1's own module"
+grid.place_encoding(first, "meta"); grid.place_light(light, "meta")
+assert first["feat"].device.type == "meta" and first["high_res"][0].device.type == "meta" and light["decoder"].weight.device.type == "meta"
+assert abs(grid.encoding_mb(second) - (256 + 256 + 512) * 4 / 2**20) < 1e-9
+# A new picture read after SAM came back is on the GPU while the shared decoder is still in RAM: both end up together.
+kept = {}
+fresh = grid.keep_light({"encoder": torch.nn.Linear(2, 2), "decoder": torch.nn.Linear(2, 2), "device": "meta", "feat": torch.ones(1, 4, 8, 8, device="meta"), "image_pe": torch.ones(1, 4, 8, 8, device="meta"), "high_res": [torch.ones(1, 2, 16, 16, device="meta")]}, kept)
+assert kept["decoder"].weight.device.type == "cpu"
+grid.ready_for_point(fresh, kept)
+assert fresh["feat"].device.type == "meta" and kept["decoder"].weight.device.type == "meta", "decoder follows the picture"
+print("light points ok")
+
+# Resting: GPU first, then RAM; Windows commit running out releases at once, a busy or unloaded model stays.
+step = lambda unused, commit=0.5, on_gpu=True, gpu=20.0, loaded=True: grid.rest_step(unused, loaded, on_gpu, gpu, commit, 180, 600)
+assert step(10) == "keep" and step(100) == "keep"
+assert step(25, gpu=2.0) == "off_gpu" and step(200) == "off_gpu"
+assert step(200, on_gpu=False) == "keep"
+assert step(600, on_gpu=False) == "release" and step(600) == "release"
+assert step(25, commit=0.05, on_gpu=False) == "release" and step(10, commit=0.05) == "keep"
+assert step(25, commit=None) == "keep" and step(10_000, loaded=False) == "keep"
+share = grid.commit_free_share()
+assert share is None or 0 < share < 1, share
+print("rest ok, commit free share", None if share is None else round(share, 3))

@@ -37,22 +37,36 @@ export function useBoard(call:Call,workspace:string,boardId:string){
   const undo=useCallback(()=>{const previous=past.current.at(-1);if(!previous)return;past.current=past.current.slice(0,-1);future.current=[current.current,...future.current];current.current=previous;dirty.current=true;setState(old=>old.status==="ready"?{...old,board:previous}:old);setVersion(v=>v+1);},[]);
   const redo=useCallback(()=>{const next=future.current[0];if(!next)return;future.current=future.current.slice(1);past.current=[...past.current,current.current];current.current=next;dirty.current=true;setState(old=>old.status==="ready"?{...old,board:next}:old);setVersion(v=>v+1);},[]);
 
-  /* Autosave (it saves on its own): 600 ms after the last change, one save at a time. */
-  const saving=useRef(false);
+  /* Autosave (it saves on its own): 600 ms after the last change, one save at a time; flush() saves immediately. */
+  const saving=useRef(false),queued=useRef(false),timerRef=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const flush=useCallback(async function flushSave(){
+    if(timerRef.current){clearTimeout(timerRef.current);timerRef.current=null;}
+    if(!dirty.current)return;
+    if(saving.current){queued.current=true;return;}
+    saving.current=true;dirty.current=false;const sent=current.current;
+    setState(old=>old.status==="ready"?{...old,saving:true}:old);
+    try{const result=await saveBoard(call,workspace,boardId,revision.current,sent);revision.current=result.revision;setState(old=>old.status==="ready"?{...old,saving:false,error:undefined}:old);}
+    catch(e){
+      if(e instanceof ApiError&&e.status===409){await load();}
+      else{dirty.current=true;setState(old=>old.status==="ready"?{...old,saving:false,error:(e as Error).message}:old);}
+    }finally{
+      saving.current=false;
+      if(queued.current&&dirty.current){queued.current=false;void flushSave();}
+    }
+  },[call,workspace,boardId,load]);
+
   useEffect(()=>{
     if(!dirty.current||state.status!=="ready")return;
-    const timer=setTimeout(async function save(){
-      if(saving.current){setTimeout(save,300);return;}
-      saving.current=true;dirty.current=false;const sent=current.current;
-      setState(old=>old.status==="ready"?{...old,saving:true}:old);
-      try{const result=await saveBoard(call,workspace,boardId,revision.current,sent);revision.current=result.revision;setState(old=>old.status==="ready"?{...old,saving:false,error:undefined}:old);}
-      catch(e){
-        if(e instanceof ApiError&&e.status===409){await load();}
-        else{dirty.current=true;setState(old=>old.status==="ready"?{...old,saving:false,error:(e as Error).message}:old);}
-      }finally{saving.current=false;}
-    },600);
-    return()=>clearTimeout(timer);
-  },[version,state.status,call,workspace,boardId,load]);
+    if(timerRef.current)clearTimeout(timerRef.current);
+    timerRef.current=setTimeout(()=>{timerRef.current=null;void flush();},600);
+    return()=>{if(timerRef.current){clearTimeout(timerRef.current);timerRef.current=null;}};
+  },[version,state.status,flush]);
 
-  return {state,change,checkpoint,undo,redo,reload:load,canUndo:past.current.length>0,canRedo:future.current.length>0,current};
+  useEffect(()=>{
+    const onLeave=()=>{if(dirty.current)void flush();};
+    window.addEventListener("pagehide",onLeave);window.addEventListener("beforeunload",onLeave);
+    return()=>{window.removeEventListener("pagehide",onLeave);window.removeEventListener("beforeunload",onLeave);};
+  },[flush]);
+
+  return {state,change,checkpoint,undo,redo,flush,reload:load,canUndo:past.current.length>0,canRedo:future.current.length>0,current};
 }

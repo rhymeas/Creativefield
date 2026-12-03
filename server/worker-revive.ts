@@ -1,0 +1,128 @@
+/* A local ComfyUI that died is started again (, user 2026-12-03: "i cant use any tool right now... no fibo no qwen
+   no minimax image" - the HyperFlow worker had exited at 20:27 with no error, and nothing brought it back for ten hours).
+   run-watch.ts and worker-restart.ts handle a worker that is frozen (it listens but its job hangs); this handles one that
+   is gone (nothing listens on its port any more).
+
+   Stall rule (CONVE-2997):
+   - sign of life: the worker monitor's probe (every minute) answers;
+   - limit: two probes in a row failed and nothing listens on the port;
+   - freed: the worker is started again, the way it was started before: the HyperFlow start script, the exact command
+     line it last ran with (remembered here when it was seen running), or the install remembered in comfy-install.json.
+   Only on this computer (LOCAL_SINGLE_USER=1, loopback, Windows), only an enabled worker (disable it to keep it off), only
+   one that answered within the last day (a worker left off for days stays off), at most once in 15 minutes, and not
+   again after three starts that did not bring it back, until it answers once more. Every start is said in the log. */
+import { existsSync, readFileSync } from "node:fs";
+import { createConnection } from "node:net";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { launchInstall, savedInstall } from "./comfy-install";
+import { managedLocalComfyFamily, startLocalComfy } from "./local-comfy-start";
+import { launchFolder, launchOutsideServer, splitCommandLine, workerProcess } from "./worker-restart";
+
+const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
+export const REVIVE_GAP_MS = 15 * 60_000;
+export const REVIVE_WITHIN_MS = 24 * 60 * 60_000;
+export const REVIVE_TRIES = 3;
+
+type Remembered = { exe: string; commandLine: string };
+const commandsFile = () => path.resolve(process.env.COMFYFIELD_HOME?.trim() || ".comfyfield", "worker-commands.json");
+const key = (origin: string) => origin.replace(/\/$/, "").toLowerCase();
+function commands(): Record<string, Remembered> { try { return JSON.parse(readFileSync(commandsFile(), "utf8")) as Record<string, Remembered>; } catch { return {}; } }
+export const rememberedCommand = (origin: string): Remembered | undefined => commands()[key(origin)];
+
+export type ReviveWorker = { origin: string; kind?: string; enabled?: boolean; inventory?: { online?: boolean; probeFailures?: number; lastOnlineAt?: string } };
+export type ReviveInput = { worker: ReviveWorker; env: NodeJS.ProcessEnv; platform: NodeJS.Platform; now: number; lastStart?: number; starts: number; startable: boolean };
+
+/** Why this worker is not started again now, or undefined when it should be. */
+export function reviveRefusal({ worker, env, platform, now, lastStart, starts, startable }: ReviveInput): string | undefined {
+  let url: URL;
+  try { url = new URL(worker.origin); } catch { return "invalid address"; }
+  if (env.LOCAL_SINGLE_USER !== "1" || worker.kind !== "local" || !LOOPBACK.has(url.hostname)) return "only a ComfyUI on this computer is started";
+  if (worker.enabled === false) return "disabled";
+  if (platform !== "win32") return "start it by hand on this system";
+  const inventory = worker.inventory ?? {};
+  if (inventory.online) return "online";
+  if ((inventory.probeFailures ?? 0) < 2) return "waits for a second failed probe";
+  const last = inventory.lastOnlineAt ? Date.parse(inventory.lastOnlineAt) : NaN;
+  if (!Number.isFinite(last) || now - last > REVIVE_WITHIN_MS) return "has not answered for a day: left off";
+  if (lastStart !== undefined && now - lastStart < REVIVE_GAP_MS) return "started less than 15 minutes ago";
+  if (starts >= REVIVE_TRIES) return `did not come back after ${REVIVE_TRIES} starts`;
+  if (!startable) return "no way to start it is known";
+  return undefined;
+}
+
+/** How this worker is started again: its start script, its last command line, or its remembered install. */
+export function startMethod(origin: string, env: NodeJS.ProcessEnv = process.env): { says: string; start: () => Promise<unknown> } | undefined {
+  const family = managedLocalComfyFamily(origin, env);
+  if (family === "hyperflow") return { says: "with its start script", start: () => startLocalComfy(origin) };
+  const command = rememberedCommand(origin);
+  if (command && existsSync(command.exe)) {
+    const [exe, ...args] = splitCommandLine(command.commandLine);
+    const rest = command.commandLine.slice(command.commandLine.indexOf(exe) + exe.length).replace(/^"/, "").trim();
+    return { says: "with the command line it last ran with", start: () => launchOutsideServer(exe || command.exe, rest, launchFolder(command.exe, args)) };
+  }
+  const saved = savedInstall(origin);
+  if (saved) return { says: "from its remembered install", start: async () => launchInstall(saved.install, origin) };
+  if (family === "default" && (env.COMFY_HOME?.trim() || env.COMFYFIELD_COMFY_START_SCRIPT?.trim())) return { says: "with its start script", start: () => startLocalComfy(origin) };
+  return undefined;
+}
+
+/** The worker monitor's side: what it saw running is remembered, what died is started again. */
+export class WorkerReviver {
+  private starts = new Map<string, { at: number; count: number }>();
+  private noted = new Set<string>();
+  constructor(private deps: { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform; now?: () => number; listening?: (port: string) => Promise<boolean>; method?: typeof startMethod; note?: (origin: string) => Promise<void>; log?: (line: string) => void } = {}) {}
+
+  /** After each probe. Resolves with what was done, for the log and the tests. */
+  async afterProbe(worker: ReviveWorker): Promise<string | undefined> {
+    const env = this.deps.env ?? process.env, origin = key(worker.origin);
+    if (worker.inventory?.online) {
+      this.starts.delete(origin);
+      if (!this.noted.has(origin) && env.LOCAL_SINGLE_USER === "1" && worker.kind === "local" && managedLocalComfyFamily(worker.origin, env) !== "hyperflow") {
+        this.noted.add(origin);
+        await (this.deps.note ?? noteRunning)(worker.origin).catch(() => undefined);
+      }
+      return undefined;
+    }
+    const method = (this.deps.method ?? startMethod)(worker.origin, env), now = (this.deps.now ?? Date.now)(), last = this.starts.get(origin);
+    const refusal = reviveRefusal({ worker, env, platform: this.deps.platform ?? process.platform, now, lastStart: last?.at, starts: last?.count ?? 0, startable: !!method });
+    if (refusal) return undefined;
+    const port = new URL(worker.origin).port || "80";
+    /* Something still listens: a frozen worker, which run-watch's restart handles; two copies would fight over the GPU. */
+    if (await (this.deps.listening ?? listens)(port).catch(() => true)) return undefined;
+    this.starts.set(origin, { at: now, count: (last?.count ?? 0) + 1 });
+    const log = this.deps.log ?? console.warn;
+    try {
+      await method!.start();
+      const line = `Unblocker: ${worker.origin} stopped answering and nothing listened on its port; started it again ${method!.says}.`;
+      log(line);return line;
+    } catch (error) {
+      const line = `Unblocker: ${worker.origin} stopped answering; starting it again ${method!.says} failed: ${(error as Error).message}`;
+      log(line);return line;
+    }
+  }
+}
+
+/** Whether anything accepts connections on this port of this computer: refused means nothing listens (a dead worker);
+ *  a connection, or no answer within two seconds, counts as something there. (Asking the operating system through
+ *  PowerShell failed outright when nothing listened, and that read as "still there": 2026-12-03, 8188 stayed down.) */
+export function listens(port: string, host = "127.0.0.1"): Promise<boolean> {
+  return new Promise(resolve => {
+    const socket = createConnection({ port: Number(port), host });
+    const done = (there: boolean) => { socket.destroy(); resolve(there); };
+    socket.setTimeout(2_000, () => done(true));
+    socket.once("connect", () => done(true));
+    socket.once("error", error => done((error as NodeJS.ErrnoException).code !== "ECONNREFUSED"));
+  });
+}
+
+/** Remembers the command line a local ComfyUI runs with, so it can be started the same way if it dies. */
+export async function noteRunning(origin: string) {
+  if (process.platform !== "win32") return;
+  const port = new URL(origin).port || "80", found = await workerProcess(port);
+  if (!found) return;
+  const all = commands(), next = { exe: found.exe, commandLine: found.commandLine };
+  if (all[key(origin)]?.commandLine === next.commandLine) return;
+  await mkdir(path.dirname(commandsFile()), { recursive: true });
+  await writeFile(commandsFile(), JSON.stringify({ ...all, [key(origin)]: next }, null, 2));
+}

@@ -14,6 +14,7 @@ import {TeamRuns} from "../TeamLibrary";
 import {ExampleTiles} from "../ExampleTiles";
 import {ContinueClip,PipelineActions,ViewsFrom3D} from "../canvas/PipelineActions";
 import {MaterialDropTarget} from "./MaterialDropTarget";
+import {resumeChatDrops} from "../canvas/drop-resume";
 import {chatRunBodies,createThread,listThreads,renameThread,runsInChat,threadTitle,turnOf,turnsOf,turnTitle,type Thread} from "./threads";
 
 type Target=Exclude<IntentTarget,"unknown">;
@@ -60,6 +61,16 @@ function ScrollEnd({count}:{count:number}){
 export function SimpleWorkspace({workspace,call,canEdit,authorized,user,version,projects,project,onProject,onNewProject,threadId,catalogue,models,workers,tools,onTool}:Props){
   const [q,setQ]=useState(""),[threads,setThreads]=useState<Thread[]>([]),[open,setOpen]=useState<Record<string,boolean>>({});
   const [text,setText]=useState(""),[mode,setMode]=useState<IntentOverride>("auto"),[busy,setBusy]=useState(false),[error,setError]=useState(""),[sent,setSent]=useState(0),[note,setNote]=useState(""),[model,setModel]=useState<string>();
+  /* Material drops still being stitched (MaterialDropTarget): their raw frame is never shown, the turn lands stitched. */
+  const [stitching,setStitching]=useState<ReadonlySet<string>>(new Set());
+  const markStitching=useCallback((runId:string,on:boolean)=>setStitching(old=>{const next=new Set(old);if(on)next.add(runId);else next.delete(runId);return next;}),[]);
+  /* Drops whose stitch never ran (the chat was left or the tab closed before it) finish now, hidden until stitched (drop-resume.ts,). */
+  useEffect(()=>{
+    if(!authorized||!canEdit)return;
+    let live=true;
+    resumeChatDrops({call,workspaceId:workspace.id,projectId:"",threadId:"",ready:[],workers:[]},(runId,on)=>{if(!live)return;markStitching(runId,on);if(!on)setSent(v=>v+1);});
+    return()=>{live=false;};
+  },[authorized,canEdit,call,workspace.id,markStitching]);
   const intent=useIntentReference({workspaceId:workspace.id,projectId:project?.id,canCreate:canEdit,call}),reference=intent.reference;
   /* A retried send keeps its key and its new chat, so a lost answer never makes a second run or chat. */
   const pending=useRef<{key:string;thread?:Thread}|null>(null),declined=useRef(""),latest=useRef<string>();
@@ -127,7 +138,8 @@ export function SimpleWorkspace({workspace,call,canEdit,authorized,user,version,
     {...intent.dock} onRemoveReference={removeReference}/>;
 
   /* The chat's turns: the Library's own tiles, grouped per message and laid out as short articles. */
-  const arrange=(tiles:Array<{run:Run;tile:ReactNode}>)=>{
+  const arrange=(all:Array<{run:Run;tile:ReactNode}>)=>{
+    const tiles=all.filter(item=>!stitching.has(item.run.id));
     const tileOf=new Map(tiles.map(item=>[item.run.id,item.tile]));
     latest.current=[...tiles].reverse().find(item=>item.run.state==="succeeded"&&item.run.output_content_type?.startsWith("image/"))?.run.output_ids[0];
     return <>{turnsOf(tiles.map(item=>item.run)).map(group=>{
@@ -151,7 +163,7 @@ export function SimpleWorkspace({workspace,call,canEdit,authorized,user,version,
         <MosaicGrid label={`Results: ${turn.prompt.slice(0,60)}`} square={group.length>1} maxColumns={group.length===1?1:group.length===2||group.length===4?2:3}>
           {/* A result picture takes a material dropped on one of its parts (MaterialDropTarget). */}
           {group.map(run=><MosaicTile key={run.id} shape={run.output_aspect}>{canEdit&&project&&threadId&&run.state==="succeeded"&&run.output_content_type?.startsWith("image/")?<MaterialDropTarget assetId={run.output_ids[0]} call={call} workspaceId={workspace.id} projectId={project.id} threadId={threadId}
-            ready={models.ready} workers={workers} onSent={()=>setSent(v=>v+1)} onError={setError}>{tileOf.get(run.id)}</MaterialDropTarget>:tileOf.get(run.id)}</MosaicTile>)}
+            ready={models.ready} workers={workers} onSent={()=>setSent(v=>v+1)} onStitching={markStitching} onError={setError}>{tileOf.get(run.id)}</MaterialDropTarget>:tileOf.get(run.id)}</MosaicTile>)}
         </MosaicGrid>
       </ThreadTurn>;
     })}<ScrollEnd count={tiles.length}/></>;

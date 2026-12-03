@@ -1,8 +1,9 @@
+import {cleanMask} from "./part-clean";
 /** A picture's parts as bits (the part grid sidecar and the part grid workflow, scripts/part-grid): read once, then a
  *  pointer's parts are one lookup. Shared by the canvas material drop and FotoField's quick select. */
 /** Every part of a picture: bit k of `bits[y * size + x]` is set where part k covers that point; parts are sorted by
  *  area, smallest first, so the set bits of a point read from the smallest part to the largest. */
-export type PartMap={size:number;bits:Uint32Array;count:number;areas:number[]};
+export type PartMap={size:number;bits:Uint32Array;count:number;areas:number[];guide?:Uint8ClampedArray};
 /** The packed picture's bytes (RGBA, size x size) read into a part map: red holds parts 0-7, green 8-15, blue 16-23. */
 export function partMapFromPixels(rgba:ArrayLike<number>,size:number):PartMap{
   const bits=new Uint32Array(size*size),counts=new Array<number>(24).fill(0);
@@ -30,11 +31,19 @@ export function partsAt(map:PartMap,u:number,v:number,reach=0.015):number[]{
   }
   return bitsList(best);
 }
+/** One part as one clean shape (part-clean.ts), made once per part of a map: what every preview and mask draws. */
+const cleaned=new WeakMap<PartMap,Map<number,Uint8Array>>();
+export function partShape(map:PartMap,part:number):Uint8Array{
+  let parts=cleaned.get(map);if(!parts){parts=new Map();cleaned.set(map,parts);}
+  let shape=parts.get(part);
+  if(!shape){const raw=new Uint8Array(map.size*map.size),bit=1<<part;for(let i=0;i<raw.length;i++)raw[i]=map.bits[i]&bit?1:0;shape=cleanMask(raw,map.size,map.size,map.guide);parts.set(part,shape);}
+  return shape;
+}
 /** One part as bytes (RGBA, the map's size): white on black, or `tint` on transparent. */
 export function partPixels(map:PartMap,part:number,tint?:[number,number,number,number]):Uint8ClampedArray{
-  const out=new Uint8ClampedArray(map.size*map.size*4),bit=1<<part;
-  for(let i=0;i<map.bits.length;i++){
-    const on=(map.bits[i]&bit)!==0;
+  const out=new Uint8ClampedArray(map.size*map.size*4),shape=partShape(map,part);
+  for(let i=0;i<shape.length;i++){
+    const on=shape[i]===1;
     if(tint){if(on){out[i*4]=tint[0];out[i*4+1]=tint[1];out[i*4+2]=tint[2];out[i*4+3]=tint[3];}}
     else{const v=on?255:0;out[i*4]=out[i*4+1]=out[i*4+2]=v;out[i*4+3]=255;}
   }
@@ -44,7 +53,7 @@ export function partPixels(map:PartMap,part:number,tint?:[number,number,number,n
  *  and is on from half, the same edge a smoothed canvas upscale gives, but computed here, with no pixels read back from
  *  a canvas (three full-size readbacks per resting point made FotoField's pointer stall for up to a second). */
 export function partAlpha(map:PartMap,part:number,width:number,height:number):{rgba:Uint8ClampedArray;area:number}{
-  const {size,bits}=map,bit=1<<part,rgba=new Uint8ClampedArray(width*height*4);
+  const {size}=map,shape=partShape(map,part),rgba=new Uint8ClampedArray(width*height*4);
   const axis=(n:number)=>{const lo=new Int32Array(n),hi=new Int32Array(n),f=new Float32Array(n);
     for(let i=0;i<n;i++){const s=Math.min(size-1,Math.max(0,(i+0.5)*size/n-0.5)),a=Math.floor(s);lo[i]=a;hi[i]=Math.min(size-1,a+1);f[i]=s-a;}return {lo,hi,f};};
   const xs=axis(width),ys=axis(height);let area=0;
@@ -52,7 +61,7 @@ export function partAlpha(map:PartMap,part:number,width:number,height:number):{r
     const r0=ys.lo[y]*size,r1=ys.hi[y]*size,fy=ys.f[y];
     for(let x=0;x<width;x++){
       const x0=xs.lo[x],x1=xs.hi[x],fx=xs.f[x];
-      const top=((bits[r0+x0]&bit)?1-fx:0)+((bits[r0+x1]&bit)?fx:0),bottom=((bits[r1+x0]&bit)?1-fx:0)+((bits[r1+x1]&bit)?fx:0);
+      const top=(shape[r0+x0]?1-fx:0)+(shape[r0+x1]?fx:0),bottom=(shape[r1+x0]?1-fx:0)+(shape[r1+x1]?fx:0);
       const i=(y*width+x)*4;rgba[i]=rgba[i+1]=rgba[i+2]=255;
       if(top*(1-fy)+bottom*fy>=0.5){rgba[i+3]=255;area++;}
     }
@@ -77,4 +86,26 @@ export function partBox(map:PartMap,part:number){
   if(x1<0)return {x:0,y:0,w:1,h:1};
   const side=(lo:number,hi:number)=>{const size=(hi-lo+1)/map.size,want=Math.min(1,Math.max(0.25,size*2)),mid=(lo+hi+1)/2/map.size,start=Math.min(1-want,Math.max(0,mid-want/2));return [start,want];};
   const [x,w]=side(x0,x1),[y,h]=side(y0,y1);return {x,y,w,h};
+}
+/** Photo RGBA bytes at a part map's size, so cleanMask can snap SAM's outline to real contrast edges. */
+export function guideFromSource(source:CanvasImageSource,size:number):Uint8ClampedArray{
+  const canvas=new OffscreenCanvas(size,size),c=canvas.getContext("2d",{willReadFrequently:true})!;
+  c.drawImage(source,0,0,size,size);
+  return c.getImageData(0,0,size,size).data;
+}
+const GUIDE_CACHE=16,guides=new Map<string,Promise<Uint8ClampedArray|undefined>>();
+/** Fetch and cache a picture's RGBA guide at `size` x `size` for part edge snapping. */
+export function guideFromUrl(url:string,size:number):Promise<Uint8ClampedArray|undefined>{
+  const key=`${size}|${url}`;
+  let made=guides.get(key);
+  if(made){guides.delete(key);guides.set(key,made);return made;}
+  made=(async()=>{
+    const response=await fetch(url,{credentials:"same-origin"});
+    if(!response.ok){guides.delete(key);return undefined;}
+    const bitmap=await createImageBitmap(await response.blob());
+    try{return guideFromSource(bitmap,size);}finally{bitmap.close();}
+  })().catch(()=>{guides.delete(key);return undefined;});
+  guides.set(key,made);
+  while(guides.size>GUIDE_CACHE)guides.delete(guides.keys().next().value!);
+  return made;
 }

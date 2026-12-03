@@ -1,10 +1,10 @@
 {
   "schemaVersion": 2,
   "id": "z-image-2k-upscale",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "title": "Upscale to 2K, creative",
   "category": "image",
-  "description": "Enlarge a picture to about 2K and let Z-Image Turbo add fresh fine detail: RealESRGAN first, then a light redraw. Raise Detail for more new texture; faces and small objects may change above 0.25.",
+  "description": "Enlarge a picture to about 2K and let Z-Image Turbo add fresh fine detail: a small picture is sharpened with RealESRGAN, one of about 1 MP or more is enlarged cleanly, then a light redraw. Raise Detail for more new texture; faces and small objects may change above 0.25. Size 2 starts from 2 MP and gives about 8 MP (4K).",
   "inputs": [
     {
       "id": "source_image",
@@ -26,6 +26,20 @@
     }
   ],
   "controls": [
+    {
+      "id": "megapixels",
+      "label": "Size",
+      "type": "select",
+      "default": 1,
+      "options": [
+        1,
+        2
+      ],
+      "binding": {
+        "node": "87:78",
+        "field": "megapixels"
+      }
+    },
     {
       "id": "denoise",
       "label": "Detail",
@@ -91,12 +105,6 @@
           "instructions": "ComfyUI core node."
         },
         {
-          "id": "node:ImageUpscaleWithModel",
-          "kind": "node",
-          "name": "ImageUpscaleWithModel",
-          "instructions": "ComfyUI core node."
-        },
-        {
           "id": "node:VAEEncode",
           "kind": "node",
           "name": "VAEEncode",
@@ -130,12 +138,6 @@
           "id": "node:VAELoader",
           "kind": "node",
           "name": "VAELoader",
-          "instructions": "ComfyUI core node."
-        },
-        {
-          "id": "node:UpscaleModelLoader",
-          "kind": "node",
-          "name": "UpscaleModelLoader",
           "instructions": "ComfyUI core node."
         },
         {
@@ -181,6 +183,24 @@
           "instructions": "Install ae.safetensors into ComfyUI models/vae."
         },
         {
+          "id": "node:ImageUpscaleWithModel",
+          "kind": "node",
+          "name": "ImageUpscaleWithModel",
+          "instructions": "ComfyUI core node."
+        },
+        {
+          "id": "node:UpscaleModelLoader",
+          "kind": "node",
+          "name": "UpscaleModelLoader",
+          "instructions": "ComfyUI core node."
+        },
+        {
+          "id": "node:ImageBlend",
+          "kind": "node",
+          "name": "ImageBlend",
+          "instructions": "ComfyUI core node."
+        },
+        {
           "id": "model:realesrgan-x4plus",
           "kind": "model",
           "name": "RealESRGAN_x4plus.safetensors",
@@ -212,11 +232,18 @@
     {
       "url": "https://github.com/Comfy-Org/workflow_templates/blob/main/templates/utility_z_image_turbo_2k_upscaler.app.json",
       "observedAt": "2026-10-31",
-      "kind": "implementation"
+      "kind": "implementation",
+      "note": "Adapted 2026-12-02: RealESRGAN x4 only for small pictures; from about 1 MP a clean x2 (ESRGAN made soft fabric blotchy), blended by the source size."
     }
   ],
   "tickets": [],
   "audioPolicies": [
     "mute"
-  ]
+  ],
+  "sourceSizeBlend": {
+    "node": "87:90",
+    "field": "blend_factor",
+    "sharpenBelowMegapixels": 0.35,
+    "cleanAboveMegapixels": 0.9
+  }
 }

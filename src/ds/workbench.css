@@ -83,10 +83,13 @@
   white-space: nowrap; font-size: var(--text-2xs); color: var(--text-tertiary);
 }
 .ds-wb-frame__toolbar { left: 50%; bottom: 100%; z-index: 4; transform: translateX(-50%) scale(var(--wb-unscale)); transform-origin: 50% 100%; padding-bottom: var(--space-6); }
+/* Resize corners take the pointer but draw nothing (user 2026-12-02: the squares cluttered the selection); one shows while
+   the pointer is on it, with the resize cursor. */
 .ds-wb-frame__corner {
   position: absolute; z-index: 2; width: 12px; height: 12px; box-sizing: border-box; border: 1.5px solid var(--accent); border-radius: 2px; background: var(--text-primary);
-  transform: translate(-50%, -50%) scale(var(--wb-unscale));
+  transform: translate(-50%, -50%) scale(var(--wb-unscale)); opacity: 0; transition: opacity var(--dur-fast, 120ms) var(--ease);
 }
+.ds-wb-frame__corner:hover, .ds-wb-frame__corner:active { opacity: 1; }
 .ds-wb-frame__corner[data-c="nw"], .ds-wb-frame__corner[data-c="se"] { cursor: nwse-resize; }
 .ds-wb-frame__corner[data-c="ne"], .ds-wb-frame__corner[data-c="sw"] { cursor: nesw-resize; }
 .ds-wb-frame__corner[data-c="nw"] { left: 0; top: 0; } .ds-wb-frame__corner[data-c="ne"] { left: 100%; top: 0; }
@@ -120,15 +123,20 @@
 .ds-wb-block__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: var(--weight-medium); }
 /* The inset box: pictures, words, send arrow (design A). */
 .ds-wb-block__box {
-  position: relative; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3);
+  position: relative; display: flex; flex-direction: column; gap: var(--gap-ref-prompt); padding: var(--space-3);
   border-radius: var(--radius-lg); background: var(--surface-tool-control); box-shadow: 0 0 0 1px transparent;
   transition: box-shadow var(--dur-fast) var(--ease);
 }
 /* The box is the one field: while typing it takes the focus ring (the prompt inside draws no box of its own). */
 .ds-wb-block__box:focus-within { box-shadow: 0 0 0 1px var(--accent-ring); }
-.ds-wb-block__inputs { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.ds-wb-block__ref { flex: none; display: block; width: calc(36px * var(--ui-scale)); height: calc(36px * var(--ui-scale)); padding: 0; border: 0; border-radius: var(--radius-xs); overflow: hidden; background: var(--surface-control); cursor: pointer; }
-.ds-wb-block__ref img, .ds-wb-block__ref video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ds-wb-block__inputs { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.ds-wb-block__ref-wrap { position: relative; flex: none; display: block; }
+.ds-wb-block__ref { position: relative; flex: none; display: block; width: calc(44px * var(--ui-scale)); height: calc(44px * var(--ui-scale)); padding: 0; border: 0; border-radius: var(--radius-xs); background: var(--surface-control); cursor: pointer; }
+.ds-wb-block__ref img, .ds-wb-block__ref video { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+/* The input's mention number sits on its corner, as a numbered Thumb's does; hovering reveals the classic corner X (rule 65). */
+.ds-wb-block__ref-badge { position: absolute; top: calc(var(--space-2) * -1); right: calc(var(--space-2) * -1); pointer-events: none; transition: opacity var(--dur-fast) var(--ease); }
+.ds-wb-block__ref-wrap:is(:hover, :focus-within) .ds-iconbtn.ds-corner-x { opacity: 1; pointer-events: auto; }
+.ds-wb-block__ref-wrap:has(.ds-corner-x):is(:hover, :focus-within) .ds-wb-block__ref-badge { opacity: 0; }
 .ds-wb-block__ref:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
 .ds-wb-block__ref-tile { display: grid; place-items: center; width: 100%; height: 100%; font-size: var(--text-3xs); font-weight: var(--weight-medium); color: var(--accent); }
 .ds-wb-block__box .ds-prompt, .ds-wb-block__box .ds-prompt:hover, .ds-wb-block__box .ds-prompt:focus-within { position: static; padding: 0; border: 0; background: transparent; box-shadow: none; }
@@ -149,13 +157,12 @@
   display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-lg); background: var(--surface-tool); box-shadow: var(--shadow-pop);
 }
-.ds-wb-frame:has(.ds-wb-block__pop) { z-index: 6; }
+.ds-wb-frame:has(.ds-wb-block__pop), .ds-wb-frame:has(.ds-wb-block__info-pop) { z-index: 6; }
 .ds-wb-block__facts { align-self: flex-start; } /* the one picker look: .ds-picker in components.css (rule 83) */
 .ds-wb-block__body { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .ds-wb-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: calc(32px * var(--ui-scale)); }
 .ds-wb-row__label { flex: none; font-size: var(--text-xs); color: var(--text-secondary); white-space: nowrap; }
 .ds-wb-row__value { display: flex; justify-content: flex-end; min-width: 0; }
-.ds-wb-block__hint { min-width: 0; font-size: var(--text-2xs); line-height: var(--lh-2xs); color: var(--text-tertiary); }
 .ds-wb-block__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-width: 0; }
 .ds-wb-block__foot > .ds-wb-block__go:only-child { margin-left: auto; }
 /* Every block ends in its one action: hugs its word (rule 21), solid accent, no glow and no outline-only state;
@@ -188,7 +195,7 @@
   position: absolute; width: 10px; height: 10px; border-radius: var(--radius-full); background: var(--text-secondary);
   box-shadow: 0 0 0 2px var(--surface-page); pointer-events: none;
 }
-.ds-wb-port--in { left: calc(-1 * var(--wb-block-pad) - 5px); top: calc(var(--space-2) + 18px * var(--ui-scale) - 5px); }
+.ds-wb-port--in { left: calc(-1 * var(--wb-block-pad) - 5px); top: calc(var(--space-3) + 22px * var(--ui-scale) - 5px); }
 .ds-wb-port--out { right: calc(-1 * var(--wb-block-pad) - 5px); top: calc(50% - 5px); }
 .ds-wb-frame[data-selected] .ds-wb-port, .ds-wb-frame:hover .ds-wb-port { background: var(--accent); }
 
@@ -216,29 +223,31 @@
 
 /* The + handle menu and Insert (+). */
 .ds-wb-menu {
-  position: absolute; z-index: 10; display: flex; flex-direction: column; gap: var(--space-1); width: calc(260px * var(--ui-scale)); max-height: 70%; overflow: auto;
+  position: absolute; z-index: 10; display: flex; flex-direction: column; gap: var(--space-1); width: calc(300px * var(--ui-scale)); max-height: 70%; overflow: auto;
   padding: var(--space-2); border-radius: var(--radius-lg); background: var(--surface-tool); box-shadow: var(--shadow-pop);
 }
 /* The insert menu: centred under the + that opened it (at.x is its centre), a little larger than a block menu. */
 .ds-wb-menu--tiles { width: calc(360px * var(--ui-scale)); transform: translateX(-50%); padding: var(--space-3); gap: var(--space-2); }
 .ds-wb-menu--tiles .ds-wb-menu__row { min-height: calc(40px * var(--ui-scale)); font-size: var(--text-sm); }
 .ds-wb-menu__query { display: flex; align-items: center; gap: var(--space-2); padding: var(--pad-min); border-radius: var(--radius-md); background: var(--surface-tool-control); }
-.ds-wb-menu__field { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text-primary); font: inherit; font-size: var(--text-xs); padding: var(--pad-min) var(--space-2); }
+.ds-wb-menu__field { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text-primary); font: inherit; font-size: var(--text-sm); padding: var(--space-2); }
 .ds-wb-menu__field::placeholder { color: var(--text-placeholder); }
-.ds-wb-menu__heading { padding: var(--space-2) var(--space-2) var(--pad-min); font-size: var(--text-2xs); color: var(--text-tertiary); }
+.ds-wb-menu__heading { padding: var(--space-2) var(--space-2) var(--pad-min); font-size: var(--text-xs); color: var(--text-tertiary); }
 .ds-wb-menu__rows { display: flex; flex-direction: column; padding-bottom: var(--pad-min); border-bottom: 1px solid var(--line-hairline); }
 .ds-wb-menu__items { display: flex; flex-direction: column; }
 .ds-wb-menu--tiles .ds-wb-menu__items { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-1); }
 .ds-wb-menu__row, .ds-wb-menu__item {
-  display: flex; align-items: center; gap: var(--space-2); min-height: calc(32px * var(--ui-scale)); padding: 0 var(--space-2);
-  border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text-primary); font: inherit; font-size: var(--text-xs); text-align: left; cursor: pointer;
+  display: flex; align-items: center; gap: var(--space-3); min-height: calc(40px * var(--ui-scale)); padding: 0 var(--space-3);
+  border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text-primary); font: inherit; font-size: var(--text-sm); text-align: left; cursor: pointer;
 }
 .ds-wb-menu--tiles .ds-wb-menu__item { flex-direction: column; justify-content: center; gap: var(--space-2); min-height: calc(88px * var(--ui-scale)); text-align: center; background: var(--surface-tool-control); font-size: var(--text-sm); }
 .ds-wb-menu__row:hover, .ds-wb-menu__item:hover, .ds-wb-menu__row:focus-visible, .ds-wb-menu__item:focus-visible { background: var(--surface-tool-control-hover); outline: none; }
 .ds-wb-menu__row > span, .ds-wb-menu__label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ds-wb-menu--tiles .ds-wb-menu__label { flex: none; }
 .ds-wb-menu__icon { display: inline-grid; place-items: center; color: var(--text-secondary); }
-.ds-wb-menu kbd { font: inherit; font-size: var(--text-2xs); color: var(--text-tertiary); }
+/* The block menu reads at a glance (user 2026-12-02): body-size labels, 18 px icons. */
+.ds-wb-menu__icon svg { width: calc(18px * var(--ui-scale)); height: calc(18px * var(--ui-scale)); }
+.ds-wb-menu kbd { font: inherit; font-size: var(--text-xs); color: var(--text-tertiary); }
 
 /* Notes, swatches, sections, the marquee. */
 /* A note is a post-it: paper colour, dark ink, a soft lift; the colour row picks among five papers. */
@@ -296,20 +305,89 @@
   -webkit-mask-image: var(--ds-mask); mask-image: var(--ds-mask); -webkit-mask-size: 100% 100%; mask-size: 100% 100%; mask-mode: luminance;
 }
 .ds-wb-maskhi--whole .ds-wb-maskhi__fill { -webkit-mask-image: none; mask-image: none; opacity: 0.14; }
-.ds-wb-maskhi--pending .ds-wb-maskhi__fill, .ds-wb-maskhi--whole .ds-wb-maskhi__fill { animation: ds-wb-maskpulse 1.4s var(--ease) infinite alternate; }
+.ds-wb-maskhi--whole:not(.ds-wb-maskhi--pending) .ds-wb-maskhi__fill { animation: ds-wb-maskpulse 1.4s var(--ease) infinite alternate; }
+/* Working on a part: the glitter sits on the picture itself, inside the part, and rises bottom to top (user 2026-12-02):
+   a dot matrix drifting up and a soft light band climbing through it. */
+.ds-wb-maskhi--pending .ds-wb-maskhi__fill { overflow: hidden; opacity: 1; background: none; }
+.ds-wb-maskhi--pending .ds-wb-maskhi__fill::before { content: ""; position: absolute; inset: 0; background: var(--accent); opacity: 0.16; }
+.ds-wb-maskhi__glitter {
+  position: absolute; left: 0; right: 0; top: 0; height: calc(100% + 28px); background: var(--text-primary); opacity: 0.55;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Ccircle cx='7' cy='7' r='1.1' fill='black'/%3E%3C/svg%3E") 0 0 / 14px 14px;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Ccircle cx='7' cy='7' r='1.1' fill='black'/%3E%3C/svg%3E") 0 0 / 14px 14px;
+  animation: ds-wb-glitter-up 1.2s linear infinite;
+}
+.ds-wb-maskhi__rise { position: absolute; left: -10%; right: -10%; height: 35%; background: var(--accent); opacity: 0.5; filter: blur(24px); animation: ds-wb-rise 2.2s var(--ease) infinite; }
+/* The dots wrapped around the part (WrapDots): crowded and flatter where the part turns away. */
+.ds-wb-maskhi__wrap { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--text-primary); opacity: 0.8; }
+@keyframes ds-wb-glitter-up { from { transform: translateY(0); } to { transform: translateY(-28px); } }
+@keyframes ds-wb-rise { from { top: 100%; } to { top: -35%; } }
+@media (prefers-reduced-motion: reduce) { .ds-wb-maskhi__glitter, .ds-wb-maskhi__rise { animation: none; } }
+/* A part waiting for Apply: the rest of the picture darkens a little (the part's mask, inverted). */
+.ds-wb-maskhi__dim {
+  position: absolute; inset: 0; background: var(--site-scrim-strong);
+  -webkit-mask-image: linear-gradient(#fff, #fff), var(--ds-mask); mask-image: linear-gradient(#fff, #fff), var(--ds-mask);
+  -webkit-mask-size: 100% 100%; mask-size: 100% 100%; mask-mode: luminance; -webkit-mask-composite: xor; mask-composite: exclude;
+}
 .ds-wb-maskhi__label {
   position: absolute; transform: translate(-50%, calc(-100% - 10px)) scale(calc(1 / var(--wb-zoom, 1))); transform-origin: 50% 100%;
   padding: var(--pad-min) var(--space-2); border-radius: var(--radius-full); background: var(--surface-tool); box-shadow: var(--shadow-pop);
   font-size: var(--text-2xs); line-height: var(--lh-2xs); color: var(--text-primary); white-space: nowrap;
 }
+/* A dropped material waits for Apply: two small buttons in the middle of the picture, the same size at every zoom. */
+/* A working part's stage: one quiet chip at the bottom of the picture, at screen size; Cancel only on hover or focus. */
+.ds-wb-maskhi__stage {
+  position: absolute; left: 50%; bottom: var(--space-3); display: flex; align-items: center; gap: var(--space-2); padding: var(--pad-pill);
+  border-radius: var(--radius-full); background: var(--surface-tool); box-shadow: var(--shadow-pop); pointer-events: auto; white-space: nowrap;
+  font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--text-primary);
+  transform: translateX(-50%) scale(calc(1 / var(--wb-zoom, 1))); transform-origin: 50% 100%;
+  /* Never wider than the picture on screen (it is drawn at screen size): long words end in an ellipsis, all of them on hover. */
+  box-sizing: border-box; max-width: calc((100% - 2 * var(--space-2)) * var(--wb-zoom, 1));
+}
+.ds-wb-maskhi__stage .ds-shimmer { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ds-wb-maskhi__stop { display: none; flex: none; }
+.ds-wb-frame:hover .ds-wb-maskhi__stop, .ds-wb-maskhi__stage:hover .ds-wb-maskhi__stop, .ds-wb-maskhi__stage:focus-within .ds-wb-maskhi__stop { display: inline-grid; }
+/* The bar keeps its screen size at any zoom and never gets wider than the picture shows (less a margin): on a small
+   picture its groups wrap onto a second row, centred (2026-12-03: Detail and Cancel were cut off). */
+.ds-wb-maskhi__actions {
+  position: absolute; left: 50%; top: 50%; display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2);
+  width: max-content; max-width: calc(100% * var(--wb-zoom, 1) - 2 * var(--space-2));
+  padding: var(--pad-min); border-radius: var(--radius-2xl);
+  background: var(--surface-tool); box-shadow: var(--shadow-pop); pointer-events: auto; transform: translate(-50%, -50%) scale(calc(1 / var(--wb-zoom, 1)));
+}
 @keyframes ds-wb-maskpulse { from { opacity: 0.12; } to { opacity: 0.42; } }
 @media (prefers-reduced-motion: reduce) { .ds-wb-maskhi__fill { animation: none !important; } }
 .ds-wb-frame[data-carrying] { opacity: 0.3; transition: opacity var(--dur-fast) var(--ease); pointer-events: none; }
-/* A block's (i): its one line under the header. */
-.ds-wb-block__about-btn { flex: none; display: inline-grid; place-items: center; width: calc(20px * var(--ui-scale)); height: calc(20px * var(--ui-scale)); padding: 0; border: 0; border-radius: var(--radius-full); background: none; color: var(--text-tertiary); cursor: pointer; }
-.ds-wb-block__about-btn:hover, .ds-wb-block__about-btn[aria-expanded="true"] { color: var(--text-secondary); }
+/* A block's corner (i): coloured by state, with an upward popover and arrow holding messages, errors and description. */
+.ds-wb-block__info { position: relative; flex: none; display: inline-flex; align-items: center; }
+.ds-wb-block__about-btn {
+  flex: none; display: inline-grid; place-items: center; width: calc(22px * var(--ui-scale)); height: calc(22px * var(--ui-scale)); padding: 0; border: 0;
+  border-radius: var(--radius-full); background: none; color: var(--text-tertiary); cursor: pointer;
+  transition: color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+.ds-wb-block__about-btn:hover, .ds-wb-block__about-btn[aria-expanded="true"] { color: var(--text-secondary); background: var(--surface-hover); }
+.ds-wb-block__about-btn[data-tone="ready"] { color: var(--status-ok); background: var(--status-ok-soft); }
+.ds-wb-block__about-btn[data-tone="info"] { color: var(--accent); background: var(--accent-soft); }
+.ds-wb-block__about-btn[data-tone="error"] { color: var(--status-danger); background: var(--status-danger-soft); box-shadow: 0 0 0 1px var(--status-danger-line); }
 .ds-wb-block__about-btn:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 1px; }
-.ds-wb-block__about { font-size: var(--text-2xs); line-height: var(--lh-2xs); color: var(--text-meta); }
+.ds-wb-block__info-pop {
+  position: absolute; right: calc(var(--popover-arrow-inset) * -1); bottom: calc(100% + var(--space-2) + 4px); z-index: 9;
+  width: max-content; min-width: calc(200px * var(--ui-scale)); max-width: calc(280px * var(--ui-scale));
+  display: flex; flex-direction: column; gap: var(--space-3); padding: var(--pad-popover);
+  border-radius: var(--radius-lg); background: var(--surface-tool); box-shadow: var(--shadow-pop);
+  color: var(--text-primary); cursor: default; user-select: text;
+}
+.ds-wb-block__info-pop[data-tone="error"] { box-shadow: var(--shadow-pop), 0 0 0 1px var(--status-danger-line); }
+.ds-wb-block__info-pop::after {
+  content: ""; position: absolute; right: calc(var(--popover-arrow-inset) + 6px * var(--ui-scale)); bottom: -5px; width: 10px; height: 10px;
+  background: var(--surface-tool); border-right: 1px solid var(--line-hairline); border-bottom: 1px solid var(--line-hairline);
+  transform: rotate(45deg); pointer-events: none;
+}
+.ds-wb-block__info-pop[data-tone="error"]::after { border-right-color: var(--status-danger-line); border-bottom-color: var(--status-danger-line); }
+.ds-wb-block__info-msg { margin: 0; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--text-primary); }
+.ds-wb-block__info-msg[data-tone="error"] { color: var(--status-danger); }
+.ds-wb-block__info-actions { display: flex; justify-content: flex-start; }
+.ds-wb-block__about { margin: 0; font-size: var(--text-2xs); line-height: var(--lh-2xs); color: var(--text-meta); }
+.ds-wb-block__about--sub { padding-top: var(--pad-min); border-top: 1px solid var(--line-hairline); }
 /* A new feature, said once (WorkbenchTip): the accent card with a quiet light button. */
 .ds-wb-tip {
   display: flex; flex-direction: column; gap: var(--space-2); width: calc(280px * var(--ui-scale)); padding: var(--space-3);

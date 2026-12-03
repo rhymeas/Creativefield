@@ -74,8 +74,8 @@ export function aiInstruction(mode: AiMode, prompt: string): string {
 }
 
 /** Grow a rectangle by a share of its longer side (context for the model), clamped to the picture, in whole pixels. */
-export function padRect(r: Rect, width: number, height: number, share: number): Rect {
-  const pad = Math.round(Math.max(r.w, r.h) * share);
+export function padRect(r: Rect, width: number, height: number, share: number, minPad = 0): Rect {
+  const pad = Math.max(minPad, Math.round(Math.max(r.w, r.h) * share));
   const x = Math.max(0, Math.floor(r.x - pad));
   const y = Math.max(0, Math.floor(r.y - pad));
   const x2 = Math.min(width, Math.ceil(r.x + r.w + pad));

@@ -2,6 +2,7 @@ import {blankCanvas,getBitmap,sizeOf,type Bitmap} from "./bitmaps";
 import {addPaintLayer,isVisible,moveLayerToEdge,selectedLayer,type Doc} from "./doc";
 import {layerCanvas,renderDoc} from "./render";
 import {coverSource,fiboOutputPlacement,type Rect} from "./ai";
+import {seamlessCompositePixels} from "../seamless-composite";
 
 export type ModifyMatte={canvas:HTMLCanvasElement;bounds:Rect};
 
@@ -126,6 +127,50 @@ export function cutoutModifiedResult(bitmap:Bitmap,region:Rect,matte:ModifyMatte
   const b=matte.bounds,cropped=blankCanvas(b.w,b.h);
   cropped.getContext("2d")!.drawImage(full,b.x,b.y,b.w,b.h,0,0,b.w,b.h);
   return cropped;
+}
+
+export function seamlessModifiedResult(
+  bitmap:Bitmap,
+  region:Rect,
+  selection:Bitmap,
+  docSize:{width:number;height:number},
+  original:HTMLCanvasElement,
+  sourceAligned=false,
+  fiboCrop=false,
+):{canvas:HTMLCanvasElement;bounds:Rect}|null{
+  const genCanvas=blankCanvas(region.w,region.h),gc=genCanvas.getContext("2d",{willReadFrequently:true})!;
+  gc.imageSmoothingQuality="high";
+  gc.drawImage(original,region.x,region.y,region.w,region.h,0,0,region.w,region.h);
+  gc.save();
+  gc.translate(-region.x,-region.y);
+  drawModifiedResult(gc,bitmap,region,sourceAligned,fiboCrop);
+  gc.restore();
+
+  const origCanvas=blankCanvas(region.w,region.h),oc=origCanvas.getContext("2d",{willReadFrequently:true})!;
+  oc.drawImage(original,region.x,region.y,region.w,region.h,0,0,region.w,region.h);
+  const selCanvas=blankCanvas(region.w,region.h),sc=selCanvas.getContext("2d",{willReadFrequently:true})!;
+  sc.drawImage(selection,region.x,region.y,region.w,region.h,0,0,region.w,region.h);
+
+  const genData=gc.getImageData(0,0,region.w,region.h).data;
+  const origData=oc.getImageData(0,0,region.w,region.h).data;
+  const selData=sc.getImageData(0,0,region.w,region.h).data;
+  const total=region.w*region.h,mask=new Uint8Array(total);
+  for(let i=0;i<total;i++)mask[i]=selData[i*4+3]>127?1:0;
+
+  const out=seamlessCompositePixels({
+    generated:genData,original:origData,mask,width:region.w,height:region.h,
+    fullWidth:docSize.width,fullHeight:docSize.height,
+    cropEdges:{left:region.x>0,top:region.y>0,right:region.x+region.w<docSize.width,bottom:region.y+region.h<docSize.height},
+    /* The selection is a guide, as in the canvas's material drop: what the model really changed next to it (fibres
+       over the outline, a thicker rim, the contact) is kept; unchanged pixels stay the picture's (user brief 2026-12-02). */
+    mode:"layer",guide:true,
+  });
+  if(!out.bounds)return null;
+
+  gc.putImageData(new ImageData(new Uint8ClampedArray(out.rgba),region.w,region.h),0,0);
+  const b=out.bounds,cropped=blankCanvas(b.w,b.h);
+  cropped.getContext("2d")!.drawImage(genCanvas,b.x,b.y,b.w,b.h,0,0,b.w,b.h);
+  return {canvas:cropped,bounds:{x:region.x+b.x,y:region.y+b.y,w:b.w,h:b.h}};
 }
 
 export function addAiResultLayer(doc:Doc,key:string,name:string,bounds:Rect={x:0,y:0,w:doc.width,h:doc.height}):Doc{

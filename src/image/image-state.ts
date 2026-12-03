@@ -149,10 +149,9 @@ export function imageDraftIssues(manifest: CapabilityManifestV2, draft: ImageDra
   return [...new Set(issues)];
 }
 
-/** Fibo's prompt enhancer sees only the source, so references need the direct prompt branch. */
-export function bypassFiboPromptEnhancer(manifest:CapabilityManifestV2,draft:ImageDraft):boolean {
-  return manifest.id==="fibo2-edit"&&manifest.controls.some(control=>control.id==="improve_prompt")&&
-    (/@Image\s+[1-4]\b/i.test(String(draft.controls.prompt??""))||["reference_image","reference_image_2","reference_image_3"].some(port=>!!(draft.inputs?.[port]||draft.elementInputs?.[port])));
+/** Fibo's BatchImagesNode now receives all attached references, so VGL prompt enhancement works with references too. */
+export function bypassFiboPromptEnhancer(_manifest: CapabilityManifestV2, _draft: ImageDraft): boolean {
+  return false;
 }
 
 /** The run Image create posts: the draft's project pictures and the saved character on a reference port. */
@@ -183,10 +182,27 @@ export function imageRunBody(
     routeId: target.routeId,
     inputs: draft.inputs ?? {},
     elementInputs: draft.elementInputs ?? {},
-    // Resolve explicit visual references only for the ordered Fibo image ports.
-    // Other words and prompts without mentions are sent unchanged.
-    controls: manifest.id==="fibo2-edit"
-      ? {...controls,...(bypassFiboPromptEnhancer(manifest,draft)?{improve_prompt:false}:{}),...(typeof controls.prompt==="string"?{prompt:controls.prompt.replace(/@Image\s+([1-4])\b/gi,(match,index)=>{const ports=["source_image","reference_image","reference_image_2","reference_image_3"],port=ports[Number(index)-1];return draft.inputs?.[port]||draft.elementInputs?.[port]?`image ${index}`:match;})}:{})}
+    // TextEncodeFibo2 expects <image_1>, <image_2>, ... packed in connected port order.
+    controls: manifest.id === "fibo2-edit"
+      ? {
+          ...controls,
+          ...(typeof controls.prompt === "string"
+            ? {
+                prompt: (() => {
+                  const ports = ["source_image", "reference_image", "reference_image_2", "reference_image_3"];
+                  const packed = new Map<number, number>();
+                  let next = 1;
+                  ports.forEach((p, idx) => {
+                    if (draft.inputs?.[p] || draft.elementInputs?.[p]) packed.set(idx + 1, next++);
+                  });
+                  return controls.prompt.replace(/@Image\s+([1-4])\b/gi, (match, index) => {
+                    const pos = packed.get(Number(index));
+                    return pos ? `<image_${pos}>` : match;
+                  });
+                })(),
+              }
+            : {}),
+        }
       : controls,
     audioPolicy: "mute" as const,
   };

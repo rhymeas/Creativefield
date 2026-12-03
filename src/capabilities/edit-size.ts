@@ -32,4 +32,18 @@ export function applyEditCanvas(graph:ApiGraph,values:Record<string,unknown>,con
     node.inputs.switch=!!size;
     if(size){latent.inputs.width=size.width;latent.inputs.height=size.height;}
   }
+  /* H3 Refine/Upscale (ImageScale -> VAEEncodeTiled + MiniMaxH3ImageConditioning): always scale to the requested megapixels on the 32 px grid. */
+  if(Number.isFinite(megapixels)&&megapixels>0){
+    const encode=Object.values(graph).find(n=>n.class_type==="VAEEncodeTiled"&&Array.isArray(n.inputs.pixels));
+    const scaleNode=encode&&Array.isArray(encode.inputs.pixels)?graph[String(encode.inputs.pixels[0])]:undefined;
+    const condNodes=Object.values(graph).filter(n=>n.class_type==="MiniMaxH3ImageConditioning");
+    if(scaleNode?.class_type==="ImageScale"&&condNodes.length){
+      const square=Math.max(64,Math.round(Math.sqrt(megapixels*1024*1024)/32)*32);
+      const scale=sourceSize&&sourceSize.width>0&&sourceSize.height>0?Math.sqrt((megapixels*1024*1024)/(sourceSize.width*sourceSize.height)):0;
+      const width=scale?Math.max(64,Math.round((sourceSize!.width*scale)/32)*32):square;
+      const height=scale?Math.max(64,Math.round((sourceSize!.height*scale)/32)*32):square;
+      scaleNode.inputs.width=width;scaleNode.inputs.height=height;
+      for(const cond of condNodes){cond.inputs.width=width;cond.inputs.height=height;}
+    }
+  }
 }

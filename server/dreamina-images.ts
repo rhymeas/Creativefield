@@ -6,6 +6,7 @@
 import type {FastifyInstance} from 'fastify';
 import type {Pool} from 'pg';
 import {z} from 'zod';
+import {createReadStream} from 'node:fs';
 import {mkdir,writeFile,readFile,stat,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {Readable} from 'node:stream';
@@ -17,6 +18,7 @@ import {newId,hashToken} from './crypto';
 import {canonical,publicColumns} from './run-submission';
 import type {DiskStore} from './storage';
 import {createDreaminaNative,dreaminaProfile,DREAMINA_IMAGE_MODELS,DREAMINA_RATIOS,DREAMINA_RESOLUTIONS,DREAMINA_MAX_CEILING,type DreaminaNative,type DreaminaLogin} from './dreamina-native';
+import {withRefinedFaces} from './face-eye-refine';
 
 export const DREAMINA_ROUTE='dreamina-native',DREAMINA_CAPABILITY='dreamina-image';
 const base='/api/v1/workspaces/:workspaceId/dreamina-image';
@@ -107,12 +109,15 @@ export class DreaminaImageService {
    const out=await this.native.generate(profile,work,{model:c.model,ratio:c.aspect_ratio,resolution:c.resolution,prompt:c.prompt,references:files,creditCeiling:run.invocation.consent.ceiling,title:`CreativeField ${run.id.slice(0,8)}`},active.abort.signal);
    if(active.abort.signal.aborted)throw new Error('Image generation canceled.');
    const image=sharp(out.bytes,{limitInputPixels:8192*8192}),meta=await image.metadata();if(!['png','jpeg','webp'].includes(meta.format??''))throw new Error('Dreamina returned an unsupported image.');await image.stats();
-   const assetId=newId(),saved=await this.store.put(run.workspace_id,Readable.from(out.bytes));candidate=saved;
+   const assetId=newId();let saved=await this.store.put(run.workspace_id,Readable.from(out.bytes));candidate=saved;
+   const storedFile=await this.store.file(run.workspace_id,saved.key);
+   const refined=await withRefinedFaces({pool:this.pool,workspaceId:run.workspace_id},storedFile,`image/${meta.format}` as 'image/png'|'image/jpeg'|'image/webp',{capabilityId:DREAMINA_CAPABILITY,width:meta.width??0,height:meta.height??0,hasAlpha:Boolean(meta.hasAlpha)},file=>this.store.put(run.workspace_id,createReadStream(file)));
+   if(refined.result){const old=saved.key;saved=refined.result;candidate=saved;await this.store.remove(run.workspace_id,old).catch(()=>{});}
    await transaction(this.pool,async client=>{
     const current=(await client.query('SELECT state FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[run.workspace_id,run.id])).rows[0];
     const membership=(await client.query("SELECT role FROM memberships WHERE workspace_id=$1 AND user_id=$2 AND role IN ('creator','admin')",[run.workspace_id,run.created_by])).rows[0];
     if(!membership||current?.state!=='running'||active.abort.signal.aborted)throw new Error('The image was canceled or your access changed.');
-    const metadata={width:meta.width,height:meta.height,provider:'dreamina',model:out.model,modelTitle:DREAMINA_IMAGE_MODELS[out.model as keyof typeof DREAMINA_IMAGE_MODELS]?.title,credits:out.credits,sourceAssetIds:Object.values(run.invocation.inputs)};
+    const metadata={width:meta.width,height:meta.height,provider:'dreamina',model:out.model,modelTitle:DREAMINA_IMAGE_MODELS[out.model as keyof typeof DREAMINA_IMAGE_MODELS]?.title,credits:out.credits,sourceAssetIds:Object.values(run.invocation.inputs),faceEyeRefine:refined.faceEyeRefine};
     const parent=(run.invocation.inputs as Record<string,string>).reference_image??null;
     await client.query("INSERT INTO assets(id,workspace_id,project_id,parent_id,name,media_type,content_type,storage_key,sha256,bytes,created_by,metadata) VALUES($1,$2,$3,$4,'Dreamina image','image',$5,$6,$7,$8,$9,$10)",[assetId,run.workspace_id,run.project_id,parent,`image/${meta.format}`,saved.key,saved.sha256,saved.bytes,run.created_by,JSON.stringify(metadata)]);
     await client.query("UPDATE runs SET state='succeeded',output_ids=$1,error=NULL,updated_at=now() WHERE workspace_id=$2 AND id=$3",[JSON.stringify([assetId]),run.workspace_id,run.id]);

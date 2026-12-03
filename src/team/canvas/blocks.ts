@@ -11,7 +11,7 @@ import {defaultDraft,submissionIntent} from "../state";
 import {imageTo3DWorkflows} from "../three-d/tools";
 import {restylePresentation,transformCandidates} from "../transform-video-state";
 import {videoImagePorts,videoRunBody} from "../video-request";
-import type {BlockItem,BlockType,MediaItem,MediaKind} from "./board";
+import {inputsOf,isBlock,isMedia,type BlockItem,type BlockType,type Board,type MediaItem,type MediaKind} from "./board";
 import {TURN_NOTE} from "./turnaround";
 
 type Manifest=CapabilityManifestV2;
@@ -215,19 +215,27 @@ export function promptMentions(prompt:string,inputs:readonly Pick<MediaItem,"kin
   });
 }
 
-/** A block's problem before it can run, in the words of its one missing step (rule 26), or null. */
-export function blockProblem(block:BlockItem,inputs:readonly MediaItem[],model:Manifest|undefined):string|null{
+export type BlockProblem={text:string;tone:"info"|"error"};
+/** A block's problem before it can run, in the words of its one missing step (rule 26), and whether it waits for input or has an error. */
+/** `catalogue` (every installed workflow) tells a model whose ComfyUI is not answering from no model at all. */
+export function blockProblemDetail(block:BlockItem,inputs:readonly MediaItem[],model:Manifest|undefined,catalogue:readonly Manifest[]=[]):BlockProblem|null{
   const def=blockDef(block.block),task=blockTask(block,inputs);
   const need=block.block==="keyframes"?"Connect 2 to 4 pictures as keyframes":block.block==="iterate"?"Connect a video and a picture":block.block==="extend"?"Connect a video":block.block==="style"?"Connect 2 to 4 pictures of one style":block.block==="view"?"Connect a picture or a 3D card":"Connect a picture";
-  if(def.max&&!inputs.length&&block.block!=="animate")return need;
-  if(!task)return need;
+  if(def.max&&!inputs.length&&block.block!=="animate")return {text:need,tone:"info"};
+  if(!task)return {text:need,tone:"info"};
   if(task==="palette")return null;
   /* Rendering a 3D card needs no model; repainting the renders does (only when its picture is wired too). */
   if(task==="model.views"&&!inputs.some(item=>item.kind==="image"))return null;
-  if(!model)return "No ready model for this yet. Set one up in Models";
-  if(def.prompt==="required"&&!block.prompt.trim())return block.block==="create"||!inputs.length?"Describe the picture":"Describe your changes";
-  if(block.block==="animate"&&!inputs.length&&!block.prompt.trim())return "Describe the clip or connect a picture";
+  if(!model){
+    const installed=blockModel(task,catalogue,inputs);
+    return {text:installed?`${installed.title.split(" (")[0]} is installed, but its ComfyUI is not answering. Start it, then try again`:"No ready model for this yet. Set one up in Models",tone:"error"};
+  }
+  if(def.prompt==="required"&&!block.prompt.trim())return {text:block.block==="create"||!inputs.length?"Describe the picture":"Describe your changes",tone:"info"};
+  if(block.block==="animate"&&!inputs.length&&!block.prompt.trim())return {text:"Describe the clip or connect a picture",tone:"info"};
   return null;
+}
+export function blockProblem(block:BlockItem,inputs:readonly MediaItem[],model:Manifest|undefined,catalogue:readonly Manifest[]=[]):string|null{
+  return blockProblemDetail(block,inputs,model,catalogue)?.text??null;
 }
 
 export type RunScope={projectId:string;workerId:string;idempotencyKey:string;threadId:string;seed:number;/** A saved style's LoRA key (style-lora.ts). */styleKey?:string};
@@ -282,9 +290,41 @@ export function blockRunBodies(block:BlockItem,inputs:readonly MediaItem[],manif
  *  picture inputs, and for the Dropper its fixed instruction. */
 export type PictureAction="upscale"|"cutout"|DropperAspect;
 export const pictureTask=(action:PictureAction):TaskId=>action==="upscale"?"image.upscale":action==="cutout"?"image.cutout":"image.edit";
-export function pictureRunBodies(action:PictureAction,inputs:readonly MediaItem[],manifest:Manifest,scope:RunScope){
-  const base=defaultImageDraft(manifest),prompt=action==="upscale"||action==="cutout"?undefined:dropperPrompt(action);
-  const controls={...base.controls,...(prompt?{prompt}:{}),...(manifest.controls.some(c=>c.id==="seed")?{seed:scope.seed}:{})};
+/** Re-render prompt for generative upscaling when the model uses a prompt control with no default (MiniMax H3 Image). */
+export const UPSCALE_PROMPT="Re-render @Image 1 at higher resolution with crisp, natural fine detail and textures. Keep the exact subject, pose, composition, lighting, colours and background unchanged.";
+/** A size is offered only when it has at least this many times the picture's pixels (user 2026-12-03: a 3 MP portrait
+ *  "upscaled" to 4 MP came back no better, only redrawn). */
+export const UPSCALE_MIN_GAIN=1.5;
+/** High-resolution upscale size choices derived from a manifest's megapixels control; with the picture's pixel size,
+ *  only the sizes that really enlarge it (none for a picture already near the largest). */
+export function upscaleSizes(manifest:Manifest|undefined,picture?:{width:number;height:number}):Array<{id:string;label:string;megapixels:number}>{
+  const opts=manifest?.controls.find(c=>c.id==="megapixels")?.options;
+  const nums=(opts??[]).map(Number).filter(n=>Number.isFinite(n)&&n>0);
+  const has=picture&&picture.width>0&&picture.height>0?picture.width*picture.height/2**20:0;
+  if(nums.some(n=>n>=8))return nums.filter(n=>(n===2||n===4||n>=8)&&n>=has*UPSCALE_MIN_GAIN).map(n=>({id:`${n}mp`,label:n===2?"2K (2 MP)":n===4?"4K (4 MP)":`${n} MP`,megapixels:n}));
+  if(nums.includes(1)&&nums.includes(2))return [{id:"2K",label:"2K",megapixels:1},{id:"4K",label:"4K",megapixels:2}];
+  return [];
+}
+/** Expected width / height ratio for a pending result placeholder, from its block ratio, owner picture or default. */
+export function pendingAspect(board:Board,owner:BlockItem|MediaItem,run?:{invocation?:{controls?:Record<string,unknown>}}):number{
+  if(isMedia(owner))return owner.w>0&&owner.h>0?owner.w/owner.h:1;
+  if(isBlock(owner)){
+    const ratioSpec=run?.invocation?.controls?.aspect_ratio??owner.params.aspect_ratio;
+    if(typeof ratioSpec==="string"){
+      const match=/(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)/.exec(ratioSpec);
+      if(match){const ratio=Number(match[1])/Number(match[2]);if(Number.isFinite(ratio)&&ratio>0)return ratio;}
+    }
+    const first=inputsOf(board,owner.id)[0];
+    if(first&&first.w>0&&first.h>0)return first.w/first.h;
+    if(owner.block==="animate"||owner.block==="keyframes"||owner.block==="extend")return 16/9;
+  }
+  return 1;
+}
+export function pictureRunBodies(action:PictureAction,inputs:readonly MediaItem[],manifest:Manifest,scope:RunScope,
+  /** Choices for this run (the upscale's Size), each only where the model has that control. */extra:Record<string,string|number|boolean>={}){
+  const base=defaultImageDraft(manifest),prompt=action==="cutout"?undefined:action==="upscale"?(manifest.controls.some(c=>c.id==="prompt")&&!base.controls.prompt?UPSCALE_PROMPT:undefined):dropperPrompt(action);
+  const own=Object.fromEntries(Object.entries(extra).filter(([id])=>manifest.controls.some(c=>c.id===id)));
+  const controls={...base.controls,...(prompt?{prompt}:{}),...(manifest.controls.some(c=>c.id==="seed")?{seed:scope.seed}:{}),...own};
   return imageRunBodies({projectId:scope.projectId,workerId:scope.workerId,routeId:"local",idempotencyKey:scope.idempotencyKey},manifest,{...base,controls,inputs:blockInputs(manifest,inputs)}).map(body=>({...body,threadId:scope.threadId}));
 }
 

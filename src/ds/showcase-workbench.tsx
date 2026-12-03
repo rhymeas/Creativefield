@@ -4,6 +4,8 @@ import {IconButton,InlineSelect,ItemList,ListItem,RenameText,Meta,PillMenu,Promp
 import {QrCode} from "./QrCode";
 import {PhoneLink} from "./PhoneLink";
 import {MaterialTray} from "./MaterialTray";
+/** A mug-like part (a body and a ring handle) for the wrapped glitter. */
+const PART_MASK="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='220'%3E%3Crect width='320' height='220' fill='black'/%3E%3Crect x='96' y='40' width='112' height='150' rx='14' fill='white'/%3E%3Ccircle cx='212' cy='112' r='34' fill='none' stroke='white' stroke-width='14'/%3E%3C/svg%3E";
 
 /* The Workbench (rule 81) for the #ds showcase: a picture wired into a Modify block, its result to the right,
    swatches, a note, the tool bar and the + handle menu. In its own file so Showcase.tsx does not grow. */
@@ -39,14 +41,22 @@ function Demo(){
     </WorkbenchFrame>
     <WorkbenchFrame x={420} y={0} w={320} h={300} kind="block" label="Modify" selected={selected==="b1"} onPointerDown={()=>setSelected("b1")}>
       <WorkbenchBlock icon={<WandSparkles size={16}/>} title="Modify" about="Change a picture with words; more pictures guide it" facts="Fibo 2.0 · 1 MP · 1:1"
-        meta="Fibo 2.0 · 1 MP" inputs={[{key:"p1",kind:"image",src:STILL,name:"@1 Shoe sketch",onActivate:()=>setSelected("p1")}]}
+        meta="Fibo 2.0 · 1 MP" inputs={[{key:"p1",kind:"image",src:STILL,name:"@1 Shoe sketch",onActivate:()=>setSelected("p1"),onRemove:()=>undefined,mention:{label:"@1",onInsert:()=>setPrompt(old=>`${old}${old&&!old.endsWith(" ")?" ":""}@1 `)}}]}
         prompt={<PromptField compact label="Modify" placeholder="Describe your changes" value={prompt} tokens={["@1"]} onChange={setPrompt}/>}
-        send={{label:"Generate",onSend:()=>undefined,missing:prompt.trim()?null:"Describe your changes"}}>
+        send={{label:"Generate",onSend:()=>undefined,missing:prompt.trim()?null:"Describe your changes",missingTone:"info"}}>
         <WorkbenchRow label="Aspect ratio"><WorkbenchAspectGrid label="Aspect ratio" value={aspect} options={["Same as Picture 1","1:1 (Square)","2:3 (Portrait Photo)","3:2 (Photo)","9:16 (Portrait Widescreen)","16:9 (Widescreen)","21:9 (Ultrawide)"]} onChange={setAspect}/></WorkbenchRow>
         <WorkbenchRow label="Size"><InlineSelect label="Size" value="1" onChange={()=>undefined} options={[{value:"1",label:"1 MP"},{value:"2",label:"2 MP"}]}/></WorkbenchRow>
       </WorkbenchBlock>
     </WorkbenchFrame>
+    <WorkbenchFrame x={820} y={-220} w={320} h={185} kind="block" label="Modify (worker offline)" selected={selected==="b2"} onPointerDown={()=>setSelected("b2")}>
+      <WorkbenchBlock icon={<WandSparkles size={16}/>} title="Modify" about="Change a picture with words; more pictures guide it"
+        inputs={[{key:"p1",kind:"image",src:STILL,name:"@1 Shoe sketch"}]}
+        prompt={<PromptField compact label="Modify" placeholder="Describe your changes" value="Render in brushed aluminium" onChange={()=>undefined}/>}
+        send={{label:"Generate",onSend:()=>undefined,missing:"Fibo 2.0 is installed, but its ComfyUI is not answering. Start it, then try again",missingTone:"error"}}/>
+    </WorkbenchFrame>
     <WorkbenchFrame x={820} y={0} w={320} h={220} name="Result" label="Result" selected={selected==="r1"} onPointerDown={()=>setSelected("r1")}><WorkbenchMedia kind="image" src={STILL} label="Result"/><WorkbenchMaskOverlay at={{x:.5,y:.45}} label="Reading the picture"/></WorkbenchFrame>
+    {/* A part being worked on: the dot glitter wraps around the part (crowded and flatter where it turns away), the light rises. */}
+    <WorkbenchFrame x={0} y={410} w={320} h={220} name="Working on a part" label="Generating"><WorkbenchMedia kind="image" src={STILL} label="Generating"/><WorkbenchMaskOverlay mask={PART_MASK} photo={STILL} pending stage={{text:"Applying leather · ~15 s",onCancel:()=>undefined}}/></WorkbenchFrame>
     {["#d9d4c7","#3b3f44","#c46a2b"].map((color,index)=><WorkbenchFrame key={color} x={820+index*90} y={250} w={72} h={96} kind="swatch" label={color}><WorkbenchSwatch color={color}/></WorkbenchFrame>)}
     <WorkbenchFrame x={0} y={260} w={220} h={120} kind="note" label="Note"><WorkbenchNote value="Keep the sole thin; try a darker lace." onChange={()=>undefined}/></WorkbenchFrame>
     <WorkbenchFrame x={240} y={260} w={160} h={120} kind="note" label="Note"><WorkbenchNote value="Mint: ask about the cork." color="mint" onChange={()=>undefined}/></WorkbenchFrame>

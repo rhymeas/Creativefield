@@ -47,13 +47,16 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
     return model&&composerReadyWorker(model,workers)?model:undefined;
   },[ready,workers]);
 
-  async function runPicture(action:PictureAction,owner:MediaItem,inputs:readonly MediaItem[],label:string){
-    const model=pictureModel(action,inputs);if(!model)return;
+  /** The runs it sent (their results land beside the owner); none when no model or a send failed. */
+  async function runPicture(action:PictureAction,owner:MediaItem,inputs:readonly MediaItem[],label:string,extra?:Record<string,string|number|boolean>):Promise<Run[]>{
+    const model=pictureModel(action,inputs);if(!model)return [];
+    const sent:Run[]=[];
     try{
-      const made:string[]=[];
-      for(const body of pictureRunBodies(action,inputs,model,scope(composerReadyWorker(model,workers))))made.push((await postRun(call,workspaceId,body)).id);
+      for(const body of pictureRunBodies(action,inputs,model,scope(composerReadyWorker(model,workers)),extra))sent.push(await postRun(call,workspaceId,body));
+      const made=sent.map(run=>run.id);
       change(b=>{const current=itemById(b,owner.id);return isMedia(current)?updateItem<MediaItem>(b,owner.id,{runs:[...current.runs??[],...made],labels:{...current.labels,...Object.fromEntries(made.map(id=>[id,label]))}}):b;},false);
     }catch(e){onError((e as Error).message);}
+    return sent;
   }
 
   /** Continue: the clip's last frame, uploaded, becomes the start picture of the block's own clip model. */

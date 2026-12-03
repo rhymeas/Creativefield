@@ -1,8 +1,9 @@
 /** One Workbench block on the canvas (, design A with C's settings line): the wired pictures numbered in the
  *  prompt box with the words and the send arrow, then one line of facts that opens the few choices its model has. Every choice is read from the model's manifest; nothing here knows a model by name. */
 import {Layers,PenLine,Shirt,BookmarkPlus,ArrowLeftRight,Box,Brush,Clapperboard,Droplet,FastForward,Film,ImagePlus,Palette,Rotate3d,Shuffle,Sparkles,WandSparkles,Smartphone,GalleryHorizontal} from "lucide-react";
-import {useState,type ReactNode} from "react";
-import {IconButton,InlineSelect,WorkbenchAspectGrid,PromptField,SegmentedTabs,WorkbenchBlock,WorkbenchRow,type WorkbenchPorts} from "../../ds";
+import {useRef,useState,type ReactNode} from "react";
+import {insertReferenceMention} from "../prompt-reference";
+import {IconButton,InlineSelect,WorkbenchAspectGrid,PromptField,SegmentedTabs,WorkbenchBlock,WorkbenchRow,type WorkbenchBlockMessage,type WorkbenchPorts} from "../../ds";
 import {KeyframeSegment} from "../../ds/KeyframeStrip";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {KeyframesBody} from "./KeyframesCard";
@@ -18,15 +19,15 @@ export const extraIcons={upload:<ImagePlus size={16}/>,phone:<Smartphone size={1
 
 const label=(value:string|number)=>typeof value==="number"?String(value):value.replace(/\s*\(.*\)$/,"");
 
-export function CanvasBlockCard({block,inputs,thumb,models,model,missing,busy,onChange,onSend,onFocusInput,onSwap,onReorderInputs,styles=[],onSaveStyle,onPorts}:{
+export function CanvasBlockCard({block,inputs,thumb,models,model,missing,missingTone,message,busy,onChange,onSend,onFocusInput,onRemoveInput,onSwap,onReorderInputs,styles=[],onSaveStyle,onPorts}:{
   /** Where its ports sit, for the wires. */onPorts?:(ports:WorkbenchPorts)=>void;
   /** Style: the workspace's saved styles, and saving the wired pictures as one. */styles?:SavedStyle[];onSaveStyle?:()=>void;
   /** Key frames with two pictures: swap start and end (⇄). */onSwap?:()=>void;
   /** Keyframes node: a keyframe dragged across the strip changes the order of the wired pictures. */onReorderInputs?:(from:number,to:number)=>void;
   block:BlockItem;inputs:MediaItem[];thumb:(item:MediaItem)=>string;
   /** The ready models for this block and its inputs, the router's choice first. */models:CapabilityManifestV2[];model?:CapabilityManifestV2;
-  missing:string|null;busy:boolean;
-  onChange:(change:Partial<Pick<BlockItem,"prompt"|"params"|"model">>)=>void;onSend:()=>void;onFocusInput:(item:MediaItem)=>void;
+  missing:string|null;missingTone?:"info"|"error";message?:WorkbenchBlockMessage|null;busy:boolean;
+  onChange:(change:Partial<Pick<BlockItem,"prompt"|"params"|"model">>)=>void;onSend:()=>void;onFocusInput:(item:MediaItem)=>void;onRemoveInput?:(item:MediaItem)=>void;
 }){
   const [open,setOpen]=useState(0);
   const segmentLength=Number(block.params.length??model?.controls.find(c=>c.id==="length")?.default??5);
@@ -37,6 +38,10 @@ export function CanvasBlockCard({block,inputs,thumb,models,model,missing,busy,on
   const keyframes=inputs.every(item=>item.kind==="image");
   const views=block.block==="view"?blockViews(model):[];
   const promptShown=def.prompt!=="none"&&(block.block!=="extract"||tab==="material");
+  /* A wired picture clicked puts its @n at the caret, the one way FotoField and Create image mention references. */
+  const area=useRef<HTMLTextAreaElement>(null);
+  const mention=(index:number)=>{const field=area.current,result=insertReferenceMention(block.prompt,field?.selectionStart??block.prompt.length,field?.selectionEnd??block.prompt.length,`@${index+1}`);
+    onChange({prompt:result.value});requestAnimationFrame(()=>{area.current?.focus();area.current?.setSelectionRange(result.caret,result.caret);});};
   /* Key frames name their pictures Start, 2, 3, End. */
   const frameLabel=(index:number)=>block.block==="animate"&&inputs.length>1?(index===0?"Start":index===inputs.length-1?"End":String(index+1)):`@${index+1}`;
   /* Each input's role: key frames Start…End, a clip or 3D card by kind, else the main picture and its references. */
@@ -48,13 +53,15 @@ export function CanvasBlockCard({block,inputs,thumb,models,model,missing,busy,on
   const facts=blockControls(model).map(control=>{const value=block.params[control.id]??control.default;return value===undefined?undefined:control.id==="length"?`${value} s`:control.id==="megapixels"?`${Math.round(Math.sqrt(Number(value))*10)/10}K`:control.id==="strength"?`${Math.round(Number(value)*100)} %`:control.id==="train_steps"?(trained?"Trained":`${value} steps`):label(value as string|number);})
     .concat(block.block==="animate"&&block.params.camera?[CAMERA_MOVES.find(m=>m.id===block.params.camera)?.label]:[]).filter(Boolean).join(" · ");
   return <WorkbenchBlock icon={blockIcons[block.block]} title={def.label} about={def.line} facts={usesModel&&block.block!=="keyframes"?facts:undefined} onPorts={onPorts}
-    meta={usesModel?model?.title.split(" (")[0]:undefined}
+    meta={usesModel?model?.title.split(" (")[0]:undefined} message={message}
     inputs={inputs.map((item,index)=>({key:item.id,kind:item.kind==="model"?"model":item.kind==="video"?"video":"image",src:item.kind==="model"?undefined:thumb(item),
-      name:`${frameLabel(index)} ${item.name??(item.kind==="model"?"3D model":item.kind==="video"?"Clip":"Picture")} (${role(item,index)})`,onActivate:()=>onFocusInput(item)}))}
-    prompt={promptShown?<PromptField compact label={def.label} placeholder={def.placeholder} value={block.prompt}
+      name:`${frameLabel(index)} ${item.name??(item.kind==="model"?"3D model":item.kind==="video"?"Clip":"Picture")} (${role(item,index)})`,onActivate:()=>onFocusInput(item),
+      onRemove:onRemoveInput?()=>onRemoveInput(item):undefined,
+      mention:promptShown?{label:`@${index+1}`,onInsert:()=>mention(index)}:undefined}))}
+    prompt={promptShown?<PromptField compact textareaRef={area} label={def.label} placeholder={def.placeholder} value={block.prompt}
       tokens={inputs.map((_,index)=>`@${index+1}`)} onChange={prompt=>onChange({prompt})}/>:undefined}
     body={block.block==="keyframes"?<KeyframesBody block={block} inputs={inputs} model={model} thumb={thumb} onParams={params=>onChange({params})} onReorder={(from,to)=>onReorderInputs?.(from,to)} models={models} onModel={id=>onChange({model:id})}/>:undefined}
-    send={{label:block.block==="extract"&&tab==="color"?"Extract colours":"Generate",text:block.block==="animate"||block.block==="keyframes"?"Animate":block.block==="make3d"?"Make 3D":block.block==="extract"&&tab==="color"?"Extract colours":"Generate",onSend,busy,missing}}>
+    send={{label:block.block==="extract"&&tab==="color"?"Extract colours":"Generate",text:block.block==="animate"||block.block==="keyframes"?"Animate":block.block==="make3d"?"Make 3D":block.block==="extract"&&tab==="color"?"Extract colours":"Generate",onSend,busy,missing,missingTone}}>
     {block.block==="extract"&&<SegmentedTabs label="Extract" quiet block value={tab} onChange={value=>setParam("tab",value)}
       items={[{id:"color",label:"Color"},{id:"material",label:"Material"}]}/>}
     {block.block==="variate"&&<>

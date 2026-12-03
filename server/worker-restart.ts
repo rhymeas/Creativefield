@@ -43,12 +43,13 @@ export function launchFolder(exe: string, args: readonly string[], exists: (path
 /** The process to stop and to start again: the one listening, or the outermost parent that runs the same script. A venv's
  *  python.exe starts the real interpreter as a child with the same command line; stopping only the child left the
  *  parent, and the HyperFlow start script then refused to start another worker. */
+/* `exit 0`: with nothing listening, Get-NetTCPConnection fails the whole command even with SilentlyContinue. */
 export async function workerProcess(port: string): Promise<{ pid: number; commandLine: string; exe: string } | undefined> {
   const script = `$c=Get-NetTCPConnection -LocalPort ${Number(port)} -State Listen -ErrorAction SilentlyContinue|Select-Object -First 1;if($c){$all=@{};`
     + `Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CommandLine,ExecutablePath|ForEach-Object{$all[[int]$_.ProcessId]=$_};$p=$all[[int]$c.OwningProcess];`
     + String.raw`$py=([regex]::Match([string]$p.CommandLine,'[^\\/\s\x22]+\.py')).Value;while`
     + `($py){$q=$all[[int]$p.ParentProcessId];if($q -and ([string]$q.CommandLine).Contains($py)){$p=$q}else{break}};`
-    + `@{pid=$p.ProcessId;commandLine=$p.CommandLine;exe=$p.ExecutablePath}|ConvertTo-Json -Compress}`;
+    + `@{pid=$p.ProcessId;commandLine=$p.CommandLine;exe=$p.ExecutablePath}|ConvertTo-Json -Compress};exit 0`;
   const { stdout } = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { windowsHide: true, timeout: 60_000 });
   const found = stdout.trim() ? JSON.parse(stdout) : undefined;
   return found?.pid && found.commandLine && found.exe ? found : undefined;

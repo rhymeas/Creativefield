@@ -21,6 +21,7 @@ import {loadComfyLibrary} from "./comfy-library";
 import {microphoneRoutes} from "./microphone-routes";
 import {editorDocumentRoutes} from "./editor-documents";
 import { resourceRoutes } from "./resources";
+import { startUsageSampler, usageRoutes } from "./usage";
 import {maskedMediaRoutes} from "./masked-routes";
 import {maskCorrectionRoutes} from "./mask-correction";
 import { executionRoutes } from "./execution";
@@ -38,6 +39,7 @@ import {aiTextSettings,setActiveTextProvider} from "./ai-text";
 import {referencePlanRoutes} from "./reference-plan";
 import {referenceDescribeRoutes} from "./reference-describe";
 import {picturePartsRoutes} from "./picture-parts";
+import {dropStitchRoutes} from "./drop-stitch";
 import {referenceAnalysisRoutes} from "./reference-analysis";
 import {referenceShotsRoutes} from "./reference-shots";
 import {blockoutClipRoutes} from "./blockout-clips";
@@ -480,6 +482,8 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   app.addHook("onClose",()=>directExecution.close());
   if (config.guestPerBrowser) { const guestCleanup = startGuestCleanup(pool, config.storageRoot); app.addHook("onClose", async () => guestCleanup.close()); }
   await threadRoutes(app,pool);
+  /* The opt-in performance view (LATER-2988): runs' measured peaks and each worker's live numbers. */
+  await usageRoutes(app,pool,id=>catalogue.find(b=>b.manifest.id===id)?.manifest.title);const usageSampler=startUsageSampler(pool);app.addHook("onClose",async()=>usageSampler.close());
   await boardRoutes(app,pool);
   await phoneUploadRoutes(app,pool,config);
   await videoFrameInspectionRoutes(app,pool,store);
@@ -491,6 +495,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   await referencePlanRoutes(app,pool);
   await referenceDescribeRoutes(app,pool,store);
   await picturePartsRoutes(app,pool,store);
+  await dropStitchRoutes(app,pool);
   await referenceAnalysisRoutes(app,pool);
   await referenceShotsRoutes(app,pool);
   await blockoutClipRoutes(app,pool,store);

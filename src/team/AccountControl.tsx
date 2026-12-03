@@ -1,11 +1,12 @@
 import {useState,type ReactNode} from "react";
 import {CircleHelp,LayoutGrid,LogOut,MessageSquare,Settings,Sparkles,Workflow} from "lucide-react";
-import {Button,LinkButton,Meta,SegmentedTabs,UserMenu,type UserMenuItem} from "../ds";
+import {Button,LinkButton,Meta,SegmentedTabs,ToggleRow,UserMenu,type UserMenuItem} from "../ds";
 import {type Call,type User,type Workspace,type WorkspaceMode} from "./api";
 import {audienceOf,settingsLabel,workspaceFacts} from "./audience";
 import {CLOUD_PLAN_LINE} from "./CloudRunDialog";
 import type {CloudAccountFacts} from "./CloudSignIn";
 import type {AccountAction,AccountNavigation} from "./navigation";
+import {PerformanceMeter,usePerformanceSetting} from "./performance";
 
 /** The person's workspace mode: saved on the server, remembered in this browser for the first paint.
  *  Only the navigation model reads it; screens never do. */
@@ -32,6 +33,7 @@ export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMe
   /** Where jobs run (Run on), kept in this menu instead of the top bar. */runOn?:ReactNode;
   onSignIn:()=>void;onGuide:()=>void;onSettings:()=>void;onComfyKey:()=>void;onSignOutComfy:()=>void;onSignOut:()=>void;
 }){
+  const [performance,setPerformance]=usePerformanceSetting(user.id);
   if(menu.kind==="sign-in")return <Button variant="primary" onClick={onSignIn}>Sign in</Button>;
   const name=account?.name??user.email,audience=audienceOf(user);
   const actions:Record<AccountAction,UserMenuItem>={
@@ -41,7 +43,8 @@ export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMe
     "sign-out-comfy":{id:"cloud-out",label:"Sign out of Comfy",icon:<LogOut size={14}/>,onSelect:onSignOutComfy},
     "sign-out":{id:"out",label:"Sign out",icon:<LogOut size={14}/>,onSelect:onSignOut},
   };
-  return <UserMenu
+  /* The opt-in performance meter (DS rule 85) places itself at the bottom right (performance.tsx). */
+  return <><PerformanceMeter workspaceId={workspace.id} userId={user.id}/><UserMenu
     initials={name.slice(0,1).toUpperCase()}
     name={name}
     meta={account?.connected
@@ -50,6 +53,7 @@ export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMe
     extra={<>
       {modeInMenu&&<ModeSwitch mode={mode} onMode={onMode}/>}
       {runOn}
+      <ToggleRow label="Show performance" hint="GPU and RAM use, and what each workflow needs here" checked={performance} onChange={setPerformance}/>
       {account?.connected&&<>
         {typeof account.credits==="number"&&<span className="ds-usermenu__row">
           <Meta>{account.credits.toLocaleString()+" credits"}</Meta>
@@ -62,5 +66,5 @@ export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMe
       </>}
     </>}
     items={menu.items.map(action=>actions[action])}
-  />;
+  /></>;
 }

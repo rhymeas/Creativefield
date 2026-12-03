@@ -27,14 +27,7 @@ import {capabilityHasControl,isTrackedMaskWorkflow} from "../capabilities/lookup
 import {sharpenRunBody} from "./sharpen-run";
 import {isEndResultAsset,libraryFeedAssets,useStoryboardFeed,type FeedScope} from "./media-feed";
 import {assetCardFacts,assetFormat,assetSize,feedModeLabel,finishWords,generationOf,runCardFacts,upscaleModelName,type FeedCard} from "./feed-facts";
-
-/** The extra facts a file carries when it is the result of an upscale pass. */
-function upscaleFactsFor(asset:Asset|undefined,titles:Record<string,string>):Array<{label:string;value:ReactNode}>{
-  const generation=generationOf(asset),up=generation?.upscale??generation?.upscaled;
-  if(!up?.scale)return [];
-  const model=upscaleModelName(up.capabilityId,titles);
-  return [{label:"Upscale",value:`×${up.scale}${up.seconds?` · ${up.seconds} s`:""}`},...(model?[{label:"Upscale model",value:model}]:[])];
-}
+import {upscaleFactsFor,visibleRunInputs} from "./media-info";
 
 /** A click handler for a file whose run is known; nothing for a file that was uploaded. */
 const withRun=(runId:string|undefined,go:(runId:string)=>Promise<void>)=>runId?()=>void go(runId):undefined;
@@ -48,14 +41,6 @@ function assetShape(asset:Asset):number|null{
   const width=Number(meta?.width??meta?.imageValidation?.width),height=Number(meta?.height??meta?.imageValidation?.height);
   return width>0&&height>0?width/height:null;
 }
-function visibleRunInputs(workspaceId:string,run:Run){
-  const review=run.invocation?.maskReviewSnapshot;
-  const hiddenId=review?.mode==="automatic_edit"?review.maskAssetId:undefined;
-  return Object.entries(run.invocation?.inputs??{})
-    .filter(([,id])=>typeof id==="string"&&id&&id!==hiddenId)
-    .map(([port,id])=>({src:assetUrl(workspaceId,id),label:port.replaceAll("_"," "),video:/video|clip/i.test(port)}));
-}
-
 /** A poll that read the same list keeps the old one, so the feed is not drawn again every few seconds. */
 function unchanged<T>(old:T,next:T):T{return JSON.stringify(old)===JSON.stringify(next)?old:next;}
 /** A tile whose small copy cannot be read shows the full file instead. */

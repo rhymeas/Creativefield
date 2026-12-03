@@ -1,6 +1,7 @@
 import type {FastifyInstance} from 'fastify';
 import type {Pool,PoolClient} from 'pg';
 import {z} from 'zod';
+import {createReadStream} from 'node:fs';
 import {mkdir,lstat,realpath,writeFile,readFile,unlink,stat} from 'node:fs/promises';
 import {join,dirname} from 'node:path';
 import {Readable} from 'node:stream';
@@ -12,6 +13,7 @@ import {newId,hashToken} from './crypto';
 import {canonical,publicColumns} from './run-submission';
 import type {DiskStore} from './storage';
 import {createChatgptNative,CHATGPT_IMAGE_MODEL,type ChatgptNative,type NativeLogin} from './chatgpt-native';
+import {withRefinedFaces} from './face-eye-refine';
 
 const base='/api/v1/workspaces/:workspaceId/chatgpt-image';
 const params=z.object({workspaceId:z.uuid()});
@@ -91,12 +93,15 @@ export class ChatgptImageService {
   const output=await this.native.edit(home,cwd,paths,run.invocation.controls.prompt,active.abort.signal);if(output.model!==CHATGPT_IMAGE_MODEL)throw new Error('The native model differed from the selected model.');
   if(active.abort.signal.aborted)throw new Error('Image edit canceled.');
   const image=sharp(output.bytes,{limitInputPixels:4096*4096}),metadata=await image.metadata();if(!['png','jpeg','webp'].includes(metadata.format??''))throw new Error('Native output is not a supported image.');await image.stats();
-  const id=newId(),saved=await this.store.put(run.workspace_id,Readable.from(output.bytes));candidate=saved;
+  const id=newId();let saved=await this.store.put(run.workspace_id,Readable.from(output.bytes));candidate=saved;
+  const storedFile=await this.store.file(run.workspace_id,saved.key);
+  const refined=await withRefinedFaces({pool:this.pool,workspaceId:run.workspace_id},storedFile,`image/${metadata.format}` as 'image/png'|'image/jpeg'|'image/webp',{capabilityId:`chatgpt-${run.invocation.feature}`,width:metadata.width??0,height:metadata.height??0,hasAlpha:Boolean(metadata.hasAlpha)},file=>this.store.put(run.workspace_id,createReadStream(file)));
+  if(refined.result){const old=saved.key;saved=refined.result;candidate=saved;await this.store.remove(run.workspace_id,old).catch(()=>{});}
   await transaction(this.pool,async client=>{const account=(await client.query('SELECT revision FROM chatgpt_image_accounts WHERE user_id=$1 FOR UPDATE',[run.created_by])).rows[0],current=(await client.query('SELECT state FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[run.workspace_id,run.id])).rows[0];
    // Membership is checked again: revocation while the job runs must not publish.
    const membership=(await client.query("SELECT role FROM memberships WHERE workspace_id=$1 AND user_id=$2 AND role IN ('creator','admin')",[run.workspace_id,run.created_by])).rows[0];
    if(!membership||!current||current.state!=='running'||active.abort.signal.aborted||String(account?.revision)!==run.invocation.native.accountRevision)throw new Error('The edit was canceled or its account access changed.');
-   const meta={width:metadata.width,height:metadata.height,provider:'chatgpt',model:output.model,runtime:output.runtime,sourceAssetIds:Object.values(run.invocation.inputs)};
+   const meta={width:metadata.width,height:metadata.height,provider:'chatgpt',model:output.model,runtime:output.runtime,sourceAssetIds:Object.values(run.invocation.inputs),faceEyeRefine:refined.faceEyeRefine};
    await client.query("INSERT INTO assets(id,workspace_id,project_id,parent_id,name,media_type,content_type,storage_key,sha256,bytes,created_by,metadata) VALUES($1,$2,$3,$4,'ChatGPT image edit','image',$5,$6,$7,$8,$9,$10)",[id,run.workspace_id,run.project_id,run.invocation.inputs.source_image,`image/${metadata.format}`,saved.key,saved.sha256,saved.bytes,run.created_by,JSON.stringify(meta)]);
    await client.query("UPDATE runs SET state='succeeded',output_ids=$1,error=NULL,updated_at=now() WHERE workspace_id=$2 AND id=$3",[JSON.stringify([id]),run.workspace_id,run.id]);await client.query("INSERT INTO run_events(workspace_id,run_id,state) VALUES($1,$2,'succeeded')",[run.workspace_id,run.id]);
   });candidate=undefined;

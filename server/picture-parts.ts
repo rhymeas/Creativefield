@@ -20,6 +20,13 @@ export const PART_INSTRUCTION = [
   "Then describe the light on that part in at most twelve words: where it comes from, how soft it is, the shadows it casts.",
   'Answer with JSON alone, like {"part":"seat cushion","object":"lounge chair","light":"soft window light from the left, contact shadow under the cushion"}.',
 ].join("\n");
+/** The whole object was chosen (the Apply bar's Whole): naming one part of it sent "handle" and only the handle changed. */
+export const WHOLE_INSTRUCTION = [
+  "One whole object in this picture is tinted blue.",
+  "Name that object in one to three plain English words (for example coffee mug, lounge chair, table lamp).",
+  "Then describe the light on it in at most twelve words: where it comes from, how soft it is, the shadows it casts.",
+  'Answer with JSON alone, like {"part":"coffee mug","light":"soft window light from the left, contact shadow under the base"}.',
+].join("\n");
 export const MATERIAL_INSTRUCTION = [
   "Name the material shown in this picture in at most eight words: its colour, the material and its finish or weave.",
   'For example "cognac brown full-grain leather" or "brushed brass with fine grain". Answer with the words alone.',
@@ -56,6 +63,7 @@ const requestSchema = z.object({
   projectId: z.uuid(),
   /** The picture with the chosen part tinted. */ partAssetId: z.uuid().optional(),
   /** The material picture to name. */ materialAssetId: z.uuid().optional(),
+  /** The tint covers the whole object: name the object, not one of its parts. */ whole: z.boolean().optional(),
 }).strict().refine(body => body.partAssetId || body.materialAssetId, "Name a picture");
 
 /* Part grids read straight from a worker (the CreativeField Part Grid node's direct route): bytes of the picture in, the
@@ -168,7 +176,7 @@ export async function picturePartsRoutes(app: FastifyInstance, pool: Pool, store
       return read && worker ? askPicture(worker, read, instruction, parse, `${workspaceId}|${worker.origin}|${kind}|${read.sha256}`, tokens) : undefined;
     };
     const [named, material] = await Promise.all([
-      ask(body.partAssetId, "part", PART_INSTRUCTION, text => {const found = partFromAnswer(text); return found && JSON.stringify(found);}, 60),
+      ask(body.partAssetId, body.whole ? "whole" : "part", body.whole ? WHOLE_INSTRUCTION : PART_INSTRUCTION, text => {const found = partFromAnswer(text); return found && JSON.stringify(found);}, 60),
       ask(body.materialAssetId, "material", MATERIAL_INSTRUCTION, materialFromAnswer, 40),
     ]);
     const part = named ? JSON.parse(named) as {part: string; object?: string; light?: string} : undefined;

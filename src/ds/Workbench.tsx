@@ -5,8 +5,9 @@
 import "./workbench.css";
 import {Children,useEffect,useLayoutEffect,useRef,useState,type DragEvent,type PointerEvent as ReactPointerEvent,type ReactNode} from "react";
 import {Folder,Info,Minus,Play,Plus,Send,X} from "lucide-react";
-import {Meta,SparkleLoader,Tooltip} from "./components";
+import {Badge,Button,IconButton,Meta,ShimmerText,SparkleLoader,Tooltip} from "./components";
 import {toWorld,wheelIntent,zoomAt,type WorkbenchView} from "./workbench-view";
+import {WrapDots} from "./WrapDots";
 
 const cx=(...names:(string|false|null|undefined)[])=>names.filter(Boolean).join(" ");
 /** How long a pan or zoom rests before the board is told its new view (one re-render per gesture, not per frame). */
@@ -122,7 +123,8 @@ export function WorkbenchFrame({x,y,w,h,name,meta,selected,hovered,toolbar,plus,
   const own=useRef<HTMLDivElement>(null);
   useEffect(()=>{
     const el=own.current;if(!el||!onHeight||typeof ResizeObserver==="undefined")return;
-    const watch=new ResizeObserver(()=>onHeight(el.offsetHeight));watch.observe(el);return()=>watch.disconnect();
+    /* A hidden or detached frame measures 0: never tell that (the board then refused to save, items.N.h must be > 0). */
+    const watch=new ResizeObserver(()=>{if(el.offsetHeight>0)onHeight(el.offsetHeight);});watch.observe(el);return()=>watch.disconnect();
   },[onHeight]);
   return <div ref={own} className={cx("ds-wb-frame",`ds-wb-frame--${kind}`)} data-selected={selected||undefined} data-hovered={hovered||undefined} data-carrying={carrying||undefined} data-arriving={arriving||undefined} data-group={group} aria-label={label} role="group"
     style={kind==="block"?{left:x,top:y,width:w}:{left:x,top:y,width:w,height:h}} onPointerDown={onPointerDown} onDoubleClick={onDoubleClick} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}>
@@ -178,27 +180,35 @@ export function WorkbenchToolbar({label,children}:{label:string;children:ReactNo
 }
 
 /** One wired input of a block: its picture (numbered @1…@4 inside the prompt box) and its name. */
-export type WorkbenchInput={key:string;/** What the input is and where its picture is: a picture, a clip (its first frame) or a 3D card (a tile). */kind:"image"|"video"|"model";src?:string;name:string;onActivate?:()=>void};
+export type WorkbenchInput={key:string;/** What the input is and where its picture is: a picture, a clip (its first frame) or a 3D card (a tile). */kind:"image"|"video"|"model";src?:string;name:string;onActivate?:()=>void;
+  /** Removes/disconnects this input (shown as the classic top-right corner X on hover, rule 65). */onRemove?:()=>void;
+  /** Its name in the words (@1…), shown as a badge; a click puts it at the caret (as FotoField's and Create image's
+   *  references do) and a double-click selects the input on the board (onActivate). */mention?:{label:string;onInsert:()=>void}};
 /** Where a block's ports sit, from its top edge (world units): where each input's wire lands, and the out port. */
 export type WorkbenchPorts={inputs:number[];out:number};
+/** Visual state of a block's corner (i) indicator. */
+export type WorkbenchBlockTone="idle"|"ready"|"info"|"error";
+/** A status, hint or error message shown behind the block's corner (i) popover. */
+export type WorkbenchBlockMessage={tone:WorkbenchBlockTone;text:string;action?:{label:string;onClick:()=>void}};
 
-/** A block (the user's pick, 2026-12-01: design A with design C's settings line). Header: icon and title, the out port.
+/** A block (the user's pick, 2026-12-01: design A with design C's settings line). Header: icon, title, state-coloured
+ *  corner (i) button (its upward popover holds the description, missing-step hint and errors) and the out port.
  *  One inset prompt box holds the wired pictures as numbered thumbnails, the words (they grow, then offer the larger
- *  editor) and the send arrow; one input port sits on the left edge beside the pictures. Under it, one quiet line of
- *  facts (model · size · format ▾) opens the settings rows. A block without words ends in its action. While it runs
- *  only the action turns into the loader (rule 57); the missing step stands under it (rule 26). */
-export function WorkbenchBlock({icon,title,meta,about,facts,inputs,prompt,body,children,send,onPorts}:{
+ *  editor), with generous breathing room between pictures and text. Under it, one quiet line of facts (model · size ▾)
+ *  opens the settings rows; while it runs only the action turns into the loader (rule 57). */
+export function WorkbenchBlock({icon,title,meta,about,facts,inputs,prompt,body,children,send,message,onPorts}:{
   icon:ReactNode;title:string;/** Beside the title (design A): the model and its size. */meta?:string;
-  /** What the block does, one line: the (i) in the header shows it. */about?:string;/** The settings line (design C): model · size · format. */facts?:string;
+  /** What the block does, one line: shown inside the (i) popover. */about?:string;/** The settings line (design C): model · size · format. */facts?:string;
   inputs?:WorkbenchInput[];
   /** The words: a PromptField (the block's action sits in its last row). */prompt?:ReactNode;
   /** Content that belongs in the card itself, under the box (the Keyframes node's timeline, transitions and options);
    *  pointer presses in it stay in it, so dragging there does not move the block. */body?:ReactNode;
   /** The settings rows, shown when the facts line is opened. */children?:ReactNode;
-  send?:{label:string;/** The button's word for a block without words ("Make 3D"…). */text?:string;onSend:()=>void;busy?:boolean;/** The one missing step (rule 26). */missing?:string|null};
+  send?:{label:string;/** The button's word for a block without words ("Make 3D"…). */text?:string;onSend:()=>void;busy?:boolean;/** The one missing step (rule 26), shown in the (i) popover. */missing?:string|null;missingTone?:"info"|"error"};
+  /** Explicit status or error message shown behind the corner (i) popover. */message?:WorkbenchBlockMessage|null;
   /** Told where the ports are whenever the block's layout changes, so wires land on the input port. */onPorts?:(ports:WorkbenchPorts)=>void;
 }){
-  const root=useRef<HTMLDivElement>(null),settings=useRef<HTMLDivElement>(null),reported=useRef(""),[open,setOpen]=useState(false),[aboutOpen,setAboutOpen]=useState(false);
+  const root=useRef<HTMLDivElement>(null),settings=useRef<HTMLDivElement>(null),infoRef=useRef<HTMLDivElement>(null),reported=useRef(""),[open,setOpen]=useState(false),[infoOpen,setInfoOpen]=useState(false);
   /* The settings float over the canvas under the facts line (design C) and close on Escape or a click outside. */
   useEffect(()=>{
     if(!open)return;
@@ -208,6 +218,14 @@ export function WorkbenchBlock({icon,title,meta,about,facts,inputs,prompt,body,c
     const timer=setTimeout(()=>window.addEventListener("pointerdown",away,true),0);window.addEventListener("keydown",key);
     return()=>{clearTimeout(timer);window.removeEventListener("pointerdown",away,true);window.removeEventListener("keydown",key);};
   },[open]);
+  /* The corner (i) popover opens upward above the block and closes on Escape or an outside pointer press. */
+  useEffect(()=>{
+    if(!infoOpen)return;
+    const away=(event:PointerEvent)=>{if(!infoRef.current?.contains(event.target as Node))setInfoOpen(false);};
+    const key=(event:KeyboardEvent)=>{if(event.key==="Escape")setInfoOpen(false);};
+    const timer=setTimeout(()=>window.addEventListener("pointerdown",away,true),0);window.addEventListener("keydown",key);
+    return()=>{clearTimeout(timer);window.removeEventListener("pointerdown",away,true);window.removeEventListener("keydown",key);};
+  },[infoOpen]);
   const count=inputs?.length??0;
   /* No Settings button over an empty panel (rows a block leaves out are false or null). */
   const hasSettings=Children.toArray(children).length>0;
@@ -222,26 +240,45 @@ export function WorkbenchBlock({icon,title,meta,about,facts,inputs,prompt,body,c
     measure();
     const watch=typeof ResizeObserver!=="undefined"?new ResizeObserver(measure):null;watch?.observe(el);return()=>watch?.disconnect();
   });
-  const go=()=>{if(send&&!send.missing&&!send.busy)send.onSend();},hintId=`${title}-missing`;
-  const aria={"aria-disabled":!!send?.missing||undefined,"aria-describedby":send?.missing?hintId:undefined};
+  const primaryMessage:WorkbenchBlockMessage|null=message??(send?.missing?{tone:send.missingTone??"info",text:send.missing}:null);
+  const tone:WorkbenchBlockTone=primaryMessage?.tone??(send&&!send.busy?"ready":"idle");
+  const hintId=`${title}-missing`;
+  const go=()=>{if(!send||send.busy)return;if(send.missing){setInfoOpen(true);return;}send.onSend();};
+  const aria={"aria-disabled":!!send?.missing||undefined,"aria-describedby":infoOpen&&primaryMessage?hintId:undefined};
   const pictures=count>0&&<div className="ds-wb-block__inputs">
-    {inputs!.map(input=><button key={input.key} type="button" className="ds-wb-block__ref" title={input.name} aria-label={`Select ${input.name}`} onClick={input.onActivate}>
-      {input.kind==="model"||!input.src?<span className="ds-wb-block__ref-tile">3D</span>:input.kind==="video"?<video src={`${input.src}#t=0.1`} muted playsInline preload="metadata"/>:<img src={input.src} alt="" draggable={false} decoding="async"/>}</button>)}
+    {inputs!.map(input=><span key={input.key} className="ds-wb-block__ref-wrap">
+      <button type="button" className="ds-wb-block__ref" title={input.mention?`${input.name} · insert ${input.mention.label}`:input.name}
+        aria-label={input.mention?`Insert ${input.mention.label} (${input.name})`:`Select ${input.name}`}
+        onClick={input.mention?input.mention.onInsert:input.onActivate} onDoubleClick={input.mention?input.onActivate:undefined}>
+        {input.kind==="model"||!input.src?<span className="ds-wb-block__ref-tile">3D</span>:input.kind==="video"?<video src={`${input.src}#t=0.1`} muted playsInline preload="metadata"/>:<img src={input.src} alt="" draggable={false} decoding="async"/>}
+      </button>
+      {input.mention&&<span className="ds-wb-block__ref-badge" aria-hidden><Badge>{input.mention.label.replace(/^@/,"")}</Badge></span>}
+      {input.onRemove&&<IconButton className="ds-corner-x" label={`Disconnect ${input.name}`} onPointerDown={event=>event.stopPropagation()} onClick={input.onRemove}><X size={12}/></IconButton>}
+    </span>)}
   </div>;
   return <div ref={root} className="ds-wb-block" onKeyDown={event=>{if(event.key==="Enter"&&(event.ctrlKey||event.metaKey)&&send&&!send.missing&&!send.busy){event.preventDefault();send.onSend();}}}>
     <div className="ds-wb-block__head">
       <span className="ds-wb-block__icon" aria-hidden>{icon}</span><span className="ds-wb-block__title">{title}</span>{meta&&<span className="ds-wb-block__meta">{meta}</span>}
-      {about&&<button type="button" className="ds-wb-block__about-btn" aria-label={`About ${title}`} aria-expanded={aboutOpen} onClick={()=>setAboutOpen(!aboutOpen)}><Info size={12}/></button>}
+      {(about||primaryMessage)&&<div ref={infoRef} className="ds-wb-block__info" onPointerDown={event=>event.stopPropagation()}>
+        <button type="button" className="ds-wb-block__about-btn" data-tone={tone}
+          aria-label={primaryMessage?`${title}: ${primaryMessage.text}`:`About ${title}`}
+          aria-haspopup="dialog" aria-expanded={infoOpen} onClick={()=>setInfoOpen(v=>!v)}><Info size={14}/></button>
+        {infoOpen&&<div className="ds-wb-block__info-pop" data-tone={tone} role="dialog" aria-label={`${title} info`}>
+          {primaryMessage&&<p className="ds-wb-block__info-msg" data-tone={primaryMessage.tone} id={hintId}>{primaryMessage.text}</p>}
+          {primaryMessage?.action&&<div className="ds-wb-block__info-actions">
+            <Button variant="secondary" onClick={()=>{setInfoOpen(false);primaryMessage.action!.onClick();}}>{primaryMessage.action.label}</Button>
+          </div>}
+          {about&&<p className={cx("ds-wb-block__about",primaryMessage&&"ds-wb-block__about--sub")}>{about}</p>}
+        </div>}
+      </div>}
       <span className="ds-wb-port ds-wb-port--out" aria-hidden/>
     </div>
-    {about&&aboutOpen&&<span className="ds-wb-block__about">{about}</span>}
     <div className="ds-wb-block__box">
       <span className="ds-wb-port ds-wb-port--in" aria-hidden/>
       {pictures}
       {prompt}
     </div>
     {body&&<div className="ds-wb-block__body" onPointerDown={event=>event.stopPropagation()}>{body}</div>}
-    {send?.missing&&<span className="ds-wb-block__hint" id={hintId}>{send.missing}</span>}
     {/* One last row: the settings on the left, the block's one action on the right (solid, grey until it can run). */}
     {(hasSettings||send)&&<div className="ds-wb-block__foot">
       {hasSettings&&<div ref={settings} className="ds-wb-block__settings">
@@ -364,11 +401,21 @@ export function WorkbenchMarquee({x,y,w,h}:{x:number;y:number;w:number;h:number}
 /** Material drop (rule 81): one part of a picture lit in the accent, from its mask picture (white on black), with its
  *  name in a chip at the pointer. `pending` pulses a part waiting for its drop; without a mask the whole picture
  *  pulses (it is being read). Sits inside a picture's frame and never takes the pointer. */
-export function WorkbenchMaskOverlay({mask,label,at,pending,fill=true}:{mask?:string;label?:string;/** Where the chip sits, 0..1 of the frame. */at?:{x:number;y:number};pending?:boolean;/** False: only the chip (nothing to light here). */fill?:boolean}){
+export function WorkbenchMaskOverlay({mask,label,at,pending,fill=true,actions,dim,photo,stage}:{mask?:string;label?:string;/** Where the chip sits, 0..1 of the frame. */at?:{x:number;y:number};
+  /** Working on the part: a dot glitter wrapped around the part (WrapDots) and a light rise over it, bottom to top. */pending?:boolean;
+  /** The picture under the part: its shading bends the wrapped glitter over rims and creases. */photo?:string;/** False: only the chip (nothing to light here). */fill?:boolean;
+  /** The rest of the picture darkens a little (a part waiting for Apply). */dim?:boolean;
+  /** Buttons in the middle of the picture (a dropped material's Apply and Cancel); they take clicks, the rest does not. */actions?:ReactNode;
+  /** While it works: what it is doing now, in words, at the bottom of the picture; Cancel shows on hover. */stage?:{text:string;onCancel?:()=>void}}){
   const className=`ds-wb-maskhi${mask?"":" ds-wb-maskhi--whole"}${pending?" ds-wb-maskhi--pending":""}`;
-  return <div className={className} aria-hidden style={mask?{["--ds-mask" as string]:`url("${mask}")`}:undefined}>
-    {fill&&<div className="ds-wb-maskhi__fill"/>}
-    {label&&<span className="ds-wb-maskhi__label" style={{left:`${(at?.x??0.5)*100}%`,top:`${(at?.y??0.5)*100}%`}}>{label}</span>}
+  /* With actions the label names the button group instead of a second chip beside it (they overlapped). */
+  return <div className={className} aria-hidden={actions||stage?undefined:true} style={mask?{["--ds-mask" as string]:`url("${mask}")`}:undefined}>
+    {dim&&mask&&<div className="ds-wb-maskhi__dim" aria-hidden/>}
+    {fill&&<div className="ds-wb-maskhi__fill" aria-hidden>{pending&&<>{mask?<WrapDots mask={mask} photo={photo}/>:<span className="ds-wb-maskhi__glitter"/>}<span className="ds-wb-maskhi__rise"/></>}</div>}
+    {label&&!actions&&<span className="ds-wb-maskhi__label" style={{left:`${(at?.x??0.5)*100}%`,top:`${(at?.y??0.5)*100}%`}}>{label}</span>}
+    {actions&&<div className="ds-wb-maskhi__actions" role="group" aria-label={label} onPointerDown={event=>event.stopPropagation()} onDoubleClick={event=>event.stopPropagation()}>{actions}</div>}
+    {stage&&<div className="ds-wb-maskhi__stage" role="status" title={stage.text} onPointerDown={event=>event.stopPropagation()} onDoubleClick={event=>event.stopPropagation()}>
+      <ShimmerText>{stage.text}</ShimmerText>{stage.onCancel&&<IconButton label="Cancel" className="ds-wb-maskhi__stop" onClick={stage.onCancel}><X size={12}/></IconButton>}</div>}
   </div>;
 }
 /** A new feature, said once: a short title and line, Got it closes it for good (the caller keeps

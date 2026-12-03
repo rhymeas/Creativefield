@@ -131,6 +131,81 @@ def uncovered_points(covered, count, size=SIZE):
     return torch.stack([(xs[pick].float() + 0.5) * scale, (ys[pick].float() + 0.5) * scale], dim=1)
 
 
+def keep_light(enc, light):
+    """A kept encoding answers points with its own small copy of the prompt encoder and mask decoder (a few MB, shared by
+    every kept picture in `light`), never SAM 3.1's own modules: when a render needs the card and SAM leaves the GPU,
+    the pictures already read still answer points (, 2026-12-03: every point on a full GPU waited for the image
+    encoder to load again and timed out, so the canvas showed the coarse part)."""
+    import copy
+    if "decoder" not in light:
+        light["encoder"], light["decoder"] = copy.deepcopy(enc["encoder"]), copy.deepcopy(enc["decoder"])
+    enc["encoder"], enc["decoder"] = light["encoder"], light["decoder"]
+    return enc
+
+
+def place_encoding(enc, device):
+    """A kept encoding's tensors on `device` (the GPU to answer a point, the CPU while a render needs the card)."""
+    move = lambda t: t.to(device, non_blocking=True)
+    enc["feat"], enc["image_pe"], enc["high_res"] = move(enc["feat"]), move(enc["image_pe"]), [move(t) for t in enc["high_res"]]
+    return enc
+
+
+def place_light(light, device):
+    """The shared prompt encoder and mask decoder on `device`."""
+    for name in ("encoder", "decoder"):
+        if name in light:
+            light[name].to(device)
+
+
+def ready_for_point(enc, light):
+    """The picture's tensors and the shared decoder on the picture's device, each moved only when it is elsewhere. Both
+    are checked: after SAM left the GPU and came back for a new picture, that picture's encoding was on the GPU while the
+    decoder stayed in RAM, and every point failed (2026-12-03, "mat1 is on cuda:0, different from other tensors on cpu")."""
+    device = torch.device(enc["device"])
+    if enc["feat"].device != device:
+        place_encoding(enc, device)
+    if "decoder" in light and next(light["decoder"].parameters()).device != device:
+        place_light(light, device)
+    return enc
+
+
+def encoding_mb(enc):
+    return sum(t.numel() * t.element_size() for t in [enc["feat"], enc["image_pe"], *enc["high_res"]]) / 2**20
+
+
+def commit_free_share():
+    """Free share of the Windows commit limit (RAM + page file), or None elsewhere. Once it is used up Windows refuses
+    every allocation however much RAM is free, and processes die (: the team server, while an idle H3 worker and
+    this sidecar's resting SAM 3.1 held 43 GB between them)."""
+    import sys
+    if sys.platform != "win32":
+        return None
+    import ctypes
+
+    class Status(ctypes.Structure):
+        _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [(n, ctypes.c_ulonglong) for n in (
+            "total_phys", "avail_phys", "total_commit", "avail_commit", "total_virtual", "avail_virtual", "avail_extended")]
+    status = Status()
+    status.length = ctypes.sizeof(Status)
+    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)) or not status.total_commit:
+        return None
+    return status.avail_commit / status.total_commit
+
+
+def rest_step(unused, loaded, on_gpu, gpu_free_gb, commit_share, idle_s, release_s, busy_s=20.0, short_gb=3.0, tight=0.10):
+    """What the resting sidecar does now, from seconds `unused`: "keep"; "off_gpu" (SAM 3.1 to RAM after `idle_s`, or after
+    `busy_s` when a render runs short of GPU memory; points on kept pictures still answer); or "release" (SAM 3.1 dropped
+    from RAM after `release_s`, or after `busy_s` while Windows commit is below `tight` free, the server's own line in
+    server/memory-guard.ts; the next part read loads it again, kept pictures still answer points)."""
+    if not loaded:
+        return "keep"
+    if unused >= release_s or (unused >= busy_s and commit_share is not None and commit_share < tight):
+        return "release"
+    if on_gpu and (unused >= idle_s or (unused >= busy_s and gpu_free_gb < short_gb)):
+        return "off_gpu"
+    return "keep"
+
+
 def point_parts(enc, x, y, size=1024):
     """The three mask levels SAM gives for one point (detail, part, whole) on a kept encoding, at `size`, near
     duplicates and empty ones dropped, smallest first. `x`, `y` are 0..1 of the picture."""

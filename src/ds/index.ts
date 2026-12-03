@@ -1,5 +1,6 @@
 // Design system entry point. Import styles once (main.tsx) and components from here.
 export * from "./components";
+export {ShortcutSheet,type ShortcutGroup,type ShortcutItem} from "./ShortcutSheet";
 export {RenameInput,RenameText} from "./Rename";
 export {WordWave} from "./WordWave";
 export {VisemeStrip} from "./VisemeStrip";
@@ -10,6 +11,7 @@ export {CameraPathPreview} from "./CameraPathPreview";
 export {CompareStrip} from "./CompareStrip";
 export {AnnotationEditor} from "./AnnotationEditor";
 export {JobQueueMenu,ProgressRing,type JobQueueItem} from "./JobQueueMenu";
+export {UsageMeter,type UsageRow,type UsageSection} from "./UsageMeter";
 export {CropHandles} from "./CropHandles";
 export {TransformHandles} from "./TransformHandles";
 export { DockStack } from "./DockStack";
@@ -22,7 +24,7 @@ export {SitePage,SiteNav,SiteHero,SiteSection,SiteCards,SiteCard,SiteBand,SitePo
 export {SiteArticle,type ArticleBlock,type ArticleMedia} from "./SiteArticle";
 export {ThreadLayout,ThreadTurn,ThreadView} from "./Thread";
 export {MediaQuickTools,MediaToolbar,MediaToolChooser,type MediaChooser,type MediaQuickStart} from "./MediaToolbar";
-export {WorkbenchStage,WorkbenchCorner,WorkbenchBar,WorkbenchTool,WorkbenchDivider,WorkbenchFrame,WorkbenchFolder,WorkbenchPreview,WorkbenchMedia,WorkbenchToolbar,WorkbenchBlock,WorkbenchWires,WorkbenchMenu,WorkbenchNote,WorkbenchText,WorkbenchSketch,WorkbenchSketchPad,WorkbenchNoteColors,WorkbenchMaskOverlay,WorkbenchTip,WorkbenchAspectGrid,NOTE_COLORS,type NoteColor,WorkbenchSwatch,WorkbenchMarquee,WorkbenchRow,WorkbenchFloat,type WorkbenchWire,type WorkbenchMenuItem,type WorkbenchInput,type WorkbenchPorts,wirePath} from "./Workbench";
+export {WorkbenchStage,WorkbenchCorner,WorkbenchBar,WorkbenchTool,WorkbenchDivider,WorkbenchFrame,WorkbenchFolder,WorkbenchPreview,WorkbenchMedia,WorkbenchToolbar,WorkbenchBlock,WorkbenchWires,WorkbenchMenu,WorkbenchNote,WorkbenchText,WorkbenchSketch,WorkbenchSketchPad,WorkbenchNoteColors,WorkbenchMaskOverlay,WorkbenchTip,WorkbenchAspectGrid,NOTE_COLORS,type NoteColor,WorkbenchSwatch,WorkbenchMarquee,WorkbenchRow,WorkbenchFloat,type WorkbenchWire,type WorkbenchMenuItem,type WorkbenchInput,type WorkbenchPorts,type WorkbenchBlockTone,type WorkbenchBlockMessage,wirePath} from "./Workbench";
 export {fitView,toScreen,toWorld,zoomAt,clampZoom,type WorkbenchView} from "./workbench-view";
 export {QrCode} from "./QrCode";
 export {PhoneLink,type PhoneLinkState} from "./PhoneLink";

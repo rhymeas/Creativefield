@@ -34,7 +34,7 @@ export const APPROVED_LOCAL_CLASSES = new Set([
   "EmptyLatentHunyuan3Dv2", "Hunyuan3Dv2Conditioning", "ImageOnlyCheckpointLoader", "ModelSamplingAuraFlow", "SaveGLB", "VAEDecodeHunyuan3D", "VoxelToMesh",
   "BasicScheduler", "BatchImagesNode", "CLIPLoader", "CLIPTextEncode", "CLIPVisionEncode", "CLIPVisionLoader",
   "ComfyMathExpression", "ComfySwitchNode", "ContextWindowsManual", "CreateVideo", "GetImageSize", "GetVideoComponents",
-  "ImageFromBatch", "ImageScale", "ImageScaleBy", "ImageUpscaleWithModel", "KSampler", "KSamplerAdvanced", "KSamplerSelect",
+  "ImageBlend", "ImageFromBatch", "ImageScale", "ImageScaleBy", "ImageUpscaleWithModel", "KSampler", "KSamplerAdvanced", "KSamplerSelect",
   "LoadImage", "LoadVideo", "LoraLoaderModelOnly", "ModelSamplingSD3", "PrimitiveBoolean", "PrimitiveFloat", "PrimitiveInt",
   "PrimitiveStringMultiline", "ResizeImageMaskNode", "SamplerCustom", "SaveVideo", "TrimVideoLatent", "UNETLoader",
   "UpscaleModelLoader", "VAEDecode", "VAELoader", "Wan22ImageToVideoLatent", "WanAnimate2Cache", "WanAnimate2ToVideo",

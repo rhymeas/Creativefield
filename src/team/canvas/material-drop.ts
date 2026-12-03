@@ -10,13 +10,15 @@
  *     alone and pastes it back into the untouched picture. Texture scale tiles the material finer, or enlarges its
  *     middle, before it is sent. */
 import {cropFor,maskBox,workSize,type Box} from "./crop-stitch";
+import {buildAllowMask,edt2d,maskBounds,seamlessCompositePixels,seamlessEdgeParams} from "../../image/seamless-composite";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {defaultImageDraft,imageRunBodies} from "../../image/image-state";
 import {assetUrl,postRun,workspacePath,type Call,type Run,type Worker} from "../api";
 import {composerReadyWorker} from "../state";
 import {uploadAsset} from "./boards-api";
 import {waitForRun} from "./subject";
-import {mapFromBlob,partBox,partPixels,type PartMap} from "../../image/part-map";
+import {guideFromUrl,mapFromBlob,partBox,partPixels,partShape,type PartMap} from "../../image/part-map";
+import {partOutline} from "../../image/part-outline";
 /* The part map itself lives in src/image/part-map.ts (FotoField reads it too). */
 export {partMapFromPixels,partsAt,partPixels,partsInOrder,partBox,mapFromBlob,type PartMap} from "../../image/part-map";
 
@@ -67,6 +69,7 @@ export function warmParts(context:DropContext){
 export async function readParts(context:DropContext,assetId:string):Promise<PartMap|undefined>{
   const route=dropRoute("parts",context.ready,context.workers);
   if(!route)return undefined;
+  const url=assetUrl(context.workspaceId,assetId),guide=guideFromUrl(url,512);
   /* Fast way: the worker's direct route through the server (about 0.8 s warm). A busy worker or an older node falls back
      to the queued part grid workflow (about 2 s), which returns the same parts. */
   const direct=await fetch(`/api/v1${workspacePath(context.workspaceId,"part-grid")}`,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
@@ -79,7 +82,9 @@ export async function readParts(context:DropContext,assetId:string):Promise<Part
     if(!packed)return undefined;
     blob=await (await fetch(assetUrl(context.workspaceId,packed),{credentials:"same-origin"})).blob();
   }
-  return mapFromBlob(blob);
+  const map=await mapFromBlob(blob);
+  map.guide=map.size===512?await guide:await guideFromUrl(url,map.size);
+  return map;
 }
 /** The parts at one point, precisely (the pointer rests): SAM's levels there (detail, part, whole), 1024 x 1024,
  *  smallest first; undefined when the worker cannot answer now (busy), then the part map's parts stay. */
@@ -94,17 +99,33 @@ export const restingAt=(asked:PointerSpot|null,now:PointerSpot)=>!!asked&&asked.
 export async function readPoint(context:DropContext,assetId:string,u:number,v:number):Promise<PartMap|undefined>{
   const route=dropRoute("parts",context.ready,context.workers);
   if(!route)return undefined;
+  const url=assetUrl(context.workspaceId,assetId),guide=guideFromUrl(url,1024);
   const response=await fetch(`/api/v1${workspacePath(context.workspaceId,"part-grid/point")}`,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({projectId:context.projectId,assetId,workerId:route.workerId,u,v})}).catch(()=>undefined);
-  return response?.ok?mapFromBlob(await response.blob()).catch(()=>undefined):undefined;
+  const map=response?.ok?await mapFromBlob(await response.blob()).catch(()=>undefined):undefined;
+  if(map)map.guide=map.size===1024?await guide:await guideFromUrl(url,map.size);
+  return map;
 }
 
-/** One part as a small white-on-black data URL for the hover light (made once per part). */
+/** How far the lit part reaches past the part, in pixels of a 1024 map. Its edge is the drawn path's own anti-aliasing,
+ *  one pixel, with no blur (user 2026-12-03: "the quick selector softness just 1px, no roundness"). */
+export const PREVIEW_GROW=1;
+/** One part as a white-on-black data URL for the lit part (made once per part). */
 const hoverMasks=new Map<string,string>();
 export function partMaskUrl(key:string,map:PartMap,part:number){
   const id=`${key}:${part}`;let url=hoverMasks.get(id);
-  if(!url){const canvas=document.createElement("canvas");canvas.width=canvas.height=map.size;
-    canvas.getContext("2d")!.putImageData(new ImageData(partPixels(map,part),map.size,map.size),0,0);url=canvas.toDataURL("image/png");hoverMasks.set(id,url);
+  if(!url){
+    /* Drawn from the part's outline (part-outline.ts: straight runs and real corners, no pixel steps; user 2026-12-03:
+       a coarse map's steps showed on a lampshade), at least 1024 a side whatever the map's size, one pixel past the
+       part (a stroke with sharp joins), its edge only the path's anti-aliasing. */
+    const side=Math.max(1024,map.size),scale=side/map.size,px=side/1024;
+    const canvas=document.createElement("canvas");canvas.width=canvas.height=side;const c=canvas.getContext("2d")!;
+    c.fillStyle="#000";c.fillRect(0,0,side,side);
+    c.beginPath();
+    for(const loop of partOutline(partShape(map,part),map.size)){c.moveTo(loop[0]*scale,loop[1]*scale);for(let i=2;i<loop.length;i+=2)c.lineTo(loop[i]*scale,loop[i+1]*scale);c.closePath();}
+    c.fillStyle=c.strokeStyle="#fff";c.lineJoin="miter";c.lineWidth=2*PREVIEW_GROW*px;
+    c.fill("evenodd");c.stroke();
+    url=canvas.toDataURL("image/png");hoverMasks.set(id,url);
     /* Precise parts make one mask per resting point: the oldest go. */
     while(hoverMasks.size>96)hoverMasks.delete(hoverMasks.keys().next().value!);}
   return url;
@@ -119,35 +140,57 @@ const once=(key:string,make:()=>Promise<string>)=>{let made=uploads.get(key);if(
 
 /** Ready to send: the edit's mask uploaded at the picture's size, and the part's, object's and material's names when
  *  the vision model gave them. */
-export type PreparedDrop={mask:string;part?:string;object?:string;material?:string;/** The light on the part, as the vision model saw it. */light?:string;
+export type PreparedDrop={mask:string;/** Crisp part mask at the patch size, used by stitchDrop for seamless client-side compositing. */partMask?:string;part?:string;object?:string;material?:string;/** The light on the part, as the vision model saw it. */light?:string;
   /** A small part is edited in a crop (crop-stitch.ts): the crop's box in the picture, the cropped source sent instead of
    *  the whole picture (`mask` is then the crop's mask), and the result is stitched back by stitchDrop. */crop?:{box:Box;source:string}};
-export async function prepareDrop(context:DropContext,sourceAssetId:string,map:PartMap,part:number,materialAssetId:string,options:{crop?:boolean}={}):Promise<PreparedDrop>{
+export async function prepareDrop(context:DropContext,sourceAssetId:string,map:PartMap,part:number,materialAssetId:string,options:{whole?:boolean}={}):Promise<PreparedDrop>{
   type Named={object?:string;part?:string;material?:string;light?:string};
   /* Names wait behind a render on the same GPU (a queued drop's edit): up to three minutes, then the drop goes without them. */
-  const ask=(body:Record<string,string>)=>context.call<Named>(workspacePath(context.workspaceId,"picture-parts"),"POST",{projectId:context.projectId,...body},{timeoutMs:180_000}).catch(()=>({} as Named));
+  const ask=(body:Record<string,string|boolean>)=>context.call<Named>(workspacePath(context.workspaceId,"picture-parts"),"POST",{projectId:context.projectId,...body},{timeoutMs:180_000}).catch(()=>({} as Named));
   /* Everything at once: the material is named while the mask is drawn and the part's crop is made and named. */
   const material=ask({materialAssetId});
   const source=await bitmapOf(context,sourceAssetId);
   const maskUpload=(async()=>{
-    /* The edit's mask: the part scaled to the picture's size, edges smoothed, then made crisp again. */
+    /* Draw SAM's part mask at the picture's size and binarize cleanly without hard dilation into the backdrop. */
     const small=new OffscreenCanvas(map.size,map.size);small.getContext("2d")!.putImageData(new ImageData(partPixels(map,part),map.size,map.size),0,0);
-    const full=new OffscreenCanvas(source.width,source.height),fc=full.getContext("2d")!;fc.imageSmoothingQuality="high";fc.drawImage(small,0,0,source.width,source.height);
-    /* Then grown by a few pixels (about 0.6 % of the picture): the edit covers the part's old outline, so no rim of the
-       old material stays around the new one. */
-    const grow=Math.max(3,Math.round(0.006*Math.max(source.width,source.height)))+EXTRA_GROW_PX,wide=new OffscreenCanvas(source.width,source.height),wc=wide.getContext("2d")!;
-    wc.filter=`blur(${grow}px)`;wc.drawImage(full,0,0);
-    const pixels=wc.getImageData(0,0,source.width,source.height);
-    for(let i=0;i<pixels.data.length;i+=4){const v=pixels.data[i]>=24?255:0;pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=v;pixels.data[i+3]=255;}
-    fc.putImageData(pixels,0,0);
-    /* A small part: the source and the mask cut to the part with room around it, scaled up to the working size. */
-    const area=options.crop?maskBox(pixels.data,source.width,source.height):undefined,box=area&&cropFor(area,source.width,source.height);
-    if(!box)return {mask:await upload(context,await pngFile(full,"drop-mask.png"),"mask")};
-    const work=workSize(box),cut=(from:CanvasImageSource)=>{const c=new OffscreenCanvas(work.width,work.height),cc=c.getContext("2d")!;cc.imageSmoothingQuality="high";cc.drawImage(from,box.x,box.y,box.w,box.h,0,0,work.width,work.height);return c;};
-    const cropMask=cut(full),mc=cropMask.getContext("2d")!,mp=mc.getImageData(0,0,work.width,work.height);
-    for(let i=0;i<mp.data.length;i+=4){const v=mp.data[i]>=128?255:0;mp.data[i]=mp.data[i+1]=mp.data[i+2]=v;mp.data[i+3]=255;}mc.putImageData(mp,0,0);
-    const [mask,cropSource]=await Promise.all([upload(context,await pngFile(cropMask,"drop-mask-crop.png"),"mask"),upload(context,await pngFile(cut(source),"drop-source-crop.png"),"image")]);
-    return {mask,crop:{box,source:cropSource}};
+    const full=new OffscreenCanvas(source.width,source.height),fc=full.getContext("2d",{willReadFrequently:true})!;fc.imageSmoothingQuality="high";fc.drawImage(small,0,0,source.width,source.height);
+    const fullPixels=fc.getImageData(0,0,source.width,source.height),totalFull=source.width*source.height;
+    const binary=new Uint8Array(totalFull);
+    for(let i=0;i<totalFull;i++)binary[i]=fullPixels.data[i*4]>=128?1:0;
+
+    const area=maskBox(fullPixels.data,source.width,source.height),box=area&&cropFor(area,source.width,source.height);
+    const patchBox=box??{x:0,y:0,w:source.width,h:source.height};
+    const patchTotal=patchBox.w*patchBox.h,patchBinary=new Uint8Array(patchTotal);
+    const partCanvas=new OffscreenCanvas(patchBox.w,patchBox.h),pc=partCanvas.getContext("2d")!,partImg=pc.createImageData(patchBox.w,patchBox.h);
+    for(let y=0;y<patchBox.h;y++){
+      const srcRow=(patchBox.y+y)*source.width+patchBox.x,dstRow=y*patchBox.w;
+      for(let x=0;x<patchBox.w;x++){
+        const on=binary[srcRow+x];patchBinary[dstRow+x]=on;
+        const v=on?255:0,p=(dstRow+x)*4;partImg.data[p]=partImg.data[p+1]=partImg.data[p+2]=v;partImg.data[p+3]=255;
+      }
+    }
+    pc.putImageData(partImg,0,0);
+
+    const dist=edt2d(patchBinary,patchBox.w,patchBox.h);
+    const bounds=maskBounds(patchBinary,patchBox.w,patchBox.h,1,0,0)??{x:0,y:0,w:patchBox.w,h:patchBox.h};
+    const {coreGrow,feather,ringWidth}=seamlessEdgeParams(bounds,source.width,source.height);
+    const allowBytes=buildAllowMask(dist,patchBox.w,patchBox.h,coreGrow+feather+ringWidth,8);
+    const allowCanvas=new OffscreenCanvas(patchBox.w,patchBox.h),ac=allowCanvas.getContext("2d")!,allowImg=ac.createImageData(patchBox.w,patchBox.h);
+    for(let i=0;i<patchTotal;i++){const v=allowBytes[i],p=i*4;allowImg.data[p]=allowImg.data[p+1]=allowImg.data[p+2]=v;allowImg.data[p+3]=255;}
+    ac.putImageData(allowImg,0,0);
+
+    if(!box){
+      const [mask,partMask]=await Promise.all([upload(context,await pngFile(allowCanvas,"drop-mask.png"),"mask"),upload(context,await pngFile(partCanvas,"drop-part-mask.png"),"mask")]);
+      return {mask,partMask};
+    }
+    const work=workSize(box),cut=(from:CanvasImageSource)=>{const c=new OffscreenCanvas(work.width,work.height),cc=c.getContext("2d")!;cc.imageSmoothingQuality="high";cc.drawImage(from,0,0,box.w,box.h,0,0,work.width,work.height);return c;};
+    const sourceCut=new OffscreenCanvas(work.width,work.height),sc=sourceCut.getContext("2d")!;sc.imageSmoothingQuality="high";sc.drawImage(source,box.x,box.y,box.w,box.h,0,0,work.width,work.height);
+    const [mask,partMask,cropSource]=await Promise.all([
+      upload(context,await pngFile(cut(allowCanvas),"drop-mask-crop.png"),"mask"),
+      upload(context,await pngFile(partCanvas,"drop-part-mask.png"),"mask"),
+      upload(context,await pngFile(sourceCut,"drop-source-crop.png"),"image"),
+    ]);
+    return {mask,partMask,crop:{box,source:cropSource}};
   })();
   const partName=(async()=>{
     /* What the vision model reads: a crop around the part (with room around it), at most 512 px, the part tinted. */
@@ -156,7 +199,8 @@ export async function prepareDrop(context:DropContext,sourceAssetId:string,map:P
     const look=new OffscreenCanvas(w,h),lc=look.getContext("2d")!;lc.drawImage(source,sx,sy,sw,sh,0,0,w,h);
     const tint=new OffscreenCanvas(map.size,map.size);tint.getContext("2d")!.putImageData(new ImageData(partPixels(map,part,[30,120,255,150]),map.size,map.size),0,0);
     lc.drawImage(tint,box.x*map.size,box.y*map.size,box.w*map.size,box.h*map.size,0,0,w,h);
-    return ask({partAssetId:await upload(context,await pngFile(look,"drop-part.png"),"image")});
+    /* The whole object chosen: its name is the part (the prompt then says "the coffee mug", not one of its parts). */
+    return ask({partAssetId:await upload(context,await pngFile(look,"drop-part.png"),"image"),...(options.whole?{whole:true}:{})});
   })();
   const [masked,named,materialNamed]=await Promise.all([maskUpload,partName,material]);
   return {...masked,part:named.part,object:named.object,material:materialNamed.material,...(named.light?{light:named.light}:{})};
@@ -172,25 +216,31 @@ function scaled(context:DropContext,materialId:string,scale:number){
   });
 }
 
-/** A drop's mask reaches this many pixels further than the measured growth, and its edge fades over this many more
- *  (user 2026-12-02: the border was a little conservative; +2 px each). */
-export const EXTRA_GROW_PX=2,EXTRA_SOFT_PX=2;
-/** Put a cropped drop's result back into the whole picture through the part's mask, softened a little so no seam
- *  shows; the stitched picture is uploaded as the drop's result. */
+/** Stitch a Canvas drop's result back into the full picture with outward C1 feathering, micro-alignment, and local tone match.
+ *  The part's mask is a guide: what the model really changed next to it (fibres over the outline, the contact) is kept too. */
 export async function stitchDrop(context:DropContext,sourceAssetId:string,prepared:PreparedDrop,outputAssetId:string):Promise<string>{
-  const crop=prepared.crop;if(!crop)return outputAssetId;
-  const [source,output,mask]=await Promise.all([bitmapOf(context,sourceAssetId),bitmapOf(context,outputAssetId),bitmapOf(context,prepared.mask)]);
-  const {box}=crop,patch=new OffscreenCanvas(box.w,box.h),pc=patch.getContext("2d")!;
-  pc.imageSmoothingQuality="high";pc.drawImage(output,0,0,box.w,box.h);
-  /* The mask as alpha (white is the part), its edge softened over half the mask's growth (about 0.3 % of the
-     picture): the band the edit repainted around the part fades into the original, so no pale rim shows beside it,
-     and a part the model drew a little wider keeps a sharp edge (a full growth blurred it; two brass-leg runs,
-     2026-12-02); the old outline, a full growth inside the edge, stays covered. */
-  const alpha=new OffscreenCanvas(box.w,box.h),ac=alpha.getContext("2d",{willReadFrequently:true})!;
-  ac.filter=`blur(${Math.max(1,Math.round(0.003*Math.max(source.width,source.height)))+EXTRA_SOFT_PX}px)`;ac.drawImage(mask,0,0,box.w,box.h);ac.filter="none";
-  const a=ac.getImageData(0,0,box.w,box.h);for(let i=0;i<a.data.length;i+=4){a.data[i+3]=a.data[i];a.data[i]=a.data[i+1]=a.data[i+2]=255;}ac.putImageData(a,0,0);
-  pc.globalCompositeOperation="destination-in";pc.drawImage(alpha,0,0);
-  const whole=new OffscreenCanvas(source.width,source.height),wc=whole.getContext("2d")!;wc.drawImage(source,0,0);wc.drawImage(patch,box.x,box.y);
+  if(!prepared.crop&&!prepared.partMask)return outputAssetId;
+  const [source,output,maskBitmap]=await Promise.all([bitmapOf(context,sourceAssetId),bitmapOf(context,outputAssetId),bitmapOf(context,prepared.partMask??prepared.mask)]);
+  const box=prepared.crop?.box??{x:0,y:0,w:source.width,h:source.height};
+  const genCanvas=new OffscreenCanvas(box.w,box.h),gc=genCanvas.getContext("2d",{willReadFrequently:true})!;
+  gc.imageSmoothingQuality="high";gc.drawImage(output,0,0,box.w,box.h);
+  const origCanvas=new OffscreenCanvas(box.w,box.h),oc=origCanvas.getContext("2d",{willReadFrequently:true})!;
+  oc.drawImage(source,box.x,box.y,box.w,box.h,0,0,box.w,box.h);
+  const maskCanvas=new OffscreenCanvas(box.w,box.h),mc=maskCanvas.getContext("2d",{willReadFrequently:true})!;
+  mc.imageSmoothingQuality="high";mc.drawImage(maskBitmap,0,0,box.w,box.h);
+  const genData=gc.getImageData(0,0,box.w,box.h),origData=oc.getImageData(0,0,box.w,box.h),maskPixels=mc.getImageData(0,0,box.w,box.h).data;
+  const total=box.w*box.h,mask=new Uint8Array(total);
+  for(let i=0;i<total;i++)mask[i]=maskPixels[i*4]>=128?1:0;
+  const composited=seamlessCompositePixels({
+    generated:genData.data,original:origData.data,mask,width:box.w,height:box.h,
+    fullWidth:source.width,fullHeight:source.height,
+    cropEdges:{left:box.x>0,top:box.y>0,right:box.x+box.w<source.width,bottom:box.y+box.h<source.height},
+    mode:"blend",guide:true,
+  });
+  const patch=new OffscreenCanvas(box.w,box.h);
+  patch.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(composited.rgba),box.w,box.h),0,0);
+  const whole=new OffscreenCanvas(source.width,source.height),wc=whole.getContext("2d")!;
+  wc.drawImage(source,0,0);wc.drawImage(patch,box.x,box.y);
   return upload(context,await pngFile(whole,"drop-result.png"),"image");
 }
 

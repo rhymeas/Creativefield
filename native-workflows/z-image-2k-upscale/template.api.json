@@ -61,7 +61,7 @@
   "87:80": {
     "inputs": {
       "pixels": [
-        "87:81",
+        "87:90",
         0
       ],
       "vae": [
@@ -235,6 +235,38 @@
       "title": "Scale Image to Total Pixels",
       "cnr_id": "comfy-core",
       "ver": "0.13.0"
+    }
+  },
+  "87:91": {
+    "inputs": {
+      "upscale_method": "lanczos",
+      "scale_by": 2,
+      "image": [
+        "87:78",
+        0
+      ]
+    },
+    "class_type": "ImageScaleBy",
+    "_meta": {
+      "title": "Enlarge x2 (clean)"
+    }
+  },
+  "87:90": {
+    "inputs": {
+      "image1": [
+        "87:81",
+        0
+      ],
+      "image2": [
+        "87:91",
+        0
+      ],
+      "blend_factor": 1,
+      "blend_mode": "normal"
+    },
+    "class_type": "ImageBlend",
+    "_meta": {
+      "title": "ESRGAN or clean, by the source size"
     }
   }
 }

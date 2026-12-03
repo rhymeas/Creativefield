@@ -21,16 +21,22 @@ function saidOf(run: Run): string | undefined {
 
 export function runFacts(latest: Run, options: {model: string; detail?: Run; /** Unknown (undefined) leaves "Ran on" out instead of guessing. */ cloud?: boolean}): RunFact[] {
   const controls = (options.detail?.invocation ?? latest.invocation)?.controls ?? {};
+  const out = (options.detail ?? latest).outputs?.[0] ?? latest.outputs?.[0];
+  const outWidth = typeof out?.width === "number" && out.width > 0 ? out.width : undefined;
+  const outHeight = typeof out?.height === "number" && out.height > 0 ? out.height : undefined;
+  const outMp = outWidth && outHeight ? Math.round((outWidth * outHeight) / 1e5) / 10 : undefined;
   const took = renderTime(latest);
   return [
     {label: "Model", value: options.model},
-    ...(typeof controls.width === "number" && typeof controls.height === "number"
-      ? [{label: "Quality", value: `${controls.width} × ${controls.height}`}]
-      : controls.megapixels !== undefined
-        ? [{label: "Quality", value: `${controls.megapixels} MP`}]
-        : controls.resolution !== undefined
-          ? [{label: "Quality", value: String(controls.resolution)}]
-          : []),
+    ...(outWidth && outHeight
+      ? [{label: "Resolution", value: `${outWidth} × ${outHeight} (${outMp} MP)`}]
+      : typeof controls.width === "number" && typeof controls.height === "number"
+        ? [{label: "Quality", value: `${controls.width} × ${controls.height}`}]
+        : controls.megapixels !== undefined
+          ? [{label: "Quality", value: `${controls.megapixels} MP`}]
+          : controls.resolution !== undefined
+            ? [{label: "Quality", value: String(controls.resolution)}]
+            : []),
     ...(controls.aspect_ratio !== undefined ? [{label: "Format", value: String(controls.aspect_ratio).replace(/ \(.*\)$/, "")}] : []),
     ...(controls.length !== undefined ? [{label: "Length", value: `${controls.length} s`}] : []),
     ...(controls.seed !== undefined ? [{label: "Seed", value: String(controls.seed)}] : []),

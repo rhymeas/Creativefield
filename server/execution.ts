@@ -44,7 +44,7 @@ import { member, HttpError } from "./auth";
 import { transaction } from "./db";
 import { hashToken, newId } from "./crypto";
 import type { DiskStore } from "./storage";
-import {hasRoomToStart,IdleUnloader,freeIdleWorkerForMemory,MIN_FREE_RAM_SHARE,ramNote,preferInstalledEncoder} from "./memory-guard";
+import {hasRoomToStart,IdleUnloader,freeIdleWorkerForMemory,MIN_FREE_RAM_SHARE,ramNote,preferInstalledEncoder,commitState,commitLow} from "./memory-guard";
 import { MediaProbeUnavailableError,probeVideo } from "./media";
 import {BackgroundMaskValidationError,assertBackgroundMaskRegions,fileSha256,inspectMaskCoverage,sourceLinkedMaskSchema,validateMaskPair,verifyMaskedOutput} from "./masked-media";
 import {EffectInputValidationError,verifyEffectInputs} from "./depth-video-admission";
@@ -77,7 +77,7 @@ import {alignedImageInputSnapshotSchema} from "./image-input-admission";
 import {isObjectSwapWorkflow,isOpenJutsuSingleSwap} from "../src/capabilities/tasks";
 import {hyperflowStillReference} from "./hyperflow-reference";
 import {usesH3AudioPolish,withPolishedH3Audio,withSourceAudio,withUpscaledH3Audio} from "./h3-audio-polish";
-import {withTonedStill} from "./still-tone";
+import {finishStill,refineStillFaces} from "./image-finish";
 import {squareReference} from "./square-reference";
 /** Input roles whose wide or tall pictures go on a square canvas before upload (manifest `squareReference`). */
 const squareReferenceRoles=(manifest:{inputs:Array<{id:string;squareReference?:boolean}>})=>new Set(manifest.inputs.filter(port=>port.squareReference).map(port=>port.id));
@@ -415,14 +415,14 @@ export class ExecutionService {
                 this.watchDevelop(run,worker);
                 if(run.state==="pending"){
                   const call=(path:string,init?:RequestInit)=>this.fetch(worker,path,init);
-                  let room=usesGraphicsCard(worker)?await hasRoomToStart(call,undefined,workerKind(worker)):true;  // a worker without a graphics card loads no models
+                  let room=usesGraphicsCard(worker)?await hasRoomToStart(call,undefined,workerKind(worker),onThisComputer(worker)?commitState:undefined):true;  // a worker without a graphics card loads no models
                   if(!room&&!this.memoryReliefAttempted.has(worker.id)){
                     const result=await freeIdleWorkerForMemory(call,workerKind(worker));
                     if(result!=="busy")this.memoryReliefAttempted.add(worker.id);
-                    if(result==="freed")room=await hasRoomToStart(call,undefined,workerKind(worker));
+                    if(result==="freed")room=await hasRoomToStart(call,undefined,workerKind(worker),onThisComputer(worker)?commitState:undefined);
                   }
                   if(!room){
-                    const note=await ramNote(call,workerKind(worker));if(note)this.memoryNotes.set(run.id,note);
+                    const note=await ramNote(call,workerKind(worker),undefined,onThisComputer(worker)?commitState:undefined);if(note)this.memoryNotes.set(run.id,note);
                     if(!this.memoryWaiting.has(run.id)){this.memoryWaiting.add(run.id);await this.event(run.workspace_id,run.id,"pending",{waiting:"memory",detail:`Waiting for free memory (below ${Math.round(MIN_FREE_RAM_SHARE*100)} %)`}).catch(()=>{});}
                     continue;
                   }
@@ -484,7 +484,7 @@ export class ExecutionService {
     this.lastIdleCheck=Date.now();
     const all=(await this.pool.query("SELECT w.*, EXISTS(SELECT 1 FROM runs r WHERE r.workspace_id=w.workspace_id AND r.worker_id=w.id AND r.state IN ('pending','submitting','submission_unknown','queued','running','cancel_requested')) AS has_runs FROM workers w WHERE w.enabled=true OR w.kind='local'")).rows.filter((w:any)=>w.enabled||onThisComputer(w));  // a disabled (retired) ComfyUI on this computer unloads too
     for(const worker of all){
-      try{await this.idle.check(worker.id,(path,init)=>this.fetch(worker,path,init),worker.has_runs,workerKind(worker));}catch{/* offline worker: nothing to unload */}
+      try{await this.idle.check(worker.id,(path,init)=>this.fetch(worker,path,init),worker.has_runs,workerKind(worker),onThisComputer(worker)&&commitLow(await commitState()));}catch{/* offline worker: nothing to unload */}  // commit nearly used up: idle workers here unload at once
       /* A job this ComfyUI still runs although its CreativeField run has ended (stopped, cancelled) is frozen: it holds the card. */
       if(onThisComputer(worker))try{
         const queue=await (await this.fetch(worker,"/queue")).json() as {queue_running?:any[][]};
@@ -839,6 +839,7 @@ export class ExecutionService {
           last.contentType=media==="image"?(metadata as ImageMetadata).contentType:(metadata as Awaited<ReturnType<typeof probeVideo>>).container?.includes("webm")?"video/webm":"video/mp4";
           last.metadata={...metadata,generation:{runId:run.id,capabilityId:run.capability_id,capabilityVersion:run.capability_version,routeId:run.route_id,workerId:run.worker_id,prompt:run.invocation?.controls?.prompt,seed:run.invocation?.controls?.seed,transport:"sdk",externalJobId:job.id}};
         }catch(error){if(error instanceof MediaProbeUnavailableError)throw error;throw new PermanentArtifactError("SDK proxy output is not valid supported media");}
+        if(media==="image")await refineStillFaces({store:this.store,pool:this.pool},run,last,filename);
       }
       const parentRole=media==="image"?manifest.inputs.find(input=>input.required&&input.type==="image")?.id:undefined;
       const parentId=parentRole?(await this.pool.query("SELECT asset_id FROM run_inputs WHERE workspace_id=$1 AND run_id=$2 AND role=$3",[run.workspace_id,run.id,parentRole])).rows[0]?.asset_id??null:null;
@@ -1126,15 +1127,7 @@ export class ExecutionService {
             last.contentType=image.contentType;
             last.metadata={...image,generation:{runId:run.id,capabilityId:run.capability_id,capabilityVersion:run.capability_version,routeId:run.route_id,workerId:run.worker_id,prompt:run.invocation?.controls?.prompt,seed:run.invocation?.controls?.seed}};
           }catch{throw new PermanentArtifactError("Worker output is not a valid supported image");}
-          if(manifest.stillTone==="open_crushed_shadows"&&!(last.metadata as ImageMetadata).hasAlpha){
-            /* MiniMax H3-Image crushes its blacks; a fixed tone curve opens them before anything else uses the still.
-               A failed tone pass keeps the still as made. */
-            const toned=await withTonedStill(filename,last.contentType as ImageMetadata["contentType"],output=>this.store.put(run.workspace_id,createReadStream(output))).catch(()=>undefined);
-            if(toned){
-              if(toned.result){const old=last.key;Object.assign(last,toned.result);await this.store.remove(run.workspace_id,old).catch(()=>{});}
-              last.metadata={...last.metadata,stillTone:toned.tone};
-            }
-          }
+          filename=await finishStill({store:this.store,pool:this.pool},run,last,filename,{stillTone:manifest.stillTone});
         }else if(declaredMedia==="audio"){
           try{
             const probe=await probeMedia(filename,"audio");

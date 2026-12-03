@@ -7,6 +7,7 @@ import {MIN_FREE_RAM_SHARE} from "./memory-guard";
 import {cloudKeyFor} from "./cloud-keys";
 import {hashToken} from "./crypto";
 import type {CloudSubmitAccess} from "./cloud-readiness";
+import {WorkerReviver} from "./worker-revive";
 
 /** A probed inventory plus what the probe learned about the key's own account. */
 export type ProbedCloudInventory = ProbedInventory & CloudSubmitAccess;
@@ -115,7 +116,7 @@ export async function probeWorker(pool:Pool,catalogue:CapabilityBundle[],worker:
     const response=await fetch(`${worker.origin}${worker.api_prefix}/object_info`,{signal:AbortSignal.timeout(15000),redirect:"error",...(cloud?{headers:cloudHeaders(worker.workspace_id)}:{})});
     if(!response.ok)throw new Error("request_failed");const info:unknown=await response.json();
     if(!info||typeof info!=="object"||Array.isArray(info))throw new Error("invalid_response");
-    inventory.nodes=Object.keys(info);inventory.objectInfoChecked=true;inventory.online=true;inventory.probeFailures=0;
+    inventory.nodes=Object.keys(info);inventory.objectInfoChecked=true;inventory.online=true;inventory.probeFailures=0;inventory.lastOnlineAt=new Date().toISOString();
     /* A Cloud worker has no /system_stats and no model folders: Comfy Cloud keeps its own models,
        so the probe asks for the node list only. /free is never called on Cloud. */
     if(!cloud){
@@ -148,7 +149,7 @@ export async function probeWorker(pool:Pool,catalogue:CapabilityBundle[],worker:
     inventory.checkedModelFolders=tolerate?previous!.checkedModelFolders:[];
     inventory.modelFiles=tolerate?previous!.modelFiles:undefined;
     inventory.hardware=tolerate?previous!.hardware:undefined;
-    inventory.probeFailures=failures;
+    inventory.probeFailures=failures;inventory.lastOnlineAt=previous?.lastOnlineAt;
     inventory.inventoryIssues=[{scope:"object_info",code:error instanceof Error&&error.message==="invalid_response"?"invalid_response":"request_failed"}];
     // Whether the account may submit is about the key, not about a worker that just went quiet.
     if(cloud){inventory.canSubmit=previous?.canSubmit;inventory.submitBlockedReason=previous?.submitBlockedReason;}
@@ -161,13 +162,17 @@ export async function probeWorker(pool:Pool,catalogue:CapabilityBundle[],worker:
 }
 export class WorkerMonitor {
   private pending:Promise<void>|null=null;private stopped=false;
-  constructor(private pool:Pool,private catalogue:CapabilityBundle[]){}
+  /* A local worker that died is started again (worker-revive.ts,). */
+  constructor(private pool:Pool,private catalogue:CapabilityBundle[],private reviver=new WorkerReviver()){}
   tick(){if(this.stopped)return Promise.resolve();if(this.pending)return this.pending;this.pending=this.refresh().finally(()=>{this.pending=null;});return this.pending;}
   async close(){this.stopped=true;await this.pending;}
   private async refresh(){
     const workers=(await this.pool.query("SELECT * FROM workers WHERE enabled=true AND (checked_at IS NULL OR checked_at<now()-interval '1 minute')")).rows;
     /* A Comfy Cloud worker whose visitor key the server does not hold (after a restart, until the browser sends it
        again) is left as it was: probing it without a key would only mark it offline. */
-    for(const worker of workers)if(!this.stopped&&(worker.kind!=="cloud"||cloudKey(worker.workspace_id)))await probeWorker(this.pool,this.catalogue,worker);
+    for(const worker of workers)if(!this.stopped&&(worker.kind!=="cloud"||cloudKey(worker.workspace_id))){
+      const inventory=await probeWorker(this.pool,this.catalogue,worker);
+      if(worker.kind==="local")void this.reviver.afterProbe({...worker,inventory}).catch(()=>undefined);
+    }
   }
 }

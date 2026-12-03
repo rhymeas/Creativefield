@@ -1,4 +1,4 @@
-﻿import type {ImageEditEntry} from "../../team/navigation";
+import type {ImageEditEntry} from "../../team/navigation";
 import {alphaBounds,dragLayerTransform,applyLayerTransform,transformCorner,trimLayerToContent,type TransformHandle,type TransformPoint} from "./free-transform";
 import "../../ds/modify-controls.css";
 import {cloneLayerMask,effectiveLayerMaskKey} from "./layer-mask";
@@ -33,7 +33,7 @@ import {plainProblem} from "../../team/problems";
 import {readSubjectRelight,subjectRelightKey} from "../subject-relight";
 import {annotationMatte} from "./annotation-matte";
 import {prefillRemoval} from "./remove-prefill";
-import {addAiResultLayer,cutoutModifiedResult,drawModifiedResult,featheredModifyMatte,freezeModifyMatte,harmonizePatch,resizePatchMatte,type ModifyMatte} from "./ai-layer";
+import {addAiResultLayer,cutoutModifiedResult,drawModifiedResult,freezeModifyMatte,harmonizePatch,resizePatchMatte,seamlessModifiedResult,type ModifyMatte} from "./ai-layer";
 import {createBrushStroke,compositeBrushStroke,brushEdgeBlur,paintSuperSoftRound,type BrushStroke} from "./brush-stroke";
 import {useDocuments} from "./use-documents";
 import {RecentDocuments} from "./RecentDocuments";
@@ -45,7 +45,7 @@ import {analyseRegions,assetFile,draggedAssetId,namedMaterialPrompt,pointRegions
 import { cropHandleAt, dragCrop, fullCrop, isFullCrop, type CropHandle, type CropRect } from "./crop";
 import { ADJUSTMENTS, addAdjustLayer, aiCropRect, type AdjustKind, groupLayers, groupSelectionState, groupAncestors, isGroupDescendant, moveWithLinks, reorderLayer, isVisible, ratioOf, resetAdjustment, toggleGroup, ungroupGroup, ungroupLayer, type Locks } from "./doc";
 import { groupMergeSource } from "./layer-actions";
-import { allShape, selectionInLayerSpace, selectLayerPixels, cropSelectionMask, applyMaskToLayer, combine, eraseRegionMask, featheredMask, featheredMaskOutside, ratioPoint, selectionBounds, editSelected, invertSelection, lassoShape, marqueeRect, maskBitmap, rectShape, tinted, wandShape, type SelectMode } from "./selection";
+import { allShape, selectionInLayerSpace, selectLayerPixels, applyMaskToLayer, combine, eraseRegionMask, featheredMask, featheredMaskOutside, ratioPoint, selectionBounds, editSelected, invertSelection, lassoShape, marqueeRect, maskBitmap, rectShape, tinted, wandShape, type SelectMode } from "./selection";
 import "./editor.css";
 import { channelPixels, type PreviewChannel } from "./channel-preview";
 import { reorderVisible } from "../../ds/dock-layout";
@@ -150,7 +150,7 @@ const shortEditModelName=(title:string)=>title
 
 
 
-export function ImageEditor({ workspace, project, userId, call, canEdit, authorized, inpaint, edit: defaultEdit, editOptions = [], segment, precision, maskedEdit, upscale, detailUpscale, openAssetId, openEntry, freeInput = false, onOpenModels, onExitSubjectRelight }: { workspace: Workspace; project: Project; userId:string; call: Call; canEdit: boolean; authorized: boolean; inpaint?: InpaintRoute; edit?: InpaintRoute; editOptions?: InpaintRoute[]; /** SAM 3.1: select parts by name. */ segment?: InpaintRoute; precision?: InpaintRoute; maskedEdit?: InpaintRoute; upscale?: InpaintRoute; /** A prompt-capable detail upscaler; falls back to the plain upscaler. */ detailUpscale?: InpaintRoute; /** An image from the Library to open right away (from Create Image). */ openAssetId?: string; openEntry?: ImageEditEntry; freeInput?: boolean; onOpenModels?:()=>void; onExitSubjectRelight?:()=>void }) {
+export function ImageEditor({ workspace, project, userId, call, canEdit, authorized, inpaint, edit: defaultEdit, editOptions = [], segment, precision, maskedEdit: _maskedEdit, upscale, detailUpscale, openAssetId, openEntry, freeInput = false, onOpenModels, onExitSubjectRelight }: { workspace: Workspace; project: Project; userId:string; call: Call; canEdit: boolean; authorized: boolean; inpaint?: InpaintRoute; edit?: InpaintRoute; editOptions?: InpaintRoute[]; /** SAM 3.1: select parts by name. */ segment?: InpaintRoute; precision?: InpaintRoute; maskedEdit?: InpaintRoute; upscale?: InpaintRoute; /** A prompt-capable detail upscaler; falls back to the plain upscaler. */ detailUpscale?: InpaintRoute; /** An image from the Library to open right away (from Create Image). */ openAssetId?: string; openEntry?: ImageEditEntry; freeInput?: boolean; onOpenModels?:()=>void; onExitSubjectRelight?:()=>void }) {
   const [editModelId,setEditModelId]=useState(defaultEdit?.manifest.id ?? editOptions[0]?.manifest.id ?? "");
   const editModelChosen=useRef(false);
   useEffect(()=>{if(!editModelChosen.current&&defaultEdit)setEditModelId(defaultEdit.manifest.id);},[defaultEdit?.manifest.id]);
@@ -834,7 +834,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     setAiStop(null);
     const wholeImage=annotated||(!characterPlacement&&mode!=="harmonize"&&resolveEditScope(editScope,aiPrompt,!!live.selection)==="image");
     const sel = wholeImage?null:live.selection;
-    let runEdit=mode==="modify"&&!annotated&&sel&&edit.manifest.id==="qwen-image-21-edit"&&maskedEdit?maskedEdit:edit;
+    const runEdit=edit;
     if (mode === "fill" && !sel) return false;
     const snapshot = wholeImage?{...live,selection:null}:live;
     setAiBusy(mode);
@@ -848,15 +848,9 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       const bounds=matte?.bounds??(sel?selectionBounds(sel):null);
       if(sel&&!bounds)return;
       const resizeSelection=!!sel&&mode==="modify"&&!annotated&&requestsObjectResize(aiPrompt);
-      const region:Rect=annotated?padRect(matte!.bounds,snapshot.width,snapshot.height,0.35):integration?.region??(bounds?padRect(bounds,snapshot.width,snapshot.height,mode==="fill"||resizeSelection?0.35:0.15):{x:0,y:0,w:snapshot.width,h:snapshot.height});
+      const region:Rect=annotated?padRect(matte!.bounds,snapshot.width,snapshot.height,0.35):integration?.region??(bounds?padRect(bounds,snapshot.width,snapshot.height,mode==="fill"||resizeSelection||!!sel?0.35:0.15,sel?48:0):{x:0,y:0,w:snapshot.width,h:snapshot.height});
       if(resizeSelection)matte=resizePatchMatte(snapshot.width,snapshot.height,region);
-      // Every edit model's result fades in across the selection edge, inside and outside, so a slight tone
-      // shift of the model never shows as a hard line. The fade (about twice the radius) stays inside the
-      // crop's padding, so the crop's own border never shows either.
-      if(matte&&sel&&bounds&&!annotated&&!resizeSelection){
-        const soft=featheredMask(snapshot,sel,Math.max(6,Math.round(Math.min(bounds.w,bounds.h)*.06)));
-        if(soft)matte=featheredModifyMatte(soft,region);
-      }
+      const useSeamless=Boolean(matte&&sel&&bounds&&!annotated&&!resizeSelection);
       const flat = blankCanvas(snapshot.width, snapshot.height);
       renderDoc(flat.getContext("2d")!, { ...snapshot, selection: null }, { background: true });
       const crop = blankCanvas(region.w, region.h);
@@ -877,12 +871,6 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       const mentionStyle=usesH3Prompt(runEdit.manifest)?"h3" as const:"plain" as const;
       const mapped=modifyReferenceBindings(source.id,annotated?(singleBox?undefined:reference.id):selectionGuide?.id,explicitReferences.map(asset=>asset?.id??null),ports,aiPrompt,mentionStyle);
       const inputs:Record<string,string>=mapped.inputs;
-      if(runEdit===maskedEdit&&sel){
-        const mask=cropSelectionMask(sel,region);if(!mask)throw new Error("The selected mask is unavailable.");
-        // Alignment needs surrounding pixels; a full-frame selection uses the normal editor.
-        if(mask.hasProtectedPixels)inputs.edit_mask=(await uploadPng(mask.canvas,"mask",`modify-mask-${Date.now()}.png`)).id;
-        else runEdit=edit;
-      }
       // A model that requires a second picture (Qwen) gets the crop itself; a single annotation box has no guide.
       if((!annotated||singleBox)&&!selectionGuide&&!explicitReferences.some(Boolean)&&(!!integration||edit.manifest.inputs.some(i=>i.id==="reference_image"&&i.required)))inputs.reference_image=reference.id;
       const elementInputs=!annotated&&aiCharacter?characterEditBindings(aiCharacter,edit.manifest,project.id):{};
@@ -934,10 +922,13 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       // Qwen scales each source dimension to its latent grid without cropping; MiniMax H3 Image keeps
       // Picture 1's proportions by default. Map the complete generated frame back to the source crop.
       const sourceAligned=edit.manifest.id==="qwen-image-21-edit"||usesH3Prompt(runEdit.manifest);
-      const result = matte?cutoutModifiedResult(bitmap,region,matte,sourceAligned,fiboCrop,sel&&!annotated?flat:undefined):blankCanvas(snapshot.width, snapshot.height);
+      const selBitmap=useSeamless&&sel?getBitmap(sel):undefined;
+      const seamless=useSeamless&&selBitmap?seamlessModifiedResult(bitmap,region,selBitmap,snapshot,flat,sourceAligned,fiboCrop):null;
+      const layerBounds=seamless?seamless.bounds:matte?.bounds;
+      const result = seamless?seamless.canvas:(matte?cutoutModifiedResult(bitmap,region,matte,sourceAligned,fiboCrop,sel&&!annotated?flat:undefined):blankCanvas(snapshot.width, snapshot.height));
       const rc = result.getContext("2d")!;
-      if(!matte)drawModifiedResult(rc,bitmap,region,sourceAligned,fiboCrop);
-      if (sel&&!matte) {
+      if(!matte&&!seamless)drawModifiedResult(rc,bitmap,region,sourceAligned,fiboCrop);
+      if (sel&&!matte&&!seamless) {
         const soft = featheredMask(snapshot, sel, Math.max(2, Math.round(Math.min(region.w, region.h) * 0.01)),true);
         if (soft) {
           rc.globalCompositeOperation = "destination-in";
@@ -951,7 +942,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       if(!liveDoc.current||imageSignature(liveDoc.current)!==imageSignature(snapshot))throw new Error("The image changed. The generated result remains in Library; this canvas was kept unchanged.");
       setHist((h0) => {
         if (!h0||imageSignature(h0.present)!==imageSignature(snapshot)) return h0;
-        return commit(h0,addAiResultLayer(h0.present,key,layerName,matte?.bounds));
+        return commit(h0,addAiResultLayer(h0.present,key,layerName,layerBounds));
       });
       thumbs.current.clear();
       refreshBitmaps();

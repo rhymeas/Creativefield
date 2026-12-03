@@ -1,0 +1,239 @@
+{
+  "schemaVersion": 2,
+  "id": "minimax-h3-refine-upscale",
+  "version": "0.1.0",
+  "title": "Refine & upscale (MiniMax H3)",
+  "category": "image",
+  "description": "Turns low-res pictures or drafts into clean 2K, 4K, 8, 12 or 20 MP results with MiniMax H3-Image, restoring sharp skin, hair, eyes and textures without losing identity.",
+  "inputs": [
+    {
+      "id": "source_image",
+      "label": "Picture",
+      "type": "image",
+      "required": true,
+      "binding": {
+        "node": "1",
+        "field": "image"
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "id": "image",
+      "label": "Refined picture",
+      "type": "image",
+      "required": true
+    }
+  ],
+  "controls": [
+    {
+      "id": "megapixels",
+      "label": "Size",
+      "type": "select",
+      "options": [
+        2,
+        4,
+        8,
+        12,
+        20
+      ],
+      "default": 4,
+      "sizeChoice": true,
+      "binding": {
+        "node": "5",
+        "field": "width"
+      }
+    },
+    {
+      "id": "sigmas",
+      "label": "Detail",
+      "type": "select",
+      "options": [
+        "0.36, 0.16, 0",
+        "0.5327739119529724, 0.23200887441635132, 0",
+        "0.75, 0.5327739119529724, 0.23200887441635132, 0"
+      ],
+      "default": "0.5327739119529724, 0.23200887441635132, 0",
+      "binding": {
+        "node": "9",
+        "field": "sigmas"
+      }
+    },
+    {
+      "id": "prompt",
+      "label": "Prompt (optional)",
+      "type": "string",
+      "default": "Optical high-resolution restoration of Picture 1. Preserve the exact same person, face identity, hair, jewelry, clothing, pose, framing, lighting, and background. Remove all low-resolution blur and compression artifacts with razor-sharp natural skin texture, fine hair strands, and crisp fabric detail.",
+      "binding": {
+        "node": "7",
+        "field": "prompt"
+      }
+    },
+    {
+      "id": "seed",
+      "label": "Seed",
+      "type": "integer",
+      "min": 0,
+      "max": 2147483647,
+      "default": 42,
+      "binding": {
+        "node": "11",
+        "field": "noise_seed"
+      }
+    }
+  ],
+  "presets": [],
+  "routes": [
+    {
+      "id": "local",
+      "execution": "local_comfy",
+      "provider": "comfy-local",
+      "upstreamProviders": [],
+      "implementation": "implemented",
+      "workflowId": "minimax-h3-refine-upscale",
+      "requirements": [
+        {
+          "id": "node:LoadImage",
+          "kind": "node",
+          "name": "LoadImage",
+          "instructions": "Install a ComfyUI version providing LoadImage."
+        },
+        {
+          "id": "node:UNETLoader",
+          "kind": "node",
+          "name": "UNETLoader",
+          "instructions": "Core ComfyUI node."
+        },
+        {
+          "id": "node:CLIPLoader",
+          "kind": "node",
+          "name": "CLIPLoader",
+          "instructions": "Core ComfyUI node."
+        },
+        {
+          "id": "node:VAELoader",
+          "kind": "node",
+          "name": "VAELoader",
+          "instructions": "Install a ComfyUI version providing VAELoader."
+        },
+        {
+          "id": "node:ImageScale",
+          "kind": "node",
+          "name": "ImageScale",
+          "instructions": "Core ComfyUI node."
+        },
+        {
+          "id": "node:VAEEncodeTiled",
+          "kind": "node",
+          "name": "VAEEncodeTiled",
+          "instructions": "Core ComfyUI node."
+        },
+        {
+          "id": "node:MiniMaxH3ImageConditioning",
+          "kind": "node",
+          "name": "MiniMaxH3ImageConditioning",
+          "instructions": "Install ComfyUI 0.45.0 or newer, which provides native MiniMax H3-Image conditioning."
+        },
+        {
+          "id": "node:ConditioningZeroOut",
+          "kind": "node",
+          "name": "ConditioningZeroOut",
+          "instructions": "Install a ComfyUI version providing ConditioningZeroOut."
+        },
+        {
+          "id": "node:ManualSigmas",
+          "kind": "node",
+          "name": "ManualSigmas",
+          "instructions": "Core ComfyUI node."
+        },
+        {
+          "id": "node:SamplerLCM",
+          "kind": "node",
+          "name": "SamplerLCM",
+          "instructions": "Install a ComfyUI version providing SamplerLCM."
+        },
+        {
+          "id": "node:SamplerCustom",
+          "kind": "node",
+          "name": "SamplerCustom",
+          "instructions": "Install a ComfyUI version providing SamplerCustom."
+        },
+        {
+          "id": "node:VAEDecodeTiled",
+          "kind": "node",
+          "name": "VAEDecodeTiled",
+          "instructions": "Core ComfyUI node."
+        },
+        {
+          "id": "node:SaveImageAdvanced",
+          "kind": "node",
+          "name": "SaveImageAdvanced",
+          "instructions": "Install a ComfyUI version providing SaveImageAdvanced."
+        },
+        {
+          "id": "model:minimax-h3-image-int8",
+          "kind": "model",
+          "name": "minimax_h3_image_pruned_int8_convrot.safetensors",
+          "location": "diffusion_models",
+          "version": "sha256:83eb140f1ff95c068f8a6886e6d3f3d0d4ab2e07bb2fe6d2ef992a51146ee622",
+          "source": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/blob/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors",
+          "instructions": "Install the official INT8 H3-Image model (21 GB) and verify its SHA-256. Review the MiniMax-H3-Image Community License before use."
+        },
+        {
+          "id": "model:encoder-32b",
+          "kind": "model",
+          "name": "qwen3vl_32b_minimax_h3_int4hybrid_convrot.safetensors",
+          "location": "text_encoders",
+          "source": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/blob/main/text_encoders",
+          "instructions": "Install the official 32B H3 text encoder (int4hybrid, 14.3 GB)."
+        },
+        {
+          "id": "model:image-vae",
+          "kind": "model",
+          "name": "minimax_h3_image_vae_fp16.safetensors",
+          "location": "vae",
+          "source": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/blob/main/vae/minimax_h3_image_vae_fp16.safetensors",
+          "instructions": "Add the 24-channel MiniMax H3-Image VAE. The video VAE and SD or Flux VAEs do not work."
+        }
+      ],
+      "evidence": [
+        "2026-12-02: Adapted from src/capabilities/h3-image-mentions.ts applyH3HiresFinish (which itself ports the 2-step LCM hires pass at s_noise 0.95) for standalone latent-locked refinement of FLUX/Fibo/Qwen drafts. A/B tested on a 1 MP FLUX character sheet (2048x2048 output in 4.7 s warm on RTX 4090 / HyperFlow H3 Flash :8309): 0.36, 0.16, 0 locks 100% onto identity, freckles/catchlights and garment weave while sharpening textures."
+      ]
+    }
+  ],
+  "coverage": {
+    "local": "implemented",
+    "hosted": "planned"
+  },
+  "licenses": {
+    "software": "ComfyUI core: GPL-3.0. Integration license follows this repository; full dependency audit pending. Two-step hires pass adapts applyH3HiresFinish.",
+    "weights": [
+      {
+        "name": "MiniMax-H3-Image and the community GGUF conversion",
+        "license": "MiniMax-H3-Image Community License Agreement. Third-party summaries report regional exclusions and written permission for hosted services or large commercial use; read the license before relying on it.",
+        "source": "https://huggingface.co/MiniMaxAI/MiniMax-H3-Image"
+      },
+      {
+        "name": "Qwen3-VL-4B text encoder and ClipProj projection",
+        "license": "Qwen3-VL: Apache-2.0 (Comfy-Org/Krea-2). Text encoder adapter / weights governed by upstream MiniMax H3 and Qwen terms.",
+        "source": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image"
+      }
+    ]
+  },
+  "sources": [
+    {
+      "url": "https://docs.comfy.org/tutorials/image/minimax/minimax-h3-image",
+      "observedAt": "2026-11-10",
+      "kind": "implementation"
+    },
+    {
+      "url": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image",
+      "observedAt": "2026-11-22",
+      "kind": "implementation"
+    }
+  ],
+  "tickets": [],
+  "audioPolicies": [
+    "mute"
+  ]
+}

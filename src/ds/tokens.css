@@ -136,6 +136,12 @@
 
   /* ── Padding roles: use these, not raw spacing, in components ─ */
   --pad-chip: calc(4px * var(--ui-scale)) calc(10px * var(--ui-scale));      /* tags, tool chips, badges */
+  --pad-pill: var(--space-2) var(--space-5);                                 /* pill status chips with text: never narrower horizontally (rule 86) */
+  --pad-popover: var(--space-4) var(--space-5);                              /* rounded popovers and callouts: generous edge clearance (rule 86) */
+  --popover-arrow-inset: var(--space-6);                                     /* distance from a popover's rounded corner to its arrow (rule 86) */
+  --gap-ref-prompt: var(--space-4);                                          /* vertical separation between reference thumbnails and prompt text (rule 86) */
+  --pad-dialog: var(--space-6);                                              /* horizontal outer padding of dialogs (rule 86) */
+  --pad-modal-field: var(--space-5);                                         /* inner padding of expanded modal text fields (rule 86) */
   --pad-control: 0 calc(14px * var(--ui-scale));                             /* param buttons, small buttons */
   --pad-row: calc(8px * var(--ui-scale)) calc(14px * var(--ui-scale));        /* full-width rows */
   --pad-field: calc(14px * var(--ui-scale));                                 /* text fields (top padding adds the label) */

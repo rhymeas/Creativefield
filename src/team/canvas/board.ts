@@ -15,7 +15,7 @@ export type MediaItem=Box&{kind:MediaKind;assetId:string;/** The run that made i
   /** A 3D card's camera, as last turned on the card: a picture block it is wired into gets this view. */camera?:{azimuth:number;elevation:number};
   /** Material drops made on this picture, by run id: enough to send one again at another texture scale. */drops?:Record<string,DropRecord>};
 /** One material drop: the picture it changed (the picture or an earlier drop's result), the part, the material. */
-export type DropRecord={source:string;part:string;mask:string;object?:string;material:string;scale:number;light?:string;
+export type DropRecord={source:string;part:string;mask:string;/** Sent, its stitched result not landed yet: a board opened now finishes it (drop-resume.ts,). */stitching?:boolean;/** Crisp part mask at the patch size for client-side seamless stitching. */partMask?:string;object?:string;material:string;scale:number;light?:string;
   /** A small part's crop (crop-stitch.ts): its box in the source and the cropped source the edit got; `mask` is the crop's. */crop?:{box:{x:number;y:number;w:number;h:number};source:string}};
 export type BlockItem=Box&{kind:"block";block:BlockType;prompt:string;/** The block's own choices (tab, view, length…), by control id. */params:Record<string,string|number|boolean>;/** A model the person picked; otherwise the task's first ready one. */model?:string;/** Runs this block sent, oldest first. */runs:string[];/** A name for a run's result (Extract › Material: the material it shows), by run id. */labels?:Record<string,string>;
   /** Clips to join into one, in order (Key frames with 3-4 pictures, Continue): each part is a run id or "asset:<id>";
@@ -87,7 +87,13 @@ export function forgetRun(board:Board,runId:string):Board{
 }
 export function removeItems(board:Board,ids:readonly string[]):Board{
   const gone=new Set(ids);
-  return {...board,items:board.items.filter(item=>!gone.has(item.id)),edges:board.edges.filter(edge=>!gone.has(edge.from)&&!gone.has(edge.to))};
+  const removedRuns=new Set<string>();
+  for(const item of board.items)if(gone.has(item.id)&&isMedia(item)&&item.runId)removedRuns.add(item.runId);
+  const items=board.items.filter(item=>!gone.has(item.id)).map(item=>{
+    if(!removedRuns.size||(!isBlock(item)&&!isMedia(item))||!item.runs?.some(r=>removedRuns.has(r)))return item;
+    return {...item,runs:item.runs.filter(r=>!removedRuns.has(r))};
+  });
+  return {...board,items,edges:board.edges.filter(edge=>!gone.has(edge.from)&&!gone.has(edge.to))};
 }
 
 /** The media wired into a block, in wire order: the order of @1, @2… in its prompt. */
@@ -272,7 +278,7 @@ export function free(board:Board,box:{x:number;y:number;w:number;h:number},ignor
  *  columns moves down by the overlap, keeping its layout, so a grown block never covers its neighbour. */
 export function growBlock(board:Board,id:string,h:number):Board{
   const block=itemById(board,id);
-  if(!block)return board;
+  if(!block||!(h>0))return board; /* a hidden block measures 0; the server refuses a board with h 0 */
   const resized=updateItem(board,id,{h});
   if(h<=block.h)return resized;
   const oldBottom=block.y+block.h,below=board.items.filter(item=>item.id!==id&&item.kind!=="section"&&item.y>=oldBottom-1&&item.x<block.x+block.w&&block.x<item.x+item.w);

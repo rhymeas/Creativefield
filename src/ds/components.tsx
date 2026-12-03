@@ -7,6 +7,7 @@ import {MediaQuickTools,MediaToolbar,MediaToolChooser,type MediaQuickStart} from
 import {linkMediaPlayback} from "./linked-playback";
 import {useMasonry} from "./masonry";
 import {VIEWER_FIT,panViewer,wheelZoomFactor,zoomViewer,type ViewerTransform} from "./viewer-zoom";
+import {CROP_RATIOS,dragCrop,fitCrop,ratioOf,type CropRatio} from "./crop-ratio";
 import "./media-input-paste.css";
 import {
   Children,
@@ -1910,42 +1911,6 @@ export function ModeTabs<T extends string>({ items, value, onChange, label }: { 
 }
 
 /* InfoButton: technical facts (versions, contracts, limits) stay out of the layout and open on request. */
-export type ShortcutItem = { keys: string[]; label: string };
-export type ShortcutGroup = { title: string; items: ShortcutItem[] };
-
-/* ShortcutSheet: a grouped key reference. Each key is a chip; "+" inside a key joins a combo (Ctrl+Shift+Z). */
-export function ShortcutSheet({ groups, note }: { groups: ShortcutGroup[]; note?: string }) {
-  return (
-    <div className="ds-shortcuts">
-      {groups.map((g) => (
-        <section key={g.title} className="ds-shortcuts__group">
-          <h3 className="ds-shortcuts__title">{g.title}</h3>
-          <dl className="ds-shortcuts__list">
-            {g.items.map((item) => (
-              <div key={item.label} className="ds-shortcuts__row">
-                <dt className="ds-shortcuts__keys">
-                  {item.keys.map((combo) => (
-                    <span key={combo} className="ds-shortcuts__combo">
-                      {combo.split("+").map((part, i) => (
-                        <span key={i} className="ds-shortcuts__chip-wrap">
-                          {i > 0 && <span className="ds-shortcuts__plus">+</span>}
-                          <kbd className="ds-shortcuts__key">{part}</kbd>
-                        </span>
-                      ))}
-                    </span>
-                  ))}
-                </dt>
-                <dd className="ds-shortcuts__label">{item.label}</dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      ))}
-      {note && <p className="ds-shortcuts__note">{note}</p>}
-    </div>
-  );
-}
-
 export function InfoButton({ title, children }: { title: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
@@ -2259,10 +2224,10 @@ function Dropdown({ anchor, align, items, value, onPick, onDismiss }: {
     const place = () => {
       const r = anchor.current?.getBoundingClientRect();
       if (!r) return;
-      // Open upward when the list does not fit below and there is more room above (a bar at the bottom of the screen).
-      const h = menu.current?.offsetHeight ?? 0, up = r.bottom + 4 + h > innerHeight && r.top > innerHeight - r.bottom;
+      // Centred under its button, kept inside the window (user 2026-12-02); upward when it does not fit below and there is more room above.
+      const h = menu.current?.offsetHeight ?? 0, w = Math.max(menu.current?.offsetWidth ?? 0, r.width), up = r.bottom + 4 + h > innerHeight && r.top > innerHeight - r.bottom;
       const top = up ? r.top - 4 - h : r.bottom + 4;
-      setPos(align === "left" ? { top, left: r.left, minWidth: r.width } : { top, right: innerWidth - r.right, minWidth: 0 });
+      setPos({ top, left: Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)), minWidth: align === "left" ? r.width : 0 });
     };
     place();
     addEventListener("resize", place);
@@ -3579,7 +3544,10 @@ export function MediaViewer({ open, src, name, onClose, actions, onActivate, med
       setCrop(null);
     }catch(cause){if(revision===generation.current)setError((cause as Error).message);}finally{if(revision===generation.current)setBusy(false);}
   }
-  const quick=(mode:MediaQuickStart)=>{fit.current=null;setView(VIEWER_FIT);if(mode==="crop")setCrop({x:.05,y:.05,w:.9,h:.9});else setAnnotationOpen(true);}; /* Quick crop and Annotate open their mode here; `opening` starts the viewer in one (the Simple chat's quick tools). */
+  /* Quick crop's shape: free, the picture's own or a fixed ratio; a choice starts the largest such box, a drag keeps it. */
+  const [ratio,setRatio]=useState<CropRatio>("Free"),natural=()=>({w:image.current?.naturalWidth||1,h:image.current?.naturalHeight||1});
+  const shapeCrop=(next:CropRatio)=>{const n=natural();setRatio(next);setCrop(fitCrop(ratioOf(next,n.w,n.h),n.w,n.h));};
+  const quick=(mode:MediaQuickStart)=>{fit.current=null;setView(VIEWER_FIT);if(mode==="crop")shapeCrop(ratio);else setAnnotationOpen(true);}; /* Quick crop and Annotate open their mode here; `opening` starts the viewer in one (the Simple chat's quick tools). */
   async function edit(intent:"edit"|"modify"){
     if(!editor.onEdit||busy)return;setBusy(true);setError("");
     const revision=generation.current;
@@ -3619,7 +3587,7 @@ export function MediaViewer({ open, src, name, onClose, actions, onActivate, med
             event.preventDefault();pan.current={x:event.clientX,y:event.clientY,from:view.x,fromY:view.y};event.currentTarget.setPointerCapture(event.pointerId);
           }}
           onPointerMove={event=>{
-            if(crop&&start.current){const end=point(event),a=start.current;setCrop({x:Math.min(a.x,end.x),y:Math.min(a.y,end.y),w:Math.abs(a.x-end.x),h:Math.abs(a.y-end.y)});return;}
+            if(crop&&start.current){const end=point(event),a=start.current,n=natural();setCrop(dragCrop(a,end,ratioOf(ratio,n.w,n.h),n.w,n.h));return;}
             if(!pan.current)return;
             const bounds=fit.current??{width:event.currentTarget.clientWidth,height:event.currentTarget.clientHeight};
             setView(panViewer({scale:view.scale,x:pan.current.from,y:pan.current.fromY},event.clientX-pan.current.x,event.clientY-pan.current.y,bounds));
@@ -3629,7 +3597,7 @@ export function MediaViewer({ open, src, name, onClose, actions, onActivate, med
           {crop&&<span className="ds-viewer__crop" style={{left:`${crop.x*100}%`,top:`${crop.y*100}%`,width:`${crop.w*100}%`,height:`${crop.h*100}%`}}/>}
         </div>}
         <div className="ds-viewer__actions">
-          {crop?<><Button disabled={busy||!crop.w||!crop.h} onClick={()=>void applyCrop()}>Apply crop</Button><Button disabled={busy} onClick={()=>setCrop(null)}>Cancel crop</Button></>:<>
+          {crop?<><SegmentedTabs quiet label="Crop shape" value={ratio} items={CROP_RATIOS.map(id=>({id,label:id}))} onChange={shapeCrop}/><Button variant="primary" disabled={busy||!crop.w||!crop.h} onClick={()=>void applyCrop()}>Apply crop</Button><Button disabled={busy} onClick={()=>setCrop(null)}>Cancel crop</Button></>:<>
           {mediaType==="image"&&<MediaQuickTools busy={busy} canAnnotate={!!editor.onEdit&&!!editor.canAnnotate} onStart={quick} onModify={editor.onEdit?()=>void edit("modify"):undefined}/>}
           {compare&&<Button aria-pressed={showCompare} onClick={()=>setShowCompare(value=>!value)}><ArrowLeftRight size={14}/>Compare</Button>}
           {mediaType==="video"&&compare&&showCompare&&<Tooltip content={playbackHint||"Playback is linked by elapsed time over the shared duration. Unlink to inspect each clip independently."}><Button aria-pressed={linked} onClick={()=>setLinked(value=>!value)}><Link2 size={14}/>{linked?"Unlink playback":"Link playback"}</Button></Tooltip>}
