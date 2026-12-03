@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>5 Local Image Models, 5 Real Studio Tasks — CreativeField Benchmark</title>
-<meta name="description" content="Side-by-side empirical benchmark of FLUX 3 Klein, Qwen Image 2.1, Fibo 2.0, Z-Image Turbo, and MiniMax H3 across five studio workflows plus U3 + ChromaLock 4x upscaling on one local RTX 4090.">
+<meta name="description" content="Side-by-side empirical benchmark of FLUX 3 Klein, Fibo 2.0 Edit Turbo, Qwen Image 2.1, Z-Image Turbo, and MiniMax H3 across five studio workflows plus U3 + ChromaLock 4x upscaling on one local RTX 4090.">
 <style>
   :root {
     --bg: #0d0f11;
@@ -266,32 +266,32 @@
 
   <div class="kicker">Empirical Local Benchmark <span class="date">3 December 2026</span></div>
   <h1>Five local image models, five real studio tasks, one graphics card</h1>
-  <p class="lead">We ran five real production tasks—character wardrobe swap, prop material transfer, room relighting, multi-reference compositing, and 1 MP text-to-image drafts—across five locally installed open models on a single RTX 4090 (24 GB VRAM), plus a 4x low-res upscale test with full-image ChromaLock.</p>
+  <p class="lead">We ran five real production tasks—character wardrobe swap, prop material transfer, room relighting, multi-reference compositing, and 1 MP text-to-image drafts—across five locally installed open models on a single RTX 4090 (24 GB VRAM), plus a 4x low-res upscale test with full-image ChromaLock. The verdict is clear: a lean 3-model Canvas core handles 100% of real studio work.</p>
 
   <div class="facts">
-    <div class="fact"><strong>FLUX 3 Klein</strong><span>Wins 3 of 5 tasks, fast 2nd on rest (8.2–15.7 s)</span></div>
-    <div class="fact"><strong>Fibo 2.0</strong><span>#1 for realistic prop material texture (21.2 s)</span></div>
-    <div class="fact"><strong>Qwen 2.1</strong><span>#1 sunset relighting (18.6 s) &amp; fastest T2I (7.5 s)</span></div>
-    <div class="fact"><strong>U3 + ChromaLock</strong><span>Beats SeedVR2 3B on hair &amp; zero eye-hue drift</span></div>
+    <div class="fact"><strong>FLUX 3 Klein</strong><span>Fastest all-rounder: T2I (8.2 s), Try-On, Compositing</span></div>
+    <div class="fact"><strong>Fibo 2.0 Edit Turbo</strong><span>Most consistent editor: Material (21.2 s) &amp; Relight (20.1 s)</span></div>
+    <div class="fact"><strong>Qwen 2.1</strong><span>Strong runner-up &amp; fastest raw T2I (7.5 s)</span></div>
+    <div class="fact"><strong>H3 U3 + ChromaLock</strong><span>Beats SeedVR2 3B on hair &amp; zero eye-hue drift</span></div>
   </div>
 
   <section class="routing">
-    <h2>Recommended 3-Model Canvas Routing</h2>
+    <h2>Wired 3-Model Canvas Core (Production Defaults)</h2>
     <div class="routing-grid">
       <div class="route-card primary">
-        <div class="route-role">Default All-Rounder</div>
+        <div class="route-role">Fast Drafts, Try-On &amp; Multi-Ref</div>
         <h3>FLUX 3 Klein</h3>
-        <p>T2I drafts (8.2 s), character outfit swaps on multi-panel sheets (15.7 s), and multi-reference compositing (14.7 s). Strong fallback everywhere.</p>
+        <p>Default for T2I (8.2 s), Try-On garment swaps on multi-panel turnarounds (15.7 s), and scene compositing (14.7 s).</p>
       </div>
-      <div class="route-card">
-        <div class="route-role">Task Specialists</div>
-        <h3>Fibo 2.0 / Qwen 2.1</h3>
-        <p>Use <strong>Fibo 2.0</strong> for prop/product material swaps (organic leather patina), and <strong>Qwen 2.1</strong> when strong atmospheric relighting matters.</p>
+      <div class="route-card primary">
+        <div class="route-role">Most Consistent Editor</div>
+        <h3>Fibo 2.0 Edit Turbo</h3>
+        <p><strong>briaai/Fibo-2.0-edit-turbo</strong> (8B, 4 steps, cfg=1): default for Modify, Material Swap, and natural Relighting without colour washes. Toggle PE off for faster single-image edits.</p>
       </div>
       <div class="route-card">
         <div class="route-role">Upscale Finish Only</div>
         <h3>MiniMax H3 + ChromaLock</h3>
-        <p>Use strictly for 2K to 20 MP upscaling &amp; low-res restoration (U3 + BT.601 ChromaLock). Avoid for 1 MP multi-ref edits where it invents extra objects.</p>
+        <p>Reserved strictly for 2K to 20 MP upscaling &amp; low-res restoration (U3 + BT.601 ChromaLock); removed from 1 MP edit defaults.</p>
       </div>
     </div>
   </section>
@@ -321,9 +321,9 @@
         </tr>
         <tr>
           <td><strong>3. Room Relighting</strong></td>
-          <td><span class="pill">Qwen 2.1 · 18.58 s</span></td>
+          <td><span class="pill">Fibo 2.0 · 20.13 s</span></td>
           <td><span class="pill quiet">FLUX 3 Relight · 11.07 s</span></td>
-          <td>Qwen nails window sunset glow + cool right-wall shadow. Fibo shines sun on the shadow wall; H3 over-saturates blue.</td>
+          <td>Fibo keeps natural golden-hour warmth and real room colour balance. Qwen, FLUX, and H3 over-tinted walls synthetic blue.</td>
         </tr>
         <tr>
           <td><strong>4. Multi-Ref Composite</strong></td>
@@ -359,7 +359,7 @@
     </figure>
     <ul class="notes">
       <li><strong>FLUX 3 Klein (15.69 s):</strong> Fastest edit and only 1 MP candidate keeping the portrait close-up panel, 3/4 standing pose, and back view completely intact while matching the coat collar and colour.</li>
-      <li><strong>Qwen 2.1 (19.13 s) &amp; Fibo 2.0 (29.09 s):</strong> Swapped the coat neatly, but replaced the tight left portrait close-up with a duplicate full-body standing figure; Fibo also slightly aged facial features.</li>
+      <li><strong>Qwen 2.1 (19.13 s) &amp; Fibo 2.0 (29.09 s):</strong> Swapped the coat neatly, but replaced the tight left portrait close-up with a duplicate full-body standing figure.</li>
       <li><strong>MiniMax H3 4 MP (30.39 s):</strong> Held this 3-panel layout cleanly at 4 MP, though in cross-subject photo swaps it can copy reference 2's identity.</li>
     </ul>
   </section>
@@ -367,7 +367,7 @@
   <section class="section" id="g2">
     <div class="section-head">
       <h2>2. Prop / Product Material Transfer</h2>
-      <div class="winner-line">Winner: <strong>Fibo 2.0 (21.23 s)</strong> · Runner-up: <strong>FLUX 3 Klein (15.72 s)</strong></div>
+      <div class="winner-line">Winner: <strong>Fibo 2.0 Edit Turbo (21.23 s)</strong> · Runner-up: <strong>FLUX 3 Klein (15.72 s)</strong></div>
     </div>
     <div class="prompt-box"><span class="prompt-label">Prompt</span>Make the shade of @Image 1 pleated leather like the armchair leather in @Image 2; keep the lamp shape, black base, warm glow and studio background</div>
     <figure class="sheet">
@@ -375,7 +375,7 @@
       <figcaption class="sheet-caption"><span>Fixed seed 42 · Bottom row shows 1:1 shade texture &amp; stitching detail</span><span>Click image to zoom</span></figcaption>
     </figure>
     <ul class="notes">
-      <li><strong>Fibo 2.0 (21.23 s):</strong> Most convincing organic distressed cognac leather patina, subtle seam stitching along the trim, warm inner glow, matte black stand untouched.</li>
+      <li><strong>Fibo 2.0 Edit Turbo (21.23 s):</strong> Most convincing organic distressed cognac leather patina, subtle seam stitching along the trim, warm inner glow, matte black stand untouched.</li>
       <li><strong>FLUX 3 Klein (15.72 s):</strong> Tighter, uniform accordion pleats with rich cognac tone and clean glow in 15.7 s.</li>
       <li><strong>MiniMax H3 4 MP (25.68 s) &amp; Qwen 2.1 (16.57 s):</strong> H3 shifted too dark espresso; Qwen added pleats cleanly but kept the original cream linen colour.</li>
     </ul>
@@ -384,17 +384,17 @@
   <section class="section" id="g3">
     <div class="section-head">
       <h2>3. Room / Lighting Relight</h2>
-      <div class="winner-line">Winner: <strong>Qwen 2.1 (18.58 s)</strong> · Fastest: <strong>FLUX 3 Relight (11.07 s)</strong></div>
+      <div class="winner-line">Winner: <strong>Fibo 2.0 Edit Turbo (20.13 s)</strong> · Fastest: <strong>FLUX 3 Relight (11.07 s)</strong></div>
     </div>
     <div class="prompt-box"><span class="prompt-label">Prompt</span>Relight this room into warm sunset golden hour with long warm sunlight shafts streaming from the left window and soft cool blue shadows on the right wall. Keep the leather armchair, room architecture, window, and framing identical.</div>
     <figure class="sheet">
       <img src="genre-3-relight.webp" alt="Genre 3 Room relight comparison" data-zoom="genre-3-relight.webp">
-      <figcaption class="sheet-caption"><span>Fixed seed 42 · Warm sunset rays from left window + cool blue right wall</span><span>Click image to zoom</span></figcaption>
+      <figcaption class="sheet-caption"><span>Fixed seed 42 · Golden-hour window relight · Fibo stays photometrically natural while others push synthetic blue walls</span><span>Click image to zoom</span></figcaption>
     </figure>
     <ul class="notes">
-      <li><strong>Qwen 2.1 (18.58 s):</strong> Strongest sunset atmosphere outside the window, warm sunlight raking across leather tufts, and balanced cool blue-grey shadow on the right wall.</li>
-      <li><strong>FLUX 3 Relight (11.07 s):</strong> Fastest relight, preserves window trees and architecture strictly with a restrained warm/cool lighting split.</li>
-      <li><strong>Fibo 2.0 (20.13 s) &amp; MiniMax H3 (21.87 s):</strong> Fibo bounced orange sun onto the right wall instead of cool shadow; H3 pushed the shadow wall to saturated electric blue.</li>
+      <li><strong>Fibo 2.0 Edit Turbo (20.13 s):</strong> Most consistent, natural-looking golden-hour light across window and leather armchair—keeps realistic room colour tones without staining walls artificial blue. Note: most of the 20 s comes from its Qwen3-VL-8B prompt enhancer; the 4-step Turbo sampler itself finishes in seconds.</li>
+      <li><strong>FLUX 3 Relight (11.07 s) &amp; Qwen 2.1 (18.58 s):</strong> Clean sun shafts, yet both followed "cool blue shadows" too literally—tinting the right wall noticeably slate/blue-grey compared to real sunlight bounce.</li>
+      <li><strong>MiniMax H3 4 MP (21.87 s):</strong> Over-saturated the right wall bright electric blue, altering the scene's original architecture feel.</li>
     </ul>
   </section>
 

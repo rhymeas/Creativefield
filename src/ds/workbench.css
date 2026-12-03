@@ -37,7 +37,9 @@
 .ds-wb-tool[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 
 /* A thing on the board. */
-.ds-wb-frame { position: absolute; box-sizing: border-box; }
+/* Each frame lays out on its own: a block's growing prompt measures itself on open, and without containment every such
+   read laid out the whole board. No paint containment: names, sizes and handles sit outside the box. */
+.ds-wb-frame { position: absolute; box-sizing: border-box; contain: layout style; }
 /* A thing that just landed on the board pops in once (uploads, phone files, results). */
 .ds-wb-frame[data-arriving] { animation: ds-wb-pop 560ms var(--ease-spring) both; transform-origin: 50% 60%; }
 @keyframes ds-wb-pop { 0% { opacity: 0; transform: scale(0.6); } 60% { opacity: 1; transform: scale(1.04); } 100% { transform: scale(1); } }

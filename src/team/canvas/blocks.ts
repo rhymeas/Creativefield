@@ -62,7 +62,7 @@ export function blockTask(block:Pick<BlockItem,"block"|"params">,inputs:readonly
     case "variate":return images?"image.edit":undefined;
     case "swap":return images>=2?"image.edit":undefined;
     case "render":return images?"image.edit":undefined;
-    case "tryon":return images>=2?"image.edit":undefined;
+    case "tryon":return images>=2?"image.tryon":undefined;
     case "style":return images>=2?"image.style":undefined;
     case "extend":return videos?"video.from-image":undefined;
     case "extract":return !images?undefined:block.params.tab==="material"?"image.material":"palette";

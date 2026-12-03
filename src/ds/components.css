@@ -291,7 +291,7 @@
 .ds-prompt__head { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-inline); padding: var(--pad-field) var(--pad-field) var(--space-2); }
 .ds-prompt__label { margin: 0; font-size: var(--text-xs); line-height: var(--lh-xs); font-weight: var(--weight-medium); color: var(--text-secondary); }
 .ds-prompt textarea {
-  flex: none; min-height: calc(var(--lh-sm) * 3); max-height: calc(var(--lh-sm) * var(--prompt-max-lines)); resize: none; overflow-y: auto;
+  flex: none; min-height: calc(var(--lh-sm) * 3); max-height: calc(var(--lh-sm) * var(--prompt-max-lines)); resize: none; overflow-y: auto; field-sizing: content;
   padding: 0 var(--pad-field) var(--pad-field);
   background: transparent; border: 0; outline: 0;
   font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: var(--weight-regular);

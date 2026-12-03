@@ -1,6 +1,7 @@
 import { selectProblems } from "./problems";
 import {EXAMPLE_DRAG,readExampleFile} from "./example-media";
 import { isTopmostModal,useModalFocus } from "./useModalFocus";
+import {useFitTextarea} from "./useFitTextarea";
 import { adjacentMedia,MediaSequence,MediaSequenceContext,type MediaDirection } from "./MediaSequence";
 import {useDragDismiss,useSwipeClose} from "./gestures";
 import {MediaQuickTools,MediaToolbar,MediaToolChooser,type MediaQuickStart} from "./MediaToolbar";
@@ -812,25 +813,8 @@ export function PromptField({
   const [overflow, setOverflow] = useState(false);
   const [expanded, setExpanded] = useState(false);
   useEffect(() => { if (disabled) setExpanded(false); }, [disabled]);
-  // Grow with the text up to --prompt-max-lines, then scroll and offer the modal.
-  useLayoutEffect(() => {
-    const el = area.current;
-    if (!el) return;
-    // Measure again whenever the text or the column width changes, and once the fonts have loaded.
-    const fit = () => {
-      const scrollTop = el.scrollTop;
-      el.style.height = "auto";
-      el.style.height = `${el.scrollHeight}px`;
-      el.scrollTop = scrollTop;
-      if (highlight.current) highlight.current.scrollTop = el.scrollTop;
-      setOverflow(el.scrollHeight > el.clientHeight + 1 || el.scrollHeight >= parseFloat(getComputedStyle(el).maxHeight || "0") - 1);
-    };
-    fit();
-    const watcher = typeof ResizeObserver !== "undefined" ? new ResizeObserver(fit) : null;
-    watcher?.observe(el);
-    void document.fonts?.ready.then(fit);
-    return () => watcher?.disconnect();
-  }, [value, area, hasTokens]);
+  // Grow with the text up to --prompt-max-lines, then scroll and offer the modal (useFitTextarea.ts).
+  useFitTextarea(area, highlight, setOverflow, [value, area, hasTokens]);
   return (
     <div className={cx("ds-prompt", compact && "ds-prompt--compact", labelOutside && "ds-prompt--label-outside")}>
       <div className="ds-prompt__head">

@@ -20,12 +20,20 @@ type Props={
   tools:Record<Exclude<IntentTarget,"unknown">,boolean>;onTool:(target:Exclude<IntentTarget,"unknown">,text:string,reference:Asset|null)=>void;
 };
 
+/** What a board link shows: the board, still listing, a failed list (Retry), or a clear end when the list has no such
+ *  board (archived, deleted or another workspace's) instead of "Opening the board" forever. */
+export function boardLinkState(listed:boolean,error:string,open?:BoardRecord,owner?:Project):"open"|"opening"|"failed"|"missing"{
+  if(open&&owner)return "open";
+  if(error)return "failed";
+  return listed?"missing":"opening";
+}
+
 export function CanvasWorkspace({workspace,call,canEdit,authorized,projects,project,onProject,onNewProject,boardId,catalogue,models,workers}:Props){
-  const [boards,setBoards]=useState<BoardRecord[]>([]),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+  const [boards,setBoards]=useState<BoardRecord[]>([]),[listed,setListed]=useState(false),[error,setError]=useState(""),[busy,setBusy]=useState(false);
   /* Projects fold like Simple mode's: the current one opens; clicking the current one again folds it (user 2026-12-02). */
   const [unfolded,setUnfolded]=useState<Record<string,boolean>>({}),[q,setQ]=useState("");
   useEffect(()=>{if(project)setUnfolded(old=>project.id in old?old:{...old,[project.id]:true});},[project]);
-  const load=useCallback(()=>listBoards(call,workspace.id).then(setBoards).catch(e=>setError((e as Error).message)),[call,workspace.id]);
+  const load=useCallback(()=>listBoards(call,workspace.id).then(list=>{setBoards(list);setListed(true);}).catch(e=>setError((e as Error).message)),[call,workspace.id]);
   useEffect(()=>{if(authorized)void load();},[load,authorized,boardId]);
   const open=boards.find(item=>item.id===boardId);
   /* Opening a board of another project makes that project current. Projects without boards stay folded, except the current one. */
@@ -44,7 +52,10 @@ export function CanvasWorkspace({workspace,call,canEdit,authorized,projects,proj
 
   if(boardId){
     const owner=projects.find(item=>item.id===open?.project_id);
-    if(!open||!owner)return <section className="cf-team__content cf-canvas">{error?<EmptyState stage title="This board did not open" text={error} action={<Button variant="primary" onClick={()=>void load()}>Retry</Button>}/>:<EmptyState stage plain title="Opening the board"/>}</section>;
+    const link=boardLinkState(listed,error,open,owner);
+    if(link!=="open"||!open||!owner)return <section className="cf-team__content cf-canvas">{link==="failed"?<EmptyState stage title="This board did not open" text={error} action={<Button variant="primary" onClick={()=>{setError("");void load();}}>Retry</Button>}/>
+      :link==="missing"?<EmptyState stage title="This board is not here" text="It was archived or deleted, or it belongs to another workspace." action={<Button variant="primary" onClick={()=>{location.hash="canvas";}}>All boards</Button>}/>
+      :<EmptyState stage plain title="Opening the board"/>}</section>;
     return <section className="cf-team__content cf-canvas"><ProblemBar/>
       <CanvasBoard key={open.id} workspace={workspace} project={owner} call={call} canEdit={canEdit} boardId={open.id} title={open.title}
         catalogue={catalogue} ready={models.ready} workers={workers} onBack={()=>{location.hash="canvas";}} onRename={canEdit?title=>void rename(open,title):undefined}/>

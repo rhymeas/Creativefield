@@ -18,6 +18,12 @@ const typing=(target:EventTarget|null)=>target instanceof HTMLElement&&(target.i
 
 /** The infinite stage: dot grid, pan (Space + drag, middle or right drag, two-finger scroll, arrows), zoom (wheel,
  *  pinch, + and −) around the pointer, files dropped at a world point. Children are placed in world coordinates. */
+type Styled={style:Pick<CSSStyleDeclaration,"transform"|"backgroundSize"|"backgroundPosition"|"setProperty">};
+/** Puts a view on screen: the world's transform and the grid always, --wb-zoom only when `settled` (see paint). */
+export function paintStage(stage:Styled,world:Styled,v:WorkbenchView,settled:boolean){
+  world.style.transform=`translate(${v.x}px,${v.y}px) scale(${v.zoom})`;if(settled)world.style.setProperty("--wb-zoom",String(v.zoom));
+  const grid=gridStep(v.zoom);stage.style.backgroundSize=`${grid}px ${grid}px`;stage.style.backgroundPosition=`${v.x}px ${v.y}px`;
+}
 export function WorkbenchStage({view,onView,children,overlay,label,onBackgroundPointerDown,onDropFiles,onDropAsset,onDragAt,onContextMenuAt}:{
   /** A right-click that did not pan the board (the selection's menu at the pointer). */onContextMenuAt?:(event:{clientX:number;clientY:number})=>void;
   view:WorkbenchView;onView:(view:WorkbenchView)=>void;children:ReactNode;/** Screen-space layers: bars, menus, the marquee. */overlay?:ReactNode;label:string;
@@ -33,15 +39,14 @@ export function WorkbenchStage({view,onView,children,overlay,label,onBackgroundP
   const latest=useRef(view),pending=useRef<number|undefined>(undefined),panMoved=useRef(false);
   const [space,setSpace]=useState(false),[panning,setPanning]=useState(false),[over,setOver]=useState(false);
   const local=(event:{clientX:number;clientY:number})=>{const r=ref.current!.getBoundingClientRect();return {x:event.clientX-r.left,y:event.clientY-r.top};};
-  const paint=(v:WorkbenchView)=>{
-    const stage=ref.current,world=worldRef.current;if(!stage||!world)return;
-    world.style.transform=`translate(${v.x}px,${v.y}px) scale(${v.zoom})`;world.style.setProperty("--wb-zoom",String(v.zoom));
-    const grid=gridStep(v.zoom);stage.style.backgroundSize=`${grid}px ${grid}px`;stage.style.backgroundPosition=`${v.x}px ${v.y}px`;
-  };
+  /* `settled` false (a gesture's frames) moves only the world and the grid: --wb-zoom feeds outlines, wires and labels on
+     every item, and setting it restyled the whole board each frame (469 ms per wheel step on 1,600 items against 0.1 ms
+     for the transform alone,). It follows once the gesture rests. */
+  const paint=(v:WorkbenchView,settled=true)=>{if(ref.current&&worldRef.current)paintStage(ref.current,worldRef.current,v,settled);};
   const tell=useRef(onView);tell.current=onView;
-  const commit=()=>{pending.current=undefined;delete ref.current?.dataset.moving;tell.current(latest.current);};
+  const commit=()=>{pending.current=undefined;delete ref.current?.dataset.moving;paint(latest.current);tell.current(latest.current);};
   const preview=(v:WorkbenchView)=>{
-    latest.current=v;paint(v);
+    latest.current=v;paint(v,false);
     if(ref.current)ref.current.dataset.moving="";
     if(pending.current!==undefined)clearTimeout(pending.current);
     pending.current=window.setTimeout(commit,COMMIT_MS);
@@ -229,17 +234,23 @@ export function WorkbenchBlock({icon,title,meta,about,facts,inputs,prompt,body,c
   const count=inputs?.length??0;
   /* No Settings button over an empty panel (rows a block leaves out are false or null). */
   const hasSettings=Children.toArray(children).length>0;
-  useLayoutEffect(()=>{
-    const el=root.current;if(!el||!onPorts)return;
+  /* Ports are read when the block's box settles (ResizeObserver runs after the browser's own layout), never during a
+     render: a layout effect on every render read offsetTop right after React's writes and forced a layout of the whole
+     board for each block (2.1 s of an 8.1 s open on 1,600 items,). */
+  const tellPorts=useRef(onPorts);tellPorts.current=onPorts;
+  const measuring=!!onPorts;
+  useEffect(()=>{
+    const el=root.current;if(!el||!measuring)return;
     const measure=()=>{
+      const onPorts=tellPorts.current;if(!onPorts)return;
       const top=(node:HTMLElement)=>{let y=node.offsetHeight/2,n:HTMLElement|null=node;while(n&&n!==el){y+=n.offsetTop;n=n.offsetParent as HTMLElement|null;}return y;};
       const inPort=el.querySelector<HTMLElement>(".ds-wb-port--in"),out=el.querySelector<HTMLElement>(".ds-wb-port--out"),y=inPort?top(inPort):out?top(out):24;
       const ports={inputs:Array.from({length:Math.max(count,1)},()=>y),out:out?top(out):24},key=JSON.stringify(ports);
       if(key!==reported.current){reported.current=key;onPorts(ports);}
     };
-    measure();
-    const watch=typeof ResizeObserver!=="undefined"?new ResizeObserver(measure):null;watch?.observe(el);return()=>watch?.disconnect();
-  });
+    if(typeof ResizeObserver==="undefined"){measure();return;}
+    const watch=new ResizeObserver(()=>measure());watch.observe(el);return()=>watch.disconnect();
+  },[measuring,count,hasSettings]);
   const primaryMessage:WorkbenchBlockMessage|null=message??(send?.missing?{tone:send.missingTone??"info",text:send.missing}:null);
   const tone:WorkbenchBlockTone=primaryMessage?.tone??(send&&!send.busy?"ready":"idle");
   const hintId=`${title}-missing`;

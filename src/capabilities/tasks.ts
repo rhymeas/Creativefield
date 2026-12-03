@@ -5,20 +5,23 @@
    a computer that does not have the first one installed. */
 
 export type TaskId =
-  | "image.create" | "image.edit" | "image.material" | "image.cutout" | "image.angles" | "image.relight" | "image.upscale"
+  | "image.create" | "image.edit" | "image.tryon" | "image.material" | "image.cutout" | "image.angles" | "image.relight" | "image.upscale"
   | "video.create" | "video.from-image" | "video.first-last" | "video.upscale"
   | "video.swap-person" | "video.swap-thing" | "video.previs";
 
 export type Task = { label: string; candidates: readonly string[]; reason: string };
 
+const FLUX_FIRST_EDITS = ["flux2-klein-edit", "fibo2-edit", "qwen-image-21-edit"] as const;
+
 export const TASKS: Readonly<Record<TaskId, Task>> = {
   "image.create": { label: "Create image", candidates: ["flux2-klein-t2i", "qwen-image-21-t2i", "minimax-h3-image-t2i"], reason: "FLUX 3 Klein creates an image from your prompt" },
-  "image.edit": { label: "Edit image", candidates: ["fibo2-edit", "flux2-klein-edit", "minimax-h3-image-edit"], reason: "Fibo 2.0: best-ranked open image editor" },
-  "image.material": { label: "Material swatch", candidates: ["flux2-klein-edit", "fibo2-edit"], reason: "FLUX 3 Klein edit turns a part of a picture into a flat, seamless swatch of its material (A/B 2026-12-01: Fibo keeps the object's seams and pockets)" },
+  "image.edit": { label: "Edit image", candidates: ["fibo2-edit", "flux2-klein-edit", "qwen-image-21-edit"], reason: "Fibo 2.0 Edit Turbo: most consistent image editor for materials, relighting and scene edits" },
+  "image.tryon": { label: "Try on", candidates: FLUX_FIRST_EDITS, reason: "FLUX 3 Klein keeps the person, pose and multi-panel framing intact while fitting garments" },
+  "image.material": { label: "Material swatch", candidates: FLUX_FIRST_EDITS.slice(0, 2), reason: "FLUX 3 Klein edit turns a part of a picture into a flat, seamless swatch of its material (A/B 2026-12-01: Fibo keeps the object's seams and pockets)" },
   "image.cutout": { label: "Remove background", candidates: ["bg-remove-birefnet"], reason: "BiRefNet cuts the subject out on this computer" },
   "image.angles": { label: "Camera angles", candidates: ["flux2-klein-angles", "qwen-image-21-angles"], reason: "FLUX 3 Klein angles" },
   "image.relight": { label: "Relight", candidates: ["flux2-klein-relight"], reason: "FLUX 3 Klein relight" },
-  "image.upscale": { label: "Upscale image", candidates: ["minimax-h3-refine-upscale", "z-image-2k-upscale", "upscale-image-esrgan"], reason: "MiniMax H3 Refine: enlarges to 4, 8, 12 or 20 MP while locking onto the picture" },
+  "image.upscale": { label: "Upscale image", candidates: ["minimax-h3-refine-upscale", "z-image-2k-upscale", "upscale-image-esrgan"], reason: "MiniMax H3 Refine + ChromaLock: enlarges to 2K, 4K, 8, 12 or 20 MP while locking colours onto the picture" },
   "video.create": { label: "Create video", candidates: ["hyperflow-h3-flash-t2v"], reason: "HyperFlow H3 Flash creates video with sound from a description" },
   "video.from-image": { label: "Picture to video", candidates: ["hyperflow-h3-flash-i2v"], reason: "HyperFlow H3 Flash animates a reference image" },
   "video.first-last": { label: "First and last frame", candidates: ["hyperflow-h3-flash-flf2v"], reason: "HyperFlow H3 Flash animates between two images" },
