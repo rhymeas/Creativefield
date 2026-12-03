@@ -60,7 +60,7 @@ export function CanvasBlockCard({block,inputs,thumb,models,model,missing,missing
       mention:promptShown?{label:`@${index+1}`,onInsert:()=>mention(index)}:undefined}))}
     prompt={promptShown?<PromptField compact textareaRef={area} label={def.label} placeholder={def.placeholder} value={block.prompt}
       tokens={inputs.map((_,index)=>`@${index+1}`)} onChange={prompt=>onChange({prompt})}/>:undefined}
-    body={block.block==="keyframes"?<KeyframesBody block={block} inputs={inputs} model={model} thumb={thumb} onParams={params=>onChange({params})} onReorder={(from,to)=>onReorderInputs?.(from,to)} models={models} onModel={id=>onChange({model:id})}/>:undefined}
+    body={block.block==="keyframes"?<KeyframesBody block={block} inputs={inputs} model={model} thumb={thumb} onParams={params=>onChange({params})} onReorder={(from,to)=>onReorderInputs?.(from,to)} models={models}/>:undefined}
     send={{label:block.block==="extract"&&tab==="color"?"Extract colours":"Generate",text:block.block==="animate"||block.block==="keyframes"?"Animate":block.block==="make3d"?"Make 3D":block.block==="extract"&&tab==="color"?"Extract colours":"Generate",onSend,busy,missing,missingTone}}>
     {block.block==="extract"&&<SegmentedTabs label="Extract" quiet block value={tab} onChange={value=>setParam("tab",value)}
       items={[{id:"color",label:"Color"},{id:"material",label:"Material"}]}/>}
@@ -98,7 +98,5 @@ export function CanvasBlockCard({block,inputs,thumb,models,model,missing,missing
         onChange={next=>setParam(control.id,typeof choices[0]==="number"?Number(next):next)}
         options={choices.map(choice=>({value:String(choice),label:detail?MESH_DETAIL_NAMES[MESH_DETAIL[control.id].indexOf(Number(choice))]??String(choice):control.id==="length"?`${choice} s`:control.id==="strength"?`${Math.round(Number(choice)*100)} %`:control.id==="train_steps"?`${choice} steps`:control.id==="megapixels"?sizeLabel(Number(choice),choices.map(Number)):label(choice)}))}/></WorkbenchRow>;
     })}
-    {usesModel&&models.length>1&&block.block!=="keyframes"&&<WorkbenchRow label="Model"><InlineSelect label="Model" value={model?.id??""} onChange={id=>onChange({model:id})}
-      options={models.map(m=>({value:m.id,label:m.title.split(" (")[0]}))}/></WorkbenchRow>}
   </WorkbenchBlock>;
 }

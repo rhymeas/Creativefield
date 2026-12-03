@@ -14,7 +14,7 @@ export type Task = { label: string; candidates: readonly string[]; reason: strin
 const FLUX_FIRST_EDITS = ["flux2-klein-edit", "fibo2-edit", "qwen-image-21-edit"] as const;
 
 export const TASKS: Readonly<Record<TaskId, Task>> = {
-  "image.create": { label: "Create image", candidates: ["flux2-klein-t2i", "qwen-image-21-t2i", "minimax-h3-image-t2i"], reason: "FLUX 3 Klein creates an image from your prompt" },
+  "image.create": { label: "Create image", candidates: ["fibo2-t2i", "flux2-klein-t2i", "qwen-image-21-t2i", "minimax-h3-image-t2i"], reason: "Fibo 2.0 creates an image in 4 steps and keeps Create and Modify on one local model" },
   "image.edit": { label: "Edit image", candidates: ["fibo2-edit", "flux2-klein-edit", "qwen-image-21-edit"], reason: "Fibo 2.0 Edit Turbo: most consistent image editor for materials, relighting and scene edits" },
   "image.tryon": { label: "Try on", candidates: FLUX_FIRST_EDITS, reason: "FLUX 3 Klein keeps the person, pose and multi-panel framing intact while fitting garments" },
   "image.material": { label: "Material swatch", candidates: FLUX_FIRST_EDITS.slice(0, 2), reason: "FLUX 3 Klein edit turns a part of a picture into a flat, seamless swatch of its material (A/B 2026-12-01: Fibo keeps the object's seams and pockets)" },
