@@ -98,13 +98,19 @@ export function curveTable(points: Array<[number, number]>, table = new Uint16Ar
 const BT709 = [0.2126, 0.7152, 0.0722];
 
 /** The toe of every frame, from a small 8-bit copy. */
-type VideoStream = {width: number; height: number; frameRate?: number};
+/** A clip's size and rate; frameRate is a number or ffmpeg's "num/den". */
+export type VideoStream = {width: number; height: number; frameRate?: number | string};
 
 /** The clip's video stream, probed once for the measure and the pass. */
 async function videoStream(source: string): Promise<VideoStream> {
   const info = streamsOfType(await probeMedia(source, "video"), "video")[0];
   if (!info?.width || !info.height) throw new Error("No video stream to hold");
   return {width: info.width, height: info.height, frameRate: info.frameRate};
+}
+
+/** Every frame's toe of a clip, for a hold started before the clip's last stream copy (video-finish.ts). */
+export async function measureClipToes(source: string): Promise<number[][]> {
+  return measureToes(source, await videoStream(source));
 }
 
 async function measureToes(source: string, info: VideoStream): Promise<number[][]> {
@@ -136,7 +142,8 @@ export type FrameStep = (pixels: Uint16Array, width: number, height: number, ind
 /** Re-encode with one curve per frame (none: the picture keeps its tone) and an optional step per frame: decode to
  *  16-bit RGB, map, step, encode; every sound stream copied. */
 async function applyCurves(source: string, output: string, info: VideoStream, curves: Array<Array<[number, number]>> | undefined, step?: FrameStep) {
-  const rate = String(info.frameRate && Number.isFinite(info.frameRate) ? info.frameRate : 24);
+  const rate = typeof info.frameRate === "string" && /^\d+(\/\d+)?$/.test(info.frameRate) ? info.frameRate
+    : String(typeof info.frameRate === "number" && Number.isFinite(info.frameRate) && info.frameRate > 0 ? info.frameRate : 24);
   const decode = spawn(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-nostdin", "-i", source, "-map", "0:v:0", "-vf", `scale=flags=${EXACT_SWS},format=rgb48le`, "-f", "rawvideo", "-"], {windowsHide: true});
   const encode = spawn(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb48le", "-s", `${info.width}x${info.height}`, "-r", rate, "-i", "-",
     "-i", source, "-map", "0:v:0", "-map", "1:a?", "-c:v", "libx264", "-crf", "14", "-preset", "fast", "-vf", `scale=flags=${EXACT_SWS},format=yuv420p`, "-pix_fmt", "yuv420p", "-color_range", "tv", "-c:a", "copy", "-movflags", "+faststart", output], {windowsHide: true});
@@ -174,10 +181,13 @@ export type ToeHold = {applied: boolean; largestLift: number; frames: number};
 
 /** Writes a held copy of a clip whose toe sinks and hands it to `use`; a clip that holds its toe is left alone.
  *  `holdToe: false` skips the hold; `step` changes every frame in the same pass (and makes the pass run). A step still
- *  being found (a promise) is found while the toe is measured. */
-export async function withToeHeldVideo<T>(source: string, use: (file: string) => Promise<T>, o: {holdToe?: boolean; step?: FrameStep | Promise<FrameStep | undefined>} = {}): Promise<{hold: ToeHold; result?: T}> {
-  const info = await videoStream(source);
-  const [toes, step] = await Promise.all([o.holdToe === false ? [] : measureToes(source, info), o.step]);
+ *  being found (a promise) is found while the toe is measured. `info` (the caller's probe of this clip) and `toes`
+ *  (measured earlier on the same frames; undefined means measure here) save a probe and a decode. */
+export async function withToeHeldVideo<T>(source: string, use: (file: string) => Promise<T>,
+  o: {holdToe?: boolean; step?: FrameStep | Promise<FrameStep | undefined>; info?: VideoStream; toes?: Promise<number[][] | undefined>} = {}): Promise<{hold: ToeHold; result?: T}> {
+  const info = o.info ?? await videoStream(source);
+  const measured = o.holdToe === false ? [] : Promise.resolve(o.toes).catch(() => undefined).then(toes => toes ?? measureToes(source, info));
+  const [toes, step] = await Promise.all([measured, o.step]);
   const curves = toes.length > REFERENCE_FRAMES ? toeCurves(toes) : undefined, lift = curves ? largestLift(curves) : 0;
   const hold = {applied: lift >= MIN_LIFT, largestLift: Math.round(lift * 2550) / 10, frames: toes.length};
   if (!hold.applied && !step) return {hold};

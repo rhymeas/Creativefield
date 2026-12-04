@@ -76,7 +76,7 @@ import {alignedImageInputSnapshotSchema} from "./image-input-admission";
 import {isObjectSwapWorkflow,isOpenJutsuSingleSwap} from "../src/capabilities/tasks";
 import {hyperflowStillReference} from "./hyperflow-reference";
 import {withSourceAudio,withUpscaledH3Audio} from "./h3-audio-polish";
-import {finishVideo,localComfyOrigins,startEyeSearch} from "./video-finish";
+import {finishVideo,localComfyOrigins,startFinishReads} from "./video-finish";
 import {finishStill,refineStillFaces} from "./image-finish";
 import {squareReference} from "./square-reference";
 /** Input roles whose wide or tall pictures go on a square canvas before upload (manifest `squareReference`). */
@@ -1123,7 +1123,7 @@ export class ExecutionService {
         if(!response.ok||!response.body)throw new Error("Output unavailable");
         saved.push({id:newId(),name:file.filename,...await this.store.put(run.workspace_id,Readable.fromWeb(response.body as any))});
         const last=saved[saved.length-1];
-        let filename=await this.store.file(run.workspace_id,last.key);const eyesEarly=declaredMedia==="video"&&onThisComputer(worker)?startEyeSearch(manifest,filename,()=>localComfyOrigins(this.pool,run.workspace_id,worker.origin)):undefined;  // runs while the sound is put back
+        let filename=await this.store.file(run.workspace_id,last.key);const earlyReads=declaredMedia==="video"&&onThisComputer(worker)?startFinishReads(manifest,filename,()=>localComfyOrigins(this.pool,run.workspace_id,worker.origin)):undefined;  // runs while the sound is put back
         if(declaredMedia==="image"){
           try{
             const image=await probeImage(filename);
@@ -1154,7 +1154,7 @@ export class ExecutionService {
             if(artifact){
               const workerKey=last.key;
               Object.assign(last,artifact,{name:last.name.replace(/\.[^.]+$/,".mp4")});
-              await this.store.remove(run.workspace_id,workerKey).catch(()=>{});
+              await Promise.allSettled([earlyReads?.eyes,earlyReads?.toes]);await this.store.remove(run.workspace_id,workerKey).catch(()=>{});  // early reads close the file first
               filename=await this.store.file(run.workspace_id,last.key);
             }else upscaleAudio=undefined;
           }
@@ -1169,7 +1169,7 @@ export class ExecutionService {
               if(sound){
                 const workerKey=last.key;
                 Object.assign(last,sound,{name:last.name.replace(/\.[^.]+$/,".mp4")});
-                await this.store.remove(run.workspace_id,workerKey).catch(()=>{});
+                await Promise.allSettled([earlyReads?.eyes,earlyReads?.toes]);await this.store.remove(run.workspace_id,workerKey).catch(()=>{});
                 filename=await this.store.file(run.workspace_id,last.key);
                 chainAudio=source.metadata.audioPolish;
               }
@@ -1223,7 +1223,7 @@ export class ExecutionService {
             last.contentType="video/mp4";
           }
           // H3 clips: toe hold, then the polished sound track (video-finish.ts); a stitched far-face clip carries its source's.
-          if(onThisComputer(worker)&&last.contentType==="video/mp4")filename=await finishVideo(this.store,run.workspace_id,manifest,last,filename,{stitched:faceCropAudio!==undefined,polishAudio:!upscaleAudio&&video.hasAudio,comfyOrigins:()=>localComfyOrigins(this.pool,run.workspace_id,worker.origin),eyes:eyesEarly});
+          if(onThisComputer(worker)&&last.contentType==="video/mp4")filename=await finishVideo(this.store,run.workspace_id,manifest,last,filename,{stitched:faceCropAudio!==undefined,polishAudio:!upscaleAudio&&video.hasAudio,comfyOrigins:()=>localComfyOrigins(this.pool,run.workspace_id,worker.origin),early:earlyReads});
         }
       }
       const parentRole=declaredMedia==="image"||declaredMedia==="model3d"?manifest.inputs.find(input=>input.required&&input.type==="image")?.id:undefined;
