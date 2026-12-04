@@ -31,7 +31,7 @@ import { AI_BUSY, AI_LABELS, aiInstruction, aiLayerName, selectionInstruction, p
 import {annotationCropInstruction,annotationGuide,annotationInstruction,annotationsInCrop,annotationStorageKey,imageAnnotationsSchema,type ImageAnnotation} from "../annotations";
 import {editInstructionFor,mapAnnotationReferenceMentions,modifyReferenceBindings,selectionGuideFor} from "./modify-references";
 import {insertReferenceMention,usesH3Prompt} from "../../team/prompt-reference";
-import {plainProblem} from "../../team/problems";
+import {plainProblem} from "../../team/problems";import {inHiddenScreen} from "../../team/kept-screens";
 import {readSubjectRelight,subjectRelightKey} from "../subject-relight";
 import {annotationMatte} from "./annotation-matte";
 import {prefillRemoval} from "./remove-prefill";
@@ -1830,7 +1830,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
   }
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => keyHandler.current(e);
+    const onKey = (e: KeyboardEvent) => { if (!inHiddenScreen(stageRef.current)) keyHandler.current(e); }; // a kept FotoField behind Canvas ignores keys
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   }, []);

@@ -149,6 +149,6 @@
 .cf-keeptext img { display:block; max-width:100%; max-height:min(60vh,560px); cursor:crosshair; user-select:none; }
 /* Simple chat: a result picture that takes a material drop (MaterialDropTarget); layout only, the light is the DS overlay. */
 .cf-simple__drop { position: relative; width: 100%; height: 100%; }
-/* KeptFilmStudio (BlockShot.tsx): the kept Film Studio adds no box of its own while shown, and none while hidden. */
+/* KeptScreens (kept-screens.tsx): a kept screen adds no box of its own while shown, and none while hidden. */
 .cf-team__kept { display: contents; }
 .cf-team__kept[hidden] { display: none; }

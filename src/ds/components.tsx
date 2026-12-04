@@ -3889,7 +3889,7 @@ export function ContextBar({ start, meta, center, end }: { start?: ReactNode; me
    (through a portal, so its buttons stay live). The bar shows the most important one as a single row; the others sit
    behind "+N more". A Notice that is only a consequence of another (no queue because the server is down) is hidden while
    its cause is shown. Notices inside dialogs and forms stay where they are. */
-const ProblemContext = createContext<{ slot: HTMLElement | null; setSlot: (el: HTMLElement | null) => void }>({ slot: null, setSlot: () => {} });
+export const ProblemContext = createContext<{ slot: HTMLElement | null; setSlot: (el: HTMLElement | null) => void }>({ slot: null, setSlot: () => {} });
 const InDialogContext = createContext(false);
 
 export function ProblemHost({ children }: { children: ReactNode }) {

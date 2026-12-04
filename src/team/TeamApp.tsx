@@ -2,23 +2,17 @@ import {Box,CircleHelp,Github,Clapperboard,Footprints,Image as ImageIcon,LayoutG
 import {annotationStorageKey,imageAnnotationsSchema} from "../image/annotations";
 import {StartScreen} from "./StartScreen";
 import {GettingStarted} from "./GettingStarted";
-import {OnboardingGate} from "./OnboardingGate";
 import {Welcome} from "./Welcome";
 import {CloudSignIn,reopenCloudSignIn,type CloudAccountFacts} from "./CloudSignIn";
 import {AccountDialog} from "./AccountDialog";
 import {CloudRunDialog,type CloudRunDialogKind} from "./CloudRunDialog";
-import {Guide} from "./Guide";
-import {SwapThingPanel} from "./SwapThingPanel";
-import {SwapPanel} from "./SwapPanel";
 import {swapPicks} from "./swap-flow";
-import {ReferenceReplacePanel} from "./ReferenceReplacePanel";
 import {changeChoiceFromHash,type StartTask} from "./start-tasks";
 import {ProjectCreateDialog,TeamProjects,useProjectSelection} from "./TeamProjects";
 import {useCallback,useEffect,useRef,useState,type ReactNode} from "react";
 import {beginReferenceEdit} from "./reference-return";
 import {usePhone,IconButton,IconLink,PillMenu,type NavItem,Panel,Reveal,AmbientReelProvider,MediaEditProvider,type MediaEditSource,type MediaToolSet,ScrollFades,useDensity,Button,EmptyState,Page,ProblemBar,Dialog,Notice,TopBar,WorkspaceBar,LinkButton,HoverPreview} from "../ds";
 import {storeCloudKey,assetUrl,composerAssets,composerResultAssets,mergeAssets,postRun,workspacePath,type Asset,type Call,type Run,type User,type Workspace,type Project,type Worker,type Catalogue,type CharacterRecord} from "./api";
-import {EnhanceVideo} from "./EnhanceVideo";
 import {TeamComposer} from "./TeamComposer";
 import {VIDEO_REFRAME_HASH,VIDEO_REFRAME_ID} from "../capabilities/video-reframe";
 import {TeamLibrary,TeamRuns} from "./TeamLibrary";
@@ -29,7 +23,6 @@ import {imageEntryTool,mediumMenus} from "./tool-menus";
 import {UpdateAlert} from "./UpdateAlert";
 import {JobQueueIndicator} from "./JobQueueIndicator";
 import {TeamChoice} from "./TeamChoice";
-import {CapabilityCatalogue} from "../ui/CapabilityCatalogue";
 import {bestWorkerReadiness,defaultDraft,draftKey,restoreDraft,refreshWorkerInventory,workerReadiness} from "./state";
 import {plainProblem} from "./problems";
 import {audienceOf} from "./audience";
@@ -37,7 +30,8 @@ import type {Readiness} from "../capabilities/types";
 import "./team.css";
 import {isMaskedEdit} from "./masked-state";
 import {WorkflowInfoProvider,WorkflowInfoButton} from "./workflow-info";
-import {BlockWorkspace,filmStudioInstalled,KeptFilmStudio} from "./BlockShot";
+import {BlockWorkspace,filmStudioInstalled} from "./BlockShot";
+import {KeptScreens,keptScreenKey} from "./kept-screens";
 import {reelForSection} from "./reels";
 import {capabilityFunction,capabilityPurpose,capabilitySurface,isCreateVideoWorkflow,isVideoWorkflow} from "../capabilities/surfaces";
 import {identityPhotosetWorkerAllowed} from "../image/identity-photoset";
@@ -45,8 +39,7 @@ import {addCharacterReferences,defaultImageDraft,imageDraftWithReferences,imageR
 import {isEffectClips,isFlashVideoCreate,isOpenJutsuSingleSwap,routeImageToVideo,routeImageToVideoDraft,routeTask} from "../capabilities/tasks";
 import type {AudioRequirements} from "./audio/state";
 import {videoModeFromHash,type VideoEditRequirements} from "./video-edit/state";
-import {AudioStudio,CharacterWorkspace,ChatgptImageStudio,CloudRenderStudio,ComfyNodes,ImageEditor,ImageStudio,ImageTo3DPanel,KeyframeStudio,ModelToolsPanel,TeamSettings,TeamStoryboard,TextTo3DPanel,ThreeDStudio,TransformVideo,VideoEditStudio} from "./lazy-screens";
-import {ComfyLibraryPanel} from "./ComfyLibrary";
+import {AudioStudio,CapabilityCatalogue,CharacterWorkspace,ChatgptImageStudio,CloudRenderStudio,ComfyLibraryPanel,ComfyNodes,EnhanceVideo,Guide,ImageEditor,ImageStudio,ImageTo3DPanel,KeyframeStudio,ModelToolsPanel,OnboardingGate,ReferenceReplacePanel,SwapPanel,SwapThingPanel,TeamSettings,TeamStoryboard,TextTo3DPanel,ThreeDStudio,TransformVideo,VideoEditStudio} from "./lazy-screens";
 import {useIntentReference} from "./intent/useIntentReference";
 import {prefillComposer} from "./intent/prefill";
 import {ChatgptUnavailable,ModeScreen,pipelineChoices} from "./ModeScreen";
@@ -990,7 +983,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     {offline&&<Notice priority={100} title="Team server unavailable" actions={<Button variant="secondary" onClick={refresh}>Retry connection</Button>}>Drafts remain available. No execution route will be switched.</Notice>}
     {!authorized&&!offline&&<Notice priority={90} title="Reconnect to continue" actions={<Button variant="secondary" onClick={onReconnect}>Reconnect</Button>}>Your draft is preserved.</Notice>}
     {error&&!offline&&authorized&&failure&&<Notice priority={50} title={failure.title||undefined} actions={<Button variant="secondary" onClick={refresh}>Try again</Button>} details={error}>{failure.text}</Notice>}
-    <KeptFilmStudio active={resolved.kind==="film-studio"} render={screenRenderers["film-studio"]} onScreen={resolved.kind!=="film-studio"&&screenRenderers[resolved.kind]()}/>
+    <KeptScreens activeKey={keptScreenKey(resolved.kind,workspace.id,projectId)} render={()=>screenRenderers[resolved.kind]()}/>
     </div>
     </div>
     </AmbientReelProvider></RecreateMediaProvider></RescueProvider></RecreateProvider></MediaEditProvider></WorkflowInfoProvider>

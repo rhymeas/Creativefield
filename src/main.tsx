@@ -1,6 +1,5 @@
 import { StrictMode,lazy,Suspense,useEffect,useState } from "react";
 import { createRoot } from "react-dom/client";
-import Showcase from "./ds/Showcase";
 import {firstVisit,rootViewFromHash} from "./team/route-state";
 import {useHoverVideoPreview} from "./ds/components";
 import {useHoverTags} from "./ds/hover-tag";
@@ -9,6 +8,8 @@ import "./ds/components.css";
 import "./ds/advanced-settings.css";
 import "./ds/mobile.css";
 const TeamApp=lazy(()=>import("./team/TeamShell"));
+/* The design system showcase (#ds) is only for #ds: not part of every page's first download. */
+const Showcase=lazy(()=>import("./ds/Showcase"));
 const Landing=lazy(()=>import("./team/Landing"));
 const NodeGraphDesign=lazy(()=>import("./team/nodes/NodeGraphDesign").then(m=>({default:m.NodeGraphDesign})));
 const initialRootView=rootViewFromHash(location.hash,firstVisit());
@@ -23,7 +24,7 @@ function Root() {
     addEventListener("hashchange",change);
     return()=>removeEventListener("hashchange",change);
   },[view]);
-  if(view==="showcase")return <Showcase />;
+  if(view==="showcase")return <Suspense fallback={null}><Showcase /></Suspense>;
   if(view==="home")return <Suspense fallback={null}><Landing/></Suspense>;
   if(view==="node-design")return <div style={{height:"100vh",padding:16,boxSizing:"border-box",display:"flex",flexDirection:"column"}}><Suspense fallback={<p>Opening node editor design…</p>}><NodeGraphDesign/></Suspense></div>;
   return <Suspense fallback={<p>Opening CreativeField…</p>}><TeamApp/></Suspense>;

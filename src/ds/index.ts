@@ -28,6 +28,7 @@ export {MediaQuickTools,MediaToolbar,MediaToolChooser,mediaQuickActions,type Med
 export {WorkbenchStage,WorkbenchCorner,WorkbenchBar,WorkbenchTool,WorkbenchDivider,WorkbenchFrame,WorkbenchFar,WorkbenchFolder,WorkbenchPreview,WorkbenchMedia,WorkbenchToolbar,WorkbenchBlock,WorkbenchWires,WorkbenchMenu,WorkbenchNote,WorkbenchText,WorkbenchSketch,WorkbenchSketchPad,WorkbenchNoteColors,WorkbenchMaskOverlay,WorkbenchTip,WorkbenchAspectGrid,NOTE_COLORS,type NoteColor,WorkbenchSwatch,WorkbenchMarquee,WorkbenchRow,WorkbenchFloat,type WorkbenchWire,type WorkbenchMenuItem,type WorkbenchInput,type WorkbenchPorts,type WorkbenchBlockTone,type WorkbenchBlockMessage,wirePath} from "./Workbench";
 export {fitView,toScreen,toWorld,zoomAt,clampZoom,type WorkbenchView} from "./workbench-view";
 export {QrCode} from "./QrCode";
+export {ProblemScope} from "./problem-scope";
 export {PhoneLink,type PhoneLinkState} from "./PhoneLink";
 export {MaterialTray,type MaterialTile} from "./MaterialTray";
 export {HoverPreview,HOVER_PREVIEW_DELAY_MS,type HoverPreviewItem} from "./HoverPreview";

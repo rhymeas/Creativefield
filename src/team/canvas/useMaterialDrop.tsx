@@ -109,7 +109,9 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
   function read(assetId:string,quiet=false){
     let made=reading.current.get(assetId);
     if(!made){
-      const startedAt=startHint(assetId);
+      /* Only the picture a material is carried over says "Analyzing image"; background reads stay silent (user 2026-12-04:
+         every picture on the board showed it, again after each reload). */
+      const startedAt=quiet?0:startHint(assetId);
       setReads(r=>({...r,[assetId]:{state:"reading"}}));
       made=readParts(context,assetId).catch(e=>{
         lineStopped.current=true;

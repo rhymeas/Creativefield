@@ -22,6 +22,7 @@ import {storyboardRunId,useKeyframeNode} from "./useKeyframeNode";
 import {FOLDER_SIZE,foldGroup,forgetRun,ghostId,groupItems,hiddenInFolders,inside,moveSpot,splitGhosts,type SectionItem} from "./board";
 import {SKETCH_INKS,SKETCH_WIDTH_PX,addPoint,findSketchUnderlay,sketchFile,snapPoint,strokePath,type SketchInk,type Stroke} from "./sketch";
 import {isOriginal,pictureSrc,seenFar,viewRect,visibleItems} from "./viewport";
+import {inHiddenScreen} from "../kept-screens";
 import {MAX_STYLE_PICTURES,listStyles,markStyleTrained,saveStyle,styleInputs,styleRun,type SavedStyle} from "./styles";
 import {MESH_FORMATS,type MeshFormat} from "../../image/mesh-export";
 import {turntable,viewsFrom3D} from "./PipelineActions";
@@ -105,15 +106,27 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
   const size=()=>({w:stage.current?.clientWidth??1200,h:stage.current?.clientHeight??800});
   const centre=()=>toWorld(view,{x:size().w/2,y:size().h/2});
 
+  /* When Canvas stays mounted via Keep-Alive, re-check FotoField return tickets whenever the user navigates back here. */
+  const [returnTick,setReturnTick]=useState(0);
+  useEffect(()=>{
+    const onHash=()=>{if(location.hash.startsWith("#canvas"))setReturnTick(n=>n+1);};
+    addEventListener("hashchange",onHash);
+    return()=>removeEventListener("hashchange",onHash);
+  },[]);
+
   /* Open where the work is (Shift+1), or zoom straight back into the image we just edited in FotoField. */
   useEffect(()=>{
-    if(!board||fitted.current)return;
-    fitted.current=true;
+    if(!board)return;
     const focusId=takeCanvasFocus(boardId);
     const focused=focusId?itemById(board,focusId):undefined;
-    if(focused){setView(fitView(bounds([focused]),size()));setSelected([focused.id]);return;}
-    if(board.items.length)setView(fitView(bounds(board.items),size()));
-  },[board]);
+    if(!fitted.current){
+      fitted.current=true;
+      if(focused){setView(fitView(bounds([focused]),size()));setSelected([focused.id]);return;}
+      if(board.items.length)setView(fitView(bounds(board.items),size()));
+      return;
+    }
+    if(focused){setView(fitView(bounds([focused]),size()));setSelected([focused.id]);}
+  },[board,boardId,returnTick]);
 
   /** Enter FotoField editor mode for a Canvas image and remember this board item for the return trip. */
   function openInEditor(item:MediaItem){
@@ -139,7 +152,7 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
       change(b=>{const current=itemById(b,returned.itemId);return isMedia(current)?updateItem<MediaItem>(b,returned.itemId,{assetId:returned.assetId,h:Math.round(current.w/aspect)}):b;});
       setSelected([returned.itemId]);
     });
-  },[board]); // eslint-disable-line react-hooks/exhaustive-deps -- consume once when board loads
+  },[board,returnTick]); // eslint-disable-line react-hooks/exhaustive-deps -- consume once when board loads or returns from editor
 
   /* ── adding things ── */
   async function addFiles(files:File[],at:{x:number;y:number}){
@@ -384,7 +397,8 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
         const carried=drag.ids.length===1&&board?itemById(board,drag.ids[0]):undefined,under=itemAt(event,drag.ids[0]),target=under&&board?itemById(board,under):undefined;
         const canDropTarget=!!carried&&((isMedia(carried)&&carried.kind==="image")||(carried.kind==="swatch"&&drop.canColor));
         /* Carrying a picture or a colour swatch may end in a material drop or instant OKLab CMF recolour. */
-        if(!drag.moved&&canDropTarget)drop.prefetch(picturesInView(carried,carried.id));
+        /* Moving a picture is not yet a material drop: the parts of the pictures in view are read once it is carried over one. */
+        if(canDropTarget&&!drop.hovering&&isMedia(target)&&target.kind==="image")drop.prefetch(picturesInView(carried,carried.id));
         drop.over(canDropTarget&&isMedia(target)?target:undefined,p);}
       else if(drag.kind==="marquee")setDrag({...drag,end:local(event)});
       else if(drag.kind==="spot"){const p=world(event);change(b=>moveSpot(b,drag.runId,p.x-drag.grab.x,p.y-drag.grab.y),false);}
@@ -431,7 +445,7 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
   /* ── keys ── */
   useEffect(()=>{
     const key=(event:KeyboardEvent)=>{
-      if(isTyping(event.target)||!board||viewer||model3d||details||help)return;
+      if(isTyping(event.target)||inHiddenScreen(stage.current)||!board||viewer||model3d||details||help)return;
       const mod=event.ctrlKey||event.metaKey,k=event.key.toLowerCase();
       const media=selected.filter(id=>isMedia(itemById(board,id)));
       const run=(fn:()=>void)=>{event.preventDefault();fn();};

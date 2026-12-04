@@ -1,4 +1,4 @@
-import {lazy,Suspense,useEffect,useRef,useState,type ComponentType,type ReactNode} from "react";
+import {lazy,Suspense,useEffect,useRef,useState,type ComponentType} from "react";
 import {Block,Button,Canvas,EmptyState,GenerateButton,LazyVideo,LinkButton,MediaCard,Meta,Notice,Page,Panel,PromptField,Row,SegmentedTabs,Split,StatusText} from "../ds";
 import {assetUrl,workspacePath,type Call,type Project,type Run,type Workspace} from "./api";
 import {nativeWorkflowHash} from "./workflow-navigation";
@@ -142,22 +142,3 @@ export function BlockWorkspace({screen,depthRoute,presetTool,onTarget,onRouter,.
     }:undefined}/>;
 }
 
-/* The Film Studio stays mounted while another section is open: leaving it used to destroy the H3 Editor iframe, so
-   every return reloaded the editor and the film's ~400 thumbnails, strips and clips (about 1 s for a 63-clip film
-   even with the proxy fix, more for larger ones). The last Film Studio element is kept and hidden with display:none
-   (an iframe that is hidden, not moved, keeps running), so coming back shows it at once whatever the film's size.
-   Its video is paused when it is hidden. A new workspace or project still remounts it (BlockWorkspace's key). */
-export function KeptFilmStudio({active,render,onScreen}:{active:boolean;render:()=>ReactNode;onScreen:ReactNode}){
-  const kept=useRef<ReactNode>(null),host=useRef<HTMLDivElement>(null);
-  if(active)kept.current=render();
-  useEffect(()=>{
-    if(active)return;
-    for(const frame of host.current?.querySelectorAll("iframe")??[]){
-      try{for(const video of frame.contentDocument?.querySelectorAll("video")??[])video.pause();}catch{/* another origin */}
-    }
-  },[active]);
-  return <>
-    {!active&&onScreen}
-    <div ref={host} className="cf-team__kept" hidden={!active}>{kept.current}</div>
-  </>;
-}

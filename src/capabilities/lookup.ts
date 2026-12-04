@@ -3,18 +3,16 @@
    A version bump in native-workflows/<pack>/manifest.json reaches every screen that queues that
    workflow, instead of leaving a typed-in version behind to fail as "Capability revision unavailable".
    Legacy pipelines keep their version in src/capabilities/legacy.ts, so only native packs are read here. */
-import type { CapabilityManifestV2 } from "./types";
+import workflowIndex from "virtual:workflow-index";
 
 /** A workflow as a run asks for it: the id its manifest declares, and that manifest's version. */
 export type CapabilityRef = { id: string; version: string };
 
-type ManifestName = Pick<CapabilityManifestV2, "id" | "version" | "controls" | "outputContract">;
-
+// Only the facts read here, not whole manifests: those are ~900 KB of JSON (scripts/workflow-index-plugin.ts).
 // Keyed by manifest id, not by folder: camera, lip-sync, video-edit and elements sit in folders of other names.
-const manifests = import.meta.glob("../../native-workflows/*/manifest.json", { eager: true, import: "default" }) as Record<string, ManifestName>;
 const versions = new Map<string, string>();
-for (const manifest of Object.values(manifests)) versions.set(manifest.id, manifest.version);
-const trackedMasks = new Set(Object.values(manifests).filter(manifest=>manifest.outputContract?.kind==="source_linked_mask_v1").map(manifest=>manifest.id));
+for (const manifest of workflowIndex) versions.set(manifest.id, manifest.version);
+const trackedMasks = new Set(workflowIndex.filter(manifest=>manifest.contract==="source_linked_mask_v1").map(manifest=>manifest.id));
 
 export const isTrackedMaskWorkflow=(id:string):boolean=>trackedMasks.has(id);
 
@@ -28,5 +26,5 @@ export function capability<Id extends string>(id: Id): { id: Id; version: string
 
 /** Only offer a control when the current pack can admit it. */
 export function capabilityHasControl(id:string,control:string):boolean {
-  return Object.values(manifests).some(manifest=>manifest.id===id&&manifest.controls.some(value=>value.id===control));
+  return workflowIndex.some(manifest=>manifest.id===id&&manifest.controls.includes(control));
 }

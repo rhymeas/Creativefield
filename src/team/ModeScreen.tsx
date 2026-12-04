@@ -1,9 +1,9 @@
 import type {ComponentProps} from "react";
 import {Button,EmptyState,Page} from "../ds";
-import {SimpleWorkspace} from "./simple/SimpleWorkspace";
-import {CanvasWorkspace} from "./canvas/CanvasWorkspace";
+import {CanvasWorkspace,SimpleWorkspace} from "./lazy-screens";
+import type {SimpleWorkspace as SimpleWorkspaceType} from "./simple/SimpleWorkspace";
 
-type Shared=Omit<ComponentProps<typeof SimpleWorkspace>,"threadId">;
+type Shared=Omit<ComponentProps<typeof SimpleWorkspaceType>,"threadId">;
 
 /** The two workspace modes besides Studio (,) take the same props from the app: the projects,
  *  the catalogue, the ready models and workers. Simple shows them as a chat, Canvas as boards; neither has a render

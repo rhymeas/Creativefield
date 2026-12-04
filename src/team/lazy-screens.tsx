@@ -33,9 +33,22 @@ export const KeyframeStudio=preloadable(()=>import("./KeyframeStudio").then(m=>m
 export const TeamSettings=preloadable(()=>import("./TeamSettings").then(m=>m.TeamSettings));
 export const VideoEditStudio=preloadable(()=>import("./video-edit/VideoEditStudio").then(m=>m.VideoEditStudio));
 export const TransformVideo=preloadable(()=>import("./TransformVideo").then(m=>m.TransformVideo));
+export const CanvasWorkspace=preloadable(()=>import("./canvas/CanvasWorkspace").then(m=>m.CanvasWorkspace));
+export const SimpleWorkspace=preloadable(()=>import("./simple/SimpleWorkspace").then(m=>m.SimpleWorkspace));
+export const CapabilityCatalogue=preloadable(()=>import("../ui/CapabilityCatalogue").then(m=>m.CapabilityCatalogue));
+export const ComfyLibraryPanel=preloadable(()=>import("./ComfyLibrary").then(m=>m.ComfyLibraryPanel));
+export const Guide=preloadable(()=>import("./Guide").then(m=>m.Guide));
+export const OnboardingGate=preloadable(()=>import("./OnboardingGate").then(m=>m.OnboardingGate));
+export const EnhanceVideo=preloadable(()=>import("./EnhanceVideo").then(m=>m.EnhanceVideo));
+export const SwapPanel=preloadable(()=>import("./SwapPanel").then(m=>m.SwapPanel));
+export const SwapThingPanel=preloadable(()=>import("./SwapThingPanel").then(m=>m.SwapThingPanel));
+export const ReferenceReplacePanel=preloadable(()=>import("./ReferenceReplacePanel").then(m=>m.ReferenceReplacePanel));
 
 /** Which screens a link's hash may open; the first match wins. */
 const ROUTES:[RegExp,Preloadable<any>[]][]=[
+  [/canvas/,[CanvasWorkspace]],
+  [/simple/,[SimpleWorkspace]],
+  [/catalogue|models/,[CapabilityCatalogue,ComfyLibraryPanel]],
   [/imageedit|fotofield/,[ImageEditor]],
   [/3d|three|model/,[ThreeDStudio,ImageTo3DPanel,TextTo3DPanel,ModelToolsPanel]],
   [/node/,[ComfyNodes]],
@@ -45,7 +58,8 @@ const ROUTES:[RegExp,Preloadable<any>[]][]=[
   [/keyframe/,[KeyframeStudio]],
   [/settings/,[TeamSettings]],
   [/image|picture/,[ImageStudio]],
-  [/trim|transform|replace|swap|edit/,[VideoEditStudio,TransformVideo]],
+  [/enhance/,[EnhanceVideo]],
+  [/trim|transform|replace|swap|edit/,[VideoEditStudio,TransformVideo,SwapPanel,SwapThingPanel,ReferenceReplacePanel]],
 ];
 
 /** Start loading the screens a hash leads to. Safe to call often; each screen loads once. */
