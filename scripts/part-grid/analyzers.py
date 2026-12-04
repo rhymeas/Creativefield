@@ -28,6 +28,10 @@ import analyzer_face
 IDLE_S = 180.0
 CACHE = 16
 MAX_FRAMES = 2400  # 100 s at 24 fps
+MAX_WIDTH = 1920  # decode width ceiling, whatever a caller asks
+FRAME_BUDGET = 1 << 30  # decoded RGB bytes held at once (640 px: ~1500 frames)
+# Only local files in the containers clips come in (ffmpeg follows no URLs, playlists or nested files).
+SAFE_INPUT = ["-protocol_whitelist", "file", "-format_whitelist", "mov,matroska,webm"]
 
 
 class BadMedia(Exception):
@@ -61,12 +65,14 @@ def _picture(data):
 
 
 def decode(data, width):
-    """Bytes -> (frames, meta). meta: full-size width/height, fps (0 for a picture) and `scale` (full size / decoded)."""
+    """Bytes -> (frames, meta). meta: full-size width/height, fps (0 for a picture) and `scale` (full size / decoded).
+    The decode width is clamped to MAX_WIDTH and the frame count to FRAME_BUDGET, so no request can fill the memory."""
+    width = max(16, min(MAX_WIDTH, int(width))) if width else MAX_WIDTH
     rgb = _picture(data)
     if rgb is not None:
         h, w = rgb.shape[:2]
         scale = 1.0
-        if width and w > width:
+        if w > width:
             import cv2
             scale = w / width
             rgb = cv2.resize(rgb, (width, round(h / scale)), interpolation=cv2.INTER_AREA)
@@ -75,7 +81,7 @@ def decode(data, width):
     try:
         with os.fdopen(handle, "wb") as out:
             out.write(data)
-        probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,r_frame_rate",
+        probe = subprocess.run(["ffprobe", "-v", "error", *SAFE_INPUT, "-select_streams", "v:0", "-show_entries", "stream=width,height,r_frame_rate",
                                 "-of", "json", path], capture_output=True, text=True, timeout=30)
         streams = json.loads(probe.stdout or "{}").get("streams") or []
         if probe.returncode or not streams:
@@ -83,9 +89,12 @@ def decode(data, width):
         w, h = int(streams[0]["width"]), int(streams[0]["height"])
         num, _, den = streams[0].get("r_frame_rate", "0/1").partition("/")
         fps = float(num) / float(den or 1) if float(den or 1) else 0.0
-        dw = min(w, width or w) // 2 * 2
-        dh = round(h * dw / w / 2) * 2
-        raw = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", path, "-map", "0:v:0", "-frames:v", str(MAX_FRAMES),
+        if w < 2 or h < 2 or w > 16384 or h > 16384:
+            raise BadMedia("unsupported clip size")
+        dw = max(2, min(w, width) // 2 * 2)
+        dh = max(2, round(h * dw / w / 2) * 2)
+        limit = max(1, min(MAX_FRAMES, FRAME_BUDGET // (dw * dh * 3)))
+        raw = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", *SAFE_INPUT, "-i", path, "-map", "0:v:0", "-frames:v", str(limit),
                               "-vf", f"scale={dw}:{dh}:flags=area,format=rgb24", "-f", "rawvideo", "-"], capture_output=True, timeout=300)
         if raw.returncode:
             raise BadMedia("ffmpeg could not read the clip")

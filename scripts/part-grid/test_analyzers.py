@@ -45,3 +45,17 @@ except KeyError as error:
     assert error.args[0] == "face"
 assert service.status()["face"] == {"version": 1, "ready": False, "loaded": False}
 print("analyzers ok")
+
+# A request cannot ask for an unbounded decode: the width is clamped and junk bytes are refused.
+big = np.zeros((40, 4000, 3), np.uint8)
+import io
+from PIL import Image
+buf = io.BytesIO(); Image.fromarray(big).save(buf, format="PNG")
+frames, meta = analyzers.decode(buf.getvalue(), 10**9)
+assert frames[0].shape[1] == analyzers.MAX_WIDTH and meta["width"] == 4000, (frames[0].shape, meta)
+try:
+    analyzers.decode(b"not media at all", 640)
+    raise AssertionError("expected BadMedia")
+except analyzers.BadMedia:
+    pass
+print("limits ok")
