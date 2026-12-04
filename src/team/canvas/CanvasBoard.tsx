@@ -264,7 +264,7 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
   const addNote=()=>{const c=centre(),id=newItemId("n");change(b=>addItems(b,[{id,kind:"note",text:"",x:c.x-110,y:c.y-70,w:220,h:140}]));setSelected([id]);setEditing(id);};
 
   /* ── running blocks ── */
-  const modelFor=(block:BlockItem,inputs:MediaItem[])=>{const task=blockTask(block,inputs);return task&&task!=="palette"?blockModel(task,ready,inputs):undefined;};
+  const modelFor=(block:BlockItem,inputs:MediaItem[])=>{const task=blockTask(block,inputs);return task&&task!=="palette"?blockModel(task,ready,inputs,block.model):undefined;};
   async function send(block:BlockItem){
     if(!board||sending.includes(block.id))return;
     const wired=inputsOf(board,block.id),inputs=styleInputs(block,pictureInputs(block,wired),styles),task=blockTask(block,inputs),model=modelFor(block,inputs);

@@ -87,6 +87,8 @@ export function CanvasBlockCard({block,inputs,thumb,models,model,missing,missing
       <PromptField compact label={`Transition ${index+1}`} placeholder={block.prompt||"Describe this segment"} value={String(block.params[`segment_${index+1}`]??"")} onChange={value=>setParam(`segment_${index+1}`,value)}/>
     </KeyframeSegment>)}</div>}
     {views.length>0&&<WorkbenchRow label="View"><InlineSelect label="View" value={String(block.params.view??views[0].id)} onChange={value=>setParam("view",value)} options={views.map(view=>({value:view.id,label:view.label}))}/></WorkbenchRow>}
+    {/* Which ready model runs this block (the router's choice first); only when there is a choice. Key frames has its own. */}
+    {usesModel&&block.block!=="keyframes"&&models.length>1&&<WorkbenchRow label="Model"><InlineSelect label="Model" value={model?.id??""} onChange={value=>onChange({model:value})} options={models.map(m=>({value:m.id,label:m.title.split(" (")[0]}))}/></WorkbenchRow>}
     {usesModel&&block.block!=="keyframes"&&blockControls(model).map(control=>{
       const choices=controlChoices(control);if(choices.length<2)return null;
       const value=block.params[control.id]??control.default??choices[0];
