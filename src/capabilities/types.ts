@@ -156,6 +156,9 @@ export type CapabilityManifestV2 = {
   /** "open_crushed_shadows": the server opens the shadows of a still whose blacks are crushed (server/still-tone.ts),
    *  before it is stored, so every later step (video, edit) starts from the toned picture. */
   stillTone?: "open_crushed_shadows";
+  /** "hold_toe": the server holds the shadows of a finished clip made on this computer at its opening's (server/video-toe-hold.ts),
+   *  so blacks do not sink back over the clip. Every H3 pack gets it without the field; finish passes (video upscalers) declare it. */
+  videoTone?: "hold_toe";
   /** Where this workflow sits in the app: one of the four tools (Create, Change, Upscale, Film Studio).
    *  Read it through roleOf in roles.ts, which also accepts the older `finishStep`. */
   role?: CapabilityRole;

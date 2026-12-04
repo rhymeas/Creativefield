@@ -6,6 +6,7 @@
   "category": "enhance",
   "description": "Restore and enlarge a clip with SeedVR2 3B: sharper faces, textures and edges that stay steady from frame to frame. Slow: plan minutes per few seconds of 720p.",
   "role": {"tool": "upscale", "task": "upscale", "option": "best", "rank": 1, "order": 20, "label": "SeedVR2 2x", "controls": {"scale": 2}},
+  "videoTone": "hold_toe",
   "inputs": [
     {
       "id": "source_video",

@@ -117,14 +117,20 @@ async function measureToes(source: string): Promise<number[][]> {
   return toes;
 }
 
+/** ffmpeg's default YUV <-> RGB conversion rounds the dark end down: a round trip with no curve at all deepened the toe
+ *  by 1.2 of 255 on an upscaled 4K clip (75fddcd8, p5 14.9 -> 13.6), enough to undo a small hold. Accurate rounding and
+ *  full chroma make the round trip match a plain re-encode (p5 14.9). They must sit in the filter (scale=flags=):
+ *  a global -sws_flags before -i does not reach the decoder's conversion. */
+export const EXACT_SWS = "bicubic+accurate_rnd+full_chroma_int+full_chroma_inp";
+
 /** Re-encode with one curve per frame: decode to 16-bit RGB, map, encode; every sound stream copied. */
 async function applyCurves(source: string, output: string, curves: Array<Array<[number, number]>>) {
   const info = streamsOfType(await probeMedia(source, "video"), "video")[0];
   if (!info?.width || !info.height) throw new Error("No video stream to hold");
   const rate = String(info.frameRate && Number.isFinite(info.frameRate) ? info.frameRate : 24);
-  const decode = spawn(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-nostdin", "-i", source, "-map", "0:v:0", "-vf", "format=rgb48le", "-f", "rawvideo", "-"], {windowsHide: true});
+  const decode = spawn(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-nostdin", "-i", source, "-map", "0:v:0", "-vf", `scale=flags=${EXACT_SWS},format=rgb48le`, "-f", "rawvideo", "-"], {windowsHide: true});
   const encode = spawn(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb48le", "-s", `${info.width}x${info.height}`, "-r", rate, "-i", "-",
-    "-i", source, "-map", "0:v:0", "-map", "1:a?", "-c:v", "libx264", "-crf", "14", "-preset", "fast", "-pix_fmt", "yuv420p", "-color_range", "tv", "-c:a", "copy", "-movflags", "+faststart", output], {windowsHide: true});
+    "-i", source, "-map", "0:v:0", "-map", "1:a?", "-c:v", "libx264", "-crf", "14", "-preset", "fast", "-vf", `scale=flags=${EXACT_SWS},format=yuv420p`, "-pix_fmt", "yuv420p", "-color_range", "tv", "-c:a", "copy", "-movflags", "+faststart", output], {windowsHide: true});
   const frameBytes = info.width * info.height * 6;
   // One frame is filled chunk by chunk (concatenating chunks copied the growing frame each time: 18 s per clip).
   let frame = Buffer.allocUnsafe(frameBytes), filled = 0, index = 0;
