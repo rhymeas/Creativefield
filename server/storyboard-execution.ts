@@ -169,7 +169,7 @@ export async function storyboardExecutionRoutes(app:FastifyInstance,pool:Pool,st
           if(!b.manifest.inputs.some(p=>p.id==="start_image"&&p.type==="image")){
             /* A text-to-video shot can still animate its approved still when the same family has
                an image-to-video sibling; resolve it here because this is where the run is prepared. */
-            const base=storyboardImageSibling(g.capabilityId);
+            const base=storyboardImageSibling(g.capabilityId,b.manifest.imageSibling);
             const sibling=base?catalogue.find(x=>x.manifest.id===base&&x.manifest.inputs.some(p=>p.id==="start_image"&&p.type==="image")&&x.manifest.controls.some(c=>c.id==="length")&&!x.manifest.timing?.sourceTimed):undefined;
             if(!sibling)throw new HttpError(422,"Animate approved requires a workflow with a start image input");
             const controls=storyboardImageControls(g.controls,b.manifest,sibling.manifest);

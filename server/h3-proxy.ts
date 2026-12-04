@@ -4,7 +4,7 @@ import proxy from "@fastify/http-proxy";
 import type {Pool} from "pg";
 import type {ClientOptions} from "ws";
 import {HttpError, member} from "./auth";
-import {h3WorkerFor} from "./h3-editor";
+import {forgetH3Worker,h3WorkerFor} from "./h3-editor";
 
 type H3Request = FastifyRequest & {h3Origin?: string};
 const WORKSPACE_PATH = /^\/h3-editor\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/.*)?$/i;
@@ -79,14 +79,27 @@ export async function h3EditorProxyRoutes(app: FastifyInstance, pool: Pool, publ
         rewriteRequestHeaders(request, headers) {
           return forwardHeaders(headers, (request as H3Request).h3Origin);
         },
-        rewriteHeaders(headers) {
+        rewriteHeaders(headers, request) {
           delete headers["set-cookie"];
-          return {...headers, "x-content-type-options": "nosniff"};
+          return {...headers, "x-content-type-options": "nosniff", ...(request && h3Revalidated(request) ? {"cache-control": "private, no-cache"} : {})};
+        },
+        onError(reply, {error}) {
+          forgetH3Worker((reply.request as H3Request).h3Origin);
+          void reply.code(502).send({error: "The H3 Editor is not reachable", detail: (error as Error).message});
         },
       },
       wsClientOptions: wsOptions,
     });
   });
+}
+
+/* Media and the editor's own files may be kept by the browser and checked again by their ETag (a 304 instead of the
+   bytes). The app answers everything else no-store; before this, every Film Studio open downloaded all ~400 thumbnails
+   and strips again. The editor's API answers stay no-store. */
+export function h3Revalidated(request: {method: string; url: string}) {
+  if (request.method !== "GET") return false;
+  const path = request.url.split("?", 1)[0].replace(/^\/h3-editor\/[^/]+/, "");
+  return path === "/view" || path.startsWith("/h3take/editor-files/");
 }
 
 /* The app reads uploads itself (@fastify/multipart), whose parser leaves a multipart body unread; the proxy then sent

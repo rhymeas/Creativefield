@@ -13,7 +13,7 @@ export {AnnotationEditor} from "./AnnotationEditor";
 export {JobQueueMenu,ProgressRing,type JobQueueItem} from "./JobQueueMenu";
 export {UsageMeter,type UsageRow,type UsageSection} from "./UsageMeter";
 export {CropHandles} from "./CropHandles";
-export {TransformHandles} from "./TransformHandles";
+export {TransformHandles,QuadHandles,type QuadCornerIndex} from "./TransformHandles";
 export { DockStack } from "./DockStack";
 export {CompareWipe,MaskOverlay,DriftOverlay} from "./PrecisionCompare";
 export {WelcomeDialog} from "./WelcomeDialog";
@@ -29,3 +29,4 @@ export {fitView,toScreen,toWorld,zoomAt,clampZoom,type WorkbenchView} from "./wo
 export {QrCode} from "./QrCode";
 export {PhoneLink,type PhoneLinkState} from "./PhoneLink";
 export {MaterialTray,type MaterialTile} from "./MaterialTray";
+export {HoverPreview,HOVER_PREVIEW_DELAY_MS,type HoverPreviewItem} from "./HoverPreview";

@@ -355,6 +355,13 @@
           "kind": "node",
           "name": "ClipProjLoader",
           "instructions": "Install ComfyUI-ClipProj (github.com/nicolab28/ComfyUI-ClipProj, MIT; reviewed at commit c01ba8f, version 0.1.13). No Python packages needed."
+        },
+        {
+          "id": "node:BlockSparseAttention",
+          "kind": "node",
+          "name": "BlockSparseAttention",
+          "source": "ComfyUI core comfy_extras/nodes_sparse_attention.py",
+          "instructions": "Update ComfyUI: the Model Sparse Attention node (BlockSparseAttention) is part of ComfyUI core."
         }
       ],
       "evidence": [
@@ -412,5 +419,8 @@
   "audioPolicies": [
     "mute",
     "replace"
-  ]
+  ],
+  "speedContract": {
+    "kind": "sparse_attention_v1"
+  }
 }

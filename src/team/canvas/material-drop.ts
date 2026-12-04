@@ -17,7 +17,10 @@ import {assetUrl,postRun,workspacePath,type Call,type Run,type Worker} from "../
 import {composerReadyWorker} from "../state";
 import {uploadAsset} from "./boards-api";
 import {waitForRun} from "./subject";
-import {guideFromUrl,partBox,partPixels,type PartMap} from "../../image/part-map";
+import {guideFromUrl,partAlpha,partBox,partPixels,type PartMap} from "../../image/part-map";
+import {loadPartMap,savePartMap} from "../../image/part-cache";
+import {recolorPartOklab} from "../../image/oklab";
+import {makeSeamlessTile} from "../../image/seamless-tile";
 import {workMapFromBlob,workPartMask} from "../../image/part-work";
 /* The part map itself lives in src/image/part-map.ts (FotoField reads it too). */
 export {partMapFromPixels,partsAt,partPixels,partsInOrder,partBox,mapFromBlob,type PartMap} from "../../image/part-map";
@@ -70,6 +73,10 @@ export async function readParts(context:DropContext,assetId:string):Promise<Part
   const route=dropRoute("parts",context.ready,context.workers);
   if(!route)return undefined;
   const url=assetUrl(context.workspaceId,assetId),guide=guideFromUrl(url,512);
+  const cached=await loadPartMap(assetId);
+  if(cached){
+    return {...cached,guide:cached.size===512?await guide:await guideFromUrl(url,cached.size)};
+  }
   /* Fast way: the worker's direct route through the server (about 0.8 s warm). A busy worker or an older node falls back
      to the queued part grid workflow (about 2 s), which returns the same parts. */
   const direct=await fetch(`/api/v1${workspacePath(context.workspaceId,"part-grid")}`,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
@@ -83,6 +90,7 @@ export async function readParts(context:DropContext,assetId:string):Promise<Part
     blob=await (await fetch(assetUrl(context.workspaceId,packed),{credentials:"same-origin"})).blob();
   }
   const map=await workMapFromBlob(blob);
+  void savePartMap(assetId,map);
   map.guide=map.size===512?await guide:await guideFromUrl(url,map.size);
   return map;
 }
@@ -94,6 +102,12 @@ export type PointerSpot={target:string;u:number;v:number};
 export const REST_RADIUS=0.004;
 /** Whether the pointer is still where the precise levels were last asked for (same picture, within REST_RADIUS).
  *  A dragged tile fires dragover about every 50 ms without moving; only a real move asks again (2026-12-02). */
+/** A precise read that came back empty (the worker busy reading the picture's parts, or SAM loading again after it was let
+ *  go when idle) is asked again this long after, while the pointer still rests there. Without it the lit part stayed at
+ *  "No part here" until the pointer moved (user 2026-12-03: "the drag materials thing is stuck"). */
+export const POINT_RETRY_MS=500;
+/** Forget the asked spot after POINT_RETRY_MS if it is still the one asked, so the next dragover asks again. */
+export function askAgainLater(asked:{current:PointerSpot|null},spot:PointerSpot){setTimeout(()=>{if(asked.current===spot)asked.current=null;},POINT_RETRY_MS);}
 export const restingAt=(asked:PointerSpot|null,now:PointerSpot)=>!!asked&&asked.target===now.target&&Math.hypot(asked.u-now.u,asked.v-now.v)<=REST_RADIUS;
 
 export async function readPoint(context:DropContext,assetId:string,u:number,v:number):Promise<PartMap|undefined>{
@@ -208,8 +222,14 @@ function scaled(context:DropContext,materialId:string,scale:number){
   const {tiles,zoom}=textureLayout(scale);
   return once(`material:${materialId}:${scale}`,async()=>{
     const source=await bitmapOf(context,materialId),canvas=new OffscreenCanvas(source.width,source.height),c=canvas.getContext("2d")!,w=canvas.width,h=canvas.height;
-    if(tiles>1)for(let x=0;x<tiles;x++)for(let y=0;y<tiles;y++)c.drawImage(source,x*w/tiles,y*h/tiles,w/tiles,h/tiles);
-    else{const sw=w/zoom,sh=h/zoom;c.drawImage(source,(w-sw)/2,(h-sh)/2,sw,sh,0,0,w,h);}
+    if(tiles>1){
+      /* Quilt the swatch so multi-tile repeats ("Texture scale: Finer") have zero visible borders. */
+      const raw=new OffscreenCanvas(w,h),rc=raw.getContext("2d",{willReadFrequently:true})!;
+      rc.drawImage(source,0,0,w,h);
+      const tiled=makeSeamlessTile(rc.getImageData(0,0,w,h).data,w,h);
+      rc.putImageData(new ImageData(new Uint8ClampedArray(tiled),w,h),0,0);
+      for(let x=0;x<tiles;x++)for(let y=0;y<tiles;y++)c.drawImage(raw,x*w/tiles,y*h/tiles,w/tiles,h/tiles);
+    }else{const sw=w/zoom,sh=h/zoom;c.drawImage(source,(w-sw)/2,(h-sh)/2,sw,sh,0,0,w,h);}
     return upload(context,await pngFile(canvas,`material-x${scale}.png`),"image");
   });
 }
@@ -254,4 +274,17 @@ export async function sendDrop(context:DropContext,request:DropRequest):Promise<
   ]);
   const {mask,part,object,material,light}=request.prepared;
   return postRun(context.call,context.workspaceId,runBody(context,edit,crypto.randomUUID(),{source_image:source,reference_image:reference,edit_mask:mask},{prompt:materialDropPrompt(part,object,material,light)}));
+}
+
+/** Instant 60 fps zero-GPU CMF recolour: apply a Canvas colour swatch onto a SAM part preserving shading and speculars. */
+export async function applySwatchToPart(context:DropContext,sourceAssetId:string,map:PartMap,part:number,colorHex:string):Promise<string>{
+  const source=await bitmapOf(context,sourceAssetId);
+  const w=source.width,h=source.height;
+  const canvas=new OffscreenCanvas(w,h),ctx=canvas.getContext("2d",{willReadFrequently:true})!;
+  ctx.drawImage(source,0,0);
+  const img=ctx.getImageData(0,0,w,h);
+  const {rgba:maskRgba}=partAlpha(map,part,w,h);
+  const recolored=recolorPartOklab(img.data,maskRgba,w,h,colorHex,{maskStride:4,maskOffset:3});
+  ctx.putImageData(new ImageData(new Uint8ClampedArray(recolored),w,h),0,0);
+  return upload(context,await pngFile(canvas,`swatch-${colorHex.replace("#","")}.png`),"image");
 }

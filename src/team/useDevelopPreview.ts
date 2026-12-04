@@ -4,9 +4,9 @@ import { DEVELOP_LIVE_STATES } from "./develop-state";
 
 export type DevelopPreview = {
   active: boolean;
-  waiting?:"memory";
+  waiting?: "memory";
   /** Why the run waits, in numbers: how much RAM is free and how much it needs. */
-  waitingNote?:string;
+  waitingNote?: string;
   preview: boolean;
   value: number | null;
   max: number | null;
@@ -20,7 +20,7 @@ export type DevelopPreview = {
   updatedAt: string | null;
 };
 
-/** Latest real preview frame and step progress for one run. Server keeps frames in memory only. */
+/** Latest real preview frame and step progress for one run (SSE stream with polling fallback). Server keeps frames in memory only. */
 export function useDevelopPreview(workspaceId: string, run: Pick<Run, "id" | "state"> | undefined): DevelopPreview | null {
   const live = !!run && DEVELOP_LIVE_STATES.has(run.state);
   const visible = live || run?.state === "failed" || run?.state === "canceled";
@@ -32,22 +32,70 @@ export function useDevelopPreview(workspaceId: string, run: Pick<Run, "id" | "st
     let canceled = false;
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = async () => {
-      try {
-        const next = await request<DevelopPreview>(workspacePath(workspaceId, `runs/${encodeURIComponent(runId)}/develop`), "GET", undefined, abort.signal);
-        if (canceled) return;
-        setState({ workspaceId, runId, frame: next });
-        if (!live || !next.active) return;
-      } catch {
-        if (canceled) return;
-      }
-      if (!canceled && live) timer = setTimeout(poll, 700);
+    let source: EventSource | null = null;
+
+    const startPolling = () => {
+      const poll = async () => {
+        try {
+          const next = await request<DevelopPreview>(
+            workspacePath(workspaceId, `runs/${encodeURIComponent(runId)}/develop`),
+            "GET",
+            undefined,
+            abort.signal,
+          );
+          if (canceled) return;
+          setState({ workspaceId, runId, frame: next });
+          if (!live || !next.active) return;
+        } catch {
+          if (canceled) return;
+        }
+        if (!canceled && live) timer = setTimeout(poll, 700);
+      };
+      void poll();
     };
-    void poll();
+
+    if (live && typeof EventSource !== "undefined") {
+      try {
+        source = new EventSource(`/api/v1${workspacePath(workspaceId, `runs/${encodeURIComponent(runId)}/develop/stream`)}`, {
+          withCredentials: true,
+        });
+        source.addEventListener("develop", event => {
+          if (canceled) return;
+          try {
+            const next = JSON.parse((event as MessageEvent<string>).data) as DevelopPreview;
+            setState({ workspaceId, runId, frame: next });
+            if (!next.active) {
+              source?.close();
+              source = null;
+            }
+          } catch {
+            // ignore malformed frame and keep stream alive
+          }
+        });
+        source.addEventListener("access-denied", () => {
+          source?.close();
+          source = null;
+        });
+        source.onerror = () => {
+          source?.close();
+          source = null;
+          if (!canceled && !timer) startPolling();
+        };
+      } catch {
+        startPolling();
+      }
+    } else {
+      startPolling();
+    }
+
     return () => {
       canceled = true;
       abort.abort();
       if (timer) clearTimeout(timer);
+      if (source) {
+        source.close();
+        source = null;
+      }
     };
   }, [workspaceId, runId, live, visible]);
 

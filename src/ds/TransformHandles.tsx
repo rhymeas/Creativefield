@@ -1,3 +1,4 @@
+import "./quad-handles.css";
 import {useEffect,useRef,type CSSProperties,type PointerEventHandler} from "react";
 import {RotateCw} from "lucide-react";
 type Handle="move"|"rotate"|"nw"|"ne"|"se"|"sw";
@@ -22,4 +23,79 @@ export function TransformHandles({box,viewport,width,height,onStart,onMove,onEnd
       <button type="button" className="ds-transformrotate" {...button("rotate","Rotate transformed layer")}><RotateCw size={14}/></button>
     </div>
   </div>;
+}
+
+export type QuadCornerIndex = 0 | 1 | 2 | 3;
+const QUAD_LABELS = ["Top-left corner", "Top-right corner", "Bottom-right corner", "Bottom-left corner"] as const;
+
+/** Four draggable screen-space corner handles for perspective & surface mockup warping. */
+export function QuadHandles({ quad, viewport, width, height, onStart, onMove, onEnd, onCancel, onNudge, onApply, onDiscard, autoFocus = true }: {
+  quad: [{ x: number; y: number }, { x: number; y: number }, { x: number; y: number }, { x: number; y: number }];
+  viewport: { x: number; y: number; w: number; h: number };
+  width: number;
+  height: number;
+  onStart: (index: QuadCornerIndex, event: React.PointerEvent<HTMLButtonElement>) => void;
+  onMove: PointerEventHandler<HTMLButtonElement>;
+  onEnd: PointerEventHandler<HTMLButtonElement>;
+  onCancel: () => void;
+  onNudge: (index: QuadCornerIndex, dx: number, dy: number) => void;
+  onApply: () => void;
+  onDiscard: () => void;
+  autoFocus?: boolean;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (autoFocus) root.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+  }, [autoFocus]);
+  const pts = quad.map(p => ({
+    x: viewport.x + (p.x / width) * viewport.w,
+    y: viewport.y + (p.y / height) * viewport.h,
+  }));
+  const poly = pts.map(p => `${p.x},${p.y}`).join(" ");
+  return (
+    <div className="ds-transformhandles" role="group" aria-label="Mockup perspective handles" ref={root}>
+      <svg className="ds-quadsvg" aria-hidden="true">
+        <polygon className="ds-quadpoly" points={poly} />
+      </svg>
+      {([0, 1, 2, 3] as const).map(idx => (
+        <button
+          key={idx}
+          type="button"
+          className="ds-transformhandle"
+          data-handle="pin"
+          aria-label={QUAD_LABELS[idx]}
+          style={{ left: pts[idx].x, top: pts[idx].y } as CSSProperties}
+          onPointerDown={event => {
+            event.preventDefault();
+            event.stopPropagation();
+            event.currentTarget.focus({ preventScroll: true });
+            onStart(idx, event);
+          }}
+          onPointerMove={onMove}
+          onPointerUp={onEnd}
+          onPointerCancel={onCancel}
+          onLostPointerCapture={onCancel}
+          onKeyDown={event => {
+            if (event.key === "Escape" || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z")) {
+              event.preventDefault();
+              event.stopPropagation();
+              onDiscard();
+              return;
+            }
+            if (event.key === "Enter") {
+              event.preventDefault();
+              event.stopPropagation();
+              onApply();
+              return;
+            }
+            if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            const d = event.shiftKey ? 10 : 1;
+            onNudge(idx, event.key === "ArrowLeft" ? -d : event.key === "ArrowRight" ? d : 0, event.key === "ArrowUp" ? -d : event.key === "ArrowDown" ? d : 0);
+          }}
+        />
+      ))}
+    </div>
+  );
 }

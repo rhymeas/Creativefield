@@ -11,15 +11,14 @@ import type { WebSocket } from "ws";
 import {FrozenJobs,StallWatch,stopStalled,watchDevelopSocket,type DevelopFrame} from "./run-watch";
 import {restartFrozenWorker} from "./worker-restart";
 import {jobFeedRoutes} from "./job-feed";
+import {developRoutes} from "./develop-routes";
 import {onThisComputer,usesGraphicsCard,laneDecision,localQueueState,gpuLaneEnabled,modelFamily,familyChanged,GPU_BUSY_STATES,GPU_BUSY_STALE_MINUTES} from "./gpu-lane";
 import sharp from "sharp";
 import type { CapabilityBundle,Invocation } from "../src/capabilities/types";
 import type { ApiGraph } from "../src/workflow/build";
 import { compileLocal } from "../src/capabilities/compile";
 import {compileAnchorStill} from "../src/capabilities/anchor-still";
-import {compileScailChunks,planScailChunks,SCAIL_CHUNK_FRAMES,scailChunkParts} from "../src/capabilities/replace";
-import {stageForNode} from "./develop";
-import {chainKeyPrefix,chainPart,type JobPart} from "./progress";
+import {compileScailChunks,planScailChunks,SCAIL_CHUNK_FRAMES} from "../src/capabilities/replace";
 import {compileJutsuRelay,planJutsuRelay} from "../src/capabilities/jutsu";
 import {inspectReplaceClip} from "./replace-clip-check";
 import {isOpenJutsuAdvanced,OPENJUTSU_ADVANCED_FLASH_ID} from "../src/capabilities/openjutsu-advanced";
@@ -76,7 +75,8 @@ import {PngValidationError} from "./image-artifacts-validation";
 import {alignedImageInputSnapshotSchema} from "./image-input-admission";
 import {isObjectSwapWorkflow,isOpenJutsuSingleSwap} from "../src/capabilities/tasks";
 import {hyperflowStillReference} from "./hyperflow-reference";
-import {usesH3AudioPolish,withPolishedH3Audio,withSourceAudio,withUpscaledH3Audio} from "./h3-audio-polish";
+import {withSourceAudio,withUpscaledH3Audio} from "./h3-audio-polish";
+import {finishH3Video} from "./video-finish";
 import {finishStill,refineStillFaces} from "./image-finish";
 import {squareReference} from "./square-reference";
 /** Input roles whose wide or tall pictures go on a square canvas before upload (manifest `squareReference`). */
@@ -344,6 +344,9 @@ export class ExecutionService {
     this.motionLedger=motion?.ledger??new PgMotionLedgerStore(pool);
     this.motionDeps=motion?.deps??defaultMotionMediaDeps;
   }
+  private onDevelopUpdate?:(id:string)=>void;
+  private onDevelopClose?:(id:string)=>void;
+  setDevelopHooks(hooks:{onUpdate:(id:string)=>void;onClose:(id:string)=>void}){this.onDevelopUpdate=hooks.onUpdate;this.onDevelopClose=hooks.onClose;}
   developFrame(id:string):DevelopFrame|undefined{return this.develop.get(id);}
   private clearDevelop(id:string,retain=false):void{
     const socket=this.developSockets.get(id);
@@ -357,9 +360,10 @@ export class ExecutionService {
         this.terminalDevelop.delete(oldest);this.develop.delete(oldest);
       }
     }else{this.terminalDevelop.delete(id);this.develop.delete(id);}
+    this.onDevelopClose?.(id);
   }
   /** The run's ComfyUI socket: live previews, and signs of life for the stall watch (run-watch.ts). */
-  private watchDevelop(run:any,worker:any):void{watchDevelopSocket(run,worker,this.develop,this.developSockets,id=>this.stall.sign(id));}
+  private watchDevelop(run:any,worker:any):void{watchDevelopSocket(run,worker,this.develop,this.developSockets,id=>this.stall.sign(id),this.onDevelopUpdate);}
   async event(workspaceId:string,id:string,state:string,detail:Record<string,unknown>={}) {
     await this.pool.query("INSERT INTO run_events(workspace_id,run_id,state,detail) VALUES($1,$2,$3,$4)",[workspaceId,id,state,JSON.stringify(detail)]);
   }
@@ -1218,15 +1222,8 @@ export class ExecutionService {
             last.metadata={...last.metadata,motionOutput:verified,motionSourceSha256:motionRow.receipt.sourceSha256,motionNormalizedSha256:motionRow.receipt.normalizedSha256,motionGraphDigest:motionRow.graphDigest};
             last.contentType="video/mp4";
           }
-          // A stitched far-face clip already carries the source clip's sound tracks.
-          if(!upscaleAudio&&faceCropAudio===undefined&&onThisComputer(worker)&&video.hasAudio&&last.contentType==="video/mp4"&&usesH3AudioPolish(manifest.id)){
-            const polished=await withPolishedH3Audio(filename,output=>this.store.put(run.workspace_id,createReadStream(output))).catch(()=>undefined);
-            if(polished){
-              const originalKey=last.key;
-              Object.assign(last,polished,{metadata:{...last.metadata,audioPolish:{originalTrack:1,defaultTrack:0}}});
-              await this.store.remove(run.workspace_id,originalKey).catch(()=>{});
-            }
-          }
+          // H3 clips: toe hold, then the polished sound track (video-finish.ts); a stitched far-face clip carries its source's.
+          if(onThisComputer(worker)&&last.contentType==="video/mp4")filename=await finishH3Video(this.store,run.workspace_id,manifest,last,filename,{stitched:faceCropAudio!==undefined,polishAudio:!upscaleAudio&&video.hasAudio});
         }
       }
       const parentRole=declaredMedia==="image"||declaredMedia==="model3d"?manifest.inputs.find(input=>input.required&&input.type==="image")?.id:undefined;
@@ -1441,17 +1438,9 @@ export class ExecutionService {
   }
 }
 
-/** The steps of one request share the start of their idempotency key; each step is the next part, so a
- *  second run of the same request reads as part 2 instead of a restart. */
-async function chainPartOf(pool:Pool,workspaceId:string,key:string|undefined|null):Promise<JobPart|undefined>{
-  const prefix=chainKeyPrefix(key);
-  if(!prefix||!key)return undefined;
-  const keys=(await pool.query("SELECT idempotency_key FROM runs WHERE workspace_id=$1 AND left(idempotency_key,length($2))=$2 ORDER BY created_at,id",[workspaceId,prefix])).rows.map((row:any)=>row.idempotency_key as string);
-  return chainPart(keys,key);
-}
-
 export async function executionRoutes(app:FastifyInstance,pool:Pool,store:DiskStore,catalogue:CapabilityBundle[],registry:DirectRegistry=productionDirectRegistry,cancelNative?:(workspace:string,id:string)=>Promise<void>) {
   const service=new ExecutionService(pool,store,catalogue);
+  const developHub=developRoutes(app,pool,service);
   await editedRunRoutes(app,pool);
   jobFeedRoutes(app,pool,id=>service.developFrame(id));
   app.post(`${base}/runs`,async request=>{
@@ -1531,24 +1520,6 @@ export async function executionRoutes(app:FastifyInstance,pool:Pool,store:DiskSt
     const {driftPng}=await measurePreservation(await file(p.sourceAssetId),await file(p.finalAssetId),await file(p.effectiveMaskAssetId),true);
     return reply.header("Content-Type","image/png").header("Cache-Control","no-store").send(driftPng);
   });
-  app.get(`${base}/runs/:id/develop`,async request=>{
-    const {workspaceId,id}=item.parse(request.params);await member(pool,request,workspaceId);
-    const run=(await pool.query("SELECT state,graph,idempotency_key FROM runs WHERE workspace_id=$1 AND id=$2",[workspaceId,id])).rows[0];
-    if(!run)throw new HttpError(404,"Run not found");
-    const frame=service.developFrame(id);
-    // What the job is doing now, and which part of it this is: a window of a chained replace, or the
-    // next run of a request that takes several. Both name the part, so a second run of one request
-    // reads as the next part instead of starting over.
-    const stage=stageForNode(run.graph,frame?.node);
-    const part=scailChunkParts(run.graph,frame?.node)??await chainPartOf(pool,workspaceId,run.idempotency_key);
-    return {
-      active:["pending","submitting","submission_unknown","queued","running","cancel_requested"].includes(run.state),
-      ...(run.state==="pending"&&service.waitingForMemory(id)?{waiting:"memory" as const,...(service.memoryNote(id)?{waitingNote:service.memoryNote(id)}:{})}:{}),
-      preview:!!frame?.preview.length,value:frame?.value??null,max:frame?.max??null,node:frame?.node??null,
-      ...(stage?{stage}:{}),...(part?{part:part.part,parts:part.parts}:{}),
-      seq:frame?.seq??0,updatedAt:frame?new Date(frame.updatedAt).toISOString():null,
-    };
-  });
   app.get(`${base}/runs/:id/preview`,async(request,reply)=>{
     const {workspaceId,id}=item.parse(request.params);await member(pool,request,workspaceId);
     const frame=service.developFrame(id);
@@ -1561,7 +1532,7 @@ export async function executionRoutes(app:FastifyInstance,pool:Pool,store:DiskSt
     const run=(await pool.query("SELECT * FROM runs WHERE workspace_id=$1 AND id=$2",[workspaceId,id])).rows[0];if(!run)throw new HttpError(404,"Run not found");
     if(user.role!=="admin"&&run.created_by!==user.id)throw new HttpError(403,"Only the run owner or an administrator may cancel");
     const state=await transaction(pool,client=>cancelRun(client,workspaceId,id));
-    if(state==="canceled")service.clearMemoryWait(id);
+    if(state==="canceled"){service.clearMemoryWait(id);developHub.closeRun(id);}else developHub.notify(id);
     if(run.route_id==='chatgpt-native'||run.route_id==='dreamina-native'){await cancelNative?.(workspaceId,id);return {state:(await pool.query('SELECT state FROM runs WHERE workspace_id=$1 AND id=$2',[workspaceId,id])).rows[0]?.state??state};}
     return {state:state??run.state};
   });

@@ -1,0 +1,14 @@
+/* HoverPreview (rule 87): a small card under the mouse with a looping clip of what a menu point opens. */
+.ds-hoverpreview-scope { display: contents; }
+.ds-hoverpreview {
+  position: fixed; z-index: 120; left: 0; top: 0; width: var(--hoverpreview-w);
+  display: flex; flex-direction: column; overflow: hidden;
+  border-radius: var(--radius-lg); background: var(--surface-control); border: 1px solid var(--line-hairline); box-shadow: var(--shadow-pop);
+  pointer-events: none; animation: ds-pop var(--dur-med) var(--ease-spring); transform-origin: top center;
+}
+.ds-hoverpreview[data-side="above"] { transform-origin: bottom center; }
+.ds-hoverpreview__clip { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; background: var(--surface-panel); }
+.ds-hoverpreview__cap { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--pad-popover); }
+.ds-hoverpreview__name { font-size: var(--text-caption); line-height: var(--lh-caption); font-weight: 500; color: var(--text-primary); }
+.ds-hoverpreview__text { font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--text-secondary); }
+@media (prefers-reduced-motion: reduce) { .ds-hoverpreview { animation: none; } }

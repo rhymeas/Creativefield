@@ -4,6 +4,10 @@
  *  - Key frames with 3-4 pictures send one clip per pair, then join them in order.
  *  Joins follow the block's `chain`: each step is a normal run of the two-clip join, sent once both clips exist and
  *  keyed by block and step, so a repeat never makes a second run. */
+import {findDecomposeWorkflows} from "../../image/layer-decompose";
+import {canvasToPngFile,decomposeImageToCanvases} from "../../image/layer-decompose-dom";
+import {makeSeamlessTile} from "../../image/seamless-tile";
+import {waitForRun} from "./subject";
 import {useCallback,useEffect,useRef} from "react";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {assetUrl,postRun,type Call,type Run,type Worker} from "../api";
@@ -64,11 +68,46 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
     const file=await lastFrame(assetUrl(workspaceId,video.assetId)),asset=await uploadAsset(call,workspaceId,projectId,file);
     return {id:`frame-${asset.id}`,kind:"image",assetId:asset.id,x:0,y:0,w:1,h:1};
   }
-  /** A 3D card as a picture: rendered from its saved camera (front when never turned), with its own texture, uploaded. */
+  /** A 3D card as a picture: rendered from its saved camera (projection, lens & angle), with its own texture, uploaded. */
   async function cardPicture(card:MediaItem):Promise<string>{
     const {renderOrbitViews}=await import("../../image/orbit-render");
-    const [render]=await renderOrbitViews(assetUrl(workspaceId,card.assetId),[{id:"card",azimuth:card.camera?.azimuth??0,elevation:card.camera?.elevation??0}],1024);
+    const [render]=await renderOrbitViews(
+      assetUrl(workspaceId,card.assetId),
+      [{id:"card",azimuth:card.camera?.azimuth??0,elevation:card.camera?.elevation??0}],
+      1024,
+      false,
+      {projection:card.camera?.projection,lensMm:card.camera?.lens},
+    );
     try{return (await uploadAsset(call,workspaceId,projectId,new File([render.blob],"3d-view.png",{type:"image/png"}))).id;}finally{URL.revokeObjectURL(render.url);}
+  }
+  /** Zero-inference WebGL 3D multi-pass export (Z-depth, world normals, dihedral crease edges, or 4-view ortho sheet). */
+  async function export3dPasses(card:MediaItem,mode:"depth"|"normal"|"edges"|"all"|"ortho-sheet"){
+    if(card.kind!=="model")return;
+    try{
+      const orbit=await import("../../image/orbit-render");
+      const outputs:Array<{runId:string;blockId:string;assetId:string;kind:"image";aspect:number;name:string}>=[];
+      const src=assetUrl(workspaceId,card.assetId);
+      if(mode==="ortho-sheet"){
+        const views=await orbit.renderOrbitViews(src,orbit.ORTHO_SHEET_VIEWS,1024,false,{projection:"orthographic"});
+        try{
+          for(const v of views){
+            const asset=await uploadAsset(call,workspaceId,projectId,new File([v.blob],`ortho-${v.id}.png`,{type:"image/png"}));
+            outputs.push({runId:`render-${asset.id}`,blockId:card.id,assetId:asset.id,kind:"image",aspect:1,name:`Ortho ${v.id}`});
+          }
+        }finally{views.forEach(v=>URL.revokeObjectURL(v.url));}
+      }else{
+        const passes=mode==="all"?(["depth","normal","edges"] as const):([mode] as const);
+        const renders=await orbit.renderOrbitPasses(src,{azimuth:card.camera?.azimuth??0,elevation:card.camera?.elevation??0,projection:card.camera?.projection,lensMm:card.camera?.lens},passes,1024);
+        const names={rgb:"RGB",clay:"Clay",depth:"Z-Depth",normal:"World normals",edges:"Crease edges"} as const;
+        try{
+          for(const r of renders){
+            const asset=await uploadAsset(call,workspaceId,projectId,new File([r.blob],`pass-${r.pass}.png`,{type:"image/png"}));
+            outputs.push({runId:`render-${asset.id}`,blockId:card.id,assetId:asset.id,kind:"image",aspect:1,name:names[r.pass]});
+          }
+        }finally{renders.forEach(r=>URL.revokeObjectURL(r.url));}
+      }
+      if(outputs.length)change(b=>placeResults(b,outputs));
+    }catch(e){onError((e as Error).message);}
   }
   /** Save frame to canvas: the clip's frame where it stands, as a picture right of the clip. */
   async function saveFrame(clip:MediaItem,seconds:number){
@@ -108,5 +147,83 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
     }
   },[board,runs]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return {pictureModel,runPicture,continueFrame,cardPicture,saveFrame,startChain,canJoin:!!joinModel(ready)};
+  const decomposePair=findDecomposeWorkflows(ready.map(manifest=>({manifest})));
+  const decomposeWorkers=decomposePair.segment&&decomposePair.edit?{
+    segment:decomposePair.segment.manifest,
+    segmentWorker:composerReadyWorker(decomposePair.segment.manifest,workers),
+    edit:decomposePair.edit.manifest,
+    editWorker:composerReadyWorker(decomposePair.edit.manifest,workers),
+  }:null;
+  const canDecompose=Boolean(decomposeWorkers?.segmentWorker&&decomposeWorkers?.editWorker);
+
+  /** Split one flat Canvas image into Clean plate, Foreground cutout, and optional Text layer via shared AI + math. */
+  async function decomposePicture(owner:MediaItem){
+    if(!decomposeWorkers?.segmentWorker||!decomposeWorkers.editWorker){onError("Layer decomposition needs both a segmentation model and an image edit model.");return;}
+    const {segment,segmentWorker,edit,editWorker}=decomposeWorkers;
+    try{
+      const img=await new Promise<HTMLImageElement>((resolve,reject)=>{
+        const el=new Image();el.crossOrigin="anonymous";el.onload=()=>resolve(el);el.onerror=()=>reject(new Error("Could not load picture."));el.src=assetUrl(workspaceId,owner.assetId);
+      });
+      const flat=document.createElement("canvas");flat.width=img.naturalWidth||img.width;flat.height=img.naturalHeight||img.height;
+      flat.getContext("2d")!.drawImage(img,0,0,flat.width,flat.height);
+
+      const loadRgba=async(assetId:string,w:number,h:number)=>{
+        const im=await new Promise<HTMLImageElement>((resolve,reject)=>{
+          const el=new Image();el.crossOrigin="anonymous";el.onload=()=>resolve(el);el.onerror=()=>reject(new Error("Could not load generated layer."));el.src=assetUrl(workspaceId,assetId);
+        });
+        const c=document.createElement("canvas");c.width=w;c.height=h;const cx=c.getContext("2d")!;
+        cx.drawImage(im,0,0,w,h);return new Uint8ClampedArray(cx.getImageData(0,0,w,h).data);
+      };
+      const submitAndWait=async(manifest:Manifest,workerId:string,inputs:Record<string,string>,controls:Record<string,unknown>)=>{
+        const sent=await postRun(call,workspaceId,{
+          projectId,workerId,capabilityId:manifest.id,version:manifest.version,routeId:"local",
+          idempotencyKey:crypto.randomUUID(),inputs,controls:{...Object.fromEntries(manifest.controls.map(c=>[c.id,c.default])),...controls},audioPolicy:"mute",
+        });
+        const done=await waitForRun(call,workspaceId,sent,2000);
+        if(done.state!=="succeeded"||!done.output_ids[0])throw new Error(done.error||`${manifest.title} did not finish.`);
+        return done.output_ids[0];
+      };
+      const out=await decomposeImageToCanvases(flat,{
+        uploadPng:async(canvas,_kind,name)=>uploadAsset(call,workspaceId,projectId,await canvasToPngFile(canvas,name)),
+        runSegment:(sourceId,prompt)=>submitAndWait(segment,segmentWorker,{source_image:sourceId},{prompt}),
+        runCleanPlate:(prefillId,prompt)=>{
+          const needsRef=edit.inputs.some(i=>i.id==="reference_image"&&i.required);
+          const ctrls:Record<string,unknown>={prompt,...(edit.controls.some(c=>c.id==="improve_prompt")?{improve_prompt:false}:{})};
+          return submitAndWait(edit,editWorker,{source_image:prefillId,...(needsRef?{reference_image:prefillId}:{})},ctrls);
+        },
+        loadRgba,
+      });
+
+      const uploaded:Array<{assetId:string;label:string}>=[];
+      const plateAsset=await uploadAsset(call,workspaceId,projectId,await canvasToPngFile(out.cleanPlate,"clean-plate.png"));
+      uploaded.push({assetId:plateAsset.id,label:"Clean plate"});
+      const fgAsset=await uploadAsset(call,workspaceId,projectId,await canvasToPngFile(out.foreground,"foreground-cutout.png"));
+      uploaded.push({assetId:fgAsset.id,label:"Foreground cutout"});
+      if(out.text){
+        const txtAsset=await uploadAsset(call,workspaceId,projectId,await canvasToPngFile(out.text,"text-layer.png"));
+        uploaded.push({assetId:txtAsset.id,label:"Text layer"});
+      }
+      const aspect=flat.width/Math.max(1,flat.height);
+      change(b=>placeResults(b,uploaded.map(u=>({runId:`decompose-${u.assetId}`,blockId:owner.id,assetId:u.assetId,kind:"image" as const,aspect,name:u.label}))));
+    }catch(e){onError((e as Error).message);}
+  }
+
+  /** Quilt a material or texture photo in pure JS/DP so its borders wrap seamlessly without visible grid seams. */
+  async function makeTileable(owner:MediaItem){
+    if(owner.kind!=="image")return;
+    try{
+      const img=await new Promise<HTMLImageElement>((resolve,reject)=>{
+        const el=new Image();el.crossOrigin="anonymous";el.onload=()=>resolve(el);el.onerror=()=>reject(new Error("Could not load picture."));el.src=assetUrl(workspaceId,owner.assetId);
+      });
+      const w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;
+      const c=document.createElement("canvas");c.width=w;c.height=h;
+      const cx=c.getContext("2d",{willReadFrequently:true})!;cx.drawImage(img,0,0,w,h);
+      const quilted=makeSeamlessTile(cx.getImageData(0,0,w,h).data,w,h);
+      cx.putImageData(new ImageData(new Uint8ClampedArray(quilted),w,h),0,0);
+      const asset=await uploadAsset(call,workspaceId,projectId,await canvasToPngFile(c,"seamless-tile.png"));
+      change(b=>placeResults(b,[{runId:`tile-${asset.id}`,blockId:owner.id,assetId:asset.id,kind:"image",aspect:w/Math.max(1,h),name:`${owner.name??"Material"} (tileable)`}]));
+    }catch(e){onError((e as Error).message);}
+  }
+
+  return {pictureModel,runPicture,continueFrame,cardPicture,export3dPasses,saveFrame,startChain,canJoin:!!joinModel(ready),canDecompose,decomposePicture,makeTileable};
 }

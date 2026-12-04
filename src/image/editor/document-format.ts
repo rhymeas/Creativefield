@@ -2,6 +2,8 @@ import {z} from "zod";
 import {BLENDS,GROUP_DEPTH_LIMIT,type Doc} from "./doc";
 
 const ref=z.string().regex(/^asset:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i),n=z.number().finite();
+const mockupCorner=z.object({x:n,y:n}).strict();
+const mockup=z.object({quad:z.tuple([mockupCorner,mockupCorner,mockupCorner,mockupCorner]),displacement:n.min(0).max(40),shade:n.min(0).max(1)}).strict();
 const layer=z.object({
   id:z.string().min(1).max(128),name:z.string().max(240),kind:z.enum(["image","paint","adjust"]),src:z.union([ref,z.literal("")]),
   w:n.positive().max(32768),h:n.positive().max(32768),visible:z.boolean(),opacity:n.min(0).max(1),blend:z.enum(BLENDS as [typeof BLENDS[number],...typeof BLENDS[number][]]),
@@ -9,7 +11,7 @@ const layer=z.object({
   locks:z.object({transparent:z.boolean().optional(),paint:z.boolean().optional(),position:z.boolean().optional()}).strict().optional(),
   group:z.string().max(128).optional(),shadow:z.object({dx:n,dy:n,blur:n.min(0).max(10000),color:z.string().max(100)}).strict().optional(),
   linked:z.boolean().optional(),mask:ref.optional(),maskAnchor:z.object({x:n,y:n,scale:n.positive().max(10000),rotation:n,flipX:z.boolean()}).strict().optional(),maskOff:z.boolean().optional(),defringe:z.literal(1).optional(),clip:z.boolean().optional(),
-  hue:n.optional(),grayscale:n.optional(),invert:n.optional(),sepia:n.optional(),smartObject:z.unknown().optional(),
+  hue:n.optional(),grayscale:n.optional(),invert:n.optional(),sepia:n.optional(),smartObject:z.unknown().optional(),mockup:mockup.optional(),
 }).strict();
 const shape=z.object({width:n.int().min(1).max(32768),height:n.int().min(1).max(32768),layers:z.array(layer).max(128),selectedId:z.string().max(128).nullable(),selection:ref.nullable(),
   groups:z.record(z.string().max(128),z.object({name:z.string().max(240),visible:z.boolean(),parent:z.string().max(128).optional(),opacity:n.min(0).max(1).optional(),blend:z.union([z.enum(BLENDS as [typeof BLENDS[number],...typeof BLENDS[number][]]),z.literal("pass-through")]).optional()}).strict()).optional(),

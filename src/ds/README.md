@@ -60,6 +60,7 @@ Live reference: run `npm run dev` and open `http://localhost:5173/#ds`.
     | A conversation of runs (Simple mode) | `ThreadLayout` (sidebar + chat), `ThreadView` with one `ThreadTurn` per run; the input is the free input (`IntentDock`, `CommandBar inline`) |
     | Sidebar rows (projects and their chats) | `ItemList compact` with `ListItem` (fold-out children) |
     | Navigation | `TopBar` (with `FunctionMenu`, or `MegaMenu` for short lists), one `ContextBar`, `SegmentedTabs`, `UnderlineTabs` |
+    | A clip of what a mode or menu point opens, on hover | `HoverPreview` around the `TopBar` or `SegmentedTabs` (rule 87) |
     | An infinite board of pictures and blocks (Canvas mode) | `WorkbenchStage` with `WorkbenchBar`, `WorkbenchFrame`, `WorkbenchBlock`, `WorkbenchWires`, `WorkbenchMenu` (`Workbench.tsx`, rule 81) |
     | The public landing page (`#home`) | `SitePage` with `SiteNav`, `SiteHero`, `SiteSection`, `SiteCards`/`SiteCard`, `SiteBand`, `SitePosts`/`SitePost`, `SiteFooter` (`Site.tsx`, rule 78); a journal post is `SiteArticle` (rule 79) |
 
@@ -161,6 +162,8 @@ Live reference: run `npm run dev` and open `http://localhost:5173/#ds`.
     - Popover arrows stay on the straight edge at least `--popover-arrow-inset` (`--space-6`: 24 px at scale 1) clear of any rounded corner.
     - Reference thumbnails above a prompt keep `--gap-ref-prompt` (`--space-4`: 16 px at scale 1) vertical space above the words and `--space-3` between thumbnails.
     - Dialogs keep `--pad-dialog` (`--space-6`: 24 px at scale 1) horizontal outer padding, and expanded modal text fields use `--pad-modal-field` (`--space-5`: 20 px at scale 1).
+    - All prompt input fields (`PromptField`, `WorkbenchBlock` prompt box, `CommandBar`, `KeyframeSegment` prompt, boxed prompt drop targets) keep at least `--pad-prompt` (`--space-5`: 20 px at scale 1) all around from the text block to the closest border; when an inset prompt overflows, its expand button stays clear of the scrollbar.
+87. **A menu point can show what it opens.** A mode or top-bar menu point may carry a `HoverPreview`: resting the mouse on it for a moment opens a small card under the mouse with a short silent loop of the screen it opens, its name and one line. Keyboard focus shows it under the point; a press, Escape, scroll or leaving the group closes it; touch never shows it; reduced motion shows the clip's first frame. The card never takes pointer events and never covers an open menu. Clips are real recordings of the app (`scripts/record-nav-previews.mjs`), 640×400, a few seconds, no sound, made in a project of our own characters. Feature code passes `previews` keyed by the points' `data-preview` value (mode id or href); it never builds its own popover.
 
 ## Guard (enforced by `npm test`)
 `test/ds-guard.test.ts` fails when feature CSS (`src/team`, `src/ui`) sets color, font, background, border, radius, shadow, opacity or pixel spacing; when feature code uses `style={}`, raw `<details>`, or a raw `<h1-3>` without a `ds-` class; when more than one `ContextBar` is used in `src/team`; when a native file input, raw `<textarea>`, button-styled `<a>` or custom card is used instead of the DS component; when a design-system component is missing from the showcase; or when navigation/tab definitions contain dead disabled entries. Fix the screen by using or adding a DS component, never by loosening the test.
@@ -178,7 +181,7 @@ Live reference: run `npm run dev` and open `http://localhost:5173/#ds`.
 | Type | Inter 11/12/14/16, Space Grotesk 700 at 20 and 40 |
 | Radius | xs 8 (tags), sm 12 (params, rows), md 12 (buttons, tabs), lg 14 (menus), xl 18 (generate, nodes), 2xl 22 (cards, fields, canvas), full (pills) |
 | Sizes | top bar 36, panel 318, control 40, row 48, tab 36, pill 24 |
-| Spacing & padding | `--pad-min` 6 px, `--pad-pill` 8 × 20 px, `--pad-popover` 16 × 20 px, `--popover-arrow-inset` 24 px, `--gap-ref-prompt` 16 px, `--pad-dialog` 24 px, `--pad-modal-field` 20 px |
+| Spacing & padding | `--pad-min` 6 px, `--pad-pill` 8 × 20 px, `--pad-popover` 16 × 20 px, `--popover-arrow-inset` 24 px, `--gap-ref-prompt` 16 px, `--pad-dialog` 24 px, `--pad-modal-field` 20 px, `--pad-prompt` 20 px |
 | Node graph | `--node-bg`, `--node-header`, `--node-border`, `--node-w` 240, `--port-size` 10, `--wire-width` 2.5, `--type-image`, `--type-latent`, `--type-model`, `--type-clip`, `--type-vae`, `--type-conditioning`, `--type-video`, `--type-int`, `--type-string` |
 | Motion | `--ease`, `--ease-spring`, `--dur-fast` 140 ms, `--dur-med` 220 ms, `--dur-slow` 1.6 s |
 
@@ -229,7 +232,7 @@ Live reference: run `npm run dev` and open `http://localhost:5173/#ds`.
 | `Progress`, `Notice` | Job state, errors, and hints |
 | `HowItWorks` | Three-step empty state |
 | `Tooltip` | Viewport-clamped hover facts and keyboard-accessible disabled-action reasons |
-| `MediaEditProvider`, `MediaViewer` | Shared click/full-view, alpha-preserving crop copies and links to the existing AI/full editors |
+| `MediaEditProvider`, `MediaViewer` | Shared click/full-view, alpha-preserving crop copies, composition & social safe-zone guides (`TikTok 9:16`, `Reels 9:16`, `Shorts 9:16`, `YouTube 16:9`, `Rule of thirds`) and links to the existing AI/full editors |
 | `PerformanceMirror` | Driving/result videos linked by elapsed time. Full comparison view supports play/pause/seek together, unlink/relink and result-editor entry; shorter clips define the shared duration |
 | `Dialog` | Modal with a title, body, and footer. Shares topmost-modal focus trapping with `MediaViewer`; Escape and close restore the trigger's focus |
 | `ModelOption` | Selectable model card with a status (ready, not installed, needs update, offline, checking) and an optional detail area |
@@ -238,7 +241,7 @@ Live reference: run `npm run dev` and open `http://localhost:5173/#ds`.
 
 Crop edge controls use CropHandles (Showcase): fixed screen targets outside the image, pointer capture and keyboard nudges; crop geometry remains in the editor. To mark a small area on a picture (Keep text), use `CropHandles compact`: the frame lies exactly on the area with four small corner handles; frames not being edited pass `handles={false}`.
 
-TransformHandles (Showcase) provides fixed-size corner, move and rotation targets for proportional layer transforms; pointer capture, arrow-key nudges, Enter/Apply and Escape/Cancel. DockStack can be inert while a canvas transaction owns editing.
+TransformHandles (Showcase) provides fixed-size corner, move and rotation targets for proportional layer transforms; pointer capture, arrow-key nudges, Enter/Apply and Escape/Cancel. QuadHandles provides four independent corner pins for perspective & surface-displacement mockups using the same pointer/keyboard contract. DockStack can be inert while a canvas transaction owns editing.
 
 `JobQueueMenu`: shared header Jobs dropdown with circular progress, two-line titles, keyboard dismissal/focus return and scoped retry. An active job carries a quiet Cancel (X) beside its row (`onCancel`, `cancellable`); the row says Cancelling… until the next refresh, a failed cancel shows one inline Notice. Data updates live in the application monitor; Showcase includes active and queued jobs.
 

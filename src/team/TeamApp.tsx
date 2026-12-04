@@ -16,7 +16,7 @@ import {changeChoiceFromHash,type StartTask} from "./start-tasks";
 import {ProjectCreateDialog,TeamProjects,useProjectSelection} from "./TeamProjects";
 import {useCallback,useEffect,useRef,useState,type ReactNode} from "react";
 import {beginReferenceEdit} from "./reference-return";
-import {usePhone,IconButton,IconLink,PillMenu,type NavItem,Panel,Reveal,AmbientReelProvider,MediaEditProvider,type MediaEditSource,type MediaToolSet,ScrollFades,useDensity,Button,EmptyState,Page,ProblemBar,Dialog,Notice,TopBar,WorkspaceBar,LinkButton} from "../ds";
+import {usePhone,IconButton,IconLink,PillMenu,type NavItem,Panel,Reveal,AmbientReelProvider,MediaEditProvider,type MediaEditSource,type MediaToolSet,ScrollFades,useDensity,Button,EmptyState,Page,ProblemBar,Dialog,Notice,TopBar,WorkspaceBar,LinkButton,HoverPreview} from "../ds";
 import {storeCloudKey,assetUrl,composerAssets,composerResultAssets,mergeAssets,postRun,workspacePath,type Asset,type Call,type Run,type User,type Workspace,type Project,type Worker,type Catalogue,type CharacterRecord} from "./api";
 import {EnhanceVideo} from "./EnhanceVideo";
 import {TeamComposer} from "./TeamComposer";
@@ -24,7 +24,7 @@ import {VIDEO_REFRAME_HASH,VIDEO_REFRAME_ID} from "../capabilities/video-reframe
 import {TeamLibrary,TeamRuns} from "./TeamLibrary";
 import {runFacts} from "./run-facts";
 import {feedMode,feedScope,feedVisibleRuns} from "./media-feed";
-import {groupMenu} from "./menu-groups";
+import {groupMenu} from "./menu-groups";import {NAV_PREVIEWS} from "./nav-previews";
 import {imageEntryTool,mediumMenus} from "./tool-menus";
 import {UpdateAlert} from "./UpdateAlert";
 import {JobQueueIndicator} from "./JobQueueIndicator";
@@ -37,7 +37,7 @@ import type {Readiness} from "../capabilities/types";
 import "./team.css";
 import {isMaskedEdit} from "./masked-state";
 import {WorkflowInfoProvider,WorkflowInfoButton} from "./workflow-info";
-import {BlockWorkspace,filmStudioInstalled} from "./BlockShot";
+import {BlockWorkspace,filmStudioInstalled,KeptFilmStudio} from "./BlockShot";
 import {reelForSection} from "./reels";
 import {capabilityFunction,capabilityPurpose,capabilitySurface,isCreateVideoWorkflow,isVideoWorkflow} from "../capabilities/surfaces";
 import {identityPhotosetWorkerAllowed} from "../image/identity-photoset";
@@ -927,7 +927,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     />}
     {cloudSignIn&&<CloudSignIn workspaceId={workspace.id} call={call} onClose={()=>setCloudSignIn(false)} onSignedIn={signedInCloud}/>}
     <ScrollFades/><Reveal/>
-    <TopBar
+    <HoverPreview previews={NAV_PREVIEWS}><TopBar
       more={phone?runControls:undefined}
       brand={<img className="ds-topbar__brand-image" src={logo} alt="CreativeField"/>} brandHref="#home"
       current={navigation.topBarHref}
@@ -953,7 +953,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
         {jobs}
         {accountControl}
       </>}
-    />
+    /></HoverPreview>
     <WorkflowInfoProvider><MediaEditProvider canAnnotate={!!editRoute} onEdit={canCreate?editPreview:undefined} saveCrop={canCreate?savePreviewCrop:undefined} tools={mediaTools}><RecreateProvider value={recreate}><RescueProvider value={rescue}><RecreateMediaProvider value={recreateMedia}><AmbientReelProvider src={reelForSection(section)}>
     <div className="cf-team__body">
     <div className="cf-team__main ds-canvas">
@@ -990,7 +990,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     {offline&&<Notice priority={100} title="Team server unavailable" actions={<Button variant="secondary" onClick={refresh}>Retry connection</Button>}>Drafts remain available. No execution route will be switched.</Notice>}
     {!authorized&&!offline&&<Notice priority={90} title="Reconnect to continue" actions={<Button variant="secondary" onClick={onReconnect}>Reconnect</Button>}>Your draft is preserved.</Notice>}
     {error&&!offline&&authorized&&failure&&<Notice priority={50} title={failure.title||undefined} actions={<Button variant="secondary" onClick={refresh}>Try again</Button>} details={error}>{failure.text}</Notice>}
-    {screenRenderers[resolved.kind]()}
+    <KeptFilmStudio active={resolved.kind==="film-studio"} render={screenRenderers["film-studio"]} onScreen={resolved.kind!=="film-studio"&&screenRenderers[resolved.kind]()}/>
     </div>
     </div>
     </AmbientReelProvider></RecreateMediaProvider></RescueProvider></RecreateProvider></MediaEditProvider></WorkflowInfoProvider>

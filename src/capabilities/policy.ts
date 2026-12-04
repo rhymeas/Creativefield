@@ -163,7 +163,9 @@ const OPENJUTSU_FLASH_CLASSES = new Set([...HYPERFLOW_CORE_CLASSES, "HyperFlowH3
 // HyperFlowLoader: only the official loader, registered alone from Video-Rebirth/ComfyUI-HyperFlow-Flash @ 356649c, for INT8 weights.
 // CreativeFieldDetailBox/Paste and CreativeFieldDetailAtlas/AtlasPaste: our detail pass pack (scripts/detail-pass), torch only.
 // RH_DLSS5Enhance: ComfyUI-RH-DLSS5 @ 71ab106, MIT, native parts rebuilt from source; NVIDIA runtime files supplied locally.
-const HYPERFLOW_QUALITY_CLASSES = new Set([...HYPERFLOW_CORE_CLASSES, "HyperFlowLoader", "DenoMiniMaxH3TiledSampler", "MiniMaxH3AddGuide", "CreativeFieldDetailBox", "CreativeFieldDetailPaste", "CreativeFieldDetailAtlas", "CreativeFieldDetailAtlasPaste", "RH_DLSS5Enhance"]);
+// BlockSparseAttention: ComfyUI core comfy_extras/nodes_sparse_attention.py (source read 2026-12-03: torch attention patch
+// only, no network, file, process or eval access); added by the manifest speedContract (sparse-attention.ts).
+const HYPERFLOW_QUALITY_CLASSES = new Set([...HYPERFLOW_CORE_CLASSES, "HyperFlowLoader", "BlockSparseAttention", "DenoMiniMaxH3TiledSampler", "MiniMaxH3AddGuide", "CreativeFieldDetailBox", "CreativeFieldDetailPaste", "CreativeFieldDetailAtlas", "CreativeFieldDetailAtlasPaste", "RH_DLSS5Enhance"]);
 const HYPERFLOW_WORKFLOWS = new Set([
   "h3-effects-hyperflow",
   "hyperflow-h3-flash-i2v",
@@ -200,18 +202,23 @@ export function assertFrozenNodesKept(original: ApiGraph, edited: ApiGraph): voi
 }
 /** Where SaveLoRA may write: the shared default or one saved style's own key (styleLoraPrefix in style-lora.ts). */
 const LORA_PREFIX = new RegExp(`^loras/creativefield(?:/style|-style-${STYLE_KEY.source.slice(1, -1)})$`);
-const AUTHORED_WORKFLOW_CLASSES: Readonly<Record<string, ReadonlySet<string>>> = { "style-lora-z-image": TRAINING_CLASSES, "part-grid-sam3": PART_GRID_CLASSES };
+/** Lakonik/ComfyUI-piFlow (Apache-2.0, Hansheng Chen) at f259c78, all 30 Python files searched 2026-12-03: torch and
+ *  ComfyUI only, adapters read through folder_paths, no network, process, eval or pickle loading. pi-H3 text to video only. */
+const PI_H3_CLASSES = new Set(["Load LakonLab Adapter", "pi-Flow Scheduler", "DWD Decode", "MiniMaxH3SigmaShift"]);
+const AUTHORED_WORKFLOW_CLASSES: Readonly<Record<string, ReadonlySet<string>>> = { "style-lora-z-image": TRAINING_CLASSES, "part-grid-sam3": PART_GRID_CLASSES, "pi-h3-t2v": PI_H3_CLASSES };
 
 /** Packs this computer adds from its own local workflow folder (CREATIVEFIELD_LOCAL_WORKFLOWS, server/catalogue.ts): the
  *  person who put a pack there reviewed it, so exactly the node classes its own requirements name are allowed, for that pack only. */
 const LOCAL_PACK_CLASSES = new Map<string, ReadonlySet<string>>();
 export function allowLocalPackClasses(workflowId: string, classes: Iterable<string>): void { LOCAL_PACK_CLASSES.set(workflowId, new Set(classes)); }
 
+const OPENJUTSU_FLASH_WORKFLOWS = new Set(["openjutsu-h3-swap-hyperflow", "openjutsu-h3-chroma-dummy-swap"]);
+
 export function localWorkflowClasses(workflowId: string): ReadonlySet<string> | undefined {
   if (workflowId === "hyperflow-video-reframe") return HYPERFLOW_REFRAME_CLASSES;
   if (workflowId === "openjutsu-h3-advanced-hyperflow") return OPENJUTSU_ADVANCED_FLASH_CLASSES;
   if (workflowId === "openjutsu-h3-advanced") return OPENJUTSU_ADVANCED_CLASSES;
-  if (workflowId === "openjutsu-h3-swap-hyperflow") return OPENJUTSU_FLASH_CLASSES;
+  if (OPENJUTSU_FLASH_WORKFLOWS.has(workflowId)) return OPENJUTSU_FLASH_CLASSES;
   if (workflowId === "previs-to-video-hyperflow" || workflowId === "h3-object-swap-hyperflow" || workflowId === "h3-object-swap-hyperflow-area") return HYPERFLOW_CORE_CLASSES;
   if (HYPERFLOW_WORKFLOWS.has(workflowId)) return HYPERFLOW_QUALITY_CLASSES;
   return AUTHORED_WORKFLOW_CLASSES[workflowId] ?? LOCAL_PACK_CLASSES.get(workflowId);

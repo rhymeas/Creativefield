@@ -52,7 +52,8 @@ export function draftPromptForHandoff(manifest:CapabilityManifestV2,draft:Draft,
 }
 /** Keep compatible settings when adding a start image changes the HyperFlow graph. */
 export function hyperflowImageHandoff(source:CapabilityManifestV2,target:CapabilityManifestV2,current:Draft,next:Draft):Draft {
-  if(source.id!=="hyperflow-h3-flash-t2v"||target.id!=="hyperflow-h3-flash-i2v")return next;
+  const sibling=source.imageSibling===target.id||source.id==="hyperflow-h3-flash-t2v"&&target.id==="hyperflow-h3-flash-i2v";
+  if(!sibling)return next;
   const controls={...next.controls};
   for(const id of ["length","seed","quality"]){
     const setting=target.controls.find(c=>c.id===id&&!c.disabledReason),value=current.controls[id];
@@ -65,7 +66,7 @@ export function hyperflowImageHandoff(source:CapabilityManifestV2,target:Capabil
   return {...next,controls,audioPolicy:target.audioPolicies.includes(current.audioPolicy)?current.audioPolicy:next.audioPolicy};
 }
 /** These H3 creation graphs decode generated audio; replace retains that output. */
-export function h3GeneratedAudio(m:CapabilityManifestV2){return ["h3-t2v","h3-i2v","h3-flf2v","h3-effects","h3-effects-hyperflow","hyperflow-h3-flash-i2v","hyperflow-h3-flash-t2v","hyperflow-h3-flash-flf2v","previs-to-video-hyperflow"].includes(m.id)&&m.audioPolicies.includes("replace");}
+export function h3GeneratedAudio(m:CapabilityManifestV2){return (m.generatesAudio===true||["h3-t2v","h3-i2v","h3-flf2v","h3-effects","h3-effects-hyperflow","hyperflow-h3-flash-i2v","hyperflow-h3-flash-t2v","hyperflow-h3-flash-flf2v","previs-to-video-hyperflow"].includes(m.id))&&m.audioPolicies.includes("replace");}
 export function defaultDraft(m:CapabilityManifestV2):Draft {
   return {controls:Object.fromEntries(m.controls.filter(c=>!c.disabledReason&&c.default!==undefined).map(c=>[c.id,c.default])) as Draft["controls"],inputs:{},elementInputs:{},audioPolicy:m.voiceContract||h3GeneratedAudio(m)?"replace":m.audioPolicies.includes("preserve")?"preserve":"mute"};
 }

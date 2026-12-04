@@ -476,9 +476,9 @@ export function WorkbenchText({value,onChange,editing}:{value:string;onChange:(v
   return editing?<textarea className="ds-wb-text" aria-label="Text" autoFocus value={value} placeholder="Text" onChange={event=>onChange(event.target.value)} onPointerDown={event=>event.stopPropagation()}/>
     :<div className={value?"ds-wb-text":"ds-wb-text ds-wb-text--empty"}>{value||"Text"}</div>;
 }
-/** Strokes drawn on the board (Sketch, P): world-space paths in the ink of the board's text; they pan and zoom with it. */
-export function WorkbenchSketch({paths}:{paths:ReadonlyArray<{d:string;width:number}>}){
-  return <svg className="ds-wb-sketch" aria-hidden="true" width={1} height={1}>{paths.map((p,i)=><path key={i} d={p.d} strokeWidth={p.width}/>)}</svg>;
+/** Strokes drawn on the board (Sketch, P): world-space paths in the ink of the board's text or chosen pencil tint; they pan and zoom with it. */
+export function WorkbenchSketch({paths}:{paths:ReadonlyArray<{d:string;width:number;ink?:string}>}){
+  return <svg className="ds-wb-sketch" aria-hidden="true" width={1} height={1}>{paths.map((p,i)=><path key={i} d={p.d} strokeWidth={p.width} data-ink={p.ink}/>)}</svg>;
 }
 /** While the Sketch tool is on: a surface over the board that draws instead of selecting. A left press starts a
  *  stroke, moves extend it, letting go ends it (screen events; the caller turns them into world points). Wheel,

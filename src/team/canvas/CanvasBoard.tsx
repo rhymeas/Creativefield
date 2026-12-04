@@ -2,10 +2,14 @@
  *  canvas; blocks wired to them; results land to the right. Everything a block runs is an ordinary run of the shared
  *  pipeline (`blocks.ts`), filed under this board, so it is also in the Library and in Jobs. */
 import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,type PointerEvent as ReactPointerEvent} from "react";
-import {ArrowLeft,Box as Box3D,Gem,PencilLine,BookmarkPlus,MoreHorizontal,Type,CircleHelp,Copy,Download,Info,LayoutGrid,Maximize2,Pipette,Scissors,Trash2,MousePointer2,Plus,Redo2,SquareDashed,StickyNote,Undo2,ImageDown} from "lucide-react";
+import {ArrowLeft,Box as Box3D,Gem,Grid2x2,PencilLine,BookmarkPlus,Layers,MoreHorizontal,Repeat,Type,CircleHelp,Copy,Download,Info,LayoutGrid,LayoutPanelLeft,Maximize2,Pipette,Scissors,Trash2,MousePointer2,Plus,Redo2,SquareDashed,StickyNote,Undo2,ImageDown} from "lucide-react";
 import {ContextMenu,MaterialTray,MenuButton,RenameText,ShortcutSheet,type ShortcutGroup,WorkbenchTip,WorkbenchText,WorkbenchSketch,WorkbenchSketchPad,TextField,ResultSlot,SparkleLoader,chooseDeviceFiles,WorkbenchMedia,Button,Dialog,EmptyState,IconButton,Meta,Notice,PillMenu,ShimmerText,WorkbenchBar,WorkbenchCorner,WorkbenchDivider,WorkbenchFar,WorkbenchFrame,WorkbenchMarquee,WorkbenchMaskOverlay,WorkbenchFloat,WorkbenchFolder,WorkbenchMenu,WorkbenchNote,WorkbenchNoteColors,WorkbenchStage,WorkbenchSwatch,WorkbenchTool,WorkbenchToolbar,WorkbenchWires,MediaViewer,fitView,toScreen,toWorld,zoomAt,type WorkbenchView,type WorkbenchWire,type WorkbenchPorts} from "../../ds";
 import type {CapabilityManifestV2} from "../../capabilities/types";
-import {assetUrl,postRun,workspacePath,type Call,type Project,type Worker,type Workspace} from "../api";
+import {beginCanvasEdit,takeCanvasEdit} from "../reference-return";
+import {assetUrl,postRun,workspacePath,type Call,type Project,type Run,type Worker,type Workspace} from "../api";
+import {readPngRecipe} from "../png-recipe";
+import {rebuildBlockFromPngRecipe,rebuildBlockFromRun} from "./rebuild";
+import {noteModifyPrompt,noteTargetPicture,strokesToMotionPrompt} from "./spatial-intent";
 import {composerReadyWorker} from "../state";
 import {copyItems,pasteItems,reorder,type Clip,reorderInput,addBlock,addItems,arrange,bounds,connect,connectProblem,disconnect,duplicate,growBlock,inputsOf,isBlock,isMedia,itemById,mediaSize,moveItems,newItemId,placeResults,placeSwatches,removeItems,updateItem,within,wrapSection,type BlockItem,type BlockType,type Board,type Item,type MediaItem,type NoteItem,type RunOutput} from "./board";
 import {BLOCKS,materialParts,blockModel,blockModels,blockProblemDetail,blockRunBodies,blockTask,pendingAspect,pictureInputs,upscaleSizes} from "./blocks";
@@ -16,7 +20,7 @@ import {PerformanceSlot} from "../performance";
 import {PictureDetails} from "./PictureDetails";
 import {storyboardRunId,useKeyframeNode} from "./useKeyframeNode";
 import {FOLDER_SIZE,foldGroup,forgetRun,ghostId,groupItems,hiddenInFolders,inside,moveSpot,splitGhosts,type SectionItem} from "./board";
-import {SKETCH_WIDTH_PX,addPoint,sketchFile,strokePath,type Stroke} from "./sketch";
+import {SKETCH_INKS,SKETCH_WIDTH_PX,addPoint,findSketchUnderlay,sketchFile,snapPoint,strokePath,type SketchInk,type Stroke} from "./sketch";
 import {isOriginal,pictureSrc,seenFar,viewRect,visibleItems} from "./viewport";
 import {MAX_STYLE_PICTURES,listStyles,markStyleTrained,saveStyle,styleInputs,styleRun,type SavedStyle} from "./styles";
 import {MESH_FORMATS,type MeshFormat} from "../../image/mesh-export";
@@ -31,6 +35,7 @@ import {useBoard} from "./useBoard";
 import {usePixelSize} from "./usePixelSize";
 import {runWorking,useBoardRuns} from "./useBoardRuns";
 import {clipSeconds,useCanvasActions} from "./useCanvasActions";
+import {RunDevelop} from "../RunDevelop";
 import type {DropperAspect} from "./blocks";
 
 const DROPPER_LABELS:Record<DropperAspect,string>={style:"Style",colors:"Colours",environment:"Setting"};
@@ -103,6 +108,32 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
   /* Open where the work is (Shift+1), once. */
   useEffect(()=>{if(!board||fitted.current)return;fitted.current=true;if(board.items.length)setView(fitView(bounds(board.items),size()));},[board]);
 
+  /** Enter FotoField editor mode for a Canvas image and remember this board item for the return trip. */
+  function openInEditor(item:MediaItem){
+    if(item.kind!=="image"||!canEdit)return;
+    beginCanvasEdit({workspaceId:workspace.id,boardId,itemId:item.id,itemName:item.name,sourceAssetId:item.assetId,returnHash:`canvas/${boardId}`});
+    void flush();
+    location.hash=`imageedit/layers/${encodeURIComponent(item.assetId)}`;
+  }
+
+  /* Apply an edit saved in FotoField when returning from double-click editor mode. */
+  useEffect(()=>{
+    if(!board||!canEdit)return;
+    const returned=takeCanvasEdit(boardId);
+    if(!returned)return;
+    const owner=itemById(board,returned.itemId);
+    if(!isMedia(owner))return;
+    void measure(assetUrl(workspace.id,returned.assetId),"image").catch(()=>owner.w/Math.max(1,owner.h)).then(aspect=>{
+      if(returned.mode==="copy"){
+        change(b=>placeResults(b,[{runId:`edit-${returned.assetId}`,blockId:owner.id,assetId:returned.assetId,kind:"image",aspect,name:`${owner.name??"Picture"} (edited)`}]));
+        return;
+      }
+      checkpoint();
+      change(b=>{const current=itemById(b,returned.itemId);return isMedia(current)?updateItem<MediaItem>(b,returned.itemId,{assetId:returned.assetId,h:Math.round(current.w/aspect)}):b;});
+      setSelected([returned.itemId]);
+    });
+  },[board]); // eslint-disable-line react-hooks/exhaustive-deps -- consume once when board loads
+
   /* ── adding things ── */
   async function addFiles(files:File[],at:{x:number;y:number}){
     if(!canEdit)return;
@@ -124,6 +155,29 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
   }
   /* A crop made in the full view stays on the board: the cropped copy (the original stays in the Library) replaces the
      picture in place, keeping its width; one undo step brings the original back. */
+  async function rebuildFromPicture(pic:MediaItem){
+    if(!board||!canEdit)return;
+    try{
+      if(pic.runId&&!pic.runId.startsWith("frame-")&&!pic.runId.startsWith("render-")){
+        const run=await call<Run>(workspacePath(workspace.id,`runs/${encodeURIComponent(pic.runId)}`));
+        let nextId="";
+        checkpoint();
+        change(b=>{const made=rebuildBlockFromRun(b,pic,run,catalogue);nextId=made.blockId;return made.board;});
+        if(nextId)setSelected([nextId]);
+        return;
+      }
+      if(pic.kind==="image"){
+        const response=await fetch(url(pic),{credentials:"include"});
+        if(!response.ok)throw new Error("Could not read image metadata.");
+        const recipe=readPngRecipe(new Uint8Array(await response.arrayBuffer()));
+        if(!recipe){setError("No generation recipe was found in this file.");return;}
+        let nextId="";
+        checkpoint();
+        change(b=>{const made=rebuildBlockFromPngRecipe(b,pic,recipe);nextId=made.blockId;return made.board;});
+        if(nextId)setSelected([nextId]);
+      }
+    }catch(e){setError((e as Error).message);}
+  }
   async function cropOnBoard(file:File){
     const item=viewer;if(!item||!canEdit)return;
     const asset=await uploadAsset(call,workspace.id,project.id,file),aspect=await measure(assetUrl(workspace.id,asset.id),"image");
@@ -165,16 +219,26 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
   useEffect(()=>{const id=autoSend.current,block=id&&board?itemById(board,id):undefined;if(isBlock(block)){autoSend.current=null;void send(block);}},[board]); // eslint-disable-line react-hooks/exhaustive-deps
   /* Free text (key T): placed at the centre, typed straight away. */
   const addText=()=>{const c=centre(),id=newItemId("t");change(b=>addItems(b,[{id,kind:"text",text:"",x:c.x-160,y:c.y-30,w:320,h:60}]));setSelected([id]);setEditing(id);};
-  /* Sketch (P): strokes while the tool is on; putting it away turns them into one picture where they were drawn. */
-  const [sketch,setSketch]=useState<Stroke[]|null>(null);
-  const startStroke=(event:ReactPointerEvent<HTMLDivElement>)=>{const p=world(event);setSketch(s=>s&&[...s,{points:[p],width:SKETCH_WIDTH_PX/view.zoom}]);};
-  const extendStroke=(event:ReactPointerEvent<HTMLDivElement>)=>{const p=world(event);setSketch(s=>s?.length?[...s.slice(0,-1),addPoint(s[s.length-1],p,view.zoom)]:s);};
+  /* Sketch (P): strokes with colour ink, straight/perspective snap & optional underlay over a board picture. */
+  const [sketch,setSketch]=useState<Stroke[]|null>(null),[sketchInk,setSketchInk]=useState<SketchInk>("ink"),[perspectiveSnap,setPerspectiveSnap]=useState(false);
+  const startStroke=(event:ReactPointerEvent<HTMLDivElement>)=>{const p=world(event),straight=event.shiftKey||perspectiveSnap;
+    setSketch(s=>s&&[...s,{points:[p],width:SKETCH_WIDTH_PX/view.zoom,ink:sketchInk,straight,timestamps:[event.timeStamp]}]);};
+  const extendStroke=(event:ReactPointerEvent<HTMLDivElement>)=>{const raw=world(event);setSketch(s=>{if(!s?.length)return s;const cur=s[s.length-1];
+    const center=centre(),span=Math.max(400,size().w/Math.max(0.2,view.zoom)*0.9);
+    const pt=snapPoint(cur.points[0],raw,{shift:event.shiftKey||cur.straight,vanishingPoints:perspectiveSnap?[{x:center.x-span,y:center.y},{x:center.x+span,y:center.y}]:undefined});
+    return [...s.slice(0,-1),addPoint(cur,pt,view.zoom,event.timeStamp)];});};
   async function finishSketch(){
     const strokes=sketch;setSketch(null);if(!strokes?.length||!canEdit)return;
     setUploading(n=>n+1);
     try{
-      const made=await sketchFile(strokes);if(!made)return;
-      const asset=await uploadAsset(call,workspace.id,project.id,made.file),item:MediaItem={id:newItemId("m"),kind:"image",assetId:asset.id,name:"Sketch",...made.box};
+      const under=board?findSketchUnderlay(strokes,board.items.filter(isMedia)):undefined;
+      let underlay:{box:{x:number;y:number;w:number;h:number};source:HTMLImageElement}|undefined;
+      if(under){
+        const img=new Image();img.crossOrigin="anonymous";img.src=url(under);
+        await img.decode().then(()=>{underlay={box:{x:under.x,y:under.y,w:under.w,h:under.h},source:img};}).catch(()=>{});
+      }
+      const made=await sketchFile(strokes,underlay);if(!made)return;
+      const asset=await uploadAsset(call,workspace.id,project.id,made.file),item:MediaItem={id:newItemId("m"),kind:"image",assetId:asset.id,name:under?"Trace sketch":"Sketch",...made.box};
       change(b=>addItems(b,[item]));setSelected([item.id]);
     }catch(e){setError((e as Error).message);}finally{setUploading(n=>n-1);}
   }
@@ -310,9 +374,10 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
       }
       else if(drag.kind==="move"){const p=world(event),dx=p.x-drag.last.x,dy=p.y-drag.last.y;change(b=>moveItems(b,drag.ids,dx,dy),false);setDrag({...drag,last:p,moved:true});setHover(drag.ids.length===1?itemAt(event,drag.ids[0])??null:null);
         const carried=drag.ids.length===1&&board?itemById(board,drag.ids[0]):undefined,under=itemAt(event,drag.ids[0]),target=under&&board?itemById(board,under):undefined;
-        /* Carrying a picture may end in a material drop: from its first move the pictures in view are read, nearest first. */
-        if(!drag.moved&&isMedia(carried)&&carried.kind==="image")drop.prefetch(picturesInView(carried,carried.id));
-        drop.over(isMedia(carried)&&carried.kind==="image"&&isMedia(target)?target:undefined,p);}
+        const canDropTarget=!!carried&&((isMedia(carried)&&carried.kind==="image")||(carried.kind==="swatch"&&drop.canColor));
+        /* Carrying a picture or a colour swatch may end in a material drop or instant OKLab CMF recolour. */
+        if(!drag.moved&&canDropTarget)drop.prefetch(picturesInView(carried,carried.id));
+        drop.over(canDropTarget&&isMedia(target)?target:undefined,p);}
       else if(drag.kind==="marquee")setDrag({...drag,end:local(event)});
       else if(drag.kind==="spot"){const p=world(event);change(b=>moveSpot(b,drag.runId,p.x-drag.grab.x,p.y-drag.grab.y),false);}
       else {setDrag({...drag,to:world(event)});setHover(itemAt(event,drag.from)??null);}
@@ -323,7 +388,12 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
       /* A picture let go on a part of another picture is a material drop; it goes back where it was. */
       const carried=drag.kind==="move"&&drag.ids.length===1?itemById(board,drag.ids[0]):undefined;
       const onTray=!!(document.elementFromPoint(event.clientX,event.clientY) as Element|null)?.closest(".ds-mtray");
-      if(drag.kind==="move"&&drag.moved&&drop.hovering&&isMedia(carried)&&!onTray){change(b=>moveItems(b,drag.ids,drag.start.x-drag.last.x,drag.start.y-drag.last.y),false);void drop.release(carried.assetId);return;}
+      if(drag.kind==="move"&&drag.moved&&drop.hovering&&carried&&!onTray){
+        change(b=>moveItems(b,drag.ids,drag.start.x-drag.last.x,drag.start.y-drag.last.y),false);
+        if(carried.kind==="swatch")void drop.releaseColor(carried.color);
+        else if(isMedia(carried))void drop.release(carried.assetId);
+        return;
+      }
       if(drag.kind==="move"&&drag.moved&&drag.ids.length===1){
         /* A picture let go on the material tray is saved as a material (named first) and goes back where it was. */
         const picture=itemById(board,drag.ids[0]);
@@ -459,7 +529,13 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
           <IconButton label="Back to boards" onClick={onBack}><ArrowLeft size={16}/></IconButton>
           <Meta>{onRename?<RenameText value={title} label="Rename board" onRename={onRename}/>:title}</Meta>
           {state.saving&&<Meta><ShimmerText>Saving</ShimmerText></Meta>}
-          {sketch&&<Meta>Sketching · Enter places it · Ctrl+Z takes back a stroke</Meta>}
+          {sketch&&<>
+            <Meta>Sketch · Enter places</Meta>
+            <PillMenu name="Ink" label={SKETCH_INKS.find(i=>i.id===sketchInk)?.label??"Black"} align="left" value={sketchInk}
+              items={SKETCH_INKS.map(i=>({id:i.id,label:i.label}))} onPick={id=>setSketchInk(id as SketchInk)}/>
+            <Button variant={perspectiveSnap?"primary":"secondary"} onClick={()=>setPerspectiveSnap(v=>!v)}>2-pt snap</Button>
+          </>}
+          {sketch?.length?(()=>{const motion=strokesToMotionPrompt(sketch,b.items.filter(isMedia));return motion&&canEdit?<Button variant="secondary" onClick={()=>{setSketch(null);newBlock("animate",[motion.picture.id],undefined,motion.prompt);}}>Animate motion</Button>:null;})():null}
         </WorkbenchCorner>
         {canEdit&&<WorkbenchCorner place="top"><WorkbenchBar label="Tools">
           <WorkbenchTool label="Insert" shortcut="I" active={menu?.kind==="insert"} onClick={()=>setMenu(m=>m?.kind==="insert"?null:{kind:"insert",at:underInsert(),world:centre(),inputs:selected.filter(id=>isMedia(itemById(b,id)))})}><Plus size={16}/></WorkbenchTool>
@@ -493,8 +569,15 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
           const upSizes=upscaleSizes(upModel,lonePixels),sized=upscaleSizes(upModel).length>0;
           return <WorkbenchFloat x={multi.x} y={multi.y} below={multi.below}><WorkbenchToolbar label="Picture tools">
             <Button variant="ghost" onClick={()=>pic.kind==="model"?setModel3d(pic):setViewer(pic)}>View</Button>
-            {pic.kind==="model"?<PillMenu label="Download" name="Download as" align="left" items={MESH_FORMATS.map(f=>({id:f.id,label:f.label}))}
-              onPick={id=>void import("../../image/mesh-export").then(m=>m.downloadMesh(url(pic),id as MeshFormat,pic.name??"model")).catch(e=>setError((e as Error).message))}/>
+            {canEdit&&pic.kind==="image"&&<Button variant="ghost" onClick={()=>openInEditor(pic)}>Edit</Button>}
+            {pic.kind==="model"?<>
+              <PillMenu label="Download" name="Download as" align="left" items={MESH_FORMATS.map(f=>({id:f.id,label:f.label}))}
+                onPick={id=>void import("../../image/mesh-export").then(m=>m.downloadMesh(url(pic),id as MeshFormat,pic.name??"model")).catch(e=>setError((e as Error).message))}/>
+              {canEdit&&<PillMenu label="Render pass" name="Render pass" align="left" items={[
+                {id:"depth",label:"Z-Depth"},{id:"normal",label:"World normals"},{id:"edges",label:"Crease edges"},
+                {id:"all",label:"All 3 passes"},{id:"ortho-sheet",label:"Ortho sheet (4 views)"},
+              ]} onPick={id=>void actions.export3dPasses(pic,id as "depth"|"normal"|"edges"|"all"|"ortho-sheet")}/>}
+            </>
             :<MenuButton label="Download" icon={<Download size={16}/>} align="left" items={[{id:"original",label:"Original",onSelect:()=>save(url(pic),pic.name??"download")},
               /* Upscale sizes from the active upscaler land beside the picture and download once ready. */
               ...upSizes.map(s=>({id:s.id,label:`${s.label} upscale`,
@@ -505,9 +588,13 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
               :sized?upSizes[0]&&<IconButton label={`Upscale to ${upSizes[0].label}`} onClick={()=>void actions.runPicture("upscale",pic,[pic],`Upscaled ${upSizes[0].label}`,{megapixels:upSizes[0].megapixels})}><Maximize2 size={16}/></IconButton>
               :<IconButton label="Upscale" onClick={()=>void actions.runPicture("upscale",pic,[pic],"Upscaled")}><Maximize2 size={16}/></IconButton>)}
             {canEdit&&pic.kind==="image"&&actions.pictureModel("cutout",[pic])&&<IconButton label="Remove background" onClick={()=>void actions.runPicture("cutout",pic,[pic],"Cut out")}><Scissors size={16}/></IconButton>}
+            {canEdit&&pic.kind==="image"&&actions.canDecompose&&<IconButton label="Decompose into layers" onClick={()=>void actions.decomposePicture(pic)}><Layers size={16}/></IconButton>}
+            {canEdit&&pic.kind==="image"&&actions.pictureModel("sheet",[pic])&&<IconButton label="Character sheet (mid-grey)" onClick={()=>void actions.runPicture("sheet",pic,[pic],"Character sheet")}><LayoutPanelLeft size={16}/></IconButton>}
             {canEdit&&pic.kind==="video"&&<IconButton label="Save frame to canvas" onClick={()=>{const clip=document.querySelector<HTMLVideoElement>(`[data-item="${pic.id}"] video`);void actions.saveFrame(pic,clip?.currentTime??0);}}><ImageDown size={16}/></IconButton>}
             {canEdit&&drop.dropOf(pic)&&<PillMenu label="Texture scale" name="Texture scale" align="left" items={TEXTURE_SCALES.filter(s=>s.value!==drop.dropOf(pic)!.record.scale).map(s=>({id:String(s.value),label:s.label}))} onPick={id=>drop.rescale(pic,Number(id))}/>}
+            {canEdit&&pic.kind==="image"&&<IconButton label="Make seamless tile" onClick={()=>void actions.makeTileable(pic)}><Grid2x2 size={16}/></IconButton>}
             {canEdit&&pic.kind==="image"&&<IconButton label="Save as material" onClick={()=>setMaterialDialog({assetId:pic.assetId,name:pic.name??""})}><Gem size={16}/></IconButton>}
+            {canEdit&&(pic.runId&&!pic.runId.startsWith("frame-")&&!pic.runId.startsWith("render-")||pic.kind==="image")&&<IconButton label="Rebuild block" onClick={()=>void rebuildFromPicture(pic)}><Repeat size={16}/></IconButton>}
             <IconButton label="Details" onClick={()=>setDetails(pic)}><Info size={16}/></IconButton>
             {canEdit&&<IconButton label="Delete" onClick={()=>removeSelection([pic.id])}><Trash2 size={16}/></IconButton>}
             {canEdit&&moreButton([pic.id])}
@@ -515,6 +602,7 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
         })()}
         {multi&&!drag&&note&&<WorkbenchFloat x={multi.x} y={multi.y} below={multi.below}><WorkbenchToolbar label="Note tools">
           <WorkbenchNoteColors value={note.color} onChange={color=>change(x=>updateItem<NoteItem>(x,note.id,{color}))}/>
+          {(()=>{const target=noteTargetPicture(b,note);return canEdit&&target&&note.text.trim()?<Button variant="ghost" onClick={()=>newBlock("modify",[target.picture.id],undefined,noteModifyPrompt(note.text,target.region))}>Apply as Modify</Button>:null;})()}
         </WorkbenchToolbar></WorkbenchFloat>}
         {multi&&!drag&&!pic&&!note&&!solo&&<WorkbenchFloat x={multi.x} y={multi.y} below={multi.below}><WorkbenchToolbar label="Selection tools">
           {/* Styles: 2 to 30 selected pictures become a named style any Style block can learn from. */}
@@ -541,10 +629,11 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
       <WorkbenchWires wires={wires} onRemove={canEdit?id=>change(x=>disconnect(x,id)):undefined}
         draft={wireFrom&&wireTo?{from:{x:wireFrom.x+wireFrom.w,y:wireFrom.y+wireFrom.h/2},to:wireTo}:undefined}/>
       {ghosts.map(ghost=><WorkbenchFrame key={ghost.id} x={ghost.x} y={ghost.y} w={ghost.w} h={ghost.h} kind="media" label="Generating" selected={!!ghost.runId&&selected.includes(ghostId(ghost.runId))}
-        onPointerDown={canEdit&&ghost.runId&&!ghost.runId.startsWith("drop:")?event=>{if(event.button!==0)return;event.stopPropagation();const id=ghostId(ghost.runId!);setSelected(old=>event.shiftKey?old.includes(id)?old.filter(x=>x!==id):[...old,id]:[id]);setMenu(null);
+        onPointerDown={canEdit&&ghost.runId&&!ghost.runId.startsWith("drop:")?event=>{if(event.button!==0||(event.target as HTMLElement).closest("button,a"))return;event.stopPropagation();const id=ghostId(ghost.runId!);setSelected(old=>event.shiftKey?old.includes(id)?old.filter(x=>x!==id):[...old,id]:[id]);setMenu(null);
           /* A placeholder moves like a picture; the result lands where it was put. */
-          if(!event.shiftKey){const p=world(event);checkpoint();setDrag({kind:"spot",runId:ghost.runId!,grab:{x:p.x-ghost.x,y:p.y-ghost.y}});}}:undefined}>{(()=>{const made=ghost.runId?dropGhosts.get(ghost.runId):undefined;
+          if(!event.shiftKey){const p=world(event);checkpoint();setDrag({kind:"spot",runId:ghost.runId!,grab:{x:p.x-ghost.x,y:p.y-ghost.y}});}}:undefined}>{(()=>{const made=ghost.runId?dropGhosts.get(ghost.runId):undefined,liveRun=ghost.runId&&!made?runs.find(r=>r.id===ghost.runId):undefined;
             return made?<><WorkbenchMedia kind="image" src={pictureSrc(url(made.owner),ghost.w*view.zoom,window.devicePixelRatio||1)} label="Generating"/><WorkbenchMaskOverlay mask={made.mask} photo={url(made.owner)} pending stage={{text:dropStageText(made.stage),onCancel:()=>drop.stop(made.id)}}/></>
+              :liveRun?<RunDevelop workspaceId={workspace.id} run={liveRun} onCancel={canEdit?()=>removeSelection([ghostId(liveRun.id)]):undefined}/>
               :<ResultSlot status={<SparkleLoader size="sm" label="Generating"/>}><ShimmerText>Generating</ShimmerText></ResultSlot>;})()}</WorkbenchFrame>)}
       {visibleItems(b.items,viewRect(view,size()),new Set([...selected,...(drag?.kind==="move"?drag.ids:[])])).filter(item=>!hidden.has(item.id)).map(item=>{
         const resize=canEdit&&!isBlock(item)?(corner:"nw"|"ne"|"sw"|"se",event:ReactPointerEvent<HTMLElement>)=>{checkpoint();setDrag({kind:"resize",id:item.id,corner,start:world(event),box:{x:item.x,y:item.y,w:item.w,h:item.h},keep:isMedia(item)});}:undefined;
@@ -595,14 +684,14 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
           /* The size under a frame is for one picked item: with several picked, close frames' sizes ran into the next name. */
           meta={selected.length>1?undefined:item.kind==="model"?"3D model":lone?.id===item.id&&lonePixels?`${lonePixels.width} × ${lonePixels.height}`:pixels[item.assetId]}
           plus={canEdit?{label:"Connect to a block",onPointerDown:e=>pressPlus(e,item)}:undefined}
-          onDoubleClick={()=>item.kind==="model"?setModel3d(item):setViewer(item)}
+          onDoubleClick={()=>item.kind==="model"?setModel3d(item):item.kind==="image"&&canEdit?openInEditor(item):setViewer(item)}
           carrying={drop.hovering&&drag?.kind==="move"&&drag.ids[0]===item.id}
 >
           <WorkbenchMedia kind={item.kind} src={item.kind==="image"?pictureSrc(url(item),item.w*view.zoom,window.devicePixelRatio||1):url(item)} label={item.name??item.kind} onSize={(w,h,src)=>isOriginal(src)&&setPixels(p=>p[item.assetId]?p:{...p,[item.assetId]:`${w} × ${h}`})}>{item.kind==="model"&&<Suspense fallback={null}><OrbitPreview url={url(item)} compact camera={item.camera} onCamera={camera=>change(x=>updateItem<MediaItem>(x,item.id,{camera}))}/></Suspense>}</WorkbenchMedia>
           {drop.overlayFor(item)}
         </WorkbenchFrame></div>;
       })}
-      {sketch?.length?<WorkbenchSketch paths={sketch.map(stroke=>({d:strokePath(stroke.points),width:stroke.width}))}/>:null}
+      {sketch?.length?<WorkbenchSketch paths={sketch.map(stroke=>({d:strokePath(stroke.points),width:stroke.width,ink:stroke.ink}))}/>:null}
     </WorkbenchStage>
     {phoneLink.dialog}
     {materialDialog&&<Dialog open title="Save as material" onClose={()=>setMaterialDialog(null)} footer={<><Button variant="secondary" onClick={()=>setMaterialDialog(null)}>Cancel</Button>
@@ -618,7 +707,7 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
     {(error||state.error||runsError)&&<Notice priority={40} title="The canvas could not do that" actions={<Button variant="secondary" onClick={()=>setError("")}>Dismiss</Button>}>{error||state.error||runsError}</Notice>}
     <MediaViewer open={!!viewer} src={viewer?url(viewer):""} name={viewer?.name??"Picture"} mediaType={viewer?.kind==="video"?"video":"image"} onClose={()=>setViewer(null)} onCrop={canEdit&&viewer?.kind==="image"?cropOnBoard:undefined}/>
     <Dialog open={!!model3d} title={model3d?.name??"3D model"} onClose={()=>setModel3d(null)} footer={<Button onClick={()=>setModel3d(null)}>Close</Button>}>
-      {model3d&&<Suspense fallback={null}><OrbitPreview url={url(model3d)} standalone/></Suspense>}</Dialog>
+      {model3d&&<Suspense fallback={null}><OrbitPreview url={url(model3d)} standalone camera={model3d.camera} onCamera={canEdit?(camera=>change(x=>updateItem<MediaItem>(x,model3d.id,{camera}))):undefined}/></Suspense>}</Dialog>
     <Dialog open={!!details} wide title={details?.name||"Details"} onClose={()=>setDetails(null)} footer={<Button onClick={()=>setDetails(null)}>Close</Button>}>
       {details&&<PictureDetails call={call} workspaceId={workspace.id} item={details} titles={titles} drop={drop.dropOf(details)?.record}/>}</Dialog>
     <Dialog open={help} wide title="Keyboard shortcuts" onClose={()=>setHelp(false)} footer={<Button onClick={()=>setHelp(false)}>Close</Button>}>

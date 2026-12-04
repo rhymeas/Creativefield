@@ -14,9 +14,10 @@ import {Button,SegmentedTabs,WorkbenchMaskOverlay} from "../../ds";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {assetThumbUrl,assetUrl,workspacePath,type Call,type Run,type Worker} from "../api";
 import {firstLevel,firstLevelNow} from "../../image/part-edges";
+import {savePartMap} from "../../image/part-cache";
 import {isMedia,itemById,placeResults,updateItem,type Board,type DropRecord,type MediaItem} from "./board";
 import {uploadAsset} from "./boards-api";
-import {dropRoute,partMaskReady,partMaskUrl,partsAt,prepareDrop,readParts,readPoint,restingAt,sendDrop,warmParts,type DropContext,type PartMap,type PointerSpot,type PreparedDrop} from "./material-drop";
+import {applySwatchToPart,askAgainLater,dropRoute,partMaskReady,partMaskUrl,partsAt,prepareDrop,readParts,readPoint,restingAt,sendDrop,warmParts,type DropContext,type PartMap,type PointerSpot,type PreparedDrop} from "./material-drop";
 import {markedDrops,preparedOf,stitchRun,unmarkDrop} from "./drop-resume";
 import {waitForRun} from "./subject";
 import {dropStageText,stageOfRun,type DropStage} from "./drop-stage";
@@ -30,7 +31,7 @@ type Pending={id:string;target:string;mask?:string;ghost:boolean;/** What it is 
 /** A material let go on a part, waiting for Apply (user 2026-12-02: drops happened by accident). `list` holds SAM's levels
  *  under the point, smallest first; `level` is the one lit, and the Apply bar or Tab widens it to the whole object (a
  *  tray tile is a native drag, which gets no Tab or wheel while it is carried). */
-type Proposal={target:string;map:PartMap;list:number[];level:number;key:string;apply:(part:number,mask:string,whole:boolean)=>void};
+type Proposal={target:string;map:PartMap;list:number[];level:number;key:string;kind?:"material"|"swatch";apply:(part:number,mask:string,whole:boolean)=>void};
 /** A level's name in the Apply bar: SAM sends detail, part and whole; a part map can have more or fewer. */
 export function levelNames(count:number):string[]{
   return Array.from({length:count},(_,i)=>i===count-1?"Whole":i===0&&count>2?"Detail":count>3?`Part ${i}`:"Part");
@@ -51,8 +52,10 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
   call:Call;workspaceId:string;projectId:string;boardId:string;onError:(message:string)=>void;
 }){
   const context:DropContext=useMemo(()=>({call,workspaceId,projectId,threadId:boardId,ready,workers}),[call,workspaceId,projectId,boardId,ready,workers]);
-  /** Rule 26: offered only where this computer can both find a picture's parts and change one. */
-  const can=!!dropRoute("parts",ready,workers)&&!!dropRoute("edit",ready,workers);
+  /** Rule 26: material drop needs part map + edit model; instant swatch recolour needs only the part map. */
+  const canParts=!!dropRoute("parts",ready,workers);
+  const can=canParts&&!!dropRoute("edit",ready,workers);
+  const canColor=canParts;
   const [reads,setReads]=useState<Record<string,Read>>({}),[hover,setHover]=useState<Hover|null>(null),[pending,setPending]=useState<Pending[]>([]);
   const reading=useRef(new Map<string,Promise<PartMap|undefined>>()),chains=useRef(new Map<string,Promise<string>>());
   const [proposal,setProposal]=useState<Proposal|null>(null);
@@ -91,7 +94,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
   }
   /** Read these pictures in the background, one after another (the GPU is one lane). */
   function prefetch(items:readonly MediaItem[]){
-    if(!can)return;
+    if(!canParts)return;
     /* The model moves onto the GPU while the pictures queue up (a carry has started). */
     warmParts(context);lineStopped.current=false;
     for(const item of items){
@@ -100,10 +103,10 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
       line.current=line.current.then(()=>{if(lineStopped.current){lined.current.delete(item.assetId);return undefined;}return read(item.assetId,true);}).catch(()=>undefined);
     }
   }
-  /** A drop's result has the shapes of the picture it changed: it keeps that picture's part map. */
+  /** A drop's result has the shapes of the picture it changed: it keeps that picture's part map (and persists it). */
   function inherit(result:string,from:string){
     const map=reading.current.get(from);if(!map||reading.current.has(result))return;
-    reading.current.set(result,map);void map.then(found=>setReads(r=>({...r,[result]:{state:"ready",map:found}})));
+    reading.current.set(result,map);void map.then(found=>{setReads(r=>({...r,[result]:{state:"ready",map:found}}));if(found)void savePartMap(result,found);});
   }
   /* A picture that lands on the board (uploaded, dropped in, made) is read shortly after; the board as it opened is read
      when a carry starts. */
@@ -144,7 +147,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
 
   /** The pointer (world) is over `target` while a material is carried; undefined when it is over no picture. */
   function over(target:MediaItem|undefined,world:{x:number;y:number}){
-    if(!can||!target||target.kind!=="image"){setHover(null);return;}
+    if(!canParts||!target||target.kind!=="image"){setHover(null);return;}
     void read(target.assetId);
     const u=(world.x-target.x)/target.w,v=(world.y-target.y)/target.h;
     setHover(h=>({target:target.id,u,v,level:h?.target===target.id?h.level:0,stepped:h?.target===target.id&&h.stepped}));
@@ -155,8 +158,10 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
        preview stayed on the coarse part (a head instead of the mask on it, 2026-12-02). */
     if(restingAt(asked.current,{target:target.id,u,v}))return;
     clearTimeout(pointTimer.current);
-    const ask=++pointAsk.current;asked.current={target:target.id,u,v};
-    pointTimer.current=setTimeout(()=>{void readPoint(context,target.assetId,u,v).then(map=>{if(map&&ask===pointAsk.current&&map.count)setPoint({target:target.id,u,v,map});});},70);
+    const ask=++pointAsk.current,spot={target:target.id,u,v};asked.current=spot;
+    pointTimer.current=setTimeout(()=>{void readPoint(context,target.assetId,u,v).then(map=>{
+      if(!map){if(ask===pointAsk.current)askAgainLater(asked,spot);return;}
+      if(ask===pointAsk.current&&map.count)setPoint({target:target.id,u,v,map});});},70);
   }
   /* While carrying: the wheel and Tab widen or narrow the part instead of zooming or moving focus. */
   useEffect(()=>{
@@ -275,6 +280,27 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     return true;
   }
 
+  /** Drop a colour swatch onto a SAM part: instant 60 fps OKLab chromatic transfer (zero GPU run). */
+  async function releaseColor(colorHex:string):Promise<boolean>{
+    const h=hover,precise=active(h);setHover(null);clearTimeout(pointTimer.current);pointAsk.current++;asked.current=null;
+    const target=targetOf(h?.target);if(!h||!target||!canColor)return false;
+    const map=precise?.map??await read(target.assetId),list=precise?.list??(map?partsAt(map,h.u,h.v):[]);
+    const level=!map||!list.length?-1:h.stepped?Math.min(h.level,list.length-1):await firstLevel(assetThumbUrl(workspaceId,target.assetId),map,list);
+    if(!map||level<0){onError("No part of the picture was found there. Drop the swatch on the part itself.");return true;}
+    const key=precise?.key??target.assetId;
+    setProposal({target:target.id,map,list,level,key,kind:"swatch",apply:(part:number)=>void (async()=>{
+      const id=crypto.randomUUID();
+      setPending(prev=>[...prev,{id,target:target.id,ghost:true,stage:{kind:"applying",since:Date.now()}}]);
+      try{
+        const assetId=await applySwatchToPart(context,target.assetId,map,part,colorHex);
+        inherit(assetId,target.assetId);
+        change(b=>placeResults(b,[{runId:`swatch-${assetId}`,blockId:target.id,assetId,kind:"image",aspect:target.w/Math.max(1,target.h),name:`${colorHex} on part`}]));
+      }catch(e){onError((e as Error).message);}
+      finally{setPending(prev=>prev.filter(p=>p.id!==id));}
+    })()});
+    return true;
+  }
+
   /** The drop that made a picture, with the picture it was dropped on. */
   function dropOf(result:MediaItem){
     if(!board||!result.runId)return undefined;
@@ -314,9 +340,10 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     const waiting=pending.filter(p=>p.target===item.id&&!p.ghost).map(p=><WorkbenchMaskOverlay key={p.id} mask={p.mask} photo={assetUrl(workspaceId,item.assetId)} pending stage={{text:dropStageText(p.stage),onCancel:()=>stop(p.id)}}/>);
     if(proposal?.target===item.id){
       const names=levelNames(proposal.list.length);
-      waiting.push(<WorkbenchMaskOverlay key="ask" mask={proposalMask(proposal)} dim label="Apply the material here?"
+      const isSwatch=proposal.kind==="swatch";
+      waiting.push(<WorkbenchMaskOverlay key="ask" mask={proposalMask(proposal)} dim label={isSwatch?"Recolour this part?":"Apply the material here?"}
         actions={<>{names.length>1&&<SegmentedTabs quiet label="Size of the part" value={String(proposal.level)} items={names.map((name,i)=>({id:String(i),label:name}))} onChange={id=>widen(Number(id))}/>}
-          <Button variant="primary" onClick={apply}>Apply</Button><Button onClick={()=>setProposal(null)}>Cancel</Button></>}/>);
+          <Button variant="primary" onClick={apply}>{isSwatch?"Apply (instant)":"Apply"}</Button><Button onClick={()=>setProposal(null)}>Cancel</Button></>}/>);
     }
     if(hover?.target!==item.id)return waiting.length?waiting:null;
     const at={x:hover.u,y:hover.v},read=reads[item.assetId],now=active(hover),list=now?.list??[],part=list.length?list[levelOf(hover,now)]:undefined;
@@ -325,5 +352,5 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
       :<WorkbenchMaskOverlay key="lit" at={at} label="Finding the parts"/>;
     return <>{waiting}{lit}</>;
   }
-  return {can,hovering:!!hover,waiting:pending.filter(p=>p.ghost),stop,prefetch,over,release,cancel:()=>{setHover(null);clearTimeout(pointTimer.current);pointAsk.current++;asked.current=null;},overlayFor,dropOf,rescale};
+  return {can,canColor,hovering:!!hover,waiting:pending.filter(p=>p.ghost),stop,prefetch,over,release,releaseColor,cancel:()=>{setHover(null);clearTimeout(pointTimer.current);pointAsk.current++;asked.current=null;},overlayFor,dropOf,rescale};
 }

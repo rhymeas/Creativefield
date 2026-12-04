@@ -55,7 +55,7 @@
 
 /* The free input at the scale of a studio's main field: a roomy card, the pictures given inside it above the words,
    taller chips and a large Generate. Only the chat sets this; Studio's floating input keeps its size. */
-.ds-thread .ds-commandbar { flex-wrap: wrap; padding: var(--space-4); border-radius: var(--radius-2xl); }
+.ds-thread .ds-commandbar { flex-wrap: wrap; padding: var(--pad-prompt); border-radius: var(--radius-2xl); }
 .ds-thread .ds-commandbar__above { position: static; transform: none; flex-basis: 100%; order: -1; margin-bottom: var(--space-2); }
 .ds-thread .ds-commandbar__input { min-height: calc(52px * var(--ui-scale)); }
 .ds-thread .ds-commandbar__chips .ds-pill--quiet { height: calc(32px * var(--ui-scale)); border-radius: var(--radius-md); }

@@ -36,9 +36,10 @@ ROUTES = (
     ("GET", "/h3take/api/gpu", "gpu"),
     ("POST", "/h3take/api/gpu", "gpu_change"),
     ("POST", "/h3take/api/project/{name}/interpret", "interpret"),
+    ("GET", "/h3take/api/thumb", "thumb"),
 )
 HANDLERS = ("upload_lut", "match_grade", "house_look", "finish", "export_nle", "grade_preview", "open_exports",
-            "ref_packs", "save_ref_pack", "remove_ref_pack", "render_notes", "gpu", "gpu_change", "interpret")
+            "ref_packs", "save_ref_pack", "remove_ref_pack", "render_notes", "gpu", "gpu_change", "interpret", "thumb")
 SAMPLES = (0.2, 0.5, 0.8)    # where in each clip's part on the timeline its colours are measured
 SAMPLE_WIDTH = 96
 
@@ -615,3 +616,20 @@ async def interpret(request):
             live["cf_says"] = says
             api.commit(folder, work, "prompt interpreter", body.get("client"))
     return web.json_response({"lines": says["lines"], "fresh": False})
+
+
+async def thumb(request):
+    """A tile-sized copy of an output picture (cf_thumb.py): ?filename=&subfolder=&w=. The browser keeps it (ETag)."""
+    import asyncio
+    import folder_paths
+    from . import cf_thumb
+    query = request.query
+    path = _api().output_path(query.get("subfolder"), query.get("filename") or "")
+    if not os.path.exists(path):
+        raise web.HTTPNotFound(text="no such picture")
+    try:
+        found = await asyncio.to_thread(cf_thumb.thumb_path, path, cf_thumb.width_for(query.get("w")), folder_paths.get_output_directory())
+    except ValueError as error:
+        raise web.HTTPBadRequest(text=str(error))
+    kind = {".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}[os.path.splitext(found)[1].lower()]
+    return web.FileResponse(found, headers={"Cache-Control": "private, no-cache", "Content-Type": kind})

@@ -1,0 +1,7 @@
+/* SafeZoneOverlay: platform crop dimmed, UI chrome marked, safe area dashed (MediaViewer "Guides"). */
+.ds-viewer__guide { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+.ds-viewer__guide-third { stroke: var(--line-strong); stroke-width: 1; }
+.ds-viewer__guide-dim { fill: var(--site-scrim); }
+.ds-viewer__guide-danger { fill: var(--accent-soft); }
+.ds-viewer__guide-crop { stroke: var(--text-secondary); stroke-width: 1; }
+.ds-viewer__guide-safe { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 3; }

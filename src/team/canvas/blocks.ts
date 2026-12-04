@@ -1,6 +1,7 @@
 /** Canvas mode: what each Workbench block runs. A block never has a model list or a graph of its own:
  *  it names a task of the shared router (`TASKS` / `routeTask`), and its runs come from the same request builders as
  *  the Studio panels (`imageRunBodies`, `videoRunBody`). A model added to a task later appears on the canvas by itself. */
+import {characterSheetControls,characterSheetPrompt} from "../../capabilities/character-sheet";
 import {keyframeModels} from "../keyframe-run";
 import {frameControls} from "../../capabilities/frame-controls";
 import {roleCandidates,roleOf} from "../../capabilities/roles";
@@ -150,10 +151,36 @@ export function swapPrompt(part:string){
   const target=part.trim()||"the main surface of the object";
   return `Replace the material of ${target} in image 1, and only ${target}, with the material shown in image 2: its colour, texture, grain, weave and finish. Every other part of the object keeps its own material and colour. Keep the shape, seams, stitching, proportions, lighting, shadows, camera and everything else of image 1 exactly as they are.`;
 }
-/** Render drawing: how closely the result follows the lines. */
-export const DRAWING_INFLUENCE=[{id:"strict",label:"Strict",words:"Follow the drawing exactly: the same outline, proportions, perspective and every drawn detail."},
-  {id:"balanced",label:"Balanced",words:"Follow the drawing's shape, proportions and perspective; refine and resolve its details."},
-  {id:"loose",label:"Loose",words:"Use the drawing as a loose guide for the idea and composition; design the details freely."}] as const;
+/** Render drawing: how closely the result follows the lines (continuous geometric mapping + prompt strength). */
+export const DRAWING_INFLUENCE=[{id:"strict",label:"Strict (90%)",words:"Follow the drawing exactly: the same outline, proportions, perspective and every drawn detail."},
+  {id:"high",label:"High (75%)",words:"Follow the drawing's silhouette, proportions and major contours closely; refine fine materials and lighting."},
+  {id:"balanced",label:"Balanced (60%)",words:"Follow the drawing's shape, proportions and perspective; refine and resolve its details."},
+  {id:"loose",label:"Loose (30%)",words:"Use the drawing as a loose guide for the idea and composition; design the details freely."}] as const;
+
+export function drawingInfluenceValue(influence:string|number|boolean|undefined):number{
+  if(typeof influence==="number"&&Number.isFinite(influence))return Math.max(0.2,Math.min(1,influence));
+  if(influence==="loose")return 0.3;
+  if(influence==="balanced")return 0.6;
+  if(influence==="high")return 0.75;
+  return 0.9;
+}
+
+/** Map geometric Drawing Influence onto real sampler/control parameters declared by the model manifest. */
+export function drawingInfluenceControls(manifest:Manifest,influence:string|number|boolean|undefined):Record<string,number>{
+  const u=drawingInfluenceValue(influence);
+  const out:Record<string,number>={};
+  const round2=(v:number)=>Math.round(v*100)/100;
+  for(const c of manifest.controls){
+    if(c.id==="denoise")out.denoise=round2(Math.max(0.25,Math.min(0.95,1-0.65*u)));
+    else if(c.id==="control_strength"||c.id==="strength")out[c.id]=round2(Math.max(0.25,Math.min(0.95,0.25+0.7*u)));
+    else if(c.id==="steps"){
+      const min=c.min??2,max=c.max??12,def=Number(c.default??8);
+      if(u>=0.85)out.steps=Math.min(max,Math.max(def,10));
+      else if(u<=0.35)out.steps=Math.max(min,Math.min(def,6));
+    }
+  }
+  return out;
+}
 /** How finished the render is (colour blocking, highlights and shadows, realistic). */
 export const RENDER_FINISH=[{id:"realistic",label:"Realistic",words:"into a photorealistic product render on a clean studio background, with real materials, soft studio light and natural shadows."},
   {id:"shaded",label:"Shaded",words:"into a clean shaded concept rendering: crisp colour on the drawn shapes with highlights and shadows, still an illustration, on a plain background."},
@@ -175,6 +202,21 @@ const COLORWAYS=["a deep navy and off-white colourway","an earthy olive, tan and
 export const FORMS=[{id:"simpler",label:"Simpler"},{id:"complex",label:"More complex"},{id:"organic",label:"More organic"},{id:"geometric",label:"More geometric"},{id:"bolder",label:"Bolder proportions"}] as const;
 const FORM_WORDS:Record<string,string>={simpler:"simpler and more reduced, with fewer parts and cleaner surfaces",complex:"more detailed and complex, with more parts and layered surfaces",organic:"more organic, with flowing curves and soft transitions",geometric:"more geometric, with crisp planes, straight edges and precise radii",bolder:"bolder, with exaggerated proportions and a stronger stance"};
 export const variateCount=(block:Pick<BlockItem,"params">)=>[1,2,4].includes(Number(block.params.count))?Number(block.params.count):2;
+/** Shared-prefix optimization for multi-run Variate batches: keep upstream image encoding & steps identical across
+ *  runs 1..N so ComfyUI reuses encoded latents/VAE features, and skip redundant per-run LLM prompt expansion. */
+export function sharedPrefixControls(
+  manifest:Manifest,
+  base:Record<string,string|number|boolean>,
+  count:number,
+  explicit:Record<string,string|number|boolean>={},
+):Record<string,string|number|boolean>{
+  if(count<=1)return base;
+  const hasImprove=manifest.controls.some(c=>c.id==="improve_prompt");
+  return {
+    ...base,
+    ...(hasImprove&&explicit.improve_prompt===undefined?{improve_prompt:false}:{}),
+  };
+}
 export function variationPrompts(block:Pick<BlockItem,"params">){
   const count=variateCount(block);
   if(block.params.tab==="form"){
@@ -265,7 +307,9 @@ export function blockRunBodies(block:BlockItem,inputs:readonly MediaItem[],manif
     return prompts.flatMap((prompt,index)=>{
       const base=defaultImageDraft(manifest),preset=block.block==="view"?manifest.presets.find(p=>p.id===block.params.view)??manifest.presets[0]:undefined;
       const values=Object.fromEntries(Object.entries(preset?.values??{}).filter((entry):entry is [string,string|number|boolean]=>["string","number","boolean"].includes(typeof entry[1])));
-      const controls={...base.controls,...quick,...values,...(prompt?{prompt}:{}),...(manifest.controls.some(c=>c.id==="seed")?{seed:seedOf(index)}:{}),...(scope.styleKey&&manifest.controls.some(c=>c.id==="style_key")?{style_key:scope.styleKey}:{})};
+      const geo=block.block==="render"?drawingInfluenceControls(manifest,block.params.influence):{};
+      const rawControls={...base.controls,...geo,...quick,...values,...(prompt?{prompt}:{}),...(manifest.controls.some(c=>c.id==="seed")?{seed:seedOf(index)}:{}),...(scope.styleKey&&manifest.controls.some(c=>c.id==="style_key")?{style_key:scope.styleKey}:{})};
+      const controls=sharedPrefixControls(manifest,rawControls,prompts.length,quick);
       return imageRunBodies({projectId:scope.projectId,workerId:scope.workerId,routeId:"local",idempotencyKey:key(index,prompts.length)},manifest,{...base,controls,inputs:wired,...(preset?{presetId:preset.id}:{})}).map(withThread);
     });
   }
@@ -288,7 +332,7 @@ export function blockRunBodies(block:BlockItem,inputs:readonly MediaItem[],manif
 
 /** One run from a picture itself: the task's model, the picture(s) in its
  *  picture inputs, and for the Dropper its fixed instruction. */
-export type PictureAction="upscale"|"cutout"|DropperAspect;
+export type PictureAction="upscale"|"cutout"|"sheet"|DropperAspect;
 export const pictureTask=(action:PictureAction):TaskId=>action==="upscale"?"image.upscale":action==="cutout"?"image.cutout":"image.edit";
 /** Re-render prompt for generative upscaling when the model uses a prompt control with no default (MiniMax H3 Image). */
 export const UPSCALE_PROMPT="Re-render @Image 1 at higher resolution with crisp, natural fine detail and textures. Keep the exact subject, pose, composition, lighting, colours and background unchanged.";
@@ -322,9 +366,10 @@ export function pendingAspect(board:Board,owner:BlockItem|MediaItem,run?:{invoca
 }
 export function pictureRunBodies(action:PictureAction,inputs:readonly MediaItem[],manifest:Manifest,scope:RunScope,
   /** Choices for this run (the upscale's Size), each only where the model has that control. */extra:Record<string,string|number|boolean>={}){
-  const base=defaultImageDraft(manifest),prompt=action==="cutout"?undefined:action==="upscale"?(manifest.controls.some(c=>c.id==="prompt")&&!base.controls.prompt?UPSCALE_PROMPT:undefined):dropperPrompt(action);
+  const base=defaultImageDraft(manifest),prompt=action==="cutout"?undefined:action==="upscale"?(manifest.controls.some(c=>c.id==="prompt")&&!base.controls.prompt?UPSCALE_PROMPT:undefined):action==="sheet"?characterSheetPrompt({hasReference:inputs.length>0}):dropperPrompt(action);
+  const sheet=action==="sheet"?characterSheetControls(manifest):{};
   const own=Object.fromEntries(Object.entries(extra).filter(([id])=>manifest.controls.some(c=>c.id===id)));
-  const controls={...base.controls,...(prompt?{prompt}:{}),...(manifest.controls.some(c=>c.id==="seed")?{seed:scope.seed}:{}),...own};
+  const controls={...base.controls,...sheet,...(prompt?{prompt}:{}),...(manifest.controls.some(c=>c.id==="seed")?{seed:scope.seed}:{}),...own};
   return imageRunBodies({projectId:scope.projectId,workerId:scope.workerId,routeId:"local",idempotencyKey:scope.idempotencyKey},manifest,{...base,controls,inputs:blockInputs(manifest,inputs)}).map(body=>({...body,threadId:scope.threadId}));
 }
 

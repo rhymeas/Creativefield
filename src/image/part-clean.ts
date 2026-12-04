@@ -18,7 +18,14 @@ export const CLEAN={radius:0.12,maxRadius:48,maxGrowth:0.25,ragged:1.35,maxHole:
  *  snaps the boundary to luminance and colour contrast edges instead of blind-blurring corners. */
 export function cleanMask(inside:Uint8Array,width:number,height:number,guide?:Uint8ClampedArray):Uint8Array{
   let x0=width,y0=height,x1=-1,y1=-1,area=0;
-  for(let y=0;y<height;y++)for(let x=0;x<width;x++)if(inside[y*width+x]){area++;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}
+  /* Row by row: the first and last set pixel, then a count between them (each pixel read at most once). */
+  for(let y=0;y<height;y++){
+    const row=y*width;let first=0;while(first<width&&!inside[row+first])first++;
+    if(first===width)continue;
+    let last=width-1;while(!inside[row+last])last--;
+    for(let x=first;x<=last;x++)if(inside[row+x])area++;
+    if(first<x0)x0=first;if(last>x1)x1=last;if(y<y0)y0=y;y1=y;
+  }
   if(!area)return inside.slice();
   let r=Math.min(CLEAN.maxRadius,Math.round(CLEAN.radius*Math.min(x1-x0+1,y1-y0+1)));
   const k=Math.min(CLEAN.maxSmooth,Math.round(CLEAN.smooth*Math.min(x1-x0+1,y1-y0+1)));
@@ -27,7 +34,7 @@ export function cleanMask(inside:Uint8Array,width:number,height:number,guide?:Ui
   /* Work in the part's box with room for the closing, guided filter and smoothing, clipped to the picture (a part on the edge stays on it). */
   const pad=Math.max(r,g+band,2*k)+2,bx=Math.max(0,x0-pad),by=Math.max(0,y0-pad),bw=Math.min(width,x1+pad+1)-bx,bh=Math.min(height,y1+pad+1)-by;
   const box=new Uint8Array(bw*bh);
-  for(let y=0;y<bh;y++)for(let x=0;x<bw;x++)box[y*bw+x]=inside[(by+y)*width+bx+x];
+  for(let y=0;y<bh;y++)box.set(inside.subarray((by+y)*width+bx,(by+y)*width+bx+bw),y*bw);
   let shape=box;
   /* Ragged is judged at a fine scale (a quarter of the radius): fraying loses much of its edge to a small closing, a clean
      outline with a loop or a waist hardly any. */
@@ -52,7 +59,7 @@ export function cleanMask(inside:Uint8Array,width:number,height:number,guide?:Ui
   shape=fillHoles(shape,bw,bh,area*CLEAN.maxHole);
   shape=dropSpecks(shape,bw,bh,CLEAN.minPiece);
   const out=new Uint8Array(width*height);
-  for(let y=0;y<bh;y++)for(let x=0;x<bw;x++)out[(by+y)*width+bx+x]=shape[y*bw+x];
+  for(let y=0;y<bh;y++)out.set(shape.subarray(y*bw,y*bw+bw),(by+y)*width+bx);
   return out;
 }
 
@@ -156,14 +163,35 @@ function outlineLength(on:Uint8Array,w:number,h:number){
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){const p=y*w+x;if(x+1<w&&on[p]!==on[p+1])n++;if(y+1<h&&on[p]!==on[p+w])n++;}
   return n;
 }
-/** Dilate then erode by `r` (exact distances): gaps narrower than 2r close, the outline elsewhere stays. */
+/** Dilate then erode by `r` (exact distances): gaps narrower than 2r close, the outline elsewhere stays. A pixel's
+ *  nearest part pixel always has an off 4-neighbour (the step towards it would be nearer), so discs stamped around the
+ *  outline's pixels give the same sets as distance maps of the whole box, at a fraction of the cost; a long ragged
+ *  outline with a large radius would stamp more than the maps cost and takes them instead. */
 function close(on:Uint8Array,w:number,h:number,r:number){
-  const toPart=edt2d(on,w,h),grown=new Uint8Array(w*h);
-  for(let i=0;i<grown.length;i++)grown[i]=toPart[i]<=r?1:0;
-  const outside=new Uint8Array(w*h);for(let i=0;i<outside.length;i++)outside[i]=grown[i]?0:1;
-  const toOutside=edt2d(outside,w,h),closed=new Uint8Array(w*h);
-  for(let i=0;i<closed.length;i++)closed[i]=grown[i]&&toOutside[i]>r?1:0;
-  return closed;
+  const rim=new Uint8Array(w*h);let runs=0;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const p=y*w+x;
+    if(on[p]!==0&&((x>0&&on[p-1]===0)||(x<w-1&&on[p+1]===0)||(y>0&&on[p-w]===0)||(y<h-1&&on[p+w]===0))){rim[p]=1;if(!x||!rim[p-1])runs++;}
+  }
+  if(runs*(2*r+1)*4<w*h){
+    const grown=discs(rim,w,h,r);for(let i=0;i<grown.length;i++)if(on[i]!==0)grown[i]=1;
+    rim.fill(0);
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      const p=y*w+x;
+      if(!grown[p]&&((x>0&&grown[p-1])||(x<w-1&&grown[p+1])||(y>0&&grown[p-w])||(y<h-1&&grown[p+w])))rim[p]=1;
+    }
+    const nearOutside=discs(rim,w,h,r);for(let i=0;i<grown.length;i++)if(nearOutside[i])grown[i]=0;
+    return grown;
+  }
+  return closeByMaps(on,w,h,r);
+}
+function closeByMaps(on:Uint8Array,w:number,h:number,r:number){
+  const toPart=edt2d(on,w,h),outside=new Uint8Array(w*h);
+  for(let i=0;i<outside.length;i++)outside[i]=toPart[i]<=r?0:1;
+  const toOutside=edt2d(outside,w,h);
+  /* The grown mask is no longer needed: reuse its buffer for the result. */
+  for(let i=0;i<outside.length;i++)outside[i]=!outside[i]&&toOutside[i]>r?1:0;
+  return outside;
 }
 
 /** Two box blurs of radius `k` each way (about a Gaussian), cut at half: bumps and notches narrower than about 2k go,
@@ -199,17 +227,21 @@ function boxMean(src:Float32Array,dst:Float32Array,w:number,h:number,r:number,tm
       if(out>=0)sum-=src[row+out];if(into<w)sum+=src[row+into];
     }
   }
-  for(let x=0;x<w;x++){
-    let sum=0;const end=Math.min(r,h-1);
-    for(let y=0;y<=end;y++)sum+=tmp[y*w+x];
-    for(let y=0;y<h;y++){
-      const lo=Math.max(0,y-r),hi=Math.min(h-1,y+r);
-      dst[y*w+x]=sum/(hi-lo+1);
-      const out=y-r,into=y+r+1;
-      if(out>=0)sum-=tmp[out*w+x];if(into<h)sum+=tmp[into*w+x];
-    }
+  /* The vertical pass row by row, a running sum per column: the same additions in the same order as walking each column,
+     so the same result, but read in memory order (walking columns made this the slowest part of the snap). */
+  if(columnSums.length<w)columnSums=new Float64Array(w);
+  const col=columnSums;col.fill(0,0,w);
+  const end=Math.min(r,h-1);
+  for(let y=0;y<=end;y++){const row=y*w;for(let x=0;x<w;x++)col[x]+=tmp[row+x];}
+  for(let y=0;y<h;y++){
+    const lo=Math.max(0,y-r),hi=Math.min(h-1,y+r),count=hi-lo+1,row=y*w;
+    for(let x=0;x<w;x++)dst[row+x]=col[x]/count;
+    const out=y-r,into=y+r+1;
+    if(out>=0){const o=out*w;for(let x=0;x<w;x++)col[x]-=tmp[o+x];}
+    if(into<h){const o=into*w;for(let x=0;x<w;x++)col[x]+=tmp[o+x];}
   }
 }
+let columnSums=new Float64Array(0);
 /** Confidence-weighted RGB guided filter inside `band` pixels of SAM's outline: snaps to photo contrast edges and preserves corners. */
 function guidedSnap(shape:Uint8Array,guide:Uint8ClampedArray,fullWidth:number,bx:number,by:number,bw:number,bh:number,radius:number,band:number):Uint8Array{
   const total=bw*bh,boundary=new Uint8Array(total);
@@ -217,26 +249,23 @@ function guidedSnap(shape:Uint8Array,guide:Uint8ClampedArray,fullWidth:number,bx
     const p=y*bw+x,v=shape[p];
     if((x>0&&shape[p-1]!==v)||(x<bw-1&&shape[p+1]!==v)||(y>0&&shape[p-bw]!==v)||(y<bh-1&&shape[p+bw]!==v))boundary[p]=1;
   }
-  const dist=edt2d(boundary,bw,bh);
-  const ir=new Float32Array(total),ig=new Float32Array(total),ib=new Float32Array(total);
-  for(let y=0;y<bh;y++){
-    const srcRow=(by+y)*fullWidth+bx,dstRow=y*bw;
-    for(let x=0;x<bw;x++){const s=(srcRow+x)*4,d=dstRow+x;ir[d]=guide[s]/255;ig[d]=guide[s+1]/255;ib[d]=guide[s+2]/255;}
-  }
+  const near=discs(boundary,bw,bh,band);
+  /* The guide's channels as 0..1, read through a table (the same Float32 values a full-size copy would hold): only the
+     pixels near the outline and the half-size copy need them. */
+  const level=unitLevels,at=(x:number,y:number)=>((by+y)*fullWidth+bx+x)*4;
   const sub=Math.max(bw,bh)>512?2:1,sw=Math.ceil(bw/sub),sh=Math.ceil(bh/sub),rs=Math.max(2,Math.round(radius/sub)),n=sw*sh;
-  let sr:Float32Array,sg:Float32Array,sb:Float32Array;
+  const sr=new Float32Array(n),sg=new Float32Array(n),sb=new Float32Array(n);
   if(sub===1){
-    sr=ir;sg=ig;sb=ib;
+    for(let y=0;y<bh;y++)for(let x=0;x<bw;x++){const s=at(x,y),d=y*bw+x;sr[d]=level[guide[s]];sg[d]=level[guide[s+1]];sb[d]=level[guide[s+2]];}
   }else{
-    sr=new Float32Array(n);sg=new Float32Array(n);sb=new Float32Array(n);
     for(let sy=0;sy<sh;sy++){
-      const y0=sy*2,y1=Math.min(bh-1,y0+1),r0=y0*bw,r1=y1*bw;
+      const y0=sy*2,y1=Math.min(bh-1,y0+1);
       for(let sx=0;sx<sw;sx++){
         const x0=sx*2,x1=Math.min(bw-1,x0+1),d=sy*sw+sx;
-        const a=r0+x0,b=r0+x1,c=r1+x0,e=r1+x1;
-        sr[d]=(ir[a]+ir[b]+ir[c]+ir[e])*0.25;
-        sg[d]=(ig[a]+ig[b]+ig[c]+ig[e])*0.25;
-        sb[d]=(ib[a]+ib[b]+ib[c]+ib[e])*0.25;
+        const a=at(x0,y0),b=at(x1,y0),c=at(x0,y1),e=at(x1,y1);
+        sr[d]=(level[guide[a]]+level[guide[b]]+level[guide[c]]+level[guide[e]])*0.25;
+        sg[d]=(level[guide[a+1]]+level[guide[b+1]]+level[guide[c+1]]+level[guide[e+1]])*0.25;
+        sb[d]=(level[guide[a+2]]+level[guide[b+2]]+level[guide[c+2]]+level[guide[e+2]])*0.25;
       }
     }
   }
@@ -285,7 +314,7 @@ function guidedSnap(shape:Uint8Array,guide:Uint8ClampedArray,fullWidth:number,bx
       const fy=sub===1?y:Math.max(0,Math.min(sh-1,(y-0.5)*0.5)),y0=Math.floor(fy),y1=Math.min(sh-1,y0+1),ty=fy-y0;
       for(let x=0;x<bw;x++){
         const i=y*bw+x;
-        if(dist[i]>band)continue;
+        if(!near[i])continue;
         let ar:number,ag:number,ab:number,b:number,w:number;
         if(sub===1){ar=mwar[i];ag=mwag[i];ab=mwab[i];b=mwb[i];w=mw[i];}
         else{
@@ -298,36 +327,79 @@ function guidedSnap(shape:Uint8Array,guide:Uint8ClampedArray,fullWidth:number,bx
           ab=mwab[i00]*w00+mwab[i10]*w10+mwab[i01]*w01+mwab[i11]*w11;
           b=mwb[i00]*w00+mwb[i10]*w10+mwb[i01]*w01+mwb[i11]*w11;
         }
-        if(w>1e-4)out[i]=(ar*ir[i]+ag*ig[i]+ab*ib[i]+b)/w>=0.5?1:0;
+        const s=at(x,y);
+        if(w>1e-4)out[i]=(ar*level[guide[s]]+ag*level[guide[s+1]]+ab*level[guide[s+2]]+b)/w>=0.5?1:0;
       }
     }
   }
-  for(const piece of pieces(out,bw,bh,1))if(!piece.pixels.some(p=>shape[p]===1))for(const p of piece.pixels)out[p]=0;
+  dropNewPieces(out,shape,bw,bh);
   return out;
 }
-/** Pieces of `value` pixels, 4-connected: each piece's pixels and whether it touches the box's edge. */
-function pieces(mask:Uint8Array,w:number,h:number,value:0|1){
-  const seen=new Uint8Array(w*h),found:{pixels:number[];edge:boolean}[]=[];
-  for(let start=0;start<mask.length;start++){
-    if(mask[start]!==value||seen[start])continue;
-    const pixels:number[]=[],stack=[start];seen[start]=1;let edge=false;
-    while(stack.length){
-      const p=stack.pop()!,x=p%w,y=(p-x)/w;pixels.push(p);
-      if(x===0||y===0||x===w-1||y===h-1)edge=true;
-      const near=[x>0?p-1:-1,x<w-1?p+1:-1,y>0?p-w:-1,y<h-1?p+w:-1];
-      for(const q of near)if(q>=0&&!seen[q]&&mask[q]===value){seen[q]=1;stack.push(q);}
+/** `v / 255` as Float32, for v = 0..255. */
+const unitLevels=Float32Array.from({length:256},(_,v)=>v/255);
+/** Pixels within `r` (exact Euclidean, the same set as edt2d(seeds) <= r) of a seed pixel: a disc stamped around each
+ *  run of seeds in a row, one fill per disc row (the discs of a run's pixels join into one span per row). */
+function discs(seeds:Uint8Array,w:number,h:number,r:number){
+  const near=new Uint8Array(w*h),half=new Int32Array(r+1),r2=r*r;
+  for(let dy=0;dy<=r;dy++){let hw=Math.floor(Math.sqrt(r2-dy*dy));while(hw*hw+dy*dy>r2)hw--;while((hw+1)*(hw+1)+dy*dy<=r2)hw++;half[dy]=hw;}
+  for(let y=0;y<h;y++){
+    const row=y*w;
+    for(let x=0;x<w;x++){
+      if(!seeds[row+x])continue;
+      let end=x;while(end+1<w&&seeds[row+end+1])end++;
+      for(let yy=Math.max(0,y-r),last=Math.min(h-1,y+r);yy<=last;yy++){
+        const hw=half[yy>y?yy-y:y-yy],at=yy*w;near.fill(1,at+Math.max(0,x-hw),at+Math.min(w-1,end+hw)+1);
+      }
+      x=end;
     }
-    found.push({pixels,edge});
   }
-  return found;
+  return near;
+}
+/** A piece the snap made that holds none of SAM's part goes. Such a piece is all added pixels (on now, off in `shape`),
+ *  so only those are walked: a group of added pixels touching a pixel on in both belongs to a piece with SAM's part in it
+ *  and stays (the same 4-connected pieces as labelling the whole mask, without walking the part itself). */
+function dropNewPieces(out:Uint8Array,shape:Uint8Array,w:number,h:number){
+  const total=w*h,seen=new Uint8Array(total),group:number[]=[];
+  for(let start=0;start<total;start++){
+    if(out[start]!==1||shape[start]===1||seen[start])continue;
+    group.length=0;group.push(start);seen[start]=1;let kept=false;
+    for(let k=0;k<group.length;k++){
+      const p=group[k],x=p%w;
+      const look=(q:number)=>{if(out[q]!==1)return;if(shape[q]===1){kept=true;return;}if(!seen[q]){seen[q]=1;group.push(q);}};
+      if(x>0)look(p-1);if(x<w-1)look(p+1);if(p>=w)look(p-w);if(p<total-w)look(p+w);
+    }
+    if(!kept)for(const p of group)out[p]=0;
+  }
+}
+/** Pieces of `value` pixels, 4-connected, as labels (0: not `value`; 1..count: the piece), with each piece's size and
+ *  whether it touches the box's edge. Typed arrays and one
+ *  shared stack: a 1024 part's background is one piece of most of the box, and building it as a list of pixels made
+ *  this the slowest step of cleanMask (the 1024 snap test missed its 250 ms, 2026-12-03). */
+function pieces(mask:Uint8Array,w:number,h:number,value:0|1){
+  const total=w*h,label=new Int32Array(total),stack=new Int32Array(total),size=[0],edge=[false];
+  for(let start=0;start<total;start++){
+    if(mask[start]!==value||label[start])continue;
+    const id=size.length;let top=0,n=0,onEdge=false;stack[top++]=start;label[start]=id;
+    while(top){
+      const p=stack[--top],x=p%w;n++;
+      if(x===0||p<w||x===w-1||p>=total-w)onEdge=true;
+      if(x>0&&!label[p-1]&&mask[p-1]===value){label[p-1]=id;stack[top++]=p-1;}
+      if(x<w-1&&!label[p+1]&&mask[p+1]===value){label[p+1]=id;stack[top++]=p+1;}
+      if(p>=w&&!label[p-w]&&mask[p-w]===value){label[p-w]=id;stack[top++]=p-w;}
+      if(p<total-w&&!label[p+w]&&mask[p+w]===value){label[p+w]=id;stack[top++]=p+w;}
+    }
+    size.push(n);edge.push(onEdge);
+  }
+  return {label,size,edge};
 }
 function fillHoles(on:Uint8Array,w:number,h:number,maxPixels:number){
-  const out=on.slice();
-  for(const hole of pieces(on,w,h,0))if(!hole.edge&&hole.pixels.length<=maxPixels)for(const p of hole.pixels)out[p]=1;
+  const out=on.slice(),{label,size,edge}=pieces(on,w,h,0);
+  for(let p=0;p<out.length;p++){const id=label[p];if(id&&!edge[id]&&size[id]<=maxPixels)out[p]=1;}
   return out;
 }
 function dropSpecks(on:Uint8Array,w:number,h:number,minShare:number){
-  const found=pieces(on,w,h,1),largest=Math.max(0,...found.map(piece=>piece.pixels.length)),out=on.slice();
-  for(const piece of found)if(piece.pixels.length<largest*minShare)for(const p of piece.pixels)out[p]=0;
+  const {label,size}=pieces(on,w,h,1),out=on.slice();let largest=0;
+  for(let id=1;id<size.length;id++)if(size[id]>largest)largest=size[id];
+  for(let p=0;p<out.length;p++){const id=label[p];if(id&&size[id]<largest*minShare)out[p]=0;}
   return out;
 }

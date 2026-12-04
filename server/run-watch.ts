@@ -16,7 +16,7 @@ export type DevelopFrame={preview:Buffer;contentType:"image/jpeg"|"image/png";va
 export const MAX_DEVELOP_PREVIEW_BYTES=4*1024*1024;
 
 /** Follows one run's ComfyUI socket: previews and progress into `develop`, and every message as a sign of life. */
-export function watchDevelopSocket(run:any,worker:any,develop:Map<string,DevelopFrame>,sockets:Map<string,WebSocket>,sign:(runId:string)=>void):void{
+export function watchDevelopSocket(run:any,worker:any,develop:Map<string,DevelopFrame>,sockets:Map<string,WebSocket>,sign:(runId:string)=>void,onUpdate?:(runId:string)=>void):void{
   // SDK jobs are submitted by the local proxy with its own client id; the app
   // cannot attach the native run preview socket reliably, so those runs keep
   // the honest skeleton/no-preview state instead of a guessed socket.
@@ -44,6 +44,7 @@ export function watchDevelopSocket(run:any,worker:any,develop:Map<string,Develop
       const value=typeof data.value==="number"?data.value:null,max=typeof data.max==="number"?data.max:null,node=typeof data.node==="string"?data.node:null;
       const prior=develop.get(run.id);
       develop.set(run.id,prior?{...prior,value,max,node,updatedAt:Date.now()}:{preview:Buffer.alloc(0),contentType:"image/jpeg",value,max,node,seq:0,updatedAt:Date.now()});
+      onUpdate?.(run.id);
       return;
     }
     const bytes=Buffer.isBuffer(raw)?raw:Buffer.from(raw as ArrayBuffer);
@@ -58,6 +59,7 @@ export function watchDevelopSocket(run:any,worker:any,develop:Map<string,Develop
       value:prior?.value??null,max:prior?.max??null,node:prior?.node??null,
       seq:(prior?.seq??0)+1,updatedAt:Date.now(),
     });
+    onUpdate?.(run.id);
   });
   socket.on("close",()=>{if(current())sockets.delete(run.id);});
   socket.on("error",()=>{if(current())sockets.delete(run.id);});

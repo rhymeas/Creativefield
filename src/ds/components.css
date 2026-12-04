@@ -285,14 +285,14 @@
   transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
 }
 .ds-prompt--compact { min-height: 0; }
-.ds-prompt.ds-prompt--compact textarea { min-height: calc(var(--lh-sm) * 2); max-height: calc(var(--lh-sm) * 4); }
+.ds-prompt.ds-prompt--compact textarea { min-height: calc(var(--lh-sm) * 2 + var(--pad-prompt)); max-height: calc(var(--lh-sm) * 4 + var(--pad-prompt)); }
 .ds-prompt:hover { background: var(--surface-control-hover); }
 .ds-prompt:focus-within { border-color: var(--accent-ring); background: var(--surface-control); }
-.ds-prompt__head { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-inline); padding: var(--pad-field) var(--pad-field) var(--space-2); }
+.ds-prompt__head { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-inline); padding: var(--pad-prompt) var(--pad-prompt) var(--space-2); }
 .ds-prompt__label { margin: 0; font-size: var(--text-xs); line-height: var(--lh-xs); font-weight: var(--weight-medium); color: var(--text-secondary); }
 .ds-prompt textarea {
-  flex: none; min-height: calc(var(--lh-sm) * 3); max-height: calc(var(--lh-sm) * var(--prompt-max-lines)); resize: none; overflow-y: auto; field-sizing: content;
-  padding: 0 var(--pad-field) var(--pad-field);
+  flex: none; min-height: calc(var(--lh-sm) * 3 + var(--pad-prompt)); max-height: calc(var(--lh-sm) * var(--prompt-max-lines) + var(--pad-prompt)); resize: none; overflow-y: auto; field-sizing: content;
+  padding: 0 var(--pad-prompt) var(--pad-prompt);
   background: transparent; border: 0; outline: 0;
   font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: var(--weight-regular);
   color: var(--text-primary);
@@ -302,7 +302,7 @@
 .ds-prompt__editor textarea { display: block; position: relative; z-index: 1; width: 100%; }
 .ds-prompt__editor--tokens textarea,
 .ds-prompt__highlight { font-family: inherit; white-space: pre-wrap; overflow-wrap: break-word; scrollbar-gutter: stable; }
-.ds-prompt__highlight { position: absolute; inset: 0; z-index: 0; overflow: hidden; padding: 0 var(--pad-field) var(--pad-field); pointer-events: none; font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: var(--weight-regular); color: var(--text-primary); }
+.ds-prompt__highlight { position: absolute; inset: 0; z-index: 0; overflow: hidden; padding: 0 var(--pad-prompt) var(--pad-prompt); pointer-events: none; font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: var(--weight-regular); color: var(--text-primary); }
 .ds-prompt__highlight mark { border-radius: var(--radius-xs); background: var(--accent-soft); color: var(--accent); }
 /* Keep the styled mention layer (blue @Image tokens) visible at all times, also while typing; the
    native text stays transparent so the two layers never double-draw. Caret and selection stay native. */
@@ -315,12 +315,15 @@
 .ds-prompt--label-outside:focus-within { gap: var(--space-2); background: transparent; border-color: transparent; border-radius: 0; }
 .ds-prompt--label-outside .ds-prompt__head { padding: 0; }
 .ds-prompt--label-outside textarea {
-  padding: var(--pad-field);
+  min-height: calc(var(--lh-sm) * 3 + 2 * var(--pad-prompt));
+  max-height: calc(var(--lh-sm) * var(--prompt-max-lines) + 2 * var(--pad-prompt));
+  padding: var(--pad-prompt);
   border: 1px solid var(--line-input);
   border-radius: var(--radius-xl);
   background: var(--surface-input);
   transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
 }
+.ds-prompt--label-outside.ds-prompt--compact textarea { min-height: calc(var(--lh-sm) * 2 + 2 * var(--pad-prompt)); max-height: calc(var(--lh-sm) * 4 + 2 * var(--pad-prompt)); }
 .ds-prompt--label-outside textarea:hover { background: var(--surface-control-hover); }
 .ds-prompt--label-outside textarea:focus { border-color: var(--accent-ring); background: var(--surface-control); }
 .ds-prompt__modal { width: 100%; box-sizing: border-box; min-height: calc(var(--panel-w) * 1.45); resize: vertical; padding: var(--pad-modal-field); border-radius: var(--radius-xl); background: var(--surface-control); border: 1px solid var(--line-hairline); font-size: var(--text-md); line-height: var(--lh-md); color: var(--text-primary); outline: 0; }
@@ -335,7 +338,7 @@
 .ds-promptgroup .ds-prompt, .ds-promptgroup .ds-prompt:hover, .ds-promptgroup .ds-prompt:focus-within { background: transparent; border: 0; border-radius: 0; }
 .ds-promptgroup .ds-prompt { min-height: 0; }
 .ds-promptgroup .ds-prompt + .ds-prompt { border-top: 1px solid var(--line-hairline); }
-.ds-prompt__tools { display: flex; align-items: center; gap: var(--gap-inline); padding: 0 var(--pad-field) var(--pad-field); flex-wrap: wrap; }
+.ds-prompt__tools { display: flex; align-items: center; gap: var(--gap-inline); padding: 0 var(--pad-prompt) var(--pad-prompt); flex-wrap: wrap; }
 /* The header nudge of .ds-prompt .ds-iconbtn is for the head only; in the tool row an icon sits on the line of its button. */
 .ds-prompt__tools .ds-iconbtn { margin-top: 0; }
 
@@ -1810,6 +1813,7 @@ button.ds-thumb__art:disabled { opacity: 0.45; cursor: not-allowed; }
 .ds-viewer__image[data-zoomed] { cursor:grab; touch-action:none; user-select:none; overflow:hidden; }
 .ds-viewer__image[data-zoomed]:active { cursor:grabbing; }
 .ds-viewer__crop { position:absolute; border:1px dashed var(--text-primary); box-shadow:0 0 0 100vmax var(--surface-overlay); pointer-events:none; }
+.ds-viewer__videowrap { position: relative; display: flex; overflow: hidden; border-radius: var(--radius-xl); }
 .ds-viewer__hint { align-self:center; padding:var(--space-2) var(--space-3); border-radius:var(--radius-lg); background:var(--surface-control); font-size:var(--text-sm); line-height:var(--lh-sm); color:var(--text-secondary); }
 .ds-resulttile__actions .ds-iconbtn,.ds-mediacard__overlay .ds-iconbtn { background:var(--surface-control); }
 .ds-viewer__frame:hover .ds-viewer__actions, .ds-viewer:focus-within .ds-viewer__actions { opacity: 1; }
@@ -1833,11 +1837,11 @@ button.ds-thumb__art:disabled { opacity: 0.45; cursor: not-allowed; }
 .ds-density__value { min-width: 1ch; text-align: right; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 
 /* â”€â”€ Command bar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
-.ds-commandbar { animation: ds-glow 5s ease-in-out infinite; position: fixed; z-index: 40; bottom: var(--space-5); left: 50%; transform: translateX(-50%); width: min(calc(860px * var(--ui-scale)), calc(100vw - 2 * var(--pad-page-x))); display: flex; align-items: stretch; gap: var(--space-2); padding: var(--space-2); border-radius: var(--radius-2xl); background: var(--surface-panel); box-shadow: var(--shadow-pop), inset 0 0 0 1px var(--line-soft); }
+.ds-commandbar { animation: ds-glow 5s ease-in-out infinite; position: fixed; z-index: 40; bottom: var(--space-5); left: 50%; transform: translateX(-50%); width: min(calc(860px * var(--ui-scale)), calc(100vw - 2 * var(--pad-page-x))); display: flex; align-items: stretch; gap: var(--space-2); padding: var(--pad-prompt); border-radius: var(--radius-2xl); background: var(--surface-panel); box-shadow: var(--shadow-pop), inset 0 0 0 1px var(--line-soft); }
 .ds-commandbar--inline { position: relative; bottom: auto; left: auto; transform: none; width: 100%; max-width: calc(860px * var(--ui-scale)); z-index: auto; }
 .ds-commandbar:focus-within { animation: none; box-shadow: var(--shadow-pop), 0 0 0 1px var(--accent), 0 0 36px var(--accent-soft), 0 0 80px var(--accent-soft); }
-.ds-commandbar__main { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-1); padding: 0 0 0 var(--space-2); }
-.ds-commandbar__input { width: 100%; resize: none; border: 0; outline: 0; background: transparent; padding: var(--space-1) 0; font: inherit; font-size: var(--text-md); line-height: var(--lh-md); color: var(--text-primary); max-height: calc(var(--lh-md) * 4 + 2 * var(--space-1)); overflow-y: auto; }
+.ds-commandbar__main { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-3); padding: 0; }
+.ds-commandbar__input { width: 100%; resize: none; border: 0; outline: 0; background: transparent; padding: 0; font: inherit; font-size: var(--text-md); line-height: var(--lh-md); color: var(--text-primary); max-height: calc(var(--lh-md) * 4); overflow-y: auto; }
 .ds-commandbar__input::placeholder { color: var(--text-placeholder); }
 .ds-commandbar__row { display: flex; align-items: flex-end; gap: var(--space-2); }
 .ds-commandbar__chips { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
@@ -1946,15 +1950,17 @@ button.ds-castcard__main { cursor: pointer; }
 .ds-droptarget--wrap[data-over] > :not(.ds-droptarget__label) { opacity: .3; transition: opacity var(--dur-fast) var(--ease); }
 .ds-droptarget--wrap[data-over]::after { content: ""; position: absolute; inset: 0; z-index: 3; pointer-events: none; border: 1px dashed var(--accent); border-radius: inherit; background: var(--accent-soft); }
 /* CommandBar with `drop`: the card keeps its own layout and never dims while a run is busy. */
-.ds-commandbar__main.ds-droptarget--wrap { display: flex; padding: 0 0 0 var(--space-2); border-radius: inherit; }
+.ds-commandbar__main.ds-droptarget--wrap { display: flex; padding: 0; border-radius: inherit; }
 .ds-commandbar__main.ds-droptarget[data-disabled] { opacity: 1; }
 /* Boxed: one composer box one step lighter than its dock (FotoField Modify): references, words and actions
    sit inside it, the prompt has no box of its own; focus lights the box's outline. */
-.ds-droptarget--boxed { background: var(--surface-control); box-shadow: inset 0 0 0 1px var(--line-soft); transition: box-shadow var(--dur-fast) var(--ease); }
+.ds-droptarget--boxed { padding: var(--pad-prompt); background: var(--surface-control); box-shadow: inset 0 0 0 1px var(--line-soft); transition: box-shadow var(--dur-fast) var(--ease); }
 .ds-droptarget--boxed:focus-within { box-shadow: inset 0 0 0 1px var(--accent-ring); }
 .ds-droptarget--boxed .ds-prompt, .ds-droptarget--boxed .ds-prompt:hover, .ds-droptarget--boxed .ds-prompt:focus-within { background: transparent; border-color: transparent; }
 /* Text and its highlight layer share one padding, so the caret stays on the drawn text. */
 .ds-droptarget--boxed .ds-prompt :is(textarea, .ds-prompt__highlight) { padding: 0; }
+.ds-droptarget--boxed .ds-prompt textarea { min-height: calc(var(--lh-sm) * 3); max-height: calc(var(--lh-sm) * var(--prompt-max-lines)); }
+.ds-droptarget--boxed .ds-prompt.ds-prompt--compact textarea { min-height: calc(var(--lh-sm) * 2); max-height: calc(var(--lh-sm) * 4); }
 .ds-droptarget--wrap > .ds-droptarget__label { position: absolute; inset: 0 0 auto; z-index: 4; pointer-events: none; padding: var(--space-5) var(--space-3) 0; text-align: center; font-weight: var(--weight-medium); color: var(--text-primary); }
 .ds-droptarget__label { font-size: var(--text-sm); color: var(--text-secondary); }
 /* A drop target that holds a media slot or card only takes the drop; the media draws the box it sits in. */
@@ -2160,13 +2166,6 @@ button.ds-castcard__main { cursor: pointer; }
 .ds-orbit-preview:active { cursor: grabbing; }
 @media (prefers-reduced-motion: reduce) { .ds-campath__frame img { animation: none; } }
 
-/* Compare strip: inputs then the result, the result a little larger. */
-.ds-comparestrip { display: grid; gap: var(--space-2); align-items: end; }
-.ds-comparestrip__item { margin: 0; display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
-.ds-comparestrip__item img { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; display: block; border-radius: var(--radius-md); background: var(--surface-page); border: 1px solid var(--line-hairline); }
-.ds-comparestrip__item[data-result] img { border-color: var(--accent-ring); }
-.ds-comparestrip__item figcaption { font-size: var(--text-2xs); line-height: var(--lh-2xs); color: var(--text-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
 
 /* HowItWorks, compact: inside a panel, beside the controls it explains. */
 .ds-howto--compact { max-width: none; margin: 0; padding: 0; }
@@ -2347,7 +2346,7 @@ button.ds-castcard__main { cursor: pointer; }
 .cf-editor-ai-actions .ds-btn { min-width: 0; padding-inline: 10px; font-size: var(--text-xs); white-space: nowrap; }
 .cf-editor-ai-actions .cf-modify-reference { min-width: 0; }
 .ds-prompt--label-outside .ds-prompt__editor--tokens { border-radius: var(--radius-xl); background: var(--surface-input); }
-.ds-prompt--label-outside .ds-prompt__editor--tokens .ds-prompt__highlight { padding: var(--pad-field); border: 1px solid transparent; }
+.ds-prompt--label-outside .ds-prompt__editor--tokens .ds-prompt__highlight { padding: var(--pad-prompt); border: 1px solid transparent; }
 .ds-prompt--label-outside .ds-prompt__editor--tokens textarea,
 .ds-prompt--label-outside .ds-prompt__editor--tokens textarea:hover,
 .ds-prompt--label-outside .ds-prompt__editor--tokens textarea:focus { background: transparent; }

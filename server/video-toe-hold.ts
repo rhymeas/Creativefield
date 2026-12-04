@@ -1,0 +1,174 @@
+import {spawn} from "node:child_process";
+import {mkdtemp, rmdir, unlink} from "node:fs/promises";
+import {dirname, join} from "node:path";
+import {ffmpegPath, probeMedia, runTool, streamsOfType} from "./audio-processing-validation";
+
+/** Toe hold for H3 video (user 2026-12-04: "the blacks are coming back and the natural look dissolves").
+ *
+ *  H3 clips open with soft, natural shadows and then sink back into crushed black while the colour hold keeps the mean
+ *  in place: measured on eight HyperFlow Upscale results (2026-12-01/02) the first second had 0 % pure black and the
+ *  last 7-15 % (8a8b9851 0 -> 15.5 %, 7756739d 0 -> 8.3 %, b00434d2 0 -> 7.1 %), mean luma unchanged. ColorTransfer
+ *  matches mean and spread (mkl), not the toe.
+ *
+ *  The hold measures the dark quantiles of every frame and lifts a frame whose toe sank below the opening's:
+ *  - reference: the median toe of the first half second, the look the model starts with;
+ *  - per frame a monotone curve through (frame quantile -> max(frame quantile, reference quantile)), back to identity
+ *    above the 12 % quantile, smoothed over +-6 frames so it cannot flicker;
+ *  - lift only, never darker (CONVE: a finish is never deeper black than the take), and never more than the approved
+ *    still-tone curve (STILL_TONE_FILTER), so a truly black coat stays black;
+ *  - applied per channel in 16-bit RGB like the still and Film Studio curve; sound streams are copied.
+ *  A clip whose toe never sinks is left untouched (no re-encode). */
+
+export const TOE_QUANTILES = [0.0025, 0.005, 0.01, 0.02, 0.04, 0.08, 0.12] as const;
+/** Frames the opening reference is taken from (half a second at 24 fps). */
+export const REFERENCE_FRAMES = 12;
+/** Frames on each side the toe is smoothed over. */
+export const SMOOTH_RADIUS = 6;
+/** A clip is re-encoded only when some frame is lifted by at least this much (1.5 of 255). */
+export const MIN_LIFT = 1.5 / 255;
+/** The approved still and Film Studio curve (server/still-tone.ts, scripts/h3-editor-cf/cf_tone.py): the most the hold lifts. */
+const STILL_CAP: Array<[number, number]> = [[0, 0.035], [0.08, 0.11], [0.25, 0.265], [0.5, 0.5], [1, 1]];
+
+const lerpPoints = (points: Array<[number, number]>, x: number) => {
+  if (x <= points[0][0]) return points[0][1];
+  for (let i = 1; i < points.length; i++) if (x <= points[i][0]) {
+    const [x0, y0] = points[i - 1], [x1, y1] = points[i];
+    return x1 === x0 ? y1 : y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+  }
+  return points[points.length - 1][1];
+};
+export const stillCap = (x: number) => Math.max(x, lerpPoints(STILL_CAP, x));
+
+/** The quantiles of TOE_QUANTILES of one frame's luma (0-1). */
+export function toeOf(luma: Float32Array): number[] {
+  const sorted = Float32Array.from(luma).sort();
+  return TOE_QUANTILES.map(q => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]);
+}
+
+const median = (values: number[]) => { const s = [...values].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
+
+/** Per frame the control points of its lift: [frame quantile, lifted value], already smoothed and capped. */
+export function toeCurves(toes: number[][]): Array<Array<[number, number]>> {
+  const reference = TOE_QUANTILES.map((_, p) => median(toes.slice(0, REFERENCE_FRAMES).map(toe => toe[p])));
+  const smooth = toes.map((_, f) => TOE_QUANTILES.map((_, p) => median(toes.slice(Math.max(0, f - SMOOTH_RADIUS), f + SMOOTH_RADIUS + 1).map(toe => toe[p]))));
+  return smooth.map(toe => {
+    const points: Array<[number, number]> = [];
+    let lastY = 0;
+    toe.forEach((x, p) => {
+      if (points.length && x <= points[points.length - 1][0]) return;   // equal quantiles (flat black) keep the first
+      const y = Math.min(stillCap(x), Math.max(x, reference[p], lastY));
+      points.push([x, y]); lastY = y;
+    });
+    // Back to identity: from the 12 % point the lift fades out over as much again (at least 0.1).
+    const [kx, ky] = points[points.length - 1];
+    const end = Math.min(1, Math.max(kx * 2, kx + 0.1));
+    if (ky > kx && end > kx) points.push([end, end]);
+    // Below the darkest quantile keep its lift, within the cap.
+    const [fx, fy] = points[0];
+    return [[0, Math.min(stillCap(0), Math.max(0, fy - fx))], ...points.filter(([x]) => x > 0), [1, 1]] as Array<[number, number]>;
+  });
+}
+
+/** The largest lift any frame gets (0-1). */
+export function largestLift(curves: Array<Array<[number, number]>>): number {
+  let lift = 0;
+  for (const points of curves) for (const [x, y] of points) lift = Math.max(lift, y - x);
+  return lift;
+}
+
+/** A 16-bit lookup table for one frame's curve: monotone, never below the input. Only the lifted toe is computed; above
+ *  the curve's last lifted point the table is the identity. */
+export function curveTable(points: Array<[number, number]>, table = new Uint16Array(65536)): Uint16Array {
+  let lifted = 0;
+  for (const [x, y] of points) if (y > x) lifted = Math.max(lifted, x);
+  const end = Math.min(65535, Math.ceil(Math.min(1, Math.max(lifted * 2, lifted + 0.1)) * 65535));
+  let last = 0, segment = 1;
+  for (let v = 0; v <= end; v++) {
+    const x = v / 65535;
+    while (segment < points.length - 1 && x > points[segment][0]) segment++;
+    const [x0, y0] = points[segment - 1], [x1, y1] = points[segment];
+    const curve = x <= x0 ? y0 : x1 === x0 ? y1 : y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+    last = Math.max(last, Math.round(Math.max(x, Math.min(stillCap(x), curve)) * 65535));
+    table[v] = last;
+  }
+  for (let v = end + 1; v < 65536; v++) table[v] = Math.max(v, last);
+  return table;
+}
+
+const BT709 = [0.2126, 0.7152, 0.0722];
+
+/** The toe of every frame, from a small 8-bit copy. */
+async function measureToes(source: string): Promise<number[][]> {
+  const width = 320;
+  const info = streamsOfType(await probeMedia(source, "video"), "video")[0];
+  if (!info?.width || !info.height) throw new Error("No video stream to hold");
+  const height = 2 * Math.round(info.height * width / info.width / 2);
+  const raw = await new Promise<Buffer>((resolve, reject) => {
+    const ff = spawn(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-nostdin", "-i", source, "-map", "0:v:0", "-vf", `scale=${width}:${height}:flags=area,format=rgb24`, "-f", "rawvideo", "-"], {windowsHide: true});
+    const chunks: Buffer[] = []; (ff.stdout as NodeJS.EventEmitter).on("data", (chunk: Buffer) => chunks.push(chunk));
+    ff.on("error", reject); ff.on("close", code => code === 0 ? resolve(Buffer.concat(chunks)) : reject(new Error(`ffmpeg measure exited ${code}`)));
+  });
+  const frame = width * height * 3, toes: number[][] = [];
+  for (let at = 0; at + frame <= raw.length; at += frame) {
+    const luma = new Float32Array(width * height);
+    for (let i = 0, j = at; i < luma.length; i++, j += 3) luma[i] = (BT709[0] * raw[j] + BT709[1] * raw[j + 1] + BT709[2] * raw[j + 2]) / 255;
+    toes.push(toeOf(luma));
+  }
+  return toes;
+}
+
+/** Re-encode with one curve per frame: decode to 16-bit RGB, map, encode; every sound stream copied. */
+async function applyCurves(source: string, output: string, curves: Array<Array<[number, number]>>) {
+  const info = streamsOfType(await probeMedia(source, "video"), "video")[0];
+  if (!info?.width || !info.height) throw new Error("No video stream to hold");
+  const rate = String(info.frameRate && Number.isFinite(info.frameRate) ? info.frameRate : 24);
+  const decode = spawn(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-nostdin", "-i", source, "-map", "0:v:0", "-vf", "format=rgb48le", "-f", "rawvideo", "-"], {windowsHide: true});
+  const encode = spawn(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb48le", "-s", `${info.width}x${info.height}`, "-r", rate, "-i", "-",
+    "-i", source, "-map", "0:v:0", "-map", "1:a?", "-c:v", "libx264", "-crf", "14", "-preset", "fast", "-pix_fmt", "yuv420p", "-color_range", "tv", "-c:a", "copy", "-movflags", "+faststart", output], {windowsHide: true});
+  const frameBytes = info.width * info.height * 6;
+  // One frame is filled chunk by chunk (concatenating chunks copied the growing frame each time: 18 s per clip).
+  let frame = Buffer.allocUnsafe(frameBytes), filled = 0, index = 0;
+  const table = new Uint16Array(65536);
+  const done = new Promise<void>((resolve, reject) => {
+    let failed = false;
+    const fail = (error: Error) => { if (!failed) { failed = true; decode.kill(); encode.kill(); reject(error); } };
+    decode.on("error", fail); encode.on("error", fail);
+    encode.stdin.on("error", () => {});
+    (decode.stdout as NodeJS.EventEmitter).on("data", (chunk: Buffer) => {
+      for (let at = 0; at < chunk.length;) {
+        const take = Math.min(chunk.length - at, frameBytes - filled);
+        chunk.copy(frame, filled, at, at + take); filled += take; at += take;
+        if (filled < frameBytes) break;
+        curveTable(curves[Math.min(index, curves.length - 1)], table); index++;
+        const pixels = new Uint16Array(frame.buffer, frame.byteOffset, frameBytes / 2);
+        for (let i = 0; i < pixels.length; i++) pixels[i] = table[pixels[i]];
+        if (!encode.stdin.write(frame)) { decode.stdout.pause(); encode.stdin.once("drain", () => decode.stdout.resume()); }
+        frame = Buffer.allocUnsafe(frameBytes); filled = 0;
+      }
+    });
+    decode.on("close", code => { if (code !== 0) fail(new Error(`ffmpeg decode exited ${code}`)); else encode.stdin.end(); });
+    encode.on("close", code => code === 0 ? resolve() : fail(new Error(`ffmpeg encode exited ${code}`)));
+  });
+  await done;
+}
+
+export type ToeHold = {applied: boolean; largestLift: number; frames: number};
+
+/** Writes a held copy of a clip whose toe sinks and hands it to `use`; a clip that holds its toe is left alone. */
+export async function withToeHeldVideo<T>(source: string, use: (file: string) => Promise<T>): Promise<{hold: ToeHold; result?: T}> {
+  const toes = await measureToes(source);
+  if (toes.length <= REFERENCE_FRAMES) return {hold: {applied: false, largestLift: 0, frames: toes.length}};
+  const curves = toeCurves(toes), lift = largestLift(curves);
+  const hold = {applied: lift >= MIN_LIFT, largestLift: Math.round(lift * 2550) / 10, frames: toes.length};
+  if (!hold.applied) return {hold};
+  const folder = await mkdtemp(join(dirname(source), ".toe-hold-"));
+  const output = join(folder, "held.mp4");
+  try {
+    await applyCurves(source, output, curves);
+    await runTool(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-nostdin", "-i", output, "-f", "null", "-"], undefined, 60000);
+    return {hold, result: await use(output)};
+  } finally {
+    await unlink(output).catch(() => {});
+    await rmdir(folder).catch(() => {});
+  }
+}

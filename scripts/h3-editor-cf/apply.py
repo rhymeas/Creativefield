@@ -613,6 +613,9 @@ UPGRADES.update(TIMELINE_UPGRADES)
 # The second picture track, V2 (user 2026-11-30): laid over the cut in the export.
 from hooks_v2 import HOOKS as V2_HOOKS  # noqa: E402
 HOOKS += V2_HOOKS
+# A fast Film Studio (user 2026-12-03): tiles show thumbnails (cf_thumb.py).
+from hooks_speed import HOOKS as SPEED_HOOKS  # noqa: E402
+HOOKS += SPEED_HOOKS
 
 
 def signs():

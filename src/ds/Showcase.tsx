@@ -1,4 +1,4 @@
-import { useState,useRef, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {LibraryButton} from "../team/LibraryChoice";
 import {AnnotationEditor} from "./AnnotationEditor";
 import {WordWave} from "./WordWave";
@@ -14,7 +14,7 @@ import {CropHandles} from "./CropHandles";
 import {AngleSweepViewer,type SweepFrame} from "./AngleSweepViewer";
 import {CameraPathPreview} from "./CameraPathPreview";
 import {CompareStrip} from "./CompareStrip";
-import {TransformHandles} from "./TransformHandles";
+import {QuadDemo,TransformDemo} from "./showcase-transform";
 import {CompareWipe,MaskOverlay,DriftOverlay} from "./PrecisionCompare";
 import {KeyframeOptions,KeyframeSegment,KeyframeStrip,PanelCrumb} from "./KeyframeStrip";
 import {ShotFrame} from "./ShotFrame";
@@ -102,7 +102,6 @@ import {
   UnderlineTabs,
   UploadSlot,
   UserMenu,
-  useToast,
   AmbientReel,
   LazyVideo,
   AmbientReelProvider,
@@ -179,7 +178,8 @@ import {
   ProblemHost,
   ChoiceDialog,
 } from "./index";
-import {FirstVisitDemos} from "./showcase-first-visit";import {SimpleModeDemos} from "./showcase-simple";import {WorkbenchDemos} from "./showcase-workbench";
+import {ToastDemo} from "./showcase-demos";
+import {FirstVisitDemos} from "./showcase-first-visit";import {SimpleModeDemos} from "./showcase-simple";import {WorkbenchDemos} from "./showcase-workbench";import {HoverPreviewDemos} from "./showcase-hover-preview";
 
 // Living reference for the design system. Open the app at #ds.
 
@@ -282,19 +282,6 @@ function KeyframeStripDemo(){
   </div>;
 }
 
-function TransformDemo(){
-  const initial={x:70,y:50,w:60,h:34,rotation:12};
-  const [box,setBox]=useState(initial),[status,setStatus]=useState("Drag or use arrow keys; Enter applies, Escape resets");
-  const drag=useRef<{handle:string;x:number;y:number;box:typeof initial}|null>(null);
-  return <div className="ds-crophandle-demo"><TransformHandles autoFocus={false} box={box} viewport={{x:0,y:0,w:280,h:200}} width={140} height={100}
-    onStart={(handle,event)=>{drag.current={handle,x:event.clientX,y:event.clientY,box};event.currentTarget.setPointerCapture(event.pointerId);}}
-    onMove={event=>{const d=drag.current;if(!d)return;const dx=(event.clientX-d.x)/2,dy=(event.clientY-d.y)/2;if(d.handle==="move")setBox({...d.box,x:d.box.x+dx,y:d.box.y+dy});else if(d.handle==="rotate")setBox({...d.box,rotation:d.box.rotation+dx});else{const w=Math.max(20,d.box.w+dx*(d.handle.includes("w")?-1:1));setBox({...d.box,w,h:w*d.box.h/d.box.w});}}}
-    onEnd={()=>{drag.current=null;}} onCancel={()=>{drag.current=null;}}
-    onNudge={(handle,dx,dy)=>setBox(b=>handle==="rotate"?{...b,rotation:b.rotation+dx+dy}:handle==="move"?{...b,x:b.x+dx,y:b.y+dy}:{...b,w:Math.max(20,b.w+dx+dy),h:Math.max(20,b.w+dx+dy)*b.h/b.w})}
-    onApply={()=>{drag.current=null;setStatus("Applied");}} onDiscard={()=>{drag.current=null;setBox(initial);setStatus("Reset");}}/>
-    <Meta>{status}</Meta></div>;
-}
-
 /** Demo views for the sweep viewer: a near and a far shape shifting at different speeds, like parallax. */
 const sweepDemoFrames:SweepFrame[]=Array.from({length:9},(_,i)=>{const t=i-4;const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320"><rect width="320" height="320" fill="#16181b"/><circle cx="${210-t*6}" cy="120" r="46" fill="#2a2f36"/><rect x="${96-t*16}" y="140" width="110" height="140" rx="16" fill="#3a414b"/></svg>`;return {src:`data:image/svg+xml,${encodeURIComponent(svg)}`,label:t===0?"Original":t<0?`Left ${-t}`:`Right ${t}`};});
 
@@ -321,6 +308,7 @@ export default function Showcase() {
   const [referencePrompt,setReferencePrompt]=useState("Replace the person with @Image 1.");
   const [dialog, setDialog] = useState(false);
   const [annotationOpen,setAnnotationOpen]=useState(false);
+  const [viewerOpen,setViewerOpen]=useState(false);
   const [confirmation, setConfirmation] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [checked, setChecked] = useState(true);
@@ -353,6 +341,7 @@ export default function Showcase() {
         <div className="ds-crophandle-demo"><CropHandles box={{x:0,y:0,w:100,h:100}} viewport={{x:40,y:40,w:160,h:100}} width={100} height={100} onStart={()=>{}} onMove={()=>{}} onEnd={()=>{}} onCancel={()=>{}} onNudge={()=>{}}/><Meta>Crop handles · outside the image · drag or arrow keys</Meta></div>
         <div className="ds-crophandle-demo"><CropHandles compact box={{x:30,y:35,w:40,h:20}} viewport={{x:40,y:40,w:160,h:100}} width={100} height={100} onStart={()=>{}} onMove={()=>{}} onEnd={()=>{}} onCancel={()=>{}} onNudge={()=>{}}/><Meta>Crop handles · compact: a frame marking an area on a picture (Keep text)</Meta></div>
         <TransformDemo/>
+        <QuadDemo/>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 8 }}>
           {SWATCHES.map(([v, name]) => (
             <div key={v} style={{ borderRadius: 12, overflow: "hidden", border: "1px solid var(--line-hairline)" }}>
@@ -811,7 +800,7 @@ export default function Showcase() {
             <Meta>Frozen lake · dawn</Meta>
           </DropTarget>
           <DropTarget wrap boxed label="Drop images here" onFiles={() => {}}>
-            <div style={{ padding: 12 }}><Meta>A composer box with its own content (FotoField Modify): drag an image file over it.</Meta></div>
+            <Meta>A composer box with its own content (FotoField Modify): drag an image file over it.</Meta>
           </DropTarget>
         </div>
       </Section>
@@ -928,7 +917,7 @@ export default function Showcase() {
       <Section title="Density control and viewer">
         <DensityControl />
         <Tooltip content="View media details without covering the picture."><Button>Hover for details</Button></Tooltip>
-        <MediaEditProvider><MediaCard quiet onRecreate={() => {}} media={<img src="/reels/wan22-i2v-5b.png" alt="Preview example"/>}/><MediaViewer open={false} src="" name="Picture" onClose={() => {}} /></MediaEditProvider>
+        <MediaEditProvider><MediaCard quiet onRecreate={() => {}} media={<img src="/reels/wan22-i2v-5b.png" alt="Preview example"/>}/><Button onClick={() => setViewerOpen(true)}>Open full viewer</Button><MediaViewer open={viewerOpen} src="/reels/wan22-i2v-5b.png" name="Preview example" onClose={() => setViewerOpen(false)} /></MediaEditProvider>
       </Section>
       <Section title="How it was made (full view column)">
         <Meta>Every full view, results and examples alike, uses this column: mode, reference tiles side by side, prompt, model and settings.</Meta>
@@ -1049,7 +1038,7 @@ export default function Showcase() {
         <Hero stage compact title="Cut and extend a clip" text="Trim a take, or let the model continue where it stops." media={<RotatingVideo srcs={["/reels/mj-02.mp4"]} />} />
       </Section>
 
-      <FirstVisitDemos Section={Section} /><SimpleModeDemos Section={Section} /><WorkbenchDemos Section={Section} />
+      <FirstVisitDemos Section={Section} /><SimpleModeDemos Section={Section} /><WorkbenchDemos Section={Section} /><HoverPreviewDemos Section={Section} />
 
       <Section title="Steps">
         <Steps items={[{ title: "Change the graph", text: "in the editor below" }, { title: "Save it", text: "Press Ctrl+S" }, { title: "Apply", text: "We check it and keep it as a draft", action: <Button variant="primary">Apply edits</Button> }]} />
@@ -1153,6 +1142,7 @@ export default function Showcase() {
             ["--pad-control", "Param buttons, small buttons"],
             ["--pad-row", "Full-width rows"],
             ["--pad-field", "Text fields"],
+            ["--pad-prompt", "Prompt input fields (all sides from text to border)"],
             ["--pad-card", "Cards, notices, node body"],
             ["--pad-panel", "Inside the control panel"],
             ["--pad-canvas", "Inside the canvas"],
@@ -1244,11 +1234,6 @@ export default function Showcase() {
       </Section>
     </div>
   );
-}
-
-function ToastDemo(){
-  const toast=useToast();
-  return <Button variant="secondary" onClick={()=>toast("Saved")}>Show toast</Button>;
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {

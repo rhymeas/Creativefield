@@ -9,6 +9,8 @@ import {linkMediaPlayback} from "./linked-playback";
 import {useMasonry} from "./masonry";
 import {VIEWER_FIT,panViewer,wheelZoomFactor,zoomViewer,type ViewerTransform} from "./viewer-zoom";
 import {CROP_RATIOS,dragCrop,fitCrop,ratioOf,type CropRatio} from "./crop-ratio";
+import {SAFE_ZONES,safeZoneLabel,type SafeZoneId} from "./safe-zones";
+import {SafeZoneOverlay} from "./SafeZoneOverlay";
 import "./media-input-paste.css";
 import {
   Children,
@@ -84,7 +86,7 @@ export function TopBar({
   const link = (it: NavItem) =>
     it.dropdown ? (
       <span key={it.href} className="ds-megawrap" data-megamenu>
-        <button type="button" className="ds-navlink" aria-haspopup="menu" aria-expanded={openMenu === it.href} aria-current={it.href === current ? "page" : undefined} onClick={() => setOpenMenu((o) => (o === it.href ? null : it.href))}>
+        <button type="button" className="ds-navlink" data-preview={it.href} aria-haspopup="menu" aria-expanded={openMenu === it.href} aria-current={it.href === current ? "page" : undefined} onClick={() => setOpenMenu((o) => (o === it.href ? null : it.href))}>
           {it.label}
           {it.suffix && <span className="ds-navlink__suffix">{it.suffix}</span>}
           <ChevronDown size={12} aria-hidden />
@@ -109,7 +111,7 @@ export function TopBar({
       </span>
     ) : it.menu ? (
       <span key={it.href} className="ds-megawrap" data-megamenu style={{ "--mega-left": `${menuLeft}px` } as CSSProperties}>
-        <button type="button" className="ds-navlink" aria-haspopup="true" aria-expanded={openMenu === it.href} aria-current={it.href === current ? "page" : undefined} onClick={(e) => { setMenuLeft(Math.round(e.currentTarget.getBoundingClientRect().left)); setOpenMenu((o) => (o === it.href ? null : it.href)); }}>
+        <button type="button" className="ds-navlink" data-preview={it.href} aria-haspopup="true" aria-expanded={openMenu === it.href} aria-current={it.href === current ? "page" : undefined} onClick={(e) => { setMenuLeft(Math.round(e.currentTarget.getBoundingClientRect().left)); setOpenMenu((o) => (o === it.href ? null : it.href)); }}>
           {it.label}
           <ChevronDown size={12} aria-hidden />
         </button>
@@ -119,12 +121,12 @@ export function TopBar({
         )}
       </span>
     ) : it.onSelect ? (
-    <button key={it.href} type="button" className="ds-navlink" aria-current={it.href === current ? "page" : undefined} onClick={it.onSelect}>
+    <button key={it.href} type="button" className="ds-navlink" data-preview={it.href} aria-current={it.href === current ? "page" : undefined} onClick={it.onSelect}>
       {it.label}
       {it.badge && <Badge tone={it.badge.tone}>{it.badge.text}</Badge>}
     </button>
     ) : (
-    <a key={it.href} className="ds-navlink" href={it.href} aria-current={it.href === current ? "page" : undefined}>
+    <a key={it.href} className="ds-navlink" data-preview={it.href} href={it.href} aria-current={it.href === current ? "page" : undefined}>
       {it.label}
       {it.badge && <Badge tone={it.badge.tone}>{it.badge.text}</Badge>}
     </a>
@@ -331,7 +333,7 @@ export function SegmentedTabs<T extends string>({
         <button
           key={t.id}
           role="tab"
-          className="ds-seg__item"
+          className="ds-seg__item" data-preview={t.id}
           aria-selected={t.id === value}
           disabled={t.disabled}
           title={t.disabled ? "Coming in a later milestone" : iconOnly ? t.label : undefined}
@@ -1921,16 +1923,7 @@ export function SliderField({ label, value, min, max, step = 1, unit = "", onCha
   );
 }
 
-/* Swatches: pick one color from a short row. */
-export function Swatches({ label, colors, value, onChange }: { label: string; colors: string[]; value: string; onChange: (color: string) => void }) {
-  return (
-    <div className="ds-swatches" role="radiogroup" aria-label={label}>
-      {colors.map((c) => (
-        <button key={c} type="button" role="radio" aria-checked={c === value} aria-label={c} className="ds-swatch" data-selected={c === value || undefined} style={{ ["--swatch" as string]: c }} onClick={() => onChange(c)} />
-      ))}
-    </div>
-  );
-}
+export {Swatches} from "./Swatches";
 
 /* LayerRow: one layer in a stack. Select it, show or hide it, reorder it. */
 export function LayerRow({ name, thumb, mask, maskOff, maskActive, onMask, onMaskMenu, visible, selected, depth, linked, onSelect, onOpen, onRename, onToggle, dragging, dropTarget, onDragStart, onDragOver, onDrop, onDragEnd }: {
@@ -3461,6 +3454,9 @@ export function MediaViewer({ open, src, name, onClose, actions, onActivate, med
   const pairWrap=useRef<HTMLDivElement>(null),pairFit=useRef<{width:number;height:number}|null>(null);
   const [view,setView]=useState<ViewerTransform>(VIEWER_FIT);
   const [annotationOpen,setAnnotationOpen]=useState(false),[chooser,setChooser]=useState<"openIn"|"reference"|null>(null),[pairStacked,setPairStacked]=useState(false),[removing,setRemoving]=useState(false),[deleting,setDeleting]=useState(false);
+  const [guide,setGuide]=useState<SafeZoneId>("off"),[mediaAspect,setMediaAspect]=useState<number>(mediaType==="video"?16/9:1);
+  useEffect(()=>{if(!open)setGuide("off");},[open]);
+  useEffect(()=>{setMediaAspect(mediaType==="video"?16/9:1);},[src,mediaType]);
   /* On a phone the details are a sheet that rises from the bottom only when asked for; the media keeps the screen. */
   const [detailsOpen,setDetailsOpen]=useState(false);
   useEffect(()=>{setDetailsOpen(false);},[open,src]);
@@ -3555,7 +3551,7 @@ export function MediaViewer({ open, src, name, onClose, actions, onActivate, med
       event.preventDefault();event.stopPropagation();onNavigate(event.key==="ArrowLeft"?-1:1);
     }}>
       <div className="ds-viewer__frame" ref={swipeFrame} onMouseDown={event=>{if(event.target===event.currentTarget)onClose();}}>
-        {mediaType === "video" ? compare&&showCompare?<div className="ds-viewer__video-pair" data-stacked={pairStacked||undefined}><figure><figcaption>{compare.name}</figcaption><video ref={reference} src={compare.src} aria-label={compare.name} controls muted playsInline preload="metadata" onLoadedMetadata={event=>{if(event.currentTarget.videoWidth>event.currentTarget.videoHeight)setPairStacked(true);}}/></figure><figure><figcaption>Result</figcaption><video ref={primary} src={current.src} aria-label="Comparison result" controls playsInline preload="metadata" onLoadedMetadata={event=>{if(event.currentTarget.videoWidth>event.currentTarget.videoHeight)setPairStacked(true);}}/></figure></div>:<video ref={primary} src={current.src} aria-label={current.name} controls autoPlay playsInline onDoubleClick={onActivate} /> : compare&&showCompare&&!crop?<div key="pair" className="ds-viewer__video-pair" ref={pairWrap} data-stacked={pairStacked||undefined} title="Scroll to zoom both · drag to pan">{[{src:compare.src,label:compare.name},{src:current.src,label:"Result"}].map(item=>{
+        {mediaType === "video" ? compare&&showCompare?<div className="ds-viewer__video-pair" data-stacked={pairStacked||undefined}><figure><figcaption>{compare.name}</figcaption><video ref={reference} src={compare.src} aria-label={compare.name} controls muted playsInline preload="metadata" onLoadedMetadata={event=>{if(event.currentTarget.videoWidth>event.currentTarget.videoHeight)setPairStacked(true);}}/></figure><figure><figcaption>Result</figcaption><video ref={primary} src={current.src} aria-label="Comparison result" controls playsInline preload="metadata" onLoadedMetadata={event=>{if(event.currentTarget.videoWidth>event.currentTarget.videoHeight)setPairStacked(true);}}/></figure></div>:<div className="ds-viewer__videowrap"><video ref={primary} src={current.src} aria-label={current.name} controls autoPlay playsInline onDoubleClick={onActivate} onLoadedMetadata={event=>{const v=event.currentTarget;if(v.videoWidth&&v.videoHeight)setMediaAspect(v.videoWidth/v.videoHeight);}}/>{guide!=="off"&&<SafeZoneOverlay mediaAspect={mediaAspect} guide={guide}/>}</div> : compare&&showCompare&&!crop?<div key="pair" className="ds-viewer__video-pair" ref={pairWrap} data-stacked={pairStacked||undefined} title="Scroll to zoom both · drag to pan">{[{src:compare.src,label:compare.name},{src:current.src,label:"Result"}].map(item=>{
           const zoomed=view.scale>1&&pairFit.current;
           return <figure key={item.label}><figcaption>{item.label}</figcaption><div className="ds-viewer__pairimg" data-zoomed={zoomed||undefined} style={zoomed?{width:`${pairFit.current!.width}px`,height:`${pairFit.current!.height}px`}:undefined}
             onPointerDown={event=>{if(view.scale<=1)return;event.preventDefault();pan.current={x:event.clientX,y:event.clientY,from:view.x,fromY:view.y};event.currentTarget.setPointerCapture(event.pointerId);}}
@@ -3577,12 +3573,14 @@ export function MediaViewer({ open, src, name, onClose, actions, onActivate, med
             setView(panViewer({scale:view.scale,x:pan.current.from,y:pan.current.fromY},event.clientX-pan.current.x,event.clientY-pan.current.y,bounds));
           }}
           onPointerUp={()=>{start.current=null;pan.current=null;}} onPointerCancel={()=>{start.current=null;pan.current=null;}}>
-          <img ref={image} src={current.src} alt={current.name} draggable={false} onDoubleClick={onActivate} style={view.scale>1&&fit.current?{width:`${fit.current.width*view.scale}px`,height:`${fit.current.height*view.scale}px`,maxWidth:"none",maxHeight:"none",transform:`translate(${view.x}px, ${view.y}px)`}:undefined}/>
+          <img ref={image} src={current.src} alt={current.name} draggable={false} onDoubleClick={onActivate} onLoad={event=>{const img=event.currentTarget;if(img.naturalWidth&&img.naturalHeight)setMediaAspect(img.naturalWidth/img.naturalHeight);}} style={view.scale>1&&fit.current?{width:`${fit.current.width*view.scale}px`,height:`${fit.current.height*view.scale}px`,maxWidth:"none",maxHeight:"none",transform:`translate(${view.x}px, ${view.y}px)`}:undefined}/>
+          {!crop&&view.scale<=1&&guide!=="off"&&<SafeZoneOverlay mediaAspect={mediaAspect} guide={guide}/>}
           {crop&&<span className="ds-viewer__crop" style={{left:`${crop.x*100}%`,top:`${crop.y*100}%`,width:`${crop.w*100}%`,height:`${crop.h*100}%`}}/>}
         </div>}
         <div className="ds-viewer__actions">
           {crop?<><SegmentedTabs quiet label="Crop shape" value={ratio} items={CROP_RATIOS.map(id=>({id,label:id}))} onChange={shapeCrop}/><Button variant="primary" disabled={busy||!crop.w||!crop.h} onClick={()=>void applyCrop()}>Apply crop</Button><Button disabled={busy} onClick={()=>setCrop(null)}>Cancel crop</Button></>:<>
           {mediaType==="image"&&<MediaQuickTools busy={busy} canAnnotate={!!editor.onEdit&&!!editor.canAnnotate} onStart={quick} onModify={editor.onEdit?()=>void edit("modify"):undefined}/>}
+          {!(compare&&showCompare)&&<PillMenu name="Safe-zone guide" label={guide==="off"?"Guides":safeZoneLabel(guide)} value={guide} items={SAFE_ZONES.map(z=>({id:z.id,label:z.label}))} onPick={id=>setGuide(id as SafeZoneId)}/>}
           {compare&&<Button aria-pressed={showCompare} onClick={()=>setShowCompare(value=>!value)}><ArrowLeftRight size={14}/>Compare</Button>}
           {mediaType==="video"&&compare&&showCompare&&<Tooltip content={playbackHint||"Playback is linked by elapsed time over the shared duration. Unlink to inspect each clip independently."}><Button aria-pressed={linked} onClick={()=>setLinked(value=>!value)}><Link2 size={14}/>{linked?"Unlink playback":"Link playback"}</Button></Tooltip>}
           {result&&<LinkButton href={result.src} download={result.name}>Download crop</LinkButton>}

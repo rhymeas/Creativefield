@@ -62,7 +62,7 @@
 .ds-wb-media--video[data-playing]:hover .ds-wb-media__play { opacity: 1; }
 /* A selected 3D card takes the pointer: dragging on the model orbits it. */
 .ds-wb-frame[data-selected] .ds-wb-media--model { pointer-events: auto; }
-.ds-wb-frame--media > .ds-slot { width: 100%; height: 100%; box-sizing: border-box; }
+.ds-wb-frame--media > .ds-slot, .ds-wb-frame--media > .cf-run-develop, .ds-wb-frame--media > .cf-run-develop > .ds-resulttile { width: 100%; height: 100%; box-sizing: border-box; }
 .ds-wb-media video { display: block; width: 100%; height: 100%; object-fit: cover; }
 .ds-wb-frame[data-selected]::after, .ds-wb-frame[data-hovered]::after {
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
@@ -125,7 +125,7 @@
 .ds-wb-block__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: var(--weight-medium); }
 /* The inset box: pictures, words, send arrow (design A). */
 .ds-wb-block__box {
-  position: relative; display: flex; flex-direction: column; gap: var(--gap-ref-prompt); padding: var(--space-3);
+  position: relative; display: flex; flex-direction: column; gap: var(--gap-ref-prompt); padding: var(--pad-prompt);
   border-radius: var(--radius-lg); background: var(--surface-tool-control); box-shadow: 0 0 0 1px transparent;
   transition: box-shadow var(--dur-fast) var(--ease);
 }
@@ -141,15 +141,16 @@
 .ds-wb-block__ref-wrap:has(.ds-corner-x):is(:hover, :focus-within) .ds-wb-block__ref-badge { opacity: 0; }
 .ds-wb-block__ref:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
 .ds-wb-block__ref-tile { display: grid; place-items: center; width: 100%; height: 100%; font-size: var(--text-3xs); font-weight: var(--weight-medium); color: var(--accent); }
-.ds-wb-block__box .ds-prompt, .ds-wb-block__box .ds-prompt:hover, .ds-wb-block__box .ds-prompt:focus-within { position: static; padding: 0; border: 0; background: transparent; box-shadow: none; }
-/* The words keep their larger editor (rule 25); the box needs no label of its own. */
-.ds-wb-block__box .ds-prompt__head { position: absolute; top: var(--space-2); right: var(--space-2); z-index: 1; padding: 0; min-height: 0; }
+.ds-wb-block__box .ds-prompt, .ds-wb-block__box .ds-prompt:hover, .ds-wb-block__box .ds-prompt:focus-within { position: relative; padding: 0; border: 0; background: transparent; box-shadow: none; }
+/* The words keep their larger editor (rule 25); the box needs no label of its own. The larger editor shows only while the box is hovered or being typed in. */
+.ds-wb-block__box .ds-prompt__head { position: absolute; top: 0; right: 0; z-index: 1; padding: 0; min-height: 0; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .ds-wb-block__box .ds-prompt__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ds-wb-block__box .ds-prompt .ds-iconbtn { margin-top: 0; }
+.ds-wb-block__box .ds-prompt:has(.ds-iconbtn) .ds-prompt__editor { margin-right: calc(24px * var(--ui-scale) + var(--space-2)); }
 /* The words line up with the pictures; the send arrow sits at the box's bottom right with no row of its own padding. */
 .ds-wb-block__box .ds-prompt textarea, .ds-wb-block__box .ds-prompt .ds-prompt__highlight { padding: 0; }
+.ds-wb-block__box .ds-prompt.ds-prompt--compact textarea { min-height: calc(var(--lh-sm) * 2); max-height: calc(var(--lh-sm) * 4); }
 .ds-wb-block__box .ds-prompt__tools { justify-content: flex-end; padding: 0; }
-/* The larger editor shows only while the box is hovered or being typed in. */
-.ds-wb-block__box .ds-prompt__head { opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .ds-wb-block__box:hover .ds-prompt__head, .ds-wb-block__box:focus-within .ds-prompt__head { opacity: 1; }
 /* Settings (design C): one quiet line of facts; it opens the rows. */
 .ds-wb-block__settings { display: flex; flex-direction: column; min-width: 0; flex: 0 1 auto; }
@@ -197,7 +198,7 @@
   position: absolute; width: 10px; height: 10px; border-radius: var(--radius-full); background: var(--text-secondary);
   box-shadow: 0 0 0 2px var(--surface-page); pointer-events: none;
 }
-.ds-wb-port--in { left: calc(-1 * var(--wb-block-pad) - 5px); top: calc(var(--space-3) + 22px * var(--ui-scale) - 5px); }
+.ds-wb-port--in { left: calc(-1 * var(--wb-block-pad) - 5px); top: calc(var(--pad-prompt) + 22px * var(--ui-scale) - 5px); }
 .ds-wb-port--out { right: calc(-1 * var(--wb-block-pad) - 5px); top: calc(50% - 5px); }
 .ds-wb-frame[data-selected] .ds-wb-port, .ds-wb-frame:hover .ds-wb-port { background: var(--accent); }
 
@@ -231,8 +232,8 @@
 /* The insert menu: centred under the + that opened it (at.x is its centre), a little larger than a block menu. */
 .ds-wb-menu--tiles { width: calc(360px * var(--ui-scale)); transform: translateX(-50%); padding: var(--space-3); gap: var(--space-2); }
 .ds-wb-menu--tiles .ds-wb-menu__row { min-height: calc(40px * var(--ui-scale)); font-size: var(--text-sm); }
-.ds-wb-menu__query { display: flex; align-items: center; gap: var(--space-2); padding: var(--pad-min); border-radius: var(--radius-md); background: var(--surface-tool-control); }
-.ds-wb-menu__field { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text-primary); font: inherit; font-size: var(--text-sm); padding: var(--space-2); }
+.ds-wb-menu__query { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); border-radius: var(--radius-md); background: var(--surface-tool-control); }
+.ds-wb-menu__field { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text-primary); font: inherit; font-size: var(--text-sm); padding: var(--space-2) var(--space-3); }
 .ds-wb-menu__field::placeholder { color: var(--text-placeholder); }
 .ds-wb-menu__heading { padding: var(--space-2) var(--space-2) var(--pad-min); font-size: var(--text-xs); color: var(--text-tertiary); }
 .ds-wb-menu__rows { display: flex; flex-direction: column; padding-bottom: var(--pad-min); border-bottom: 1px solid var(--line-hairline); }
@@ -435,6 +436,9 @@
 .ds-wb-text::placeholder, .ds-wb-text--empty { color: var(--text-placeholder); }
 /* Sketch (WorkbenchSketch, WorkbenchSketchPad): strokes in the world layer, a drawing surface over the board. */
 .ds-wb-sketch { position: absolute; left: 0; top: 0; z-index: 7; overflow: visible; pointer-events: none; fill: none; stroke: var(--text-primary); stroke-linecap: round; stroke-linejoin: round; }
+.ds-wb-sketch path[data-ink="blue"] { stroke: var(--accent); }
+.ds-wb-sketch path[data-ink="red"] { stroke: #d9483b; }
+.ds-wb-sketch path[data-ink="graphite"] { stroke: var(--text-muted); }
 .ds-wb-sketchpad { position: absolute; inset: 0; z-index: 4; cursor: crosshair; touch-action: none; }
 /* QrCode: a light tile with dark modules, so a phone camera reads it on the dark studio. */
 .ds-qr { display: block; background: var(--text-primary); fill: var(--surface-page); border-radius: var(--radius-xs); }

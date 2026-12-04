@@ -123,16 +123,33 @@ export function frameAfter(project: {timeline?: unknown}, clipId: string | undef
  * Pick the local ComfyUI that actually serves the H3 Editor. Several local workers may be
  * registered; only the one answering /h3take/api/projects is the editor's host.
  */
+/* Which worker runs the editor, remembered per origin. The Film Studio proxies every thumbnail and clip through
+   h3WorkerFor, and the probe (the editor's project list) costs the Python worker 30-60x a media file: probing on each
+   of a film's ~400 requests made opening Heist_v11 take 15 s instead of 3.5 s (2026-12-03). The enabled-workers query
+   still runs per request, so disabling a worker takes effect at once; only the probe answer is reused. */
+const H3_PROBE_OK_MS = 60_000, H3_PROBE_MISS_MS = 10_000;
+const h3Probes = new Map<string, {until: number; ok: Promise<boolean>}>();
+function probeH3(origin: string): Promise<boolean> {
+  const known = h3Probes.get(origin), now = Date.now();
+  if (known && now < known.until) return known.ok;
+  const ok = fetch(`${origin}/h3take/api/projects`, {signal: AbortSignal.timeout(4_000)}).then(r => r.ok, () => false);
+  // Requests that arrive while the probe runs share it; a found editor is then trusted for a minute, a miss for 10 s.
+  const entry = {until: now + H3_PROBE_MISS_MS, ok};
+  h3Probes.set(origin, entry);
+  void ok.then(found => { if (found) entry.until = Date.now() + H3_PROBE_OK_MS; });
+  return ok;
+}
+/** Forget a worker's probe answer, so the next request asks again (the proxy calls this when the worker fails). */
+export function forgetH3Worker(origin?: string) { if (origin) h3Probes.delete(origin); else h3Probes.clear(); }
+
 export async function h3WorkerFor(pool: Pool, workspaceId: string) {
   const rows = (await pool.query(
     "SELECT origin FROM workers WHERE workspace_id=$1 AND enabled=true AND kind='local' ORDER BY name,id",
     [workspaceId],
   )).rows as Array<{origin: string}>;
   for (const row of rows) {
-    try {
-      const probe = await fetch(`${row.origin.replace(/\/+$/, "")}/h3take/api/projects`, {signal: AbortSignal.timeout(4_000)});
-      if (probe.ok) return row.origin.replace(/\/+$/, "");
-    } catch { /* not the worker that runs the editor */ }
+    const origin = row.origin.replace(/\/+$/, "");
+    if (await probeH3(origin)) return origin;
   }
   throw new HttpError(503, "No local worker with the H3 Editor is available");
 }

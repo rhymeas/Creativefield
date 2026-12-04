@@ -22,7 +22,7 @@ export const TASKS: Readonly<Record<TaskId, Task>> = {
   "image.angles": { label: "Camera angles", candidates: ["flux2-klein-angles", "qwen-image-21-angles"], reason: "FLUX 3 Klein angles" },
   "image.relight": { label: "Relight", candidates: ["flux2-klein-relight"], reason: "FLUX 3 Klein relight" },
   "image.upscale": { label: "Upscale image", candidates: ["minimax-h3-refine-upscale", "z-image-2k-upscale", "upscale-image-esrgan"], reason: "MiniMax H3 Refine + ChromaLock: enlarges to 2K, 4K, 8, 12 or 20 MP while locking colours onto the picture" },
-  "video.create": { label: "Create video", candidates: ["hyperflow-h3-flash-t2v"], reason: "HyperFlow H3 Flash creates video with sound from a description" },
+  "video.create": { label: "Create video", candidates: ["pi-h3-t2v", "hyperflow-h3-flash-t2v"], reason: "pi-H3 creates video with sound from a description in four steps: about twice as fast as HyperFlow H3 Flash, closer to the prompt and with clearer sound (,)" },
   "video.from-image": { label: "Picture to video", candidates: ["hyperflow-h3-flash-i2v"], reason: "HyperFlow H3 Flash animates a reference image" },
   "video.first-last": { label: "First and last frame", candidates: ["hyperflow-h3-flash-flf2v"], reason: "HyperFlow H3 Flash animates between two images" },
   "video.upscale": { label: "Upscale video", candidates: ["seedvr2-video-upscale", "nvidia-vfx-upscale"], reason: "SeedVR2: restores faces and texture, steady over time" },
@@ -64,8 +64,9 @@ export const isEffectClips = (id: string) => id === FLASH_EFFECT_CLIPS_ID || id 
 /** Keep the Flash experiment addressable for explicit runs and recreation. */
 export const isOpenJutsuSingleSwap = (id: string) => id === "openjutsu-h3-swap-hyperflow" || taskPacks("video.swap-person").includes(id);
 
-/** Qualified workflows for new Create Video and Storyboard setups. */
-export const isFlashVideoCreate = (id: string) => videoCreationTasks.some(task => taskPacks(task)[0] === id);
+/** Qualified workflows for new Create Video and Storyboard setups: every candidate of a creation task, so a
+ *  computer without the first one still gets the fallback, and a saved choice of the second stays valid. */
+export const isFlashVideoCreate = (id: string) => videoCreationTasks.some(task => taskPacks(task).includes(id));
 
 /** The Create Video handoff uses the Flash picture-to-video graph, even in an offline draft. */
 export function routeImageToVideo<T extends {id:string;inputs:readonly {id:string;type:string}[]}>(ready:readonly T[]):{pack:T;inputId:string}|undefined {

@@ -103,7 +103,7 @@ export function BoardEditor({board,picker,user,workspace,project,catalogue,worke
   /* A text-only shot animates its approved still through the image-to-video sibling of the
      same family; the server resolves the same sibling when it prepares the run. */
   const startImagePort=(m?:CapabilityManifestV2)=>!!m?.inputs.some(p=>p.id==="start_image"&&p.type==="image");
-  const animatableFor=(s:Shot)=>{const current=catalogue.find(m=>m.id===s.settings.generation?.capabilityId);if(startImagePort(current))return current;const base=current&&storyboardImageSibling(current.id);return base?catalogue.find(m=>m.id===base&&startImagePort(m)):undefined;};
+  const animatableFor=(s:Shot)=>{const current=catalogue.find(m=>m.id===s.settings.generation?.capabilityId);if(startImagePort(current))return current;const base=current&&storyboardImageSibling(current.id,current.imageSibling);return base?catalogue.find(m=>m.id===base&&startImagePort(m)):undefined;};
   const approvals=approvedTakes(draft.shots,stills),allApproved=draft.shots.length>0&&draft.shots.every(s=>approvals[s.key]&&!!animatableFor(s));
   const effectiveShots=allApproved?draft.shots.map(s=>{
     const target=animatableFor(s)!;

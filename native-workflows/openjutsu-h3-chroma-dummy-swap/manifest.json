@@ -1,0 +1,471 @@
+{
+  "schemaVersion": 2,
+  "id": "openjutsu-h3-chroma-dummy-swap",
+  "version": "0.1.0",
+  "title": "Chroma-dummy character swap (crowded shots)",
+  "category": "replacement",
+  "role": {
+    "tool": "change",
+    "task": "replace-person",
+    "option": "crowd-dummy",
+    "rank": 2,
+    "order": 15,
+    "label": "HyperFlow H3 Flash · Chroma-dummy (crowded shot)"
+  },
+  "description": "Two-pass crowded-shot swap: isolates the chosen person as a chroma-green shaded dummy in pass 1, then casts the character reference onto the dummy in pass 2 without touching nearby people or the soundtrack.",
+  "inputs": [
+    {
+      "id": "source_video",
+      "label": "Your video",
+      "type": "video",
+      "required": true,
+      "binding": {
+        "node": "30",
+        "field": "file"
+      }
+    },
+    {
+      "id": "character_image",
+      "label": "Character",
+      "type": "image",
+      "required": true,
+      "binding": {
+        "node": "9",
+        "field": "image"
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "id": "video",
+      "label": "Swapped clip",
+      "type": "video",
+      "required": true
+    }
+  ],
+  "controls": [
+    {
+      "id": "subject_prompt",
+      "label": "Who to isolate",
+      "type": "string",
+      "default": "person",
+      "binding": {
+        "node": "101",
+        "field": "text"
+      }
+    },
+    {
+      "id": "target_position",
+      "label": "Subject pick",
+      "type": "select",
+      "options": [
+        "largest",
+        "leftmost",
+        "rightmost",
+        "index"
+      ],
+      "default": "largest",
+      "binding": {
+        "node": "104",
+        "field": "selection"
+      }
+    },
+    {
+      "id": "target_index",
+      "label": "Subject index",
+      "type": "integer",
+      "min": 0,
+      "max": 16,
+      "default": 0,
+      "binding": {
+        "node": "104",
+        "field": "index"
+      }
+    },
+    {
+      "id": "dummy_strength",
+      "label": "Chroma dummy opacity",
+      "type": "number",
+      "min": 0.5,
+      "max": 1,
+      "step": 0.05,
+      "default": 0.8,
+      "binding": {
+        "node": "202",
+        "field": "blend_factor"
+      }
+    },
+    {
+      "id": "prompt",
+      "label": "Direction",
+      "type": "string",
+      "default": "Replace the bright green chroma-key dummy figure in <Video 1> with the exact character from <Picture 1>. Match the dummy's pose, body motion, scale, occlusion and scene lighting. Remove all green colour completely. Keep every other person, the background, framing, aspect ratio, camera movement and audio timing completely unchanged.",
+      "binding": {
+        "node": "801",
+        "field": "prompt"
+      }
+    },
+    {
+      "id": "start_time",
+      "label": "Start (seconds)",
+      "type": "number",
+      "min": 0,
+      "max": 3600,
+      "step": 0.5,
+      "default": 0,
+      "binding": {
+        "node": "trim",
+        "field": "start_time"
+      }
+    },
+    {
+      "id": "seconds",
+      "label": "Length (seconds)",
+      "type": "number",
+      "min": 5,
+      "max": 15,
+      "step": 1,
+      "default": 5,
+      "binding": {
+        "node": "trim",
+        "field": "duration"
+      },
+      "alsoBindings": [
+        {
+          "node": "31",
+          "field": "duration_seconds"
+        }
+      ]
+    },
+    {
+      "id": "resolution",
+      "label": "Size",
+      "type": "select",
+      "options": [
+        480,
+        768
+      ],
+      "default": 768,
+      "binding": {
+        "node": "31",
+        "field": "resolution"
+      }
+    },
+    {
+      "id": "seed",
+      "label": "Seed",
+      "type": "integer",
+      "min": 0,
+      "max": 4294967295,
+      "default": 20261203,
+      "binding": {
+        "node": "801",
+        "field": "seed"
+      }
+    }
+  ],
+  "presets": [],
+  "routes": [
+    {
+      "id": "local",
+      "execution": "local_comfy",
+      "provider": "comfy-local",
+      "upstreamProviders": [],
+      "implementation": "implemented",
+      "workflowId": "openjutsu-h3-chroma-dummy-swap",
+      "requirements": [
+        {
+          "id": "node:ClipProjLoader",
+          "kind": "node",
+          "name": "ClipProjLoader",
+          "instructions": "Install ComfyUI-ClipProj (github.com/nicolab28/ComfyUI-ClipProj, MIT; reviewed at commit c01ba8f, version 0.1.13). No Python packages needed."
+        },
+        {
+          "id": "node:VAELoader",
+          "kind": "node",
+          "name": "VAELoader",
+          "instructions": "Install a ComfyUI version providing VAELoader (0.41 or newer for MiniMax H3)."
+        },
+        {
+          "id": "node:LoadImage",
+          "kind": "node",
+          "name": "LoadImage",
+          "instructions": "Install a ComfyUI version providing LoadImage (0.41 or newer for MiniMax H3)."
+        },
+        {
+          "id": "node:LoadVideo",
+          "kind": "node",
+          "name": "LoadVideo",
+          "instructions": "Install a ComfyUI version providing LoadVideo (0.41 or newer for MiniMax H3)."
+        },
+        {
+          "id": "node:H3CharacterSwapPrepareVideo",
+          "kind": "node",
+          "name": "H3CharacterSwapPrepareVideo",
+          "instructions": "Install Akatz Labs' h3_character_swap node pack (akatz-labs/h3-character-swap-tool worker_nodes/h3_character_swap at 0670e4f) with Comfy's build patch (comfy-openjutsu build/h3_character_swap.patch)."
+        },
+        {
+          "id": "node:SelectCLIPDevice",
+          "kind": "node",
+          "name": "SelectCLIPDevice",
+          "instructions": "Install a ComfyUI version providing SelectCLIPDevice (0.41 or newer for MiniMax H3)."
+        },
+        {
+          "id": "node:CheckpointLoaderSimple",
+          "kind": "node",
+          "name": "CheckpointLoaderSimple",
+          "instructions": "Install a ComfyUI version providing CheckpointLoaderSimple (0.41 or newer for MiniMax H3)."
+        },
+        {
+          "id": "node:CLIPTextEncode",
+          "kind": "node",
+          "name": "CLIPTextEncode",
+          "instructions": "Install a ComfyUI version providing CLIPTextEncode (0.41 or newer for MiniMax H3)."
+        },
+        {
+          "id": "node:ImageFromBatch",
+          "kind": "node",
+          "name": "ImageFromBatch",
+          "instructions": "Install a ComfyUI version providing ImageFromBatch (0.41 or newer for MiniMax H3)."
+        },
+        {
+          "id": "node:SAM3_Detect",
+          "kind": "node",
+          "name": "SAM3_Detect",
+          "instructions": "Install a ComfyUI version providing SAM3_Detect (0.41 or newer for MiniMax H3)."
+        },
+        {
+          "id": "node:H3CharacterSwapSelectSubject",
+          "kind": "node",
+          "name": "H3CharacterSwapSelectSubject",
+          "instructions": "Install Akatz Labs' h3_character_swap node pack (akatz-labs/h3-character-swap-tool worker_nodes/h3_character_swap at 0670e4f) with Comfy's build patch (comfy-openjutsu build/h3_character_swap.patch)."
+        },
+        {
+          "id": "node:SAM3_VideoTrack",
+          "kind": "node",
+          "name": "SAM3_VideoTrack",
+          "instructions": "Install a ComfyUI version providing SAM3_VideoTrack (0.41 or newer for MiniMax H3)."
+        },
+        {
+          "id": "node:SAM3_TrackToMask",
+          "kind": "node",
+          "name": "SAM3_TrackToMask",
+          "instructions": "Install a ComfyUI version providing SAM3_TrackToMask (0.41 or newer for MiniMax H3)."
+        },
+        {
+          "id": "node:H3CharacterSwapRecoverMasks",
+          "kind": "node",
+          "name": "H3CharacterSwapRecoverMasks",
+          "instructions": "Install Akatz Labs' h3_character_swap node pack (akatz-labs/h3-character-swap-tool worker_nodes/h3_character_swap at 0670e4f) with Comfy's build patch (comfy-openjutsu build/h3_character_swap.patch)."
+        },
+        {
+          "id": "node:H3CharacterSwapExpandMask",
+          "kind": "node",
+          "name": "H3CharacterSwapExpandMask",
+          "instructions": "Install Akatz Labs' h3_character_swap node pack (akatz-labs/h3-character-swap-tool worker_nodes/h3_character_swap at 0670e4f) with Comfy's build patch (comfy-openjutsu build/h3_character_swap.patch)."
+        },
+        {
+          "id": "node:GetImageSize",
+          "kind": "node",
+          "name": "GetImageSize",
+          "instructions": "Install a ComfyUI version providing GetImageSize (built-in core node)."
+        },
+        {
+          "id": "node:EmptyImage",
+          "kind": "node",
+          "name": "EmptyImage",
+          "instructions": "Install a ComfyUI version providing EmptyImage (built-in core node)."
+        },
+        {
+          "id": "node:ImageBlend",
+          "kind": "node",
+          "name": "ImageBlend",
+          "instructions": "Install a ComfyUI version providing ImageBlend (built-in core node)."
+        },
+        {
+          "id": "node:ImageCompositeMasked",
+          "kind": "node",
+          "name": "ImageCompositeMasked",
+          "instructions": "Install a ComfyUI version providing ImageCompositeMasked (built-in core node)."
+        },
+        {
+          "id": "node:H3CharacterSwapModels",
+          "kind": "node",
+          "name": "H3CharacterSwapModels",
+          "instructions": "Install Akatz Labs' h3_character_swap node pack (akatz-labs/h3-character-swap-tool worker_nodes/h3_character_swap at 0670e4f) with Comfy's build patch (comfy-openjutsu build/h3_character_swap.patch)."
+        },
+        {
+          "id": "node:H3CharacterSwapShot",
+          "kind": "node",
+          "name": "H3CharacterSwapShot",
+          "instructions": "Install Akatz Labs' h3_character_swap node pack (akatz-labs/h3-character-swap-tool worker_nodes/h3_character_swap at 0670e4f) with Comfy's build patch (comfy-openjutsu build/h3_character_swap.patch)."
+        },
+        {
+          "id": "node:H3CharacterSwapWindowPlan",
+          "kind": "node",
+          "name": "H3CharacterSwapWindowPlan",
+          "instructions": "Install Akatz Labs' h3_character_swap node pack (akatz-labs/h3-character-swap-tool worker_nodes/h3_character_swap at 0670e4f) with Comfy's build patch (comfy-openjutsu build/h3_character_swap.patch)."
+        },
+        {
+          "id": "node:H3CharacterSwapController",
+          "kind": "node",
+          "name": "H3CharacterSwapController",
+          "instructions": "Install Akatz Labs' h3_character_swap node pack (akatz-labs/h3-character-swap-tool worker_nodes/h3_character_swap at 0670e4f) with Comfy's build patch (comfy-openjutsu build/h3_character_swap.patch)."
+        },
+        {
+          "id": "node:H3CharacterSwapAssemble",
+          "kind": "node",
+          "name": "H3CharacterSwapAssemble",
+          "instructions": "Install Akatz Labs' h3_character_swap node pack (akatz-labs/h3-character-swap-tool worker_nodes/h3_character_swap at 0670e4f) with Comfy's build patch (comfy-openjutsu build/h3_character_swap.patch)."
+        },
+        {
+          "id": "node:CreateVideo",
+          "kind": "node",
+          "name": "CreateVideo",
+          "instructions": "Install a ComfyUI version providing CreateVideo (0.41 or newer for MiniMax H3)."
+        },
+        {
+          "id": "node:SaveVideo",
+          "kind": "node",
+          "name": "SaveVideo",
+          "instructions": "Install a ComfyUI version providing SaveVideo (0.41 or newer for MiniMax H3)."
+        },
+        {
+          "id": "node:Video Slice",
+          "kind": "node",
+          "name": "Video Slice",
+          "instructions": "Install a ComfyUI version providing Video Slice (0.41 or newer for MiniMax H3)."
+        },
+        {
+          "id": "node:HyperFlowGGUFLoader",
+          "kind": "node",
+          "name": "HyperFlowGGUFLoader",
+          "instructions": "Install the reviewed HyperFlow H3 Flash loader."
+        },
+        {
+          "id": "node:HyperFlowSigmas",
+          "kind": "node",
+          "name": "HyperFlowSigmas",
+          "instructions": "Install the reviewed HyperFlow H3 Flash sampler schedule."
+        },
+        {
+          "id": "node:HyperFlowH3CharacterSwapSettings",
+          "kind": "node",
+          "name": "HyperFlowH3CharacterSwapSettings",
+          "instructions": "Install the reviewed OpenJutsu Flash scheduler adaptation on the local Flash worker."
+        },
+        {
+          "id": "model:encoder-4b",
+          "kind": "model",
+          "name": "qwen3vl_4b_int8_convrot.safetensors",
+          "location": "text_encoders",
+          "version": "sha256:32de113cbf8282b02cbff0794b637b9d6676da09314a1db5a30bcea9bf4ee01c",
+          "source": "https://huggingface.co/Comfy-Org/Krea-2/blob/main/text_encoders/qwen3vl_4b_int8_convrot.safetensors",
+          "instructions": "Add the Qwen3-VL-4B text encoder (4.9 GB, Apache-2.0). It must be the VL model."
+        },
+        {
+          "id": "model:clipproj-4b",
+          "kind": "model",
+          "name": "mmh3-4b-ClipProj-celeb-mlp.safetensors",
+          "location": "clip_projections",
+          "version": "sha256:275b389991276532d969dbb32f91ce67e170549873e61819cfec52a770660699",
+          "source": "https://huggingface.co/NicoLab28/ClipProj-MiniMax-H3/blob/main/mmh3-4b-ClipProj-celeb-mlp.safetensors",
+          "instructions": "Add the 4B ClipProj projection (304 MB, MIT; the author calls it a research proof of concept)."
+        },
+        {
+          "id": "model:h3-video-vae",
+          "kind": "model",
+          "name": "minimax_h3_video_vae_fp16.safetensors",
+          "location": "vae",
+          "bytes": 5207808496,
+          "source": "https://huggingface.co/Comfy-Org/MiniMax-H3",
+          "instructions": "Install minimax_h3_video_vae_fp16.safetensors into ComfyUI models/vae."
+        },
+        {
+          "id": "model:h3-audio-vae",
+          "kind": "model",
+          "name": "minimax_h3_audio_vae_fp32.safetensors",
+          "location": "vae",
+          "bytes": 605254808,
+          "source": "https://huggingface.co/Comfy-Org/MiniMax-H3",
+          "instructions": "Install minimax_h3_audio_vae_fp32.safetensors into ComfyUI models/vae."
+        },
+        {
+          "id": "model:sam3.1-multiplex-fp16",
+          "kind": "model",
+          "name": "sam3.1_multiplex_fp16.safetensors",
+          "location": "checkpoints",
+          "source": "https://huggingface.co/Comfy-Org/sam3.1",
+          "instructions": "Install sam3.1_multiplex_fp16.safetensors into ComfyUI models/checkpoints; review the Meta SAM license."
+        },
+        {
+          "id": "model:hyperflow",
+          "kind": "model",
+          "name": "minimax_h3_ref2va_hyperflow_flash_14b-Q4_K_M.gguf",
+          "location": "unet_gguf",
+          "source": "https://huggingface.co/VideoRebirthAI/hyperflow-h3-flash",
+          "instructions": "Add the HyperFlow H3 Flash Ref2VA Q4 model to the worker's GGUF model list."
+        }
+      ],
+      "evidence": [
+        "Extends native-workflows/openjutsu-h3-swap-hyperflow (verified on local HyperFlow H3 Flash worker) with ComfyUI core nodes EmptyImage, ImageBlend and ImageCompositeMasked so pass 1 replaces only the SAM 3.1-tracked person with a shaded chroma-green dummy before H3CharacterSwapController runs pass 2."
+      ]
+    }
+  ],
+  "coverage": {
+    "local": "implemented",
+    "hosted": "planned"
+  },
+  "licenses": {
+    "software": "Workflow extends Comfy-Org/comfy-openjutsu (MIT), built on Akatz Labs' H3 Character Swap (GPL-3.0). ComfyUI core nodes: GPL-3.0. Text encoder adapter: ComfyUI-ClipProj (MIT).",
+    "weights": [
+      {
+        "name": "MiniMax H3 text encoder and VAEs",
+        "license": "MiniMax H3 model license as published with the weights; read it before any distribution or commercial use.",
+        "source": "https://huggingface.co/Comfy-Org/MiniMax-H3"
+      },
+      {
+        "name": "SAM 3.1 multiplex FP16",
+        "license": "Meta SAM License (custom); review before distribution or commercial use.",
+        "source": "https://huggingface.co/Comfy-Org/sam3.1"
+      },
+      {
+        "name": "HyperFlow H3 Flash Ref2VA",
+        "license": "See the model card for the published HyperFlow model terms.",
+        "source": "https://huggingface.co/VideoRebirthAI/hyperflow-h3-flash"
+      },
+      {
+        "name": "Qwen3-VL-4B text encoder and ClipProj projection",
+        "license": "Qwen3-VL: Apache-2.0 (Comfy-Org/Krea-2). ClipProj projection: MIT; provided as-is for research.",
+        "source": "https://huggingface.co/NicoLab28/ClipProj-MiniMax-H3"
+      }
+    ]
+  },
+  "sources": [
+    {
+      "url": "https://github.com/Comfy-Org/comfy-openjutsu/blob/70ec62df0eda7c58697ea3ac2050588513651583/workflows/swap.api.json",
+      "observedAt": "2026-10-31",
+      "kind": "implementation"
+    },
+    {
+      "url": "https://github.com/Video-Rebirth/hyperflow-h3-flash",
+      "observedAt": "2026-11-07",
+      "kind": "implementation"
+    },
+    {
+      "url": "https://github.com/nicolab28/ComfyUI-ClipProj",
+      "observedAt": "2026-11-21",
+      "kind": "implementation"
+    }
+  ],
+  "credit": {
+    "name": "Comfy OpenJutsu + HyperFlow",
+    "url": "https://github.com/Comfy-Org/comfy-openjutsu/blob/70ec62df0eda7c58697ea3ac2050588513651583/workflows/swap.api.json",
+    "license": "MIT; node pack GPL-3.0 by Akatz Labs",
+    "what": "Two-pass chroma-key dummy extension on top of OpenJutsu H3 swap"
+  },
+  "tickets": [],
+  "audioPolicies": [
+    "preserve"
+  ]
+}

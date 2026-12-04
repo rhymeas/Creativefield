@@ -4,6 +4,7 @@ import type { CapabilityBundle, Invocation } from "./types";
 import { assertCloudGraphPolicy, assertLocalGraphPolicy, assertRoutePolicy, localWorkflowClasses } from "./policy";
 import {buildHyperflowFirstLastFinish, buildHyperflowQuality, selectHyperflowTextFinish, type HyperflowQuality} from "./hyperflow-quality";
 import {h3Frames} from "./timing";
+import {applySparseAttention} from "./sparse-attention";
 import {omitMissingReferences} from "./optional-image-references";
 import {applyH3PictureMentions,applyH3LargeCanvas,applyH3SourceSize,applyH3HiresFinish} from "./h3-image-mentions";
 import {applyFluxEditCanvas} from "./flux-edit-size";
@@ -225,6 +226,7 @@ export function compileLocal(bundle: CapabilityBundle, invocation: Invocation,op
   /* Prompt shaping runs last: the HyperFlow packs rebuild their graph and their prompt after the template step. */
   applySaid(graph, invocation.said);   // the prompt interpreter's lines after the user's words
   applyH3VideoPrompt(graph, manifest, values, invocation.audioPolicy);
+  if (manifest.speedContract && !cloud) graph = applySparseAttention(graph);
   graphPolicy(graph);
   return graph;
 }

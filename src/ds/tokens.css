@@ -142,6 +142,7 @@
   --gap-ref-prompt: var(--space-4);                                          /* vertical separation between reference thumbnails and prompt text (rule 86) */
   --pad-dialog: var(--space-6);                                              /* horizontal outer padding of dialogs (rule 86) */
   --pad-modal-field: var(--space-5);                                         /* inner padding of expanded modal text fields (rule 86) */
+  --pad-prompt: var(--space-5);                                              /* inner padding from prompt text block to closest border (rule 86) */
   --pad-control: 0 calc(14px * var(--ui-scale));                             /* param buttons, small buttons */
   --pad-row: calc(8px * var(--ui-scale)) calc(14px * var(--ui-scale));        /* full-width rows */
   --pad-field: calc(14px * var(--ui-scale));                                 /* text fields (top padding adds the label) */
@@ -160,6 +161,7 @@
   --topbar-h: calc(36px * var(--ui-scale));
   --panel-w: calc(318px * var(--ui-scale));
   --menu-max-w: calc(240px * var(--ui-scale)); /* dropdowns hug their options up to this width */
+  --hoverpreview-w: calc(280px * var(--ui-scale)); /* the card with a menu point's clip (HoverPreview, rule 87) */
   --prompt-max-lines: 8; /* text fields grow to this many lines, then scroll and offer a larger editor */
   --page-content-w: calc(1120px * var(--ui-scale)); /* list pages (catalogue, library, projects) form a centered column */
   --canvas-content-w: calc(1560px * var(--ui-scale)); /* the work area never stretches wider than this */

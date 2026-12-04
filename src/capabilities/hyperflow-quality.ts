@@ -146,6 +146,10 @@ export function buildHyperflowQuality(template:ApiGraph, request:HyperflowReques
     graph["combined:first"]=guide("5","5","20",0);
     graph["combined:last"]=guide("combined:first","5","end:load",-1);
     graph["9"].inputs.conditioning=["combined:last",0];
+    // Pass 2 (steps 3-6) needs the anchors too. It read the plain conditioning until 2026-12-03, so the end picture
+    // shaped only the first two steps and the clip ended elsewhere (end-frame SSIM 0.15; tram platform run,).
+    const pass2 = graph["10"]?.inputs.positive;
+    if (Array.isArray(pass2) && pass2[0] === "5") graph["10"].inputs.positive=["combined:last",0];
     if (quality !== "normal") {
       // Build new anchors at the upscaled latent resolution, not the draft resolution.
       graph["combined:hd-first"]={class_type:"MiniMaxH3AddGuide",inputs:{positive:["5",0],latent:["finish:up",0],vae:["3",0],image:["20",0],frame_idx:0}};

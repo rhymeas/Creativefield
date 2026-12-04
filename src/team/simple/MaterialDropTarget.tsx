@@ -9,7 +9,7 @@ import type {CapabilityManifestV2} from "../../capabilities/types";
 import {assetThumbUrl,assetUrl,type Call,type Worker} from "../api";
 import {firstLevel,firstLevelNow} from "../../image/part-edges";
 import {uploadAsset} from "../canvas/boards-api";
-import {dropRoute,partMaskReady,partMaskUrl,partsAt,prepareDrop,readParts,readPoint,restingAt,sendDrop,type DropContext,type PartMap,type PointerSpot} from "../canvas/material-drop";
+import {askAgainLater,dropRoute,partMaskReady,partMaskUrl,partsAt,prepareDrop,readParts,readPoint,restingAt,sendDrop,type DropContext,type PartMap,type PointerSpot} from "../canvas/material-drop";
 import {isWholeLevel} from "../canvas/useMaterialDrop";
 import {finishDrop} from "../canvas/drop-resume";
 
@@ -36,8 +36,8 @@ export function MaterialDropTarget({assetId,children,call,workspaceId,projectId,
     void read().then(map=>setHover(h=>h&&{...h,map}));
     /* Resting (dragover repeats about every 50 ms): keep the question already asked and its answer. */
     if(restingAt(asked.current,{target:assetId,u,v}))return;
-    clearTimeout(timer.current);asked.current={target:assetId,u,v};
-    timer.current=setTimeout(()=>void readPoint(context,assetId,u,v).then(point=>{if(point?.count)setHover(h=>h&&{...h,point});}),70);
+    const spot={target:assetId,u,v};clearTimeout(timer.current);asked.current=spot;
+    timer.current=setTimeout(()=>void readPoint(context,assetId,u,v).then(point=>{if(!point){askAgainLater(asked,spot);return;}if(point.count)setHover(h=>h&&{...h,point});}),70);
   };
   const drop=async(event:DragEvent)=>{
     event.preventDefault();clearTimeout(timer.current);asked.current=null;

@@ -4,6 +4,7 @@
  *  Moved out of ImageEditor.tsx (its object analysis) so the editor stays the composer. */
 import {workspacePath,type Run} from "../../team/api";
 import {guideFromSource,guideFromUrl,partAlpha,type PartMap} from "../part-map";
+import {loadPartMap,savePartMap} from "../part-cache";
 import {workMapFromBlob} from "../part-work";
 import {assetUrl} from "../../team/api";
 import {blankCanvas,loadBitmap} from "./bitmaps";
@@ -43,13 +44,26 @@ export async function analyseRegions(o:{
   uploadPng:(canvas:HTMLCanvasElement,kind:"image"|"mask",name:string)=>Promise<{id:string}>;
   runAndWait:(route:InpaintRoute,inputs:Record<string,string>,extra:Record<string,unknown>)=>Promise<Run|null>;
   onProgress:(done:number,total:number)=>void;
+  cacheKeys?:string[];sourceAssetId?:string;
 }):Promise<{regions:ObjectRegion[];sourceId:string}|undefined>{
   const {doc:snapshot}=o;
   const flat=blankCanvas(snapshot.width,snapshot.height);renderDoc(flat.getContext("2d")!,{...snapshot,selection:null},{background:true});
+  for(const key of o.cacheKeys??[]){
+    const cached=await loadPartMap(key);
+    if(cached?.count&&o.current()){
+      const hydrated:PartMap={...cached,guide:guideFromSource(flat,cached.size)};
+      o.regions.push(...regionsOf(hydrated,snapshot.width,snapshot.height));
+      return {regions:o.regions,sourceId:o.sourceAssetId??key};
+    }
+  }
   const source=await o.uploadPng(flat,"image",`objects-source-${Date.now()}.png`);
   if(!o.current())return;
   const map=await readMap({workspaceId:o.workspaceId,projectId:o.projectId,workerId:o.segment.workerId},"part-grid",{assetId:source.id});
-  if(map?.count&&o.current()){map.guide=guideFromSource(flat,map.size);o.regions.push(...regionsOf(map,snapshot.width,snapshot.height));return {regions:o.regions,sourceId:source.id};}
+  if(map?.count&&o.current()){
+    for(const key of new Set([...(o.cacheKeys??[]),source.id]))void savePartMap(key,map);
+    map.guide=guideFromSource(flat,map.size);o.regions.push(...regionsOf(map,snapshot.width,snapshot.height));
+    return {regions:o.regions,sourceId:source.id};
+  }
   // Masks are cleaned before they become regions: a light blur and threshold fills pinholes and drops specks.
   const soften=Math.max(2,Math.round(Math.min(snapshot.width,snapshot.height)*.006));
   const concepts:string[]=[...QUICK_SELECT_FIRST];let total=QUICK_SELECT_FIRST.length+quickSelectPlan(true).length;

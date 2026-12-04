@@ -1,7 +1,8 @@
 import type {CapabilityManifestV2} from "./types";
 
-/** The image-conditioned sibling used when a text shot has an approved still. */
-export function storyboardImageSibling(id: string): string | undefined {
+/** The image-conditioned sibling used when a text shot has an approved still; a manifest's own `imageSibling` wins. */
+export function storyboardImageSibling(id: string, declared?: string): string | undefined {
+  if (declared) return declared;
   if (id === "hyperflow-h3-flash-t2v") return "hyperflow-h3-flash-i2v";
   if (id === "h3-t2v") return "h3-i2v";
   return id.endsWith("-t2v") ? id.slice(0, -4) : undefined;

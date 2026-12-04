@@ -4,6 +4,8 @@
  *  - micro translation alignment on textured borders (never moves flat studio backdrops),
  *  - local ring tone + spatial gradient matching (gain=1 on flat backdrops so material contrast stays true). */
 
+import { laplacianPyramidBlend } from "./laplacian-blend";
+
 export type CompositeBox = { x: number; y: number; w: number; h: number };
 export type CropEdges = { left: boolean; top: boolean; right: boolean; bottom: boolean };
 
@@ -502,6 +504,8 @@ export function seamlessCompositePixels(o: {
   mode: "blend" | "layer";
   /** The mask is a guide: also keep what the model really changed near it (guidedAlpha). */
   guide?: boolean;
+  /** Laplacian pyramid levels for blend mode (0 disables multi-band pyramid and uses linear alpha blend). */
+  pyramidLevels?: number;
 }): { rgba: Uint8ClampedArray; alpha: Uint8ClampedArray; bounds?: CompositeBox } {
   const { generated, original, mask, width, height, mode } = o;
   const total = width * height;
@@ -548,8 +552,12 @@ export function seamlessCompositePixels(o: {
   if (tone) applyRingTone(corrected, width, height, tone);
   if (o.guide) alpha = guidedAlpha(alpha, corrected, original, dist, width, height, ringLimit, o.cropEdges);
 
-  const rgba = new Uint8ClampedArray(total * 4);
   if (mode === "blend") {
+    const levels = o.pyramidLevels ?? (width >= 32 && height >= 32 && total <= 1_500_000 ? (o.guide ? 2 : 4) : 0);
+    if (levels >= 2) {
+      return { rgba: laplacianPyramidBlend(original, corrected, alpha, width, height, levels), alpha, bounds };
+    }
+    const rgba = new Uint8ClampedArray(total * 4);
     for (let i = 0; i < total; i++) {
       const p = i * 4;
       const a = alpha[i] / 255;
@@ -573,6 +581,7 @@ export function seamlessCompositePixels(o: {
     }
     return { rgba, alpha, bounds };
   }
+  const rgba = new Uint8ClampedArray(total * 4);
 
   let x0 = width, y0 = height, x1 = -1, y1 = -1;
   for (let y = 0; y < height; y++) {

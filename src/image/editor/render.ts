@@ -1,7 +1,8 @@
 import { BLEND_OPERATION, filterOf, isVisible, groupAncestors, isGroupDescendant, type Doc, type Layer } from "./doc";
-import { blankCanvas, getBitmap } from "./bitmaps";
+import { blankCanvas, getBitmap, sizeOf, type Bitmap } from "./bitmaps";
 import {defringeOnePixel} from "./matting";
 import {effectiveLayerMask} from "./layer-mask";
+import {quadBounds,warpMockupPixels} from "../mockup-warp";
 
 export type Channels = { r: boolean; g: boolean; b: boolean; a: boolean };
 
@@ -100,9 +101,78 @@ export function renderDoc(ctx: CanvasRenderingContext2D, doc: Doc, options: { ba
     ctx.save();
     ctx.globalAlpha = layer.opacity;
     ctx.globalCompositeOperation = BLEND_OPERATION[layer.blend];
-    drawPixels(ctx, layer, bitmap);
+    if (layer.mockup) drawMockupPixels(ctx, doc.width, doc.height, layer, bitmap);
+    else drawPixels(ctx, layer, bitmap);
     ctx.restore();
   });
+  ctx.restore();
+}
+
+const MAX_MOCKUP_CACHE = 12;
+const mockupCache = new Map<string, { canvas: HTMLCanvasElement; x: number; y: number }>();
+
+function readBitmapRgba(bitmap: Bitmap, targetW: number, targetH: number): { data: Uint8ClampedArray; w: number; h: number } {
+  const cap = 1024;
+  const k = Math.min(1, cap / Math.max(1, targetW, targetH));
+  const w = Math.max(1, Math.round(targetW * k));
+  const h = Math.max(1, Math.round(targetH * k));
+  const c = blankCanvas(w, h);
+  c.getContext("2d")!.drawImage(bitmap, 0, 0, w, h);
+  return { data: new Uint8ClampedArray(c.getContext("2d")!.getImageData(0, 0, w, h).data), w, h };
+}
+
+function surfaceDigest(patch: Uint8ClampedArray): number {
+  let h = 2166136261;
+  const step = Math.max(4, Math.floor(patch.length / 64) & ~3);
+  for (let i = 0; i < patch.length; i += step) {
+    h = Math.imul(h ^ patch[i] ^ (patch[i + 1] << 8) ^ (patch[i + 2] << 16), 16777619);
+  }
+  return h >>> 0;
+}
+
+function drawMockupPixels(ctx: CanvasRenderingContext2D, docW: number, docH: number, layer: Layer, bitmap: Bitmap, readSurface = true) {
+  const warp = layer.mockup;
+  if (!warp) { drawPixels(ctx, layer, bitmap); return; }
+  const bounds = quadBounds(warp.quad, docW, docH);
+  if (!bounds) return;
+
+  let surfacePatch: Uint8ClampedArray | null = null;
+  if (readSurface && (warp.displacement > 0 || warp.shade > 0)) {
+    try {
+      surfacePatch = new Uint8ClampedArray(ctx.getImageData(bounds.x, bounds.y, bounds.w, bounds.h).data);
+    } catch {
+      surfacePatch = null;
+    }
+  }
+
+  const qKey = warp.quad.map(p => `${Math.round(p.x * 4)},${Math.round(p.y * 4)}`).join(";");
+  const sHash = surfacePatch ? surfaceDigest(surfacePatch) : 0;
+  const cacheKey = `${layer.src}|${docW}x${docH}|${qKey}|${warp.displacement.toFixed(1)}|${warp.shade.toFixed(2)}|${sHash}`;
+  let hit = mockupCache.get(cacheKey);
+  if (!hit) {
+    const nat = sizeOf(bitmap);
+    const src = readBitmapRgba(bitmap, nat.w || layer.w, nat.h || layer.h);
+    const warped = warpMockupPixels(src.data, src.w, src.h, surfacePatch, docW, docH, warp);
+    if (!warped) { drawPixels(ctx, layer, bitmap); return; }
+    const out = blankCanvas(warped.bounds.w, warped.bounds.h);
+    out.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(warped.data), warped.bounds.w, warped.bounds.h), 0, 0);
+    hit = { canvas: out, x: warped.bounds.x, y: warped.bounds.y };
+    if (mockupCache.size >= MAX_MOCKUP_CACHE) {
+      const oldest = mockupCache.keys().next().value;
+      if (oldest !== undefined) mockupCache.delete(oldest);
+    }
+    mockupCache.set(cacheKey, hit);
+  }
+
+  ctx.save();
+  ctx.filter = filterOf(layer);
+  if (layer.shadow) {
+    ctx.shadowColor = layer.shadow.color;
+    ctx.shadowBlur = layer.shadow.blur;
+    ctx.shadowOffsetX = layer.shadow.dx;
+    ctx.shadowOffsetY = layer.shadow.dy;
+  }
+  ctx.drawImage(hit.canvas, hit.x, hit.y);
   ctx.restore();
 }
 
@@ -136,7 +206,8 @@ export function layerCanvas(doc: Doc, layer: Layer): HTMLCanvasElement | null {
   if (!bitmap) return null;
   const c = blankCanvas(doc.width, doc.height);
   const x = c.getContext("2d")!;
-  drawPixels(x, layer, bitmap);
+  if (layer.mockup) drawMockupPixels(x, doc.width, doc.height, layer, bitmap, false);
+  else drawPixels(x, layer, bitmap);
   const mask = layer.mask && !layer.maskOff ? effectiveLayerMask(doc,layer) : undefined;
   if (mask) {
     x.globalCompositeOperation = "destination-in";

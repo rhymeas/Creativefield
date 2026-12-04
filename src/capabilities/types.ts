@@ -203,6 +203,15 @@ export type CapabilityManifestV2 = {
   editPreservation?: EditPreservationContract;
   /** Edge-guided restyle: the prompt names the new place and this clause keeps the person from the clip. */
   subjectContract?:{kind:"keep_source_subject_v1"};
+  /** Drafts sample with ComfyUI core block-sparse attention behind the HyperFlow loader (src/capabilities/sparse-attention.ts). */
+  speedContract?:{kind:"sparse_attention_v1"};
+  /** The graph decodes sound of its own, so a new draft keeps it ("replace") instead of muting (state.ts h3GeneratedAudio). */
+  generatesAudio?: true;
+  /** The model has no camera path input: a chosen camera move is written into the prompt (camera-route.ts). */
+  promptCamera?: true;
+  /** The picture-to-video workflow that takes over when a start picture is added to this text-to-video one
+   *  (Create Video hand-off, storyboard stills). */
+  imageSibling?: string;
 };
 export type CapabilityBundle = { manifest: CapabilityManifestV2; template?: ApiGraph };
 export type Readiness = { state: ReadinessState; reasons: string[]; missing: Requirement[] };

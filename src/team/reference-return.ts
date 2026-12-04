@@ -3,8 +3,18 @@
    the screen change but never leaks into another tab.
    States: idle -> editing (ticket) -> applied (result) -> idle. "Back without changes" returns to idle. */
 
-export type ReturnTicket = { slotKey: string; workspaceId: string; sourceAssetId: string; returnHash: string; createdAt: number };
-type ReturnResult = { slotKey: string; assetId: string };
+export type ReturnTicket = {
+  slotKey: string;
+  workspaceId: string;
+  sourceAssetId: string;
+  returnHash: string;
+  createdAt: number;
+  kind?: "reference" | "canvas";
+  boardId?: string;
+  itemId?: string;
+  itemName?: string;
+};
+type ReturnResult = { slotKey: string; assetId: string; itemId?: string; mode?: "replace" | "copy" };
 
 const TICKET = "cf-reference-return";
 const RESULT = "cf-reference-return:result";
@@ -20,6 +30,24 @@ export function beginReferenceEdit(ticket: Omit<ReturnTicket, "createdAt">, s: S
   s?.removeItem(RESULT);
 }
 
+/** Double-click or Edit on a Canvas board image: remember the board item so FotoField can return straight back. */
+export function beginCanvasEdit(
+  ticket: { workspaceId: string; boardId: string; itemId: string; itemName?: string; sourceAssetId: string; returnHash?: string },
+  s: Store | undefined = store(),
+  now = Date.now(),
+): void {
+  beginReferenceEdit({
+    slotKey: `canvas:${ticket.boardId}`,
+    kind: "canvas",
+    workspaceId: ticket.workspaceId,
+    boardId: ticket.boardId,
+    itemId: ticket.itemId,
+    itemName: ticket.itemName,
+    sourceAssetId: ticket.sourceAssetId,
+    returnHash: ticket.returnHash ?? `canvas/${ticket.boardId}`,
+  }, s, now);
+}
+
 /** The ticket for the picture open in FotoField, or undefined when FotoField was opened some other way. */
 export function referenceEditFor(workspaceId: string, assetId: string | undefined, s: Store | undefined = store(), now = Date.now()): ReturnTicket | undefined {
   const ticket = read<ReturnTicket>(s, TICKET);
@@ -28,9 +56,15 @@ export function referenceEditFor(workspaceId: string, assetId: string | undefine
   return ticket.workspaceId === workspaceId && ticket.sourceAssetId === assetId ? ticket : undefined;
 }
 
-/** "Use in tool": the edited picture waits for its slot; the ticket is spent. */
-export function finishReferenceEdit(ticket: ReturnTicket, assetId: string, s: Store | undefined = store()): void {
-  s?.setItem(RESULT, JSON.stringify({ slotKey: ticket.slotKey, assetId } satisfies ReturnResult));
+/** "Use in tool" or "Save & back to canvas": the edited picture waits for its slot/board item; the ticket is spent. */
+export function finishReferenceEdit(ticket: ReturnTicket, assetId: string, s: Store | undefined = store(), mode: "replace" | "copy" = "replace"): void {
+  const result: ReturnResult = {
+    slotKey: ticket.slotKey,
+    assetId,
+    ...(ticket.itemId ? { itemId: ticket.itemId } : {}),
+    ...(ticket.kind === "canvas" ? { mode } : {}),
+  };
+  s?.setItem(RESULT, JSON.stringify(result));
   s?.removeItem(TICKET);
 }
 
@@ -43,4 +77,15 @@ export function takeEditedReference(slotKey: string, s: Store | undefined = stor
   if (!result || result.slotKey !== slotKey) return undefined;
   s?.removeItem(RESULT);
   return result.assetId;
+}
+
+/** A Canvas board takes its returned FotoField edit once, scoped to `boardId`. */
+export function takeCanvasEdit(
+  boardId: string,
+  s: Store | undefined = store(),
+): { itemId: string; assetId: string; mode: "replace" | "copy" } | undefined {
+  const result = read<ReturnResult>(s, RESULT);
+  if (!result || result.slotKey !== `canvas:${boardId}` || !result.itemId) return undefined;
+  s?.removeItem(RESULT);
+  return { itemId: result.itemId, assetId: result.assetId, mode: result.mode ?? "replace" };
 }

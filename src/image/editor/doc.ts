@@ -1,6 +1,8 @@
 /* Image editor document model: pure data and pure functions. Pixels live in a bitmap registry (see bitmaps.ts);
    a layer only points at its bitmap by `src`, so history entries are cheap snapshots of this structure. */
 
+import type { MockupWarp } from "../mockup-warp";
+
 export type Blend = "normal" | "multiply" | "screen" | "overlay" | "darken" | "lighten";
 export type GroupBlend=Blend|"pass-through";
 export const BLENDS: Blend[] = ["normal", "multiply", "screen", "overlay", "darken", "lighten"];
@@ -52,6 +54,8 @@ export type Layer = {
   grayscale?: number;
   invert?: number;
   sepia?: number;
+  /** Live 4-corner perspective & surface-displacement mockup parameters. */
+  mockup?: MockupWarp;
 };
 
 export type Locks = { transparent?: boolean; paint?: boolean; position?: boolean };

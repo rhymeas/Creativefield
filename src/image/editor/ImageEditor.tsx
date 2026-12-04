@@ -5,11 +5,13 @@ import {cloneLayerMask,effectiveLayerMaskKey} from "./layer-mask";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowUpRight, Brush, Paintbrush, Crop, Eraser, FlipHorizontal2, Hand, ImagePlus, Lasso, Maximize2, Move, Pipette, Pencil, Plus, Redo2, Square, Folder, FolderOpen, Contrast, Grid3x3, Lock, SlidersHorizontal, ScanSearch, Link, SquarePlus, Menu as MenuIcon, SquareDashed, Trash2, Undo2, WandSparkles, ZoomIn , X} from "lucide-react";
 import { MediaPickerDialog, DropTarget, chooseDeviceFiles,
-  AnnotationEditor, ActionBar, CommandBar, ContextMenu, Working, clipboardFile, DockStack, DockPanel, DockTabs, FloatingPanel, FxIcon, InlineSelect, InlineSlider, LabeledRow, MenuButton, Block, Button, ColorPicker, ForegroundBackground, Canvas, Checkbox, InfoButton, ShortcutSheet, type ShortcutGroup, OptionsBar, StatusBar, TextField, Dialog, EmptyState, IconButton, LayerList, LayerRow, Meta, Page, PanelSection, PromptField,
+  AnnotationEditor, ActionBar, CommandBar, ContextMenu, Working, clipboardFile, DockStack, DockPanel, DockTabs, FloatingPanel, FxIcon, InlineSelect, InlineSlider, LabeledRow, MenuButton, Block, Button, ColorPicker, ForegroundBackground, Canvas, Checkbox, InfoButton, ShortcutSheet, OptionsBar, StatusBar, TextField, Dialog, EmptyState, IconButton, LayerList, LayerRow, Meta, Page, PanelSection, PromptField,
   ContactSheet,
-  Notice, Badge, CropHandles, TransformHandles, ParamButton, Row, SegmentedTabs, SliderField, Split, Stage, Swatches, Thumb, ThumbGrid, ToolRail, Toolbar, UploadSlot, useToast, Progress,
+  Notice, Badge, CropHandles, TransformHandles, QuadHandles, ParamButton, Row, SegmentedTabs, SliderField, Split, Stage, Swatches, Thumb, ThumbGrid, ToolRail, Toolbar, UploadSlot, useToast, Progress,
   useMediaEditor,
 } from "../../ds";
+import { defaultMockupQuad } from "../mockup-warp";
+import { useMockupSession } from "./use-mockup-session";
 import { assetUrl, workspacePath, type Asset, type AssetPage, type Call, type Project, type Run, type Workspace, type CharacterRecord } from "../../team/api";
 import {QuickUpscaleLaunch} from "./QuickUpscaleLaunch";
 import {characterEditBindings,identityReferenceInstruction,identityReferenceSheetInstruction,type CharacterEditBindings} from "./character-references";
@@ -34,6 +36,8 @@ import {readSubjectRelight,subjectRelightKey} from "../subject-relight";
 import {annotationMatte} from "./annotation-matte";
 import {prefillRemoval} from "./remove-prefill";
 import {addAiResultLayer,cutoutModifiedResult,drawModifiedResult,freezeModifyMatte,harmonizePatch,resizePatchMatte,seamlessModifiedResult,type ModifyMatte} from "./ai-layer";
+import {decomposeDoc,recolorLayer,seamlessTileLayer} from "./layer-pixel-ops";
+import {assetIdFromUrl,hitObjectStack,pickInStack} from "../part-cache";
 import {createBrushStroke,compositeBrushStroke,brushEdgeBlur,paintSuperSoftRound,type BrushStroke} from "./brush-stroke";
 import {useDocuments} from "./use-documents";
 import {RecentDocuments} from "./RecentDocuments";
@@ -49,35 +53,16 @@ import { allShape, selectionInLayerSpace, selectLayerPixels, applyMaskToLayer, c
 import "./editor.css";
 import { channelPixels, type PreviewChannel } from "./channel-preview";
 import { reorderVisible } from "../../ds/dock-layout";
+import { useEditorDock } from "./editor-dock";
 import {DETAIL_TILE_PX, detailShare, featherTile, guardedPatch, MIN_DETAIL_SHARE, planQuickTiles, tileDetail, visibleDocumentRect, type QuickTile} from "./quick-upscale";
+import {quickTileControls,tilePatch} from "./quick-upscale-tile";
+import {drawAnnotationFrames,prepareOverlay} from "./stage-overlay";
 import type {PreservationRecord} from "../../capabilities/edit-preservation";
 import {PrecisionReview,type PrecisionResult} from "./PrecisionReview";
 import {cancelReferenceEdit,finishReferenceEdit,referenceEditFor} from "../../team/reference-return";
-
-type DockId = "ai" | "layers" | "properties";
-const DOCK_IDS: DockId[] = ["ai", "layers", "properties"];
-type DockState = { order: DockId[]; collapsed: Partial<Record<DockId, boolean>> };
-const DOCK_KEY = "cf-editor-dock-v2";
-function readDock(): DockState {
-  try {
-    const v = JSON.parse(localStorage.getItem(DOCK_KEY) ?? "null");
-    if (v && Array.isArray(v.order) && v.order.length === DOCK_IDS.length && DOCK_IDS.every((id) => v.order.includes(id))) return { order: v.order, collapsed: v.collapsed ?? {} };
-  } catch { /* storage unavailable: defaults */ }
-  return { order: [...DOCK_IDS], collapsed: {} };
-}
+import {BLANKS,BRUSH_STYLES,COLORS,SHORTCUT_GROUPS,type BrushStyle} from "./editor-presets";
 
 type Tool = "hand" | "move" | "brush" | "maskBrush" | "eraser" | "magicEraser" | "rect" | "lasso" | "wand" | "subject" | "crop" | "eyedropper" | "zoom";
-type BrushStyle = "round-hard" | "round-soft" | "round-super-soft" | "square-hard" | "square-soft" | "grain";
-/* Stamp approach inspired by common open-source raster brush engines (Easy-Brush, MIT; libmypaint, ISC).
-   The compact presets below are implemented locally, so no extra runtime dependency or preset asset ships here. */
-const BRUSH_STYLES: Array<{ value: BrushStyle; label: string }> = [
-  { value: "round-hard", label: "Hard round" },
-  { value: "round-soft", label: "Soft round" },
-  { value: "round-super-soft", label: "Super soft round" },
-  { value: "square-hard", label: "Hard square" },
-  { value: "square-soft", label: "Soft square" },
-  { value: "grain", label: "Grain" },
-];
 const SELECT_TOOLS: Tool[] = ["rect", "lasso", "wand", "subject"];
 /** Native controls and overlays own their keyboard input, including range arrows and Space. */
 /** Who gets this key: text fields, sliders and open dialogs or menus keep every key; a focused button, link,
@@ -89,56 +74,12 @@ function ownsKeyboard(target: EventTarget | null, key?: string): boolean {
   if (!element?.closest('button,a[href],[role="radio"],[role="tab"],[role="option"],[tabindex]:not(canvas)')) return false;
   return key === undefined || key === " " || key === "Enter" || key === "Tab" || key.startsWith("Arrow");
 }
-const COLORS = ["#ffffff", "#202020", "#2fa8ff", "#f5c451", "#7ddc9b", "#f08a5d"];
 /** A document as the crop geometry sees it. */
 const dims = (d: Doc) => ({ w: d.width, h: d.height });
-
-/* Shortcut reference for the Shortcuts dialog, grouped by what they do. */
-const SHORTCUT_GROUPS: ShortcutGroup[] = [
-  { title: "Tools", items: [
-    { keys: ["V"], label: "Move" }, { keys: ["H"], label: "Pan (or hold Space)" }, { keys: ["B"], label: "Brush" }, { keys: ["E"], label: "Eraser" },
-    { keys: ["M"], label: "Rectangle" }, { keys: ["L"], label: "Lasso" }, { keys: ["W"], label: "Wand" }, { keys: ["C"], label: "Crop" },
-    { keys: ["Q"], label: "Quick mask" }, { keys: ["S"], label: "Select subject (when available)" }, { keys: ["I"], label: "Eyedropper" }, { keys: ["Z"], label: "Zoom" },
-  ] },
-  { title: "Brush & color", items: [
-    { keys: ["[", "]"], label: "Brush size" }, { keys: ["1–9", "0"], label: "Layer opacity" }, { keys: ["X"], label: "Swap colors" }, { keys: ["D"], label: "Default colors" },
-    { keys: ["Ctrl+T"], label: "Free transform" }, { keys: ["R"], label: "Rotate 90°" }, { keys: ["Shift+R"], label: "Rotate âˆ’90°" }, { keys: ["Alt+click"], label: "Pick color" }, { keys: ["Shift+click"], label: "Straight line" },
-  ] },
-  { title: "Selection", items: [
-    { keys: ["Shift"], label: "Add" }, { keys: ["Alt"], label: "Subtract" }, { keys: ["Shift+Alt"], label: "Intersect" },
-    { keys: ["Shift"], label: "Square" }, { keys: ["Alt"], label: "From center" }, { keys: ["Ctrl+A"], label: "All" },
-    { keys: ["Ctrl+D"], label: "Deselect" }, { keys: ["Ctrl+Shift+D"], label: "Reselect" }, { keys: ["Ctrl+Shift+I"], label: "Invert" },
-  ] },
-  { title: "Layers", items: [
-    { keys: ["Ctrl+J"], label: "Layer via copy" }, { keys: ["Ctrl+Shift+J"], label: "Layer via cut" }, { keys: ["Ctrl+G"], label: "Group layers" }, { keys: ["Ctrl+Shift+G"], label: "Ungroup" }, { keys: ["Ctrl+E"], label: "Merge down" },
-    { keys: ["Ctrl+Shift+E"], label: "Merge visible" }, { keys: ["Ctrl+["], label: "Move down" }, { keys: ["Ctrl+]"], label: "Move up" }, { keys: ["Alt+[ / ]"], label: "Select layer below / above" },
-    { keys: ["Ctrl+click"], label: "Pick layer" },
-  ] },
-  { title: "Edit", items: [
-    { keys: ["Delete"], label: "Erase selection" }, { keys: ["Alt+Backspace"], label: "Fill" }, { keys: ["Ctrl+Backspace"], label: "Fill background" },
-    { keys: ["Arrows"], label: "Nudge (Shift ×10)" }, { keys: ["Ctrl+C"], label: "Copy layer" }, { keys: ["Ctrl+Shift+C"], label: "Copy merged" }, { keys: ["Ctrl+V"], label: "Paste in place" },
-    { keys: ["Ctrl+Z"], label: "Undo" }, { keys: ["Ctrl+Shift+Z"], label: "Redo" },
-  ] },
-  { title: "View & file", items: [
-    { keys: ["Ctrl+0"], label: "Fit" }, { keys: ["Ctrl+1"], label: "100%" }, { keys: ["Ctrl++", "Ctrl+âˆ’"], label: "Zoom" }, { keys: ["Wheel"], label: "Zoom with wheel" },
-    { keys: ["Ctrl+S"], label: "Save" }, { keys: ["Ctrl+Shift+S"], label: "Download PNG" },
-  ] },
-  { title: "Mouse & gestures", items: [
-    { keys: ["Shift+drag"], label: "Move on one axis" }, { keys: ["Esc"], label: "Cancel the current gesture" },
-    { keys: ["Alt+â†‘", "Alt+â†“"], label: "Reorder panels" }, { keys: ["Drag"], label: "Panel grip" },
-  ] },
-];
-
-const BLANKS: Array<{ id: string; label: string; w: number; h: number }> = [
-  { id: "square", label: "Square 1:1", w: 1024, h: 1024 },
-  { id: "wide", label: "Wide 16:9", w: 1280, h: 720 },
-  { id: "tall", label: "Tall 9:16", w: 720, h: 1280 },
-];
 
 /** The ComfyUI inpaint workflow, offered only when its route is implemented and a worker is ready. */
 export type InpaintRoute = { manifest: CapabilityManifestV2; workerId: string; routeId: string };
 const floor8 = (n: number) => Math.max(8, Math.floor(n / 8) * 8);
-const QUICK_UPSCALE_PROMPT = "Rebuild only this tile section as a photorealistic, high-detail image. Use the reference image as the whole-frame context: preserve the exact composition, framing, lighting, colours and identity, but replace blur, mush and compression with clean natural micro-detail, sharp realistic textures and crisp edges. Do not add, remove or move objects. If this tile is mostly flat colour or a smooth gradient, keep it clean and do not invent texture or details.";
 const toPng = (canvas: HTMLCanvasElement) => new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("The image could not be exported."))), "image/png"));
 
 const shortEditModelName=(title:string)=>title
@@ -167,6 +108,8 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
   const cropStart=useRef<{rect:CropRect;point:{x:number;y:number}}|null>(null);
   const [cropPreview, setCropPreview] = useState<CropRect | null>(null);
   const [tool, setTool] = useState<Tool>("move");
+  const toolRef = useRef(tool);
+  toolRef.current = tool;
   const [quickMask,setQuickMask]=useState(false),[transforming,setTransforming]=useState(false);
   const quickMaskPreviousTool=useRef<Tool>("move");
   const transformSession=useRef<{history:History;tool:Tool}|null>(null);
@@ -183,7 +126,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
   const [cropRatio, setCropRatio] = useState<CropId>("original");
   const [cropScale,setCropScale]=useState("100");
   const [panelTab, setPanelTab] = useState<"layers" | "channels">("layers");
-  const [dock, setDockState] = useState<DockState>(readDock);
+  const [dock, setDock] = useEditorDock();
   /** Floating settings window for the selected layer: its adjustments or its layer style. */
   const [floating, setFloating] = useState<null | "adjust" | "style">(null);
   /** The working-color picker is independent from layer settings, so both can stay open. */
@@ -193,11 +136,6 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
   const [altHeld, setAltHeld] = useState(false);
   const sideRef = useRef<HTMLDivElement>(null);
   const colorRef = useRef<HTMLDivElement>(null);
-  const setDock = (f: (d: DockState) => DockState) => setDockState((d) => {
-    const next = f(d);
-    try { localStorage.setItem(DOCK_KEY, JSON.stringify(next)); } catch { /* not saved */ }
-    return next;
-  });
   const [channels, setChannels] = useState<Channels>({ r: true, g: true, b: true, a: true });
   const channelsRef = useRef(channels);
   const dragId = useRef<string | null>(null);
@@ -280,7 +218,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
   /* Quick select analysis: idle (null) -> analysing (n of N concepts) -> ready | failed, per picture signature. */
   const [objectScan,setObjectScan]=useState<{signature:string;status:"analysing"|"ready"|"failed";done:number;total:number}|null>(null);
   const scanToken=useRef(0);
-  const objectRegions=useRef<{signature:string;regions:ObjectRegion[];sourceId?:string}|null>(null),hoveredObject=useRef(-1),hoverAt=useRef({x:-1,y:-1}),pointTimer=useRef<ReturnType<typeof setTimeout>>(),pointPart=useRef<ObjectRegion|null>(null),pointAsk=useRef(0),[dropTick,setDropTick]=useState(0);
+  const objectRegions=useRef<{signature:string;regions:ObjectRegion[];sourceId?:string}|null>(null),hoveredObject=useRef(-1),hoverLevel=useRef(0),hoverAt=useRef({x:-1,y:-1}),pointTimer=useRef<ReturnType<typeof setTimeout>>(),pointPart=useRef<ObjectRegion|null>(null),pointAsk=useRef(0),[dropTick,setDropTick]=useState(0);
   const ringRef = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<null | { x: number; y: number; items: Array<{ id: string; label: string; onSelect: () => void; danger?: boolean }> }>(null);
   const [subject, setSubject] = useState("");
@@ -513,11 +451,28 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     applyView();
     return () => observer.disconnect();
   }, [applyView, hasDoc]);
+  function stepQuickSelectLevel(by:number){
+    const current=liveDoc.current,cached=objectRegions.current;
+    if(!current||!cached||cached.signature!==imageSignature(current))return false;
+    const stack=hitObjectStack(cached.regions,hoverAt.current.x,hoverAt.current.y,current.width,current.height);
+    if(stack.length<=1)return false;
+    const nextLevel=Math.max(0,Math.min(stack.length-1,hoverLevel.current+by));
+    hoverLevel.current=nextLevel;
+    hoveredObject.current=stack[nextLevel];
+    paint(current);
+    return true;
+  }
+  const stepQuickSelectRef=useRef(stepQuickSelectLevel);
+  stepQuickSelectRef.current=stepQuickSelectLevel;
+
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
+      if(event.shiftKey&&toolRef.current==="subject"&&hoveredObject.current>=0){
+        if(stepQuickSelectRef.current(event.deltaY<0?1:-1))return;
+      }
       const rect = stage.getBoundingClientRect();
       const cx = event.clientX - (rect.left + rect.width / 2);
       const cy = event.clientY - (rect.top + rect.height / 2);
@@ -1041,44 +996,15 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
           continue;
         }
         const asset=await uploadPng(source,"image",`quick-upscale-${Date.now()}-${index}.png`,undefined,true);
-        const hasPrompt=engine.manifest.controls.some(control=>control.id==="prompt");
-        const hasDetail=engine.manifest.controls.some(control=>control.id==="denoise");
-        const hasMegapixels=engine.manifest.controls.some(control=>control.id==="megapixels");
-        const detailControls:Record<string,unknown>=hasPrompt?{prompt:QUICK_UPSCALE_PROMPT}:{};
-        if(hasDetail)detailControls.denoise=0.3;
-        /* Speed: the smallest size that still covers the tile at its target resolution (usually 1 MP, not 2),
-           and fewer steps, since the model refines a picture it is given instead of inventing one. */
-        if(hasMegapixels){const options=(engine.manifest.controls.find(control=>control.id==="megapixels")?.options??[]).map(Number).filter(Number.isFinite).sort((x,y)=>x-y);const need=tile.source.w*tile.source.h*factor*factor/1e6;detailControls.megapixels=options.find(option=>option>=need)??options[options.length-1]??2;}
-        /* A refinement needs half the steps of a fresh picture (Fibo: 4 of 8, 18 s per 1024 tile instead of 35 s, with
-           more detail and closer to the original than Z-Image); the ancestral sampler keeps the texture natural and the
-           prompt goes in as written, not rewritten by the model's prompt helper. */
-        const steps=engine.manifest.controls.find(control=>control.id==="steps");
-        if(engine!==upscale&&steps)detailControls.steps=Math.max(steps.min??1,Math.round(Number(steps.default??16)/2));
-        if(engine.manifest.controls.find(control=>control.id==="sampler")?.options?.includes("euler_ancestral"))detailControls.sampler="euler_ancestral";
-        if(engine.manifest.controls.some(control=>control.id==="improve_prompt"))detailControls.improve_prompt=false;
-        if(engine.manifest.controls.find(control=>control.id==="aspect_ratio")?.options?.includes("Same as Picture 1"))detailControls.aspect_ratio="Same as Picture 1";
-        if(engine===upscale)detailControls.scale_by=factor===4?1:0.5;
+        const detailControls=quickTileControls(engine.manifest,engine===upscale,tile,factor);
         const done=await runAndWait(engine,{source_image:asset.id,...(contextId?{reference_image:contextId}:{})},detailControls,run=>{quickRun.current=run.id;});
         if(quickAbort.current||!alive.current)return;
         if(!done)return;
         if(done.state!=="succeeded"||!done.output_ids[0])throw new Error(done.error||"Quick upscale did not finish.");
         /* MiniMax rebuilds the tile at its 4 MP working size; the existing AI upscaler then takes
            that rebuilt detail to the real 2x/4x document resolution. */
-        let outputId=done.output_ids[0];
-        const {bitmap}=await loadBitmap(assetUrl(workspace.id,outputId));
-        const patch=blankCanvas(tile.source.w*factor,tile.source.h*factor);
-        const patchContext=patch.getContext("2d")!;
-        const wholeAspect=doc.width/doc.height,bmpAspect=bitmap.width/bitmap.height;
-        /* Some edit models answer with the whole frame even when only a tile is wanted.
-           In that case keep only the rebuilt region that belongs to this tile. */
-        if(mode==="detail"&&contextId&&Math.abs(bmpAspect-wholeAspect)<0.06){
-          patchContext.drawImage(bitmap,
-            tile.source.x/doc.width*bitmap.width,tile.source.y/doc.height*bitmap.height,
-            tile.source.w/doc.width*bitmap.width,tile.source.h/doc.height*bitmap.height,
-            0,0,patch.width,patch.height);
-        }else{
-          patchContext.drawImage(bitmap,0,0,patch.width,patch.height);
-        }
+        const {bitmap}=await loadBitmap(assetUrl(workspace.id,done.output_ids[0]));
+        const patch=tilePatch(bitmap,tile,factor,doc,mode==="detail"&&!!contextId),patchContext=patch.getContext("2d")!;
         // Keep the rebuilt detail only where the original has texture and the answer still matches it.
         if(detail){const guarded=guardedPatch(source,patch,detail);patchContext.clearRect(0,0,patch.width,patch.height);patchContext.drawImage(guarded,0,0);}
         featherTile(patch,tile.feather*factor);
@@ -1106,21 +1032,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     let frame=0;
     const draw=()=>{
       const stage=stageRef.current,canvas=canvasRef.current,overlay=quickOverlayRef.current;
-      if(stage&&canvas&&overlay&&doc){
-        const stageRect=stage.getBoundingClientRect(),canvasRect=canvas.getBoundingClientRect(),dpr=Math.min(2,window.devicePixelRatio||1);
-        const width=Math.max(1,Math.round(stageRect.width*dpr)),height=Math.max(1,Math.round(stageRect.height*dpr));
-        if(overlay.width!==width||overlay.height!==height){overlay.width=width;overlay.height=height;}
-        const ctx=overlay.getContext("2d")!;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,stageRect.width,stageRect.height);
-        const root=getComputedStyle(document.documentElement),accent=root.getPropertyValue("--accent").trim()||"#2fa8ff";
-        const left=canvasRect.left-stageRect.left,top=canvasRect.top-stageRect.top;
-        ctx.font=`600 11px ${getComputedStyle(document.body).fontFamily}`;
-        annotations.forEach((box,index)=>{
-          const x=left+box.x*canvasRect.width,y=top+box.y*canvasRect.height,w=box.w*canvasRect.width,h=box.h*canvasRect.height;
-          ctx.strokeStyle=accent;ctx.lineWidth=1.5;ctx.setLineDash([6,4]);ctx.globalAlpha=.95;ctx.strokeRect(x,y,w,h);ctx.setLineDash([]);
-          ctx.fillStyle=accent;ctx.fillRect(x,y-18,18,18);ctx.fillStyle="#0b1520";ctx.fillText(String(index+1),x+5.5,y-5);
-        });
-        ctx.globalAlpha=1;
-      }
+      if(stage&&canvas&&overlay&&doc)drawAnnotationFrames(overlay,stage,canvas,annotations);
       frame=requestAnimationFrame(draw);
     };
     frame=requestAnimationFrame(draw);
@@ -1147,11 +1059,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     const draw=(now:number)=>{
       const stage=stageRef.current,canvas=canvasRef.current,overlay=quickOverlayRef.current;
       if(stage&&canvas&&overlay&&doc){
-        const stageRect=stage.getBoundingClientRect(),canvasRect=canvas.getBoundingClientRect(),dpr=Math.min(2,window.devicePixelRatio||1);
-        const width=Math.max(1,Math.round(stageRect.width*dpr)),height=Math.max(1,Math.round(stageRect.height*dpr));
-        if(overlay.width!==width||overlay.height!==height){overlay.width=width;overlay.height=height;}
-        const ctx=overlay.getContext("2d")!;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,stageRect.width,stageRect.height);
-        const left=canvasRect.left-stageRect.left,top=canvasRect.top-stageRect.top,scale=canvasRect.width/Math.max(1,doc.width);
+        const {ctx,canvasRect,left,top}=prepareOverlay(overlay,stage,canvas),scale=canvasRect.width/Math.max(1,doc.width);
         const analysing=objectScan.status==="analysing"&&objectScan.signature===imageSignature(doc);
         if(analysing){
           const sweep=left-120+((now/1400)%1)*(canvasRect.width+240);
@@ -1178,17 +1086,10 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     const draw=(now:number)=>{
       const stage=stageRef.current,canvas=canvasRef.current,overlay=quickOverlayRef.current;
       if(!stage||!canvas||!overlay){frame=requestAnimationFrame(draw);return;}
-      const stageRect=stage.getBoundingClientRect(),canvasRect=canvas.getBoundingClientRect();
-      const dpr=Math.min(2,window.devicePixelRatio||1);
-      const width=Math.max(1,Math.round(stageRect.width*dpr)),height=Math.max(1,Math.round(stageRect.height*dpr));
-      if(overlay.width!==width||overlay.height!==height){overlay.width=width;overlay.height=height;}
-      const ctx=overlay.getContext("2d")!;
-      ctx.setTransform(dpr,0,0,dpr,0,0);
-      ctx.clearRect(0,0,stageRect.width,stageRect.height);
+      const {ctx,canvasRect,left,top}=prepareOverlay(overlay,stage,canvas);
       const root=getComputedStyle(document.documentElement);
       const accent=root.getPropertyValue("--accent").trim()||"#2fa8ff";
       const soft=root.getPropertyValue("--accent-soft").trim()||"rgba(47,168,255,.12)";
-      const left=canvasRect.left-stageRect.left,top=canvasRect.top-stageRect.top;
       const xScale=canvasRect.width/Math.max(1,doc?.width??1),yScale=canvasRect.height/Math.max(1,doc?.height??1);
       const rounded=(x:number,y:number,w:number,h:number,r:number)=>{
         const radius=Math.min(r,w/2,h/2);
@@ -1264,8 +1165,10 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     const current=()=>token===scanToken.current&&alive.current&&!!liveDoc.current&&imageSignature(liveDoc.current)===signature;
     hoveredObject.current=-1;objectRegions.current={signature,regions:[]};setObjectScan({signature,status:"analysing",done:0,total:1});
     try{
-      /* The part grid when the worker has it (every part in about half a second), otherwise SAM 3 concept by concept. */
-      const found=await analyseRegions({doc:snapshot,current,workspaceId:workspace.id,projectId:project.id,segment,uploadPng,runAndWait,regions:objectRegions.current.regions,onProgress:(done,total)=>setObjectScan({signature,status:"analysing",done,total})});
+      const layerAsset=snapshot.layers.length===1?assetIdFromUrl(snapshot.layers[0].src):undefined;
+      const cacheKeys=[...new Set([openAssetId,layerAsset,signature].filter((v):v is string=>Boolean(v)))];
+      /* The part grid when the worker has it (every part in about half a second, or 0 ms via Canvas IndexedDB handoff), otherwise SAM 3 concept by concept. */
+      const found=await analyseRegions({doc:snapshot,current,workspaceId:workspace.id,projectId:project.id,segment,uploadPng,runAndWait,regions:objectRegions.current.regions,cacheKeys,sourceAssetId:openAssetId??layerAsset,onProgress:(done,total)=>setObjectScan({signature,status:"analysing",done,total})});
       if(!found||!current())return;
       objectRegions.current.sourceId=found.sourceId;setObjectScan({signature,status:"ready",done:1,total:1});return found.regions;
     }catch(error){
@@ -1547,6 +1450,68 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     apply(mergeInto(doc, ids, key, resolved==="group"?doc.groups?.[layer.group!]?.name??"Merged group":resolved==="down"?doc.layers.find(l=>l.id===ids[0])!.name:"Merged",mergeGroup));
   }
 
+  /** A whole-layer result (OKLab recolour, seamless tile) replaces the layer's pixels as one undo step. */
+  function replaceLayerPixels(result: HTMLCanvasElement | string, prefix: string, done: string) {
+    if (!doc || !layer || layer.kind === "adjust" || !canEdit || !authorized || aiBusy) return;
+    if (typeof result === "string") { toast(result); return; }
+    const key = `bmp:${prefix}-${crypto.randomUUID()}`;
+    setBitmap(key, result);
+    thumbs.current.clear();
+    apply(updateLayer(doc, layer.id, { src: key, w: doc.width, h: doc.height, x: doc.width / 2, y: doc.height / 2, scale: 1, rotation: 0, flipX: false, mockup: undefined }));
+    refreshBitmaps();
+    toast(done);
+  }
+  const recolorLayerOklab = () => { if (doc && layer) replaceLayerPixels(recolorLayer(doc, layer, colors.fg), "oklab", "Recoloured with OKLab (highlights preserved)"); };
+  const makeLayerSeamlessTile = () => { if (doc && layer) replaceLayerPixels(seamlessTileLayer(doc, layer), "tile", "Converted layer into a seamless tile"); };
+
+  /** Split the current flat image into Clean plate, Foreground cutout, and optional Text layers in one undoable step. */
+  async function decomposeLayers() {
+    if (!doc || !segment || !edit || aiBusy || !canEdit || !authorized) return;
+    const snapshot = doc, signature = imageSignature(snapshot);
+    setAiBusy("modify");
+    try {
+      const out = await decomposeDoc(snapshot, (assetId) => assetUrl(workspace.id, assetId), {
+        uploadPng: (c, kind, name) => uploadPng(c, kind, name),
+        runSegment: async (sourceId, prompt) => {
+          const done = await runAndWait(segment, { source_image: sourceId }, { prompt });
+          if (!done || !alive.current || done.state !== "succeeded") return null;
+          return done.output_ids[0] ?? null;
+        },
+        runCleanPlate: async (prefillId, prompt) => {
+          const needsRef = edit.manifest.inputs.some(i => i.id === "reference_image" && i.required);
+          const ctrls: Record<string, unknown> = { prompt, ...(edit.manifest.controls.some(c => c.id === "improve_prompt") ? { improve_prompt: false } : {}) };
+          const done = await runAndWait(edit, { source_image: prefillId, ...(needsRef ? { reference_image: prefillId } : {}) }, ctrls);
+          if (!done || !alive.current || done.state !== "succeeded") return null;
+          return done.output_ids[0] ?? null;
+        },
+      });
+      if (!alive.current || !liveDoc.current || imageSignature(liveDoc.current) !== signature) {
+        toast("The image changed while decomposing. Please run again.");
+        return;
+      }
+      const plateKey = `bmp:decomp-plate-${crypto.randomUUID()}`, fgKey = `bmp:decomp-fg-${crypto.randomUUID()}`;
+      setBitmap(plateKey, out.cleanPlate);
+      setBitmap(fgKey, out.foreground);
+      let next = addAiResultLayer(liveDoc.current, plateKey, "Clean plate");
+      next = addAiResultLayer(next, fgKey, "Foreground cutout");
+      const fgId = next.selectedId;
+      if (fgId) next = updateLayer(next, fgId, { defringe: 1 });
+      if (out.text) {
+        const txtKey = `bmp:decomp-text-${crypto.randomUUID()}`;
+        setBitmap(txtKey, out.text);
+        next = addAiResultLayer(next, txtKey, "Text / graphics");
+      }
+      thumbs.current.clear();
+      setHist(h => (h && imageSignature(h.present) === signature ? commit(h, next) : h));
+      refreshBitmaps();
+      toast(out.text ? "Decomposed into Clean plate, Foreground, and Text layers" : "Decomposed into Clean plate and Foreground cutout");
+    } catch (error) {
+      toast((error as Error).message);
+    } finally {
+      if (alive.current) setAiBusy(null);
+    }
+  }
+
   /** Zoom as Photoshop shows it: 100% means one picture pixel per screen pixel. */
   const fitScale = () => {
     const c = canvasRef.current;
@@ -1606,6 +1571,13 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     const next=handle==="rotate"?{...target,rotation:target.rotation+dx+dy}:dragLayerTransform(target,handle,p,{x:p.x+dx,y:p.y+dy});
     setHist(h=>h?replace(h,applyLayerTransform(current,target.id,next)):h);
   }
+
+  const mockup=useMockupSession<Tool>({setHist,liveDoc,toDoc:event=>point(event)});
+  function beginMockup(){
+    if(!hist||!layer||!canEdit||!authorized||layer.kind==="adjust"||layer.locks?.position||quickMask||maskEdit||aiBusy||documents.busy||gesture.current||cropDrag.current||transformSession.current)return;
+    if(mockup.begin(hist,layer,tool))setTool("move");
+  }
+  function finishMockup(accept:boolean){const previous=mockup.finish(accept);if(previous){setTool(previous);thumbs.current.clear();}}
 
   function toggleQuickMask(){
     if(!doc||!canEdit||!authorized||gesture.current)return;
@@ -1713,6 +1685,9 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
   keyHandler.current = (e: KeyboardEvent) => {
     if(e.defaultPrevented||e.isComposing)return;
     const target=e.target instanceof HTMLElement?e.target:null;
+    if(e.key==="Tab"&&tool==="subject"&&hoveredObject.current>=0&&!target?.closest('input,textarea,select,button,a[href],[role="dialog"],[role="menu"],[data-comfy-menu]')){
+      if(stepQuickSelectLevel(e.shiftKey?-1:1)){e.preventDefault();return;}
+    }
     if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==="g"&&target?.closest('.ds-layerrow__main')&&!document.querySelector('[role="dialog"][aria-modal="true"],[data-comfy-menu],[role="menu"]')){if(canEdit&&doc){e.preventDefault();groupSelected(true);}return;}
     if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==="t"&&!target?.isContentEditable&&!target?.closest('input,textarea,select')&&!document.querySelector('[role="dialog"][aria-modal="true"],[data-comfy-menu],[role="menu"]')){if(beginTransform())e.preventDefault();return;}
     if(ownsKeyboard(e.target, e.key))return;
@@ -1726,6 +1701,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     if(fromControl&&!(mod?/^[zycad]$/.test(key):/^(?:[vhbemlwcisz]|escape)$/.test(key)))return;
     if(mod&&key==="t"&&(e.shiftKey||e.altKey))return;
     if(transformSession.current){e.preventDefault();if(key==="escape"||(mod&&key==="z"))finishTransform(false);else if(key==="enter")finishTransform(true);else if(e.key.startsWith("Arrow")){const d=e.shiftKey?10:1;nudgeTransform("move",e.key==="ArrowLeft"?-d:e.key==="ArrowRight"?d:0,e.key==="ArrowUp"?-d:e.key==="ArrowDown"?d:0);}return;}
+    if(mockup.active()){e.preventDefault();if(key==="escape"||(mod&&key==="z"))finishMockup(false);else if(key==="enter")finishMockup(true);return;}
     if(mod&&key==="t"){e.preventDefault();beginTransform();return;}
     const done = () => e.preventDefault();
     if (key === "escape" && (gesture.current || panning.current)) { done(); cancelGesture(); return; }
@@ -2055,10 +2031,15 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
 
   function moveEvent(event: React.PointerEvent<HTMLElement>) {
     if(tool==="subject"&&doc&&!pointerDown.current){
-      const cached=objectRegions.current,p=point(event),index=cached?.signature===imageSignature(doc)?hitObject(cached.regions,p.x,p.y,doc.width,doc.height):-1;
-      hoverAt.current=p;if(index!==hoveredObject.current){hoveredObject.current=index;paint(doc);}
+      const cached=objectRegions.current,p=point(event);
+      hoverAt.current=p;
+      if(cached?.signature===imageSignature(doc)){
+        const pick=pickInStack(hitObjectStack(cached.regions,p.x,p.y,doc.width,doc.height),hoverLevel.current,hoveredObject.current);
+        hoverLevel.current=pick.level;
+        if(pick.index!==hoveredObject.current){hoveredObject.current=pick.index;paint(doc);}
+      }else if(hoveredObject.current!==-1){hoveredObject.current=-1;hoverLevel.current=0;paint(doc);}
       /* Where the pointer rests, SAM's precise levels join the regions (labelled part); the smallest under it lights. */
-      /* No new ask while the pointer stays inside the smallest precise part it has; a late answer for an older point is dropped. */clearTimeout(pointTimer.current);const inside=!!pointPart.current&&!!cached?.regions.includes(pointPart.current)&&hitObject([pointPart.current],p.x,p.y,doc.width,doc.height)===0;if(cached?.sourceId&&segment&&!inside){const ask=++pointAsk.current;pointTimer.current=setTimeout(()=>void pointRegions({workspaceId:workspace.id,projectId:project.id,workerId:segment.workerId},cached.sourceId!,p.x/doc.width,p.y/doc.height,doc.width,doc.height).then(found=>{if(!found||objectRegions.current!==cached||ask!==pointAsk.current)return;cached.regions=[...cached.regions.filter(region=>region.label!=="part"),...found];pointPart.current=found[0];hoveredObject.current=hitObject(cached.regions,hoverAt.current.x,hoverAt.current.y,doc.width,doc.height);paint(liveDoc.current??doc);}),70);}return;
+      /* No new ask while the pointer stays inside the smallest precise part it has; a late answer for an older point is dropped. */clearTimeout(pointTimer.current);const inside=!!pointPart.current&&!!cached?.regions.includes(pointPart.current)&&hitObject([pointPart.current],p.x,p.y,doc.width,doc.height)===0;if(cached?.sourceId&&segment&&!inside){const ask=++pointAsk.current;pointTimer.current=setTimeout(()=>void pointRegions({workspaceId:workspace.id,projectId:project.id,workerId:segment.workerId},cached.sourceId!,p.x/doc.width,p.y/doc.height,doc.width,doc.height).then(found=>{if(!found||objectRegions.current!==cached||ask!==pointAsk.current)return;cached.regions=[...cached.regions.filter(region=>region.label!=="part"),...found];pointPart.current=found[0];hoveredObject.current=pickInStack(hitObjectStack(cached.regions,hoverAt.current.x,hoverAt.current.y,doc.width,doc.height),hoverLevel.current).index;paint(liveDoc.current??doc);}),70);}return;
     }
     if (cropDrag.current && doc) {
       if(cropStart.current)setCropBox(dragCrop(cropStart.current.rect,cropDrag.current,cropStart.current.point,point(event),dims(doc),autoExtend));
@@ -2229,13 +2210,13 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
   /* Opened from a tool's reference slot: the edited picture goes back into that slot. */
   const [returnTicket] = useState(() => referenceEditFor(workspace.id, openAssetId));
   const [returnError, setReturnError] = useState("");
-  async function useInTool() {
+  async function useInTool(mode: "replace" | "copy" = "replace") {
     if (!returnTicket) return;
     setReturnError("");
     try {
       const asset = await savePng();
       if (!asset) return;
-      finishReferenceEdit(returnTicket, asset.id);
+      finishReferenceEdit(returnTicket, asset.id, undefined, mode);
       location.hash = returnTicket.returnHash;
     } catch (e) { setReturnError((e as Error).message); }
   }
@@ -2459,7 +2440,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     <div className="cf-editor">
       <Page workspace>
         <OptionsBar
-          end={transforming?undefined:(
+          end={(transforming||mockup.editing)?undefined:(
             <>
               <InfoButton title="Shortcuts">
       <ShortcutSheet groups={SHORTCUT_GROUPS} note="Flow builds paint or erasure gradually; layer opacity stays unchanged." />
@@ -2468,11 +2449,21 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
               <IconButton label="Redo" disabled={!hist || hist.future.length === 0} onClick={() => setHist((h) => (h ? redo(h) : h))}><Redo2 size={16} /></IconButton>
               <Button variant="secondary" disabled={downloading} onClick={() => void download()}>{downloading ? "Exporting…" : "Download PNG"}</Button>
               {returnTicket && canEdit && authorized
-                ? <><Button variant="secondary" disabled={saving} onClick={backWithoutChanges}>Back without changes</Button><Button variant="primary" disabled={saving} onClick={() => void useInTool()}>{saving ? "Saving…" : "Use and go back"}</Button></>
+                ? returnTicket.kind === "canvas"
+                  ? <><Button variant="secondary" disabled={saving} onClick={backWithoutChanges}>Back to canvas</Button><Button variant="primary" disabled={saving} onClick={() => void useInTool("replace")}>{saving ? "Saving…" : "Save & back to canvas"}</Button></>
+                  : <><Button variant="secondary" disabled={saving} onClick={backWithoutChanges}>Back without changes</Button><Button variant="primary" disabled={saving} onClick={() => void useInTool()}>{saving ? "Saving…" : "Use and go back"}</Button></>
                 : canEdit && authorized && <Button variant="primary" disabled={documents.busy} onClick={() => void documents.save().then(()=>toast("Layered document saved")).catch(()=>{})}>{documents.busy ? "Saving…" : "Save"}</Button>}
             </>)}
         >
-          {transforming?<><Meta>Transforming layer: {layer?.name??"Layer"} · Alt scales from center · Shift snaps 15°</Meta><Button variant="secondary" onClick={()=>finishTransform(false)}>Cancel transform</Button><Button variant="primary" onClick={()=>finishTransform(true)}>Apply transform</Button></>:<>
+          {transforming?<><Meta>Transforming layer: {layer?.name??"Layer"} · Alt scales from center · Shift snaps 15°</Meta><Button variant="secondary" onClick={()=>finishTransform(false)}>Cancel transform</Button><Button variant="primary" onClick={()=>finishTransform(true)}>Apply transform</Button></>
+          :mockup.editing&&layer?.mockup?<>
+            <InlineSlider label="Displacement" unit="px" min={0} max={40} value={Math.round(layer.mockup.displacement)} onChange={v=>mockup.patch(layer.id,{displacement:v})}/>
+            <InlineSlider label="Surface light" min={0} max={100} value={Math.round(layer.mockup.shade*100)} onChange={v=>mockup.patch(layer.id,{shade:v/100})}/>
+            <Button variant="secondary" onClick={()=>mockup.patch(layer.id,{quad:defaultMockupQuad(layer)})}>Reset corners</Button>
+            <Button variant="secondary" onClick={()=>finishMockup(false)}>Cancel</Button>
+            <Button variant="primary" onClick={()=>finishMockup(true)}>Apply mockup</Button>
+          </>
+          :<>
           {canEdit&&authorized&&<MenuButton label="Document actions" icon={<Folder size={16}/>} align="left" items={[
               // Open document is the regular Library modal; Open image from device goes straight to the system dialog.
               {id:"open",label:"Open document",onSelect:()=>setPicker(true)},
@@ -2480,6 +2471,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
               ...(!aiBusy?[{id:"import",label:"Open image from device",onSelect:()=>void chooseDeviceFiles({accept:"image/*"}).then(([file])=>{if(file)addFile(file);})}]:[]),
               ...(!documents.busy?[{id:"save-doc",label:"Save layered document",onSelect:()=>void documents.save().then(()=>toast("Layered document saved")).catch(()=>{})}]:[]),
               ...(!saving?[
+                ...(returnTicket?.kind === "canvas" ? [{ id: "save-copy-canvas", label: "Save as copy on canvas", onSelect: () => void useInTool("copy") }] : []),
                 {id:"png",label:"Save PNG to Library",onSelect:()=>void save()},
                 ...firstFrameTargets.map((target)=>({id:target.id,label:target.id==="animate"?"Use as first frame → Create Video":"Use as first frame → Swap a thing",onSelect:()=>void useAsFirstFrame(target.id)})),
               ]:[]),
@@ -2574,6 +2566,8 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
               {quickProgress&&<div className="cf-editor-quickhud"><Progress floating label={`Quick upscale ${quickScale}×`} value={Math.round(100*quickProgress.done/quickProgress.total)} detail={`Tile ${quickProgress.done} of ${quickProgress.total}${quickSkipped.length?` · ${quickSkipped.length} flat, only enlarged`:""}`} action={<IconButton label="Cancel quick upscale" onClick={()=>void cancelQuickUpscale()}><X size={14}/></IconButton>} /></div>}
               {transforming&&layer&&cropScreen.w>0&&<TransformHandles box={{x:layer.x,y:layer.y,w:layer.w*layer.scale,h:layer.h*layer.scale,rotation:layer.rotation}} viewport={cropScreen} width={doc.width} height={doc.height}
                 onStart={startTransformDrag} onMove={moveTransformDrag} onEnd={()=>{transformDrag.current=null;}} onCancel={cancelTransformDrag} onNudge={nudgeTransform} onApply={()=>finishTransform(true)} onDiscard={()=>finishTransform(false)}/>}
+              {mockup.editing&&layer?.mockup&&cropScreen.w>0&&<QuadHandles quad={layer.mockup.quad} viewport={cropScreen} width={doc.width} height={doc.height}
+                onStart={mockup.startDrag} onMove={mockup.moveDrag} onEnd={mockup.endDrag} onCancel={mockup.endDrag} onNudge={mockup.nudge} onApply={()=>finishMockup(true)} onDiscard={()=>finishMockup(false)}/>}
               {tool==="crop"&&cropScreen.w>0&&<CropHandles box={cropPreview??fullCrop(dims(doc))} viewport={cropScreen} width={doc.width} height={doc.height}
                 onStart={(handle,event)=>{if(event.button!==0||aiBusy)return;const rect=cropBox.current??fullCrop(dims(doc));cropDrag.current=handle as CropHandle;cropStart.current={rect,point:point(event)};capture(event);}}
                 onMove={moveEvent} onEnd={up} onCancel={cancelGesture}
@@ -2588,7 +2582,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
               </div>}<MaterialShelf workspaceId={workspace.id}/>
             </Stage>
           </Canvas>
-          <DockStack inert={transforming} className="cf-editor-side" ref={sideRef} onReorder={order => setDock(d => ({ ...d, order: reorderVisible(d.order, order) }))}>
+          <DockStack inert={transforming||mockup.editing} className="cf-editor-side" ref={sideRef} onReorder={order => setDock(d => ({ ...d, order: reorderVisible(d.order, order) }))}>
             {dock.order.map((id) => {
               const drag = {
                 id,
@@ -2603,6 +2597,8 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
                 <MenuButton label="Layers menu" icon={<MenuIcon size={18} />} items={[
                   { id: "image", label: "Add image…", onSelect: () => setPicker(true) },
                   ...(upscale?[{id:"upscale-image",label:"Upscale image 2×",onSelect:()=>void upscaleEditor("image")},...(layer?[{id:"upscale-layer",label:"Upscale selected layer 2×",onSelect:()=>void upscaleEditor("layer")}]:[])]:[]),
+                  ...(layer&&layer.kind!=="adjust"&&canEdit&&authorized&&!aiBusy?[{id:"recolor-oklab",label:doc.selection?"Recolour selection (OKLab)":"Recolour layer (OKLab)",onSelect:()=>recolorLayerOklab()},{id:"seamless-tile",label:"Make seamless tile",onSelect:()=>makeLayerSeamlessTile()}]:[]),
+                  ...(segment&&edit&&layer&&layer.kind!=="adjust"&&canEdit&&authorized&&!aiBusy?[{id:"decompose",label:"Decompose into layers",onSelect:()=>void decomposeLayers()}]:[]),
                   ...(layer ? [{ id: "duplicate", label: "Duplicate layer", onSelect: duplicate }] : []),
                   ...(layer&&doc.layers.findIndex(l=>l.id===layer.id)>0?[{id:"merge",label:"Merge down",onSelect:()=>merge("down")}]:[]),
                   ...(selectedIds.length>1?[{id:"merge-selected",label:"Merge selected",onSelect:()=>merge("selected")},{id:"group-layers",label:"Group selected",onSelect:()=>groupSelected()},{id:"group-merge",label:"Group and merge",onSelect:()=>merge("selected")}]:[]),
@@ -2610,6 +2606,8 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
                   ...(layer?.group?[{id:"group-settings",label:"Group settings…",onSelect:()=>setGroupSettingsId(layer.group!)}]:[]),
                   ...(layer&&!layer.smartObject?[{id:"smart-object",label:"Convert to smart object",onSelect:makeSmartObject}]:[]),
                   ...(layer?.smartObject?[{id:"edit-smart",label:"Edit smart object contents",onSelect:editSmartContents},{id:"raster-smart",label:"Rasterize smart object",onSelect:()=>apply(updateLayer(doc,layer.id,{smartObject:undefined}))}]:[]),
+                  ...(layer&&!layer.locks?.position&&layer.kind!=="adjust"&&canEdit&&authorized&&!aiBusy?[{id:"mockup-warp",label:"Mockup warp (perspective & surface)",onSelect:()=>void beginMockup()}]:[]),
+                  ...(layer?.mockup&&canEdit&&authorized&&!aiBusy?[{id:"clear-mockup",label:"Clear mockup warp",onSelect:()=>apply(updateLayer(doc,layer.id,{mockup:undefined}))}]:[]),
                   ...(layer?.mask ? [{ id: "apply-mask", label: "Apply mask to layer", onSelect: () => { const bm = getBitmap(layer.src); const k = bm && applyMaskToLayer(doc, layer, bm); if (k) { thumbs.current.clear(); setMaskEdit((m) => (m === layer.id ? null : m)); apply(updateLayer(doc, layer.id, { src: k, mask: undefined, maskOff: undefined })); } } }] : []),
                   { id: "visible", label: "Merge visible", onSelect: () => merge(true) },
                   {id:"merge-all",label:"Merge all",onSelect:()=>merge("all")},
