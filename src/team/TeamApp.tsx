@@ -931,17 +931,17 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
       more={phone?runControls:undefined}
       brand={<img className="ds-topbar__brand-image" src={logo} alt="CreativeField"/>} brandHref="#home"
       current={navigation.topBarHref}
-      items={simple?[]:[
+      items={[...(simple?[]:[ /* All tools, Models, Nodes and Library stay in every mode (user 2026-12-04). */
         {label:"Video",href:"#video",menu:videoMenu,icon:<Clapperboard size={20}/>},
         {label:"Image",href:"#image",menu:imageMenu,icon:<ImageIcon size={20}/>},
         {label:"3D",href:"#3d",menu:threeDMenu},
         ...(workspaceMenu.sections.includes("audio")?[{label:"Audio",href:"#audio"}]:[]),
-        {label:"All tools",href:"#make",icon:<LayoutGrid size={20}/>},
+      ]),{label:"All tools",href:"#make",icon:<LayoutGrid size={20}/>},
         ...(workspaceMenu.sections.includes("nodes")?[
           {label:"Models",href:"#catalogue",onSelect:openModels},{label:"Nodes",href:"#nodes"},
         ]:[]),
       ]}
-      secondary={simple?[]:[
+      secondary={[
         {label:"Library",href:"#library",icon:<LibraryIcon size={20}/>},
         /* The project picker sits in the WorkspaceBar (user 2026-12-02); where it was, the mode switch's lead-in. */
       ]}

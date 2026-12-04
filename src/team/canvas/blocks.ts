@@ -333,7 +333,7 @@ export function blockRunBodies(block:BlockItem,inputs:readonly MediaItem[],manif
 /** One run from a picture itself: the task's model, the picture(s) in its
  *  picture inputs, and for the Dropper its fixed instruction. */
 export type PictureAction="upscale"|"cutout"|"sheet"|DropperAspect;
-export const pictureTask=(action:PictureAction):TaskId=>action==="upscale"?"image.upscale":action==="cutout"?"image.cutout":"image.edit";
+export const pictureTask=(action:PictureAction):TaskId=>action==="upscale"?"image.upscale":action==="cutout"?"image.cutout":action==="sheet"?"image.sheet":"image.edit";
 /** Re-render prompt for generative upscaling when the model uses a prompt control with no default (MiniMax H3 Image). */
 export const UPSCALE_PROMPT="Re-render @Image 1 at higher resolution with crisp, natural fine detail and textures. Keep the exact subject, pose, composition, lighting, colours and background unchanged.";
 /** A size is offered only when it has at least this many times the picture's pixels (user 2026-12-03: a 3 MP portrait

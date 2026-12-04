@@ -7,6 +7,7 @@ import {IntentDock} from "../intent/IntentDock";
 import {chooseIntent,intentModelItems,intentModelsReady,type IntentModels} from "../intent/plan";
 import {classifyIntent,type IntentOverride,type IntentTarget} from "../intent/router";
 import {useIntentReference} from "../intent/useIntentReference";
+import {notesInstruction} from "../intent/references";
 import {rulesPlan,type IntentPlan} from "../intent/planner";
 import {catalogueTitles} from "../job-queue";
 import {renderTime} from "../RunDevelop";
@@ -71,7 +72,8 @@ export function SimpleWorkspace({workspace,call,canEdit,authorized,user,version,
     resumeChatDrops({call,workspaceId:workspace.id,projectId:"",threadId:"",ready:[],workers:[]},(runId,on)=>{if(!live)return;markStitching(runId,on);if(!on)setSent(v=>v+1);});
     return()=>{live=false;};
   },[authorized,canEdit,call,workspace.id,markStitching]);
-  const intent=useIntentReference({workspaceId:workspace.id,projectId:project?.id,canCreate:canEdit,call}),reference=intent.reference;
+  /* Up to four pictures: pasted (Ctrl+V over or in the input), dropped or chosen; each is @Image n, removable and annotatable. */
+  const intent=useIntentReference({workspaceId:workspace.id,projectId:project?.id,canCreate:canEdit,call,max:4}),reference=intent.reference;
   /* A retried send keeps its key and its new chat, so a lost answer never makes a second run or chat. */
   const pending=useRef<{key:string;thread?:Thread}|null>(null),declined=useRef(""),latest=useRef<string>();
   const titles=useMemo(()=>catalogueTitles(catalogue),[catalogue]);
@@ -94,6 +96,7 @@ export function SimpleWorkspace({workspace,call,canEdit,authorized,user,version,
     if(classifyIntent(text)==="edit")intent.fromAsset(id);
   },[text,reference]); // eslint-disable-line react-hooks/exhaustive-deps
   const removeReference=()=>{if(reference&&reference.id===latest.current)declined.current=reference.id;intent.clear();};
+  const removeOne=(id:string)=>{if(id===latest.current)declined.current=id;intent.remove(id);};
 
   async function send(asked:Target){
     const words=text.trim();
@@ -120,7 +123,8 @@ export function SimpleWorkspace({workspace,call,canEdit,authorized,user,version,
     try{
       const attempt=pending.current??={key:crypto.randomUUID()};
       const chat=thread??attempt.thread??(attempt.thread=await createThread(call,workspace.id,project.id,threadTitle(words)));
-      const bodies=chatRunBodies(choice,{text:words,referenceId:reference?.id,catalogue,workers,projectId:project.id,idempotencyKey:attempt.key,threadId:chat.id,seed:Math.floor(Math.random()*2147483647)});
+      const ids=intent.references.map(item=>item.id),asked=words+notesInstruction(ids,intent.notes);
+      const bodies=chatRunBodies(choice,{text:asked,referenceId:reference?.id,moreReferenceIds:ids.slice(1),catalogue,workers,projectId:project.id,idempotencyKey:attempt.key,threadId:chat.id,seed:Math.floor(Math.random()*2147483647)});
       if(!bodies)throw new Error("No worker is ready for this model. Open Models in Studio to set it up.");
       for(const body of bodies)await postRun(call,workspace.id,body);
       pending.current=null;setText("");setMode("auto");intent.clear();setSent(v=>v+1);
@@ -135,7 +139,7 @@ export function SimpleWorkspace({workspace,call,canEdit,authorized,user,version,
     available={available} busy={busy||intent.uploading} note={note}
     model={{value:model,onChange:setModel,itemsFor:intentModelItems(models,reference??undefined)}}
     placeholder={thread?"Describe the next picture or clip, or what to change":"Describe the scene you imagine"}
-    {...intent.dock} onRemoveReference={removeReference}/>;
+    {...intent.dock} onRemoveReference={removeReference} onRemoveOne={removeOne} onAnnotate={intent.annotate}/>;
 
   /* The chat's turns: the Library's own tiles, grouped per message and laid out as short articles. */
   const arrange=(all:Array<{run:Run;tile:ReactNode}>)=>{
@@ -143,7 +147,7 @@ export function SimpleWorkspace({workspace,call,canEdit,authorized,user,version,
     const tileOf=new Map(tiles.map(item=>[item.run.id,item.tile]));
     latest.current=[...tiles].reverse().find(item=>item.run.state==="succeeded"&&item.run.output_content_type?.startsWith("image/"))?.run.output_ids[0];
     return <>{turnsOf(tiles.map(item=>item.run)).map(group=>{
-      const first=group[0],turn=turnOf(first,catalogue.find(m=>m.id===first.capability_id)?.controls.find(c=>c.id==="prompt")?.default),picture=group.find(run=>run.state==="succeeded"&&run.output_content_type?.startsWith("image/"))?.output_ids[0];
+      const first=group[0],made=catalogue.find(m=>m.id===first.capability_id),turn=turnOf(first,made?.controls.find(c=>c.id==="prompt")?.default,made?.inputs),picture=group.find(run=>run.state==="succeeded"&&run.output_content_type?.startsWith("image/"))?.output_ids[0];
       const clip=group.find(run=>run.state==="succeeded"&&run.output_content_type?.startsWith("video/"))?.output_ids[0];
       const mesh=group.find(run=>run.state==="succeeded"&&/^model\/|gltf|glb/.test(run.output_content_type??""));
       return <ThreadTurn key={first.id} title={turnTitle(turn.prompt)||titles[first.capability_id]||"Result"} prompt={turn.prompt}

@@ -21,12 +21,13 @@ export const isRunWorkingAsset=(asset:Asset)=>preparation(asset)||workingMask(as
 /** Files that are a step after a result (upscaling, interpolation, trim, join) are Runs, not end results. */
 const FINISH_STEP=/(upscale|esrgan|recavsr|seedvr2|interpolation|video-trim|concat|nvidia-vfx|reframe)/i;
 /** Uploaded or saved working pictures (blockouts, layout tests, selection guides) never count as results. */
-const WORKING_NAME=/(^|[-_ ])(block|blockout|layout|previs|storyboard|probe|selection|precision|first[-_ ]frame|test|pasted|reference|guide|mask|segment|upscale)([-_ .]|$)|^edit[-_]/i;
-/** The end result that belongs in Assets: not a preparation file, not a mask, not a finish step. */
-export const isEndResultAsset=(asset:Asset)=>{
+const WORKING_NAME=/(^|[-_ ])(block|blockout|layout|previs|storyboard|probe|selection|precision|first[-_ ]frame|last[-_ ]frame|3d[-_ ]view|test|pasted|reference|guide|mask|segment|upscale)([-_ .]|$)|^edit[-_]/i;
+/** The end result that belongs in Assets: not a preparation file, not a mask, not a finish step, not the output of a
+ *  workflow that only makes a step for another tool (`hidden`: the manifests marked feedHidden, such as SAM part grids). */
+export const isEndResultAsset=(asset:Asset,hidden?:ReadonlySet<string>)=>{
   if(isRunWorkingAsset(asset))return false;
   const capability=String((asset.metadata?.generation as {capabilityId?:unknown}|undefined)?.capabilityId??"");
-  if(capability&&FINISH_STEP.test(capability))return false;
+  if(capability&&(FINISH_STEP.test(capability)||hidden?.has(capability)))return false;
   /* A run's own output, or a Keep text copy of one, is a result whatever its file is called: with the default Upscale
      finish every image-to-video file is named "hyperflow-upscale_000NN_", and the name rule hid all of them. The name
      rule is for uploaded or saved working files, which carry no producing run. */
@@ -51,6 +52,8 @@ export function libraryFeedAssets(assets:Asset[],kind:FeedKind,represented:Set<s
     return true;
   });
 }
+/** The workflows that only make a step for another tool (manifest feedHidden): their runs and files stay out of results. */
+export const feedHiddenIds=(catalogue:ReadonlyArray<{id:string;feedHidden?:boolean}>):ReadonlySet<string>=>new Set(catalogue.filter(manifest=>manifest.feedHidden).map(manifest=>manifest.id));
 /** Runs whose workflow only makes an intermediate step stay out of the result galleries. */
 export function feedVisibleRuns<T extends {capability_id:string}>(runs:T[],catalogue:ReadonlyArray<{id:string;feedHidden?:boolean}>):T[]{
   const hidden=new Set(catalogue.filter(manifest=>manifest.feedHidden).map(manifest=>manifest.id));

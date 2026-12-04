@@ -2,7 +2,7 @@
  * Hover previews of the top bar (DS rule 87, HoverPreview): what each mode and each menu point opens, as a short
  * silent clip under the mouse. Keys are the mode ids (ModeSwitch) and the top bar hrefs. Each clip shows the thing
  * itself, close up (scripts/record-nav-previews.mjs): the modes and screens as recordings of the app, 3D as a model
- * turning in the app's viewer (textured, shaded and wireframe for the 3D menu tiles), Video and Audio as a cut of what they make.
+ * turning in the app's viewer (a clean Hunyuan3D chair textured, shaded, as edges and as normals for the 3D menu tiles), Video and Audio as a cut of what they make.
  */
 import type {HoverPreviewItem} from "../ds";
 

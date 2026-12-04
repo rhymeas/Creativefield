@@ -1,6 +1,8 @@
 import {useState,type DragEvent,type ReactNode} from "react";
 import {AudioLines,Box,Clapperboard,Footprints,Image as ImageIcon,LayoutPanelTop,Plus,Scissors,Sparkles,Video,WandSparkles} from "lucide-react";
-import {ASSET_DRAG,CommandBar,Pill,PillMenu,Thumb,chooseDeviceFiles} from "../../ds";
+import {ASSET_DRAG,AnnotationEditor,Badge,CommandBar,Pill,PillMenu,Thumb,ThumbGrid,chooseDeviceFiles} from "../../ds";
+import type {ImageAnnotation} from "../../image/annotations";
+import {insertMention,referenceMention} from "./references";
 import {contextualIntent,intentLabel,type IntentOverride,type IntentTarget} from "./router";
 import "./intent-dock.css";
 
@@ -40,6 +42,9 @@ export function IntentDock({
   onReferenceFile,
   onReferenceAsset,
   onRemoveReference,
+  references,
+  onRemoveOne,
+  onAnnotate,
   imageWorkspace,
   videoWorkspace,
   inline,
@@ -60,6 +65,10 @@ export function IntentDock({
   onReferenceFile?: (file:File)=>void;
   onReferenceAsset?: (id:string)=>void;
   onRemoveReference?: ()=>void;
+  /** Several pictures (the Simple chat): each named @Image n, removable and annotatable; a click puts its name in the words. */
+  references?: Array<{id:string;src:string;name:string;boxes:ImageAnnotation[]}>;
+  onRemoveOne?: (id:string)=>void;
+  onAnnotate?: (id:string,boxes:ImageAnnotation[])=>void;
   imageWorkspace?: boolean;
   videoWorkspace?: boolean;
   /** In the flow of its column (the Simple chat) instead of floating over the page. */
@@ -76,6 +85,8 @@ export function IntentDock({
   placeholder?: string;
 }) {
   const [own, setOwn] = useState<IntentOverride>("auto");
+  const [annotating, setAnnotating] = useState<string|null>(null);
+  const several = !!references && !!onRemoveOne, open = references?.find(item => item.id === annotating);
   const override = mode ?? own, setOverride = onMode ?? setOwn;
   const target = contextualIntent(value,override,!!reference,!!imageWorkspace,!!videoWorkspace);
   const known = target !== "unknown";
@@ -99,8 +110,13 @@ export function IntentDock({
     submitText={!known||generates||target==="image"?"Generate":`Open ${intentLabel(target).toLowerCase()}`}
     submitDisabled={!ready}
     onSubmit={() => { if (ready) onSubmit(target as Exclude<IntentTarget,"unknown">); }}
-    above={reference&&<div className="cf-intent-reference"><Thumb src={reference.src} label={reference.name} onRemove={onRemoveReference}/></div>}
+    paste={onReferenceFile}
+    above={several&&references!.length?<div className="cf-intent-references"><ThumbGrid compact label="Pictures for this request">{references!.map((item,index)=><Thumb key={item.id} numbered src={item.src} badge={<Badge>{index+1}</Badge>}
+        label={`${referenceMention(index)} · ${item.name}${item.boxes.length?` · ${item.boxes.length} note${item.boxes.length>1?"s":""}`:""}`}
+        onActivate={()=>onChange(insertMention(value,referenceMention(index)).text)} onAnnotate={onAnnotate&&(()=>setAnnotating(item.id))} onRemove={()=>onRemoveOne!(item.id)}/>)}</ThumbGrid></div>
+      :reference&&<div className="cf-intent-reference"><Thumb src={reference.src} label={reference.name} onRemove={onRemoveReference}/></div>}
     hint={referenceError||note||(blocked ? `No ready local workflow for ${intentLabel(target)}.` : undefined)}
   />
+  {open&&onAnnotate&&<AnnotationEditor open src={open.src} initial={open.boxes} onClose={()=>setAnnotating(null)} onApply={boxes=>{onAnnotate(open.id,boxes);setAnnotating(null);}}/>}
   </div>;
 }

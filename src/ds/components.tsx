@@ -38,7 +38,7 @@ import {
   type PointerEventHandler,
 } from "react";
 import {createPortal} from "react-dom";
-import { AlertCircle, Trash2, ArrowLeftRight, Repeat, Download, Pencil, Grid3X3, Menu as GripIcon, Link2, Pause, Play, ArrowRight, Check, Copy, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, ImageIcon, Info, Maximize2, Music2, Plus, Search, Sparkles, Video, X } from "lucide-react";
+import { AlertCircle, MessageSquarePlus, Trash2, ArrowLeftRight, Repeat, Download, Pencil, Grid3X3, Menu as GripIcon, Link2, Pause, Play, ArrowRight, Check, Copy, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, ImageIcon, Info, Maximize2, Music2, Plus, Search, Sparkles, Video, X } from "lucide-react";
 
 import { ItemList, ListItem } from "./ItemList";
 import { RenameText } from "./Rename";
@@ -523,11 +523,11 @@ const isTextField = (el: EventTarget | null) => {
 };
 
 function onDocumentPaste(e: ClipboardEvent) {
-  if (e.defaultPrevented || isTextField(e.target)) return;
+  const typing = isTextField(e.target); if (e.defaultPrevented || (typing && !!e.clipboardData?.getData("text/plain"))) return; // a picture pasted while typing goes to the field being typed in
   const file = clipboardFile(e.clipboardData);
   if (!file) return;
   const open = Array.from(pasteTargets).filter((t) => !t.disabled() && acceptsFile(t.accept, file));
-  const target = open.find((t) => t.hovered()) ?? open.find((t) => t.focused()) ?? (open.length === 1 ? open[0] : undefined);
+  const target = open.find((t) => t.hovered()) ?? open.find((t) => t.focused()) ?? (!typing && open.length === 1 ? open[0] : undefined);
   if (!target) return;
   e.preventDefault();
   target.onFile(file);
@@ -1767,14 +1767,14 @@ function InfoDot({ children }: { children: ReactNode }) {
 /* Tooltip lives with the hover name tags (one placement, one arrow): ./hover-tag.tsx. */
 export {Tooltip};
 
-export function Thumb({ src, label, badge, numbered, info, selected, disabled, onSelect, onActivate, onPreview, onRemove, video, audio, dragData, mini }: {
+export function Thumb({ src, label, badge, numbered, info, selected, disabled, onSelect, onActivate, onPreview, onAnnotate, onRemove, video, audio, dragData, mini }: {
   src?: string; label: string; badge?:ReactNode;
   /** A numbered reference (@1, @2): the number badge overhangs the top right corner and Remove moves to the top left. */
   numbered?: boolean;
   info?: ReactNode; selected?: boolean; disabled?: boolean; onSelect?: () => void;
   /** Primary tile click, for example inserting this reference into the prompt. */
   onActivate?:()=>void;
-  onPreview?:()=>void;
+  onPreview?:()=>void; /** Notes drawn on this reference (boxes with what to change): a hover tool beside Full view. */ onAnnotate?:()=>void;
   /** Take this reference out of the tray. Shown as a hover action, like the other tile tools. */
   onRemove?:()=>void;
   /** The source is a video: show its first frame. */
@@ -1809,7 +1809,7 @@ export function Thumb({ src, label, badge, numbered, info, selected, disabled, o
       {badge&&<span className="ds-thumb__badge"><Badge tone="soft">{badge}</Badge></span>}
       {info && <InfoDot>{info}</InfoDot>}
       {onRemove&&<IconButton className="ds-thumb__remove ds-corner-x" label={`Remove ${label}`} disabled={disabled} onClick={onRemove}><X size={14}/></IconButton>}
-      {canPreview&&<span className="ds-thumb__actions"><IconButton label="Full view" onClick={openPreview}><Maximize2 size={14}/></IconButton>{preview.canEdit&&<IconButton label="Edit media" disabled={disabled} onClick={preview.edit}><Pencil size={14}/></IconButton>}</span>}
+      {(canPreview||onAnnotate)&&<span className="ds-thumb__actions">{onAnnotate&&<IconButton label="Annotate" disabled={disabled} onClick={onAnnotate}><MessageSquarePlus size={14}/></IconButton>}{canPreview&&<IconButton label="Full view" onClick={openPreview}><Maximize2 size={14}/></IconButton>}{preview.canEdit&&!onAnnotate&&<IconButton label="Edit media" disabled={disabled} onClick={preview.edit}><Pencil size={14}/></IconButton>}</span>}
       {preview.viewer}
     </div>
   );
@@ -3606,7 +3606,7 @@ export function MediaViewer({ open, src, name, onClose, actions, onActivate, med
    Enter sends. The text runs the full width; underneath, the options that work here follow as quiet chips, then the
    mode (Auto, Image, Video) as one PillMenu chip, with a normal-sized Generate at the right end whose glitter runs
    left along the text. A hint only shows when something blocks. */
-export function CommandBar<T extends string>({ label, value, onChange, placeholder, onSubmit, submitLabel, submitText, submitDisabled, busy, mode, chips, above, hint, inline, drop }: {
+export function CommandBar<T extends string>({ label, value, onChange, placeholder, onSubmit, submitLabel, submitText, submitDisabled, busy, mode, chips, above, hint, inline, drop, paste }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
@@ -3627,9 +3627,9 @@ export function CommandBar<T extends string>({ label, value, onChange, placehold
   /** Sits in the flow instead of floating (the /#ds showcase). */
   inline?: boolean;
   /** The card takes dropped images (desktop files or Library assets), as `DropTarget wrap` (FotoField references). */
-  drop?: { label: string; disabled?: boolean; onFiles: (files: File[]) => void; onAsset?: (id: string) => void };
+  drop?: { label: string; disabled?: boolean; onFiles: (files: File[]) => void; onAsset?: (id: string) => void }; /** Ctrl+V of a picture while the pointer rests on the bar or the text is focused. */ paste?: (file: File) => void;
 }) {
-  const box = useRef<HTMLTextAreaElement>(null), go = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null), go = useRef<HTMLDivElement>(null), pasting = usePasteTarget("image/*", !paste, (file) => paste?.(file));
   const [overflow, setOverflow] = useState(false), [expanded, setExpanded] = useState(false);
   // Rests at one line; grows with the text up to four lines (the CSS max-height), then scrolls and offers the modal (rule 25).
   useLayoutEffect(() => {
@@ -3653,7 +3653,7 @@ export function CommandBar<T extends string>({ label, value, onChange, placehold
     ? <DropTarget wrap label={drop.label} disabled={drop.disabled} onFiles={drop.onFiles} onAsset={drop.onAsset} className="ds-commandbar__main">{inner}</DropTarget>
     : <div className="ds-commandbar__main">{inner}</div>;
   return (
-    <div className={cx("ds-commandbar", inline && "ds-commandbar--inline")} role="search" aria-label={label}>
+    <div className={cx("ds-commandbar", inline && "ds-commandbar--inline")} role="search" aria-label={label} ref={pasting.ref} onPointerEnter={pasting.onPointerEnter} onPointerLeave={pasting.onPointerLeave}>
       {card(<>
         <textarea
           ref={box}

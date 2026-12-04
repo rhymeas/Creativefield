@@ -5,7 +5,7 @@
    a computer that does not have the first one installed. */
 
 export type TaskId =
-  | "image.create" | "image.edit" | "image.tryon" | "image.material" | "image.cutout" | "image.angles" | "image.relight" | "image.upscale"
+  | "image.create" | "image.edit" | "image.tryon" | "image.material" | "image.cutout" | "image.angles" | "image.relight" | "image.upscale" | "image.sheet"
   | "video.create" | "video.from-image" | "video.first-last" | "video.upscale"
   | "video.swap-person" | "video.swap-thing" | "video.previs";
 
@@ -21,6 +21,7 @@ export const TASKS: Readonly<Record<TaskId, Task>> = {
   "image.cutout": { label: "Remove background", candidates: ["bg-remove-birefnet"], reason: "BiRefNet cuts the subject out on this computer" },
   "image.angles": { label: "Camera angles", candidates: ["flux2-klein-angles", "qwen-image-21-angles"], reason: "FLUX 3 Klein angles" },
   "image.relight": { label: "Relight", candidates: ["flux2-klein-relight"], reason: "FLUX 3 Klein relight" },
+  "image.sheet": { label: "Character sheet", candidates: ["minimax-h3-image-edit"], reason: "MiniMax H3 Image draws the Film Studio sheet from a picture of any shape: always 16:9, 6 MP (cf-refgen characterSheet)" },
   "image.upscale": { label: "Upscale image", candidates: ["minimax-h3-refine-upscale", "z-image-2k-upscale", "upscale-image-esrgan"], reason: "MiniMax H3 Refine + ChromaLock: enlarges to 2K, 4K, 8, 12 or 20 MP while locking colours onto the picture" },
   "video.create": { label: "Create video", candidates: ["pi-h3-t2v", "hyperflow-h3-flash-t2v"], reason: "pi-H3 creates video with sound from a description in four steps: about twice as fast as HyperFlow H3 Flash, closer to the prompt and with clearer sound (,)" },
   "video.from-image": { label: "Picture to video", candidates: ["hyperflow-h3-flash-i2v"], reason: "HyperFlow H3 Flash animates a reference image" },

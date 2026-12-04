@@ -3,7 +3,7 @@ import {Fragment,lazy,Suspense,useEffect,useState} from "react";
 import {Boxes,Clapperboard,Download,Eye,Image as ImageIcon,Palette,Pencil} from "lucide-react";
 import {ASSET_TYPE_DRAG,DayRail,useToast,dayAnchor,FrameStrip,Block,LazyVideo,MosaicGrid,MosaicTile,ResultTile,mosaicAccent,Button,ClampText,ConfirmDialog,ContactSheet,Dialog,IconButton,MediaViewer,MediaViewerInfo,Notice,EmptyState,HistoryItem,LinkButton,MediaCard,Meta,PerformanceMirror,ResultGrid,SectionHeader,SegmentedTabs,StatusText,Toolbar,UploadSlot,UploadTile,densityColumnsClass,useDensity,type ContactSheetItem} from "../ds";
 
-import {assetThumbUrl,assetUrl,workspacePath,type Asset,type AssetPage,type Call,type Project,type Run,type User,type Worker,type Workspace} from "./api";
+import {assetThumbUrl,assetUrl,workspacePath,type Asset,type AssetPage,type Call,type Catalogue,type Project,type Run,type User,type Worker,type Workspace} from "./api";
 import type {LibraryScreen} from "./navigation";
 import {RunFrameInspection} from "./RunFrameInspection";
 import {RunReferenceInspection} from "./RunReferenceInspection";
@@ -25,7 +25,7 @@ import {jobQueueTitle} from "./job-queue";
 import {producerRunId,useRecreate,useRecreateById,useRescue} from "./recreate";
 import {capabilityHasControl,isTrackedMaskWorkflow} from "../capabilities/lookup";
 import {sharpenRunBody} from "./sharpen-run";
-import {isEndResultAsset,libraryFeedAssets,useStoryboardFeed,type FeedScope} from "./media-feed";
+import {feedHiddenIds,isEndResultAsset,libraryFeedAssets,useStoryboardFeed,type FeedScope} from "./media-feed";
 import {assetCardFacts,assetFormat,assetSize,feedModeLabel,finishWords,generationOf,runCardFacts,upscaleModelName,type FeedCard} from "./feed-facts";
 import {upscaleFactsFor,visibleRunInputs} from "./media-info";
 
@@ -248,6 +248,9 @@ export function TeamLibrary({screen,workspace,project,call,canEdit,authorized,ve
   const [scope,setScope]=useState<"project"|"all">(()=>{try{return localStorage.getItem("creativefield.library-scope")==="all"?"all":"project";}catch{return "project";}});
   const chooseScope=(next:"project"|"all")=>{setScope(next);try{localStorage.setItem("creativefield.library-scope",next);}catch{/* this visit only */}};
   const scopeQuery=scope==="all"?"":`projectId=${project.id}&`;
+  /* Files of workflows that only make a step for another tool (SAM part grids, probe frames) are working files. */
+  const [hidden,setHidden]=useState<ReadonlySet<string>>(()=>new Set());
+  useEffect(()=>{if(!authorized)return;let live=true;void call<Catalogue>(workspacePath(workspace.id,"catalogue")).then(list=>{if(live)setHidden(feedHiddenIds(list));}).catch(()=>{});return()=>{live=false;};},[authorized,call,workspace.id]);
   const [density]=useDensity();
   const [unavailable,setUnavailable]=useState<Set<string>>(()=>new Set()),[showUnavailable,setShowUnavailable]=useState(false),[previewRetry,setPreviewRetry]=useState(0);
   useEffect(()=>{setUnavailable(new Set());setShowUnavailable(false);},[workspace.id,project.id]);
@@ -270,7 +273,7 @@ export function TeamLibrary({screen,workspace,project,call,canEdit,authorized,ve
   async function more(){if(!cursor)return;setBusy(true);try{const page=await call<AssetPage>(workspacePath(workspace.id,`assets?${scopeQuery}cursor=${encodeURIComponent(cursor)}`));setAssets(old=>[...old,...page.items]);setCursor(page.nextCursor);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
   async function removeAsset(){if(!deleting||!canEdit)return;setDeletingId(deleting.id);setDeleteError("");try{await call(workspacePath(workspace.id,`assets/${encodeURIComponent(deleting.id)}`),"DELETE");setAssets(old=>old.filter(asset=>asset.id!==deleting.id));if(viewing?.id===deleting.id)setViewing(null);setDeleting(null);setPendingDeletion(null);setUpdate(v=>v+1);}catch(e){setDeleteError((e as Error).message);}finally{setDeletingId("");}}
   /* A finish output is reachable through its result card and the comparison; the file grid shows the source, not both. */
-  const visibleAssets=newestMediaFirst(assets).filter(asset=>isEndResultAsset(asset)&&!generationOf(asset)?.upscale&&(showUnavailable||!unavailable.has(asset.id)));
+  const visibleAssets=newestMediaFirst(assets).filter(asset=>isEndResultAsset(asset,hidden)&&!generationOf(asset)?.upscale&&(showUnavailable||!unavailable.has(asset.id)));
   const viewableAssets=visibleAssets.filter(asset=>/^(image|video)\//.test(asset.content_type));
   const addToStudio=useAddToStudio(call,workspace.id,project.id);
   const libraryCard=(asset:Asset)=>{

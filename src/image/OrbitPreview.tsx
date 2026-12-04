@@ -101,7 +101,7 @@ export const OrbitPreview=forwardRef<OrbitPreviewHandle,{url:string;standalone?:
           renderer!.render(scene,activeCam);
         };
         /* The inspection materials are shared by every mesh of this model and disposed with it. */
-        const meshes:Mesh[]=[];subject.traverse(node=>{if((node as Mesh).isMesh)meshes.push(node as Mesh);});
+        const meshes:Mesh[]=[];subject.traverse(node=>{if((node as Mesh).isMesh)meshes.push(node as Mesh);});for(const mesh of meshes)if(!mesh.geometry.attributes.normal)mesh.geometry.computeVertexNormals(); /* a GLB without normals (Hunyuan3D) shades flat black otherwise */
         const originals=new Map<Mesh,Material|Material[]>(meshes.map(mesh=>[mesh,mesh.material]));
         const clay=new MeshStandardMaterial({color:0xb9bdc3,roughness:0.85,metalness:0});
         const flat=new MeshBasicMaterial({color:0xb9bdc3});

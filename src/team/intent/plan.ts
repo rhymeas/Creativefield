@@ -13,7 +13,7 @@ import {imageTabTarget} from "../navigation";
 import {defaultDraft,submissionIntent,type Draft} from "../state";
 import {isMotionTransfer} from "../transform-video-state";
 import {videoManifest,videoRunBody,type VideoRunRequest} from "../video-request";
-import {intentImageReferenceTarget,intentPromptDraft,intentReferenceDraft} from "./reference";
+import {intentImageReferenceTarget,intentMoreReferences,intentPromptDraft,intentReferenceDraft} from "./reference";
 import type {IntentTarget} from "./router";
 
 type Manifest=CapabilityManifestV2;
@@ -109,12 +109,14 @@ export type IntentRunScope={projectId:string;workerId:string;routeId:string;idem
 
 /** The `/runs` bodies a request makes when it runs at once (the Simple chat; Studio runs plain images this way).
  *  Image and video bodies come from the tool tiles' own builders, so a chat run and a tile run are the same run. */
-export function intentRunBodies(choice:IntentChoice,request:{text:string;referenceId?:string;catalogue:Manifest[];scope:IntentRunScope}&Pick<VideoRunRequest,"seed"|"finish">){
+export function intentRunBodies(choice:IntentChoice,request:{text:string;referenceId?:string;moreReferenceIds?:string[];catalogue:Manifest[];scope:IntentRunScope}&Pick<VideoRunRequest,"seed"|"finish">){
   const {text,referenceId,catalogue,scope}=request;
   const reference=(port?:string)=>port&&referenceId?{port,assetId:referenceId}:undefined;
   if(choice.kind==="image"||choice.kind==="image-reference"){
     const base=defaultImageDraft(choice.capability);
-    const draft=intentDraft(base,text,String(base.controls.prompt??""),reference(choice.kind==="image-reference"?choice.port:undefined));
+    const first=intentDraft(base,text,String(base.controls.prompt??""),reference(choice.kind==="image-reference"?choice.port:undefined));
+    /* Pictures 2..n (the Simple chat) fill the edit model's reference ports, so @Image 2 is the second picture it gets. */
+    const draft=choice.kind==="image-reference"&&request.moreReferenceIds?.length?intentMoreReferences(first,choice.capability.inputs,choice.port,request.moreReferenceIds):first;
     return imageRunBodies(scope,choice.capability,draft);
   }
   if(choice.kind==="video"||choice.kind==="video-reference"){

@@ -41,14 +41,14 @@ async function closeOverlays(page){for(let i=0;i<3;i++){await page.keyboard.pres
 
 /** 3D: the model turning in the app's viewer, in one shading of its Shading menu (none = Textured). */
 const turn3d=shading=>({mode:"studio",get hash(){if(!MODEL)throw new Error("3D scenes need --model <glb asset id>");return `3d/viewer/${MODEL}`;},
-    /* Settle the scroll first (the Orbit slider sits below the fold), pick the shading, then crop 16:10 by the viewer's
-       height (between its view pills; the square viewer sits on the same dark panel at the sides), no cursor. */
+    /* Settle the scroll first (the Orbit slider sits below the fold), pick the shading, then crop 16:10 inside the square
+       viewer (the model large, and the Edges and Normals backgrounds fill the frame), no cursor. */
     async prepare(page){if(shading){await page.getByRole("button",{name:/^Shading:/}).first().click();await sleep(300);
         await page.getByRole("menuitemradio",{name:shading}).or(page.getByRole("menuitem",{name:shading})).first().click();await sleep(600);}
       const slider=page.getByRole("slider",{name:"Orbit"}).first();await slider.scrollIntoViewIfNeeded();await sleep(400);
       await page.evaluate(()=>document.getElementById("rec-cursor")?.remove());
       const v=await page.locator("canvas").first().boundingBox();if(!v)throw new Error("no 3D viewer");
-      const h=Math.round(v.height*0.85),w=Math.round(h*1.6);return {x:Math.round(v.x+v.width/2-w/2),y:Math.round(v.y+v.height*0.075),w,h};},
+      const w=Math.round(v.width*0.94),h=Math.round(w/1.6);return {x:Math.round(v.x+v.width/2-w/2),y:Math.round(v.y+v.height/2-h/2),w,h};},
     async act(page){const b=await page.getByRole("slider",{name:"Orbit"}).first().boundingBox();if(!b)throw new Error("no Orbit slider");
       const y=b.y+b.height/2;await page.mouse.move(b.x+b.width/2,y);await page.mouse.down();await page.mouse.move(b.x+b.width-2,y,{steps:150});await page.mouse.up();await sleep(200);}});
 
@@ -62,7 +62,8 @@ const SCENES={
   library:{mode:"studio",hash:"library",async act(page){await glide(page,{x:500,y:420});await page.mouse.wheel(0,420);await sleep(1000);const tile=page.locator(".ds-media, .ds-resulttile").nth(1);if(await tile.count())await glide(page,await centre(tile),700);await sleep(1200);}},
   model3d:turn3d(null),
   "model3d-shaded":turn3d("Shaded"),
-  "model3d-wireframe":turn3d("Wireframe"),
+  "model3d-edges":turn3d("Edges"),
+  "model3d-normals":turn3d("Normals"),
   /* Models is a panel over the page, opened from the top bar: open it and let it read the ComfyUI library first, then
      move through its list. */
   models:{mode:"studio",hash:"make",async prepare(page){await page.locator(".ds-navlink",{hasText:/^Models$/}).first().click();

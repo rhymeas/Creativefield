@@ -1,4 +1,5 @@
 import {ownsOperation,type OperationGate} from "../operation-gate";
+import {taskPacks} from "../../capabilities/tasks";
 
 /** Fill an empty input without losing a draft or replacing a pending choice. */
 export function intentPromptDraft<T extends {controls:Record<string,string|number|boolean>}>(draft:T,prompt:string,defaultPrompt:string):T {
@@ -10,9 +11,16 @@ export function intentReferenceDraft<T extends {inputs?:Record<string,string>;el
   if((draft.inputs?.[port]&&draft.inputs[port]!==assetId)||draft.elementInputs?.[port])throw new Error("This draft already has a source. Clear it before using this reference.");
   return {...intentPromptDraft(draft,prompt,defaultPrompt),inputs:{...draft.inputs,[port]:assetId}};
 }
-/** Keep the active supported edit model when handing off an image reference. */
+/** Pictures 2..n of the free input go into the model's other empty picture ports, in the manifest's order, so
+ *  @Image n in the words is the n-th picture the model gets. Pictures past the free ports are left out. Pure. */
+export function intentMoreReferences<T extends {inputs?:Record<string,string>}>(draft:T,ports:readonly {id:string;type:string}[],main:string,more:readonly string[]):T {
+  const free=ports.filter(port=>port.type==="image"&&port.id!==main&&!draft.inputs?.[port.id]);
+  const inputs={...draft.inputs};more.slice(0,free.length).forEach((assetId,index)=>{inputs[free[index]!.id]=assetId;});
+  return {...draft,inputs};
+}
+/** Keep the active supported edit model when handing off an image reference; the edit models are the router's (image.edit). */
 export function intentImageReferenceTarget<T extends {id:string;inputs:readonly {id:string;type:string}[]}>(ready:readonly T[],activeId?:string):T|undefined {
-  const supported=ready.filter(pack=>["fibo2-edit","qwen-image-21-edit","flux2-klein-edit"].includes(pack.id)&&pack.inputs.some(port=>port.id==="source_image"&&port.type==="image"));
+  const supported=ready.filter(pack=>taskPacks("image.edit").includes(pack.id)&&pack.inputs.some(port=>port.id==="source_image"&&port.type==="image"));
   return supported.find(pack=>pack.id===activeId)??supported[0];
 }
 /** A late upload or lookup must not replace a newer selection or cross project boundaries. */

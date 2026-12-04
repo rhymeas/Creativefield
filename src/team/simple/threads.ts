@@ -26,9 +26,9 @@ export const runsInChat=(choice:IntentChoice):choice is RunnableChoice=>["image"
 
 /** The `/runs` bodies for one chat message, each on a ready local worker for the graph it really runs on,
  *  or `undefined` when no worker is ready for one of them. */
-export function chatRunBodies(choice:RunnableChoice,request:{text:string;referenceId?:string;catalogue:CapabilityManifestV2[];workers:Worker[];projectId:string;idempotencyKey:string;threadId:string;seed:number}){
+export function chatRunBodies(choice:RunnableChoice,request:{text:string;referenceId?:string;moreReferenceIds?:string[];catalogue:CapabilityManifestV2[];workers:Worker[];projectId:string;idempotencyKey:string;threadId:string;seed:number}){
   const {catalogue,workers}=request;
-  const bodies=intentRunBodies(choice,{text:request.text,referenceId:request.referenceId,catalogue,seed:request.seed,
+  const bodies=intentRunBodies(choice,{text:request.text,referenceId:request.referenceId,moreReferenceIds:request.moreReferenceIds,catalogue,seed:request.seed,
     scope:{projectId:request.projectId,workerId:"",routeId:"local",idempotencyKey:request.idempotencyKey}});
   const placed=bodies.map(body=>{
     const runs=catalogue.find(manifest=>manifest.id===body.capabilityId);
@@ -60,10 +60,13 @@ export function turnTitle(prompt:string){
 }
 
 /** What a turn shows from its run: the words asked (not the model's built-in default, `builtIn`) and the media given; `videos` are the references given as clips
- *  (a video input such as first_video or source_video), shown by their first frame. */
-export function turnOf(run:Pick<Run,"invocation">,builtIn?:unknown){
+ *  (a video input such as first_video or source_video), shown by their first frame. A mask (a port of type mask, `ports` from the manifest,
+ *  or named so) is a working file of the run and never shows. */
+export function turnOf(run:Pick<Run,"invocation">,builtIn?:unknown,ports?:ReadonlyArray<{id:string;type:string}>){
   /* A model's own default words (an upscaler's "masterpiece, 8k") are not what the person asked: the turn has none. */
-  const words=String(run.invocation?.controls?.prompt??""),prompt=builtIn!==undefined&&words===String(builtIn)?"":words;
-  const given=Object.entries(run.invocation?.inputs??{}).filter((entry):entry is [string,string]=>typeof entry[1]==="string"&&entry[1].length>0);
+  /* An edit model's picture tokens (<image_2>) read again as the person wrote them (@Image 2): the chat fills ports in order. */
+  const words=String(run.invocation?.controls?.prompt??"").replace(/<image_(\d{1,2})>/g,"@Image $1"),prompt=builtIn!==undefined&&words===String(builtIn)?"":words;
+  const given=Object.entries(run.invocation?.inputs??{}).filter((entry):entry is [string,string]=>typeof entry[1]==="string"&&entry[1].length>0
+    &&!/mask/i.test(entry[0])&&ports?.find(port=>port.id===entry[0])?.type!=="mask");
   return {prompt,references:given.map(([,id])=>id),videos:given.filter(([port])=>/video/.test(port)).map(([,id])=>id)};
 }
