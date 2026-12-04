@@ -13,7 +13,7 @@ export function packH3PictureMentions(prompt:string,imagePorts:readonly Port[],i
   const positions=new Map<number,number>();
   let next=1;
   imagePorts.forEach((port,index)=>{if(inputs[port.id])positions.set(index+1,next++);});
-  return prompt.replace(/@Image\s*(\d{1,2})\b|<Picture\s+(\d{1,2})>/gi,(match,mention:string|undefined,picture:string|undefined)=>{
+  return prompt.replace(/(?<![A-Za-z0-9_])(?:@Image\s*|@)(\d{1,2})\b|<Picture\s+(\d{1,2})>/gi,(match,mention:string|undefined,picture:string|undefined)=>{
     const position=positions.get(Number(mention??picture));
     return position===undefined?match:`<Picture ${position}>`;
   });

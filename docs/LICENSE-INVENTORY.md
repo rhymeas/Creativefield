@@ -172,3 +172,7 @@ Declared weight group: Z-Image Turbo diffusion model, Qwen 3 4B encoder and AE V
 `openjutsu-h3-advanced-hyperflow` uses the same MIT-licensed OpenJutsu Advanced graph with [HyperFlow H3 Flash](https://github.com/Video-Rebirth/hyperflow-h3-flash) Ref2VA GGUF and its six-step schedule. MiniMax H3 encoders and VAEs, Qwen3-VL and SAM 3.1 remain separate downloads under their published terms.
 
 `openjutsu-h3-advanced` adapts the MIT-licensed [OpenJutsu advanced workflow](https://github.com/D3voz/openjutsu/tree/7fe118bb5a61fcfac0148e1bfea3dd29884dbf26). MiniMax H3, Qwen3-VL, SAM 3.1 and DMAD are not bundled; obtain each separately under its published terms. The workflow remains experimental and has not been verified with a real worker.
+
+### Analysis service (eye detail,)
+
+The video eye detail and the analysis sidecar (`scripts/part-grid/analyzers.py`, `analyzer_face.py`) find faces and eyes with [MediaPipe Face Landmarker](https://github.com/google-ai-edge/mediapipe) (Google, Apache-2.0): BlazeFace full range and FaceMesh v2, with MediaPipe's anchors, weighted NMS and face crop re-implemented in numpy. The networks are exported to ONNX by `scripts/part-grid/export_face_onnx.py` from the weights that ship with ComfyUI (`models/detection/mediapipe_face_fp32.safetensors`) through ComfyUI's pure-PyTorch port `comfy_extras/mediapipe` (GPL-3.0). No weights are bundled or downloaded; the export runs once on the user's own ComfyUI.

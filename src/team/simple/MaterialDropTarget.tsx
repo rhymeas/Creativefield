@@ -73,7 +73,7 @@ export function MaterialDropTarget({assetId,children,call,workspaceId,projectId,
   return <div ref={box} className="cf-simple__drop" onDragOver={over} onDragLeave={event=>{if(!box.current?.contains(event.relatedTarget as Node)){setHover(null);asked.current=null;}}} onDrop={event=>void drop(event)}>
     {children}
     {hover&&(map&&part!==undefined?<WorkbenchMaskOverlay mask={lit.current=maskSrc??lit.current} at={{x:hover.u,y:hover.v}} label="Drop on this part"/>
-      :<WorkbenchMaskOverlay fill={false} stage={{text:"Analyzing image"}}/>)}
+      :<WorkbenchMaskOverlay pending stage={{text:"Analyzing image"}}/>)}
     {busy&&<WorkbenchMaskOverlay mask={busy} photo={assetUrl(workspaceId,assetId)} pending/>}
   </div>;
 }

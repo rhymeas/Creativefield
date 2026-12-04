@@ -3,6 +3,7 @@ import {existsSync} from "node:fs";
 import path from "node:path";
 import {promisify} from "node:util";
 import type {Pool} from "pg";
+import {analyzeMedia} from "./media-analysis";
 import {comfyFolders, comfyPython} from "./model-install";
 
 const run = promisify(execFile);
@@ -11,9 +12,11 @@ const run = promisify(execFile);
  *  without increasing the loading time of 30 sec?").
  *
  *  A generative face pass per frame would cost minutes and change the person; this one only raises the fine detail the
- *  upscale already made, inside the eyes, and costs the eye search (about 8 s for a 10 s 6 MP clip, on the graphics card):
- *  - scripts/eye-outlines.py finds every eye with MediaPipe's face landmarker (Google, Apache-2.0; the PyTorch port and
- *    weights that ship with ComfyUI) and smooths the outlines over +-2 frames;
+ *  upscale already made, inside the eyes, and costs the eye search:
+ *  - the analysis service (media-analysis.ts,) finds every eye with MediaPipe's face landmarker (Google,
+ *    Apache-2.0) as ONNX on the CPU, about 1.5 s for a 3 s 2K clip and no torch start, and smooths the outlines over
+ *    +-2 frames; where no worker has that service, scripts/eye-outlines.py does the same with the PyTorch port and
+ *    weights that ship with ComfyUI, on the graphics card (about 6 s, 14 s cold);
  *  - the picture is changed in the toe hold's 16-bit pass (video-toe-hold.ts), so there is no second encode: inside a
  *    feathered ellipse around each eye the luma's fine detail is raised (unsharp mask at 1/24 of the eye width), the same
  *    amount on R, G and B so the iris keeps its colour;
@@ -133,6 +136,11 @@ async function eyeSearcher(origins: string[]): Promise<Searcher | undefined> {
 /** The eye outlines of every frame of a clip, searched by the first ComfyUI in `origins` that can (its Python, its MediaPipe
  *  port and the face model in its models/detection). Undefined when none can, the clip has no eyes, or the search fails. */
 export async function findEyeOutlines(clip: string, origins: string[]): Promise<EyeOutlines | undefined> {
+  const analysed = await analyzeMedia(origins, clip, ["face"], {width: 640, points: "eyes", smooth: 2}, {limitMs: EYE_SEARCH_LIMIT_MS}).catch(() => undefined);
+  if (analysed) {
+    const eyes = analysed.results.face.map(faces => faces.flatMap(face => face.points as EyeOutline[]));
+    return eyes.some(frame => frame.length) ? {width: analysed.width, height: analysed.height, frames: analysed.frames, eyes} : undefined;
+  }
   try {
     const found = await eyeSearcher(origins);
     if (!found) {

@@ -51,7 +51,37 @@ export const CAMERA_MOVES=[{id:"",label:"Auto",words:""},{id:"zoom-in",label:"Zo
 export const cameraMove=(block:Pick<BlockItem,"params">)=>CAMERA_MOVES.find(move=>move.id===block.params.camera)?.words??"";
 /** A 3D card wired into a picture block (Modify, Variate, Animate) stands for the picture of its current camera view:
  *  it counts as a picture here and is rendered from its saved angle when the block runs. New view keeps it a model. */
-export const pictureInputs=(block:Pick<BlockItem,"block">,inputs:readonly MediaItem[]):MediaItem[]=>block.block==="view"?[...inputs]:inputs.map(item=>item.kind==="model"?{...item,kind:"image" as const}:item);
+export const pictureInputs=(block:Pick<BlockItem,"block">,inputs:readonly MediaItem[]):MediaItem[]=>block.block==="view"?[...inputs]:inputs.map(item=>item.kind==="model"?({...item,kind:"image" as const,fromModel:true} as MediaItem):item);
+
+/** Describe a 3D card's saved camera orbit in plain photography terms so image editors lock its exact perspective. */
+export function describe3DCamera(camera?:MediaItem["camera"]):string{
+  const az=(((camera?.azimuth??0)%360)+540)%360-180,el=Math.round(camera?.elevation??0);
+  const horiz=Math.abs(az)<18?"front view":Math.abs(az)>155?"back view":az>=18&&az<=72?"front-left three-quarter view":az<=-18&&az>=-72?"front-right three-quarter view":az>72&&az<=115?"left side profile view":az<-72&&az>=-115?"right side profile view":az>115?"back-left three-quarter view":"back-right three-quarter view";
+  const vert=el<=-12?`low-angle view looking up from ${Math.abs(el)}° below`:el>=15?`high-angle view looking down from ${el}° above`:"eye-level";
+  const proj=camera?.projection==="orthographic"?"orthographic ":"";
+  return `${proj}${vert}, ${horiz}`;
+}
+
+/** Holistic 3D-view perspective lock: when a Modify/Render block receives both a 3D card and a reference photo
+ *  (in either wire order), place the rendered 3D camera angle first (@Image 1 = geometry/perspective anchor) and the
+ *  reference photo second (@Image 2 = materials/identity), and inject the camera-angle geometry-lock prompt. */
+export function prepare3DViewRun(block:BlockItem,wired:readonly MediaItem[],rendered:readonly MediaItem[]):{block:BlockItem;inputs:MediaItem[]}{
+  if(block.block!=="modify"&&block.block!=="render")return {block,inputs:[...rendered]};
+  const modelIdx=wired.findIndex(item=>item.kind==="model");
+  const hasPhoto=wired.some(item=>item.kind==="image");
+  if(modelIdx<0||!hasPhoto||rendered.length!==wired.length)return {block,inputs:[...rendered]};
+  const order=[modelIdx,...wired.map((_,i)=>i).filter(i=>i!==modelIdx)];
+  const reordered=order.map(i=>rendered[i]);
+  const oldToNew=new Map<number,number>();
+  order.forEach((oldIdx,newIdx)=>oldToNew.set(oldIdx+1,newIdx+1));
+  const rawUser=block.prompt.trim().replace(/(?<![A-Za-z0-9_])(?:@Image\s*|@)([1-4])\b/gi,(m,d:string)=>{
+    const mapped=oldToNew.get(Number(d));
+    return mapped?`@Image ${mapped}`:m;
+  });
+  const viewDesc=describe3DCamera(wired[modelIdx].camera);
+  const lock=`Repaint this 3D render in @Image 1 (${viewDesc}) so it looks exactly like the real subject in @Image 2 with its exact materials, colours, textures, surface details and lighting. Strictly preserve the exact 3D camera angle, perspective, silhouette and framing of @Image 1.`;
+  return {block:{...block,prompt:rawUser?`${lock} ${rawUser}`:lock},inputs:reordered};
+}
 
 /** The router task a block runs with these inputs, or "palette" for Extract's colours (read in the browser, no run). */
 export function blockTask(block:Pick<BlockItem,"block"|"params">,inputs:readonly MediaItem[]):BlockTask|"palette"|undefined{
@@ -274,7 +304,8 @@ export function blockProblemDetail(block:BlockItem,inputs:readonly MediaItem[],m
     const installed=blockModel(task,catalogue,inputs);
     return {text:installed?`${installed.title.split(" (")[0]} is installed, but its ComfyUI is not answering. Start it, then try again`:"No ready model for this yet. Set one up in Models",tone:"error"};
   }
-  if(def.prompt==="required"&&!block.prompt.trim())return {text:block.block==="create"||!inputs.length?"Describe the picture":"Describe your changes",tone:"info"};
+  const has3DRepaint=block.block==="modify"&&inputs.some(item=>(item as MediaItem&{fromModel?:boolean}).fromModel)&&inputs.some(item=>item.kind==="image"&&!(item as MediaItem&{fromModel?:boolean}).fromModel);
+  if(def.prompt==="required"&&!block.prompt.trim()&&!has3DRepaint)return {text:block.block==="create"||!inputs.length?"Describe the picture":"Describe your changes",tone:"info"};
   if(block.block==="animate"&&!inputs.length&&!block.prompt.trim())return {text:"Describe the clip or connect a picture",tone:"info"};
   return null;
 }

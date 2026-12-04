@@ -76,7 +76,7 @@ import {alignedImageInputSnapshotSchema} from "./image-input-admission";
 import {isObjectSwapWorkflow,isOpenJutsuSingleSwap} from "../src/capabilities/tasks";
 import {hyperflowStillReference} from "./hyperflow-reference";
 import {withSourceAudio,withUpscaledH3Audio} from "./h3-audio-polish";
-import {finishVideo,localComfyOrigins} from "./video-finish";
+import {finishVideo,localComfyOrigins,startEyeSearch} from "./video-finish";
 import {finishStill,refineStillFaces} from "./image-finish";
 import {squareReference} from "./square-reference";
 /** Input roles whose wide or tall pictures go on a square canvas before upload (manifest `squareReference`). */
@@ -363,7 +363,7 @@ export class ExecutionService {
     this.onDevelopClose?.(id);
   }
   /** The run's ComfyUI socket: live previews, and signs of life for the stall watch (run-watch.ts). */
-  private watchDevelop(run:any,worker:any):void{watchDevelopSocket(run,worker,this.develop,this.developSockets,id=>this.stall.sign(id),this.onDevelopUpdate);}
+  private watchDevelop(run:any,worker:any):void{watchDevelopSocket(run,worker,this.develop,this.developSockets,id=>this.stall.sign(id),this.onDevelopUpdate,()=>void this.tick().catch(()=>{}));}
   async event(workspaceId:string,id:string,state:string,detail:Record<string,unknown>={}) {
     await this.pool.query("INSERT INTO run_events(workspace_id,run_id,state,detail) VALUES($1,$2,$3,$4)",[workspaceId,id,state,JSON.stringify(detail)]);
   }
@@ -1123,7 +1123,7 @@ export class ExecutionService {
         if(!response.ok||!response.body)throw new Error("Output unavailable");
         saved.push({id:newId(),name:file.filename,...await this.store.put(run.workspace_id,Readable.fromWeb(response.body as any))});
         const last=saved[saved.length-1];
-        let filename=await this.store.file(run.workspace_id,last.key);
+        let filename=await this.store.file(run.workspace_id,last.key);const eyesEarly=declaredMedia==="video"&&onThisComputer(worker)?startEyeSearch(manifest,filename,()=>localComfyOrigins(this.pool,run.workspace_id,worker.origin)):undefined;  // runs while the sound is put back
         if(declaredMedia==="image"){
           try{
             const image=await probeImage(filename);
@@ -1223,7 +1223,7 @@ export class ExecutionService {
             last.contentType="video/mp4";
           }
           // H3 clips: toe hold, then the polished sound track (video-finish.ts); a stitched far-face clip carries its source's.
-          if(onThisComputer(worker)&&last.contentType==="video/mp4")filename=await finishVideo(this.store,run.workspace_id,manifest,last,filename,{stitched:faceCropAudio!==undefined,polishAudio:!upscaleAudio&&video.hasAudio,comfyOrigins:()=>localComfyOrigins(this.pool,run.workspace_id,worker.origin)});
+          if(onThisComputer(worker)&&last.contentType==="video/mp4")filename=await finishVideo(this.store,run.workspace_id,manifest,last,filename,{stitched:faceCropAudio!==undefined,polishAudio:!upscaleAudio&&video.hasAudio,comfyOrigins:()=>localComfyOrigins(this.pool,run.workspace_id,worker.origin),eyes:eyesEarly});
         }
       }
       const parentRole=declaredMedia==="image"||declaredMedia==="model3d"?manifest.inputs.find(input=>input.required&&input.type==="image")?.id:undefined;

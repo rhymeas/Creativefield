@@ -98,10 +98,17 @@ export function curveTable(points: Array<[number, number]>, table = new Uint16Ar
 const BT709 = [0.2126, 0.7152, 0.0722];
 
 /** The toe of every frame, from a small 8-bit copy. */
-async function measureToes(source: string): Promise<number[][]> {
-  const width = 320;
+type VideoStream = {width: number; height: number; frameRate?: number};
+
+/** The clip's video stream, probed once for the measure and the pass. */
+async function videoStream(source: string): Promise<VideoStream> {
   const info = streamsOfType(await probeMedia(source, "video"), "video")[0];
   if (!info?.width || !info.height) throw new Error("No video stream to hold");
+  return {width: info.width, height: info.height, frameRate: info.frameRate};
+}
+
+async function measureToes(source: string, info: VideoStream): Promise<number[][]> {
+  const width = 320;
   const height = 2 * Math.round(info.height * width / info.width / 2);
   const raw = await new Promise<Buffer>((resolve, reject) => {
     const ff = spawn(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-nostdin", "-i", source, "-map", "0:v:0", "-vf", `scale=${width}:${height}:flags=area,format=rgb24`, "-f", "rawvideo", "-"], {windowsHide: true});
@@ -128,9 +135,7 @@ export type FrameStep = (pixels: Uint16Array, width: number, height: number, ind
 
 /** Re-encode with one curve per frame (none: the picture keeps its tone) and an optional step per frame: decode to
  *  16-bit RGB, map, step, encode; every sound stream copied. */
-async function applyCurves(source: string, output: string, curves: Array<Array<[number, number]>> | undefined, step?: FrameStep) {
-  const info = streamsOfType(await probeMedia(source, "video"), "video")[0];
-  if (!info?.width || !info.height) throw new Error("No video stream to hold");
+async function applyCurves(source: string, output: string, info: VideoStream, curves: Array<Array<[number, number]>> | undefined, step?: FrameStep) {
   const rate = String(info.frameRate && Number.isFinite(info.frameRate) ? info.frameRate : 24);
   const decode = spawn(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-nostdin", "-i", source, "-map", "0:v:0", "-vf", `scale=flags=${EXACT_SWS},format=rgb48le`, "-f", "rawvideo", "-"], {windowsHide: true});
   const encode = spawn(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb48le", "-s", `${info.width}x${info.height}`, "-r", rate, "-i", "-",
@@ -154,7 +159,7 @@ async function applyCurves(source: string, output: string, curves: Array<Array<[
           curveTable(curves[Math.min(index, curves.length - 1)], table);
           for (let i = 0; i < pixels.length; i++) pixels[i] = table[pixels[i]];
         }
-        step?.(pixels, info.width!, info.height!, index); index++;
+        step?.(pixels, info.width, info.height, index); index++;
         if (!encode.stdin.write(frame)) { decode.stdout.pause(); encode.stdin.once("drain", () => decode.stdout.resume()); }
         frame = Buffer.allocUnsafe(frameBytes); filled = 0;
       }
@@ -171,14 +176,15 @@ export type ToeHold = {applied: boolean; largestLift: number; frames: number};
  *  `holdToe: false` skips the hold; `step` changes every frame in the same pass (and makes the pass run). A step still
  *  being found (a promise) is found while the toe is measured. */
 export async function withToeHeldVideo<T>(source: string, use: (file: string) => Promise<T>, o: {holdToe?: boolean; step?: FrameStep | Promise<FrameStep | undefined>} = {}): Promise<{hold: ToeHold; result?: T}> {
-  const [toes, step] = await Promise.all([o.holdToe === false ? [] : measureToes(source), o.step]);
+  const info = await videoStream(source);
+  const [toes, step] = await Promise.all([o.holdToe === false ? [] : measureToes(source, info), o.step]);
   const curves = toes.length > REFERENCE_FRAMES ? toeCurves(toes) : undefined, lift = curves ? largestLift(curves) : 0;
   const hold = {applied: lift >= MIN_LIFT, largestLift: Math.round(lift * 2550) / 10, frames: toes.length};
   if (!hold.applied && !step) return {hold};
   const folder = await mkdtemp(join(dirname(source), ".toe-hold-"));
   const output = join(folder, "held.mp4");
   try {
-    await applyCurves(source, output, hold.applied ? curves : undefined, step);
+    await applyCurves(source, output, info, hold.applied ? curves : undefined, step);
     await runTool(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-nostdin", "-i", output, "-f", "null", "-"], undefined, 60000);
     return {hold, result: await use(output)};
   } finally {

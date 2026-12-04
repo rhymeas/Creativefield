@@ -553,9 +553,23 @@ export function seamlessCompositePixels(o: {
   if (o.guide) alpha = guidedAlpha(alpha, corrected, original, dist, width, height, ringLimit, o.cropEdges);
 
   if (mode === "blend") {
+    let hasTransparency = false;
+    for (let i = 0; i < total; i++) {
+      if (original[i * 4 + 3] < 255) { hasTransparency = true; break; }
+    }
+    if (hasTransparency) {
+      // Never bleed opaque halo pixels into a transparent cutout background: clip blend alpha by the source silhouette.
+      const clipped = new Uint8ClampedArray(alpha.length);
+      for (let i = 0; i < total; i++) clipped[i] = Math.round((alpha[i] * original[i * 4 + 3]) / 255);
+      alpha = clipped;
+    }
     const levels = o.pyramidLevels ?? (width >= 32 && height >= 32 && total <= 1_500_000 ? (o.guide ? 2 : 4) : 0);
     if (levels >= 2) {
-      return { rgba: laplacianPyramidBlend(original, corrected, alpha, width, height, levels), alpha, bounds };
+      const blended = laplacianPyramidBlend(original, corrected, alpha, width, height, levels);
+      if (hasTransparency) {
+        for (let i = 0; i < total; i++) blended[i * 4 + 3] = original[i * 4 + 3];
+      }
+      return { rgba: blended, alpha, bounds };
     }
     const rgba = new Uint8ClampedArray(total * 4);
     for (let i = 0; i < total; i++) {
@@ -570,13 +584,13 @@ export function seamlessCompositePixels(o: {
         rgba[p] = corrected[p];
         rgba[p + 1] = corrected[p + 1];
         rgba[p + 2] = corrected[p + 2];
-        rgba[p + 3] = 255;
+        rgba[p + 3] = hasTransparency ? original[p + 3] : 255;
       } else {
         const inv = 1 - a;
         rgba[p] = Math.round(original[p] * inv + corrected[p] * a);
         rgba[p + 1] = Math.round(original[p + 1] * inv + corrected[p + 1] * a);
         rgba[p + 2] = Math.round(original[p + 2] * inv + corrected[p + 2] * a);
-        rgba[p + 3] = Math.round(original[p + 3] * inv + 255 * a);
+        rgba[p + 3] = hasTransparency ? original[p + 3] : Math.round(original[p + 3] * inv + 255 * a);
       }
     }
     return { rgba, alpha, bounds };

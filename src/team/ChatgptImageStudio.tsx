@@ -31,7 +31,7 @@ export function ChatgptImageStudio({feature,workspace,project,user,call,version,
  const key=`comfyfield.chatgpt-image.v1:${user.id}:${workspace.id}:${project.id}:${feature}`;
  const [draft,setDraft]=useState<Draft>(()=>restore(key,incoming)),[account,setAccount]=useState<Account|null>(null),[assets,setAssets]=useState<Asset[]>([]),[busy,setBusy]=useState(''),[error,setError]=useState(''),[confirm,setConfirm]=useState(false);const gate=useRef(false),selected=Object.values(draft.inputs).filter(Boolean).join(',');
  const assetEpoch=useRef(0),loadingAssetsRef=useRef(false);
- const promptArea=useRef<HTMLTextAreaElement>(null),mentionLabels=roles.map((_,index)=>`@Image ${index+1}`);
+ const promptArea=useRef<HTMLTextAreaElement>(null),mentionLabels=roles.map((_,index)=>`@${index+1}`);
  function mentionImage(index:number){if(!canEdit||busy||draft.pending)return;const area=promptArea.current,inserted=insertReferenceMention(draft.prompt,area?.selectionStart??draft.prompt.length,area?.selectionEnd??draft.prompt.length,mentionLabels[index]);setDraft(d=>({...d,prompt:inserted.value}));requestAnimationFrame(()=>{promptArea.current?.focus();promptArea.current?.setSelectionRange(inserted.caret,inserted.caret);});}
  const [assetCursor,setAssetCursor]=useState<string|null>(null),[loadingAssets,setLoadingAssets]=useState(false),[assetPageError,setAssetPageError]=useState('');
  useEffect(()=>{try{localStorage.setItem(key,JSON.stringify(draft));if(!draft.pending)localStorage.setItem(sharedKey(key),JSON.stringify({inputs:draft.inputs}));}catch{}},[key,draft]);

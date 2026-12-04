@@ -127,7 +127,7 @@ export function compileLocal(bundle: CapabilityBundle, invocation: Invocation,op
     });
     if (graph["13"] && typeof graph["13"].inputs.value === "string") {
       graph["13"].inputs.value = graph["13"].inputs.value
-        .replace(/@Image\s*([1-4])\b/gi, (match, index) => {
+        .replace(/(?<![A-Za-z0-9_])(?:@Image\s*|@)([1-4])\b/gi, (match, index) => {
           const pos = packed.get(Number(index));
           return pos ? `<image_${pos}>` : match;
         })
@@ -140,7 +140,7 @@ export function compileLocal(bundle: CapabilityBundle, invocation: Invocation,op
     // packed after the source, so keep explicit mentions aligned to that order.
     const imageNumbers=new Map<number,number>([[1,1]]);
     for(let i=0;i<refs.length;i++) imageNumbers.set(Number(refs[i].id.slice(-1))+1,i+2);
-    graph["28"].inputs.value=String(graph["28"].inputs.value).replace(/@Image\s*(\d{1,2})\b/gi,(match,number:string)=>{
+    graph["28"].inputs.value=String(graph["28"].inputs.value).replace(/(?<![A-Za-z0-9_])(?:@Image\s*|@)(\d{1,2})\b/gi,(match,number:string)=>{
       const position=imageNumbers.get(Number(number));
       return position===undefined?match:`image ${position}`;
     });

@@ -6,9 +6,10 @@
  *     Tab walk the set bits (smallest part first, then the parts around it).
  *  2. Names only on drop: the vision model sees the picture (at most 512 px) with the chosen part tinted and names the
  *     part and the object, and names the material, both at once.
- *  3. The drop: a masked edit (manifest `provides: ["material-drop"]`, today Qwen Image) puts the material on that part
- *     alone and pastes it back into the untouched picture. Texture scale tiles the material finer, or enlarges its
- *     middle, before it is sent. */
+ *  3. The drop: a holistic edit (manifest `provides: ["material-drop"]`, preferring Fibo 2.0 Edit so fur, thickness and
+ *     bounce light render naturally across the full image; falling back to masked Qwen Image if only that is ready)
+ *     applies the material onto the highlighted part. Texture scale tiles the material finer, or enlarges its middle,
+ *     before it is sent. */
 import {cropFor,maskBox,workSize,type Box} from "./crop-stitch";
 import {buildAllowMask,edt2d,maskBounds,seamlessCompositePixels,seamlessEdgeParams} from "../../image/seamless-composite";
 import type {CapabilityManifestV2} from "../../capabilities/types";
@@ -33,10 +34,16 @@ export type DropContext={call:Call;workspaceId:string;projectId:string;threadId:
 /** The scales Texture scale offers: finer tiles the material, larger enlarges its middle. */
 export const TEXTURE_SCALES=[{value:0.5,label:"Finer"},{value:1,label:"As dropped"},{value:2,label:"Larger"}] as const;
 
-/** The instruction the masked edit runs on: the part by name, the material in the vision model's words when it gave
- *  them, the folds and light kept. */
-export function materialDropPrompt(part?:string,object?:string,material?:string,light?:string){
+/** The instruction the material edit runs on: the part by name, the material in the vision model's words when it gave
+ *  them, the folds and light kept. In holistic mode (Fibo 2.0 Edit), @1 is the picture, @2 is the material swatch, and
+ *  @3 is a full-frame blue-tinted selection guide so fibers and bounce light render naturally past the old outline. */
+export function materialDropPrompt(part?:string,object?:string,material?:string,light?:string,holistic=false){
   const name=part||"marked part",what=object?`the ${name} of the ${object}`:`the ${name}`;
+  if(holistic){
+    const look=material?`${material}, matching the exact material in @2`:"the exact material shown in @2";
+    return `Change only the material of ${what} in @1 (shown highlighted in blue in the selection guide @3; never include any blue highlight or tint in the output) to ${look}: its colour, texture, fibers, grain, weave and finish. `
+      +`Render the new material realistically on the ${name}, letting natural thickness, soft fibers, folds, seams, shadows and bounce light interact naturally with the surrounding parts.${light?` Match the scene lighting: ${light}.`:""} Keep the camera angle, framing, background and every other part of @1 unchanged.`;
+  }
   const look=material?`${material}, as shown in image 2`:"the material shown in image 2";
   return `Replace the material of ${what} inside the mask with ${look}: its colour, texture, grain, weave and finish. `
     +`Follow the folds, seams, edges and curvature of the ${name} so it looks made of it.${light?` Light it as the picture is lit: ${light}.`:""} Keep its shape, the lighting, the shadows and everything outside the mask exactly as they are.`;
@@ -50,10 +57,18 @@ export function textureLayout(scale:number){
 /** The two workflows, found by what their manifests declare in `provides` (no workflow ids, no guessing from ports). */
 export const isPartGrid=(m:Manifest)=>!!m.provides?.includes("part-grid");
 export const isMaterialEdit=(m:Manifest)=>!!m.provides?.includes("material-drop");
-/** The ready model and a worker for a step, or undefined when this computer cannot do it (then nothing is offered). */
+/** Whether a material-drop workflow uses an explicit mask input (e.g. Qwen masked edit) vs holistic full-image edit (Fibo 2.0). */
+export const isMaskedMaterialEdit=(m:Manifest)=>m.inputs.some(input=>input.id==="edit_mask");
+/** The ready model and a worker for a step, or undefined when this computer cannot do it (then nothing is offered).
+ *  For material edits, holistic full-image models (no `edit_mask`) are preferred over masked models so fur, thickness
+ *  and bounce light render naturally instead of clipping to the old outline. */
 export function dropRoute(step:"parts"|"edit",ready:readonly Manifest[],workers:Worker[]){
-  const model=ready.find(step==="parts"?isPartGrid:isMaterialEdit),workerId=model?composerReadyWorker(model,workers):"";
-  return model&&workerId?{model,workerId}:undefined;
+  if(step==="parts"){
+    const model=ready.find(isPartGrid),workerId=model?composerReadyWorker(model,workers):"";
+    return model&&workerId?{model,workerId}:undefined;
+  }
+  const candidates=ready.filter(isMaterialEdit).map(model=>({model,workerId:composerReadyWorker(model,workers)})).filter(r=>!!r.workerId);
+  return candidates.find(r=>!isMaskedMaterialEdit(r.model))??candidates[0];
 }
 const runBody=(context:DropContext,route:{model:Manifest;workerId:string},key:string,inputs:Record<string,string>,controls:Record<string,string|number|boolean>={})=>{
   const base=defaultImageDraft(route.model);
@@ -198,12 +213,28 @@ export type PreparedDrop={mask:string;/** Crisp part mask at the patch size, use
    *  the whole picture (`mask` is then the crop's mask), and the result is stitched back by stitchDrop. */crop?:{box:Box;source:string}};
 export async function prepareDrop(context:DropContext,sourceAssetId:string,map:PartMap,part:number,materialAssetId:string,options:{whole?:boolean}={}):Promise<PreparedDrop>{
   type Named={object?:string;part?:string;material?:string;light?:string};
+  const edit=dropRoute("edit",context.ready,context.workers);
+  const holistic=!!edit&&!isMaskedMaterialEdit(edit.model);
   /* Names wait behind a render on the same GPU (a queued drop's edit): up to three minutes, then the drop goes without them. */
   const ask=(body:Record<string,string|boolean>)=>context.call<Named>(workspacePath(context.workspaceId,"picture-parts"),"POST",{projectId:context.projectId,...body},{timeoutMs:180_000}).catch(()=>({} as Named));
-  /* Everything at once: the material is named while the mask is drawn and the part's crop is made and named. */
+  /* Everything at once: the material is named while the guide/mask is drawn and the part is named. */
   const material=ask({materialAssetId});
   const source=await bitmapOf(context,sourceAssetId);
   const maskUpload=(async()=>{
+    if(holistic){
+      /* Holistic full-image edit (Fibo 2.0): upload one full-frame selection guide with the target part highlighted in
+         blue on the same neutral backdrop as @1. No partMask or crop, so stitchDrop keeps Fibo's natural full render. */
+      const scale=Math.min(1,768/Math.max(source.width,source.height));
+      const gw=Math.max(1,Math.round(source.width*scale)),gh=Math.max(1,Math.round(source.height*scale));
+      const guide=new OffscreenCanvas(gw,gh),gc=guide.getContext("2d")!;
+      gc.imageSmoothingQuality="high";
+      gc.fillStyle="#e8e8e8";gc.fillRect(0,0,gw,gh);
+      gc.drawImage(source,0,0,gw,gh);
+      const tint=new OffscreenCanvas(map.size,map.size);
+      tint.getContext("2d")!.putImageData(new ImageData(partPixels(map,part,[30,120,255,145]),map.size,map.size),0,0);
+      gc.drawImage(tint,0,0,gw,gh);
+      return {mask:await upload(context,await pngFile(guide,"drop-guide.png"),"image")};
+    }
     /* Draw SAM's part mask at the picture's size and binarize cleanly without hard dilation into the backdrop. */
     const small=new OffscreenCanvas(map.size,map.size);small.getContext("2d")!.putImageData(new ImageData(partPixels(map,part),map.size,map.size),0,0);
     const full=new OffscreenCanvas(source.width,source.height),fc=full.getContext("2d",{willReadFrequently:true})!;fc.imageSmoothingQuality="high";fc.drawImage(small,0,0,source.width,source.height);
@@ -237,7 +268,9 @@ export async function prepareDrop(context:DropContext,sourceAssetId:string,map:P
       return {mask,partMask};
     }
     const work=workSize(box),cut=(from:CanvasImageSource)=>{const c=new OffscreenCanvas(work.width,work.height),cc=c.getContext("2d")!;cc.imageSmoothingQuality="high";cc.drawImage(from,0,0,box.w,box.h,0,0,work.width,work.height);return c;};
-    const sourceCut=new OffscreenCanvas(work.width,work.height),sc=sourceCut.getContext("2d")!;sc.imageSmoothingQuality="high";sc.drawImage(source,box.x,box.y,box.w,box.h,0,0,work.width,work.height);
+    /* Fill neutral studio grey behind transparent cutouts so the edit model lights the new material cleanly instead of
+       seeing pitch-black rgba(0,0,0,0) behind the object (stitchDrop preserves the original transparent silhouette). */
+    const sourceCut=new OffscreenCanvas(work.width,work.height),sc=sourceCut.getContext("2d")!;sc.imageSmoothingQuality="high";sc.fillStyle="#e8e8e8";sc.fillRect(0,0,work.width,work.height);sc.drawImage(source,box.x,box.y,box.w,box.h,0,0,work.width,work.height);
     const [mask,partMask,cropSource]=await Promise.all([
       upload(context,await pngFile(cut(allowCanvas),"drop-mask-crop.png"),"mask"),
       upload(context,await pngFile(partCanvas,"drop-part-mask.png"),"mask"),
@@ -308,13 +341,19 @@ export type DropRequest={sourceAssetId:string;prepared:PreparedDrop;materialAsse
 export async function sendDrop(context:DropContext,request:DropRequest):Promise<Run>{
   const edit=dropRoute("edit",context.ready,context.workers);
   if(!edit)throw new Error("No model on this computer can change a part's material. Open Models to set one up.");
+  const holistic=!isMaskedMaterialEdit(edit.model);
   const [source,reference]=await Promise.all([
-    request.prepared.crop?Promise.resolve(request.prepared.crop.source):once(`source:${request.sourceAssetId}`,async()=>{const bitmap=await bitmapOf(context,request.sourceAssetId),canvas=new OffscreenCanvas(bitmap.width,bitmap.height);
-      canvas.getContext("2d")!.drawImage(bitmap,0,0);return upload(context,await pngFile(canvas,"drop-source.png"),"image");}),
+    !holistic&&request.prepared.crop?Promise.resolve(request.prepared.crop.source):once(`source:${request.sourceAssetId}`,async()=>{const bitmap=await bitmapOf(context,request.sourceAssetId),canvas=new OffscreenCanvas(bitmap.width,bitmap.height),c=canvas.getContext("2d")!;
+      c.fillStyle="#e8e8e8";c.fillRect(0,0,bitmap.width,bitmap.height);c.drawImage(bitmap,0,0);return upload(context,await pngFile(canvas,"drop-source.png"),"image");}),
     request.scale===1?Promise.resolve(request.materialAssetId):scaled(context,request.materialAssetId,request.scale),
   ]);
   const {mask,part,object,material,light}=request.prepared;
-  return postRun(context.call,context.workspaceId,runBody(context,edit,crypto.randomUUID(),{source_image:source,reference_image:reference,edit_mask:mask},{prompt:materialDropPrompt(part,object,material,light)}));
+  if(holistic){
+    return postRun(context.call,context.workspaceId,runBody(context,edit,crypto.randomUUID(),
+      {source_image:source,reference_image:reference,...(mask?{reference_image_2:mask}:{})},
+      {prompt:materialDropPrompt(part,object,material,light,true),improve_prompt:true}));
+  }
+  return postRun(context.call,context.workspaceId,runBody(context,edit,crypto.randomUUID(),{source_image:source,reference_image:reference,edit_mask:mask},{prompt:materialDropPrompt(part,object,material,light,false)}));
 }
 
 /** Instant 60 fps zero-GPU CMF recolour: apply a Canvas colour swatch onto a SAM part preserving shading and speculars. */

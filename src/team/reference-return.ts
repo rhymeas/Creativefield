@@ -18,6 +18,7 @@ type ReturnResult = { slotKey: string; assetId: string; itemId?: string; mode?: 
 
 const TICKET = "cf-reference-return";
 const RESULT = "cf-reference-return:result";
+const FOCUS = "cf-canvas-focus";
 const MAX_AGE_MS = 2 * 60 * 60 * 1000;
 
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -36,6 +37,7 @@ export function beginCanvasEdit(
   s: Store | undefined = store(),
   now = Date.now(),
 ): void {
+  s?.setItem(FOCUS, JSON.stringify({ boardId: ticket.boardId, itemId: ticket.itemId, createdAt: now }));
   beginReferenceEdit({
     slotKey: `canvas:${ticket.boardId}`,
     kind: "canvas",
@@ -88,4 +90,13 @@ export function takeCanvasEdit(
   if (!result || result.slotKey !== `canvas:${boardId}` || !result.itemId) return undefined;
   s?.removeItem(RESULT);
   return { itemId: result.itemId, assetId: result.assetId, mode: result.mode ?? "replace" };
+}
+
+/** Remembered Canvas item to zoom back into when returning from FotoField (whether saved or cancelled). */
+export function takeCanvasFocus(boardId: string, s: Store | undefined = store(), now = Date.now()): string | undefined {
+  const focus = read<{ boardId: string; itemId: string; createdAt: number }>(s, FOCUS);
+  if (!focus || focus.boardId !== boardId) return undefined;
+  s?.removeItem(FOCUS);
+  if (now - focus.createdAt > MAX_AGE_MS) return undefined;
+  return focus.itemId;
 }

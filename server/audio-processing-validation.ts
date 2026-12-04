@@ -124,6 +124,21 @@ export async function videoFrameTiming(file: string, videoStreamIndex: number, s
   return { frames: frames.length, timingDigest: createHash("sha256").update(JSON.stringify(pts)).digest("hex"), width, height };
 }
 
+/** The video stream's packets (pts, dts, duration, size, key flag) and time base, without decoding: two files with the same
+ *  digest carry the same coded video, frame for frame. Proves a stream copy (a remux) changed no frame and no timing,
+ *  more strictly than decoded timestamps and in a fraction of the time (no decode of a 2K clip, follow-up). */
+export async function videoPacketDigest(file: string, videoStreamIndex = 0, signal?: AbortSignal): Promise<string> {
+  const { stdout } = await runTool(ffprobePath(), [
+    "-v", "error", "-protocol_whitelist", "file,pipe", "-format_whitelist", FORMAT_WHITELIST.video,
+    "-select_streams", `v:${videoStreamIndex}`, "-show_entries", "stream=time_base:packet=pts,dts,duration,size,flags", "-of", "json", file,
+  ], signal, 120000);
+  let data: { streams?: Array<{ time_base?: string }>; packets?: Array<Record<string, unknown>> };
+  try { data = JSON.parse(stdout); } catch { throw new AudioProcessingError("Packet probe returned invalid data"); }
+  const packets = (data.packets ?? []).map(p => [p.pts, p.dts, p.duration, p.size, p.flags]);
+  if (!packets.length) throw new AudioProcessingError("Video contains no packets");
+  return createHash("sha256").update(JSON.stringify([data.streams?.[0]?.time_base, packets])).digest("hex");
+}
+
 function loudnessValue(raw: unknown): number | null {
   const value = Number(raw);
   return Number.isFinite(value) ? value : null;

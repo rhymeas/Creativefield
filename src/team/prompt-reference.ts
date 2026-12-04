@@ -12,13 +12,13 @@ export function h3PromptReferences(value:string):string { return modelPromptRefe
 /** An end frame is a timed guide, not a numbered image in H3's reference list. */
 export function describeEndFrameMention(value:string,slot:number,hasEnd:boolean):string {
   if(!hasEnd || !Number.isSafeInteger(slot) || slot<1)return value;
-  return value.replace(new RegExp(`@Image\\s*${slot}\\b|<Picture\\s+${slot}>`,"gi"),"the end frame");
+  return value.replace(new RegExp(`(?<![A-Za-z0-9_])(?:@Image\\s*|@)${slot}\\b|<Picture\\s+${slot}>`,"gi"),"the end frame");
 }
 
 /** The mention as the model reads it: MiniMax H3 names pictures <Picture N>; other models read "image N".
  *  Only mentions of bound pictures are translated; missing slots stay as typed. */
 export function modelPromptReferences(value:string,style:"h3"|"plain",available:number|readonly number[]):string {
-  return value.replace(/@Image\s*(\d{1,2})\b/gi,(m,n:string)=>{const index=Number(n),exists=typeof available==="number"?index>=1&&index<=available:available.includes(index);return !exists?m:style==="h3"?`<Picture ${n}>`:`image ${n}`;});
+  return value.replace(/(?<![A-Za-z0-9_])(?:@Image\s*|@)(\d{1,2})\b/gi,(m,n:string)=>{const index=Number(n),exists=typeof available==="number"?index>=1&&index<=available:available.includes(index);return !exists?m:style==="h3"?`<Picture ${n}>`:`image ${n}`;});
 }
 
 /** The image reader sees a packed list; keep its labels aligned with the editor's
@@ -36,7 +36,7 @@ export function promptPicturesToSlots(value:string,referenceSlots:readonly numbe
 export function promptSlotsToPictures(value:string,referenceSlots:readonly number[]):string {
   const positions=new Map<number,number>([[1,1]]);
   referenceSlots.forEach((slot,index)=>positions.set(slot+2,index+2));
-  return value.replace(/@Image\s*(\d{1,2})\b|<Picture\s+(\d+)>/gi,(match,mention:string|undefined,picture:string|undefined)=>{
+  return value.replace(/(?<![A-Za-z0-9_])(?:@Image\s*|@)(\d{1,2})\b|<Picture\s+(\d+)>/gi,(match,mention:string|undefined,picture:string|undefined)=>{
     const position=positions.get(Number(mention??picture));
     return position===undefined?match:`<Picture ${position}>`;
   });

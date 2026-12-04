@@ -282,8 +282,8 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
   const errors=[...draftErrors(manifest,draft),...(referenceIssue?[referenceIssue]:[]),...(sceneGuideIssue?[sceneGuideIssue]:[]),...unresolved.map(p=>`${p.label}: select available shared ${p.type} media.`),...unresolvedElements.map(p=>`${p.label}: select an available compatible Element asset.`),...(invalidMask?["The selected mask was not validated for this exact source video."]:[]),...(manifest.voiceContract&&!voiceConsent?["Confirm permission for this portrait and voice."]:[]),...(Object.values(files).some(Boolean)?["Upload the chosen media before queueing."]:[])],valid=missing.length===0&&errors.length===0&&!motionNotice;
   const locked=!!pending||!canQueue||!!busy||trackingBusy||multiEditBusy||correctionBusy;
   useEffect(()=>{if(locked)setAdvancedOpen(false);},[locked]);
-  /* @Image N: picture inputs count in order, so the first picture is @Image 1, the second @Image 2 (user feature, 2026-10-30). */
-  const mentionLabels=imagePorts.map((_,index)=>`@Image ${index+1}`);
+  /* @N: compact picture reference badges in order (@1, @2, ...); compilers still accept @Image N too. */
+  const mentionLabels=imagePorts.map((_,index)=>`@${index+1}`);
   function mentionImage(portId:string){if(locked)return;const index=imagePorts.findIndex(port=>port.id===portId);if(index<0)return;const label=manifest.id==="hyperflow-h3-flash-i2v"&&portId==="end_image"?"the end frame":mentionLabels[index];const area=promptArea.current,value=String(draft.controls.prompt??""),inserted=insertReferenceMention(value,area?.selectionStart??value.length,area?.selectionEnd??value.length,label);setPromptOn(true);changeControl("prompt",inserted.value);requestAnimationFrame(()=>{promptArea.current?.focus();promptArea.current?.setSelectionRange(inserted.caret,inserted.caret);});}
   function changeControl(id:string,value:string|number|boolean){if(locked)return;setDraft(d=>({...d,controls:{...d.controls,[id]:value}}));}
   function choosePreset(id:string){if(locked)return;setDraft(d=>({...d,presetId:d.presetId===id?undefined:id}));}

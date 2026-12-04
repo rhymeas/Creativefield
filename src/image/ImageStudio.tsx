@@ -155,7 +155,7 @@ function ControlField({
     return (
       <PromptField
         textareaRef={control.id==="prompt"?textareaRef:undefined}
-        tokens={control.id==="prompt"?["@Image 1","@Image 2","@Image 3","@Image 4"]:undefined}
+        tokens={control.id==="prompt"?["@1","@2","@3","@4","@Image 1","@Image 2","@Image 3","@Image 4"]:undefined}
         compact={control.id !== "prompt"}
         disabled={disabled}
         label={control.label}
@@ -291,7 +291,7 @@ export function ImageStudio({
   // Show every occupied port and at most one next empty port, including restored drafts with gaps.
   const lastImageInput = imageInputs.reduce((last,port,index)=>draft.inputs?.[port.id]||draft.elementInputs?.[port.id]?index:last,-1);
   const visibleImageInputs = imageInputs.slice(0,Math.min(imageInputs.length,Math.max(1,lastImageInput+2)));
-  function mentionImage(index:number){const area=promptArea.current,prompt=String(draft.controls.prompt??""),inserted=insertReferenceMention(prompt,area?.selectionStart??prompt.length,area?.selectionEnd??prompt.length,`@Image ${index+1}`);onDraftChange({...draft,controls:{...draft.controls,prompt:inserted.value}});requestAnimationFrame(()=>{promptArea.current?.focus();promptArea.current?.setSelectionRange(inserted.caret,inserted.caret);});}
+  function mentionImage(index:number){const area=promptArea.current,prompt=String(draft.controls.prompt??""),inserted=insertReferenceMention(prompt,area?.selectionStart??prompt.length,area?.selectionEnd??prompt.length,`@${index+1}`);onDraftChange({...draft,controls:{...draft.controls,prompt:inserted.value}});requestAnimationFrame(()=>{promptArea.current?.focus();promptArea.current?.setSelectionRange(inserted.caret,inserted.caret);});}
   const imageAssets = assets.filter((asset) => asset.media_type === "image");
   const issues = imageDraftIssues(manifest, draft);
   const status = imageGenerateStatus(readiness, issues, busy);
@@ -502,7 +502,7 @@ export function ImageStudio({
                       disabled={busy}
                       onFile={(file) => void uploadImage(port.id, file)}
                     />
-                    {imageAssetId&&<Button variant="ghost" className="cf-image-reference-tag" disabled={busy} aria-label={`Insert @Image ${imageInputs.findIndex(input=>input.id===port.id)+1} into prompt`} title="Insert into prompt" onClick={()=>mentionImage(imageInputs.findIndex(input=>input.id===port.id))}>@Image {imageInputs.findIndex(input=>input.id===port.id)+1}</Button>}
+                    {imageAssetId&&<Button variant="ghost" className="cf-image-reference-tag" disabled={busy} aria-label={`Insert @${imageInputs.findIndex(input=>input.id===port.id)+1} into prompt`} title="Insert into prompt" onClick={()=>mentionImage(imageInputs.findIndex(input=>input.id===port.id))}>@{imageInputs.findIndex(input=>input.id===port.id)+1}</Button>}
                     <LibraryButton chosen={!!imageAssetId} disabled={busy} onClick={()=>setImagePickerPort(port.id)}/>
                     {choices.length > 0 && <Toolbar>
                       <Button variant="secondary" disabled={busy} onClick={() => setPickerPort(port.id)}>{bound ? "Change character" : "Use saved character"}</Button>

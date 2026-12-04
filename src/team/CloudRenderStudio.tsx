@@ -49,7 +49,7 @@ export function CloudRenderStudio({feature,workspace,project,user,hosted,call,ve
  const ownRoute=model?routerManifest(model).routes.find(r=>r.id!=='router'&&ownKeys.includes(r.provider))?.id:undefined,ready=!!connected||!!ownRoute;
  const queueGate=useRef(false);
  const promptArea=useRef<HTMLTextAreaElement>(null);
- const imagePorts=model?.inputs.filter(p=>p.type==='image'&&draft.inputs[p.id])??[],mentionLabels=imagePorts.map((_,index)=>`@Image ${index+1}`);
+ const imagePorts=model?.inputs.filter(p=>p.type==='image'&&draft.inputs[p.id])??[],mentionLabels=imagePorts.map((_,index)=>`@${index+1}`);
  function mentionImage(id:string){if(locked||!canEdit)return;const index=imagePorts.findIndex(p=>p.id===id);if(index<0)return;const value=String(draft.controls.prompt??''),area=promptArea.current,inserted=insertReferenceMention(value,area?.selectionStart??value.length,area?.selectionEnd??value.length,mentionLabels[index]);setDraft(d=>({...d,controls:{...d.controls,prompt:inserted.value}}));requestAnimationFrame(()=>{promptArea.current?.focus();promptArea.current?.setSelectionRange(inserted.caret,inserted.caret);});}
  const assetEpoch=useRef(0),loadingAssetsRef=useRef(false);
  const selectionEpoch=useRef<Record<string,number>>({});

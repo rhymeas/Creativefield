@@ -18,6 +18,21 @@ export const holdsVideoToe = (manifest: Pick<CapabilityManifestV2, "id" | "gener
 /** A pack whose clips get the eye detail (videoEyes "detail", the video upscalers). */
 export const detailsVideoEyes = (manifest: Pick<CapabilityManifestV2, "videoEyes">) => manifest.videoEyes === "detail";
 
+/** Starts the eye search on the worker's file as soon as it is downloaded, so it runs while the upscale's sound is put
+ *  back (a stream copy: the same frames). `finishVideo` takes it when the clip's size and frame count still match. */
+export function startEyeSearch(manifest: Pick<CapabilityManifestV2, "videoEyes">, file: string, origins: () => Promise<string[]>) {
+  return detailsVideoEyes(manifest) ? origins().then(list => findEyeOutlines(file, list)).catch(() => undefined) : undefined;
+}
+
+type EyesFound = Awaited<ReturnType<typeof findEyeOutlines>>;
+/** Outlines found earlier fit the clip: same size, and the frame count its duration and rate give (+-1). */
+export function eyesFit(found: EyesFound, clip: unknown): found is NonNullable<EyesFound> {
+  const c = (clip ?? {}) as {width?: number; height?: number; durationSeconds?: number; frameRate?: string};
+  const [num, den] = String(c.frameRate ?? "").split("/").map(Number), fps = num / (den || 1);
+  return !!found && found.width === c.width && found.height === c.height && Number.isFinite(fps) && fps > 0
+    && Math.abs(found.frames - Math.round((c.durationSeconds ?? 0) * fps)) <= 1;
+}
+
 /** The finishing steps of a finished clip made on this computer, in order; returns the file the asset is made from.
  *  1. Toe hold (video-toe-hold.ts), H3 packs and videoTone "hold_toe": shadows that sink back into black over the clip are held at the opening's.
  *     Eye detail (video-eye-detail.ts), videoEyes "detail": in the same pass, searched by a ComfyUI on this computer (`comfyOrigins`).
@@ -25,7 +40,7 @@ export const detailsVideoEyes = (manifest: Pick<CapabilityManifestV2, "videoEyes
  *  A clip stitched from a far-face crop skips both: it carries its source clip's picture tone and sound.
  *  Each step replaces the stored file only when it changed something; a failed step keeps the clip as it was. */
 export async function finishVideo(store: DiskStore, workspaceId: string, manifest: CapabilityManifestV2, last: Stored, filename: string,
-  o: {stitched: boolean; polishAudio: boolean; comfyOrigins?: () => Promise<string[]>}): Promise<string> {
+  o: {stitched: boolean; polishAudio: boolean; comfyOrigins?: () => Promise<string[]>; eyes?: Promise<EyesFound>}): Promise<string> {
   const holdToe = holdsVideoToe(manifest), eyes = detailsVideoEyes(manifest) && o.comfyOrigins !== undefined;
   if ((!holdToe && !eyes) || o.stitched) return filename;
   const put = (output: string) => store.put(workspaceId, createReadStream(output));
@@ -39,7 +54,9 @@ export async function finishVideo(store: DiskStore, workspaceId: string, manifes
   // The eye search runs while the toe is measured; the eyes are changed in the toe hold's pass.
   const started = Date.now();
   let eyeCount = 0, search = 0, outlines: Awaited<ReturnType<typeof findEyeOutlines>>;
-  const step = eyes ? o.comfyOrigins!().then(origins => findEyeOutlines(filename, origins)).catch(() => undefined).then(found => {
+  const early = Promise.resolve(o.eyes).catch(() => undefined);
+  const step = eyes ? early.then(found => eyesFit(found, last.metadata) ? found : o.comfyOrigins!().then(origins => findEyeOutlines(filename, origins)))
+    .catch(() => undefined).then(found => {
     outlines = found; search = Math.round((Date.now() - started) / 100) / 10;
     return found && ((pixels: Uint16Array, width: number, height: number, index: number) => { eyeCount += crispEyes(pixels, width, height, found.eyes[index]); });
   }) : undefined;

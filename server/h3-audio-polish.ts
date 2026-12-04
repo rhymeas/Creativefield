@@ -2,7 +2,7 @@ import { mkdtemp, rmdir, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { hasOwnVideoFinish } from "./chain-upscale";
 import { VIDEO_REFRAME_ID } from "../src/capabilities/video-reframe";
-import { AudioProcessingError, ffmpegPath, probeMedia, runTool, streamsOfType, videoFrameTiming } from "./audio-processing-validation";
+import { AudioProcessingError, ffmpegPath, probeMedia, runTool, streamsOfType, videoFrameTiming, videoPacketDigest } from "./audio-processing-validation";
 import { AUDIO_POLISH, decodeMono, findWhines, notchFilters } from "./audio-whine";
 
 const h3VideoPacks = new Set([
@@ -88,8 +88,8 @@ export async function withSourceAudio<T>(source: string, video: string, use: (fi
 
 /** An upscaler can return only one audio stream. Use the finished source's full soundtrack. */
 export async function withUpscaledH3Audio<T>(source: string, upscaled: string, use: (file: string) => Promise<T>): Promise<T> {
-  const [sourceMedia, sourceTiming, upscaledTiming] = await Promise.all([
-    probeMedia(source, "video"), videoFrameTiming(source, 0), videoFrameTiming(upscaled, 0),
+  const [sourceMedia, sourceTiming, upscaledTiming, upscaledPackets] = await Promise.all([
+    probeMedia(source, "video"), videoFrameTiming(source, 0), videoFrameTiming(upscaled, 0), videoPacketDigest(upscaled, 0),
   ]);
   const tracks = streamsOfType(sourceMedia, "audio").length;
   if (tracks < 2 || sourceTiming.timingDigest !== upscaledTiming.timingDigest) {
@@ -107,8 +107,9 @@ export async function withUpscaledH3Audio<T>(source: string, upscaled: string, u
       "-metadata:s:a:0", "handler_name=Polished audio", "-metadata:s:a:1", "handler_name=Original audio",
       "-movflags", "+faststart", output,
     ], undefined, 30000);
-    const [result, timing] = await Promise.all([probeMedia(output, "video"), videoFrameTiming(output, 0)]);
-    if (streamsOfType(result, "audio").length !== tracks || timing.timingDigest !== upscaledTiming.timingDigest) {
+    /* A stream copy: the same packets prove the same frames and timing without decoding the clip again. */
+    const [result, packets] = await Promise.all([probeMedia(output, "video"), videoPacketDigest(output, 0)]);
+    if (streamsOfType(result, "audio").length !== tracks || packets !== upscaledPackets) {
       throw new AudioProcessingError("The upscaled clip did not retain the expected audio tracks and timing.");
     }
     return await use(output);

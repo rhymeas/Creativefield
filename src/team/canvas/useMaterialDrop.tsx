@@ -97,6 +97,9 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     void cancelRun(runId);
   }
   const [point,setPoint]=useState<Point|null>(null),pointTimer=useRef<ReturnType<typeof setTimeout>>(),pointAsk=useRef(0),asked=useRef<PointerSpot|null>(null);
+  const hoverSnap=useRef<{target:string;u:number;v:number;word:number}|null>(null),hoverRaf=useRef<number|null>(null),pendingHover=useRef<{target:string;u:number;v:number;word:number}|null>(null);
+  const clearHoverRaf=()=>{if(hoverRaf.current!==null){cancelAnimationFrame(hoverRaf.current);hoverRaf.current=null;}pendingHover.current=null;};
+  useEffect(()=>clearHoverRaf,[]);
   const line=useRef<Promise<unknown>>(Promise.resolve()),lined=useRef(new Set<string>()),seen=useRef<Set<string>|null>(null);
 
   /** A read that failed (the worker was down) is forgotten after 20 s, so the picture is read again later (every
@@ -181,13 +184,32 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
 
   /** The pointer (world) is over `target` while a material is carried; undefined when it is over no picture. */
   function over(target:MediaItem|undefined,world:{x:number;y:number}){
-    if(!canParts||!target||target.kind!=="image"){setHover(null);return;}
+    if(!canParts||!target||target.kind!=="image"){clearHoverRaf();hoverSnap.current=null;setHover(h=>h?null:h);return;}
     void read(target.assetId);
     const u=(world.x-target.x)/target.w,v=(world.y-target.y)/target.h;
-    setHover(h=>({target:target.id,u,v,level:h?.target===target.id?h.level:0,stepped:h?.target===target.id&&h.stepped}));
+    const readyMap=reads[target.assetId]?.map;
+    const word=readyMap?wordAt(readyMap,u,v):-1;
+    const prev=hoverSnap.current;
+    const commit=(next:{target:string;u:number;v:number;word:number})=>{
+      hoverSnap.current=next;
+      setHover(h=>({target:next.target,u:next.u,v:next.v,level:h?.target===next.target?h.level:0,stepped:h?.target===next.target&&h.stepped}));
+    };
+    /* Immediate state update when entering a picture or crossing into a different part; otherwise throttle micro-moves
+       so dragging across one part does not re-render the entire CanvasBoard tree 60-120 times per second. */
+    if(!prev||prev.target!==target.id||prev.word!==word){
+      clearHoverRaf();
+      commit({target:target.id,u,v,word});
+    }else if(Math.hypot(u-prev.u,v-prev.v)>=0.008){
+      pendingHover.current={target:target.id,u,v,word};
+      if(hoverRaf.current===null){
+        hoverRaf.current=requestAnimationFrame(()=>{
+          hoverRaf.current=null;
+          if(pendingHover.current){const p=pendingHover.current;pendingHover.current=null;commit(p);}
+        });
+      }
+    }
     /* Fast pure-memory path: once the picture's part grid covers a genuine sub-part at `(u, v)`, baked lookup answers
        in < 0.1 ms with zero network calls. Query `/part-grid/point` when uncovered OR only a coarse whole mask sits here. */
-    const readyMap=reads[target.assetId]?.map;
     if(readyMap&&hasSubPartAt(readyMap,u,v))return;
     if(point&&point.target===target.id&&hover?.target===target.id&&preciseHolds(point.map,preciseLit({...hover,u,v},point),u,v))return;
     if(restingAt(asked.current,{target:target.id,u,v}))return;
@@ -295,6 +317,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
   /** `material` is an asset, a file, or a function that delivers an asset (a saved material copied in from another
    *  project): the hover is read first, synchronously, because the drop event clears it in the same moment. */
   async function release(material:string|File|(()=>Promise<string>)):Promise<boolean>{
+    clearHoverRaf();hoverSnap.current=null;
     const h=hover,precise=active(h);setHover(null);clearTimeout(pointTimer.current);pointAsk.current++;asked.current=null;
     const target=targetOf(h?.target);if(!h||!target)return false;
     /* The precise levels when they were lit, otherwise the part map (read now if it was still on its way). */
@@ -318,6 +341,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
 
   /** Drop a colour swatch onto a SAM part: instant 60 fps OKLab chromatic transfer (zero GPU run). */
   async function releaseColor(colorHex:string):Promise<boolean>{
+    clearHoverRaf();hoverSnap.current=null;
     const h=hover,precise=active(h);setHover(null);clearTimeout(pointTimer.current);pointAsk.current++;asked.current=null;
     const target=targetOf(h?.target);if(!h||!target||!canColor)return false;
     const map=precise?.map??await read(target.assetId),fullList=precise?.list??(map?partsAt(map,h.u,h.v):[]),dragList=hoverLevels(fullList);
@@ -385,7 +409,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     }
     if(hover?.target!==item.id){
       if(waiting.length)return waiting;
-      return analyzing[item.assetId]?<WorkbenchMaskOverlay key="analyzing" fill={false} stage={{text:"Analyzing image"}}/>:null;
+      return analyzing[item.assetId]?<WorkbenchMaskOverlay key="analyzing" pending stage={{text:"Analyzing image"}}/>:null;
     }
     const at={x:hover.u,y:hover.v},read=reads[item.assetId],baked=bakedPartsOf(item.assetId);
     const hasPrecise=point&&point.target===item.id&&preciseHolds(point.map,preciseLit(hover,point),hover.u,hover.v);
@@ -397,8 +421,8 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     const now=active(hover),list=hoverLevels(now?.list??[]),part=list.length?list[levelOf(hover,now)]:undefined;
     const lit=now&&part!==undefined?<WorkbenchMaskOverlay key="lit" mask={shownMask(item.id,partMaskUrl(now.key,now.map,part,()=>setEdgesRead(n=>n+1)))} at={at} label="Drop on this part"/>
       :read?.state==="ready"?<WorkbenchMaskOverlay key="lit" at={at} label="No part here" fill={false}/>
-      :<WorkbenchMaskOverlay key="analyzing" fill={false} stage={{text:"Analyzing image"}}/>;
+      :<WorkbenchMaskOverlay key="analyzing" pending stage={{text:"Analyzing image"}}/>;
     return <>{waiting}{lit}</>;
   }
-  return {can,canColor,hovering:!!hover,waiting:pending.filter(p=>p.ghost),stop,prefetch,over,release,releaseColor,cancel:()=>{setHover(null);clearTimeout(pointTimer.current);pointAsk.current++;asked.current=null;},overlayFor,dropOf,rescale};
+  return {can,canColor,hovering:!!hover,waiting:pending.filter(p=>p.ghost),stop,prefetch,over,release,releaseColor,cancel:()=>{clearHoverRaf();hoverSnap.current=null;setHover(null);clearTimeout(pointTimer.current);pointAsk.current++;asked.current=null;},overlayFor,dropOf,rescale};
 }

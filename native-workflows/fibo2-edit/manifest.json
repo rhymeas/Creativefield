@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "title": "Fibo 2.0 image edit",
   "category": "image",
+  "provides": ["material-drop"],
   "description": "Change a picture by saying what to change; everything else stays. Fibo 2.0 Edit Turbo ranks first among open image editors. Add up to three reference pictures for the look of the change. Runs on this computer in 4 steps.",
   "inputs": [
     {

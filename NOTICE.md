@@ -36,6 +36,12 @@ The graph structure is kept; only output prefixes, and for upscale the loader fi
 name, are set. Their model weights keep their own terms and are not included.
 See [docs/LICENSE-INVENTORY.md](docs/LICENSE-INVENTORY.md).
 
+Face and eye analysis (video eye detail, the analysis sidecar) uses MediaPipe
+Face Landmarker by Google (Apache-2.0): BlazeFace and FaceMesh v2, exported to
+ONNX on the user's own computer from the weights that ship with ComfyUI through
+ComfyUI's PyTorch port (comfy_extras/mediapipe, GPL-3.0). No weights are
+included. See [docs/LICENSE-INVENTORY.md](docs/LICENSE-INVENTORY.md).
+
 No release ZIP or public repository publication is established by the local
 verification records. Required third-party notices must accompany any later
 redistribution of dependencies.

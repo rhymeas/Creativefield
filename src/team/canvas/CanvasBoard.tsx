@@ -5,14 +5,14 @@ import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,type Pointer
 import {ArrowLeft,Box as Box3D,Gem,Grid2x2,PencilLine,BookmarkPlus,Layers,MoreHorizontal,Repeat,Type,CircleHelp,Copy,Download,Info,LayoutGrid,LayoutPanelLeft,Maximize2,Pipette,Scissors,Trash2,MousePointer2,Plus,Redo2,SquareDashed,StickyNote,Undo2,ImageDown} from "lucide-react";
 import {ContextMenu,MaterialTray,MenuButton,RenameText,ShortcutSheet,type ShortcutGroup,WorkbenchTip,WorkbenchText,WorkbenchSketch,WorkbenchSketchPad,TextField,ResultSlot,SparkleLoader,chooseDeviceFiles,WorkbenchMedia,Button,Dialog,EmptyState,IconButton,Meta,Notice,PillMenu,ShimmerText,WorkbenchBar,WorkbenchCorner,WorkbenchDivider,WorkbenchFar,WorkbenchFrame,WorkbenchMarquee,WorkbenchMaskOverlay,WorkbenchFloat,WorkbenchFolder,WorkbenchMenu,WorkbenchNote,WorkbenchNoteColors,WorkbenchStage,WorkbenchSwatch,WorkbenchTool,WorkbenchToolbar,WorkbenchWires,MediaViewer,fitView,toScreen,toWorld,zoomAt,type WorkbenchView,type WorkbenchWire,type WorkbenchPorts} from "../../ds";
 import type {CapabilityManifestV2} from "../../capabilities/types";
-import {beginCanvasEdit,takeCanvasEdit} from "../reference-return";
+import {beginCanvasEdit,takeCanvasEdit,takeCanvasFocus} from "../reference-return";
 import {assetUrl,postRun,workspacePath,type Call,type Project,type Run,type Worker,type Workspace} from "../api";
 import {readPngRecipe} from "../png-recipe";
 import {rebuildBlockFromPngRecipe,rebuildBlockFromRun} from "./rebuild";
 import {noteModifyPrompt,noteTargetPicture,strokesToMotionPrompt} from "./spatial-intent";
 import {composerReadyWorker} from "../state";
 import {copyItems,pasteItems,reorder,type Clip,reorderInput,addBlock,addItems,arrange,bounds,connect,connectProblem,disconnect,duplicate,growBlock,inputsOf,isBlock,isMedia,itemById,mediaSize,moveItems,newItemId,placeResults,placeSwatches,removeItems,updateItem,within,wrapSection,type BlockItem,type BlockType,type Board,type Item,type MediaItem,type NoteItem,type RunOutput} from "./board";
-import {BLOCKS,materialParts,blockModel,blockModels,blockProblemDetail,blockRunBodies,blockTask,pendingAspect,pictureInputs,upscaleSizes} from "./blocks";
+import {BLOCKS,materialParts,blockModel,blockModels,blockProblemDetail,blockRunBodies,blockTask,pendingAspect,pictureInputs,prepare3DViewRun,upscaleSizes} from "./blocks";
 import {uploadAsset} from "./boards-api";
 import {usePhoneLink} from "./PhoneUpload";
 import {useMaterialLibrary} from "./useMaterialLibrary";
@@ -105,8 +105,15 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
   const size=()=>({w:stage.current?.clientWidth??1200,h:stage.current?.clientHeight??800});
   const centre=()=>toWorld(view,{x:size().w/2,y:size().h/2});
 
-  /* Open where the work is (Shift+1), once. */
-  useEffect(()=>{if(!board||fitted.current)return;fitted.current=true;if(board.items.length)setView(fitView(bounds(board.items),size()));},[board]);
+  /* Open where the work is (Shift+1), or zoom straight back into the image we just edited in FotoField. */
+  useEffect(()=>{
+    if(!board||fitted.current)return;
+    fitted.current=true;
+    const focusId=takeCanvasFocus(boardId);
+    const focused=focusId?itemById(board,focusId):undefined;
+    if(focused){setView(fitView(bounds([focused]),size()));setSelected([focused.id]);return;}
+    if(board.items.length)setView(fitView(bounds(board.items),size()));
+  },[board]);
 
   /** Enter FotoField editor mode for a Canvas image and remember this board item for the return trip. */
   function openInEditor(item:MediaItem){
@@ -312,9 +319,10 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
       /* Style training a saved style: its pictures, copied into this project when they live in another one. */
       /* A wired 3D card is the picture of its current camera view: rendered here, with its own texture. */
       const pictures=await Promise.all(inputs.map(async(item,index)=>wired[index]?.kind!=="model"?item:{...item,assetId:await actions.cardPicture(wired[index])}));
+      const prepared3D=prepare3DViewRun(block,wired,pictures);
       const runInputs=block.block==="extend"?[await actions.continueFrame(inputs[0])]
-        :task==="model.from-image"?[{...inputs[0],assetId:await subjectForMesh(inputs[0].assetId,{ready,workers,call,workspaceId:workspace.id,projectId:project.id})}]:pictures;
-      const bodies=blockRunBodies(block,runInputs,plan.model,catalogue,{projectId:project.id,workerId,idempotencyKey:crypto.randomUUID(),threadId:boardId,seed:Math.floor(Math.random()*2147483647),styleKey:plan.styleKey});
+        :task==="model.from-image"?[{...inputs[0],assetId:await subjectForMesh(inputs[0].assetId,{ready,workers,call,workspaceId:workspace.id,projectId:project.id})}]:prepared3D.inputs;
+      const bodies=blockRunBodies(prepared3D.block,runInputs,plan.model,catalogue,{projectId:project.id,workerId,idempotencyKey:crypto.randomUUID(),threadId:boardId,seed:Math.floor(Math.random()*2147483647),styleKey:plan.styleKey});
       const made:string[]=[];
       for(const body of bodies)made.push((await postRun(call,workspace.id,body)).id);
       /* A saved style's training run, once it succeeded, is recorded on the style: later uses skip the training. */

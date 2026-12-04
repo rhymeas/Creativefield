@@ -15,8 +15,10 @@ import { WebSocket } from "ws";
 export type DevelopFrame={preview:Buffer;contentType:"image/jpeg"|"image/png";value:number|null;max:number|null;node:string|null;seq:number;updatedAt:number};
 export const MAX_DEVELOP_PREVIEW_BYTES=4*1024*1024;
 
-/** Follows one run's ComfyUI socket: previews and progress into `develop`, and every message as a sign of life. */
-export function watchDevelopSocket(run:any,worker:any,develop:Map<string,DevelopFrame>,sockets:Map<string,WebSocket>,sign:(runId:string)=>void,onUpdate?:(runId:string)=>void):void{
+/** Follows one run's ComfyUI socket: previews and progress into `develop`, and every message as a sign of life. `done` hears
+ *  ComfyUI's closing "executing, node null" (sent after the job's history is written), so the result is fetched at once
+ *  instead of at the next 2 s round ( follow-up: about 1 s of every run). */
+export function watchDevelopSocket(run:any,worker:any,develop:Map<string,DevelopFrame>,sockets:Map<string,WebSocket>,sign:(runId:string)=>void,onUpdate?:(runId:string)=>void,done?:(runId:string)=>void):void{
   // SDK jobs are submitted by the local proxy with its own client id; the app
   // cannot attach the native run preview socket reliably, so those runs keep
   // the honest skeleton/no-preview state instead of a guessed socket.
@@ -40,6 +42,7 @@ export function watchDevelopSocket(run:any,worker:any,develop:Map<string,Develop
       if(typeof data.prompt_id==="string"&&run.remote_id&&data.prompt_id!==run.remote_id)return;
       /* Any message about this job (a node starting, progress, a node finishing) is a sign of life. */
       if(["executing","progress","executed","execution_cached","progress_state"].includes(message?.type))sign(run.id);
+      if(message?.type==="executing"&&data.node===null)done?.(run.id);  // this socket is this run's own (clientId = run id)
       if(message?.type!=="progress")return;
       const value=typeof data.value==="number"?data.value:null,max=typeof data.max==="number"?data.max:null,node=typeof data.node==="string"?data.node:null;
       const prior=develop.get(run.id);
