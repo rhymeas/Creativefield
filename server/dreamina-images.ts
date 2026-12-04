@@ -19,6 +19,7 @@ import {canonical,publicColumns} from './run-submission';
 import type {DiskStore} from './storage';
 import {createDreaminaNative,dreaminaProfile,DREAMINA_IMAGE_MODELS,DREAMINA_RATIOS,DREAMINA_RESOLUTIONS,DREAMINA_MAX_CEILING,type DreaminaNative,type DreaminaLogin} from './dreamina-native';
 import {withRefinedFaces} from './face-eye-refine';
+import {linkThread} from './threads';
 
 export const DREAMINA_ROUTE='dreamina-native',DREAMINA_CAPABILITY='dreamina-image';
 const base='/api/v1/workspaces/:workspaceId/dreamina-image';
@@ -31,6 +32,7 @@ const intent=z.object({
  prompt:z.string().trim().min(1).max(7000),
  inputs:z.object(Object.fromEntries(REF_ROLES.map(r=>[r,z.uuid().optional()])) as Record<typeof REF_ROLES[number],z.ZodOptional<z.ZodUUID>>).strict().default({}),
  consent:z.object({credits:z.literal(true),ceiling:z.number().int().min(1).max(DREAMINA_MAX_CEILING)}).strict(),
+ threadId:z.uuid().optional(),
 }).strict();
 type Active={runId:string;workspaceId:string;abort:AbortController;done:Promise<void>};
 const MB=1024*1024;
@@ -56,7 +58,8 @@ export class DreaminaImageService {
  }
  async cancelLogin(userId:string){const login=this.logins.get(userId);if(login){this.logins.delete(userId);login.close();}return {canceled:true};}
  async logout(userId:string){await this.cancelLogin(userId);await this.native.logout(dreaminaProfile(userId));return {connected:false};}
- async submit(workspaceId:string,userId:string,raw:unknown){
+ /** `capabilityId`: the catalogue model the run was asked for (dreamina-catalogue.ts), so it is named and recreated as that model. */
+ async submit(workspaceId:string,userId:string,raw:unknown,capabilityId:string=DREAMINA_CAPABILITY){
   const body=intent.parse(raw),requestHash=hashToken(canonical({userId,...body}));
   // Lookup first: a lost acknowledgement must never spend credits twice.
   const prior=(await this.pool.query(`SELECT ${publicColumns},request_hash FROM runs WHERE workspace_id=$1 AND idempotency_key=$2`,[workspaceId,body.idempotencyKey])).rows[0];
@@ -78,11 +81,11 @@ export class DreaminaImageService {
    const ids=refs.map(r=>body.inputs[r]!),assets=ids.length?(await client.query('SELECT id,bytes,content_type FROM assets WHERE workspace_id=$1 AND project_id=$2 AND id=ANY($3::uuid[])',[workspaceId,body.projectId,ids])).rows:[];
    if(ids.some(i=>!assets.some(a=>a.id===i))||assets.some(a=>!['image/png','image/jpeg','image/webp'].includes(a.content_type)||Number(a.bytes)>30*MB))throw new HttpError(400,'Use project-owned PNG, JPEG or WebP images of up to 30 MB as references.');
    const inputs=Object.fromEntries(refs.map(r=>[r,body.inputs[r]!]));
-   const invocation={capabilityId:DREAMINA_CAPABILITY,version:'1.0.0',routeId:DREAMINA_ROUTE,inputs,controls:{prompt:body.prompt,model:body.model,aspect_ratio:body.aspectRatio,resolution:body.resolution},audioPolicy:'mute',consent:body.consent,native:{provider:'dreamina',model:body.model,accountUserId:userId}};
-   const run=(await client.query(`INSERT INTO runs(id,workspace_id,project_id,created_by,capability_id,capability_version,route_id,state,transport,invocation,request_hash,idempotency_key) VALUES($1,$2,$3,$4,$5,'1.0.0',$6,'pending','dreamina',$7,$8,$9) RETURNING ${publicColumns}`,[id,workspaceId,body.projectId,userId,DREAMINA_CAPABILITY,DREAMINA_ROUTE,JSON.stringify(invocation),requestHash,body.idempotencyKey])).rows[0];
+   const invocation={capabilityId,version:'1.0.0',routeId:DREAMINA_ROUTE,inputs,controls:{prompt:body.prompt,model:body.model,aspect_ratio:body.aspectRatio,resolution:body.resolution},audioPolicy:'mute',consent:body.consent,native:{provider:'dreamina',model:body.model,accountUserId:userId}};
+   const run=(await client.query(`INSERT INTO runs(id,workspace_id,project_id,created_by,capability_id,capability_version,route_id,state,transport,invocation,request_hash,idempotency_key) VALUES($1,$2,$3,$4,$5,'1.0.0',$6,'pending','dreamina',$7,$8,$9) RETURNING ${publicColumns}`,[id,workspaceId,body.projectId,userId,capabilityId,DREAMINA_ROUTE,JSON.stringify(invocation),requestHash,body.idempotencyKey])).rows[0];
    for(const [role,assetId] of Object.entries(inputs))await client.query('INSERT INTO run_inputs(workspace_id,run_id,asset_id,role) VALUES($1,$2,$3,$4)',[workspaceId,id,assetId,role]);
    await client.query("INSERT INTO run_events(workspace_id,run_id,state) VALUES($1,$2,'pending')",[workspaceId,id]);
-   return {run:{...run,workspace_id:workspaceId,invocation},fresh:true};
+   return {run:{...await linkThread(client,workspaceId,body.threadId,run),workspace_id:workspaceId,invocation},fresh:true};
   });
   if(created.fresh){
    let finish=()=>{};const done=new Promise<void>(resolve=>{finish=resolve;});const active:Active={runId:id,workspaceId,abort,done};

@@ -14,10 +14,11 @@ import {Button,SegmentedTabs,WorkbenchMaskOverlay} from "../../ds";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {assetThumbUrl,assetUrl,workspacePath,type Call,type Run,type Worker} from "../api";
 import {firstLevel,firstLevelNow} from "../../image/part-edges";
+import {bakedPartIndexAt,hasSubPartAt,wordAt} from "../../image/part-bake";
 import {savePartMap} from "../../image/part-cache";
 import {isMedia,itemById,placeResults,updateItem,type Board,type DropRecord,type MediaItem} from "./board";
 import {uploadAsset} from "./boards-api";
-import {applySwatchToPart,askAgainLater,dropRoute,partMaskReady,partMaskUrl,partsAt,prepareDrop,readParts,readPoint,restingAt,sendDrop,warmParts,type DropContext,type PartMap,type PointerSpot,type PreparedDrop} from "./material-drop";
+import {applySwatchToPart,askAgainLater,bakeParts,bakedPartsOf,dropRoute,partMaskReady,partMaskUrl,partsAt,prepareDrop,readParts,readPoint,restingAt,sendDrop,warmParts,type DropContext,type PartMap,type PointerSpot,type PreparedDrop} from "./material-drop";
 import {markedDrops,preparedOf,stitchRun,unmarkDrop} from "./drop-resume";
 import {waitForRun} from "./subject";
 import {dropStageText,stageOfRun,type DropStage} from "./drop-stage";
@@ -33,9 +34,15 @@ type Pending={id:string;target:string;mask?:string;ghost:boolean;/** What it is 
  *  tray tile is a native drag, which gets no Tab or wheel while it is carried). */
 type Proposal={target:string;map:PartMap;list:number[];level:number;key:string;kind?:"material"|"swatch";apply:(part:number,mask:string,whole:boolean)=>void};
 /** A level's name in the Apply bar: SAM sends detail, part and whole; a part map can have more or fewer. */
-export function levelNames(count:number):string[]{
+export const levelNames=(count:number):string[]=>{
   return Array.from({length:count},(_,i)=>i===count-1?"Whole":i===0&&count>2?"Detail":count>3?`Part ${i}`:"Part");
 }
+/** Levels offered while dragging a material over a picture: parts only (excludes the top Whole level whenever smaller parts exist). */
+export const hoverLevels=(list:readonly number[])=>list.length>1?list.slice(0,-1):[...list];
+/** Minimum time the quiet "Analyzing image" hint stays visible on a fresh read so fast bakes never flicker. */
+export const MIN_ANALYZE_HINT_MS=2200;
+/** Remaining milliseconds to hold the "Analyzing image" hint after work finishes (0 once minimum elapsed). */
+export const analyzeHintRemaining=(startedAt:number,now:number,minMs=MIN_ANALYZE_HINT_MS)=>Math.max(0,minMs-Math.max(0,now-startedAt));
 /** The top level is the whole object, even when it is the only one (then it is lit and named as the whole thing:
  *  asked for a part, the namer called a lit whole mug "handle" and only the handle changed, 2026-12-02). */
 export const isWholeLevel=(count:number,level:number)=>count>0&&level===count-1;
@@ -57,6 +64,23 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
   const can=canParts&&!!dropRoute("edit",ready,workers);
   const canColor=canParts;
   const [reads,setReads]=useState<Record<string,Read>>({}),[hover,setHover]=useState<Hover|null>(null),[pending,setPending]=useState<Pending[]>([]);
+  const [analyzing,setAnalyzing]=useState<Record<string,boolean>>({});
+  const analyzeTimers=useRef(new Map<string,ReturnType<typeof setTimeout>>());
+  useEffect(()=>()=>{for(const t of analyzeTimers.current.values())clearTimeout(t);analyzeTimers.current.clear();},[]);
+  function startHint(assetId:string){
+    if(bakedPartsOf(assetId))return 0;
+    const prev=analyzeTimers.current.get(assetId);if(prev){clearTimeout(prev);analyzeTimers.current.delete(assetId);}
+    setAnalyzing(a=>a[assetId]?a:{...a,[assetId]:true});
+    return Date.now();
+  }
+  function finishHint(assetId:string,startedAt:number,immediate=false){
+    if(!startedAt)return;
+    const delay=immediate?0:analyzeHintRemaining(startedAt,Date.now());
+    const clear=()=>setAnalyzing(a=>{if(!a[assetId])return a;const {[assetId]:_done,...rest}=a;return rest;});
+    const prev=analyzeTimers.current.get(assetId);if(prev){clearTimeout(prev);analyzeTimers.current.delete(assetId);}
+    if(delay<=0){clear();return;}
+    analyzeTimers.current.set(assetId,setTimeout(()=>{analyzeTimers.current.delete(assetId);clear();},delay));
+  }
   const reading=useRef(new Map<string,Promise<PartMap|undefined>>()),chains=useRef(new Map<string,Promise<string>>());
   const [proposal,setProposal]=useState<Proposal|null>(null);
   /* Drops the person stopped (Cancel on the placeholder), and the run each sent drop became. */
@@ -82,12 +106,18 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
   function read(assetId:string,quiet=false){
     let made=reading.current.get(assetId);
     if(!made){
+      const startedAt=startHint(assetId);
       setReads(r=>({...r,[assetId]:{state:"reading"}}));
       made=readParts(context,assetId).catch(e=>{
         lineStopped.current=true;
+        finishHint(assetId,startedAt,true);
         setTimeout(()=>{reading.current.delete(assetId);lined.current.delete(assetId);setReads(r=>{const {[assetId]:_gone,...rest}=r;return rest;});},20_000);
         if(!quiet)onError((e as Error).message);return undefined;});
-      void made.then(map=>setReads(r=>({...r,[assetId]:{state:"ready",map}})));
+      void made.then(map=>{
+        setReads(r=>({...r,[assetId]:{state:"ready",map}}));
+        if(map?.count)void bakeParts(workspaceId,assetId,map).then(()=>setEdgesRead(n=>n+1)).finally(()=>finishHint(assetId,startedAt));
+        else finishHint(assetId,startedAt,true);
+      });
       reading.current.set(assetId,made);
     }
     return made;
@@ -106,7 +136,10 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
   /** A drop's result has the shapes of the picture it changed: it keeps that picture's part map (and persists it). */
   function inherit(result:string,from:string){
     const map=reading.current.get(from);if(!map||reading.current.has(result))return;
-    reading.current.set(result,map);void map.then(found=>{setReads(r=>({...r,[result]:{state:"ready",map:found}}));if(found)void savePartMap(result,found);});
+    reading.current.set(result,map);void map.then(found=>{
+      setReads(r=>({...r,[result]:{state:"ready",map:found}}));
+      if(found){void savePartMap(result,found);void bakeParts(workspaceId,result,found).then(()=>setEdgesRead(n=>n+1));}
+    });
   }
   /* A picture that lands on the board (uploaded, dropped in, made) is read shortly after; the board as it opened is read
      when a carry starts. */
@@ -116,7 +149,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     if(!seen.current){seen.current=new Set(images.map(item=>item.id));return;}
     const fresh=images.filter(item=>!seen.current!.has(item.id));if(!fresh.length)return;
     fresh.forEach(item=>seen.current!.add(item.id));
-    const timer=setTimeout(()=>prefetch(fresh),1500);return()=>clearTimeout(timer);
+    const timer=setTimeout(()=>prefetch(fresh),250);return()=>clearTimeout(timer);
   },[board]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const targetOf=(id:string|undefined)=>{const item=id&&board?itemById(board,id):undefined;return isMedia(item)&&item.kind==="image"?item:undefined;};
@@ -128,21 +161,22 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
       return {map:point.map,list:Array.from({length:point.map.count},(_,k)=>k),key:`${target.assetId}@${point.u.toFixed(4)},${point.v.toFixed(4)}`};
     const map=reads[target.assetId]?.map;return map?{map,list:partsAt(map,h.u,h.v),key:target.assetId}:undefined;
   };
-  const choices=(h:Hover|null)=>active(h)?.list??[];
-  /** The level a precise answer lights: the one stepped to, else its first real part. */
+  const choices=(h:Hover|null)=>hoverLevels(active(h)?.list??[]);
+  /** The level a precise answer lights: the one stepped to, else its first real part (excluding Whole when parts exist). */
   const preciseLit=(h:Hover,p:Point)=>{
-    const last=Math.max(0,p.map.count-1),target=targetOf(p.target);
-    if(h.stepped||!target)return Math.min(h.level,last);
-    return firstLevelNow(assetThumbUrl(workspaceId,target.assetId),p.map,Array.from({length:p.map.count},(_,k)=>k),()=>setEdgesRead(n=>n+1))??0;
+    const list=hoverLevels(Array.from({length:p.map.count},(_,k)=>k));
+    const last=Math.max(0,list.length-1),target=targetOf(p.target);
+    if(h.stepped||!target)return list[Math.min(h.level,last)]??0;
+    return list[firstLevelNow(assetThumbUrl(workspaceId,target.assetId),p.map,list,()=>setEdgesRead(n=>n+1))??0]??0;
   };
   /* A picture's edges arrive once (part-edges.ts): the lit level is worked out again then. */
   const [,setEdgesRead]=useState(0);
-  /** The level lit under the pointer: the one the person stepped to, else the first real part (not a blob cut out of a
-   *  plain surface,), else the smallest while the picture's edges are still on their way. */
+  /** The level lit under the pointer during drag-drop: parts only, the stepped one or the first real part. */
   const levelOf=(h:Hover,now:{map:PartMap;list:number[]}|undefined)=>{
-    const last=Math.max(0,(now?.list.length??1)-1),target=targetOf(h.target);
+    const list=hoverLevels(now?.list??[]);
+    const last=Math.max(0,list.length-1),target=targetOf(h.target);
     if(h.stepped||!now||!target)return Math.min(h.level,last);
-    return firstLevelNow(assetThumbUrl(workspaceId,target.assetId),now.map,now.list,()=>setEdgesRead(n=>n+1))??0;
+    return firstLevelNow(assetThumbUrl(workspaceId,target.assetId),now.map,list,()=>setEdgesRead(n=>n+1))??0;
   };
 
   /** The pointer (world) is over `target` while a material is carried; undefined when it is over no picture. */
@@ -151,17 +185,17 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     void read(target.assetId);
     const u=(world.x-target.x)/target.w,v=(world.y-target.y)/target.h;
     setHover(h=>({target:target.id,u,v,level:h?.target===target.id?h.level:0,stepped:h?.target===target.id&&h.stepped}));
-    /* When the pointer rests (70 ms) outside the precise part it lights, ask for the precise levels at that point. */
+    /* Fast pure-memory path: once the picture's part grid covers a genuine sub-part at `(u, v)`, baked lookup answers
+       in < 0.1 ms with zero network calls. Query `/part-grid/point` when uncovered OR only a coarse whole mask sits here. */
+    const readyMap=reads[target.assetId]?.map;
+    if(readyMap&&hasSubPartAt(readyMap,u,v))return;
     if(point&&point.target===target.id&&hover?.target===target.id&&preciseHolds(point.map,preciseLit({...hover,u,v},point),u,v))return;
-    /* Still resting where the last question was asked: keep it and its answer. A carried tray tile fires dragover about
-       every 50 ms without moving, which restarted the 70 ms wait forever and threw away answers on their way, so the
-       preview stayed on the coarse part (a head instead of the mask on it, 2026-12-02). */
     if(restingAt(asked.current,{target:target.id,u,v}))return;
     clearTimeout(pointTimer.current);
     const ask=++pointAsk.current,spot={target:target.id,u,v};asked.current=spot;
     pointTimer.current=setTimeout(()=>{void readPoint(context,target.assetId,u,v).then(map=>{
       if(!map){if(ask===pointAsk.current)askAgainLater(asked,spot);return;}
-      if(ask===pointAsk.current&&map.count)setPoint({target:target.id,u,v,map});});},70);
+      if(ask===pointAsk.current&&map.count)setPoint({target:target.id,u,v,map});});},35);
   }
   /* While carrying: the wheel and Tab widen or narrow the part instead of zooming or moving focus. */
   useEffect(()=>{
@@ -264,14 +298,16 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     const h=hover,precise=active(h);setHover(null);clearTimeout(pointTimer.current);pointAsk.current++;asked.current=null;
     const target=targetOf(h?.target);if(!h||!target)return false;
     /* The precise levels when they were lit, otherwise the part map (read now if it was still on its way). */
-    const map=precise?.map??await read(target.assetId),list=precise?.list??(map?partsAt(map,h.u,h.v):[]);
-    /* The level that was lit; let go before the picture's edges were read, the first real part is worked out now. */
-    const level=!map||!list.length?-1:h.stepped?Math.min(h.level,list.length-1):await firstLevel(assetThumbUrl(workspaceId,target.assetId),map,list);
+    const map=precise?.map??await read(target.assetId),fullList=precise?.list??(map?partsAt(map,h.u,h.v):[]),dragList=hoverLevels(fullList);
+    /* During drag-drop only parts are picked (via pre-baked memory lookup if ready); right before Apply the confirmation bar offers Whole as an option too. */
+    const bakedPart=map&&!precise&&!h.stepped?bakedPartsOf(target.assetId)?.bestByWord.get(wordAt(map,h.u,h.v)):undefined;
+    const bakedIdx=bakedPart!==undefined?fullList.indexOf(bakedPart):-1;
+    const level=!map||!dragList.length?-1:h.stepped?Math.min(h.level,dragList.length-1):bakedIdx>=0?Math.min(bakedIdx,dragList.length-1):await firstLevel(assetThumbUrl(workspaceId,target.assetId),map,dragList);
     if(!map||level<0){onError("No part of the picture was found there. Drop the material on the part itself.");return true;}
     /* The part stays lit (the key it was lit with: part numbers repeat across precise maps) with Apply, Cancel and its
        size in the middle of the picture; nothing is sent (or uploaded) before Apply. */
     const key=precise?.key??target.assetId;
-    setProposal({target:target.id,map,list,level,key,apply:(part:number,mask:string,whole:boolean)=>void (async()=>{
+    setProposal({target:target.id,map,list:fullList,level,key,apply:(part:number,mask:string,whole:boolean)=>void (async()=>{
       try{
         const asset=typeof material==="string"?material:typeof material==="function"?await material():(await uploadAsset(call,workspaceId,projectId,material)).id;
         queue(target,mask,source=>prepareDrop(context,source,map,part,asset,{whole}),asset,1);
@@ -284,11 +320,13 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
   async function releaseColor(colorHex:string):Promise<boolean>{
     const h=hover,precise=active(h);setHover(null);clearTimeout(pointTimer.current);pointAsk.current++;asked.current=null;
     const target=targetOf(h?.target);if(!h||!target||!canColor)return false;
-    const map=precise?.map??await read(target.assetId),list=precise?.list??(map?partsAt(map,h.u,h.v):[]);
-    const level=!map||!list.length?-1:h.stepped?Math.min(h.level,list.length-1):await firstLevel(assetThumbUrl(workspaceId,target.assetId),map,list);
+    const map=precise?.map??await read(target.assetId),fullList=precise?.list??(map?partsAt(map,h.u,h.v):[]),dragList=hoverLevels(fullList);
+    const bakedPart=map&&!precise&&!h.stepped?bakedPartsOf(target.assetId)?.bestByWord.get(wordAt(map,h.u,h.v)):undefined;
+    const bakedIdx=bakedPart!==undefined?fullList.indexOf(bakedPart):-1;
+    const level=!map||!dragList.length?-1:h.stepped?Math.min(h.level,dragList.length-1):bakedIdx>=0?Math.min(bakedIdx,dragList.length-1):await firstLevel(assetThumbUrl(workspaceId,target.assetId),map,dragList);
     if(!map||level<0){onError("No part of the picture was found there. Drop the swatch on the part itself.");return true;}
     const key=precise?.key??target.assetId;
-    setProposal({target:target.id,map,list,level,key,kind:"swatch",apply:(part:number)=>void (async()=>{
+    setProposal({target:target.id,map,list:fullList,level,key,kind:"swatch",apply:(part:number)=>void (async()=>{
       const id=crypto.randomUUID();
       setPending(prev=>[...prev,{id,target:target.id,ghost:true,stage:{kind:"applying",since:Date.now()}}]);
       try{
@@ -345,11 +383,21 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
         actions={<>{names.length>1&&<SegmentedTabs quiet label="Size of the part" value={String(proposal.level)} items={names.map((name,i)=>({id:String(i),label:name}))} onChange={id=>widen(Number(id))}/>}
           <Button variant="primary" onClick={apply}>{isSwatch?"Apply (instant)":"Apply"}</Button><Button onClick={()=>setProposal(null)}>Cancel</Button></>}/>);
     }
-    if(hover?.target!==item.id)return waiting.length?waiting:null;
-    const at={x:hover.u,y:hover.v},read=reads[item.assetId],now=active(hover),list=now?.list??[],part=list.length?list[levelOf(hover,now)]:undefined;
+    if(hover?.target!==item.id){
+      if(waiting.length)return waiting;
+      return analyzing[item.assetId]?<WorkbenchMaskOverlay key="analyzing" fill={false} stage={{text:"Analyzing image"}}/>:null;
+    }
+    const at={x:hover.u,y:hover.v},read=reads[item.assetId],baked=bakedPartsOf(item.assetId);
+    const hasPrecise=point&&point.target===item.id&&preciseHolds(point.map,preciseLit(hover,point),hover.u,hover.v);
+    const bakedPart=!hover.stepped&&!hasPrecise&&read?.map&&baked?bakedPartIndexAt(read.map,baked,hover.u,hover.v):undefined;
+    if(bakedPart!==undefined&&read?.map){
+      const bakedMask=baked!.masks[bakedPart]??partMaskUrl(item.assetId,read.map,bakedPart,()=>setEdgesRead(n=>n+1));
+      return <>{waiting}<WorkbenchMaskOverlay key="lit" mask={shownMask(item.id,bakedMask)} at={at} label="Drop on this part"/></>;
+    }
+    const now=active(hover),list=hoverLevels(now?.list??[]),part=list.length?list[levelOf(hover,now)]:undefined;
     const lit=now&&part!==undefined?<WorkbenchMaskOverlay key="lit" mask={shownMask(item.id,partMaskUrl(now.key,now.map,part,()=>setEdgesRead(n=>n+1)))} at={at} label="Drop on this part"/>
       :read?.state==="ready"?<WorkbenchMaskOverlay key="lit" at={at} label="No part here" fill={false}/>
-      :<WorkbenchMaskOverlay key="lit" at={at} label="Finding the parts"/>;
+      :<WorkbenchMaskOverlay key="analyzing" fill={false} stage={{text:"Analyzing image"}}/>;
     return <>{waiting}{lit}</>;
   }
   return {can,canColor,hovering:!!hover,waiting:pending.filter(p=>p.ghost),stop,prefetch,over,release,releaseColor,cancel:()=>{setHover(null);clearTimeout(pointTimer.current);pointAsk.current++;asked.current=null;},overlayFor,dropOf,rescale};

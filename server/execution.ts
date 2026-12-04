@@ -76,7 +76,7 @@ import {alignedImageInputSnapshotSchema} from "./image-input-admission";
 import {isObjectSwapWorkflow,isOpenJutsuSingleSwap} from "../src/capabilities/tasks";
 import {hyperflowStillReference} from "./hyperflow-reference";
 import {withSourceAudio,withUpscaledH3Audio} from "./h3-audio-polish";
-import {finishVideo} from "./video-finish";
+import {finishVideo,localComfyOrigins} from "./video-finish";
 import {finishStill,refineStillFaces} from "./image-finish";
 import {squareReference} from "./square-reference";
 /** Input roles whose wide or tall pictures go on a square canvas before upload (manifest `squareReference`). */
@@ -1223,7 +1223,7 @@ export class ExecutionService {
             last.contentType="video/mp4";
           }
           // H3 clips: toe hold, then the polished sound track (video-finish.ts); a stitched far-face clip carries its source's.
-          if(onThisComputer(worker)&&last.contentType==="video/mp4")filename=await finishVideo(this.store,run.workspace_id,manifest,last,filename,{stitched:faceCropAudio!==undefined,polishAudio:!upscaleAudio&&video.hasAudio});
+          if(onThisComputer(worker)&&last.contentType==="video/mp4")filename=await finishVideo(this.store,run.workspace_id,manifest,last,filename,{stitched:faceCropAudio!==undefined,polishAudio:!upscaleAudio&&video.hasAudio,comfyOrigins:()=>localComfyOrigins(this.pool,run.workspace_id,worker.origin)});
         }
       }
       const parentRole=declaredMedia==="image"||declaredMedia==="model3d"?manifest.inputs.find(input=>input.required&&input.type==="image")?.id:undefined;

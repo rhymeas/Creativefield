@@ -1,6 +1,7 @@
 import {
   AmbientLight,
   Box3,
+  CanvasTexture,
   Color,
   DirectionalLight,
   DoubleSide,
@@ -11,11 +12,14 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  NearestFilter,
   OrthographicCamera,
   PerspectiveCamera,
+  RepeatWrapping,
   Scene,
   ShaderMaterial,
   Sphere,
+  SRGBColorSpace,
   Vector3,
   WebGLRenderer,
   type Object3D,
@@ -269,4 +273,46 @@ export async function renderOrbitClip(glbUrl:string,poses:readonly {azimuth:numb
   const stage=await orbitStage(glbUrl,width,height,true);
   try{return poses.map(pose=>{stage.shoot(pose.azimuth,pose.elevation);return stage.canvas.toDataURL("image/jpeg",0.92);});}
   finally{stage.dispose();}
+}
+
+/** Procedural 512×512 checkerboard UV test material with 4×4 quadrant labels and border grid. */
+export function createUvCheckerMaterial():MeshStandardMaterial{
+  const size=512,cells=16,step=size/cells;
+  const canvas=document.createElement("canvas");
+  canvas.width=size;canvas.height=size;
+  const ctx=canvas.getContext("2d");
+  if(ctx){
+    for(let y=0;y<cells;y++){
+      for(let x=0;x<cells;x++){
+        const major=Math.floor(x/4)+Math.floor(y/4)*4;
+        const even=(x+y)%2===0;
+        const lum=even?(major%2===0?214:198):(major%2===0?66:84);
+        ctx.fillStyle=`rgb(${lum},${lum},${lum})`;
+        ctx.fillRect(x*step,y*step,step,step);
+      }
+    }
+    ctx.strokeStyle="rgba(47,168,255,0.65)";
+    ctx.lineWidth=2;
+    for(let g=0;g<=cells;g+=4){
+      ctx.beginPath();ctx.moveTo(g*step,0);ctx.lineTo(g*step,size);ctx.stroke();
+      ctx.beginPath();ctx.moveTo(0,g*step);ctx.lineTo(size,g*step);ctx.stroke();
+    }
+    ctx.font="bold 22px monospace";
+    ctx.textAlign="center";
+    ctx.textBaseline="middle";
+    const rows=["A","B","C","D"];
+    for(let gy=0;gy<4;gy++){
+      for(let gx=0;gx<4;gx++){
+        ctx.fillStyle="rgba(16,18,22,0.8)";
+        ctx.fillText(`${rows[gy]}${gx+1}`,(gx*4+2)*step,(gy*4+2)*step);
+      }
+    }
+  }
+  const tex=new CanvasTexture(canvas);
+  tex.wrapS=RepeatWrapping;
+  tex.wrapT=RepeatWrapping;
+  tex.magFilter=NearestFilter;
+  tex.colorSpace=SRGBColorSpace;
+  tex.needsUpdate=true;
+  return new MeshStandardMaterial({map:tex,roughness:0.7,metalness:0.05});
 }

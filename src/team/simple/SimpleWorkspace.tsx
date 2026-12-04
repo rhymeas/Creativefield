@@ -1,8 +1,8 @@
 import {useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from "react";
-import {Clapperboard,Folder,ImagePlus,MessageSquare,Plus,SquarePen} from "lucide-react";
-import {Button,EmptyState,Hero,IconButton,ItemList,ListItem,MediaQuickTools,MediaToolbar,MediaToolChooser,MediaViewer,MosaicGrid,MosaicTile,Notice,PanelSection,ProblemBar,ProgressRing,SearchField,ThreadLayout,ThreadTurn,ThreadView,Thumb,useMediaEditor,type MediaChooser,type MediaQuickStart} from "../../ds";
+import {Folder,MessageSquare,Plus,SquarePen} from "lucide-react";
+import {Button,EmptyState,Hero,IconButton,ItemList,ListItem,Notice,PanelSection,ProblemBar,ProgressRing,SearchField,ThreadLayout,ThreadView} from "../../ds";
 import type {CapabilityManifestV2} from "../../capabilities/types";
-import {assetUrl,postRun,workspacePath,type Asset,type Call,type Project,type Run,type User,type Worker,type Workspace} from "../api";
+import {postRun,workspacePath,type Asset,type Call,type Project,type Run,type User,type Worker,type Workspace} from "../api";
 import {IntentDock} from "../intent/IntentDock";
 import {chooseIntent,intentModelItems,intentModelsReady,type IntentModels} from "../intent/plan";
 import {classifyIntent,type IntentOverride,type IntentTarget} from "../intent/router";
@@ -10,13 +10,13 @@ import {useIntentReference} from "../intent/useIntentReference";
 import {notesInstruction} from "../intent/references";
 import {rulesPlan,type IntentPlan} from "../intent/planner";
 import {catalogueTitles} from "../job-queue";
-import {renderTime} from "../RunDevelop";
 import {TeamRuns} from "../TeamLibrary";
 import {ExampleTiles} from "../ExampleTiles";
-import {ContinueClip,PipelineActions,ViewsFrom3D} from "../canvas/PipelineActions";
-import {MaterialDropTarget} from "./MaterialDropTarget";
+import {ChatStack,type ChatContext} from "./ChatStack";
+import {stacksOf} from "./versions";
+import {isMaterialPrompt} from "../canvas/blocks";
 import {resumeChatDrops} from "../canvas/drop-resume";
-import {chatRunBodies,createThread,listThreads,renameThread,runsInChat,threadTitle,turnOf,turnsOf,turnTitle,type Thread} from "./threads";
+import {chatRunBodies,createThread,listThreads,renameThread,runsInChat,threadTitle,turnOf,turnsOf,type Thread} from "./threads";
 
 type Target=Exclude<IntentTarget,"unknown">;
 type Props={
@@ -29,29 +29,12 @@ type Props={
   tools:Record<Target,boolean>;onTool:(target:Target,text:string,reference:Asset|null)=>void;
 };
 
-/** The editing row under a turn's picture: the full view's own toolbar (MediaToolbar) with the app's actions for this
- *  picture (Edit, Open in, Upscale, Download). Use as reference and Animate stay in the chat, so they are the chat's own. */
-function TurnTools({src,name}:{src:string;name:string}){
-  const editor=useMediaEditor(),all=editor.tools?.({src,name,mediaType:"image"});
-  const tools=all&&{...all,reference:undefined,animate:undefined};
-  const [busy,setBusy]=useState(false),[which,setWhich]=useState<MediaChooser|null>(null),[error,setError]=useState(""),[opening,setOpening]=useState<MediaQuickStart|null>(null);
-  const run=async(action:()=>Promise<void>|void)=>{if(busy)return;setBusy(true);setError("");try{await action();}catch(cause){setError((cause as Error).message);}finally{setBusy(false);}};
-  return <>
-    {/* The full view's quick tools: Quick crop and Annotate open the full view here in that mode, Modify with AI goes to the editor. */}
-    <MediaQuickTools busy={busy} canAnnotate={!!editor.onEdit&&!!editor.canAnnotate} onStart={setOpening}
-      onModify={editor.onEdit?()=>void run(()=>editor.onEdit!({src,name,mediaType:"image",intent:"modify"})):undefined}/>
-    <MediaViewer open={!!opening} opening={opening??undefined} src={src} name={name} mediaType="image" onClose={()=>setOpening(null)}/>
-    <MediaToolbar tools={tools} mediaType="image" src={src} name={name} busy={busy} onRun={action=>void run(action)} onChoose={setWhich}
-      onEdit={editor.onEdit?()=>void run(()=>editor.onEdit!({src,name,mediaType:"image",intent:"edit"})):undefined}/>
-    <MediaToolChooser tools={tools} which={which} onRun={action=>void run(action)} onClose={()=>setWhich(null)}/>
-    {error&&<Notice priority={30} title="That did not work" actions={<Button variant="secondary" onClick={()=>setError("")}>Dismiss</Button>}>{error}</Notice>}
-  </>;
-}
-
 /** Brings the newest turn into view when one is added, as in any chat. */
 function ScrollEnd({count}:{count:number}){
-  const end=useRef<HTMLDivElement>(null);
-  useEffect(()=>{end.current?.scrollIntoView({block:"end",behavior:"smooth"});},[count]);
+  const end=useRef<HTMLDivElement>(null),opened=useRef(false);
+  /* Opening a chat jumps to its end at once; a smooth run through a long chat swept past every picture and 3D model
+     and loaded them all (perf check 2026-12-04). A new turn after that glides in. */
+  useEffect(()=>{end.current?.scrollIntoView({block:"end",behavior:opened.current?"smooth":"instant"});if(count)opened.current=true;},[count]);
   return <div ref={end}/>;
 }
 
@@ -146,31 +129,18 @@ export function SimpleWorkspace({workspace,call,canEdit,authorized,user,version,
     const tiles=all.filter(item=>!stitching.has(item.run.id));
     const tileOf=new Map(tiles.map(item=>[item.run.id,item.tile]));
     latest.current=[...tiles].reverse().find(item=>item.run.state==="succeeded"&&item.run.output_content_type?.startsWith("image/"))?.run.output_ids[0];
-    return <>{turnsOf(tiles.map(item=>item.run)).map(group=>{
-      const first=group[0],made=catalogue.find(m=>m.id===first.capability_id),turn=turnOf(first,made?.controls.find(c=>c.id==="prompt")?.default,made?.inputs),picture=group.find(run=>run.state==="succeeded"&&run.output_content_type?.startsWith("image/"))?.output_ids[0];
-      const clip=group.find(run=>run.state==="succeeded"&&run.output_content_type?.startsWith("video/"))?.output_ids[0];
-      const mesh=group.find(run=>run.state==="succeeded"&&/^model\/|gltf|glb/.test(run.output_content_type??""));
-      return <ThreadTurn key={first.id} title={turnTitle(turn.prompt)||titles[first.capability_id]||"Result"} prompt={turn.prompt}
-        meta={[titles[first.capability_id],renderTime(first)]}
-        references={turn.references.length?turn.references.map(id=>{const clip=turn.videos.includes(id);return <Thumb key={id} mini video={clip} src={assetUrl(workspace.id,id)} label={clip?"Clip given":"Picture given"}/>;}):undefined}
-        actions={canEdit&&picture?<>
-          <Button variant="ghost" onClick={()=>intent.fromAsset(picture)}><ImagePlus size={14}/>Use as reference</Button>
-          {canAnimate&&<Button variant="ghost" onClick={()=>{intent.fromAsset(picture);setMode("video");}}><Clapperboard size={14}/>Animate</Button>}
-          {project&&threadId&&<PipelineActions assetId={picture} catalogue={catalogue} ready={models.ready} workers={workers} call={call} workspaceId={workspace.id}
-            projectId={project.id} threadId={threadId} onSent={()=>setSent(v=>v+1)} onError={setError}/>}
-          <TurnTools src={assetUrl(workspace.id,picture)} name={`${turnTitle(turn.prompt)||"picture"}.png`}/>
-        </>:canEdit&&clip&&project&&threadId?<ContinueClip assetId={clip} prompt={turn.prompt} catalogue={catalogue} ready={models.ready} workers={workers} call={call}
-          workspaceId={workspace.id} projectId={project.id} threadId={threadId} onSent={()=>setSent(v=>v+1)} onError={setError}/>
-        :canEdit&&mesh&&project&&threadId?<ViewsFrom3D assetId={mesh.output_ids[0]} pictureId={turn.references[0]} catalogue={catalogue} ready={models.ready} workers={workers} call={call}
-          workspaceId={workspace.id} projectId={project.id} threadId={threadId} onSent={()=>setSent(v=>v+1)} onError={setError}/>:undefined}>
-        {/* The Library feed's own mosaic: one picture large in its own shape; several as even boxes, three in a row, two or four as two per row. */}
-        <MosaicGrid label={`Results: ${turn.prompt.slice(0,60)}`} square={group.length>1} maxColumns={group.length===1?1:group.length===2||group.length===4?2:3}>
-          {/* A result picture takes a material dropped on one of its parts (MaterialDropTarget). */}
-          {group.map(run=><MosaicTile key={run.id} shape={run.output_aspect}>{canEdit&&project&&threadId&&run.state==="succeeded"&&run.output_content_type?.startsWith("image/")?<MaterialDropTarget assetId={run.output_ids[0]} call={call} workspaceId={workspace.id} projectId={project.id} threadId={threadId}
-            ready={models.ready} workers={workers} onSent={()=>setSent(v=>v+1)} onStitching={markStitching} onError={setError}>{tileOf.get(run.id)}</MaterialDropTarget>:tileOf.get(run.id)}</MosaicTile>)}
-        </MosaicGrid>
-      </ThreadTurn>;
-    })}<ScrollEnd count={tiles.length}/></>;
+    /* Versions of one picture show as one stack (versions.ts); the newest stack is last, like any chat. */
+    const turns=turnsOf(tiles.map(item=>item.run));
+    const stacks=stacksOf(turns.map(group=>{
+      const first=group[0],made=catalogue.find(m=>m.id===first.capability_id);
+      const asked=turnOf(first,undefined,made?.inputs);
+      return {references:asked.references,
+        pictures:group.filter(run=>run.state==="succeeded"&&run.output_content_type?.startsWith("image/")).flatMap(run=>run.output_ids),
+        makesPicture:!isMaterialPrompt(asked.prompt)&&(made?made.outputs.some(port=>port.type==="image"):!!first.output_content_type?.startsWith("image/")||/image/.test(first.capability_id))};
+    }));
+    const context:ChatContext={workspaceId:workspace.id,projectId:project?.id,threadId,canEdit,canAnimate,call,catalogue,ready:models.ready,workers,titles,tileOf,
+      useAsReference:id=>intent.fromAsset(id),animate:id=>{intent.fromAsset(id);setMode("video");},onSent:()=>setSent(v=>v+1),onError:setError,onStitching:markStitching};
+    return <>{stacks.map(stack=><ChatStack key={turns[stack.turns[0]][0].id} stack={stack} turns={turns} context={context}/>)}<ScrollEnd count={tiles.length}/></>;
   };
 
   const byProject=(id:string)=>threads.filter(item=>item.project_id===id);
@@ -206,7 +176,7 @@ export function SimpleWorkspace({workspace,call,canEdit,authorized,user,version,
           <Hero title="What do you want to make?" text="Describe a scene, a character, a mood or a style. Every picture and clip stays in this chat and in the Library."/>
         </>
         :<EmptyState stage title="Start with a project" text="Projects keep your chats and their results together." action={canEdit?<Button variant="primary" onClick={onNewProject}>New project</Button>:undefined}/>}>
-      {project&&threadId&&<TeamRuns workspace={workspace} project={project} call={call} canEdit={canEdit} authorized={authorized} user={user}
+      {project&&threadId&&<TeamRuns workspace={workspace} project={project} call={call} canEdit={canEdit} authorized={authorized} user={user} workers={workers}
         version={version+sent} titles={titles} thread={{id:threadId,arrange}}/>}
     </ThreadView>
   </ThreadLayout>;

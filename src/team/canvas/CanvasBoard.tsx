@@ -577,6 +577,9 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
                 {id:"depth",label:"Z-Depth"},{id:"normal",label:"World normals"},{id:"edges",label:"Crease edges"},
                 {id:"all",label:"All 3 passes"},{id:"ortho-sheet",label:"Ortho sheet (4 views)"},
               ]} onPick={id=>void actions.export3dPasses(pic,id as "depth"|"normal"|"edges"|"all"|"ortho-sheet")}/>}
+              {canEdit&&<PillMenu label="Clean 3D" name="Clean 3D" align="left" items={[
+                {id:"low-15k",label:"Clean 15K + Clean UVs"},{id:"clean-40k",label:"Clean 40K + Clean UVs"},{id:"uv-only",label:"Clean UVs only"},
+              ]} onPick={id=>void actions.clean3dCard(pic,id as "low-15k"|"clean-40k"|"uv-only")}/>}
             </>
             :<MenuButton label="Download" icon={<Download size={16}/>} align="left" items={[{id:"original",label:"Original",onSelect:()=>save(url(pic),pic.name??"download")},
               /* Upscale sizes from the active upscaler land beside the picture and download once ready. */

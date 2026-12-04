@@ -225,5 +225,21 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
     }catch(e){onError((e as Error).message);}
   }
 
-  return {pictureModel,runPicture,continueFrame,cardPicture,export3dPasses,saveFrame,startChain,canJoin:!!joinModel(ready),canDecompose,decomposePicture,makeTileable};
+  /** Clean a 3D card locally in-browser (weld, feature-QEM decimate, crease normals, non-overlapping UVs) and place the cleaned copy beside it. */
+  async function clean3dCard(owner:MediaItem,mode:"low-15k"|"clean-40k"|"uv-only"){
+    if(owner.kind!=="model")return;
+    try{
+      const response=await fetch(assetUrl(workspaceId,owner.assetId),{credentials:"same-origin"});
+      if(!response.ok)throw new Error("Could not read 3D model.");
+      const {cleanGlb}=await import("../three-d/mesh-pipeline");
+      const res=await cleanGlb(new Uint8Array(await response.arrayBuffer()),{preset:mode,smooth:mode!=="uv-only",unwrapUvs:true,creaseAngle:45});
+      const base=(owner.name??"model").replace(/\.glb$/i,"");
+      const tag=mode==="low-15k"?"clean-15k":mode==="uv-only"?"clean-uv":"clean-40k";
+      const file=new File([new Uint8Array(res.bytes)],`${base}-${tag}.glb`,{type:"model/gltf-binary"});
+      const asset=await uploadAsset(call,workspaceId,projectId,file);
+      change(b=>placeResults(b,[{runId:`clean3d-${asset.id}`,blockId:owner.id,assetId:asset.id,kind:"model",aspect:owner.w/Math.max(1,owner.h),name:`${base} (${tag})`}]));
+    }catch(e){onError((e as Error).message);}
+  }
+
+  return {pictureModel,runPicture,continueFrame,cardPicture,export3dPasses,clean3dCard,saveFrame,startChain,canJoin:!!joinModel(ready),canDecompose,decomposePicture,makeTileable};
 }

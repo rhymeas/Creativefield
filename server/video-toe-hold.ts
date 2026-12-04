@@ -123,8 +123,12 @@ async function measureToes(source: string): Promise<number[][]> {
  *  a global -sws_flags before -i does not reach the decoder's conversion. */
 export const EXACT_SWS = "bicubic+accurate_rnd+full_chroma_int+full_chroma_inp";
 
-/** Re-encode with one curve per frame: decode to 16-bit RGB, map, encode; every sound stream copied. */
-async function applyCurves(source: string, output: string, curves: Array<Array<[number, number]>>) {
+/** Work on one decoded frame in place: interleaved 16-bit RGB, after the curve (video-eye-detail.ts). */
+export type FrameStep = (pixels: Uint16Array, width: number, height: number, index: number) => void;
+
+/** Re-encode with one curve per frame (none: the picture keeps its tone) and an optional step per frame: decode to
+ *  16-bit RGB, map, step, encode; every sound stream copied. */
+async function applyCurves(source: string, output: string, curves: Array<Array<[number, number]>> | undefined, step?: FrameStep) {
   const info = streamsOfType(await probeMedia(source, "video"), "video")[0];
   if (!info?.width || !info.height) throw new Error("No video stream to hold");
   const rate = String(info.frameRate && Number.isFinite(info.frameRate) ? info.frameRate : 24);
@@ -145,9 +149,12 @@ async function applyCurves(source: string, output: string, curves: Array<Array<[
         const take = Math.min(chunk.length - at, frameBytes - filled);
         chunk.copy(frame, filled, at, at + take); filled += take; at += take;
         if (filled < frameBytes) break;
-        curveTable(curves[Math.min(index, curves.length - 1)], table); index++;
         const pixels = new Uint16Array(frame.buffer, frame.byteOffset, frameBytes / 2);
-        for (let i = 0; i < pixels.length; i++) pixels[i] = table[pixels[i]];
+        if (curves) {
+          curveTable(curves[Math.min(index, curves.length - 1)], table);
+          for (let i = 0; i < pixels.length; i++) pixels[i] = table[pixels[i]];
+        }
+        step?.(pixels, info.width!, info.height!, index); index++;
         if (!encode.stdin.write(frame)) { decode.stdout.pause(); encode.stdin.once("drain", () => decode.stdout.resume()); }
         frame = Buffer.allocUnsafe(frameBytes); filled = 0;
       }
@@ -160,17 +167,18 @@ async function applyCurves(source: string, output: string, curves: Array<Array<[
 
 export type ToeHold = {applied: boolean; largestLift: number; frames: number};
 
-/** Writes a held copy of a clip whose toe sinks and hands it to `use`; a clip that holds its toe is left alone. */
-export async function withToeHeldVideo<T>(source: string, use: (file: string) => Promise<T>): Promise<{hold: ToeHold; result?: T}> {
-  const toes = await measureToes(source);
-  if (toes.length <= REFERENCE_FRAMES) return {hold: {applied: false, largestLift: 0, frames: toes.length}};
-  const curves = toeCurves(toes), lift = largestLift(curves);
+/** Writes a held copy of a clip whose toe sinks and hands it to `use`; a clip that holds its toe is left alone.
+ *  `holdToe: false` skips the hold; `step` changes every frame in the same pass (and makes the pass run). A step still
+ *  being found (a promise) is found while the toe is measured. */
+export async function withToeHeldVideo<T>(source: string, use: (file: string) => Promise<T>, o: {holdToe?: boolean; step?: FrameStep | Promise<FrameStep | undefined>} = {}): Promise<{hold: ToeHold; result?: T}> {
+  const [toes, step] = await Promise.all([o.holdToe === false ? [] : measureToes(source), o.step]);
+  const curves = toes.length > REFERENCE_FRAMES ? toeCurves(toes) : undefined, lift = curves ? largestLift(curves) : 0;
   const hold = {applied: lift >= MIN_LIFT, largestLift: Math.round(lift * 2550) / 10, frames: toes.length};
-  if (!hold.applied) return {hold};
+  if (!hold.applied && !step) return {hold};
   const folder = await mkdtemp(join(dirname(source), ".toe-hold-"));
   const output = join(folder, "held.mp4");
   try {
-    await applyCurves(source, output, curves);
+    await applyCurves(source, output, hold.applied ? curves : undefined, step);
     await runTool(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-nostdin", "-i", output, "-f", "null", "-"], undefined, 60000);
     return {hold, result: await use(output)};
   } finally {

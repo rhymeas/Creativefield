@@ -583,7 +583,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     localStorage.setItem(key,JSON.stringify(draft));window.dispatchEvent(new CustomEvent("cf-draft-preset",{detail:key}));
   }
   /* Where a picture or clip can go from the full view. A tool that is not ready here is never offered (rule 26). */
-  const mediaTools=(media:{src:string;name:string;mediaType:"image"|"video"}):MediaToolSet|undefined=>{
+  const mediaTools=(media:{src:string;name:string;mediaType:"image"|"video";threadId?:string}):MediaToolSet|undefined=>{
     if(!project)return undefined;
     const image=media.mediaType==="image";
     const animateTarget=canCreate&&image?routeImageToVideo(readyManifests.filter(isCreateVideoWorkflow)):undefined;
@@ -610,7 +610,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
       const body=image
         ?{projectId:project.id,workerId:runner.workerId,idempotencyKey:crypto.randomUUID(),capabilityId:upscaleTarget.id,version:upscaleTarget.version,routeId:runner.routeId,inputs:{source_image:id},controls:{scale_by:0.5},audioPolicy:"mute"}
         :{projectId:project.id,workerId:runner.workerId,idempotencyKey:crypto.randomUUID(),capabilityId:upscaleTarget.id,version:upscaleTarget.version,routeId:runner.routeId,inputs:{source_video:id},controls:{scale:2,color_fix:"none",decoder:"flashdecoder",kernels:"fast",seed:42},audioPolicy:"preserve"};
-      await call<Run>(workspacePath(workspace.id,"runs"),"POST",body);refresh();
+      await call<Run>(workspacePath(workspace.id,"runs"),"POST",media.threadId?{...body,threadId:media.threadId}:body);refresh();
     }:undefined;
     const known=(()=>{try{const url=new URL(media.src,location.href);return url.origin===location.origin&&url.pathname.startsWith(`/api/v1${workspacePath(workspace.id,"assets/")}`)?url.pathname.slice(`/api/v1${workspacePath(workspace.id,"assets/")}`.length).match(/^([^/]+)\/content$/)?.[1]:undefined;}catch{return undefined;}})();
     return {

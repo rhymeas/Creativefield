@@ -24,6 +24,8 @@ const PROVEN_FRAMES=SCAIL_MAX_FRAMES;
 /** Clips are made ready at 24 fps, so a 60 fps phone clip keeps its seconds. */
 const CLIP_FPS=24;
 import {TrimToFit,trimToFirst} from "./TrimToFit";
+import {modelChoice} from "./model-option";
+import {modelName} from "../capabilities/model-names";
 
 type PlanAnswer={references:string[];plan:ReferencePlan|null;source:string;problems:string[]};
 /** One face: the image and which person (counted from the left) it replaces.
@@ -216,7 +218,7 @@ export function ReferenceReplacePanel({workspace,project,workerId,call,canEdit,o
       </UploadPair>}
     {characters.length<MAX_CHARACTERS&&(libraryOptions.length>0||!!assetCursor)&&<LibraryChoice onLoadMore={assetCursor?()=>void moreAssets():undefined} loadingMore={loadingAssets} loadMoreError={assetPageError} value="" disabled={locked} options={libraryOptions} onChange={addFromLibrary}/>}
     <PromptField label="Prompt (optional)" value={prompt} disabled={locked} textareaRef={promptArea} tokens={characters.map((_,i)=>mentionLabel("image",i+1))} onChange={v=>{setPrompt(v);setEdited(true);setPromptNote("");changed();}} placeholder="Say what should change, or click a reference to link it."/>
-    {!localFrameProbe&&cloud&&model&&cloud.models.length>1&&<TeamChoice label="Model" display={model.title} value={model.id} disabled={locked} options={cloud.models.map(m=>({value:m.id,label:m.title,note:m.note}))} onChange={setCloudModel}/>}
+    {!localFrameProbe&&cloud&&model&&cloud.models.length>1&&<TeamChoice label="Model" display={modelName(model.title)} value={model.id} disabled={locked} options={cloud.models.map(m=>modelChoice(m,m.note))} onChange={setCloudModel}/>}
     {!localFrameProbe&&characters.length>0&&<ToggleRow label="Add clothes or a product" checked={extras} disabled={locked} onChange={v=>{setExtras(v);changed();}}/>}
     {!localFrameProbe&&extras&&characters.length>0&&<UploadPair>{characters.map((c,i)=>{const name=c.name??`Character ${i+1}`;
       return <UploadSlot key={c.asset} tile label="Clothes or product" hint={name} accept="image/png,image/jpeg,image/webp" kinds={["image"]} preview={c.clothes?assetUrl(workspace.id,c.clothes):undefined} previewKind="image" removeLabel={`Remove the clothes or product for ${name}`} disabled={locked} onAsset={id=>void chooseDropped(id,"image",asset=>setClothes(i,asset.id))} onFile={file=>{if(!file)setClothes(i,undefined);else void guard("upload",async()=>setClothes(i,await upload(file,"image")));}}/>;})}</UploadPair>}

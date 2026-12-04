@@ -375,7 +375,7 @@ export default function Showcase() {
       </Section>
 
       <Section title="Navigation">
-        <JobQueueMenu items={[{id:"shot",title:"A cinematic character performance with a deliberately long workflow name",status:"Rendering",progress:.42,cancellable:true},{id:"edit",title:"Image edit",status:"Queued",cancellable:true}]} onCancel={async()=>{}} onRefresh={()=>{}} onSelect={()=>{}} onAll={()=>{}}/>
+        <JobQueueMenu items={[{id:"shot",title:"TRELLIS.2 · Take 5",status:"Running · 1 min",progress:.75,cancellable:true},{id:"edit",title:"TRELLIS.2 · Take 6",status:"Queued · 1 min",cancellable:true}]} onCancel={async()=>{}} onRefresh={()=>{}} onSelect={()=>{}} onAll={()=>{}}/>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <a className="ds-navlink" href="#ds">Inactive</a>
           <a className="ds-navlink" aria-current="page" href="#ds">Active</a>

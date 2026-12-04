@@ -1,7 +1,9 @@
 import {lazy,Suspense,useCallback,useEffect,useRef,useState} from "react";
 
-import {Button,Canvas,Checkbox,EmptyState,GenerateButton,LinkButton,Meta,Notice,Page,Panel,PanelSection,ShimmerText,SparkleLoader,Split,TextField,Toolbar,UploadSlot} from "../../ds";
+import {Button,Canvas,Checkbox,EmptyState,GenerateButton,InlineSelect,LinkButton,Meta,Notice,Page,Panel,PanelSection,ShimmerText,SparkleLoader,Split,TextField,Toolbar,UploadSlot} from "../../ds";
 import type {OrbitPreviewHandle} from "../../image/OrbitPreview";
+import type {CleanMeshPreset} from "./mesh-pipeline";
+import type {MeshMetrics} from "../../image/mesh-clean";
 
 import {assetUrl,composerAssets,workspacePath,type Asset,type Call,type Project,type Workspace} from "../api";
 
@@ -15,7 +17,7 @@ const Preview=lazy(()=>import("../../image/OrbitPreview").then(m=>({default:m.Or
 
 export function ModelToolsPanel({mode,workspace,project,call,canEdit,onChanged,initialAssetId,tools}:{mode:"mesh"|"texture"|"viewer";workspace:Workspace;project:Project;call:Call;canEdit:boolean;onChanged:()=>void;initialAssetId?:string;tools:readonly ThreeDTool[]}){
 
- const [assets,setAssets]=useState<Asset[]>([]),[source,setSource]=useState(initialAssetId??""),[texture,setTexture]=useState(""),[result,setResult]=useState<Asset>(),[scale,setScale]=useState("1"),[rotation,setRotation]=useState("0"),[center,setCenter]=useState(true),[busy,setBusy]=useState(""),[error,setError]=useState(""),[loading,setLoading]=useState(true),[retry,setRetry]=useState(0),[cursor,setCursor]=useState<string|null>(null),[previewStatus,setPreviewStatus]=useState<"loading"|"ready"|"failed">("loading");
+ const [assets,setAssets]=useState<Asset[]>([]),[source,setSource]=useState(initialAssetId??""),[texture,setTexture]=useState(""),[result,setResult]=useState<Asset>(),[scale,setScale]=useState("1"),[rotation,setRotation]=useState("0"),[center,setCenter]=useState(true),[cleanPreset,setCleanPreset]=useState<CleanMeshPreset>("clean-40k"),[smoothSurface,setSmoothSurface]=useState(false),[cleanStats,setCleanStats]=useState<{before:MeshMetrics;after:MeshMetrics;quadCount:number}|null>(null),[busy,setBusy]=useState(""),[error,setError]=useState(""),[loading,setLoading]=useState(true),[retry,setRetry]=useState(0),[cursor,setCursor]=useState<string|null>(null),[previewStatus,setPreviewStatus]=useState<"loading"|"ready"|"failed">("loading");
 
  const working=useRef(false),loadingMoreRef=useRef(false),mounted=useRef(true),preview=useRef<OrbitPreviewHandle>(null);useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
  const [loadingMore,setLoadingMore]=useState(false),[moreError,setMoreError]=useState("");
@@ -41,7 +43,19 @@ export function ModelToolsPanel({mode,workspace,project,call,canEdit,onChanged,i
 
   if(working.current||!canEdit||!selected||!valid||mode==="texture"&&!image)return;working.current=true;setBusy("Reading model");setError("");
 
-  try{if(Number(selected.bytes)>64*1024*1024)throw new Error("Choose a GLB smaller than 64 MB.");if(image&&Number(image.bytes)>20*1024*1024)throw new Error("Choose a texture smaller than 20 MB.");const response=await fetch(assetUrl(workspace.id,selected.id));if(!response.ok)throw new Error("The source model could not be read.");const {editGlb}=await import("./model-tools");const blob=await editGlb(new Uint8Array(await response.arrayBuffer()),mode==="texture"?{scale:1,rotation:0,center:false}:{scale:Number(scale),rotation:Number(rotation),center},mode==="texture"?assetUrl(workspace.id,image!.id):undefined,stage=>{if(mounted.current)setBusy(stage);});
+  try{if(Number(selected.bytes)>64*1024*1024)throw new Error("Choose a GLB smaller than 64 MB.");if(image&&Number(image.bytes)>20*1024*1024)throw new Error("Choose a texture smaller than 20 MB.");const response=await fetch(assetUrl(workspace.id,selected.id));if(!response.ok)throw new Error("The source model could not be read.");const bytes=new Uint8Array(await response.arrayBuffer());
+    let blob:Blob;
+    if(mode==="mesh"&&(cleanPreset!=="none"||smoothSurface)){
+     setBusy("Cleaning geometry and unwrapping UVs");
+     const {cleanGlb}=await import("./mesh-pipeline");
+     const res=await cleanGlb(bytes,{preset:cleanPreset,smooth:smoothSurface,unwrapUvs:cleanPreset!=="none",creaseAngle:45,transform:{scale:Number(scale),rotation:Number(rotation),center}});
+     if(mounted.current)setCleanStats({before:res.before,after:res.after,quadCount:res.quadCount});
+     blob=new Blob([new Uint8Array(res.bytes)],{type:"model/gltf-binary"});
+    }else{
+     const {editGlb}=await import("./model-tools");
+     blob=await editGlb(bytes,mode==="texture"?{scale:1,rotation:0,center:false}:{scale:Number(scale),rotation:Number(rotation),center},mode==="texture"?assetUrl(workspace.id,image!.id):undefined,stage=>{if(mounted.current)setBusy(stage);});
+     if(mounted.current&&mode==="mesh")setCleanStats(null);
+    }
 
    if(!mounted.current)return;if(blob.size>64*1024*1024)throw new Error("The edited model exceeds 64 MB. Use a smaller model or texture.");setBusy("Saving result to Library");const form=new FormData();form.append("file",new File([blob],`${selected.name.replace(/\.glb$/i,"")}-${mode==="texture"?"textured":"edited"}.glb`,{type:"model/gltf-binary"}));const saved=await call<Asset>(workspacePath(workspace.id,`assets?projectId=${project.id}&kind=model3d&parentId=${selected.id}`),"POST",form);if(mounted.current){setResult(saved);setAssets(old=>[saved,...old]);onChanged();}
 
@@ -62,15 +76,15 @@ export function ModelToolsPanel({mode,workspace,project,call,canEdit,onChanged,i
 
  return <Page fill><Split><Panel footer={mode!=="viewer"?<GenerateButton label={mode==="texture"?"Apply texture":"Save mesh copy"} busy={!!busy} disabled={!!busy||!canEdit||!selected||!valid||mode==="texture"&&!image} disabledReason={!selected?"Choose a GLB model":!valid?"Check scale and rotation":mode==="texture"&&!image?"Choose a texture image":undefined} onClick={()=>void apply()}/>:undefined}>
 
-  <WorkflowDescription title={mode==="texture"?"Textures":mode==="mesh"?"Mesh tools":"3D viewer"}><Meta>{mode==="texture"?"Uses the model’s existing UV coordinates. No UV unwrapping, texture generation or material baking. Static GLB only; rigged and animated models are unsupported.":mode==="mesh"?"Saves a new static GLB. No retopology, decimation, repair or rigging. The source stays in Library.":"Orbit the actual Library model. No node editor or generation starts here."}</Meta></WorkflowDescription>
+  <WorkflowDescription title={mode==="texture"?"Textures":mode==="mesh"?"Mesh tools":"3D viewer"}><Meta>{mode==="texture"?"Uses the model’s existing UV coordinates. No UV unwrapping, texture generation or material baking. Static GLB only; rigged and animated models are unsupported.":mode==="mesh"?"Cleans topology, decimates with feature-edge preservation, unwraps clean UVs, and transforms a static GLB copy.":"Orbit the actual Library model. No node editor or generation starts here."}</Meta></WorkflowDescription>
 
   <UploadSlot label="GLB model" hint={selected?.name??"Self-contained static GLB · up to 64 MB"} accept=".glb,model/gltf-binary" disabled={!!busy||!canEdit} onFile={f=>void upload(f,"model3d")}/>
 
-  <LibraryChoice chosen={!!selected} value={source} disabled={!!busy} options={models.map(a=>({value:a.id,label:a.name,icon:<Suspense fallback={null}><Preview compact url={assetUrl(workspace.id,a.id)}/></Suspense>}))} onChange={id=>{setPreviewStatus("loading");setSource(id);setResult(undefined);}}/>
+  <LibraryChoice chosen={!!selected} value={source} disabled={!!busy} options={models.map(a=>({value:a.id,label:a.name,icon:<Suspense fallback={null}><Preview compact url={assetUrl(workspace.id,a.id)}/></Suspense>}))} onChange={id=>{setPreviewStatus("loading");setSource(id);setResult(undefined);setCleanStats(null);}}/>
 
   {loading&&<ShimmerText>Reading Library</ShimmerText>}{cursor&&<Button variant="ghost" disabled={loadingMore} onClick={()=>void more()}>{loadingMore?"Loading…":"More Library assets"}</Button>}
 
-  {mode==="texture"?<><TeamMediaInput projectId={project.id} onLoadMore={cursor?()=>void more():undefined} loadingMore={loadingMore} loadMoreError={moreError} label="Base-color texture" type="image" hint="Applied to existing UVs" accept="image/png,image/jpeg,image/webp" file={null} selected={image} options={images} disabled={!!busy||!canEdit} canUpload={canEdit} workspace={workspace.id} onFile={f=>void upload(f,"image")} onSelect={setTexture} onUpload={()=>{}}/></>:mode==="mesh"?<><TextField label="Scale multiplier" type="number" value={scale} min={0.01} max={100} disabled={!!busy} onChange={setScale}/><TextField label="Y rotation (degrees)" type="number" value={rotation} min={-360} max={360} disabled={!!busy} onChange={setRotation}/><Checkbox checked={center} disabled={!!busy} onChange={setCenter}>Center at origin</Checkbox></>:null}
+  {mode==="texture"?<><TeamMediaInput projectId={project.id} onLoadMore={cursor?()=>void more():undefined} loadingMore={loadingMore} loadMoreError={moreError} label="Base-color texture" type="image" hint="Applied to existing UVs" accept="image/png,image/jpeg,image/webp" file={null} selected={image} options={images} disabled={!!busy||!canEdit} canUpload={canEdit} workspace={workspace.id} onFile={f=>void upload(f,"image")} onSelect={setTexture} onUpload={()=>{}}/></>:mode==="mesh"?<><PanelSection label="Clean geometry & UVs"><InlineSelect label="Clean geometry & UVs" value={cleanPreset} disabled={!!busy} options={[{value:"clean-40k",label:"Clean 40K + Clean UVs"},{value:"low-15k",label:"Clean 15K + Clean UVs"},{value:"uv-only",label:"Clean UVs only"},{value:"none",label:"Transform only (keep original geometry)"}]} onChange={setCleanPreset}/><Checkbox checked={smoothSurface} disabled={!!busy} onChange={setSmoothSurface}>Smooth noisy surfaces</Checkbox>{cleanStats&&<Meta>{cleanStats.before.triangles.toLocaleString()} → {cleanStats.after.triangles.toLocaleString()} tris · {cleanStats.quadCount.toLocaleString()} quads · UV overlap {Math.round(cleanStats.after.uvOverlapRate*100)}%</Meta>}</PanelSection><TextField label="Scale multiplier" type="number" value={scale} min={0.01} max={100} disabled={!!busy} onChange={setScale}/><TextField label="Y rotation (degrees)" type="number" value={rotation} min={-360} max={360} disabled={!!busy} onChange={setRotation}/><Checkbox checked={center} disabled={!!busy} onChange={setCenter}>Center at origin</Checkbox></>:null}
 
   {mode==="viewer"&&shown&&<PanelSection label="Continue with"><Toolbar>
     <Button variant="secondary" disabled={previewStatus!=="ready"||!!busy} onClick={()=>void continueFromView("edit")}>Image edit</Button>
@@ -81,6 +95,6 @@ export function ModelToolsPanel({mode,workspace,project,call,canEdit,onChanged,i
 
   {error&&<Notice priority={50} title="3D tool needs attention" actions={<Button variant="secondary" onClick={()=>setRetry(n=>n+1)}>Refresh Library</Button>}>{error}</Notice>}
 
- </Panel><Canvas toolbarStart={shown?<Meta>{result?"Saved result":"Source preview"} · {shown.name}</Meta>:undefined} footer={shown?<LinkButton variant="secondary" href={assetUrl(workspace.id,shown.id,true)}>Download GLB</LinkButton>:undefined}>{busy?<EmptyState stage title={busy} icon={<SparkleLoader label={busy}/>} text="Working locally; progress follows the actual processing stage."/>:shown?<Suspense fallback={<SparkleLoader label="Loading 3D viewer"/>}><Preview ref={preview} key={shown.id} url={assetUrl(workspace.id,shown.id)} standalone onStatusChange={onPreviewStatus}/></Suspense>:<EmptyState stage title="Your 3D model appears here" text="Choose a GLB from Library or upload one to preview it."/>}</Canvas></Split></Page>;
+ </Panel><Canvas toolbarStart={shown?<Meta>{result?"Saved result":"Source preview"} · {shown.name}</Meta>:undefined} footer={shown?<Toolbar><LinkButton variant="secondary" href={assetUrl(workspace.id,shown.id,true)}>Download GLB</LinkButton><Button variant="secondary" disabled={!!busy} onClick={()=>void import("../../image/mesh-export").then(m=>m.downloadMesh(assetUrl(workspace.id,shown.id),"obj-quads",shown.name)).catch(e=>{if(mounted.current)setError((e as Error).message);})}>Download Quad OBJ</Button></Toolbar>:undefined}>{busy?<EmptyState stage title={busy} icon={<SparkleLoader label={busy}/>} text="Working locally; progress follows the actual processing stage."/>:shown?<Suspense fallback={<SparkleLoader label="Loading 3D viewer"/>}><Preview ref={preview} key={shown.id} url={assetUrl(workspace.id,shown.id)} standalone onStatusChange={onPreviewStatus}/></Suspense>:<EmptyState stage title="Your 3D model appears here" text="Choose a GLB from Library or upload one to preview it."/>}</Canvas></Split></Page>;
 
 }

@@ -4,7 +4,7 @@
  *  when its model is ready here (rule 26). */
 import {useState,type ReactNode} from "react";
 import {Box,FastForward,Palette,RefreshCcw,Rotate3d,Shuffle} from "lucide-react";
-import {Button} from "../../ds";
+import {Button,type MediaAction} from "../../ds";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {assetUrl,postRun,type Call,type Worker} from "../api";
 import {composerReadyWorker} from "../state";
@@ -46,14 +46,10 @@ export function pipelineChoices(context:PipelineContext&{asset:()=>Promise<strin
   return pipelineSteps(context).map(step=>({id:`pipeline-${step.type}`,label:step.label,note:step.note,icon:step.icon,run:async()=>runPipelineStep(step,await context.asset(),context)}));
 }
 
-/** The Simple chat's row under a picture. */
-export function PipelineActions({assetId,onSent,onError,...context}:PipelineContext&{assetId:string;onSent:()=>void;onError:(message:string)=>void}){
-  const [busy,setBusy]=useState<BlockType|null>(null);
-  async function run(step:PipelineStep){
-    if(busy)return;setBusy(step.type);
-    try{await runPipelineStep(step,assetId,context);onSent();}catch(e){onError((e as Error).message);}finally{setBusy(null);}
-  }
-  return <>{pipelineSteps(context).map(step=><Button key={step.type} variant="ghost" disabled={!!busy} onClick={()=>void run(step)}>{step.icon}{step.label}</Button>)}</>;
+/** The Simple chat's entries under a picture, for its "All actions" menu (MediaToolbar `more`). */
+export function pipelineActions({assetId,onSent,onError,...context}:PipelineContext&{assetId:string;onSent:()=>void;onError:(message:string)=>void}):MediaAction[]{
+  return pipelineSteps(context).map(step=>({id:`pipeline-${step.type}`,label:step.label,icon:step.icon,
+    onSelect:()=>void runPipelineStep(step,assetId,context).then(onSent,(e:Error)=>onError(e.message))}));
 }
 
 /** The Simple chat's Continue under a clip (the canvas's Continue video block): the clip's last frame starts the

@@ -26,6 +26,8 @@ export function capabilityReadiness(manifest: CapabilityManifestV2, routeId: str
   if(presetId&&!manifest.presets.some(p=>p.id===presetId))return {state:"incompatible",reasons:["The selected effect is unavailable in this workflow."],missing:[]};
   if(isEffectClips(manifest.id)&&presetId&&!route.requirements.some(r=>r.id===`model:h3-effect-${presetId}`))return {state:"incompatible",reasons:["The selected effect has no verified model requirement."],missing:[]};
   try { assertRoutePolicy(route); } catch { return { state: "incompatible", reasons: ["Execution route violates the independent-provider policy."], missing: [] }; }
+  /* Dreamina (private, server/dreamina-catalogue.ts) runs on the person's own account through the server: no worker files to check. */
+  if (route.execution === "direct_provider" && route.provider === "dreamina") return { state: "ready", reasons: [], missing: [] };
   const cloudRoute = route.execution === "comfy_cloud";
   if (route.execution !== "local_comfy" && !cloudRoute) return { state: "unsupported", reasons: ["Hosted execution requires a qualified server adapter; worker inventory and saved credentials do not enable it."], missing: [] };
   /* Comfy Cloud ships its own model files. Its probe reads the files its own node list offers,

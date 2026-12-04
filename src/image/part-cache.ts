@@ -3,7 +3,7 @@ import type { PartMap } from "./part-map";
 
 const MEM_CAP = 16;
 const IDB_CAP = 32;
-const DB_NAME = "cf-part-maps-v1";
+const DB_NAME = "cf-part-maps-v2";
 const STORE_NAME = "maps";
 
 const memory = new Map<string, PartMap>();

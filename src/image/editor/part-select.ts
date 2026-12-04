@@ -2,22 +2,46 @@
  *  in about half a second, instead of one SAM 3 run per named concept; and, where the pointer rests, SAM's precise levels
  *  at that point (detail, part, whole). A worker without the sidecar answers 404: then the named concepts run as before.
  *  Moved out of ImageEditor.tsx (its object analysis) so the editor stays the composer. */
-import {workspacePath,type Run} from "../../team/api";
+import {assetUrl,workspacePath,type Run} from "../../team/api";
 import {guideFromSource,guideFromUrl,partAlpha,type PartMap} from "../part-map";
-import {loadPartMap,savePartMap} from "../part-cache";
+import {hitObjectStack,loadPartMap,pickInStack,savePartMap} from "../part-cache";
 import {workMapFromBlob} from "../part-work";
-import {assetUrl} from "../../team/api";
 import {blankCanvas,loadBitmap} from "./bitmaps";
 import {renderDoc} from "./render";
 import {QUICK_SELECT_FIRST,quickSelectPlan,sameRegion,type ObjectRegion} from "./region-tools";
 import type {Doc} from "./doc";
 import type {InpaintRoute} from "./ImageEditor";
 
+const UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isUuid=(value:string|undefined):value is string=>!!value&&UUID_RE.test(value);
+const TRANSIENT_STATUS=new Set([409,502,503]);
+
 type PartScope={workspaceId:string;projectId:string;workerId:string};
-async function readMap(scope:PartScope,path:"part-grid"|"part-grid/point",body:Record<string,unknown>):Promise<PartMap|undefined>{
-  const response=await fetch(`/api/v1${workspacePath(scope.workspaceId,path)}`,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
+async function readMap(scope:PartScope,path:"part-grid"|"part-grid/point",body:Record<string,unknown>,fetcher:typeof fetch=fetch):Promise<{map?:PartMap;status:number}>{
+  const response=await fetcher(`/api/v1${workspacePath(scope.workspaceId,path)}`,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({projectId:scope.projectId,workerId:scope.workerId,...body})}).catch(()=>undefined);
-  return response?.ok?workMapFromBlob(await response.blob()).catch(()=>undefined):undefined;
+  if(!response)return {status:0};
+  if(!response.ok)return {status:response.status};
+  return {map:await workMapFromBlob(await response.blob()).catch(()=>undefined),status:response.status};
+}
+/** Fetches the full part grid once, retrying once on transient 409/502/503 (sidecar busy or restarting) so temporary hiccups do not fall back to slow concept scans. */
+export async function readPartGrid(
+  scope:PartScope,assetId:string,current:()=>boolean=()=>true,
+  deps:{fetcher?:typeof fetch;wait?:(ms:number)=>Promise<void>;retryDelayMs?:number}={},
+):Promise<PartMap|undefined>{
+  const fetcher=deps.fetcher??fetch,wait=deps.wait??(ms=>new Promise(resolve=>setTimeout(resolve,ms))),retryDelayMs=deps.retryDelayMs??1500;
+  const first=await readMap(scope,"part-grid",{assetId},fetcher);
+  if(first.map?.count||!TRANSIENT_STATUS.has(first.status)||!current())return first.map;
+  await wait(retryDelayMs);
+  if(!current())return undefined;
+  return (await readMap(scope,"part-grid",{assetId},fetcher)).map;
+}
+/** Resolves which region a Quick Select click should apply: prefers the highlighted hover region if still under `(x, y)`, otherwise uses the requested level in the stack. */
+export function clickRegionIndex(regions:ReadonlyArray<{alpha:Uint8ClampedArray;area:number}>,x:number,y:number,width:number,height:number,hoveredIndex:number,level:number):number{
+  const stack=hitObjectStack(regions,x,y,width,height);
+  if(!stack.length)return -1;
+  if(hoveredIndex>=0&&stack.includes(hoveredIndex))return hoveredIndex;
+  return pickInStack(stack,level).index;
 }
 /** One part of a map as a FotoField region at the picture's size (white, its alpha the part, edges smoothed). */
 export function regionOf(map:PartMap,part:number,width:number,height:number,label?:string):ObjectRegion{
@@ -29,8 +53,9 @@ const regionsOf=(map:PartMap,width:number,height:number,label?:string)=>Array.fr
 
 /** SAM's precise levels where the pointer rests (0..1 of the picture), as regions; undefined when the worker cannot say. */
 export async function pointRegions(scope:PartScope,assetId:string,u:number,v:number,width:number,height:number){
+  if(!isUuid(assetId))return undefined;
   const url=assetUrl(scope.workspaceId,assetId),guide=guideFromUrl(url,1024);
-  const map=await readMap(scope,"part-grid/point",{assetId,u,v});
+  const {map}=await readMap(scope,"part-grid/point",{assetId,u,v});
   if(!map?.count)return undefined;
   map.guide=map.size===1024?await guide:await guideFromUrl(url,map.size);
   return regionsOf(map,width,height,"part");
@@ -53,12 +78,12 @@ export async function analyseRegions(o:{
     if(cached?.count&&o.current()){
       const hydrated:PartMap={...cached,guide:guideFromSource(flat,cached.size)};
       o.regions.push(...regionsOf(hydrated,snapshot.width,snapshot.height));
-      return {regions:o.regions,sourceId:o.sourceAssetId??key};
+      return {regions:o.regions,sourceId:isUuid(o.sourceAssetId)?o.sourceAssetId:isUuid(key)?key:""};
     }
   }
   const source=await o.uploadPng(flat,"image",`objects-source-${Date.now()}.png`);
   if(!o.current())return;
-  const map=await readMap({workspaceId:o.workspaceId,projectId:o.projectId,workerId:o.segment.workerId},"part-grid",{assetId:source.id});
+  const map=await readPartGrid({workspaceId:o.workspaceId,projectId:o.projectId,workerId:o.segment.workerId},source.id,o.current);
   if(map?.count&&o.current()){
     for(const key of new Set([...(o.cacheKeys??[]),source.id]))void savePartMap(key,map);
     map.guide=guideFromSource(flat,map.size);o.regions.push(...regionsOf(map,snapshot.width,snapshot.height));

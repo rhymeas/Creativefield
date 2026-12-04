@@ -1,6 +1,6 @@
 import {useState,type DragEvent,type ReactNode} from "react";
 import {AudioLines,Box,Clapperboard,Footprints,Image as ImageIcon,LayoutPanelTop,Plus,Scissors,Sparkles,Video,WandSparkles} from "lucide-react";
-import {ASSET_DRAG,AnnotationEditor,Badge,CommandBar,Pill,PillMenu,Thumb,ThumbGrid,chooseDeviceFiles} from "../../ds";
+import {ASSET_DRAG,AnnotationEditor,Badge,CommandBar,Pill,PillMenu,Thumb,ThumbGrid,chooseDeviceFiles,ModelMark} from "../../ds";
 import type {ImageAnnotation} from "../../image/annotations";
 import {insertMention,referenceMention} from "./references";
 import {contextualIntent,intentLabel,type IntentOverride,type IntentTarget} from "./router";
@@ -105,7 +105,7 @@ export function IntentDock({
     busy={busy}
     mode={{value: override, onChange: setOverride, items: [{id: "auto", label: "Auto", icon: <Sparkles size={16}/>}, ...MODES.filter(item => available[item.id] || item.id === override).map(item => ({id: item.id, label: intentLabel(item.id), icon: item.icon}))]}}
     chips={<>{onReferenceFile&&<Pill quiet aria-label={reference?"Replace the reference image":"Add a reference image"} title={reference?"Replace the reference image":"Add a reference image"} onClick={()=>void chooseDeviceFiles({accept:"image/png,image/jpeg,image/webp"}).then(([file])=>{if(file)onReferenceFile(file);})}><Plus size={14}/></Pill>}
-      {models.length>1&&<PillMenu name="Model" label={(models.find(item => item.id === model?.value) ?? models[0]).label} items={models} value={model?.value ?? models[0].id} onPick={id => model?.onChange(id)}/>}</>}
+      {models.length>1&&<PillMenu name="Model" icon={<ModelMark name={(models.find(item => item.id === model?.value) ?? models[0]).label} size="sm"/>} label={(models.find(item => item.id === model?.value) ?? models[0]).label} items={models.map(item => ({...item, icon: <ModelMark name={item.label} size="sm"/>}))} value={model?.value ?? models[0].id} onPick={id => model?.onChange(id)}/>}</>}
     submitLabel={ready&&generates ? `Generate ${intentLabel(target).toLowerCase()}` : ready ? reference&&target==="image"?"Open Image with reference":reference&&target==="video"?"Open Video with reference":actions[target as Exclude<IntentTarget,"unknown">] : "Describe what you want first"}
     submitText={!known||generates||target==="image"?"Generate":`Open ${intentLabel(target).toLowerCase()}`}
     submitDisabled={!ready}

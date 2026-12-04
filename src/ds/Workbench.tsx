@@ -5,7 +5,7 @@
 import "./workbench.css";
 import {Children,useEffect,useLayoutEffect,useRef,useState,type DragEvent,type PointerEvent as ReactPointerEvent,type ReactNode} from "react";
 import {Folder,Info,Minus,Play,Plus,Send,X} from "lucide-react";
-import {Badge,Button,IconButton,Meta,ShimmerText,SparkleLoader,Tooltip} from "./components";
+import {Badge,Button,IconButton,Meta,ShimmerText,SparkleLoader,Tooltip,emitGlitter} from "./components";
 import {toWorld,wheelIntent,zoomAt,type WorkbenchView} from "./workbench-view";
 import {WrapDots} from "./WrapDots";
 
@@ -273,7 +273,7 @@ export function WorkbenchBlock({icon,title,meta,about,facts,inputs,prompt,body,c
   const primaryMessage:WorkbenchBlockMessage|null=message??(send?.missing?{tone:send.missingTone??"info",text:send.missing}:null);
   const tone:WorkbenchBlockTone=primaryMessage?.tone??(send&&!send.busy?"ready":"idle");
   const hintId=`${title}-missing`;
-  const go=()=>{if(!send||send.busy)return;if(send.missing){setInfoOpen(true);return;}send.onSend();};
+  const go=(target?:HTMLElement|null)=>{if(!send||send.busy)return;if(send.missing){setInfoOpen(true);return;}emitGlitter(target??root.current?.querySelector<HTMLElement>(".ds-wb-block__go")??null,"burst");send.onSend();};
   const aria={"aria-disabled":!!send?.missing||undefined,"aria-describedby":infoOpen&&primaryMessage?hintId:undefined};
   const pictures=count>0&&<div className="ds-wb-block__inputs">
     {inputs!.map(input=><span key={input.key} className="ds-wb-block__ref-wrap">
@@ -286,7 +286,7 @@ export function WorkbenchBlock({icon,title,meta,about,facts,inputs,prompt,body,c
       {input.onRemove&&<IconButton className="ds-corner-x" label={`Disconnect ${input.name}`} onPointerDown={event=>event.stopPropagation()} onClick={input.onRemove}><X size={12}/></IconButton>}
     </span>)}
   </div>;
-  return <div ref={root} className="ds-wb-block" onKeyDown={event=>{if(event.key==="Enter"&&(event.ctrlKey||event.metaKey)&&send&&!send.missing&&!send.busy){event.preventDefault();send.onSend();}}}>
+  return <div ref={root} className="ds-wb-block" onKeyDown={event=>{if(event.key==="Enter"&&(event.ctrlKey||event.metaKey)&&send&&!send.missing&&!send.busy){event.preventDefault();go();}}}>
     <div className="ds-wb-block__head">
       <span className="ds-wb-block__icon" aria-hidden>{icon}</span><span className="ds-wb-block__title">{title}</span>{meta&&<span className="ds-wb-block__meta">{meta}</span>}
       {(about||primaryMessage)&&<div ref={infoRef} className="ds-wb-block__info" onPointerDown={event=>event.stopPropagation()}>
@@ -317,7 +317,7 @@ export function WorkbenchBlock({icon,title,meta,about,facts,inputs,prompt,body,c
         </button>
         {open&&<div className="ds-wb-block__pop" role="dialog" aria-label={`${title} settings`} onPointerDown={event=>event.stopPropagation()}>{children}</div>}
       </div>}
-      {send&&<button type="button" className="ds-wb-block__go" aria-label={send.label} {...aria} disabled={send.busy} onClick={go}>
+      {send&&<button type="button" className="ds-wb-block__go" aria-label={send.label} {...aria} disabled={send.busy} onClick={event=>go(event.currentTarget)}>
         {send.busy?<SparkleLoader size="sm" label="Generating"/>:send.text??send.label}</button>}
     </div>}
   </div>;

@@ -15,6 +15,7 @@ const HERO:Partial<Record<CloudFeature,HeroKind>>={'image-to-3d':'model3d','vide
 import {ApiError,composerAssets,mergeAssets,workspacePath,type Asset,type AssetPage,type Call,type Project,type Run,type User,type Workspace} from './api';
 import {insertReferenceMention,modelPromptReferences} from './prompt-reference';
 import {cloudUploadType} from './cloud-upload-type';
+import {modelChoice} from "./model-option";
 /* Size and time of the result stay in the panel's row, never in Advanced (rule 66). */
 const FRAME_IDS=['resolution','duration','width','height'];
 const SIZE_PRESETS:Array<[number,number]>=[[1024,1024],[1344,768],[768,1344],[1536,1024],[1024,1536],[2048,2048]];
@@ -101,7 +102,7 @@ export function CloudRenderStudio({feature,workspace,project,user,hosted,call,ve
  return <Page><WorkflowDescription title={model?.title??labels[feature]}><Meta>{ownRoute?`Runs on your own ${OWN_KEY_NAMES[ownRoute]??ownRoute} key and its credits.`:'Comfy Router cloud rendering uses your connected Comfy workspace credits. A cost estimate is unavailable; check the provider price before rendering.'}</Meta>{model?.kind==='h3-reference'&&<Meta>Experimental H3 reference-to-video API, not the original OpenJutsu swap workflow. Scene, motion, identity and overlay cleanup are not qualified. H3 may generate audio; the original soundtrack is not guaranteed. A saved scene still can be an extra reference.</Meta>}<LinkButton href="https://platform.comfy.org" target="_blank" rel="noopener noreferrer">Comfy models and billing</LinkButton></WorkflowDescription><Split><Panel footer={model?<GenerateButton busy={busy==='render'} label={draft.pending?'Retry submission':'Generate in cloud'} disabled={!canEdit||!!busy||!ready||!!missing||!!invalid} disabledReason={!ready?'Connect Comfy Router first':missing?'Add the required media':invalid?'Complete the prompt and settings':undefined} onClick={()=>draft.pending?void queue():setConfirm(true)}/>:undefined}>
   <div className="cf-form">
    {/* The panel's top card is the model picker when there is more than one cloud model for this tool. */}
-   {model&&models.length>1?<TeamChoice variant="model" label="Model" display={labels[feature]} subtitle={model.title} value={model.id} disabled={locked} onChange={id=>{const next=models.find(m=>m.id===id);if(next)setDraft(d=>({model:next.id,inputs:d.inputs,controls:defaults(next)}));}} options={models.map(m=>({value:m.id,label:m.title,note:"Comfy Router"}))}/>:<ModelCard title={labels[feature]} subtitle={model?model.title:"Comfy Router"}/>}
+   {model&&models.length>1?<TeamChoice variant="model" label="Model" display={labels[feature]} subtitle={model.title} value={model.id} disabled={locked} onChange={id=>{const next=models.find(m=>m.id===id);if(next)setDraft(d=>({model:next.id,inputs:d.inputs,controls:defaults(next)}));}} options={models.map(m=>modelChoice(m,"Comfy Router"))}/>:<ModelCard title={labels[feature]} subtitle={model?model.title:"Comfy Router"}/>}
    {error&&<Notice inline title="Cloud request failed" actions={<Button variant="secondary" onClick={()=>setError('')}>Dismiss</Button>}>{error}</Notice>}
    {/* A hosted guest signs in once; their key stays in the browser and also runs these models. */}
    {connected===false&&!ownRoute&&hosted&&<Toolbar><Button variant="primary" onClick={onSettings}>Sign in with your Comfy key</Button></Toolbar>}

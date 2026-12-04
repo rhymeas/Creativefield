@@ -9,6 +9,8 @@ import {plainProblem} from "./problems";
 import {TeamChoice} from "./TeamChoice";
 import {RunDevelop} from "./RunDevelop";
 import type {Shot} from "./storyboard-state";
+import {modelChoice} from "./model-option";
+import {modelName} from "../capabilities/model-names";
 
 export type StillTake={id:string;plan_key:string;prompt:string;child_run_id:string;state:string;error:string|null;output_ids:string[];approved_asset_id:string|null;approved_at:string|null;rejected_at?:string|null;created_at:string;scene:number;shot:number;take:number};
 type Intent={revision:number;workerId:string;idempotencyKey:string;capabilityId:string;version:string;controls:Record<string,string|number|boolean>;planKeys?:string[]};
@@ -51,7 +53,7 @@ export function StoryboardStills({boardId,workspace,revision,shots,selected,fram
   const takeIndex=candidate?candidates.indexOf(candidate):-1;
   const frameState:ShotFrameState=!candidate?"empty":activeRun(candidate.state)?"running":candidate.state!=="succeeded"||!candidate.output_ids[0]?"empty":accepted?.id===candidate.id?"approved":candidate.rejected_at?"rejected":"candidate";
   const settings=<Dialog className="ds-advanced-dialog" open={advanced&&authorized} title="Frame settings" onClose={()=>setAdvanced(false)} footer={<Button onClick={()=>setAdvanced(false)}>Done</Button>}><div className="cf-form">
-      <TeamChoice label="Still workflow" display={chosen?.title??"No local still workflow"} value={chosen?.id??""} options={manifests.map(m=>({value:m.id,label:m.title}))} disabled={!canEdit||busy||!!pending||live} onChange={setModel}/>
+      <TeamChoice label="Still workflow" display={chosen?modelName(chosen.title):"No local still workflow"} value={chosen?.id??""} options={manifests.map(m=>modelChoice(m))} disabled={!canEdit||busy||!!pending||live} onChange={setModel}/>
       <TeamChoice label="Still worker" display={worker?.name??"Choose a worker"} value={worker?.id??""} options={workers.map(w=>({value:w.id,label:w.name,note:chosen?workerReadiness(chosen,w).reasons.join(" "):"Choose a workflow"}))} disabled={!canEdit||busy||!!pending||live} onChange={setWorkerId}/>
       {chosen?.controls.filter(c=>["width","height","steps","seed"].includes(c.id)&&!c.disabledReason).map(c=><TextField key={c.id} label={c.label} type="number" min={c.min} max={c.max} step={c.step??1} disabled={!canEdit||busy||!!pending||live} value={String(controls[c.id]??"")} onChange={value=>setOverrides(old=>({...old,[chosen.id]:{...old[chosen.id],[c.id]:value===""?"":Number(value)}}))}/>)}
       {invalid.length>0&&<Notice inline priority={20} title="Check frame settings">{invalid.join(" ")}</Notice>}

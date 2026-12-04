@@ -118,7 +118,7 @@ export function blockControls(manifest:Manifest|undefined):Control[]{
   return [aspect,size,length,train,strength,detail].filter((control):control is Control=>!!control);
 }
 /** Mesh detail per 3D model control: Low poly, Balanced, Highest. */
-export const MESH_DETAIL:Record<string,number[]>={octree_resolution:[192,256,384],face_count:[100000,300000,600000]};
+export const MESH_DETAIL:Record<string,number[]>={octree_resolution:[192,256,384],face_count:[15000,40000,120000]};
 export const MESH_DETAIL_NAMES=["Low poly","Balanced","Highest"];
 /** The values a quick control offers: its options, or a few whole numbers inside its range. */
 export function controlChoices(control:Control):Array<string|number>{
@@ -191,6 +191,8 @@ export function renderPrompt(block:Pick<BlockItem,"prompt"|"params">){
   const subject=block.prompt.trim();
   return `Turn the drawing in image 1 ${finish.words} ${influence.words}${subject?` It shows ${subject}.`:""} No pencil lines, paper texture or sketch marks remain.`;
 }
+/** The words of a Material swatch run (materialPrompt), as a turn reads them: a swatch is a new thing, never a version of its picture. */
+export const isMaterialPrompt=(text:string)=>/^Extreme close-up macro photograph of .+ of the object in @Image 1: the material fills the entire square frame/.test(text);
 export function materialPrompt(part?:string){
   const what=part?`the ${part}`:"the main material";
   return `Extreme close-up macro photograph of ${what} of the object in @Image 1: the material fills the entire square frame edge to edge, seen straight on and evenly lit, showing its true colour, weave, grain and finish as a flat seamless texture. Only the material surface: no outline of the object, no edges, no background, no shadow, no text.`;

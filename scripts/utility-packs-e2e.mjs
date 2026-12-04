@@ -135,7 +135,7 @@ CASES["kenburns-still"] = {
   },
 };
 CASES["video-bg-remove-birefnet"] = {
-  inputs: { source_video: { kind: "video", make: () => prepareClip("clip-woman-walking.mp4", "walk.mp4", 320, 1, 12) } }, controls: {},
+  inputs: { source_video: { kind: "video", make: () => prepareClip("clip-cf-person.mp4", "person.mp4", 320, 1, 12) } }, controls: {},
   check(files) {
     const w = probeVideo(files.webm), m = probeVideo(files.mp4);
     if (!/yuva/.test(w.pixFmt ?? "") && !(w.codec === "vp9")) throw new Error(`cut-out is not a VP9 WebM (${w.codec} ${w.pixFmt})`);

@@ -2,7 +2,7 @@ import {z} from "zod";
 import type {Run} from "./api";
 import {activeRun} from "./state";
 
-export type JobQueueRun=Pick<Run,"id"|"project_id"|"capability_id"|"state"|"created_at"|"updated_at">&{take?:number|null;subject?:string|null};
+export type JobQueueRun=Pick<Run,"id"|"project_id"|"capability_id"|"state"|"created_at"|"updated_at">&{take?:number|null;subject?:string|null;/** The picture the job starts from (asset id). */picture?:string|null};
 export type JobQueuePreparation={id:string;project_id:string;state:string;created_at:string;updated_at:string;source_name?:string|null};
 export type JobQueueSnapshot={runs:JobQueueRun[];preparations:JobQueuePreparation[];total:number;progress:Record<string,number>;loading:boolean;error:boolean};
 export const emptyJobQueue:JobQueueSnapshot={runs:[],preparations:[],total:0,progress:{},loading:false,error:false};
@@ -10,7 +10,7 @@ export function jobQueueTitle(capabilityId:string,titles:Record<string,string>){
 /** Where a run really went, in plain words, for run details. */
 export function runLocation(transport:string|undefined|null,cloud:boolean){return transport==="chatgpt"?"ChatGPT":transport==="dreamina"?"Dreamina":cloud?"Comfy Cloud":transport==="sdk"?"SDK proxy":"Local ComfyUI";}
 const snapshotSchema=z.object({
-  runs:z.array(z.object({id:z.uuid(),project_id:z.uuid(),capability_id:z.string(),state:z.string().refine(activeRun),created_at:z.string(),updated_at:z.string(),take:z.number().int().nullable().optional(),subject:z.string().max(120).nullable().optional()}).strict()).max(8),
+  runs:z.array(z.object({id:z.uuid(),project_id:z.uuid(),capability_id:z.string(),state:z.string().refine(activeRun),created_at:z.string(),updated_at:z.string(),take:z.number().int().nullable().optional(),subject:z.string().max(120).nullable().optional(),picture:z.uuid().nullable().optional()}).strict()).max(8),
   preparations:z.array(z.object({id:z.uuid(),project_id:z.uuid(),state:z.string(),created_at:z.string(),updated_at:z.string(),source_name:z.string().max(120).nullable().optional()}).strict()).max(8).default([]),
   total:z.number().int().nonnegative(),progress:z.record(z.string(),z.number().finite().min(0).max(1)),
 }).strict().refine(value=>value.total>=value.runs.length+value.preparations.length);

@@ -12,6 +12,7 @@ import {keyframePortraitOk} from "../keyframe-run";
 import {defaultDraft,h3GeneratedAudio} from "../state";
 import {framesParam,nodeFrames,nodeOptions,nodePrompts} from "./keyframes-node";
 import type {BlockItem,MediaItem} from "./board";
+import {modelSelect} from "../model-option";
 
 export function KeyframesBody({block,inputs,model,thumb,onParams,onReorder,models=[],onModel}:{
   block:BlockItem;inputs:MediaItem[];model?:CapabilityManifestV2;thumb:(item:MediaItem)=>string;
@@ -39,7 +40,7 @@ export function KeyframesBody({block,inputs,model,thumb,onParams,onReorder,model
       <PromptField compact label={`Transition ${index+1}`} placeholder="Describe the transition, or leave it empty: the keyframes are read" value={prompts[index]} onChange={value=>set({[`segment_${index+1}`]:value})}/>
     </KeyframeSegment>)}</div>
     <KeyframeOptions silent={!sound}>
-      {models.length>1&&onModel&&<InlineSelect label="Model" value={model?.id??""} onChange={onModel} options={models.map(m=>({value:m.id,label:m.title.split(" (")[0]}))}/>}
+      {models.length>1&&onModel&&<InlineSelect label="Model" value={model?.id??""} onChange={onModel} options={models.map(modelSelect)}/>}
       <InlineSelect label="Aspect ratio" value={options.orientation} disabled={!keyframePortraitOk(model)} onChange={value=>set({orientation:value})} options={[{value:"landscape",label:"16:9"},{value:"portrait",label:"9:16"}]}/>
       {steps.length>1&&<InlineSelect label="Quality" value={String(options.steps??(model?Number(defaultDraft(model).controls.steps):steps[0]))} onChange={value=>set({steps:Number(value)})} options={steps.map((value,index)=>({value:String(value),label:index===0?"Fast":index===steps.length-1?"Quality":"Standard"}))}/>}
       {sound&&<InlineSelect label="Audio" value={options.sound?"on":"off"} onChange={value=>set({sound:value==="on"})} options={[{value:"on",label:"Sound"},{value:"off",label:"Muted"}]}/>}

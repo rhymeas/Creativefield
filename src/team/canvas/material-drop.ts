@@ -13,15 +13,18 @@ import {cropFor,maskBox,workSize,type Box} from "./crop-stitch";
 import {buildAllowMask,edt2d,maskBounds,seamlessCompositePixels,seamlessEdgeParams} from "../../image/seamless-composite";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {defaultImageDraft,imageRunBodies} from "../../image/image-state";
-import {assetUrl,postRun,workspacePath,type Call,type Run,type Worker} from "../api";
+import {assetThumbUrl,assetUrl,postRun,workspacePath,type Call,type Run,type Worker} from "../api";
 import {composerReadyWorker} from "../state";
 import {uploadAsset} from "./boards-api";
 import {waitForRun} from "./subject";
-import {guideFromUrl,partAlpha,partBox,partPixels,type PartMap} from "../../image/part-map";
+import {guideFromUrl,guideKeyOf,partAlpha,partBox,partPixels,type PartMap} from "../../image/part-map";
+import type {BakedPartMap} from "../../image/part-bake";
+import {pictureFeatures} from "../../image/part-edges";
+import {levelGrid} from "../../image/part-level";
 import {loadPartMap,savePartMap} from "../../image/part-cache";
 import {recolorPartOklab} from "../../image/oklab";
 import {makeSeamlessTile} from "../../image/seamless-tile";
-import {workMapFromBlob,workPartMask} from "../../image/part-work";
+import {workBakeBestWords,workMapFromBlob,workPartMask} from "../../image/part-work";
 /* The part map itself lives in src/image/part-map.ts (FotoField reads it too). */
 export {partMapFromPixels,partsAt,partPixels,partsInOrder,partBox,mapFromBlob,type PartMap} from "../../image/part-map";
 
@@ -75,7 +78,8 @@ export async function readParts(context:DropContext,assetId:string):Promise<Part
   const url=assetUrl(context.workspaceId,assetId),guide=guideFromUrl(url,512);
   const cached=await loadPartMap(assetId);
   if(cached){
-    return {...cached,guide:cached.size===512?await guide:await guideFromUrl(url,cached.size)};
+    const guideSize=cached.size===512?512:cached.size;
+    return {...cached,guide:cached.size===512?await guide:await guideFromUrl(url,cached.size),guideKey:guideKeyOf(url,guideSize)};
   }
   /* Fast way: the worker's direct route through the server (about 0.8 s warm). A busy worker or an older node falls back
      to the queued part grid workflow (about 2 s), which returns the same parts. */
@@ -92,6 +96,7 @@ export async function readParts(context:DropContext,assetId:string):Promise<Part
   const map=await workMapFromBlob(blob);
   void savePartMap(assetId,map);
   map.guide=map.size===512?await guide:await guideFromUrl(url,map.size);
+  map.guideKey=guideKeyOf(url,map.size);
   return map;
 }
 /** The parts at one point, precisely (the pointer rests): SAM's levels there (detail, part, whole), 1024 x 1024,
@@ -117,7 +122,7 @@ export async function readPoint(context:DropContext,assetId:string,u:number,v:nu
   const response=await fetch(`/api/v1${workspacePath(context.workspaceId,"part-grid/point")}`,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({projectId:context.projectId,assetId,workerId:route.workerId,u,v})}).catch(()=>undefined);
   const map=response?.ok?await workMapFromBlob(await response.blob()).catch(()=>undefined):undefined;
-  if(map)map.guide=map.size===1024?await guide:await guideFromUrl(url,map.size);
+  if(map){map.guide=map.size===1024?await guide:await guideFromUrl(url,map.size);map.guideKey=guideKeyOf(url,map.size);}
   return map;
 }
 
@@ -126,9 +131,44 @@ export async function readPoint(context:DropContext,assetId:string,u:number,v:nu
 export const PREVIEW_GROW=1;
 /** One part as a white-on-black PNG for the lit part (part-mask-draw.ts), made once per part in the part worker. */
 const hoverMasks=new Map<string,{url?:string;made:Promise<string>}>();
+const bakedMaps=new Map<string,{value?:BakedPartMap;made:Promise<BakedPartMap|undefined>}>();
+/** Returns the pre-baked lookup table for `assetId` if background baking already completed, else undefined. */
+export const bakedPartsOf=(assetId:string):BakedPartMap|undefined=>bakedMaps.get(assetId)?.value;
+/** Pre-bakes every unique mask combination -> best part index once per picture off the main thread; SVG masks are
+ *  generated lazily on first hover so prefetching a board never stalls the worker or UI thread. */
+export function bakeParts(workspaceId:string,assetId:string,map:PartMap):Promise<BakedPartMap|undefined>{
+  const had=bakedMaps.get(assetId);
+  if(had){bakedMaps.delete(assetId);bakedMaps.set(assetId,had);return had.made;}
+  const entry:{value?:BakedPartMap;made:Promise<BakedPartMap|undefined>}={made:Promise.resolve(undefined)};
+  entry.made=(async()=>{
+    const grid=levelGrid(map.size),thumb=assetThumbUrl(workspaceId,assetId);
+    const features=await pictureFeatures(thumb,grid).catch(()=>undefined);
+    const picture=features?{key:`${grid}|${thumb}`,edges:features.edges,lab:features.lab}:undefined;
+    const bestEntries=await workBakeBestWords(assetId,map,picture);
+    if(!bestEntries){bakedMaps.delete(assetId);return undefined;}
+    const baked:BakedPartMap={bestByWord:new Map(bestEntries),masks:new Array(map.count)};
+    entry.value=baked;
+    return baked;
+  })();
+  bakedMaps.set(assetId,entry);
+  void entry.made.catch(()=>bakedMaps.delete(assetId));
+  while(bakedMaps.size>24){
+    const [old,gone]=bakedMaps.entries().next().value!;
+    bakedMaps.delete(old);
+    void gone.made.then(b=>b?.masks.forEach(url=>{if(url)URL.revokeObjectURL(url);}),()=>{});
+  }
+  return entry.made;
+}
 export function partMaskReady(key:string,map:PartMap,part:number):Promise<string>{
+  const baked=bakedMaps.get(key)?.value?.masks[part];if(baked)return Promise.resolve(baked);
   const id=`${key}:${part}`,had=hoverMasks.get(id);if(had)return had.made;
-  const entry:{url?:string;made:Promise<string>}={made:workPartMask(map,part,PREVIEW_GROW).then(blob=>entry.url=URL.createObjectURL(blob))};
+  const entry:{url?:string;made:Promise<string>}={made:workPartMask(map,part,PREVIEW_GROW,key).then(blob=>{
+    const url=URL.createObjectURL(blob);
+    entry.url=url;
+    const cached=bakedMaps.get(key)?.value;
+    if(cached&&!cached.masks[part])cached.masks[part]=url;
+    return url;
+  })};
   hoverMasks.set(id,entry);
   void entry.made.catch(()=>hoverMasks.delete(id));
   /* Precise parts make one mask per resting point: the oldest go, and their files with them. */
@@ -138,6 +178,7 @@ export function partMaskReady(key:string,map:PartMap,part:number):Promise<string
 /** The lit part's mask when it is made; otherwise undefined while it is made (`onReady` hears when). The page never
  *  waits for it: about half a second of work per part ran in the render before (user 2026-12-03: drags froze). */
 export function partMaskUrl(key:string,map:PartMap,part:number,onReady?:()=>void):string|undefined{
+  const baked=bakedMaps.get(key)?.value?.masks[part];if(baked)return baked;
   const entry=hoverMasks.get(`${key}:${part}`);if(entry?.url)return entry.url;
   void partMaskReady(key,map,part).then(()=>onReady?.(),()=>{});
   return undefined;

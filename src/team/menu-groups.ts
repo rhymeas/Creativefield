@@ -4,17 +4,14 @@
  * exact workflow: the clip only has to show the kind of change.
  */
 import type {MenuGroup,MenuTile} from "../ds";
+import {splitModelTitle} from "../capabilities/model-names";
 
-/** Model names, longest first, so "Qwen Image 2.1" wins over "Qwen". */
-const MODELS=["Bria Remove Background","Bria Upscale","Kling Lip Sync","HyperFlow H3 Flash","MiniMax H3 Image","MiniMax H3","FLUX 3 Klein","FLUX 2 Pro","Qwen Image 2.1","Fibo 2.0","Wan 2.1 VACE 1.3B","Wan 2.1 VACE","Wan Animate 2","SCAIL-2","Real-ESRGAN","FILM","Seedance 2.5","Kling"];
 /** What a few bare remainders mean. */
 const NAMES:Record<string,string>={"X4":"Upscale ×4",Distilled:"Animate a character",Effects:"Effect clips"};
-/** Splits "FLUX 3 Klein text to image" into the model and what it does. */
+/** Splits "FLUX 3 Klein text to image" into the model and what it does (model names: src/capabilities/model-names.ts). */
 export function splitModel(title:string):{model?:string;rest:string}{
-  const clean=title.split(" (")[0].trim();
-  const model=MODELS.find(m=>clean===m||clean.startsWith(`${m} `));
-  if(!model)return {rest:clean};
-  const rest=clean.slice(model.length).trim();
+  const {model,rest}=splitModelTitle(title);
+  if(!model)return {rest};
   const named=rest?rest[0].toUpperCase()+rest.slice(1):"";
   return {model,rest:NAMES[named]??named};
 }

@@ -18,7 +18,7 @@ first 5 seconds (talking head keeps its audio), photos are 1600 px wide.
 
 
 | scene-living-room.jpg | Camera angles, interior | https://www.pexels.com/photo/bright-modern-living-room-with-soft-white-interiors-29012619/ | Beyza Kılıçdere |
-
+| clip-cf-person.mp4 | Effects, video edit (person) | Our own: the CreativeField mascot, public/examples/squarehead/jutsu-01.mp4 padded to 1280x720 (2026-12-04; replaces a stock clip by user direction: our own cast only) | CreativeField |
 
 | clip-ocean-waves.mp4 | Effects (texture, no people) | https://www.pexels.com/video/dynamic-ocean-waves-in-coastal-landscape-35371501/ | 정규송 |
 

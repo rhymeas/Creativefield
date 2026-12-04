@@ -15,6 +15,7 @@ import {isMotionTransfer} from "../transform-video-state";
 import {videoManifest,videoRunBody,type VideoRunRequest} from "../video-request";
 import {intentImageReferenceTarget,intentMoreReferences,intentPromptDraft,intentReferenceDraft} from "./reference";
 import type {IntentTarget} from "./router";
+import {modelName} from "../../capabilities/model-names";
 
 type Manifest=CapabilityManifestV2;
 type Reference=Pick<Asset,"id"|"media_type"|"content_type">;
@@ -60,7 +61,7 @@ export function intentCandidates(target:IntentTarget,models:IntentModels,referen
   return [];
 }
 /** The free input's model menu for a request: the candidates by their short catalogue names. */
-export const intentModelItems=(models:IntentModels,reference?:Reference)=>(target:IntentTarget)=>intentCandidates(target,models,reference).map(m=>({id:m.id,label:m.title.split(" (")[0]}));
+export const intentModelItems=(models:IntentModels,reference?:Reference)=>(target:IntentTarget)=>intentCandidates(target,models,reference).map(m=>({id:m.id,label:modelName(m.title)}));
 const picked=(target:IntentTarget,models:IntentModels,reference?:Reference)=>models.preferred?intentCandidates(target,models,reference).find(m=>m.id===models.preferred):undefined;
 
 /** Which model takes a request for `target`, given an optional image reference. */

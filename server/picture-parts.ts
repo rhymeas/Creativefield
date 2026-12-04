@@ -83,16 +83,74 @@ export function sidecarUrl(workerOrigin: string, answer: unknown): string | unde
   if (origin.protocol !== "http:" && origin.protocol !== "https:") return undefined;
   return `${origin.protocol}//${origin.hostname.includes(":") ? `[${origin.hostname}]` : origin.hostname}:${port}`;
 }
-async function sidecarOf(worker: {origin: string; api_prefix: string}): Promise<string | undefined> {
+const discovering = new Map<string, Promise<string | undefined>>();
+async function sidecarOf(worker: {origin: string; api_prefix: string}, fetcher: typeof fetch = fetch): Promise<string | undefined> {
   const known = sidecars.get(worker.origin);
   if (known && Date.now() - known.at < 60_000) return known.url;
-  const answer = await fetch(`${worker.origin}${worker.api_prefix}/creativefield/part-grid/where`, {signal: AbortSignal.timeout(3_000), redirect: "error"})
-    .then(response => response.ok ? response.json() : undefined).catch(() => undefined);
-  const url = sidecarUrl(worker.origin, answer);
-  if (url) sidecars.set(worker.origin, {url, at: Date.now()});
-  return url;
+  let pending = discovering.get(worker.origin);
+  if (!pending) {
+    pending = fetcher(`${worker.origin}${worker.api_prefix}/creativefield/part-grid/where`, {signal: AbortSignal.timeout(3_000), redirect: "error"})
+      .then(response => response.ok ? response.json() : undefined)
+      .catch(() => undefined)
+      .then(answer => {
+        const url = sidecarUrl(worker.origin, answer);
+        if (url) sidecars.set(worker.origin, {url, at: Date.now()});
+        return url;
+      })
+      .finally(() => { discovering.delete(worker.origin); });
+    discovering.set(worker.origin, pending);
+  }
+  return pending;
 }
 const GRID_CACHE = 128;
+const SHA1_CACHE = 256;
+const assetSha1 = new Map<string, {sha1: string; storageKey: string}>();
+function cacheAssetSha1(workspaceId: string, assetId: string, storageKey: string, sha1: string) {
+  const cacheKey = `${workspaceId}|${assetId}`;
+  assetSha1.delete(cacheKey);
+  assetSha1.set(cacheKey, {sha1, storageKey});
+  while (assetSha1.size > SHA1_CACHE) assetSha1.delete(assetSha1.keys().next().value!);
+}
+const recovering = new Map<string, Promise<string | undefined>>();
+
+/** Stall rule (2026-12-04): a sidecar that does not answer (gone, not a busy 409) is forgotten, the worker's /where is
+ *  asked again in a single-flight recovery per worker (it starts a dead sidecar), and concurrent callers wait together
+ *  for its /health up to `timeoutMs` (40 s) before one retry. Sign of life: the sidecar's port; nothing else is freed. */
+export async function askSidecar(
+  worker: {origin: string; api_prefix: string},
+  path: string,
+  init: () => RequestInit,
+  deps: {fetcher?: typeof fetch; wait?: (ms: number) => Promise<void>; timeoutMs?: number} = {},
+): Promise<Response | undefined> {
+  const fetcher = deps.fetcher ?? fetch;
+  const wait = deps.wait ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
+  const timeoutMs = deps.timeoutMs ?? 40_000;
+  let side = await sidecarOf(worker, fetcher);
+  if (!side) return undefined;
+  const first = await fetcher(`${side}${path}`, init()).catch(() => undefined);
+  if (first) return first;
+
+  let recovery = recovering.get(worker.origin);
+  if (!recovery) {
+    recovery = (async () => {
+      sidecars.delete(worker.origin);
+      const next = await sidecarOf(worker, fetcher);
+      if (!next) return undefined;
+      for (const until = Date.now() + timeoutMs; Date.now() < until;) {
+        const up = await fetcher(`${next}/health`, {signal: AbortSignal.timeout(2_000), redirect: "error"}).then(r => r.ok).catch(() => false);
+        if (up) return next;
+        await wait(1_000);
+      }
+      return undefined;
+    })().finally(() => {
+      recovering.delete(worker.origin);
+    });
+    recovering.set(worker.origin, recovery);
+  }
+  side = await recovery;
+  if (!side) return undefined;
+  return fetcher(`${side}${path}`, init()).catch(() => undefined);
+}
 const gridSchema = z.object({projectId: z.uuid(), assetId: z.uuid(), workerId: z.uuid()}).strict();
 
 export async function picturePartsRoutes(app: FastifyInstance, pool: Pool, store: DiskStore) {
@@ -107,7 +165,12 @@ export async function picturePartsRoutes(app: FastifyInstance, pool: Pool, store
     const side = await sidecarOf(worker);
     if (!side) return {warm: false};
     const response = await fetch(`${side}/warm`, {method: "POST", signal: AbortSignal.timeout(20_000), redirect: "error"}).catch(() => undefined);
-    return {warm: response?.status === 200};
+    if (!response) {
+      sidecars.delete(worker.origin);
+      void sidecarOf(worker);
+      return {warm: false};
+    }
+    return {warm: response.status === 200};
   });
   /* The parts at one point (the pointer rests on a picture): the worker decodes SAM's three levels there from the
      picture's kept encoding (~0.1 s). A worker that no longer keeps it reads the picture again first. */
@@ -122,14 +185,23 @@ export async function picturePartsRoutes(app: FastifyInstance, pool: Pool, store
     if (!asset || !["image/png", "image/jpeg", "image/webp"].includes(asset.content_type)) throw new HttpError(404, "Picture not found");
     const side = await sidecarOf(worker);
     if (!side) throw new HttpError(404, "This worker has no part grid sidecar");
-    const bytes = await readFile(await store.file(workspaceId, asset.storage_key)), key = createHash("sha1").update(bytes).digest("hex");
-    const ask = () => fetch(`${side}/point`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({key, x: body.u, y: body.v}), signal: AbortSignal.timeout(10_000), redirect: "error"}).catch(() => undefined);
+    let bytes: Buffer | undefined;
+    const loadBytes = async () => bytes ??= await readFile(await store.file(workspaceId, asset.storage_key));
+    const cachedKey = assetSha1.get(`${workspaceId}|${body.assetId}`);
+    let key = cachedKey && cachedKey.storageKey === asset.storage_key ? cachedKey.sha1 : undefined;
+    if (!key) {
+      key = createHash("sha1").update(await loadBytes()).digest("hex");
+      cacheAssetSha1(workspaceId, body.assetId, asset.storage_key, key);
+    }
+    const ask = () => askSidecar(worker, "/point", () => ({method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({key, x: body.u, y: body.v}), signal: AbortSignal.timeout(10_000), redirect: "error"}));
     let response = await ask();
     if (response?.status === 404) {
-      const read = await fetch(`${side}/part-grid`, {method: "POST", body: bytes, headers: {"Content-Type": "application/octet-stream"}, signal: AbortSignal.timeout(30_000), redirect: "error"}).catch(() => undefined);
+      const picture = await loadBytes();
+      const read = await askSidecar(worker, "/part-grid", () => ({method: "POST", body: picture, headers: {"Content-Type": "application/octet-stream"}, signal: AbortSignal.timeout(30_000), redirect: "error"}));
       if (read?.ok) response = await ask();
     }
     if (response?.status === 409) throw new HttpError(409, "The worker is busy");
+    if (response?.status === 503) throw new HttpError(503, "The part finder is busy freeing memory");
     if (!response?.ok || response.headers.get("content-type") !== "image/png") throw new HttpError(502, "The worker could not find the part");
     return reply.type("image/png").send(Buffer.from(await response.arrayBuffer()));
   });
@@ -141,14 +213,17 @@ export async function picturePartsRoutes(app: FastifyInstance, pool: Pool, store
     if (!worker) throw new HttpError(404, "No worker here can find a picture's parts");
     const asset = (await pool.query("SELECT storage_key,sha256,content_type FROM assets WHERE workspace_id=$1 AND project_id=$2 AND id=$3", [workspaceId, body.projectId, body.assetId])).rows[0];
     if (!asset || !["image/png", "image/jpeg", "image/webp"].includes(asset.content_type)) throw new HttpError(404, "Picture not found");
-    const key = `${worker.origin}|${asset.sha256}`;
+    const key = `v2|${worker.origin}|${asset.sha256}`;
     let png = grids.get(key);
     if (!png) {
       const side = await sidecarOf(worker);
       if (!side) throw new HttpError(404, "This worker has no part grid sidecar");
-      const response = await fetch(`${side}/part-grid`, {method: "POST", body: await readFile(await store.file(workspaceId, asset.storage_key)),
-        headers: {"Content-Type": "application/octet-stream"}, signal: AbortSignal.timeout(30_000), redirect: "error"}).catch(() => undefined);
+      const picture = await readFile(await store.file(workspaceId, asset.storage_key));
+      cacheAssetSha1(workspaceId, body.assetId, asset.storage_key, createHash("sha1").update(picture).digest("hex"));
+      const response = await askSidecar(worker, "/part-grid", () => ({method: "POST", body: picture,
+        headers: {"Content-Type": "application/octet-stream"}, signal: AbortSignal.timeout(30_000), redirect: "error"}));
       if (response?.status === 409) throw new HttpError(409, "The worker is busy");
+      if (response?.status === 503) throw new HttpError(503, "The part finder is busy freeing memory");
       if (!response?.ok || response.headers.get("content-type") !== "image/png") throw new HttpError(502, "The worker could not find the parts");
       png = Buffer.from(await response.arrayBuffer());
       if (png.length > 4 * 1024 * 1024) throw new HttpError(502, "The worker's answer was too large");

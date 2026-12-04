@@ -45,7 +45,7 @@ function run(command, args) {
   // go through a shell unquoted.
   const needsShell = process.platform === "win32" && !command.endsWith(".exe");
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd: projectRoot, stdio: "inherit", shell: needsShell });
+    const child = spawn(command, args, { cwd: projectRoot, stdio: "inherit", shell: needsShell, windowsHide: true });
     child.on("error", reject);
     child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`${command} ${args.join(" ")} exited with ${code}`))));
   });

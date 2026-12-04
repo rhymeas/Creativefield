@@ -55,13 +55,37 @@
       "id": "face_count",
       "label": "Mesh detail (faces)",
       "type": "integer",
-      "min": 50000,
-      "max": 1000000,
-      "step": 50000,
-      "default": 300000,
+      "min": 10000,
+      "max": 300000,
+      "step": 5000,
+      "default": 40000,
       "binding": {
         "node": "186",
         "field": "target_face_count"
+      }
+    },
+    {
+      "id": "voxel_resolution",
+      "label": "Shape grid (speed vs detail)",
+      "type": "select",
+      "options": [1024, 1280, 1536],
+      "default": 1024,
+      "binding": {
+        "node": "94",
+        "field": "target_resolution"
+      }
+    },
+    {
+      "id": "crease_angle",
+      "label": "Hard edge angle (°)",
+      "type": "integer",
+      "min": 15,
+      "max": 180,
+      "step": 5,
+      "default": 45,
+      "binding": {
+        "node": "238",
+        "field": "crease_angle"
       }
     }
   ],

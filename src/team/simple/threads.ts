@@ -51,6 +51,31 @@ export function turnsOf<T extends Pick<Run,"capability_id"|"created_at"|"invocat
   return turns;
 }
 
+/* A label before a colon ("Film still: a woman…") is skipped; an instruction's opening ("Make the", "Change her")
+   is dropped, so the heading names the thing: "Make the wool jacket deep navy, keep the rest" -> "Wool jacket deep navy". */
+const OPENING=/^(please\s+)?(make|turn|change|replace|give|add|put|render|create|generate|show|redraw|repaint|paint|dress|swap|recolou?r|edit|draw|move|let)\s+((the|a|an|this|that|it|her|his|its|their|my|our)\s+)?/i;
+const ARTICLE=/^(the|a|an)\s+/i;
+
+/** A turn's heading without any model (user 2026-12-04: titles with "super little memory"): the first phrase of what
+ *  was asked, its instruction opening dropped, at most six words. An API text model may name it better
+ *  (server/turn-titles.ts, `turn_title`). */
+export function shortTitle(prompt:string){
+  let text=prompt.trim().replace(/\s+/g," ");
+  const label=text.match(/^([^:.!?\n]{1,24}):\s+(.{8,})$/);
+  if(label&&label[1].trim().split(" ").length<=3)text=label[2];
+  /* A phrase also ends where the asking turns to how ("… so it looks real", "… while keeping the face"). */
+  let phrase=(text.split(/(?<=[.!?:;,])\s|\r?\n|\s[-–—]\s|\s(?=(?:so|while|keeping|but)\s)/i)[0]??"").replace(/[.!?:;,]+$/,"");
+  const plain=phrase.replace(OPENING,"").replace(ARTICLE,"");
+  if(plain.split(" ").filter(Boolean).length>=2)phrase=plain;
+  const words=phrase.split(" ").filter(Boolean);
+  const capital=(line:string)=>line?line[0].toUpperCase()+line.slice(1):line;
+  if(words.length<=6)return capital(phrase);
+  /* Cut at six words, then drop the small words a cut leaves hanging ("photograph of the…"). */
+  const kept=words.slice(0,6);
+  while(kept.length>2&&/^(a|an|the|of|in|on|at|to|with|and|or|by|for|from|inside|into)$/i.test(kept.at(-1)!))kept.pop();
+  return `${capital(kept.join(" "))}…`;
+}
+
 /** A turn's heading: the first sentence of what was asked (the whole prompt stays below it to read and copy). */
 export function turnTitle(prompt:string){
   const first=(prompt.trim().split(/(?<=[.!?])\s|\r?\n/)[0]??"").replace(/\s+/g," ");

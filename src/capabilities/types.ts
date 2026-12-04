@@ -159,6 +159,9 @@ export type CapabilityManifestV2 = {
   /** "hold_toe": the server holds the shadows of a finished clip made on this computer at its opening's (server/video-toe-hold.ts),
    *  so blacks do not sink back over the clip. Every H3 pack gets it without the field; finish passes (video upscalers) declare it. */
   videoTone?: "hold_toe";
+  /** "detail": the server raises the fine detail inside the eyes of a finished clip made on this computer, in the toe hold's
+   *  pass (server/video-eye-detail.ts). The video upscalers declare it. */
+  videoEyes?: "detail";
   /** Where this workflow sits in the app: one of the four tools (Create, Change, Upscale, Film Studio).
    *  Read it through roleOf in roles.ts, which also accepts the older `finishStep`. */
   role?: CapabilityRole;

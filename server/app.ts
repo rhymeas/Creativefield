@@ -79,6 +79,8 @@ import {ROUTER_MODELS} from '../src/capabilities/router-models';
 import {cloudReadiness} from "./cloud-readiness";
 import {chatgptImageRoutes} from './chatgpt-images';
 import {dreaminaImageRoutes} from './dreamina-images';
+import {startTurnTitles} from './turn-titles';
+import {dreaminaRunsHook} from './dreamina-catalogue';
 import type {DreaminaNative} from './dreamina-native';
 import { startGuestCleanup } from "./guest-cleanup";
 import type {ChatgptNative} from './chatgpt-native';
@@ -477,6 +479,8 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   });
   const chatgptImages=await chatgptImageRoutes(app,pool,store,dependencies.chatgptNative);
   const dreaminaImages=await dreaminaImageRoutes(app,pool,store,dependencies.dreaminaNative);
+  dreaminaRunsHook(app,pool,dreaminaImages);
+  const turnTitles=startTurnTitles(pool);app.addHook('onClose',async()=>turnTitles.stop());
   const execution = await executionRoutes(app,pool,store,catalogue,registry,async(workspace,id)=>{await chatgptImages.cancel(workspace,id);await dreaminaImages.cancel(workspace,id);});
   const directExecution=new DirectExecutionService(pool,store,config.masterKey,{...dependencies,registry});
   app.addHook("onClose",()=>directExecution.close());

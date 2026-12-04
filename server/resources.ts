@@ -324,6 +324,8 @@ export async function resourceRoutes(app: FastifyInstance, pool: Pool, store: Di
     if(range==="invalid")return reply.code(416).header("Content-Range",`bytes */${size}`).send();
     if(range){reply.code(206).header("Content-Range",`bytes ${range.start}-${range.end}/${size}`).header("Content-Length",range.end-range.start+1);}
     else reply.header("Content-Length",size);
+    /* The file never changes under its id, so the browser keeps the original too (a reload refetched 40+ MB). */
+    if(!download)reply.header("Cache-Control","private, max-age=31536000, immutable");
     return reply.send(createReadStream(file,range??undefined));
   });
   /* A hosted guest's browser holds a checked copy, so the server gives up the bytes. The row stays: runs

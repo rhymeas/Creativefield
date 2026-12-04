@@ -52,7 +52,7 @@ export function serverRunRequest(fields:Omit<RunRequest,"idempotencyKey">,key:st
 }
 export type PreparedRun={projectId:string;workerId:string;revisionId:string;invocation:Invocation;imageArtifactSpecs?:ArtifactSlotSpec[]};
 export type RunSlate={scene:number;shot:number};
-export const publicColumns="id,project_id,worker_id,created_by,capability_id,capability_version,route_id,state,remote_id,transport,error,output_ids,scene,shot,take,thread_id,created_at,updated_at";
+export const publicColumns="id,project_id,worker_id,created_by,capability_id,capability_version,route_id,state,remote_id,transport,error,output_ids,scene,shot,take,thread_id,turn_title,created_at,updated_at";
 export function canonical(value:unknown):string {
   if(Array.isArray(value))return `[${value.map(canonical).join(",")}]`;
   if(value&&typeof value==="object")return `{${Object.entries(value).sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>`${JSON.stringify(k)}:${canonical(v)}`).join(",")}}`;

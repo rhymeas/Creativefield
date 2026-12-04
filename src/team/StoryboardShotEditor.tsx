@@ -14,6 +14,7 @@ import {assetUrl} from "./api";
 import {frameControls} from "../capabilities/frame-controls";
 import "../image/image.css";
 import "../ds/reference-tag.css";
+import {workflowChoice} from "./model-option";
 
 type ShotAudio=Shot["settings"]["audioPolicy"];
 const shotAudioLabels:Record<ShotAudio,string>={mute:"Mute",preserve:"Keep the model's sound",replace:"Use the voice track",mix:"Mix with the source sound"};
@@ -25,7 +26,7 @@ export function shotAudioChoices(m:CapabilityManifestV2):Array<{value:ShotAudio;
 export function StoryboardModelChoice({shot,manifests,disabled,onChange}:{shot:Shot;manifests:CapabilityManifestV2[];disabled:boolean;onChange:(shot:Shot)=>void}){
   const m=manifests.find(item=>item.id===shot.settings.generation?.capabilityId);
   const choices=storyboardCreationModels(manifests);
-  return <TeamChoice label="Shot workflow" variant="model" display={m?.title.split(" (")[0]??"Choose a workflow"} subtitle={m?.description??"Select a local generation workflow for this shot."} value={m?.id??""} options={choices.map(item=>({value:item.id,label:item.title,note:item.description}))} disabled={disabled} onChange={id=>{const selected=choices.find(item=>item.id===id);if(selected)onChange(chooseWorkflow(shot,selected));}}/>;
+  return <TeamChoice label="Shot workflow" variant="model" display={m?.title.split(" (")[0]??"Choose a workflow"} subtitle={m?.description??"Select a local generation workflow for this shot."} value={m?.id??""} options={choices.map(workflowChoice)} disabled={disabled} onChange={id=>{const selected=choices.find(item=>item.id===id);if(selected)onChange(chooseWorkflow(shot,selected));}}/>;
 }
 
 export function StoryboardShotEditor({shot,manifests,assets,elements,workspace,projectId,disabled,files,onChange,onFile,onUpload,onLoadMore,loadingMore,loadMoreError,hideModelChoice=false,picture}:{shot:Shot;/** The shot's current picture (its frame or start image), shown when aiming the camera. */picture?:string;manifests:CapabilityManifestV2[];assets:Asset[];elements:ReusableElement[];workspace:string;projectId?:string;disabled:boolean;files:Record<string,File|null>;onChange:(s:Shot)=>void;onFile:(role:string,file:File|null)=>void;onUpload:(role:string)=>void;onLoadMore?:()=>void;loadingMore?:boolean;loadMoreError?:string;hideModelChoice?:boolean}){

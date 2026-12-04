@@ -16,7 +16,7 @@ import {videoCamera,videoImagePorts,videoManifest,videoRoute,videoRunBody} from 
 import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from "react";
 import { acceptsFile, Button, DropStack, SegmentedTabs, UploadPair, useToast, Checkbox, TextField, Collapsible, GenerateButton, Meta, Notice, Panel, PromptField, Params, ParamButton, ReferenceTray, Row, Rule, Thumb, ToggleRow, Dialog, ShimmerText, GestureStage, CameraPathPreview, LinkButton, PresetGrid, PresetCard, HowItWorks, useMediaEditor } from "../ds";
 import {readSweepFrames} from "../image/sweep-frames";
-import {Clock,Gauge,Images,RectangleHorizontal,Sparkles,Video,Volume2,WandSparkles, Maximize2} from "lucide-react";
+import {Clock,Gauge,Images,RectangleHorizontal,Sparkles,Volume2,WandSparkles, Maximize2} from "lucide-react";
 import {countOptions,frameControls} from "../capabilities/frame-controls";
 import {VIDEO_REFRAME_ID} from "../capabilities/video-reframe";
 import {catalogueTitles} from "./job-queue";
@@ -50,6 +50,7 @@ import {nativeCameraGesture,nativeCameraMoves,nativeCameraPose} from "./camera-c
 import {CAMERA_MOVES,cameraMovePose,cameraPoseMove,supportsH3PromptCamera} from "./camera-route";
 import {CameraPoseField} from "../ds/CameraMovePicker";
 import {feedKind,feedScope} from "./media-feed";
+import {workflowChoice} from "./model-option";
 
 const VoicePreview=lazy(()=>import("./audio/VoicePreview").then(module=>({default:module.VoicePreview})));
 const PosePreview=lazy(()=>import("./performance/PosePreview").then(module=>({default:module.PosePreview})));
@@ -343,7 +344,7 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
     onCapability(id);
   }
   const availableWorkflows=candidates.map(m=>({m,r:bestWorkerReadiness(m,workers)}));
-  const workflowOptions:TeamChoiceOption[]=availableWorkflows.map(({m,r})=>({value:m.id,label:m.title,note:firstSentence(m.description),icon:m.mediaContract?<Sparkles size={16}/>:<Video size={16}/>,status:!r||r.state==="offline"?"offline":r.state==="ready"?"ready":r.state==="download_required"?"missing":"incompatible",detail:r?.state==="ready"?undefined:plainReasons(r?.reasons??[],{settings:settingsPlace})||`Connect ComfyUI in ${settingsPlace} before queueing.`}));
+  const workflowOptions:TeamChoiceOption[]=availableWorkflows.map(({m,r})=>({...workflowChoice(m),status:!r||r.state==="offline"?"offline":r.state==="ready"?"ready":r.state==="download_required"?"missing":"incompatible",detail:r?.state==="ready"?undefined:plainReasons(r?.reasons??[],{settings:settingsPlace})||`Connect ComfyUI in ${settingsPlace} before queueing.`}));
   const length=manifest.controls.find(c=>c.id==="length"),seed=manifest.controls.find(c=>c.id==="seed");
   /* Output size sits next to Duration: megapixels (MiniMax H3 templates) or a short-side resolution (OpenJutsu). */
   /* Length in seconds: "length", or OpenJutsu's clip "seconds". */

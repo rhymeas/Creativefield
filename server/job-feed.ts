@@ -60,6 +60,9 @@ export function jobFeedRoutes(app:FastifyInstance,pool:Pool,frame:(id:string)=>{
     const rows=(await pool.query(`SELECT id,project_id,capability_id,state,created_at,updated_at,take,
       -- What the job makes, in one line: the prompt it was given.
       left(regexp_replace(coalesce(invocation->'controls'->>'prompt',invocation->'controls'->>'motion_prompt',''),'\\s+',' ','g'),90) AS subject,
+      -- The picture the job starts from, for its thumbnail in the Jobs menu.
+      (SELECT i.asset_id FROM run_inputs i JOIN assets a ON a.workspace_id=i.workspace_id AND a.id=i.asset_id
+        WHERE i.workspace_id=runs.workspace_id AND i.run_id=runs.id AND a.content_type LIKE 'image/%' ORDER BY i.role<>'source_image',i.role LIMIT 1) AS picture,
       count(*) OVER()::int AS total
       FROM runs WHERE workspace_id=$1 AND state=ANY($2::text[]) ORDER BY created_at DESC,id DESC LIMIT 8`,[workspace,activeStates])).rows;
     // Pose preparation exists before its child run. Show it in the same feed

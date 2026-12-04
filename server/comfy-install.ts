@@ -3,7 +3,7 @@
    dialog, or (b) from a ComfyUI they already connected, which reports its own folders. Start runs only a remembered
    install that is still a ComfyUI install at that moment, never whatever a search turns up. */
 import {spawn} from "node:child_process";
-import {existsSync, readFileSync} from "node:fs";
+import {closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync} from "node:fs";
 import {mkdir, writeFile} from "node:fs/promises";
 import path from "node:path";
 // @ts-expect-error plain ESM helper shared with the start scripts
@@ -50,13 +50,31 @@ export async function rememberRunning(origin: string) {
   } catch { /* an older ComfyUI without that endpoint: Start stays manual */ }
 }
 
-/** Starts an install in its own window, on the port of `origin`. Throws a sentence a person can act on. */
+/** Opens a capped log file for a hidden background ComfyUI process; falls back to ignoring stdio on any filesystem error. */
+function openWorkerLog(port: string): number | "ignore" {
+  try {
+    const dir = path.resolve(process.env.COMFYFIELD_HOME?.trim() || ".comfyfield", "logs");
+    mkdirSync(dir, {recursive: true});
+    const logPath = path.join(dir, `comfy-${port}.log`);
+    const flag = existsSync(logPath) && statSync(logPath).size > 5 * 1024 * 1024 ? "w" : "a";
+    return openSync(logPath, flag);
+  } catch {
+    return "ignore";
+  }
+}
+
+/** Starts a portable install silently in the background (no extra console window), or launches a desktop app, on the port of `origin`. Throws a sentence a person can act on. */
 export function launchInstall(install: ComfyInstall, origin: string) {
   const port = new URL(origin).port || "8188";
   if (install.kind === "portable" ? !(existsSync(install.python) && existsSync(install.main)) : !existsSync(install.exe)) throw new Error("ComfyUI is no longer in the folder it was in. Start it yourself, then check again.");
-  const child = install.kind === "portable"
-    ? spawn(install.python, ["-s", install.main, ...(/python_embeded/i.test(install.python) ? ["--windows-standalone-build"] : []), "--listen", "127.0.0.1", "--port", port], {cwd: install.home, detached: true, stdio: "ignore", windowsHide: false})
-    : spawn(install.exe, [], {cwd: install.home, detached: true, stdio: "ignore", windowsHide: false});
-  child.on("error", () => { /* the caller's wait for an answer reports it */ });
-  child.unref();
+  const logFd = install.kind === "portable" ? openWorkerLog(port) : "ignore";
+  try {
+    const child = install.kind === "portable"
+      ? spawn(install.python, ["-s", install.main, ...(/python_embeded/i.test(install.python) ? ["--windows-standalone-build"] : []), "--listen", "127.0.0.1", "--port", port], {cwd: install.home, detached: true, stdio: ["ignore", logFd, logFd], windowsHide: true})
+      : spawn(install.exe, [], {cwd: install.home, detached: true, stdio: "ignore", windowsHide: true});
+    child.on("error", () => { /* the caller's wait for an answer reports it */ });
+    child.unref();
+  } finally {
+    if (typeof logFd === "number") { try { closeSync(logFd); } catch { /* ignore */ } }
+  }
 }

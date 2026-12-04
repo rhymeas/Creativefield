@@ -3,7 +3,7 @@ import {cleanMask} from "./part-clean";
  *  pointer's parts are one lookup. Shared by the canvas material drop and FotoField's quick select. */
 /** Every part of a picture: bit k of `bits[y * size + x]` is set where part k covers that point; parts are sorted by
  *  area, smallest first, so the set bits of a point read from the smallest part to the largest. */
-export type PartMap={size:number;bits:Uint32Array;count:number;areas:number[];guide?:Uint8ClampedArray};
+export type PartMap={size:number;bits:Uint32Array;count:number;areas:number[];guide?:Uint8ClampedArray;guideKey?:string};
 /** The packed picture's bytes (RGBA, size x size) read into a part map: red holds parts 0-7, green 8-15, blue 16-23. */
 export function partMapFromPixels(rgba:ArrayLike<number>,size:number):PartMap{
   const bits=new Uint32Array(size*size),counts=new Array<number>(24).fill(0);
@@ -94,9 +94,10 @@ export function guideFromSource(source:CanvasImageSource,size:number):Uint8Clamp
   return c.getImageData(0,0,size,size).data;
 }
 const GUIDE_CACHE=16,guides=new Map<string,Promise<Uint8ClampedArray|undefined>>();
+export const guideKeyOf=(url:string,size:number)=>`${size}|${url}`;
 /** Fetch and cache a picture's RGBA guide at `size` x `size` for part edge snapping. */
 export function guideFromUrl(url:string,size:number):Promise<Uint8ClampedArray|undefined>{
-  const key=`${size}|${url}`;
+  const key=guideKeyOf(url,size);
   let made=guides.get(key);
   if(made){guides.delete(key);guides.set(key,made);return made;}
   made=(async()=>{

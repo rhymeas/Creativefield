@@ -6,6 +6,7 @@ import {posePreviewWorkflow} from "./pose-preview-workflow";
 import {allowLocalPackClasses} from "../src/capabilities/policy";
 import {isFlashVideoCreate} from "../src/capabilities/tasks";
 import {routerBundles} from './providers/comfy-router';
+import {dreaminaBundles} from './dreamina-catalogue';
 import type { ApiGraph } from "../src/workflow/build";
 import type {CapabilityBundle} from "../src/capabilities/types";
 import type { EnhanceManifest, Manifest } from "../src/workflow/manifest";
@@ -100,7 +101,7 @@ export async function loadServerCatalogue(options: CatalogueRoots = {}) {
     }
   }
   catalogue.push(...Array.from({length:6},(_,i)=>posePreviewWorkflow(i+1)));
-  catalogue.push(...routerBundles);
+  catalogue.push(...routerBundles,...dreaminaBundles());
   const seen=new Set<string>();
   const invalid=new Set<unknown>();
   for (const bundle of catalogue) {

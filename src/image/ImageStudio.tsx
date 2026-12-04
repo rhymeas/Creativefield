@@ -14,7 +14,7 @@ import { useEffect, useId, useRef, useState, type ReactNode, type RefObject, typ
 import { Clapperboard, Images, Maximize2, Pencil, RectangleHorizontal, Trash2 } from "lucide-react";
 import { countOptions, frameControls } from "../capabilities/frame-controls";
 import type { CapabilityManifestV2, Control, Readiness } from "../capabilities/types";
-import { UploadSlot, Block, Canvas, ConfirmDialog, GenerateButton, HintButton, Meta, ModelCard, Notice, Panel, PanelSection, ParamButton, Params, PromptField, Button, ContactSheet, Dialog, Flashlight, IconButton, InfoButton, MediaViewer, MediaViewerInfo, ResultGrid, ResultTile, CameraAngleSheet, useToast, Row, SectionHeader, StatusText, TextField, Thumb, ThumbGrid, Toolbar, type ContactSheetItem, CompareWipe, LinkButton } from "../ds";
+import { UploadSlot, Block, Canvas, ConfirmDialog, GenerateButton, HintButton, Meta, ModelCard, Notice, Panel, PanelSection, ParamButton, Params, PromptField, Button, ContactSheet, Dialog, Flashlight, IconButton, InfoButton, MediaViewer, MediaViewerInfo, ResultGrid, ResultTile, CameraAngleSheet, useToast, Row, SectionHeader, StatusText, TextField, Thumb, ThumbGrid, Toolbar, type ContactSheetItem, CompareWipe, LinkButton, ModelMark } from "../ds";
 import {adjacentItem} from "../ds/MediaSequence";
 import {AngleBatchPanel} from "./AngleBatchPanel";
 import {IdentityPhotoset} from "./IdentityPhotoset";
@@ -37,6 +37,7 @@ import {
 } from "./image-state";
 import "./image.css";
 import "../ds/reference-tag.css";
+import {modelName} from "../capabilities/model-names";
 
 export type ImageStudioProps = {
   sharedFeed?: ReactNode;
@@ -474,7 +475,7 @@ export function ImageStudio({
             }
           >
             <Block label="Image workflow">
-              {modelOptions&&modelOptions.length>1&&onModel?<TeamChoice variant="model" label="Model" display={capabilityFunction(manifest)} subtitle={`${manifest.title.split(" (")[0]}${workerName?` · ${workerName}`:""}`} image={promoStillForImage(manifest.id,adStudio,remixStudio)} value={manifest.id} options={modelOptions} onChange={onModel}/>:<ModelCard title={capabilityFunction(manifest)} subtitle={`${manifest.title.split(" (")[0]}${workerName?` · ${workerName}`:""}`} image={promoStillForImage(manifest.id,adStudio,remixStudio)} />}
+              {modelOptions&&modelOptions.length>1&&onModel?<TeamChoice variant="model" label="Model" display={capabilityFunction(manifest)} subtitle={`${manifest.title.split(" (")[0]}${workerName?` · ${workerName}`:""}`} image={promoStillForImage(manifest.id,adStudio,remixStudio)} value={manifest.id} options={modelOptions.map(o=>o.note?{...o,note:modelName(o.note),icon:<ModelMark name={modelName(o.note)} size="sm"/>}:o)} onChange={onModel}/>:<ModelCard title={capabilityFunction(manifest)} subtitle={`${modelName(manifest.title)}${workerName?` · ${workerName}`:""}`} image={promoStillForImage(manifest.id,adStudio,remixStudio)} />}
               {workspace.role !== "viewer" && <LinkButton variant="ghost" href={`#nodes/feature/${manifest.id}`}>Edit in nodes</LinkButton>}
               {sharedCreate&&controls.filter(control=>control.id==="prompt").map((control) => (
                 <ControlField key={control.id} control={control} textareaRef={promptArea} disabled={busy} value={draft.controls[control.id]} onChange={(value) => changeControl(control.id, value)} expand={control.id==="prompt"?{busy:promptEnhancer.busy,run:promptEnhancer.run}:undefined} />

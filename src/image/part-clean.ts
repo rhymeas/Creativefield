@@ -12,7 +12,7 @@
  *  4. specks under 3 % of the largest piece go. */
 import {edt2d} from "./seamless-composite";
 
-export const CLEAN={radius:0.12,maxRadius:48,maxGrowth:0.25,ragged:1.35,maxHole:0.06,minPiece:0.03,smooth:0.025,maxSmooth:4,guideRadius:0.012,minGuide:4,maxGuide:14,guideEps:0.002,guideMinR2:0.15,guideBandRatio:0.85,snapRagged:1.06,snapReach:6/1024};
+export const CLEAN={radius:0.12,maxRadius:48,maxGrowth:0.25,ragged:1.35,maxHole:0.06,minPiece:0.03,smooth:0.025,maxSmooth:4,guideRadius:0.012,minGuide:4,maxGuide:14,guideEps:0.002,guideMinR2:0.15,guideBandRatio:1.15,snapRagged:1.06,snapReach:6/1024,highContrastTrim:55,highContrastReachMult:3};
 
 /** `inside` (1 on, width x height) cleaned; the input is not changed. With `guide` (RGBA at width x height),
  *  snaps the boundary to luminance and colour contrast edges instead of blind-blurring corners. */
@@ -51,7 +51,7 @@ export function cleanMask(inside:Uint8Array,width:number,height:number,guide?:Ui
     const reach=Math.max(3,Math.round(CLEAN.snapReach*Math.min(width,height)));
     /* The pixels the snap changed, found once: the steps below only look at them (a 1024 part stays fast). */
     const raw=guidedSnap(shape,guide,width,bx,by,bw,bh,g,band),changes=changedPixels(shape,raw);
-    const snapped=noDeepCuts(shape,noHairs(shape,raw,bw,bh,changes),bw,bh,reach,changes);
+    const snapped=noDeepCuts(shape,noHairs(shape,raw,bw,bh,changes),bw,bh,reach,changes,guide,width,bx,by);
     /* A snap that does not lengthen the outline is taken as it is; only a longer one is weighed against SAM's length. */
     const longer=lengthChange(shape,snapped,bw,changes);
     shape=longer<=0||longer<=outlineLength(shape,bw,bh)*(CLEAN.snapRagged-1)?snapped:k>=2?smooth(shape,bw,bh,k):shape;
@@ -111,7 +111,7 @@ function noHairs(before:Uint8Array,snapped:Uint8Array,w:number,h:number,changes:
  *  moves an edge onto the photo's, it does not cut the part anew (user 2026-12-03: on a lampshade's shadowed lower rim,
  *  as grey as the wall, it carved a 12 px hook out of the corner). A piece ends where the snap and SAM agree, so putting
  *  one back leaves no step. */
-function noDeepCuts(before:Uint8Array,snapped:Uint8Array,w:number,h:number,reach:number,changes:Int32Array):Uint8Array{
+function noDeepCuts(before:Uint8Array,snapped:Uint8Array,w:number,h:number,reach:number,changes:Int32Array,guide?:Uint8ClampedArray,fullWidth=0,bx=0,by=0):Uint8Array{
   const out=snapped.slice(),total=w*h;
   /* Only the changed pixels are walked: mark 0 unchanged, 1 changed and not reached yet, 2 taken into a piece. */
   const mark=new Uint8Array(total);let count=0;
@@ -139,7 +139,28 @@ function noDeepCuts(before:Uint8Array,snapped:Uint8Array,w:number,h:number,reach
         const q=ny*w+nx;if(mark[q]===2&&!depth.has(q)){depth.set(q,d+1);ring[tail++]=q;}
       }
     }
-    if(deepest>reach)for(let k=0;k<size;k++)out[piece[k]]=before[piece[k]];
+    if(deepest>reach){
+      let allowTrim=false;
+      if(guide&&fullWidth>0&&deepest<=reach*CLEAN.highContrastReachMult){
+        let allTrim=true,pr=0,pg=0,pb=0,ir=0,ig=0,ib=0,ic=0,outEdges=0;
+        for(let k=0;k<size;k++){
+          const p=piece[k];
+          if(before[p]!==1||snapped[p]!==0){allTrim=false;break;}
+          const x=p%w,y=(p-x)/w,gi=((by+y)*fullWidth+bx+x)*4;
+          pr+=guide[gi];pg+=guide[gi+1];pb+=guide[gi+2];
+          const check=(q:number,qi:number)=>{
+            if(before[q]===0)outEdges++;
+            else if(snapped[q]===1){ir+=guide[qi];ig+=guide[qi+1];ib+=guide[qi+2];ic++;}
+          };
+          if(x>0)check(p-1,gi-4);
+          if(x+1<w)check(p+1,gi+4);
+          if(y>0)check(p-w,gi-fullWidth*4);
+          if(y+1<h)check(p+w,gi+fullWidth*4);
+        }
+        if(allTrim&&ic>0&&outEdges>ic*1.2&&Math.hypot(pr/size-ir/ic,pg/size-ig/ic,pb/size-ib/ic)>=CLEAN.highContrastTrim)allowTrim=true;
+      }
+      if(!allowTrim)for(let k=0;k<size;k++)out[piece[k]]=before[piece[k]];
+    }
   }
   return out;
 }

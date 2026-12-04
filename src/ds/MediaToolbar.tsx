@@ -1,16 +1,22 @@
-import {ArrowUpRight,Crop,Download,ImagePlus,LayoutGrid,Pencil,Repeat,Sparkles,Trash2,Video} from "lucide-react";
-import {Button,ChoiceDialog,IconButton,type MediaToolSet} from "./components";
+import type {ReactNode} from "react";
+import {ArrowUpRight,Crop,Download,ImagePlus,LayoutGrid,MoreHorizontal,PenLine,Pencil,Repeat,Sparkles,Trash2,Video} from "lucide-react";
+import {Button,ChoiceDialog,IconButton,MenuButton,type MediaToolSet} from "./components";
 
 /* What can be done with one picture or clip, drawn once for every place that shows it: the full view (MediaViewer)
    and the Simple chat under each result (rule 80). The actions themselves come from the app once, through
    MediaEditProvider; whoever shows the row keeps its own busy state and closes or stays as it needs. */
 
 export type MediaChooser="openIn"|"reference";
+/** One entry of the "All actions" menu. */
+export type MediaAction={id:string;label:string;icon?:ReactNode;onSelect:()=>void};
 
-/** One row (rule 67): Recreate is the yellow call to action; the rest are quiet icons with their names as tooltips. */
-export function MediaToolbar({tools,mediaType,src,name,busy,recreate,onEdit,onRun,onChoose,onDelete}:{
+/** One row (rule 67): Recreate is the yellow call to action, then Edit, Open in and Download as quiet icons. Every
+ *  other action (the owner's own `more`, Animate, Use as reference, Upscale, Delete) sits in one "All actions" menu. */
+export function MediaToolbar({tools,mediaType,src,name,busy,recreate,more=[],onEdit,onRun,onChoose,onDelete}:{
   tools?:MediaToolSet;mediaType:"image"|"video";src:string;name:string;busy:boolean;
   recreate?:()=>Promise<void>|void;
+  /** The owner's own actions, listed first in the menu. */
+  more?:MediaAction[];
   /** Opens the picture in the editor (FotoField), when the app can edit. */
   onEdit?:()=>void;
   /** Runs one action; the owner shows busy and what happens next. */
@@ -20,15 +26,19 @@ export function MediaToolbar({tools,mediaType,src,name,busy,recreate,onEdit,onRu
   /** Asks to delete (the owner confirms). */
   onDelete?:()=>void;
 }){
+  const menu:MediaAction[]=[
+    ...more,
+    ...(tools?.animate&&mediaType==="image"?[{id:"animate",label:"Animate",icon:<Video size={14}/>,onSelect:()=>onRun(tools.animate!)}]:[]),
+    ...(tools?.reference?.length?[{id:"reference",label:"Use as reference",icon:<ImagePlus size={14}/>,onSelect:()=>tools.reference!.length===1?onRun(tools.reference![0].run):onChoose("reference")}]:[]),
+    ...(tools?.upscale?[{id:"upscale",label:"Upscale",icon:<ArrowUpRight size={14}/>,onSelect:()=>onRun(tools.upscale!)}]:[]),
+    ...(onDelete?[{id:"delete",label:"Delete",icon:<Trash2 size={14}/>,onSelect:onDelete}]:[]),
+  ];
   return <>
     {recreate&&<Button variant="brand" disabled={busy} onClick={()=>onRun(recreate)}><Repeat size={14}/>Recreate</Button>}
-    {tools?.animate&&mediaType==="image"&&<IconButton label="Animate" disabled={busy} onClick={()=>onRun(tools.animate!)}><Video size={14}/></IconButton>}
     {onEdit&&<IconButton label="Edit" disabled={busy} onClick={onEdit}><Pencil size={14}/></IconButton>}
     {!!tools?.openIn?.length&&<IconButton label="Open in" disabled={busy} onClick={()=>onChoose("openIn")}><LayoutGrid size={14}/></IconButton>}
-    {!!tools?.reference?.length&&<IconButton label="Use as reference" disabled={busy} onClick={()=>tools.reference!.length===1?onRun(tools.reference![0].run):onChoose("reference")}><ImagePlus size={14}/></IconButton>}
-    {tools?.upscale&&<Button variant="secondary" disabled={busy} onClick={()=>onRun(tools.upscale!)}><ArrowUpRight size={14}/>Upscale</Button>}
     <a className="ds-iconbtn" href={tools?.downloadHref??src} download={name} aria-label="Download" title="Download"><Download size={14}/></a>
-    {onDelete&&<IconButton label="Delete" disabled={busy} onClick={onDelete}><Trash2 size={14}/></IconButton>}
+    {!!menu.length&&<MenuButton label="All actions" icon={<MoreHorizontal size={14}/>} items={menu.map(item=>({...item,disabled:busy,onSelect:()=>item.onSelect()}))}/>}
   </>;
 }
 
@@ -40,12 +50,17 @@ export function MediaToolChooser({tools,which,onRun,onClose}:{tools?:MediaToolSe
 }
 
 export type MediaQuickStart="crop"|"annotate";
-/** The full view's quick tools for a picture: Quick crop and Annotate open their mode in the full view, Modify with AI
- *  takes the picture to the editor. One set for the full view and the Simple chat (rule 80). */
-export function MediaQuickTools({busy,canAnnotate,onStart,onModify}:{busy:boolean;canAnnotate:boolean;onStart:(mode:MediaQuickStart)=>void;onModify?:()=>void}){
-  return <>
-    <Button disabled={busy} onClick={()=>onStart("crop")}><Crop size={14}/>Quick crop</Button>
-    {canAnnotate&&<Button disabled={busy} onClick={()=>onStart("annotate")}>Annotate</Button>}
-    {onModify&&<Button disabled={busy} onClick={onModify}><Sparkles size={14}/>Modify with AI</Button>}
-  </>;
+type QuickProps={canAnnotate:boolean;onStart:(mode:MediaQuickStart)=>void;onModify?:()=>void};
+/** The quick tools for a picture: Quick crop and Annotate open their mode in the full view, Modify with AI takes the
+ *  picture to the editor. As menu entries for the Simple chat's "All actions". */
+export function mediaQuickActions({canAnnotate,onStart,onModify}:QuickProps):MediaAction[]{
+  return [
+    {id:"crop",label:"Quick crop",icon:<Crop size={14}/>,onSelect:()=>onStart("crop")},
+    ...(canAnnotate?[{id:"annotate",label:"Annotate",icon:<PenLine size={14}/>,onSelect:()=>onStart("annotate")}]:[]),
+    ...(onModify?[{id:"modify",label:"Modify with AI",icon:<Sparkles size={14}/>,onSelect:onModify}]:[]),
+  ];
+}
+/** The same quick tools as buttons, for the full view's own bar (rule 80). */
+export function MediaQuickTools({busy,...props}:QuickProps&{busy:boolean}){
+  return <>{mediaQuickActions(props).map(item=><Button key={item.id} disabled={busy} onClick={item.onSelect}>{item.icon}{item.label}</Button>)}</>;
 }

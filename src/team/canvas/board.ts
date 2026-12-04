@@ -12,7 +12,7 @@ export type BlockType="create"|"modify"|"style"|"view"|"variate"|"extract"|"swap
 type Box={id:string;x:number;y:number;w:number;h:number;name?:string};
 export type MediaItem=Box&{kind:MediaKind;assetId:string;/** The run that made it, when a block made it. */runId?:string;prompt?:string;
   /** Runs sent from this picture itself (quick actions, Smart Dropper): their results land right of it. */runs?:string[];labels?:Record<string,string>;
-  /** A 3D card's camera, projection & lens as last turned on the card: a picture block or pass export uses this view. */camera?:{azimuth:number;elevation:number;projection?:"perspective"|"orthographic";lens?:number};
+  /** A 3D card's camera, projection, lens, zoom & lighting as last turned on the card: a picture block or pass export uses this view. */camera?:{azimuth:number;elevation:number;projection?:"perspective"|"orthographic";lens?:number;zoom?:number;lightAzimuth?:number;lightElevation?:number;lightPreset?:string};
   /** Material drops made on this picture, by run id: enough to send one again at another texture scale. */drops?:Record<string,DropRecord>};
 /** One material drop: the picture it changed (the picture or an earlier drop's result), the part, the material. */
 export type DropRecord={source:string;part:string;mask:string;/** Sent, its stitched result not landed yet: a board opened now finishes it (drop-resume.ts,). */stitching?:boolean;/** Crisp part mask at the patch size for client-side seamless stitching. */partMask?:string;object?:string;material:string;scale:number;light?:string;

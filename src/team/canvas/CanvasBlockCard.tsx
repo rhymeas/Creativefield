@@ -10,6 +10,8 @@ import {KeyframesBody} from "./KeyframesCard";
 import {CAMERA_MOVES,DRAWING_INFLUENCE,RENDER_FINISH,FORMS,MESH_DETAIL,MESH_DETAIL_NAMES,sizeLabel,blockControls,blockDef,blockViews,controlChoices,segmentPrompt,variateCount,type ExtractTab} from "./blocks";
 import type {SavedStyle} from "./styles";
 import type {BlockItem,BlockType,MediaItem} from "./board";
+import {modelSelect} from "../model-option";
+import {modelName} from "../../capabilities/model-names";
 
 export const blockIcons:Record<BlockType,ReactNode>={
   create:<Sparkles size={16}/>,modify:<WandSparkles size={16}/>,swap:<Layers size={16}/>,tryon:<Shirt size={16}/>,render:<PenLine size={16}/>,style:<Brush size={16}/>,view:<Rotate3d size={16}/>,variate:<Shuffle size={16}/>,extract:<Palette size={16}/>,extend:<FastForward size={16}/>,
@@ -53,7 +55,7 @@ export function CanvasBlockCard({block,inputs,thumb,models,model,missing,missing
   const facts=blockControls(model).map(control=>{const value=block.params[control.id]??control.default;return value===undefined?undefined:control.id==="length"?`${value} s`:control.id==="megapixels"?`${Math.round(Math.sqrt(Number(value))*10)/10}K`:control.id==="strength"?`${Math.round(Number(value)*100)} %`:control.id==="train_steps"?(trained?"Trained":`${value} steps`):label(value as string|number);})
     .concat(block.block==="animate"&&block.params.camera?[CAMERA_MOVES.find(m=>m.id===block.params.camera)?.label]:[]).filter(Boolean).join(" · ");
   return <WorkbenchBlock icon={blockIcons[block.block]} title={def.label} about={def.line} facts={usesModel&&block.block!=="keyframes"?facts:undefined} onPorts={onPorts}
-    meta={usesModel?model?.title.split(" (")[0]:undefined} message={message}
+    meta={usesModel&&model?modelName(model.title):undefined} message={message}
     inputs={inputs.map((item,index)=>({key:item.id,kind:item.kind==="model"?"model":item.kind==="video"?"video":"image",src:item.kind==="model"?undefined:thumb(item),
       name:`${frameLabel(index)} ${item.name??(item.kind==="model"?"3D model":item.kind==="video"?"Clip":"Picture")} (${role(item,index)})`,onActivate:()=>onFocusInput(item),
       onRemove:onRemoveInput?()=>onRemoveInput(item):undefined,
@@ -88,7 +90,7 @@ export function CanvasBlockCard({block,inputs,thumb,models,model,missing,missing
     </KeyframeSegment>)}</div>}
     {views.length>0&&<WorkbenchRow label="View"><InlineSelect label="View" value={String(block.params.view??views[0].id)} onChange={value=>setParam("view",value)} options={views.map(view=>({value:view.id,label:view.label}))}/></WorkbenchRow>}
     {/* Which ready model runs this block (the router's choice first); only when there is a choice. Key frames has its own. */}
-    {usesModel&&block.block!=="keyframes"&&models.length>1&&<WorkbenchRow label="Model"><InlineSelect label="Model" value={model?.id??""} onChange={value=>onChange({model:value})} options={models.map(m=>({value:m.id,label:m.title.split(" (")[0]}))}/></WorkbenchRow>}
+    {usesModel&&block.block!=="keyframes"&&models.length>1&&<WorkbenchRow label="Model"><InlineSelect label="Model" value={model?.id??""} onChange={value=>onChange({model:value})} options={models.map(modelSelect)}/></WorkbenchRow>}
     {usesModel&&block.block!=="keyframes"&&blockControls(model).map(control=>{
       const choices=controlChoices(control);if(choices.length<2)return null;
       const value=block.params[control.id]??control.default??choices[0];

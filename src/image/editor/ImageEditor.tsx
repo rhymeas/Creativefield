@@ -45,7 +45,7 @@ import {mergeLayerIds,smartObjectIds,createSmartObject,applySmartContents,type M
 import {drawSelectionShimmer,OUTLINE_FRAME_MS,OUTLINE_PHASES} from "./mask-outline";
 import {cropViewport,exposedBorder,hasExposedBorder,normalizeViewport,scaleViewport} from "./crop-extend";
 import {hitObject,imageSignature,type ObjectRegion} from "./region-tools";
-import {analyseRegions,assetFile,draggedAssetId,namedMaterialPrompt,pointRegions,tintedRegion} from "./part-select";import {MaterialShelf} from "./MaterialShelf";
+import {analyseRegions,assetFile,clickRegionIndex,draggedAssetId,isUuid,namedMaterialPrompt,pointRegions,tintedRegion} from "./part-select";import {MaterialShelf} from "./MaterialShelf";
 import { cropHandleAt, dragCrop, fullCrop, isFullCrop, type CropHandle, type CropRect } from "./crop";
 import { ADJUSTMENTS, addAdjustLayer, aiCropRect, type AdjustKind, groupLayers, groupSelectionState, groupAncestors, isGroupDescendant, moveWithLinks, reorderLayer, isVisible, ratioOf, resetAdjustment, toggleGroup, ungroupGroup, ungroupLayer, type Locks } from "./doc";
 import { groupMergeSource } from "./layer-actions";
@@ -219,6 +219,9 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
   const [objectScan,setObjectScan]=useState<{signature:string;status:"analysing"|"ready"|"failed";done:number;total:number}|null>(null);
   const scanToken=useRef(0);
   const objectRegions=useRef<{signature:string;regions:ObjectRegion[];sourceId?:string}|null>(null),hoveredObject=useRef(-1),hoverLevel=useRef(0),hoverAt=useRef({x:-1,y:-1}),pointTimer=useRef<ReturnType<typeof setTimeout>>(),pointPart=useRef<ObjectRegion|null>(null),pointAsk=useRef(0),[dropTick,setDropTick]=useState(0);
+  const [quickSelectScope,setQuickSelectScope]=useState<"part"|"whole">("part");
+  const quickSelectScopeRef=useRef<"part"|"whole">("part");
+  quickSelectScopeRef.current=quickSelectScope;
   const ringRef = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<null | { x: number; y: number; items: Array<{ id: string; label: string; onSelect: () => void; danger?: boolean }> }>(null);
   const [subject, setSubject] = useState("");
@@ -459,6 +462,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     const nextLevel=Math.max(0,Math.min(stack.length-1,hoverLevel.current+by));
     hoverLevel.current=nextLevel;
     hoveredObject.current=stack[nextLevel];
+    setQuickSelectScope(nextLevel===stack.length-1?"whole":"part");
     paint(current);
     return true;
   }
@@ -1862,7 +1866,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       if(!canEdit||!segment){pointerDown.current=false;if(canEdit&&!segment)setSelectionUnavailable(true);return;}
       const cached=objectRegions.current,p=point(event);
       const mode=event.altKey?"subtract":event.shiftKey?"add":selMode, signature=imageSignature(doc);
-      const select=(regions:ObjectRegion[])=>{const current=liveDoc.current;if(!current||imageSignature(current)!==signature)return;const index=hitObject(regions,p.x,p.y,current.width,current.height);if(index>=0){apply({...current,selection:combine(current,regions[index].canvas,mode)});const label=regions[index].label;if(label)toast(`Selected ${label}`);}else toast("No region found at this point.");};
+      const select=(regions:ObjectRegion[])=>{const current=liveDoc.current;if(!current||imageSignature(current)!==signature)return;const index=clickRegionIndex(regions,p.x,p.y,current.width,current.height,hoveredObject.current,hoverLevel.current);if(index>=0){apply({...current,selection:combine(current,regions[index].canvas,mode)});const label=regions[index].label;if(label)toast(`Selected ${label}`);}else toast("No region found at this point.");};
       if(cached?.signature===signature&&(cached.regions.length||objectScan?.status!=="analysing"))select(cached.regions);
       else if(objectScan?.signature===signature&&objectScan.status==="analysing")toast("Still analysing the picture.");
       else void analyseObjects().then(regions=>{if(regions)select(regions);});
@@ -2034,12 +2038,15 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       const cached=objectRegions.current,p=point(event);
       hoverAt.current=p;
       if(cached?.signature===imageSignature(doc)){
-        const pick=pickInStack(hitObjectStack(cached.regions,p.x,p.y,doc.width,doc.height),hoverLevel.current,hoveredObject.current);
+        const stack=hitObjectStack(cached.regions,p.x,p.y,doc.width,doc.height);
+        const pick=quickSelectScopeRef.current==="whole"
+          ?pickInStack(stack,Math.max(0,stack.length-1))
+          :pickInStack(stack,hoverLevel.current,hoveredObject.current);
         hoverLevel.current=pick.level;
         if(pick.index!==hoveredObject.current){hoveredObject.current=pick.index;paint(doc);}
       }else if(hoveredObject.current!==-1){hoveredObject.current=-1;hoverLevel.current=0;paint(doc);}
-      /* Where the pointer rests, SAM's precise levels join the regions (labelled part); the smallest under it lights. */
-      /* No new ask while the pointer stays inside the smallest precise part it has; a late answer for an older point is dropped. */clearTimeout(pointTimer.current);const inside=!!pointPart.current&&!!cached?.regions.includes(pointPart.current)&&hitObject([pointPart.current],p.x,p.y,doc.width,doc.height)===0;if(cached?.sourceId&&segment&&!inside){const ask=++pointAsk.current;pointTimer.current=setTimeout(()=>void pointRegions({workspaceId:workspace.id,projectId:project.id,workerId:segment.workerId},cached.sourceId!,p.x/doc.width,p.y/doc.height,doc.width,doc.height).then(found=>{if(!found||objectRegions.current!==cached||ask!==pointAsk.current)return;cached.regions=[...cached.regions.filter(region=>region.label!=="part"),...found];pointPart.current=found[0];hoveredObject.current=pickInStack(hitObjectStack(cached.regions,hoverAt.current.x,hoverAt.current.y,doc.width,doc.height),hoverLevel.current).index;paint(liveDoc.current??doc);}),70);}return;
+      /* Where the pointer rests, SAM's precise levels join the regions (labelled part); the active level stays anchored on the held part. */
+      clearTimeout(pointTimer.current);const inside=!!pointPart.current&&!!cached?.regions.includes(pointPart.current)&&hitObject([pointPart.current],p.x,p.y,doc.width,doc.height)===0;if(cached?.sourceId&&isUuid(cached.sourceId)&&segment&&!inside){const ask=++pointAsk.current;pointTimer.current=setTimeout(()=>void pointRegions({workspaceId:workspace.id,projectId:project.id,workerId:segment.workerId},cached.sourceId!,p.x/doc.width,p.y/doc.height,doc.width,doc.height).then(found=>{if(!found||objectRegions.current!==cached||ask!==pointAsk.current)return;cached.regions=[...cached.regions.filter(region=>region.label!=="part"),...found];const stack=hitObjectStack(cached.regions,hoverAt.current.x,hoverAt.current.y,doc.width,doc.height);const wantLevel=quickSelectScopeRef.current==="whole"?Math.max(0,stack.length-1):hoverLevel.current;const pick=pickInStack(stack,wantLevel);hoverLevel.current=pick.level;hoveredObject.current=pick.index;pointPart.current=cached.regions[pick.index]?.label==="part"?cached.regions[pick.index]:found[0];paint(liveDoc.current??doc);}),70);}return;
     }
     if (cropDrag.current && doc) {
       if(cropStart.current)setCropBox(dragCrop(cropStart.current.rect,cropDrag.current,cropStart.current.point,point(event),dims(doc),autoExtend));
@@ -2486,7 +2493,9 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
               ?<Meta><span className="ds-shimmer">Analysing picture</span> · {objectScan.done} of {objectScan.total}</Meta>
               :objectScan?.signature===imageSignature(doc)&&objectScan.status==="failed"
                 ?<Button variant="secondary" onClick={()=>void analyseObjects()}>Analyse again</Button>
-                :null}
+                :<SegmentedTabs quiet label="Quick select scope" value={quickSelectScope}
+                  onChange={value=>{const scope=value as "part"|"whole";setQuickSelectScope(scope);quickSelectScopeRef.current=scope;const current=liveDoc.current,cached=objectRegions.current;if(current&&cached?.signature===imageSignature(current)&&hoverAt.current.x>=0){const stack=hitObjectStack(cached.regions,hoverAt.current.x,hoverAt.current.y,current.width,current.height);const pick=pickInStack(stack,scope==="whole"?Math.max(0,stack.length-1):0);hoverLevel.current=pick.level;hoveredObject.current=pick.index;paint(current);}else{hoverLevel.current=scope==="whole"?99:0;}}}
+                  items={[{id:"part",label:"Part"},{id:"whole",label:"Whole"}]}/>}
           </>}
           {/* Everything about the selection sits together while a selection tool is on; Ctrl+A / Ctrl+D work everywhere. */}
           {SELECT_TOOLS.includes(tool)&&<>

@@ -13,7 +13,9 @@ export async function serveTeamUi(app:FastifyInstance,root:string,nodeEditorOrig
   // Fail fast for a wrong build directory, but do not retain its hashed entry names.
   // A later build replaces index.html while this API process may still have active jobs.
   await readHtml();
-  await app.register(fastifyStatic,{root:path.join(root,"assets"),prefix:"/assets/",decorateReply:false,redirect:false,index:false});
+  /* Every file here carries its content hash in its name (Vite), so the browser keeps it for good: a reload asks
+     for index.html only (no-store, below) and finds the new names there (perf check 2026-12-04: 15+ revalidations). */
+  await app.register(fastifyStatic,{root:path.join(root,"assets"),prefix:"/assets/",decorateReply:false,redirect:false,index:false,maxAge:31536000000,immutable:true});
   // Vite copies the reviewed model-card reels beside assets, not inside it.
   // Expose only that build directory; never the workspace storage or build root.
   await app.register(fastifyStatic,{root:path.join(root,"reels"),prefix:"/reels/",decorateReply:false,redirect:false,index:false});

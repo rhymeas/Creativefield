@@ -70,11 +70,12 @@ export async function stopGracefully(origin: string, pid: number, deps: { reques
 }
 
 /** Starts a worker that does not belong to this server's process tree: a child of the server died with it when the
- *  server was restarted (2026-12-02, ComfyUI 8188). PowerShell's Start-Process leaves no living parent; the program, its
- *  arguments and folder travel as environment variables, so nothing is quoted twice. */
+ *  server was restarted (2026-12-02, ComfyUI 8188). PowerShell's Start-Process leaves no living parent and hides its
+ *  console so restarting a worker never pops open an extra window; the program, its arguments and folder travel as
+ *  environment variables, so nothing is quoted twice. */
+export const LAUNCH_OUTSIDE_SCRIPT = "$a=@{FilePath=$env:CF_LAUNCH_EXE;WorkingDirectory=$env:CF_LAUNCH_CWD;WindowStyle='Hidden'};if($env:CF_LAUNCH_ARGS){$a.ArgumentList=$env:CF_LAUNCH_ARGS};Start-Process @a";
 export async function launchOutsideServer(exe: string, argumentLine: string, cwd: string) {
-  const script = "$a=@{FilePath=$env:CF_LAUNCH_EXE;WorkingDirectory=$env:CF_LAUNCH_CWD;WindowStyle='Minimized'};if($env:CF_LAUNCH_ARGS){$a.ArgumentList=$env:CF_LAUNCH_ARGS};Start-Process @a";
-  await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { windowsHide: true, timeout: 60_000, env: { ...process.env, CF_LAUNCH_EXE: exe, CF_LAUNCH_ARGS: argumentLine, CF_LAUNCH_CWD: cwd } });
+  await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", LAUNCH_OUTSIDE_SCRIPT], { windowsHide: true, timeout: 60_000, env: { ...process.env, CF_LAUNCH_EXE: exe, CF_LAUNCH_ARGS: argumentLine, CF_LAUNCH_CWD: cwd } });
 }
 
 /** Restarts the frozen ComfyUI at `origin`; says what happened in one sentence. */

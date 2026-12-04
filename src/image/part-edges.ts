@@ -33,6 +33,12 @@ export function pictureEdges(url:string,grid:number):Promise<Float32Array|undefi
   return made;
 }
 
+/** Returns both edge strengths and CIELAB colours for a picture at `grid`, reusing the shared fetch cache. */
+export async function pictureFeatures(url:string,grid:number):Promise<{edges:Float32Array;lab?:Float32Array}|undefined>{
+  const edges=await pictureEdges(url,grid);
+  return edges?{edges,lab:colours.get(`${grid}|${url}`)}:undefined;
+}
+
 const firsts=new WeakMap<PartMap,Map<string,number|Promise<number>>>();
 /** The first level of `list` once its picture's edges are read: from the cache, else worked out (in the part worker). */
 function workOut(url:string,map:PartMap,list:readonly number[],grid:number,edges:Float32Array):number|Promise<number>{

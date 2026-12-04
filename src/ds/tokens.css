@@ -16,7 +16,8 @@
 :root {
   color-scheme: dark;
   --ui-scale: 0.9;
-  --job-menu-w: 380px;
+  --job-menu-w: 400px;
+  --job-thumb: calc(56px * var(--ui-scale));
   --panel-pull: var(--pad-page-x);                                          /* how far every left side panel hangs out to the left of the content frame; capped by the page gutter so the shell never clips it, the content itself does not move */
   --frame-w: calc(1500px * var(--ui-scale)); /* the widest a screen's content gets; wider windows add margin, not stretch */
   --bar-inset: max(var(--pad-page-x), calc((100% - var(--frame-w)) / 2)); /* the bar's own content takes the page frame's inset, so the bar's end group and a page Toolbar's end control share one right edge at every width (rule 35); a page that fills the work area keeps --pad-page-x */

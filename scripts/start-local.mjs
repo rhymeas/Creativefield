@@ -38,8 +38,13 @@ async function creativeFieldAt(port) {
 }
 function openBrowser(target) {
   if (process.env.COMFYFIELD_NO_BROWSER) return;
-  const opener = process.platform === "win32" ? ["cmd", ["/c", "start", "", target]] : process.platform === "darwin" ? ["open", [target]] : ["xdg-open", [target]];
-  spawn(opener[0], opener[1], { stdio: "ignore", detached: true, shell: process.platform === "win32" }).unref();
+  if (process.platform === "win32") {
+    const command = process.env.ComSpec ?? "cmd.exe";
+    spawn(command, ["/d", "/c", "start", "", target], { stdio: "ignore", detached: true, windowsHide: true }).unref();
+    return;
+  }
+  const opener = process.platform === "darwin" ? ["open", [target]] : ["xdg-open", [target]];
+  spawn(opener[0], opener[1], { stdio: "ignore", detached: true }).unref();
 }
 /** The app and its node editor need two ports side by side. Returns false when CreativeField already runs there. */
 async function choosePort() {
@@ -71,10 +76,19 @@ function run(command, args) {
   // go through a shell unquoted.
   const needsShell = process.platform === "win32" && !command.endsWith(".exe");
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd: projectRoot, stdio: "inherit", shell: needsShell });
+    const child = spawn(command, args, { cwd: projectRoot, stdio: "inherit", shell: needsShell, windowsHide: true });
     child.on("error", reject);
     child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`${command} exited with ${code}`))));
   });
+}
+
+export const SERVER_RESTART_LIMIT = 3;
+export const SERVER_RESTART_WINDOW_MS = 10 * 60_000;
+/** Returns updated restart timestamps if an unexpected server exit should restart, or null once the window cap is reached. */
+export function nextServerRestarts(history, now, limit = SERVER_RESTART_LIMIT, windowMs = SERVER_RESTART_WINDOW_MS) {
+  const recent = history.filter((t) => now - t < windowMs);
+  if (recent.length >= limit) return null;
+  return [...recent, now];
 }
 
 // Signal 0 only asks whether a process exists; it sends nothing.
@@ -169,17 +183,10 @@ async function main() {
   console.log("[start] Local PostgreSQL running.");
 
   // Variables set here win over app.env, so a moved port needs no file change.
-  const server = spawn(process.execPath, ["--env-file", envPath, "--import", "tsx", "server/main.ts"], {
-    cwd: projectRoot,
-    stdio: "inherit",
-    env: {
-      ...process.env,
-      ...(serverPort === SERVER_PORT ? {} : { PORT: String(serverPort), NODE_EDITOR_PORT: String(serverPort + 1), PUBLIC_ORIGIN: `http://127.0.0.1:${serverPort}` }),
-      ...(dbPort === configuredDbPort ? {} : { DATABASE_URL: envValues.DATABASE_URL.replace(/@(127\.0\.0\.1|localhost):\d+\//, `@$1:${dbPort}/`) }),
-    },
-  });
-
+  let server;
   let stopping = false;
+  let healthyOnce = false;
+  let serverRestarts = [];
   let databaseRestarts = 0;
   let checkingDatabase = false;
   // A dead database would otherwise leave the server answering nothing until
@@ -210,13 +217,46 @@ async function main() {
     if (stopping) return;
     stopping = true;
     clearInterval(databaseMonitor);
-    server.kill();
+    server?.kill();
     try { await pg.stop(); } catch (error) { console.error("[start] Database shutdown needs attention:",error.message); code=1; }
     process.exit(code);
   }
   process.on("SIGINT", () => void shutdown(0));
   process.on("SIGTERM", () => void shutdown(0));
-  server.on("close", (code) => void shutdown(code ?? 0));
+
+  function spawnServer() {
+    const child = spawn(process.execPath, ["--env-file", envPath, "--import", "tsx", "server/main.ts"], {
+      cwd: projectRoot,
+      stdio: "inherit",
+      windowsHide: true,
+      env: {
+        ...process.env,
+        ...(serverPort === SERVER_PORT ? {} : { PORT: String(serverPort), NODE_EDITOR_PORT: String(serverPort + 1), PUBLIC_ORIGIN: `http://127.0.0.1:${serverPort}` }),
+        ...(dbPort === configuredDbPort ? {} : { DATABASE_URL: envValues.DATABASE_URL.replace(/@(127\.0\.0\.1|localhost):\d+\//, `@$1:${dbPort}/`) }),
+      },
+    });
+    child.on("close", (code) => {
+      if (stopping) return;
+      if (code === 0 || !healthyOnce) { void shutdown(code ?? 0); return; }
+      const next = nextServerRestarts(serverRestarts, Date.now());
+      if (!next) {
+        console.error("[start] CreativeField stopped unexpectedly several times in a row. Inspect the lines above, then start again.");
+        void shutdown(code ?? 1);
+        return;
+      }
+      serverRestarts = next;
+      console.error(`[start] CreativeField stopped unexpectedly (exit ${code}). Restarting automatically (${serverRestarts.length}/${SERVER_RESTART_LIMIT})...`);
+      void (async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        if (stopping) return;
+        await keepDatabaseRunning();
+        if (stopping) return;
+        server = spawnServer();
+      })();
+    });
+    return child;
+  }
+  server = spawnServer();
 
   async function waitForHealth() {
     for (let attempt = 0; attempt < 60; attempt++) {
@@ -230,6 +270,7 @@ async function main() {
   }
 
   if (await waitForHealth()) {
+    healthyOnce = true;
     console.log(`[start] CreativeField is ready at ${appUrl()}`);
     openBrowser(appUrl());
   } else {
