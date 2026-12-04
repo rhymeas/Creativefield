@@ -163,6 +163,12 @@
           "instructions": "Use ComfyUI 0.45 or newer (native Ming-Image support)."
         },
         {
+          "id": "node:SplitImageWithAlpha",
+          "kind": "node",
+          "name": "SplitImageWithAlpha",
+          "instructions": "Use ComfyUI 0.45 or newer (native Ming-Image support)."
+        },
+        {
           "id": "node:SaveImage",
           "kind": "node",
           "name": "SaveImage",

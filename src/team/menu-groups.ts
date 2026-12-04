@@ -24,7 +24,8 @@ const P="/examples/promo/",M="/examples/menu/";
 /** A preview by name: its poster, and its clip (a promo clip, or a slow loop made from the poster). */
 const PROMO=new Set(["ad-studio","block-shot","copy-moves","effects-lab","film-studio","new-look","persona-studio","reshoot","swap-thing","video-studio"]);
 const MADE:Record<string,string>={photofield:"fotofield","flow-studio":"edit",angles:"angles",sharpen:"upscale","identity-studio":"identity",director:"director",talk:"talk","remix-studio":"remix-studio",model3d:"model3d"};
-const preview=(name:string):[string,string]=>name.startsWith("f:")?[`/examples/features/${name.slice(2)}.mp4`,`/examples/features/${name.slice(2)}.jpg`]:[PROMO.has(name)?`${P}${name}.mp4`:`${M}${MADE[name]}.mp4`,`${P}${name}.webp`];
+/** `nav:` names are the recorded close-ups of scripts/record-nav-previews.mjs (3D: the model turning in each shading). */
+const preview=(name:string):[string,string]=>name.startsWith("nav:")?[`/examples/nav/${name.slice(4)}.mp4`,`/examples/nav/${name.slice(4)}.jpg`]:name.startsWith("f:")?[`/examples/features/${name.slice(2)}.mp4`,`/examples/features/${name.slice(2)}.jpg`]:[PROMO.has(name)?`${P}${name}.mp4`:`${M}${MADE[name]}.mp4`,`${P}${name}.webp`];
 const VIDEO:Group[]=[
   {id:"make",more:"f:create-video video-studio f:block-shot film-studio director".split(" "),title:"Make a video",text:"from words, a picture or two frames",match:/^create$|text to video|first and last|^hyperflow h3 flash$|storyboard|i2v|t2v/i,clip:`${P}video-studio.mp4`,poster:`${P}video-studio.webp`,fallback:"Video from a picture"},
   {id:"people",more:"copy-moves persona-studio talk identity-studio".split(" "),title:"People and motion",text:"recast a person, copy a move",match:/openjutsu|motion|character|animate|scail|replace|talk|lip ?sync/i,clip:`${P}copy-moves.mp4`,poster:`${P}copy-moves.webp`,fallback:"Recast a person"},
@@ -38,8 +39,8 @@ const IMAGE:Group[]=[
   {id:"turn",more:"f:angles f:relight model3d reshoot f:upscale".split(" "),title:"Turn, light and finish",text:"new angle, new light, sharper, cut out",match:/angle|relight|upscale|sharper|cut out|cutout/i,clip:`${M}angles.mp4`,poster:`${P}angles.webp`,fallback:"New angle"},
 ];
 const THREE_D:Group[]=[
-  {id:"make",title:"Make a 3D model",text:"from a picture or a few words",match:/image|text|workflow/i,clip:`${M}model3d.mp4`,poster:`${P}model3d.webp`,fallback:"Make a 3D model",more:"model3d angles director".split(" ")},
-  {id:"work",title:"Work on a model",text:"look at it, paint it, fix its size",match:/viewer|texture|mesh/i,clip:`${M}model3d.mp4`,poster:`${P}model3d.webp`,fallback:"Work on a model",more:"model3d photofield angles".split(" ")},
+  {id:"make",title:"Make a 3D model",text:"from a picture or a few words",match:/image|\btext\b|workflow/i,clip:`${M}model3d.mp4`,poster:`${P}model3d.webp`,fallback:"Make a 3D model",more:"nav:model3d nav:model3d-shaded nav:model3d-wireframe".split(" ")},
+  {id:"work",title:"Work on a model",text:"look at it, paint it, fix its size",match:/viewer|texture|mesh/i,clip:`${M}model3d.mp4`,poster:`${P}model3d.webp`,fallback:"Work on a model",more:"nav:model3d-shaded nav:model3d nav:model3d-wireframe".split(" ")},
 ];
 /** A closer clip for a few well-known kinds, over the group's own. */
 /** The 3-second feature clips: a slider from the input to the result in the same frame (README tiles too). */

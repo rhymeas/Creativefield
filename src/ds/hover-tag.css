@@ -1,0 +1,10 @@
+/* Hover name tags and tooltips (rule 88): a small arrow points at the thing the tag names. */
+.ds-tooltip { overflow: visible; }
+.ds-tooltip__body { display: block; max-height: 136px; overflow: auto; }
+.ds-tooltip--tag { max-width: min(240px, calc(100vw - var(--space-6))); padding: var(--pad-min) var(--space-2); border-radius: var(--radius-xs); overflow-wrap: normal; }
+/* The arrow: a small square turned 45°, the tag's own fill and hairline on the two sides that face the element. */
+.ds-tooltip__arrow { position: absolute; left: var(--arrow-x, 50%); width: var(--space-2); height: var(--space-2); background: var(--surface-control); border: 1px solid var(--line-hairline); transform: translateX(-50%) rotate(45deg); pointer-events: none; }
+.ds-tooltip[data-side="below"] .ds-tooltip__arrow { top: calc(var(--space-1) * -1 - 1px); border-right: 0; border-bottom: 0; }
+.ds-tooltip[data-side="above"] .ds-tooltip__arrow { bottom: calc(var(--space-1) * -1 - 1px); border-left: 0; border-top: 0; }
+@media (prefers-reduced-motion: no-preference) { .ds-tooltip[data-side] { animation: ds-tag-in 120ms ease-out; } }
+@keyframes ds-tag-in { from { opacity: 0; } to { opacity: 1; } }

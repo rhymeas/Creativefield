@@ -30,3 +30,4 @@ export {QrCode} from "./QrCode";
 export {PhoneLink,type PhoneLinkState} from "./PhoneLink";
 export {MaterialTray,type MaterialTile} from "./MaterialTray";
 export {HoverPreview,HOVER_PREVIEW_DELAY_MS,type HoverPreviewItem} from "./HoverPreview";
+export {placeTag,useHoverTags,HOVER_TAG_DELAY_MS,type TagPlace} from "./hover-tag";

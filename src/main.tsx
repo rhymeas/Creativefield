@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import Showcase from "./ds/Showcase";
 import {firstVisit,rootViewFromHash} from "./team/route-state";
 import {useHoverVideoPreview} from "./ds/components";
+import {useHoverTags} from "./ds/hover-tag";
 import "./ds/base.css";
 import "./ds/components.css";
 import "./ds/advanced-settings.css";
@@ -14,6 +15,7 @@ const initialRootView=rootViewFromHash(location.hash,firstVisit());
 // One app: the full studio is the main entry. #ds opens the design system showcase; #home (and a first visit) the landing page.
 function Root() {
   useHoverVideoPreview();
+  useHoverTags();
   const [view,setView]=useState(initialRootView);
   /* The landing page and the studio swap in place (the logo, Open studio); other entry views reload. */
   useEffect(()=>{

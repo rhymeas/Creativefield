@@ -2,7 +2,7 @@
  * Hover previews of the top bar (DS rule 87, HoverPreview): what each mode and each menu point opens, as a short
  * silent clip under the mouse. Keys are the mode ids (ModeSwitch) and the top bar hrefs. Each clip shows the thing
  * itself, close up (scripts/record-nav-previews.mjs): the modes and screens as recordings of the app, 3D as a model
- * turning in the app's viewer, Video and Audio as a cut of what they make.
+ * turning in the app's viewer (textured, shaded and wireframe for the 3D menu tiles), Video and Audio as a cut of what they make.
  */
 import type {HoverPreviewItem} from "../ds";
 
@@ -16,6 +16,7 @@ export const NAV_PREVIEWS:Record<string,HoverPreviewItem>={
   "#3d":{clip:`${N}model3d.mp4`,title:"3D",text:"A model from a picture or a few words."},
   "#audio":{clip:`${N}audio.mp4`,title:"Audio",text:"Type the words, get a voice and moving lips."},
   "#make":{clip:`${N}tools.mp4`,title:"All tools",text:"Every tool in one place."},
+  "#catalogue":{clip:`${N}models.mp4`,title:"Models",text:"Every model on this computer and in Comfy Cloud, by kind."},
   "#nodes":{clip:`${N}nodes.mp4`,title:"Nodes",text:"The ComfyUI graph behind a tool, to change by hand."},
   "#library":{clip:`${N}library.mp4`,title:"Library",text:"Everything you made, in one place."},
 };

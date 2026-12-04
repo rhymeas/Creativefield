@@ -1,3 +1,4 @@
+import {Tooltip} from "./hover-tag";
 import { selectProblems } from "./problems";
 import {EXAMPLE_DRAG,readExampleFile} from "./example-media";
 import { isTopmostModal,useModalFocus } from "./useModalFocus";
@@ -1763,14 +1764,8 @@ function InfoDot({ children }: { children: ReactNode }) {
   return <><Tooltip className="ds-media-info" content={children}><IconButton label="Details" onClick={()=>setOpen(true)}><Info size={14}/></IconButton></Tooltip><Dialog open={open} title="Media details" onClose={()=>setOpen(false)} footer={<Button onClick={()=>setOpen(false)}>Close</Button>}>{children}</Dialog></>;
 }
 
-/** A viewport-clamped tooltip, outside scrolling panels and image clipping. */
-export function Tooltip({content,children,className,focusable=false,above=false}:{content:ReactNode;children:ReactNode;className?:string;focusable?:boolean;/** A small name tag centred above, with an arrow (the material tray). */above?:boolean}){
-  const ref=useRef<HTMLSpanElement>(null),id=useId();
-  const [position,setPosition]=useState<{left:number;top:number}|null>(null);
-  const show=()=>{const r=ref.current?.getBoundingClientRect();if(r)setPosition(above?{left:r.left+r.width/2,top:r.top-8}:{left:Math.max(12,Math.min(r.left,window.innerWidth-292)),top:Math.min(r.bottom+8,window.innerHeight-180)});};
-  useEffect(()=>{if(!position)return;const close=()=>setPosition(null);addEventListener("scroll",close,true);addEventListener("resize",close);return()=>{removeEventListener("scroll",close,true);removeEventListener("resize",close);};},[!!position]);
-  return <span ref={ref} className={cx("ds-tooltip-anchor",className)} tabIndex={focusable?0:undefined} aria-describedby={position?id:undefined} onMouseEnter={show} onMouseLeave={()=>setPosition(null)} onFocus={show} onBlur={()=>setPosition(null)} onClick={event=>{event.stopPropagation();show();}} onKeyDown={event=>{if(event.key==="Escape")setPosition(null);}}>{children}{position&&createPortal(<div id={id} role="tooltip" className={cx("ds-tooltip",above&&"ds-tooltip--above")} style={position}>{content}</div>,document.body)}</span>;
-}
+/* Tooltip lives with the hover name tags (one placement, one arrow): ./hover-tag.tsx. */
+export {Tooltip};
 
 export function Thumb({ src, label, badge, numbered, info, selected, disabled, onSelect, onActivate, onPreview, onRemove, video, audio, dragData, mini }: {
   src?: string; label: string; badge?:ReactNode;

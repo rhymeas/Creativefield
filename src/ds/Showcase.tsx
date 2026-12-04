@@ -916,7 +916,7 @@ export default function Showcase() {
       </Section>
       <Section title="Density control and viewer">
         <DensityControl />
-        <Tooltip content="View media details without covering the picture."><Button>Hover for details</Button></Tooltip>
+        <Tooltip content="View media details without covering the picture."><Button>Hover for details</Button></Tooltip><IconButton label="Upscale"><Maximize2 size={14}/></IconButton><IconButton label="Download"><Download size={14}/></IconButton><Tooltip above content="Brushed steel"><Button>Name tag above</Button></Tooltip>
         <MediaEditProvider><MediaCard quiet onRecreate={() => {}} media={<img src="/reels/wan22-i2v-5b.png" alt="Preview example"/>}/><Button onClick={() => setViewerOpen(true)}>Open full viewer</Button><MediaViewer open={viewerOpen} src="/reels/wan22-i2v-5b.png" name="Preview example" onClose={() => setViewerOpen(false)} /></MediaEditProvider>
       </Section>
       <Section title="How it was made (full view column)">

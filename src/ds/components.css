@@ -938,8 +938,8 @@ button.ds-thumb__art:disabled { opacity: 0.45; cursor: not-allowed; }
 .ds-infodot { position: absolute; top: var(--space-2); left: var(--space-2); z-index: 3; width: calc(22px * var(--ui-scale)); height: calc(22px * var(--ui-scale)); display: grid; place-items: center; border-radius: 50%; background: var(--surface-glass); backdrop-filter: blur(8px); border: 1px solid var(--line-hairline); color: var(--text-secondary); opacity: 0; transition: opacity var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .ds-thumb:hover .ds-infodot, .ds-mediacard:hover .ds-infodot, .ds-infodot:focus-visible, .ds-infodot[aria-expanded="true"] { opacity: 1; }
 .ds-infodot:hover { color: #fff; }
-.ds-tooltip-anchor { display:inline-flex; align-items:center; max-width:100%; } .ds-tooltip.ds-tooltip--above { transform: translate(-50%, -100%); max-height: none; padding: var(--pad-min) var(--space-2); border-radius: var(--radius-sm); overflow: visible; white-space: nowrap; } .ds-tooltip.ds-tooltip--above::after { content: ""; position: absolute; left: 50%; top: 100%; transform: translateX(-50%); border: 5px solid transparent; border-top-color: var(--surface-control); }
-.ds-tooltip { position:fixed; z-index:100; width:max-content; max-width:min(280px, calc(100vw - var(--space-6))); max-height:160px; overflow:auto; padding:var(--space-3) var(--space-4); border:1px solid var(--line-hairline); border-radius:var(--radius-lg); background:var(--surface-control); color:var(--text-primary); box-shadow:var(--shadow-pop); font-size:var(--text-xs); line-height:var(--lh-xs); overflow-wrap:anywhere; pointer-events:none; }
+.ds-tooltip-anchor { display:inline-flex; align-items:center; max-width:100%; } /* the tag size and the arrow: hover-tag.css */
+.ds-tooltip { position:fixed; z-index:100; width:max-content; max-width:min(280px, calc(100vw - var(--space-6))); padding:var(--space-3) var(--space-4); border:1px solid var(--line-hairline); border-radius:var(--radius-lg); background:var(--surface-control); color:var(--text-primary); box-shadow:var(--shadow-pop); font-size:var(--text-xs); line-height:var(--lh-xs); overflow-wrap:anywhere; pointer-events:none; }
 .ds-media-info { position:absolute; top:var(--space-2); left:var(--space-2); z-index:4; opacity:0; }
 :is(.ds-thumb,.ds-mediacard):is(:hover,:focus-within) .ds-media-info { opacity:1; }
 .ds-media-info .ds-iconbtn { background:var(--surface-control); }
@@ -1676,7 +1676,7 @@ button.ds-thumb__art:disabled { opacity: 0.45; cursor: not-allowed; }
 .ds-generate__estimate { margin-left: var(--space-1); font-size: var(--text-2xs); font-weight: inherit; opacity: .6; font-variant-numeric: tabular-nums; }
 .ds-resulttile__stage { margin-right: var(--space-1); color: var(--text-tertiary); }
 .ds-resulttile__stage::after { content: "·"; margin-left: var(--space-1); }
-.ds-resulttile__developbar { position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-3); opacity: 0; transform: translateY(6px); transition: opacity var(--dur-fast) var(--ease), transform var(--dur-med) var(--ease); }
+.ds-resulttile__developbar { position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-3); opacity: 0; transform: translateY(6px); transition: opacity var(--dur-fast) var(--ease), transform var(--dur-med) var(--ease); }
 .ds-resulttile:is(:hover, :focus-within) .ds-resulttile__developbar { opacity: 1; transform: none; }
 .ds-resulttile__developtext { transition: transform var(--dur-med) var(--ease); }
 .ds-resulttile:has(.ds-resulttile__developbar):is(:hover, :focus-within) .ds-resulttile__developtext { transform: translateY(calc(-1 * var(--space-5))); }
