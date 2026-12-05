@@ -7,7 +7,12 @@ import type {Control} from "./types";
 export const isOutOfMemory = (error?: string | null) =>
   !!error && /out of memory|OutOfMemoryError|allocation on device|not enough (gpu |video |graphics )?memory/i.test(error);
 
-type SizeControl = Pick<Control, "id" | "label" | "type" | "options" | "min" | "max">;
+/** The worker's words for this computer's memory (RAM + page file) running out while it loads a model: Windows refused
+ *  the reservation. Smaller settings do not help here (the weights are the same size); room does (server/commit-need.ts). */
+export const isComputerMemoryFailure = (error?: string | null) =>
+  !!error && /hostbuf_file_reader_read failed|paging file is too small|os error 1455|DefaultCPUAllocator: not enough memory|Cannot allocate memory/i.test(error);
+
+type SizeControl =Pick<Control, "id" | "label" | "type" | "options" | "min" | "max">;
 const RESOLUTION = /resolution|size|megapixel/i, DURATION = /duration|seconds|length/i;
 /** How much of the person's own clip to read (`source_seconds`): cutting it changes what they get back and saves no
  *  graphics memory, since those workflows make the clip window by window (`window_seconds`, `clip_seconds`). */

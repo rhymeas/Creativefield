@@ -2,6 +2,8 @@ import {readFileSync} from "node:fs";
 import path from "node:path";
 import type {CommitState} from "./commit-charge";
 export {commitState} from "./commit-charge";
+import {commitBook} from "./commit-need";
+export {commitBook} from "./commit-need";
 /* Memory guard for ComfyUI workers. It never touches how ComfyUI is started: it only reads /system_stats and /queue
    and calls /free. Runs start only while enough system RAM is free, and models are unloaded after a quiet spell.
    A Comfy Cloud worker keeps its own memory, so the guard sends it nothing at all. */
@@ -106,20 +108,23 @@ export async function freeIdleWorkerForMemory(call:Call,kind:WorkerKind="local")
 /** Tracks when each worker last had work and unloads its models once it has been empty for the idle window. */
 export class IdleUnloader {
   private lastBusy = new Map<string, number>();
-  private unloaded = new Set<string>();
+  private unloaded = new Map<string, number>();
   constructor(private readonly idleMs = IDLE_UNLOAD_MS, private readonly now = () => Date.now()) {}
   /** `hasOwnRuns` is true while ComfyField itself still has an unfinished run on this worker. `pressure` (commit nearly
-      used up on this computer) unloads an idle worker at once instead of after the idle window, and says so in the log. */
+      used up on this computer) unloads an idle worker at once instead of after the idle window, and says so in the log.
+      Under pressure an idle worker is freed again once a minute even after an earlier unload: a job sent to it by
+      another program between two checks refills it unseen (2026-12-04: 25 GB held while an H3 load failed,). */
   async check(workerId: string, call: Call, hasOwnRuns: boolean, kind: WorkerKind = "local", pressure = false): Promise<"busy" | "idle" | "unloaded"> {
     if (kind === "cloud") return "idle";
     const t = this.now();
     if (hasOwnRuns || (await queueBusy(call))) { this.lastBusy.set(workerId, t); this.unloaded.delete(workerId); return "busy"; }
     const since = this.lastBusy.get(workerId) ?? (this.lastBusy.set(workerId, t), t);
-    if ((!pressure && t - since < this.idleMs) || this.unloaded.has(workerId)) return "idle";
+    const freedAt = this.unloaded.get(workerId);
+    if ((!pressure && t - since < this.idleMs) || (freedAt !== undefined && (!pressure || t - freedAt < 60_000))) return "idle";
     const res = await call("/free", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ unload_models: true, free_memory: true }) });
     if (!res.ok) return "idle";
-    this.unloaded.add(workerId);
-    if (pressure && t - since < this.idleMs) console.log(`[memory] Windows commit nearly used up: unloaded idle worker ${workerId} now instead of after the idle window`);
+    this.unloaded.set(workerId, t);commitBook.unloaded(workerId);
+    if (pressure && (t - since < this.idleMs || freedAt !== undefined)) console.log(`[memory] Windows commit nearly used up: unloaded idle worker ${workerId} now instead of after the idle window`);
     return "unloaded";
   }
 }

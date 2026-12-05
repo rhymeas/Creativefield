@@ -54,12 +54,12 @@ import "./editor.css";
 import { channelPixels, type PreviewChannel } from "./channel-preview";
 import { reorderVisible } from "../../ds/dock-layout";
 import { useEditorDock } from "./editor-dock";
-import {DETAIL_TILE_PX, detailShare, featherTile, guardedPatch, MIN_DETAIL_SHARE, planQuickTiles, tileDetail, visibleDocumentRect, type QuickTile} from "./quick-upscale";
+import {DETAIL_TILE_PX, detailShare, featherTile, guardedPatch, MIN_DETAIL_SHARE, planQuickTiles, quickUpscaleSummary, tileDetail, visibleDocumentRect, type QuickTile} from "./quick-upscale";
 import {quickTileControls,tilePatch} from "./quick-upscale-tile";
 import {drawAnnotationFrames,prepareOverlay} from "./stage-overlay";
 import type {PreservationRecord} from "../../capabilities/edit-preservation";
 import {PrecisionReview,type PrecisionResult} from "./PrecisionReview";
-import {cancelReferenceEdit,finishReferenceEdit,referenceEditFor} from "../../team/reference-return";
+import {cancelReferenceEdit,finishReferenceEdit,openIterationStack,referenceEditFor} from "./canvas-return";
 import {BLANKS,BRUSH_STYLES,COLORS,SHORTCUT_GROUPS,type BrushStyle} from "./editor-presets";
 
 type Tool = "hand" | "move" | "brush" | "maskBrush" | "eraser" | "magicEraser" | "rect" | "lasso" | "wand" | "subject" | "crop" | "eyedropper" | "zoom";
@@ -514,7 +514,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
 
 
   useEffect(() => {
-    if (openAssetId && !hist) void addImage("Image", assetUrl(workspace.id, openAssetId));
+    if (openAssetId && !hist) void openIterationStack(workspace.id, openAssetId).catch(() => undefined).then((stack) => { if (!stack) return addImage("Image", assetUrl(workspace.id, openAssetId)); setHist((h0) => h0 ?? startHistory(stack)); refreshBitmaps(); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openAssetId]);
 
@@ -981,10 +981,11 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     }
     const result=blankCanvas(scaled.width,scaled.height),resultContext=result.getContext("2d")!;
     quickAbort.current=false;quickRun.current=null;setQuickTiles(tiles);setQuickSkipped([]);setQuickPreviews(new Array(tiles.length).fill(null));setQuickScale(factor);setUpscaling(true);setAiBusy("modify");setQuickProgress({done:0,total:tiles.length});
+    let finished=0,failure="";
     try{
       for(const [index,tile] of tiles.entries()){
-        if(!alive.current)return;
-        const source=blankCanvas(tile.source.w,tile.source.h);
+        if(quickAbort.current||!alive.current)break;
+        try{const source=blankCanvas(tile.source.w,tile.source.h);
         source.getContext("2d")!.drawImage(flat,tile.source.x,tile.source.y,tile.source.w,tile.source.h,0,0,tile.source.w,tile.source.h);
         // Detailed mode: the original's own texture decides. A tile that is nearly all flat colour is simply
         // enlarged (no model pass, nothing to invent, much faster); a mixed tile is guarded after the pass.
@@ -996,14 +997,13 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
           featherTile(patch,tile.feather*factor);
           resultContext.drawImage(patch,tile.source.x*factor,tile.source.y*factor);
           setQuickPreviews(current=>{const next=[...current];next[index]=patch;return next;});
-          setQuickProgress({done:index+1,total:tiles.length});
+          setQuickProgress({done:index+1,total:tiles.length});finished++;
           continue;
         }
         const asset=await uploadPng(source,"image",`quick-upscale-${Date.now()}-${index}.png`,undefined,true);
         const detailControls=quickTileControls(engine.manifest,engine===upscale,tile,factor);
         const done=await runAndWait(engine,{source_image:asset.id,...(contextId?{reference_image:contextId}:{})},detailControls,run=>{quickRun.current=run.id;});
-        if(quickAbort.current||!alive.current)return;
-        if(!done)return;
+        if(quickAbort.current||!alive.current||!done)break;
         if(done.state!=="succeeded"||!done.output_ids[0])throw new Error(done.error||"Quick upscale did not finish.");
         /* MiniMax rebuilds the tile at its 4 MP working size; the existing AI upscaler then takes
            that rebuilt detail to the real 2x/4x document resolution. */
@@ -1014,17 +1014,16 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
         featherTile(patch,tile.feather*factor);
         resultContext.drawImage(patch,tile.source.x*factor,tile.source.y*factor);
         setQuickPreviews(current=>{const next=[...current];next[index]=patch;return next;});
-        setQuickProgress({done:index+1,total:tiles.length});
+        setQuickProgress({done:index+1,total:tiles.length});finished++;
+        }catch(error){failure=(error as Error).message;break;}
       }
-      if(quickAbort.current)return;
+      /* Stopped or failed part-way: the tiles already finished are kept as the result layer (user 2026-12-04). */
+      if(!alive.current||!finished){if(failure)throw new Error(failure);return;}
       if(!liveDoc.current||imageSignature(liveDoc.current)!==signature)throw new Error("The image changed. The quick upscale was not applied.");
       const key=`bmp:quick-upscale:${crypto.randomUUID()}`;setBitmap(key,result);
-      setHist(old=>{
-        if(!old||imageSignature(old.present)!==signature)return old;
-        return commit(old,addAiResultLayer(scaled,key,"Quick upscale"));
-      });
+      setHist(old=>!old||imageSignature(old.present)!==signature?old:commit(old,addAiResultLayer(scaled,key,"Quick upscale")));
       requestAnimationFrame(()=>{const v=view.current;view.current={zoom:v.zoom/factor,x:v.x/factor,y:v.y/factor};applyView();});
-      thumbs.current.clear();refreshBitmaps();toast(`Quick upscale ${mode==="detail"?"detailed":"fast"} ${factor}× applied to the visible area (${tiles.length} tile${tiles.length===1?"":"s"}).`);
+      thumbs.current.clear();refreshBitmaps();toast(quickUpscaleSummary({mode,factor,finished,total:tiles.length,failure}));
     }catch(error){toast((error as Error).message);}
     finally{quickRun.current=null;if(alive.current){setUpscaling(false);setAiBusy(null);setQuickProgress(null);setQuickTiles([]);setQuickPreviews([]);}}
   }

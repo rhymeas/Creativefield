@@ -1,4 +1,4 @@
-/// <reference types="vite/client" />
+/// <reference path="../workflow-index.d.ts" />
 /* One source for a workflow's id and version: the manifest the server loads into the catalogue.
    A version bump in native-workflows/<pack>/manifest.json reaches every screen that queues that
    workflow, instead of leaving a typed-in version behind to fail as "Capability revision unavailable".

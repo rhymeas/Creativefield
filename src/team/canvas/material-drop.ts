@@ -8,8 +8,7 @@
  *     part and the object, and names the material, both at once.
  *  3. The drop: a holistic edit (manifest `provides: ["material-drop"]`, preferring Fibo 2.0 Edit so fur, thickness and
  *     bounce light render naturally across the full image; falling back to masked Qwen Image if only that is ready)
- *     applies the material onto the highlighted part. Texture scale tiles the material finer, or enlarges its middle,
- *     before it is sent. */
+ *     applies the material onto the highlighted part. */
 import {cropFor,maskBox,workSize,type Box} from "./crop-stitch";
 import {buildAllowMask,edt2d,maskBounds,seamlessCompositePixels,seamlessEdgeParams} from "../../image/seamless-composite";
 import type {CapabilityManifestV2} from "../../capabilities/types";
@@ -31,8 +30,6 @@ export {partMapFromPixels,partsAt,partPixels,partsInOrder,partBox,mapFromBlob,ty
 
 type Manifest=CapabilityManifestV2;
 export type DropContext={call:Call;workspaceId:string;projectId:string;threadId:string;ready:readonly Manifest[];workers:Worker[]};
-/** The scales Texture scale offers: finer tiles the material, larger enlarges its middle. */
-export const TEXTURE_SCALES=[{value:0.5,label:"Finer"},{value:1,label:"As dropped"},{value:2,label:"Larger"}] as const;
 
 /** The instruction the material edit runs on: the part by name, the material in the vision model's words when it gave
  *  them, the folds and light kept. In holistic mode (Fibo 2.0 Edit), @1 is the picture, @2 is the material swatch, and

@@ -43,7 +43,7 @@ import { member, HttpError } from "./auth";
 import { transaction } from "./db";
 import { hashToken, newId } from "./crypto";
 import type { DiskStore } from "./storage";
-import {hasRoomToStart,IdleUnloader,freeIdleWorkerForMemory,MIN_FREE_RAM_SHARE,ramNote,preferInstalledEncoder,commitState,commitLow} from "./memory-guard";
+import {hasRoomToStart,IdleUnloader,freeIdleWorkerForMemory,MIN_FREE_RAM_SHARE,ramNote,preferInstalledEncoder,commitState,commitLow,commitBook} from "./memory-guard";
 import { MediaProbeUnavailableError,probeVideo } from "./media";
 import {BackgroundMaskValidationError,assertBackgroundMaskRegions,fileSha256,inspectMaskCoverage,sourceLinkedMaskSchema,validateMaskPair,verifyMaskedOutput} from "./masked-media";
 import {EffectInputValidationError,verifyEffectInputs} from "./depth-video-admission";
@@ -419,14 +419,14 @@ export class ExecutionService {
                 this.watchDevelop(run,worker);
                 if(run.state==="pending"){
                   const call=(path:string,init?:RequestInit)=>this.fetch(worker,path,init);
-                  let room=usesGraphicsCard(worker)?await hasRoomToStart(call,undefined,workerKind(worker),onThisComputer(worker)?commitState:undefined):true;  // a worker without a graphics card loads no models
+                  let room=usesGraphicsCard(worker)?await hasRoomToStart(call,undefined,workerKind(worker),onThisComputer(worker)?commitState:undefined)&&(!onThisComputer(worker)||await commitBook.room(this.pool,run,worker.id,commitState)):true;  // a worker without a graphics card loads no models; one here also waits for its workflow's memory need (commit-need.ts)
                   if(!room&&!this.memoryReliefAttempted.has(worker.id)){
                     const result=await freeIdleWorkerForMemory(call,workerKind(worker));
                     if(result!=="busy")this.memoryReliefAttempted.add(worker.id);
-                    if(result==="freed")room=await hasRoomToStart(call,undefined,workerKind(worker),onThisComputer(worker)?commitState:undefined);
+                    if(result==="freed"){commitBook.unloaded(worker.id);room=await hasRoomToStart(call,undefined,workerKind(worker),onThisComputer(worker)?commitState:undefined)&&(!onThisComputer(worker)||await commitBook.room(this.pool,run,worker.id,commitState));}
                   }
                   if(!room){
-                    const note=await ramNote(call,workerKind(worker),undefined,onThisComputer(worker)?commitState:undefined);if(note)this.memoryNotes.set(run.id,note);
+                    const note=commitBook.note(run.id)??await ramNote(call,workerKind(worker),undefined,onThisComputer(worker)?commitState:undefined);if(note)this.memoryNotes.set(run.id,note);
                     if(!this.memoryWaiting.has(run.id)){this.memoryWaiting.add(run.id);await this.event(run.workspace_id,run.id,"pending",{waiting:"memory",detail:`Waiting for free memory (below ${Math.round(MIN_FREE_RAM_SHARE*100)} %)`}).catch(()=>{});}
                     continue;
                   }
@@ -488,7 +488,7 @@ export class ExecutionService {
     this.lastIdleCheck=Date.now();
     const all=(await this.pool.query("SELECT w.*, EXISTS(SELECT 1 FROM runs r WHERE r.workspace_id=w.workspace_id AND r.worker_id=w.id AND r.state IN ('pending','submitting','submission_unknown','queued','running','cancel_requested')) AS has_runs FROM workers w WHERE w.enabled=true OR w.kind='local'")).rows.filter((w:any)=>w.enabled||onThisComputer(w));  // a disabled (retired) ComfyUI on this computer unloads too
     for(const worker of all){
-      try{await this.idle.check(worker.id,(path,init)=>this.fetch(worker,path,init),worker.has_runs,workerKind(worker),onThisComputer(worker)&&commitLow(await commitState()));}catch{/* offline worker: nothing to unload */}  // commit nearly used up: idle workers here unload at once
+      try{await this.idle.check(worker.id,(path,init)=>this.fetch(worker,path,init),worker.has_runs,workerKind(worker),onThisComputer(worker)&&(commitLow(await commitState())||commitBook.waiting()));}catch{/* offline worker: nothing to unload */}  // commit nearly used up, or a run waits for its memory need: idle workers here unload at once (,)
       /* A job this ComfyUI still runs although its CreativeField run has ended (stopped, cancelled) is frozen: it holds the card. */
       if(onThisComputer(worker))try{
         const queue=await (await this.fetch(worker,"/queue")).json() as {queue_running?:any[][]};
@@ -943,7 +943,7 @@ export class ExecutionService {
       }
       await this.ingest(run,worker,entry);return;
     }
-    if(entry?.status?.status_str==="error") {await this.finish(run,"failed",workerFailureReason(entry)??"Worker execution failed");return;}
+    if(entry?.status?.status_str==="error") {const after=await commitBook.afterError(this.pool,run,worker.id,failure,onThisComputer(worker),()=>this.fetch(worker,"/free",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({unload_models:true,free_memory:true})}));if(after.retried){this.clearDevelop(run.id);return;}await this.finish(run,"failed",after.error??"Worker execution failed");return;}  // a first computer-memory failure is retried once (commit-need.ts)
     const pending=queue.queue_pending.some(x=>x[1]===run.remote_id),running=queue.queue_running.some(x=>x[1]===run.remote_id);
     if(run.state==="cancel_requested") {
       // Not queued, not running and not in history: the worker no longer has this prompt (for example after a

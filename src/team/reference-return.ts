@@ -3,6 +3,8 @@
    the screen change but never leaks into another tab.
    States: idle -> editing (ticket) -> applied (result) -> idle. "Back without changes" returns to idle. */
 
+import type { IterationLayer } from "./canvas/iterations";
+
 export type ReturnTicket = {
   slotKey: string;
   workspaceId: string;
@@ -13,6 +15,8 @@ export type ReturnTicket = {
   boardId?: string;
   itemId?: string;
   itemName?: string;
+  /** Opened from a Canvas picture that has iterations: the chain as layers, bottom to top (canvas/iterations.ts). */
+  layers?: IterationLayer[];
 };
 type ReturnResult = { slotKey: string; assetId: string; itemId?: string; mode?: "replace" | "copy" };
 
@@ -33,7 +37,7 @@ export function beginReferenceEdit(ticket: Omit<ReturnTicket, "createdAt">, s: S
 
 /** Double-click or Edit on a Canvas board image: remember the board item so FotoField can return straight back. */
 export function beginCanvasEdit(
-  ticket: { workspaceId: string; boardId: string; itemId: string; itemName?: string; sourceAssetId: string; returnHash?: string },
+  ticket: { workspaceId: string; boardId: string; itemId: string; itemName?: string; sourceAssetId: string; returnHash?: string; layers?: IterationLayer[] },
   s: Store | undefined = store(),
   now = Date.now(),
 ): void {
@@ -47,6 +51,7 @@ export function beginCanvasEdit(
     itemName: ticket.itemName,
     sourceAssetId: ticket.sourceAssetId,
     returnHash: ticket.returnHash ?? `canvas/${ticket.boardId}`,
+    ...(ticket.layers?.length ? { layers: ticket.layers } : {}),
   }, s, now);
 }
 

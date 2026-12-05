@@ -85,6 +85,9 @@ const base = (name: string, kind: Layer["kind"], src: string, w: number, h: numb
   x: doc.width / 2, y: doc.height / 2, scale, rotation: 0, flipX: false, brightness: 100, contrast: 100, saturation: 100,
 });
 
+/** An image layer centred in the document at `scale` (for stacks built in one go, such as Canvas iterations). */
+export const imageLayer = (doc: Doc, name: string, src: string, w: number, h: number, scale: number): Layer => base(name, "image", src, w, h, doc, scale);
+
 /** The first image defines the document; its longest side is capped so editing stays fast. */
 export function docFromImage(name: string, src: string, w: number, h: number): Doc {
   const k = Math.min(1, MAX_SIDE / Math.max(w, h));

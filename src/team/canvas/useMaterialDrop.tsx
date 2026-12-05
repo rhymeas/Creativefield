@@ -4,7 +4,6 @@
  *    it → the whole object), Shift+Tab narrows it; a pointer just off a thin part takes the nearest one;
  *  - letting go names the part and the material (vision model, once) and sends the drop; drops on one picture queue and
  *    build on each other (each uses the last result), and every waiting part pulses until its picture is made;
- *  - a drop's result can be sent again finer or larger (Texture scale).
  *  A picture's part map is made before anyone waits on it: a picture that lands on the board is read shortly after, and
  *  every picture in view as soon as a picture or a file is carried (nearest first, one after another). A drop's result
  *  keeps the part map of the picture it was made from (same shapes).
@@ -371,13 +370,6 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     for(const item of board.items)if(isMedia(item)&&item.drops?.[result.runId])return {owner:item,record:item.drops[result.runId]};
     return undefined;
   }
-  /** Send a drop again with the material finer or larger; the result lands beside the others. */
-  function rescale(result:MediaItem,scale:number){
-    const found=dropOf(result);if(!found)return;
-    const {owner,record}=found;
-    const prepared=preparedOf(record);
-    queue({...owner,assetId:record.source},undefined,async()=>prepared,record.material,scale,owner);
-  }
 
   /* A waiting drop: Enter applies it, Escape cancels it, Tab and Shift+Tab widen and narrow it, another carry replaces it. */
   /* Lit masks are made in the part worker (material-drop.ts partMaskUrl): until a new one is made, the last one lit on the
@@ -426,5 +418,5 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
       :<WorkbenchMaskOverlay key="analyzing" pending stage={{text:"Analyzing image"}}/>;
     return <>{waiting}{lit}</>;
   }
-  return {can,canColor,hovering:!!hover,waiting:pending.filter(p=>p.ghost),stop,prefetch,over,release,releaseColor,cancel:()=>{clearHoverRaf();hoverSnap.current=null;setHover(null);clearTimeout(pointTimer.current);pointAsk.current++;asked.current=null;},overlayFor,dropOf,rescale};
+  return {can,canColor,hovering:!!hover,waiting:pending.filter(p=>p.ghost),stop,prefetch,over,release,releaseColor,cancel:()=>{clearHoverRaf();hoverSnap.current=null;setHover(null);clearTimeout(pointTimer.current);pointAsk.current++;asked.current=null;},overlayFor,dropOf};
 }

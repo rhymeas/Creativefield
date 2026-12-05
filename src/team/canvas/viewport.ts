@@ -17,6 +17,14 @@ export function visibleItems<T extends Box&{id:string}>(items:readonly T[],rect:
   return items.filter(item=>keep.has(item.id)||meets(item,rect));
 }
 
+/** Whether a screen point is within `margin` px of a box (the material tray wakes only when a carried picture comes this close). */
+export function nearBox(box:{left:number;top:number;right:number;bottom:number},x:number,y:number,margin:number){
+  const dx=Math.max(box.left-x,0,x-box.right),dy=Math.max(box.top-y,0,y-box.bottom);
+  return Math.hypot(dx,dy)<=margin;
+}
+/** How close (screen px) a carried picture must come to the material tray before the tray offers to take it. */
+export const TRAY_WAKE_PX=40;
+
 /** Under this many screen pixels wide a card is seen from far (WorkbenchFar): its fields could not be read anyway. */
 export const FAR_PX=128;
 export const seenFar=(item:{w:number},zoom:number)=>item.w*zoom<FAR_PX;

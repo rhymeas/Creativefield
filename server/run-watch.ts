@@ -9,8 +9,10 @@
    A stalled job is cancelled on its worker (that one job, never a global interrupt), the worker unloads its models,
    and the run fails with a plain reason, so Try again works and the jobs queued behind it move on.
    Limits: CREATIVEFIELD_STALL_SILENT_MINUTES (default 20), CREATIVEFIELD_STALL_MAX_HOURS (default 3); 0 turns one off.
-   After a server restart every running job gets a fresh grace period (signs are kept in memory only). */
+   After a server restart every running job gets a fresh grace period (signs are kept in memory only).
+   A job that still shows signs of life but crawls far slower than usual is judged by run-pace.ts. */
 import { WebSocket } from "ws";
+import {pace as sharedPace,type PaceBook} from "./run-pace";
 
 export type DevelopFrame={preview:Buffer;contentType:"image/jpeg"|"image/png";value:number|null;max:number|null;node:string|null;seq:number;updatedAt:number};
 export const MAX_DEVELOP_PREVIEW_BYTES=4*1024*1024;
@@ -45,6 +47,7 @@ export function watchDevelopSocket(run:any,worker:any,develop:Map<string,Develop
       if(message?.type==="executing"&&data.node===null)done?.(run.id);  // this socket is this run's own (clientId = run id)
       if(message?.type!=="progress")return;
       const value=typeof data.value==="number"?data.value:null,max=typeof data.max==="number"?data.max:null,node=typeof data.node==="string"?data.node:null;
+      sharedPace.tick(run.id,node,value,max);  // pace per step, for crawl detection (run-pace.ts)
       const prior=develop.get(run.id);
       develop.set(run.id,prior?{...prior,value,max,node,updatedAt:Date.now()}:{preview:Buffer.alloc(0),contentType:"image/jpeg",value,max,node,seq:0,updatedAt:Date.now()});
       onUpdate?.(run.id);
@@ -84,15 +87,18 @@ export function stallVerdict({now,runningSince,lastSign,listening,limits}:{now:n
 /** Signs of life per run, kept in memory. The first look at a run starts its grace period. */
 export class StallWatch{
   private readonly signs=new Map<string,number>();
-  constructor(readonly limits:StallLimits=stallLimits(),private readonly clock:()=>number=Date.now){}
+  constructor(readonly limits:StallLimits=stallLimits(),private readonly clock:()=>number=Date.now,private readonly pace:PaceBook=sharedPace){}
   sign(runId:string){this.signs.set(runId,this.clock());}
   forget(runId:string){this.signs.delete(runId);}
-  /** The verdict for a run the worker reports as running. */
-  check(run:{id:string;updated_at?:Date|string|null},listening:boolean):string|null{
+  /** The verdict for a run the worker reports as running: silent, too long, or crawling (run-pace.ts). */
+  check(run:{id:string;updated_at?:Date|string|null;capability_id?:string;worker_id?:string;workspace_id?:string;invocation?:{controls?:Record<string,unknown>}},listening:boolean):string|null{
     const now=this.clock();
     if(!this.signs.has(run.id))this.signs.set(run.id,now);
     const since=run.updated_at?new Date(run.updated_at).getTime():now;
-    return stallVerdict({now,runningSince:Number.isFinite(since)?since:now,lastSign:this.signs.get(run.id)!,listening,limits:this.limits});
+    const stalled=stallVerdict({now,runningSince:Number.isFinite(since)?since:now,lastSign:this.signs.get(run.id)!,listening,limits:this.limits});
+    if(stalled)return stalled;
+    this.pace.attach(run);
+    return this.pace.verdict(run.id,now);
   }
 }
 

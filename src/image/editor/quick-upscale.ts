@@ -169,3 +169,12 @@ export function guardedPatch(source: HTMLCanvasElement, answer: HTMLCanvasElemen
   octx.drawImage(kept, 0, 0);
   return out;
 }
+
+/** What a quick upscale says when it ends. Finished tiles are always kept: a run stopped part-way or broken by a
+ *  failed tile still applies the tiles already upscaled, and says how many (user 2026-12-04). */
+export function quickUpscaleSummary(o: {mode: "fast" | "detail"; factor: number; finished: number; total: number; failure?: string}): string {
+  const tiles = (count: number) => `${count} tile${count === 1 ? "" : "s"}`;
+  if (o.finished >= o.total) return `Quick upscale ${o.mode === "detail" ? "detailed" : "fast"} ${o.factor}× applied to the visible area (${tiles(o.total)}).`;
+  const kept = `Kept the ${tiles(o.finished)} already upscaled (${o.finished} of ${o.total}).`;
+  return o.failure ? `${o.failure.replace(/\.?\s*$/, ".")} ${kept}` : `Quick upscale stopped. ${kept}`;
+}
