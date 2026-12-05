@@ -9,7 +9,7 @@ import { readFile } from "node:fs/promises";
 import { Readable } from "node:stream";
 import type { WebSocket } from "ws";
 import {FrozenJobs,StallWatch,stopStalled,watchDevelopSocket,type DevelopFrame} from "./run-watch";
-import {restartFrozenWorker} from "./worker-restart";import {afterWorkerError,brokenWorkers} from "./broken-worker";
+import {restartFrozenWorker} from "./worker-restart";import {afterWorkerError,brokenWorkers} from "./broken-worker";import {workerBreaker} from "./worker-breaker";
 import {jobFeedRoutes} from "./job-feed";
 import {developRoutes} from "./develop-routes";
 import {onThisComputer,usesGraphicsCard,laneDecision,localQueueState,gpuLaneEnabled,modelFamily,familyChanged,GPU_BUSY_STATES,GPU_BUSY_STALE_MINUTES} from "./gpu-lane";
@@ -417,7 +417,7 @@ export class ExecutionService {
             for(const run of runs) {
               try {
                 this.watchDevelop(run,worker);
-                if(run.state==="pending"){
+                if(run.state==="pending"){if(await workerBreaker.stopsPending(this.pool,run,worker,path=>this.fetch(worker,path)))continue;  // a broken or silent worker gets no run (worker-breaker.ts)
                   const call=(path:string,init?:RequestInit)=>this.fetch(worker,path,init);
                   let room=usesGraphicsCard(worker)?await hasRoomToStart(call,undefined,workerKind(worker),onThisComputer(worker)?commitState:undefined)&&(!onThisComputer(worker)||await commitBook.room(this.pool,run,worker.id,commitState)):true;  // a worker without a graphics card loads no models; one here also waits for its workflow's memory need (commit-need.ts)
                   if(!room&&!this.memoryReliefAttempted.has(worker.id)){
@@ -434,7 +434,7 @@ export class ExecutionService {
                   this.memoryWaiting.delete(run.id);this.memoryNotes.delete(run.id);
                   this.memoryReliefAttempted.delete(worker.id);
                   await this.submit(run,worker);
-                } else await this.reconcile(run,worker);
+                } else if(!(await workerBreaker.closesUnknown(this.pool,run,worker)))await this.reconcile(run,worker);
               }
               catch { /* Offline workers retain durable state for the next reconciliation. */ }
             }

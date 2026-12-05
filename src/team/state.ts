@@ -11,6 +11,8 @@ export function workerReadiness(manifest:CapabilityManifestV2,worker:Worker,now=
   const route=(worker as {kind?:string}).kind==="cloud"&&manifest.routes.some(r=>r.id==="cloud")?"cloud":"local";
   // A plan that may not submit runs makes every pack unavailable there, with Comfy's own reason.
   const blocked=inventory as {canSubmit?:boolean;submitBlockedReason?:string};
+  // The server stopped sending runs to it (server/worker-breaker.ts): offline, with the reason and what to do.
+  if(worker.breaker&&(worker.breaker.state==="broken"||worker.breaker.state==="unreachable"))return {state:"offline" as const,reasons:[worker.breaker.reason??"This worker is not taking runs right now."],missing:[]};
   if(blocked.canSubmit===false)return {state:"credentials_required" as const,reasons:[/free tier/i.test(blocked.submitBlockedReason??"")?"Your Comfy plan can't run jobs from CreativeField: Comfy allows API keys on paid plans only. Upgrade your Comfy plan to render here.":blocked.submitBlockedReason??"This Comfy Cloud plan does not allow runs from other apps."],missing:[]};
   return capabilityReadiness(manifest,route,{...inventory,online:worker.enabled&&fresh&&inventory.online},presetId);
 }

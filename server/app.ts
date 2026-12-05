@@ -22,6 +22,7 @@ import {microphoneRoutes} from "./microphone-routes";
 import {editorDocumentRoutes} from "./editor-documents";
 import { resourceRoutes } from "./resources";
 import { startUsageSampler, usageRoutes } from "./usage";
+import { readWindows, restartRoutes, startRestartWatch } from "./windows-leak";
 import {maskedMediaRoutes} from "./masked-routes";
 import {maskCorrectionRoutes} from "./mask-correction";
 import { executionRoutes } from "./execution";
@@ -86,6 +87,7 @@ import { startGuestCleanup } from "./guest-cleanup";
 import type {ChatgptNative} from './chatgpt-native';
 import {ExportProfileError,exportProfile,exportReadiness,exportVideo,type ExportResult} from "./export-profiles";
 import {managedLocalComfyFamily,managedLocalComfyOrigin,startLocalComfy,type LocalComfyStarter} from "./local-comfy-start";
+import {workerBreaker} from "./worker-breaker";
 
 export const workspaceParam = z.object({ workspaceId: z.uuid() });
 export const idParam = workspaceParam.extend({ id: z.uuid() });
@@ -274,14 +276,16 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
     /* Name then id, never the storage order: probing a worker rewrites its row, and without an
        ORDER BY the list came back in a different order after a probe, so the worker cards swapped
        places between two visits of the same screen. */
-    return (await pool.query("SELECT id,name,origin,kind,enabled,checked_at,inventory FROM workers WHERE workspace_id=$1 ORDER BY name,id", [workspaceId])).rows.map(worker=>{
+    return Promise.all((await pool.query("SELECT id,workspace_id,name,origin,kind,enabled,checked_at,inventory FROM workers WHERE workspace_id=$1 ORDER BY name,id", [workspaceId])).rows.map(async ({workspace_id,...worker})=>{
       const managedFamily=config.localSingleUser&&worker.kind==="local"&&worker.enabled?managedLocalComfyFamily(worker.origin):undefined;
       /* Also the ComfyUI this person confirmed or connected (any port, Desktop included). */
       const remembered=config.localSingleUser&&worker.kind==="local"&&worker.enabled&&!!savedInstall(worker.origin);
       /* The default starter needs a configured folder or script; without one, Start would do nothing. */
       const configured=managedFamily==="hyperflow"||(managedFamily==="default"&&!!(process.env.COMFY_HOME?.trim()||process.env.COMFYFIELD_COMFY_START_SCRIPT?.trim()));
-      return {...worker,can_start:configured||remembered,...(managedFamily?{managed_family:managedFamily}:{})};
-    });
+      /* A worker the breaker stopped (worker-breaker.ts) reads offline with its reason, so the composer picks another. */
+      const {state,reason}=await workerBreaker.status(pool,{...worker,workspace_id});
+      return {...worker,can_start:configured||remembered,...(managedFamily?{managed_family:managedFamily}:{}),breaker:{state,...(reason?{reason}:{})}};
+    }));
   });
   app.post(`${base}/workers`, async request => {
     const { workspaceId } = workspaceParam.parse(request.params); await member(pool, request, workspaceId, "admin");
@@ -488,6 +492,8 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   await threadRoutes(app,pool);
   /* The opt-in performance view (LATER-2988): runs' measured peaks and each worker's live numbers. */
   await usageRoutes(app,pool,id=>catalogue.find(b=>b.manifest.id===id)?.manifest.title);const usageSampler=startUsageSampler(pool);app.addHook("onClose",async()=>usageSampler.close());
+  /* Restart warning: Windows memory no program owns (windows-leak.ts); never read inside the test runner. */
+  const restartWatch=startRestartWatch(pool,process.env.VITEST?async()=>null:readWindows);app.addHook("onClose",async()=>restartWatch.close());await restartRoutes(app,pool,restartWatch);
   await boardRoutes(app,pool);
   await phoneUploadRoutes(app,pool,config);
   await videoFrameInspectionRoutes(app,pool,store);

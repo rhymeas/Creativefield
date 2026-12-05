@@ -7,6 +7,7 @@ import {CLOUD_PLAN_LINE} from "./CloudRunDialog";
 import type {CloudAccountFacts} from "./CloudSignIn";
 import type {AccountAction,AccountNavigation} from "./navigation";
 import {PerformanceMeter,usePerformanceSetting} from "./performance";
+import {RestartNotice} from "./restart-notice";
 
 /** The person's workspace mode: saved on the server, remembered in this browser for the first paint.
  *  Only the navigation model reads it; screens never do. */
@@ -44,7 +45,8 @@ export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMe
     "sign-out":{id:"out",label:"Sign out",icon:<LogOut size={14}/>,onSelect:onSignOut},
   };
   /* The opt-in performance meter (DS rule 85) places itself at the bottom right (performance.tsx). */
-  return <><PerformanceMeter workspaceId={workspace.id} userId={user.id}/><UserMenu
+  /* The restart warning (restart-notice.tsx) goes to the problem bar on every screen, the meter on or off. */
+  return <><PerformanceMeter workspaceId={workspace.id} userId={user.id}/><RestartNotice workspaceId={workspace.id}/><UserMenu
     initials={name.slice(0,1).toUpperCase()}
     name={name}
     meta={account?.connected
