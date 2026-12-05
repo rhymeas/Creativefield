@@ -6,6 +6,7 @@ import type { CatalogueControls } from "../ui/CapabilityCatalogue";
 import type { ComfyLibrary } from "../capabilities/types";
 import {assessHardware,gib} from "../capabilities/hardware";
 import { workspacePath, type Call, type Worker, type Workspace } from "./api";
+import { workerHealth } from "./state";
 import { groupModels, groupNodes, libraryFilters, modelRole as modelRoleFor, nodeRole as nodeRoleFor, type LibraryFilter, type LibraryRole } from "./comfy-library-roles";
 import { libraryProblem } from "./problems";
 import "./comfy-library.css";
@@ -101,6 +102,9 @@ export function ComfyLibraryPanel({ workspace, workers, call, controls, onWorker
   const ready = !!worker && !!library && library.online && !error;
   /** A partly read library is said in everyday words, and its code waits behind Details. */
   const libraryNote = library ? libraryProblem(library.issues, { address: worker?.origin }) : null;
+  /** Broken, restarting or given up (the server's breaker and the worker's supervisor): said once, in the one problem place. */
+  const health = workerHealth(worker);
+  const healthNote = health?.tone === "warn" && <Notice priority={40} title={health.title}>{health.text}</Notice>;
 
   /** An empty list is undone by the search that emptied it, or by one more read of the worker. */
   const emptyAction = needle && controls?.onClearQuery
@@ -164,6 +168,9 @@ export function ComfyLibraryPanel({ workspace, workers, call, controls, onWorker
     if (!enabled.length) return { title: "No ComfyUI worker yet", text: "Add the address of a ComfyUI server and check it. Its models and nodes then appear here without extra configuration.", action: onWorkerSettings ? <Button variant="secondary" onClick={onWorkerSettings}>Open worker settings</Button> : undefined };
     if (!library) return { title: "Reading the ComfyUI library", text: "The selected worker is answering. Models and nodes appear as they arrive.", reading: true };
     if (launchRequested) return { title: "ComfyUI is starting", text: "Check again when ComfyUI has finished loading; this list then fills on its own.", action: <Button variant="secondary" disabled={!!task} onClick={() => void checkWorker()}>{task === "probe" ? "Checking…" : "Check again"}</Button> };
+    // Its supervisor restarts it, or gave up: say that instead of asking the person to check the connection.
+    if (health?.label === "Restarting") return { title: "ComfyUI is restarting", text: "Its supervisor starts it again by itself; models and nodes load as soon as it answers.", reading: true };
+    if (health?.label === "Needs a restart") return { title: "ComfyUI is stopped", text: "Its supervisor stopped restarting it. Restart that computer or check its graphics driver, then start the supervisor again." };
     if (worker?.can_start) return { title: "ComfyUI is offline", text: "Start ComfyUI here; its models and nodes load as soon as it answers.", action: <Button variant="secondary" disabled={!!task} onClick={() => void startWorker()}>{task === "start" ? "Starting…" : "Start ComfyUI"}</Button> };
     return { title: "ComfyUI is not answering", text: "Check the connection; its models and nodes load as soon as the worker answers.", action: <Button variant="secondary" disabled={!!task} onClick={() => void checkWorker()}>{task === "probe" ? "Checking…" : "Check connection"}</Button> };
   }
@@ -171,7 +178,7 @@ export function ComfyLibraryPanel({ workspace, workers, call, controls, onWorker
   const bar = <Toolbar className="cf-library__bar">
     {library?.online && <SegmentedTabs quiet label="Library sections" value={filter} onChange={setFilter} items={libraryFilters} />}
     <div className="cf-library__end">
-      {library && <StatusText tone={library.online ? "ok" : "warn"}>{library.online ? "Online" : "Offline"}</StatusText>}
+      {library && <StatusText tone={health?.tone ?? (library.online ? "ok" : "warn")}>{health?.label ?? (library.online ? "Online" : "Offline")}</StatusText>}
       {library && <InfoButton title="ComfyUI library details">
         <Meta parts={[`${library.nodes.length} nodes`, `${fileCount} models`, library.version ? `ComfyUI ${library.version}` : "Version unknown"]} />
         <Meta parts={[...(library.hardware?.devices.map(d=>`${d.name} · GPU memory ${gib(d.vramTotal)} total / ${gib(d.vramFree)} free`)??[]),`System RAM ${gib(library.hardware?.ramTotal)} total / ${gib(library.hardware?.ramFree)} free`]}/>
@@ -189,6 +196,7 @@ export function ComfyLibraryPanel({ workspace, workers, call, controls, onWorker
     const state = notReadyState();
     return <div className="cf-library">
       {bar}
+      {healthNote}
       <div className="cf-library__stage">
         {!!enabled.length && workerChoice}
         <EmptyState
@@ -204,6 +212,7 @@ export function ComfyLibraryPanel({ workspace, workers, call, controls, onWorker
 
   return <div className="cf-library">
     {bar}
+    {healthNote}
     {workerChoice}
     {library?.online && <>
       {/* A hardware tier is advice, not a failure: it stays a quiet hint (rule 30), and its full

@@ -17,6 +17,7 @@
 import type {Pool} from "pg";
 import {commitBook} from "./commit-need";
 import {restartFrozenWorker} from "./worker-restart";
+import {requestRestart, restartedSince, supervised} from "./worker-supervised";
 
 /** The worker's words for a process that stays broken until it is restarted: the hardware video encoder no longer
  *  opens (the CUDA context behind it is gone), or CUDA reports a sticky error that ends every later kernel. */
@@ -34,6 +35,7 @@ export function brokenWorkerReason(failure: string): string {
 type Run = {id: string; workspace_id: string; capability_id: string};
 type Worker = {id: string; origin: string};
 type Deps = {restart?: (origin: string) => Promise<string>; answers?: (origin: string) => Promise<boolean>; busy?: (origin: string) => Promise<boolean>;
+  supervisor?: {supervised: (id: string) => boolean; ask: (id: string, after: string, reason: string) => void; restarted: (id: string) => boolean};
   wait?: (ms: number) => Promise<unknown>; now?: () => number};
 
 const answersAt = async (origin: string) => {
@@ -79,7 +81,18 @@ export class BrokenWorkers {
   private async restart(worker: Worker, run: Run) {
     const restart = this.deps.restart ?? restartFrozenWorker, answers = this.deps.answers ?? answersAt, busy = this.deps.busy ?? busyAt;
     const wait = this.deps.wait ?? (ms => new Promise(resolve => setTimeout(resolve, ms))), now = this.deps.now ?? Date.now;
+    const supervisor = this.deps.supervisor ?? {supervised, ask: requestRestart, restarted: restartedSince};
     try {
+      if (supervisor.supervised(worker.id)) {
+        // Its supervisor owns restarts (worker-supervised.ts): ask it, and hold until it reports a restart.
+        supervisor.ask(worker.id, run.id, "The worker broke on a run (broken-worker.ts).");
+        console.log(`[worker] run ${run.id} (${run.capability_id}) hit a broken worker at ${worker.origin}: restart asked of its supervisor`);
+        const until = now() + RESTART_WAIT_MS;
+        while (now() < until && !supervisor.restarted(worker.id)) await wait(POLL_MS);
+        while (now() < until && !(await answers(worker.origin))) await wait(POLL_MS);
+        console.log(`[worker] ${worker.origin} ${now() < until ? "was restarted by its supervisor" : `was not restarted by its supervisor in ${RESTART_WAIT_MS / 60_000} min`}; its runs go on`);
+        return;
+      }
       const outcome = await busy(worker.origin) ? "not restarted: another job runs or waits on it"
         : await restart(worker.origin).catch(error => `not restarted: ${error instanceof Error ? error.message : String(error)}`);
       console.log(`[worker] run ${run.id} (${run.capability_id}) hit a broken worker at ${worker.origin}: ${outcome}`);

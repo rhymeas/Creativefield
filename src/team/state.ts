@@ -16,6 +16,16 @@ export function workerReadiness(manifest:CapabilityManifestV2,worker:Worker,now=
   if(blocked.canSubmit===false)return {state:"credentials_required" as const,reasons:[/free tier/i.test(blocked.submitBlockedReason??"")?"Your Comfy plan can't run jobs from CreativeField: Comfy allows API keys on paid plans only. Upgrade your Comfy plan to render here.":blocked.submitBlockedReason??"This Comfy Cloud plan does not allow runs from other apps."],missing:[]};
   return capabilityReadiness(manifest,route,{...inventory,online:worker.enabled&&fresh&&inventory.online},presetId);
 }
+/** A worker's health beyond online and offline: the server's breaker and the worker's supervisor
+ *  (server/worker-breaker.ts, server/worker-heartbeat.ts). Undefined while there is nothing more to say. */
+export function workerHealth(worker?:Worker):{label:string;tone:"warn"|"active";title:string;text:string}|undefined{
+  if(!worker)return;
+  const name=worker.name||"This worker",supervisor=worker.supervisor,breaker=worker.breaker;
+  if(supervisor?.state==="given_up")return {label:"Needs a restart",tone:"warn",title:`${name} needs a restart by hand`,text:supervisor.reason??"Its supervisor restarted ComfyUI three times in 15 minutes and stopped trying."};
+  if(supervisor?.state==="restarting")return {label:"Restarting",tone:"active",title:`${name} is restarting`,text:supervisor.reason??"Its supervisor restarts ComfyUI; runs go on once it answers."};
+  if(breaker?.state==="broken")return {label:"Broken",tone:"warn",title:`${name} gets no runs for now`,text:breaker.reason??"Its last two runs failed the same way. Restart its ComfyUI, then try again."};
+  return;
+}
 export function soleReadyWorker(manifest:CapabilityManifestV2,workers:Worker[],presetId?:string):string {
   const available=workers.filter(w=>workerReadiness(manifest,w,undefined,presetId).state==="ready");
   return available.length===1?available[0].id:"";

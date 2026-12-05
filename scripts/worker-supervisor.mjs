@@ -1,0 +1,119 @@
+#!/usr/bin/env node
+/* Worker supervisor: keeps one ComfyUI worker running on its own computer and reports to the app
+   ( pass 2). The decisions are scripts/supervisor-machine.mjs; this file only carries them out.
+
+   node scripts/worker-supervisor.mjs --app https://www.creativefield.app --worker <worker id> \
+        --comfy http://127.0.0.1:8188 [--token-file <path> | token in CREATIVEFIELD_WORKER_TOKEN] -- <ComfyUI command ...>
+
+   - Starts the command and owns that process; restarts it when it exits, stops answering, or the app asks
+     (backoff 10 s / 30 s / 90 s, at most 3 restarts in 15 minutes, then it stops trying and says so).
+   - Every HEARTBEAT_MS it reports to the app, outbound only (no open port needed at home). The token file is read
+     again each time, so a token the app renews is picked up without a restart. On this computer the app writes
+     .comfyfield/worker-tokens/<worker id>.token by itself.
+   - Never matches error text: the app decides when a worker is broken and says so in the heartbeat answer. */
+import {spawn, execFile} from "node:child_process";
+import {readFileSync, existsSync, appendFileSync, mkdirSync} from "node:fs";
+import path from "node:path";
+import {fileURLToPath} from "node:url";
+import {initial, step} from "./supervisor-machine.mjs";
+
+const HEARTBEAT_MS = Number(process.env.SUPERVISOR_HEARTBEAT_MS ?? 30_000);
+const PROBE_MS = Number(process.env.SUPERVISOR_PROBE_MS ?? 5_000);
+const VERSION = "1";
+
+export function parseArgs(argv) {
+  const split = argv.indexOf("--"), own = split < 0 ? argv : argv.slice(0, split), command = split < 0 ? [] : argv.slice(split + 1);
+  const value = name => { const at = own.indexOf(`--${name}`); return at >= 0 ? own[at + 1] : undefined; };
+  const options = {app: value("app"), worker: value("worker"), comfy: value("comfy"), tokenFile: value("token-file"), log: value("log"), command};
+  const missing = ["app", "worker", "comfy"].filter(name => !options[name]);
+  if (missing.length || !command.length) throw new Error(`Missing ${[...missing.map(m => `--${m}`), ...(command.length ? [] : ["-- <ComfyUI command>"])].join(", ")}`);
+  options.tokenFile ??= path.resolve(process.env.COMFYFIELD_HOME?.trim() || ".comfyfield", "worker-tokens", `${options.worker}.token`);
+  return options;
+}
+
+function readToken(options) {
+  if (process.env.CREATIVEFIELD_WORKER_TOKEN?.trim()) return process.env.CREATIVEFIELD_WORKER_TOKEN.trim();
+  return existsSync(options.tokenFile) ? readFileSync(options.tokenFile, "utf8").trim() : "";
+}
+
+export function runSupervisor(options, deps = {}) {
+  const now = deps.now ?? Date.now, log = deps.log ?? (line => {
+    const text = `${new Date().toISOString()} ${line}`;
+    console.log(text);
+    if (options.log) { mkdirSync(path.dirname(options.log), {recursive: true}); appendFileSync(options.log, `${text}\n`); }
+  });
+  let state = initial(now()), child = null, stopping = false, closed = false;
+  const timers = [];
+
+  const start = () => {
+    const [command, ...args] = options.command;
+    child = spawn(command, args, {stdio: "ignore", windowsHide: true, shell: process.platform === "win32" && /\.(cmd|bat|ps1)$/i.test(command)});
+    const mine = child;
+    log(`[supervisor] started ComfyUI (pid ${mine.pid})`);
+    mine.on("exit", code => { if (child === mine) child = null; if (!closed) apply({type: "exited", code, now: now()}); });
+    mine.on("error", error => log(`[supervisor] could not start ComfyUI: ${error.message}`));
+    apply({type: "started", now: now()}, true);
+  };
+  const stop = () => new Promise(resolve => {
+    const target = child;
+    if (!target?.pid) return resolve();
+    log(`[supervisor] stopping ComfyUI (pid ${target.pid})`);
+    target.once("exit", () => resolve());
+    if (process.platform === "win32") execFile("taskkill", ["/PID", String(target.pid), "/T", "/F"], () => {});
+    else { try { process.kill(target.pid, "SIGTERM"); } catch { resolve(); } }
+    setTimeout(resolve, 15_000).unref?.();
+  });
+
+  function apply(event, quiet = false) {
+    const before = state.phase, {state: next, actions} = step(state, event);
+    state = next;
+    if (state.phase !== before && !quiet) log(`[supervisor] ${before} -> ${state.phase}${state.reason && state.phase !== "running" ? `: ${state.reason}` : ""}`);
+    if (state.phase !== before) void beat();
+    for (const action of actions) {
+      if (action.type === "stop") { stopping = true; void stop().finally(() => { stopping = false; }); }
+      if (action.type === "start" && !stopping) start();
+      if (action.type === "start" && stopping) setTimeout(() => apply({type: "tick", now: now()}), 1_000);
+    }
+  }
+
+  async function probe() {
+    let answering = false;
+    try { answering = (await fetch(`${options.comfy}/system_stats`, {signal: AbortSignal.timeout(3_000)})).ok; } catch {}
+    apply({type: "probe", answering, now: now()});
+    apply({type: "tick", now: now()});
+  }
+
+  async function beat() {
+    const token = readToken(options);
+    if (!token) { log(`[supervisor] no token at ${options.tokenFile}; heartbeat skipped`); return; }
+    try {
+      const response = await fetch(`${options.app.replace(/\/$/, "")}/api/v1/worker-heartbeat`, {
+        method: "POST", signal: AbortSignal.timeout(10_000),
+        headers: {"content-type": "application/json", authorization: `Bearer ${token}`, origin: new URL(options.app).origin},
+        body: JSON.stringify({state: state.phase, comfy: {alive: !!child, answering: state.phase === "running"}, restarts: state.restarts, ...(state.reason ? {reason: state.reason.slice(0, 300)} : {}), version: VERSION}),
+      });
+      if (!response.ok) { log(`[supervisor] heartbeat answered ${response.status}`); return; }
+      const answer = await response.json();
+      if (answer.restart) apply({type: "signal", after: answer.restart.after, reason: answer.restart.reason, now: now()});
+    } catch (error) { log(`[supervisor] heartbeat failed: ${error instanceof Error ? error.message : error}`); }
+  }
+
+  start();
+  timers.push(setInterval(() => void probe(), PROBE_MS), setInterval(() => void beat(), HEARTBEAT_MS));
+  void beat();
+  return {
+    state: () => state,
+    close: async () => { closed = true; for (const timer of timers) clearInterval(timer); await stop(); },
+  };
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    const supervisor = runSupervisor(parseArgs(process.argv.slice(2)));
+    const quit = () => void supervisor.close().then(() => process.exit(0));
+    process.on("SIGINT", quit); process.on("SIGTERM", quit);
+  } catch (error) {
+    console.error(`[supervisor] ${error instanceof Error ? error.message : error}`);
+    process.exit(2);
+  }
+}

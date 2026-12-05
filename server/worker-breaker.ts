@@ -74,6 +74,9 @@ export class WorkerBreaker {
   private trials = new Map<string, {run: string; after: string}>();
   constructor(private readonly deps: Deps = {}) {}
 
+  /** A new process was seen after this failed run (its supervisor restarted it, worker-heartbeat.ts): runs go to it again. */
+  markRestarted(worker: {workspace_id: string; id: string}, failedRunId: string) { this.restarted.set(`${worker.workspace_id}:${worker.id}`, failedRunId); }
+
   /** The worker's last two finished runs that reached it (runs this breaker failed never did); index runs_worker_recent. */
   private async finished(pool: Pool, worker: Worker): Promise<Finished[]> {
     return (await pool.query("SELECT id,state,error,remote_id,updated_at FROM runs WHERE workspace_id=$1 AND worker_id=$2 AND state IN ('succeeded','failed') AND remote_id IS NOT NULL ORDER BY updated_at DESC LIMIT 2",

@@ -6,6 +6,7 @@
    - any other ComfyUI with the exact command line it runs with now (read from the operating system before it is
      stopped), so flags someone started it with (for example --cache-lru 16) stay.
    Windows only for now; elsewhere the run's reason says to restart it. */
+import {supervisedOrigin} from "./worker-supervised";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
@@ -83,6 +84,7 @@ export async function restartFrozenWorker(origin: string, env: NodeJS.ProcessEnv
   let url: URL;
   try { url = new URL(origin); } catch { return "not restarted: invalid address"; }
   if (env.LOCAL_SINGLE_USER !== "1" || !LOOPBACK.has(url.hostname)) return "not restarted: only a ComfyUI on this computer is restarted";
+  if (supervisedOrigin(origin, now)) return "not restarted: its supervisor owns its restarts (worker-supervised.ts)";
   if (process.platform !== "win32") return "not restarted: restart it by hand on this system";
   if (now - (restarted.get(url.origin) ?? 0) < RESTART_GAP_MS) return "not restarted: it was restarted less than 15 minutes ago";
   const port = url.port || "80", found = await workerProcess(port);

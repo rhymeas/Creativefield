@@ -11,6 +11,7 @@
    Only on this computer (LOCAL_SINGLE_USER=1, loopback, Windows), only an enabled worker (disable it to keep it off), only
    one that answered within the last day (a worker left off for days stays off), at most once in 15 minutes, and not
    again after three starts that did not bring it back, until it answers once more. Every start is said in the log. */
+import {supervisedOrigin} from "./worker-supervised";
 import { existsSync, readFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -84,6 +85,8 @@ export class WorkerReviver {
       }
       return undefined;
     }
+    /* A worker with a supervisor of its own (worker-supervised.ts) is started again by it, never twice. */
+    if (supervisedOrigin(worker.origin)) return undefined;
     const method = (this.deps.method ?? startMethod)(worker.origin, env), now = (this.deps.now ?? Date.now)(), last = this.starts.get(origin);
     const refusal = reviveRefusal({ worker, env, platform: this.deps.platform ?? process.platform, now, lastStart: last?.at, starts: last?.count ?? 0, startable: !!method });
     if (refusal) return undefined;

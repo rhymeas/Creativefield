@@ -88,6 +88,7 @@ import type {ChatgptNative} from './chatgpt-native';
 import {ExportProfileError,exportProfile,exportReadiness,exportVideo,type ExportResult} from "./export-profiles";
 import {managedLocalComfyFamily,managedLocalComfyOrigin,startLocalComfy,type LocalComfyStarter} from "./local-comfy-start";
 import {workerBreaker} from "./worker-breaker";
+import {heartbeatRoutes, supervisorView, writeLocalTokens} from "./worker-heartbeat";
 
 export const workspaceParam = z.object({ workspaceId: z.uuid() });
 export const idParam = workspaceParam.extend({ id: z.uuid() });
@@ -276,7 +277,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
     /* Name then id, never the storage order: probing a worker rewrites its row, and without an
        ORDER BY the list came back in a different order after a probe, so the worker cards swapped
        places between two visits of the same screen. */
-    return Promise.all((await pool.query("SELECT id,workspace_id,name,origin,kind,enabled,checked_at,inventory FROM workers WHERE workspace_id=$1 ORDER BY name,id", [workspaceId])).rows.map(async ({workspace_id,...worker})=>{
+    return Promise.all((await pool.query("SELECT id,workspace_id,name,origin,kind,enabled,checked_at,inventory,heartbeat,heartbeat_at FROM workers WHERE workspace_id=$1 ORDER BY name,id", [workspaceId])).rows.map(async ({workspace_id,heartbeat,heartbeat_at,...worker})=>{
       const managedFamily=config.localSingleUser&&worker.kind==="local"&&worker.enabled?managedLocalComfyFamily(worker.origin):undefined;
       /* Also the ComfyUI this person confirmed or connected (any port, Desktop included). */
       const remembered=config.localSingleUser&&worker.kind==="local"&&worker.enabled&&!!savedInstall(worker.origin);
@@ -284,7 +285,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
       const configured=managedFamily==="hyperflow"||(managedFamily==="default"&&!!(process.env.COMFY_HOME?.trim()||process.env.COMFYFIELD_COMFY_START_SCRIPT?.trim()));
       /* A worker the breaker stopped (worker-breaker.ts) reads offline with its reason, so the composer picks another. */
       const {state,reason}=await workerBreaker.status(pool,{...worker,workspace_id});
-      return {...worker,can_start:configured||remembered,...(managedFamily?{managed_family:managedFamily}:{}),breaker:{state,...(reason?{reason}:{})}};
+      return {...worker,can_start:configured||remembered,...(managedFamily?{managed_family:managedFamily}:{}),breaker:{state,...(reason?{reason}:{})},...(supervisorView(heartbeat,heartbeat_at)?{supervisor:supervisorView(heartbeat,heartbeat_at)}:{})};
     }));
   });
   app.post(`${base}/workers`, async request => {
@@ -493,7 +494,9 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   /* The opt-in performance view (LATER-2988): runs' measured peaks and each worker's live numbers. */
   await usageRoutes(app,pool,id=>catalogue.find(b=>b.manifest.id===id)?.manifest.title);const usageSampler=startUsageSampler(pool);app.addHook("onClose",async()=>usageSampler.close());
   /* Restart warning: Windows memory no program owns (windows-leak.ts); never read inside the test runner. */
-  const restartWatch=startRestartWatch(pool,process.env.VITEST?async()=>null:readWindows);app.addHook("onClose",async()=>restartWatch.close());await restartRoutes(app,pool,restartWatch);
+  const restartWatch=startRestartWatch(pool,process.env.VITEST||!config.localSingleUser?async()=>null:readWindows);/* host memory is this person's computer only: a team server never reads or shows it */app.addHook("onClose",async()=>restartWatch.close());await restartRoutes(app,pool,restartWatch);
+  /* Worker supervisors report in and are told when to restart (worker-heartbeat.ts); on this computer each local worker gets a token file. */
+  await heartbeatRoutes(app,pool);if(config.localSingleUser&&!process.env.VITEST)void writeLocalTokens(pool).catch(error=>console.error("[worker] token files not written:",error instanceof Error?error.message:error));
   await boardRoutes(app,pool);
   await phoneUploadRoutes(app,pool,config);
   await videoFrameInspectionRoutes(app,pool,store);
