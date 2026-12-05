@@ -9,7 +9,7 @@ import { readFile } from "node:fs/promises";
 import { Readable } from "node:stream";
 import type { WebSocket } from "ws";
 import {FrozenJobs,StallWatch,stopStalled,watchDevelopSocket,type DevelopFrame} from "./run-watch";
-import {restartFrozenWorker} from "./worker-restart";
+import {restartFrozenWorker} from "./worker-restart";import {afterWorkerError,brokenWorkers} from "./broken-worker";
 import {jobFeedRoutes} from "./job-feed";
 import {developRoutes} from "./develop-routes";
 import {onThisComputer,usesGraphicsCard,laneDecision,localQueueState,gpuLaneEnabled,modelFamily,familyChanged,GPU_BUSY_STATES,GPU_BUSY_STALE_MINUTES} from "./gpu-lane";
@@ -430,7 +430,7 @@ export class ExecutionService {
                     if(!this.memoryWaiting.has(run.id)){this.memoryWaiting.add(run.id);await this.event(run.workspace_id,run.id,"pending",{waiting:"memory",detail:`Waiting for free memory (below ${Math.round(MIN_FREE_RAM_SHARE*100)} %)`}).catch(()=>{});}
                     continue;
                   }
-                  if(gpuLaneEnabled()&&onThisComputer(worker)&&usesGraphicsCard(worker)&&!(await this.gpuLaneOpen(run,worker)))continue;
+                  if(brokenWorkers.holding(worker.id)||(gpuLaneEnabled()&&onThisComputer(worker)&&usesGraphicsCard(worker)&&!(await this.gpuLaneOpen(run,worker))))continue;  // a worker restarting after it broke gets no run (broken-worker.ts)
                   this.memoryWaiting.delete(run.id);this.memoryNotes.delete(run.id);
                   this.memoryReliefAttempted.delete(worker.id);
                   await this.submit(run,worker);
@@ -943,7 +943,7 @@ export class ExecutionService {
       }
       await this.ingest(run,worker,entry);return;
     }
-    if(entry?.status?.status_str==="error") {const after=await commitBook.afterError(this.pool,run,worker.id,failure,onThisComputer(worker),()=>this.fetch(worker,"/free",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({unload_models:true,free_memory:true})}));if(after.retried){this.clearDevelop(run.id);return;}await this.finish(run,"failed",after.error??"Worker execution failed");return;}  // a first computer-memory failure is retried once (commit-need.ts)
+    if(entry?.status?.status_str==="error") {const after=await afterWorkerError(this.pool,run,worker,failure,onThisComputer(worker),()=>this.fetch(worker,"/free",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({unload_models:true,free_memory:true})}));if(after.retried){this.clearDevelop(run.id);return;}await this.finish(run,"failed",after.error??"Worker execution failed");return;}  // a first computer-memory failure (commit-need.ts) or broken worker (broken-worker.ts) is retried once
     const pending=queue.queue_pending.some(x=>x[1]===run.remote_id),running=queue.queue_running.some(x=>x[1]===run.remote_id);
     if(run.state==="cancel_requested") {
       // Not queued, not running and not in history: the worker no longer has this prompt (for example after a
