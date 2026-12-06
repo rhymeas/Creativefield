@@ -104,7 +104,7 @@ export function ComfyLibraryPanel({ workspace, workers, call, controls, onWorker
   const libraryNote = library ? libraryProblem(library.issues, { address: worker?.origin }) : null;
   /** Broken, restarting or given up (the server's breaker and the worker's supervisor): said once, in the one problem place. */
   const health = workerHealth(worker);
-  const healthNote = health?.tone === "warn" && <Notice priority={40} title={health.title}>{health.text}</Notice>;
+  const healthNote = health?.tone === "warn" && <Notice priority={40} title={health.title} actions={<Button variant="secondary" disabled={busy} onClick={() => void load()}>Check again</Button>}>{health.text}</Notice>;
 
   /** An empty list is undone by the search that emptied it, or by one more read of the worker. */
   const emptyAction = needle && controls?.onClearQuery

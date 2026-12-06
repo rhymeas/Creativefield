@@ -23,7 +23,7 @@ import type {AngleBatchAction} from "./angle-batch-action";
 import { assetUrl, workspacePath, type Call, type Asset, type Project, type Run, type Workspace, type CharacterRecord } from "../team/api";
 import {PromptEnhanceTools,usePromptExpander} from "../team/prompt-enhance";
 import { characterPath } from "../team/characters/state";
-import { activeRun, type ElementInputBinding } from "../team/state";
+import { activeRun, runLabel, type ElementInputBinding } from "../team/state";
 import {RunDevelop} from "../team/RunDevelop";
 import {
   bypassFiboPromptEnhancer,
@@ -67,17 +67,6 @@ export type ImageStudioProps = {
   batchContext?: {userId:string;workerId:string;call:Call;onChanged:()=>void;photosetAllowed?:boolean};
 };
 
-const RUN_LABELS: Record<string, string> = {
-  pending: "Queued",
-  queued: "Queued",
-  submitting: "Submitting",
-  running: "Generating",
-  succeeded: "Complete",
-  failed: "Failed",
-  canceled: "Cancelled",
-  cancel_requested: "Cancelling…",
-  submission_unknown: "Checking submission",
-};
 
 /** Include angle jobs found by the batch panel before the shared run list refreshes. */
 export function mergeImageRuns(listed:Run[],known:Run[],capabilityId:string):Run[]{
@@ -412,7 +401,7 @@ export function ImageStudio({
       src: assetUrl(workspace.id, asset.id),
       label: asset.name || `Image ${index + 1}`,
     }));
-    const state = RUN_LABELS[run.state] ?? run.state;
+    const state = runLabel[run.state] ?? run.state;
     setSheet({
       run,
       items,
@@ -536,14 +525,14 @@ export function ImageStudio({
             </Block>
           </Panel>
           <ProductionContent>
-          {sharedFeed ? <>{angleSubmittingCount>0&&<ResultGrid count={angleSubmittingCount} aspect={0} label="Submitting images">{Array.from({length:angleSubmittingCount},(_,index)=><ResultTile key={index} develop={{label:"Submitting",active:true}}/>)}</ResultGrid>}{sharedFeed}</> : <><ToolHero kind={sharedCreate ? "picture" : remixStudio ? "remix" : adStudio ? "ad" : /angle/.test(manifest.id) ? "angles" : /relight/.test(manifest.id) ? "relight" : /edit|inpaint/.test(manifest.id) ? "imageedit" : "picture"} />
+          {sharedFeed ? <>{angleSubmittingCount>0&&<ResultGrid count={angleSubmittingCount} aspect={0} label="Submitting images">{Array.from({length:angleSubmittingCount},(_,index)=><ResultTile key={index} develop={{label:runLabel.submitting,stage:runLabel.submitting,active:true}}/>)}</ResultGrid>}{sharedFeed}</> : <><ToolHero kind={sharedCreate ? "picture" : remixStudio ? "remix" : adStudio ? "ad" : /angle/.test(manifest.id) ? "angles" : /relight/.test(manifest.id) ? "relight" : /edit|inpaint/.test(manifest.id) ? "imageedit" : "picture"} />
           <Canvas
             toolbarStart={<SectionHeader title="Result" />}
             toolbarEnd={
               <>
                 {latest && onCancel && canCancelRun?.(latest) !== false && ["pending", "submitting", "submission_unknown", "queued", "running"].includes(latest.state) &&
                   <Button variant="secondary" disabled={!!canceling} onClick={() => void cancelRun(latest)}>Cancel</Button>}
-                {latest && <StatusText tone={runTone(latest.state)}>{RUN_LABELS[latest.state] ?? latest.state}</StatusText>}
+                {latest && <StatusText tone={runTone(latest.state)}>{runLabel[latest.state] ?? latest.state}</StatusText>}
                 {latest && latestOutputs.length > 0 && <Button variant="secondary" onClick={() => openSheet(latest)}>Contact sheet</Button>}
                 {latest && (
                   <InfoButton title="Run details">
@@ -570,7 +559,7 @@ export function ImageStudio({
             })()}
             {(resultItems.length > 0 || activeImageRuns.length > 0 || angleSubmittingCount > 0) && <Block label="Generated images">
               <ResultGrid count={resultItems.length+activeImageRuns.length+angleSubmittingCount} aspect={0} label="Generated images">
-                {Array.from({length:angleSubmittingCount},(_,index)=><ResultTile key={`submitting:${index}`} develop={{label:"Submitting",active:true}}/>)}
+                {Array.from({length:angleSubmittingCount},(_,index)=><ResultTile key={`submitting:${index}`} develop={{label:runLabel.submitting,stage:runLabel.submitting,active:true}}/>)}
                 {activeImageRuns.map(run=><RunDevelop key={`active:${run.id}`} workspaceId={workspace.id} run={run} cancelling={canceling===run.id||run.state==="cancel_requested"} onCancel={onCancel&&canCancelRun?.(run)!==false&&run.state!=="cancel_requested"?()=>void cancelRun(run):undefined}/>)}
                 {resultItems.map(({run,asset}) => <ResultTile key={`${run.id}:${asset.id}`} dragAsset={{id:asset.id,url:assetUrl(workspace.id,asset.id),contentType:asset.content_type}} onOpen={() => setViewing(asset)} actions={<>
                   {workspace.role!=="viewer"&&batchContext&&<IconButton label="Delete image" onClick={()=>{setDeleteError("");setDeleteAsset(asset);}}><Trash2 size={14}/></IconButton>}
@@ -599,7 +588,7 @@ export function ImageStudio({
         ) : null}
       </Dialog>
       <Dialog open={!!details} title="Run details" onClose={() => setDetails(null)} footer={<Button variant="secondary" onClick={() => setDetails(null)}>Close</Button>}>
-        {details && <Meta parts={[RUN_LABELS[details.state] ?? details.state, details.error, `Run ${details.id}`, details.transport === "sdk" && `SDK proxy job ${details.remote_id ?? "unknown"}`]} />}
+        {details && <Meta parts={[runLabel[details.state] ?? details.state, details.error, `Run ${details.id}`, details.transport === "sdk" && `SDK proxy job ${details.remote_id ?? "unknown"}`]} />}
       </Dialog>
       <Dialog open={!!pickerPort} title="Choose a character" onClose={() => setPickerPort("")} footer={<Button onClick={() => setPickerPort("")}>Close</Button>}>
         <ThumbGrid label="Saved characters">{characterChoices(pickerPort).map(({ record, binding }) => (

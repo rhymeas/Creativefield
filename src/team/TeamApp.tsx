@@ -11,13 +11,14 @@ import {changeChoiceFromHash,type StartTask} from "./start-tasks";
 import {ProjectCreateDialog,TeamProjects,useProjectSelection} from "./TeamProjects";
 import {useCallback,useEffect,useRef,useState,type ReactNode} from "react";
 import {beginReferenceEdit} from "./reference-return";
+import {dropRoute} from "./canvas/material-drop";
 import {usePhone,IconButton,IconLink,PillMenu,type NavItem,Panel,Reveal,AmbientReelProvider,MediaEditProvider,type MediaEditSource,type MediaToolSet,ScrollFades,useDensity,Button,EmptyState,Page,ProblemBar,Dialog,Notice,TopBar,WorkspaceBar,LinkButton,HoverPreview} from "../ds";
 import {storeCloudKey,assetUrl,composerAssets,composerResultAssets,mergeAssets,postRun,workspacePath,type Asset,type Call,type Run,type User,type Workspace,type Project,type Worker,type Catalogue,type CharacterRecord} from "./api";
 import {TeamComposer} from "./TeamComposer";
 import {VIDEO_REFRAME_HASH,VIDEO_REFRAME_ID} from "../capabilities/video-reframe";
 import {TeamLibrary,TeamRuns} from "./TeamLibrary";
-import {runFacts} from "./run-facts";
-import {feedMode,feedScope,feedVisibleRuns} from "./media-feed";
+import {mediaGeneration} from "./media-generation";
+import {feedScope,feedVisibleRuns} from "./media-feed";
 import {groupMenu} from "./menu-groups";import {NAV_PREVIEWS} from "./nav-previews";
 import {imageEntryTool,mediumMenus} from "./tool-menus";
 import {UpdateAlert} from "./UpdateAlert";
@@ -37,8 +38,10 @@ import {capabilityFunction,capabilityPurpose,capabilitySurface,isCreateVideoWork
 import {identityPhotosetWorkerAllowed} from "../image/identity-photoset";
 import {addCharacterReferences,defaultImageDraft,imageDraftWithReferences,imageRunBodies,restoreImageRetakeDraft,type ImageDraft} from "../image/image-state";
 import {isEffectClips,isFlashVideoCreate,isOpenJutsuSingleSwap,routeImageToVideo,routeImageToVideoDraft,routeTask} from "../capabilities/tasks";
+import {roleCandidates,roleOf} from "../capabilities/roles";
 import type {AudioRequirements} from "./audio/state";
 import {videoModeFromHash,type VideoEditRequirements} from "./video-edit/state";
+import {videoEditRequirementsPath,videoExtensionRoute} from "./video-edit/extension-route";
 import {AudioStudio,CapabilityCatalogue,CharacterWorkspace,ChatgptImageStudio,CloudRenderStudio,ComfyLibraryPanel,ComfyNodes,EnhanceVideo,Guide,ImageEditor,ImageStudio,ImageTo3DPanel,KeyframeStudio,ModelToolsPanel,OnboardingGate,ReferenceReplacePanel,SwapPanel,SwapThingPanel,TeamSettings,TeamStoryboard,TextTo3DPanel,ThreeDStudio,TransformVideo,VideoEditStudio} from "./lazy-screens";
 import {useIntentReference} from "./intent/useIntentReference";
 import {prefillComposer} from "./intent/prefill";
@@ -90,7 +93,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   /* The draft each image tab was left with, so a tab switch returns to the same picture and preset. */
   const imageDraftMemory=useRef<Record<string,ImageDraft>>({});
   /* Free input lives in the Simple and Canvas workspaces now (user 2026-12-01): Studio has no free input bar. */
-  const [error,setError]=useState(""),[version,setVersion]=useState(0),[checking,setChecking]=useState(false),[audioRequirements,setAudioRequirements]=useState<AudioRequirements|null>(null),[videoEditRequirements,setVideoEditRequirements]=useState<VideoEditRequirements|null>(null);
+  const [error,setError]=useState(""),[version,setVersion]=useState(0),[checking,setChecking]=useState(false),[audioRequirements,setAudioRequirements]=useState<AudioRequirements|null>(null),[videoEditRequirements,setVideoEditRequirements]=useState<VideoEditRequirements|null>(null),[extensionWorker,setExtensionWorker]=useState<string>();
   const cloudDraftRef=useRef<{workspaceId:string;projectId:string;inputs:Record<string,string>;prompt:string}>();
   const [routerIncoming,setRouterIncoming]=useState<{workspaceId:string;projectId:string;inputs:Record<string,string>;prompt:string}>();
   const [routerImageTab,setRouterImageTab]=useState<ImageTab>("create");
@@ -105,7 +108,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   const refresh=useCallback(()=>setVersion(v=>v+1),[]);
   useEffect(()=>{if(!authorized)return;const timer=setInterval(refresh,60000);return()=>clearInterval(timer);},[authorized,refresh]);
   useEffect(()=>{if(!authorized){setAudioRequirements(null);return;}let current=true;void call<AudioRequirements>(workspacePath(workspace.id,"audio-requirements")).then(result=>{if(current)setAudioRequirements(result);}).catch(()=>{if(current)setAudioRequirements(null);});return()=>{current=false;};},[authorized,workspace.id,call,version]);
-  useEffect(()=>{if(!authorized){setVideoEditRequirements(null);return;}let current=true;void call<VideoEditRequirements>(workspacePath(workspace.id,"video-extension-requirements")).then(result=>{if(current)setVideoEditRequirements(result);}).catch(()=>{/* Retain the inspected workspace during a transient outage; call owns the connection notice. */});return()=>{current=false;};},[authorized,workspace.id,call,version]);
+  useEffect(()=>{if(!authorized){setVideoEditRequirements(null);return;}let current=true;void call<VideoEditRequirements>(videoEditRequirementsPath(workspacePath(workspace.id,"video-extension-requirements"),extensionWorker)).then(result=>{if(current)setVideoEditRequirements(result);}).catch(()=>{/* Retain the inspected workspace during a transient outage; call owns the connection notice. */});return()=>{current=false;};},[authorized,workspace.id,call,version,extensionWorker]);
   useEffect(()=>{
     if(!authorized)return;let current=true;
     void Promise.all([call<Project[]>(workspacePath(workspace.id,"projects")),call<Worker[]>(workspacePath(workspace.id,"workers")),call<Catalogue>(workspacePath(workspace.id,"catalogue"))]).then(([p,w,c])=>{if(!current)return;replaceProjects(p);setWorkers(w);setCatalogue(c);setError("");}).catch(e=>{if(current)setError((e as Error).message);});
@@ -147,7 +150,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   }));
   const routeFor=(id:string,candidates=runWorkers)=>{const m=catalogue.find(x=>x.id===id&&x.coverage.local==="implemented");if(!m||!canCreate)return undefined;const w=candidates.filter(worker=>workerReadiness(m,worker).state==="ready").sort((a,b)=>a.id.localeCompare(b.id))[0],r=m.routes.find(r=>r.execution==="local_comfy"&&r.implementation==="implemented")?.id;return w&&r?{manifest:m,workerId:w.id,routeId:r}:undefined;};
   const objectSwapLocal=routeTask("video.swap-thing",catalogue)?.pack;
-  const replaceRoute=routeFor("scail2-character-replace"),swapMaskRoute=routeFor("sam31-video-mask"),swapEditRoute=routeFor("wan21-vace-masked-edit"),vfxRoute=routeFor("nvidia-vfx-upscale"),recaRoute=routeFor("recavsr-video-upscale");
+  const replaceRoute=routeFor("scail2-character-replace"),swapMaskRoute=routeFor("sam31-video-mask"),swapEditRoute=routeFor("wan21-vace-masked-edit");
   const localWorkers=targetWorkers(workers,"local");
   const readyIds=new Set(Object.keys(statuses).filter(id=>statuses[id].state==="ready"));
   const localReady=runOn==="local"||runOn==="router"?readyIds:new Set(offline?[]:
@@ -340,7 +343,8 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   const effects=resolved?.kind==="effects"?resolved.manifest:undefined;
   const trim=resolved?.kind==="trim"?resolved:undefined;
   const explicitWorkflow=resolved?.kind==="workflow"?resolved.manifest:undefined;
-  const trimExtension=trim?routeFor("video-edit"):undefined;
+  const trimExtension=trim?videoExtensionRoute(catalogue,id=>routeFor(id)):undefined;
+  useEffect(()=>setExtensionWorker(trimExtension?.workerId),[trimExtension?.workerId]);
   const composerManifest=makeReal??effects??motion?.manifest??(video&&catalogue.find(m=>m.id===video.workflowId));
   // FotoField Modify models, best first (user ranking 2026-11-15): MiniMax H3 Image, Fibo, Qwen. The first
   // one is the default; readiness decides the fallback. FLUX 3 Klein stays for text-to-image, not edits.
@@ -595,7 +599,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
       ...(!image&&restyleReady?[{id:"restyle",label:"Restyle",note:"As the source clip",icon:<Palette size={16}/>,run:send(restyleTarget!,"source_video","video/transform/restyle","transform")}]:[]),
     ];
     const imageUpscale=image?routeFor("upscale-image-esrgan",imageWorkers):undefined;
-    const videoUpscale=!image?recaRoute?.manifest??vfxRoute?.manifest:undefined;
+    const videoUpscale=!image?roleCandidates("upscale","upscale",catalogue).find(m=>roleOf(m)?.option==="fast"&&!!routeFor(m.id)):undefined;
     const upscaleTarget=canCreate?(image?imageUpscale?.manifest:videoUpscale):undefined;
     const upscale=upscaleTarget?async()=>{
       const id=await mediaAssetId(media),runner=routeFor(upscaleTarget.id,image?imageWorkers:runWorkers);
@@ -612,27 +616,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
       ...(image&&toMotion?{reference:[{id:"motion",label:"Motion transfer",note:"As the character picture",icon:<Footprints size={16}/>,run:toMotion}]}:{}),
       ...(upscale?{upscale}:{}),
       ...(known?{downloadHref:assetUrl(workspace.id,known,true)}:{}),
-      ...(known?{generation:async()=>{
-        const asset=await call<Asset>(workspacePath(workspace.id,`assets/${encodeURIComponent(known)}`));
-        // Images record their run under metadata.generation (execution.ts); other media under generatedBy.
-        const generated=(asset.metadata?.generatedBy??asset.metadata?.generation) as {producerRunId?:unknown;runId?:unknown}|undefined;
-        let runId=generated?.producerRunId??generated?.runId;
-        if(typeof runId!=="string"){
-          // The library shows every project: look in the asset's own project, not only the selected one.
-          const runs=await call<Run[]>(workspacePath(workspace.id,`runs?projectId=${encodeURIComponent(asset.project_id??project.id)}`));
-          runId=runs.find(item=>item.output_ids.includes(known))?.id;
-        }
-        if(typeof runId!=="string")return undefined;
-        const run=await call<Run>(workspacePath(workspace.id,`runs/${encodeURIComponent(runId)}`));
-        if(!run.output_ids.includes(known))return undefined;
-        // Native routes (Dreamina) have no catalogue entry; their run detail names the model.
-        const manifest=catalogue.find(item=>item.id===run.capability_id),modelTitle=(run as {modelTitle?:unknown}).modelTitle,model=manifest?.title??(typeof modelTitle==="string"?modelTitle:run.capability_id);
-        const controls=run.invocation?.controls??{};
-        // The shared fact list (run-facts.ts); the viewer shows the model separately, so it is dropped here.
-        const facts=runFacts(run,{model,cloud:!!workers.find(worker=>worker.id===run.worker_id&&isCloudWorker(worker))}).slice(1);
-        const inputs=Object.entries(run.invocation?.inputs??{}).filter((entry):entry is [string,string]=>typeof entry[1]==="string"&&!!entry[1]).map(([port,id])=>({src:assetUrl(workspace.id,id),label:port.replaceAll("_"," "),video:/video|clip/i.test(port)}));
-        return {model,mode:manifest?feedMode(manifest):undefined,prompt:typeof controls.prompt==="string"?controls.prompt:undefined,facts,inputs,date:new Date(run.created_at).toLocaleString(),recreate:canCreate?recreate(run):undefined};
-      }}:{}),
+      ...(known?{generation:mediaGeneration({workspaceId:workspace.id,assetId:known,call,catalogue,workers,recreate:canCreate?run=>recreate(run):undefined})}:{}),  // details always show (media-generation.ts)
     };
   };
   /* Restore a finished run's recorded inputs and settings in its original tool.
@@ -774,7 +758,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   const renderEdit=inProject(project=>editScreen&&page(<ImageEditor key={`${user.id}:${workspace.id}:${project.id}:${editScreen.assetId??""}`}
     openAssetId={editScreen.assetId} openEntry={editScreen.entry} userId={user.id} freeInput={false}
     {...screenAccess} project={project} authorized={authorized}
-    inpaint={inpaintRoute} edit={editRoute} editOptions={editRoutes} segment={routeFor("sam3-image-segment")}
+    inpaint={inpaintRoute} edit={editRoute} editOptions={editRoutes} segment={routeFor("sam3-image-segment")} partGridWorkerId={dropRoute("parts",readyManifests,workers)?.workerId}
     precision={routeFor("flux2-klein-preserve-edit")} maskedEdit={routeFor("qwen-image-21-masked-edit")}
     upscale={routeFor("upscale-image-esrgan")} detailUpscale={routeFor("fibo2-edit")??routeFor("z-image-2k-upscale")} onOpenModels={openModels}
     onExitSubjectRelight={()=>{location.hash=`imageedit/${editScreen.kind==="fotofield"?"layers/":""}${editScreen.assetId??""}/modify`;}}/>,"workspace"));
@@ -973,13 +957,13 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
           location.hash=action.href;
         }}
         :undefined}
-      end={<><ProblemBar/>{projects.length>0&&<PillMenu name="Project" align="right" label={project?.name??"Projects"} value={projectId} items={projects.map(p=>({id:p.id,label:p.name}))}
+      end={<><ProblemBar/>{projects.length>0&&<PillMenu name="Project" caption="Projects:" align="right" label={project?.name??"Projects"} value={projectId} items={projects.map(p=>({id:p.id,label:p.name}))}
         footer={workspaceMenu.topBar.addProject?{id:"add",label:"Add project"}:undefined} onPick={id=>id==="add"?setCreatingProject(true):setProjectId(id)}/>}{navigation.section==="make"&&!hosted&&<GettingStarted admin={workspace.role==="admin"} audience={audienceOf(user)} workers={workers} onModels={openModels} onSettings={()=>setSettings("workers")}/>}<OnboardingGate open={onboardingOpen} workspaceId={workspace.id} call={call} onClose={()=>{setOnboardingOpen(false);refresh();}}/></>}
       info={<WorkflowInfoButton/>}
       />}
     {cloudDialog&&<CloudRunDialog kind={cloudDialog} onUse={useCloud} onKeep={keepRunTarget}
       onClose={()=>setCloudDialog(null)} keepLabel={hosted?"Keep current target":undefined}/>}
-    {(catalogueScreen||nodes)&&<ProblemBar/>}
+    {!workspaceBar&&resolved.kind!=="3d"&&<ProblemBar/>}
     {offline&&<Notice priority={100} title="Team server unavailable" actions={<Button variant="secondary" onClick={refresh}>Retry connection</Button>}>Drafts remain available. No execution route will be switched.</Notice>}
     {!authorized&&!offline&&<Notice priority={90} title="Reconnect to continue" actions={<Button variant="secondary" onClick={onReconnect}>Reconnect</Button>}>Your draft is preserved.</Notice>}
     {error&&!offline&&authorized&&failure&&<Notice priority={50} title={failure.title||undefined} actions={<Button variant="secondary" onClick={refresh}>Try again</Button>} details={error}>{failure.text}</Notice>}

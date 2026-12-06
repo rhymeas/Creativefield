@@ -453,3 +453,40 @@ export const GENERATION_PITFALLS = [
 /** For an image-to-video prompt: the start picture already fixes the framing, so only the camera's move needs a reason. */
 export const CAMERA_MOVE_WITH_PURPOSE =
   "Give any camera movement a purpose (reveal what is occluded, follow the action along its axis, push in on a reaction) and keep the start picture's framing, eyelines and screen direction.";
+
+/* The H3 video prompt style (user 2026-12-05: "the common prompt structure, language, details and grammatic finesse of
+   those examples is important"). Learned from about 500 community MiniMax H3 prompts (apimodels.app collection and two
+   public prompt libraries, read 2026-12-05); written in our own words, no example text is copied. One source: the
+   "Write prompt from images" writer (video-prompt.ts), the video Enhance (prompt-expander.ts) and the Film Studio
+   writer (scripts/h3-editor-cf/editor/cf-craft.js, kept equal by test-cf-craft.mjs) all carry it. */
+
+/** How every sentence of a video prompt is written, whatever its layout. */
+export const H3_VIDEO_LANGUAGE = [
+  "Write the way a director talks to a camera crew: present tense, short sentences, one physical action per sentence, concrete verbs (grips, steps, exhales, turns the key), and the visible cause and effect of each action (dust falls, the curtain swings, the cup rattles).",
+  "Write a change of state as from and to with an arrow (the signal turns green → red).",
+  "Say where every moving person or thing ends up, against something in the frame (she stops at the passenger door, the robot hovers beside her cheek), never only a direction (runs toward the car): a direction alone lets the model carry them past it.",
+  "A spoken line is written in the beat where it is said, in the model's dialogue form: the speaker, the first time they speak with a short voice description (age, woman or man, on or off screen, pitch, timbre, pace, accent), a speaker tag that stays the same for the whole clip ((S1), (S2)), how it is said, then the exact words inside <d>[English] ...</d> with their punctuation inside and nothing after the closing tag (Maya, a woman in her late twenties, on screen, warm mid-pitched voice, calm pace (S1), says clearly: <d>[English] Ready?</d>).",
+  "Keep a spoken line under about ten words, give it a moment of silence before it, and never use an ellipsis inside it; it is said clearly at a calm pace, never whispered or mumbled unless the user asks. While someone speaks, they keep the pose and eyeline of the start picture, looking at whom or what they speak to, and their mouth stays unobstructed; never turn a speaker toward the camera unless the user asks for a line to camera; a voice from off screen keeps every visible mouth closed. Never invent dialogue the user did not ask for, and never repeat a spoken line in the sound.",
+  "Name the sounds one by one as they would be heard in the place (boots on wet concrete, a kettle ticking, wind in the rigging), then the music in one line, or say there is no music.",
+  "Give the camera one main move with its speed and direction, or say it is locked off and name the moves it does not make (no pan, no zoom, no push-in); write 'one continuous shot, no cuts' unless a cut is wanted, and then place each cut where it happens.",
+  "Keep bodies whole: two arms, five fingers on each hand, motion blur never becomes an extra limb; every movement and contact stays physically believable, with weight, wind and water acting on cloth, hair and objects.",
+  "Only filmable words: no adjectives a camera cannot see (beautiful, epic, stunning), no quality words (4K, masterpiece, ultra-detailed), no repeated facts; each person, object and fact is described in one place only.",
+].join(" ");
+
+/** The layout of a whole video prompt: labelled blocks and timed beats. */
+export const H3_VIDEO_SECTIONS = [
+  "Lay the prompt out as plain labelled blocks, each label in capitals on its own line, in this order.",
+  "FORMAT: the length in seconds, the aspect ratio and the kind of footage in a few words (photoreal drama, handheld documentary), then the place and the time of day, then the tone in two or three words.",
+  "REFERENCES, only when pictures are given: one line per picture, 'Picture N = <its role>'. A start picture is the first frame: the clip begins on it exactly as it is, its framing and poses included. For every other picture say what to keep from it (face, hair, clothing, props, the place, the light) and what never to take from it (its pose, framing, background or text).",
+  "STORY, only for clips of eight seconds or more: two or three sentences saying who, what they want and what is in the way.",
+  "Then the beats, covering the whole length without gaps or overlaps, about one beat for every two to four seconds: each beat starts with its time span and a short title in capitals (0–3s — THE DOOR GIVES WAY); its first line is the shot (size, angle, the camera's move); then the action, and the state it ends in, which is where the next beat starts.",
+  "CAMERA: the lens or format, the movement across the whole clip, natural motion blur, no impossible camera moves.",
+  "LIGHT AND AIR: the motivated light sources with their colour and direction, and what is in the air (haze, dust, rain, breath).",
+  "SOUND: the named sounds, then the music line; the spoken lines stay in their beats and are never repeated here.",
+  "CONTINUITY: the same face, clothing, props, place and light from the first to the last second.",
+  "NEVER: subtitles, on-screen text, logos and watermarks, plus anything the user excluded.",
+  "Write in English. Leave out a block that has nothing true to say rather than filling it with general words.",
+].join(" ");
+
+/** The whole style for a writer that produces one complete video prompt. */
+export const H3_VIDEO_STYLE = `${H3_VIDEO_SECTIONS} ${H3_VIDEO_LANGUAGE}`;

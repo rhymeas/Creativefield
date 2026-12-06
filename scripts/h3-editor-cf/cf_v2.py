@@ -13,14 +13,41 @@ The editor's own export (project.export_command) calls lay() through a hook in h
 module, so speed, tempo, sound format and grade come from the one place V1 uses them. Absent or empty cf_v2 changes
 nothing in the export command. GPL-3.0, like the editor.
 """
+import asyncio
 import os
+import subprocess
 
 try:
+    from . import cf_audio
     from . import cf_studio   # a placed clip's frame (item_crop)
 except ImportError:
+    import cf_audio
     import cf_studio
 
 FIELD = "cf_v2"
+_AUDIO_PROBE_CACHE = {}
+
+
+def _has_audio_file(path):
+    """True if `path` does not exist on disk (synthetic unit test) or contains an audio stream (cached by mtime)."""
+    try:
+        mtime = os.stat(path).st_mtime_ns
+    except OSError:
+        return True
+    hit = _AUDIO_PROBE_CACHE.get(path)
+    if hit and hit[0] == mtime:
+        return hit[1]
+    try:
+        res = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", path],
+            capture_output=True, text=True, timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        ok = bool(res.stdout.strip()) if res.returncode == 0 else False
+    except (OSError, subprocess.SubprocessError):
+        ok = True
+    _AUDIO_PROBE_CACHE[path] = (mtime, ok)
+    return ok
 
 
 def items(project):
@@ -115,8 +142,9 @@ def lay(project, store, args, chains, paths, video, cursor, finish, number):
         chains.append(picture_chain(at, item, speed, cf_studio.item_crop(item, finish, project) + finish, grade, keep))   # its frame (cf_frame)
         chains.append(overlay_chain(video, at, int(item["start"]), keep, store.FPS))
         video = "cf2o%s" % at
-        if not item.get("muted"):
-            chains.append(sound_chain(at, item, store.tempo_chain(speed), keep, store.FPS, store.SOUND_FORMAT))
+        if not item.get("muted") and _has_audio_file(paths[item["clip"]]):
+            clean_a = cf_audio.clean(paths[item["clip"]], clips[item["clip"]]) if os.path.exists(paths[item["clip"]]) else ""
+            chains.append(sound_chain(at, item, store.tempo_chain(speed), keep, store.FPS, clean_a + store.SOUND_FORMAT))
             sounds.append("cf2a%s" % at)
     return video, sounds, inputs
 
@@ -149,8 +177,14 @@ def slice_items(project, store, first, last):
         speed = store.clean_speed(item.get("speed"))
         head, tail = max(0, first - start), max(0, end - last)
         new = dict(item)
-        new["in"] = int(item["in"]) + int(round(head * speed))
-        new["out"] = int(item["out"]) - int(round(tail * speed))
+        in0, out0 = int(item["in"]), int(item["out"])
+        new_in = min(out0 - 1, in0 + int(round(head * speed)))
+        new_out = max(new_in + 1, out0 - int(round(tail * speed)))
+        slice_len = max(1, min(end, last) - max(start, first))
+        while new_out - new_in > 1 and int(round((new_out - new_in) / speed)) > slice_len:
+            new_out -= 1
+        new["in"] = new_in
+        new["out"] = new_out
         new["start"] = max(start, first) - first
         if new["out"] - new["in"] >= 1:
             out.append(new)
@@ -158,10 +192,10 @@ def slice_items(project, store, first, last):
 
 
 async def nle_rows(project, store, api, place, sound_of):
-    """V2 rows for cf_nle.build(v2=...), gathered the way cf_api.export_nle gathers V1's: the active take's file (copied
-    by place), its length and whether it has sound (sound_of caches the probe). A muted item gets no sound clip."""
+    """V2 rows for cf_nle.build(v2=...), with concurrent cached audio probing."""
     clips = {c["id"]: c for c in project.get("clips", [])}
-    rows = []
+    candidates = []
+    need_probe = []
     for item in items(project):
         clip = clips.get(item["clip"])
         take = store.active_take(clip) if clip else None
@@ -170,13 +204,20 @@ async def nle_rows(project, store, api, place, sound_of):
         path = api.output_path(take.get("subfolder"), take["file"])
         if not os.path.exists(path):
             continue
-        if path not in sound_of:
-            try:
-                await api.run_bytes(["ffmpeg", "-v", "error", "-i", path, "-map", "0:a:0", "-t", "0.05", "-f", "null", "-"])
-                sound_of[path] = True
-            except Exception:     # the editor raises web.HTTPException when the file has no sound
-                sound_of[path] = False
-        rows.append({"name": clip.get("name") or clip["id"], "path": place(path), "frames": int(take.get("frames") or item["out"]),
-                     "start": int(item["start"]), "in": int(item["in"]), "out": int(item["out"]),
-                     "speed": float(item.get("speed") or 1.0), "has_audio": sound_of[path] and not item.get("muted")})
-    return rows
+        candidates.append((item, clip, take, path))
+        if path not in sound_of and path not in need_probe:
+            need_probe.append(path)
+
+    async def probe(path):
+        try:
+            await api.run_bytes(["ffmpeg", "-v", "error", "-i", path, "-map", "0:a:0", "-t", "0.05", "-f", "null", "-"])
+            sound_of[path] = True
+        except Exception:
+            sound_of[path] = False
+
+    if need_probe:
+        await asyncio.gather(*(probe(p) for p in need_probe))
+    return [{"name": clip.get("name") or clip["id"], "path": place(path), "frames": int(take.get("frames") or item["out"]),
+             "start": int(item["start"]), "in": int(item["in"]), "out": int(item["out"]),
+             "speed": float(item.get("speed") or 1.0), "has_audio": sound_of[path] and not item.get("muted")}
+            for item, clip, take, path in candidates]

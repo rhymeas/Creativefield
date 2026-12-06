@@ -2,7 +2,7 @@
  *  It takes the same props as the Simple chat (ModeScreen); the project list is its scope, as in Simple mode. */
 import {useCallback,useEffect,useState} from "react";
 import {Folder,LayoutGrid,Plus,SquarePen} from "lucide-react";
-import {Button,EmptyState,IconButton,ItemList,ListItem,MediaCard,Meta,Notice,PanelSection,ProblemBar,ProgressRing,SearchField,SectionHeader,ThreadLayout,WorkbenchPreview} from "../../ds";
+import {Button,EmptyState,IconButton,ItemList,ListItem,MediaCard,Meta,Notice,PanelSection,ProgressRing,SearchField,SectionHeader,ThreadLayout,WorkbenchPreview} from "../../ds";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import type {Asset,Call,Project,User,Worker,Workspace} from "../api";
 import type {IntentModels} from "../intent/plan";
@@ -56,7 +56,7 @@ export function CanvasWorkspace({workspace,call,canEdit,authorized,projects,proj
     if(link!=="open"||!open||!owner)return <section className="cf-team__content cf-canvas">{link==="failed"?<EmptyState stage title="This board did not open" text={error} action={<Button variant="primary" onClick={()=>{setError("");void load();}}>Retry</Button>}/>
       :link==="missing"?<EmptyState stage title="This board is not here" text="It was archived or deleted, or it belongs to another workspace." action={<Button variant="primary" onClick={()=>{location.hash="canvas";}}>All boards</Button>}/>
       :<EmptyState stage plain title="Opening the board"/>}</section>;
-    return <section className="cf-team__content cf-canvas"><ProblemBar/>
+    return <section className="cf-team__content cf-canvas">
       <CanvasBoard key={open.id} workspace={workspace} project={owner} call={call} canEdit={canEdit} boardId={open.id} title={open.title}
         catalogue={catalogue} ready={models.ready} workers={workers} onBack={()=>{location.hash="canvas";}} onRename={canEdit?title=>void rename(open,title):undefined}/>
     </section>;
@@ -89,7 +89,6 @@ export function CanvasWorkspace({workspace,call,canEdit,authorized,projects,proj
   </>;
 
   return <ThreadLayout sidebar={sidebar}><div className="cf-canvas-home">
-    <ProblemBar/>
     {error&&<Notice priority={40} title="Boards could not be loaded" actions={<Button variant="secondary" onClick={()=>{setError("");void load();}}>Retry</Button>}>{error}</Notice>}
     {!projects.length?<EmptyState stage title="Start with a project" text="Projects keep your boards and their results together." action={canEdit?<Button variant="primary" onClick={onNewProject}>New project</Button>:undefined}/>
       :!project?<EmptyState stage title="Choose a project" text="Its boards open here."/>

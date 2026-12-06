@@ -2,6 +2,7 @@
   "schemaVersion": 2,
   "id": "hyperflow-h3-flash-flf2v",
   "version": "0.4.0",
+  "graphBuilder": "hyperflow_first_last_v1",
   "title": "HyperFlow H3 Flash first and last frame",
   "category": "i2v",
   "description": "Generate a transition between two pictures with HyperFlow H3 Flash.",
@@ -143,6 +144,7 @@
     "sourceTimed": false,
     "frameMapping": "hyperflow_seconds_17n5"
   },
+  "videoLadder": true,
   "resolutions": {
     "portrait": {
       "width": 576,

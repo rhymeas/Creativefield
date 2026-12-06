@@ -457,8 +457,8 @@ export default function Showcase() {
           <div style={{ flex: 1, minWidth: 320 }}>
             <Block>
               <Toolbar>
-                <Pill quiet>Rev 2 · Cancellation requested</Pill>
-                <StatusText tone="warn">Cancellation requested</StatusText>
+                <Pill quiet>Rev 2 · Stopping</Pill>
+                <StatusText tone="warn">Stopping</StatusText>
                 <Meta parts={["0 of 2 shots generated"]} />
               </Toolbar>
               <Result title="Shot 1" meta={<Meta parts={["24 frames", "1.00s"]} />} media={<ResultSlot status={<StatusText>Waiting</StatusText>}>Nothing to show yet.</ResultSlot>} actions={<Button variant="secondary">Download</Button>} />
@@ -603,8 +603,8 @@ export default function Showcase() {
 
       <Section title="Mosaic feed (shared results: real shapes, mixed sizes, dense packing)">
         <MosaicGrid label="All videos in this project" head={{start:"All videos in this project",end:<SegmentedTabs quiet label="Show" value="all" onChange={()=>{}} items={[{id:"all",label:"All"},{id:"app",label:"This app"}]}/>}}>
-          <MosaicTile key="working"><HistoryItem shape={9/16} media={<ResultTile develop={{label:"Working on it",progress:.4,elapsed:"0:11"}}/>} model="Shape asked for" prompt="" meta="Working" date="Now"/></MosaicTile>
-          <MosaicTile key="working-neighbour"><HistoryItem media={<ResultTile develop={{label:"Working on it",progress:.2,elapsed:"0:04"}}/>} model="Neighbour's shape" prompt="" meta="Working" date="Now"/></MosaicTile>
+          <MosaicTile key="working"><HistoryItem shape={9/16} media={<ResultTile develop={{label:"Working",progress:.4,elapsed:"0:11"}}/>} model="Shape asked for" prompt="" meta="Working" date="Now"/></MosaicTile>
+          <MosaicTile key="working-neighbour"><HistoryItem media={<ResultTile develop={{label:"Working",progress:.2,elapsed:"0:04"}}/>} model="Neighbour's shape" prompt="" meta="Working" date="Now"/></MosaicTile>
           {["/reels/wan22-i2v-14b.png","/reels/wan22-flf-14b.png","/reels/wan22-i2v-5b.png","/reels/wan22-i2v-14b.png","/reels/wan22-flf-14b.png","/reels/wan22-i2v-5b.png","/reels/wan22-i2v-14b.png"].map((src,i)=><MosaicTile key={i} accent={mosaicAccent(i)} current={i%3===0}><ResultTile caption={`Result ${i+1}`}><img src={src} alt="" style={i%4===2?{aspectRatio:"9 / 16",objectFit:"cover"}:undefined}/></ResultTile></MosaicTile>)}
         </MosaicGrid>
       </Section>
@@ -719,7 +719,7 @@ export default function Showcase() {
 
       <Section title="Developing states">
         <ResultGrid count={4} aspect={16 / 9} label="Run states">
-          <ResultTile develop={{ label: "Working on it · part 2 of 4 · 12/20", progress: .6, elapsed: "0:15 / ~9 min", stage: "Rendering", detail: <LinkButton variant="ghost" href="#ds">Open in Nodes</LinkButton>, onCancel: () => {} }} />
+          <ResultTile develop={{ label: "Rendering · part 2 of 4 · 12/20", progress: .6, elapsed: "0:15 / ~9 min", stage: "Rendering", detail: <LinkButton variant="ghost" href="#ds">Open in Nodes</LinkButton>, onCancel: () => {} }} />
           <ResultTile develop={{ label: "Cancelling…", progress: .2 }} />
           <ResultTile develop={{ label: "Failed at step 12/20", active: false }} />
           <ResultTile develop={{ label: "Cancelled at step 4/20", src: "/reels/wan22-i2v-5b.png", progress: .2, active: false }} />
@@ -858,7 +858,7 @@ export default function Showcase() {
           <AppRail label="Sections" current="video" items={[{ id: "video", label: "Video", icon: <Video size={18} />, href: "#ds" }, { id: "image", label: "Image", icon: <Image size={18} />, href: "#ds" }]} />
           <div style={{ flex: 1 }}>
             <WorkspaceBar tabs={{ label: "Video", value: "create", items: [{ id: "storyboard", label: "Storyboard" }, { id: "create", label: "Create" }], onChange: () => {} }}
-              end={<PillMenu label="Character" items={[{ id: "a", label: "Character" }]} value="a" onPick={() => {}} />} />
+              end={<><PillMenu caption="Projects:" name="Project" label="CreativeField heist v4" items={[{ id: "p", label: "CreativeField heist v4" }]} value="p" onPick={() => {}} /><PillMenu label="Character" items={[{ id: "a", label: "Character" }]} value="a" onPick={() => {}} /></>} />
           </div>
         </div>
         <PanelSection label="Bar and page header share one edge">

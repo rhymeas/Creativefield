@@ -70,14 +70,16 @@ export const APPROVED_LOCAL_CLASSES = new Set([
   "SDPoseKeypointExtractor", "SDPoseDrawKeypoints",
   // FILM frame interpolation local pack only (native-workflows/film-frame-interpolation).
   "FrameInterpolationModelLoader", "FrameInterpolate",
-  // NVIDIA VFX RTX upscale local pack only (native-workflows/nvidia-vfx-upscale); the pack's
-  // other two nodes are not used by the reviewed template.
-  "RTXVideoSuperResolution",
+  // NVIDIA VFX RTX local packs (native-workflows/nvidia-vfx-upscale, nvidia-vfx-frame-gen).
+  "RTXVideoSuperResolution", "RTXVideoFrameGeneration",
   // ReCaVSR one-step video upscale local pack only (native-workflows/recavsr-video-upscale).
   // ComfyUI-ReCaVSR at 8317694 (GPL-3.0): loader reads its files through ComfyUI's model loader,
   // the video through LoadVideo; attention/decoder code is torch and triton only. No network,
   // subprocess or eval access in the reviewed files (nodes.py, recavsr/{loader,session,video_io,attention,flashdecoder,dit,cache}.py).
   "ReCaVSRLoader", "ReCaVSRUpscale",
+  // RelayVSR one-step video upscale local pack only (native-workflows/relayvsr-video-upscale, Apache-2.0 weights):
+  // ComfyUI core comfy_extras/nodes_wan.py tensor-only conditioning & Flash VAE decoder.
+  "RelayVSRConditioning", "VSRDecode",
   // SAM 3.1 text-prompted segmentation packs only (native-workflows/sam3-image-segment,
   // native-workflows/sam31-video-mask).
   "SAM3_Detect", "SAM3_VideoTrack", "SAM3_TrackToMask",
@@ -165,7 +167,7 @@ const OPENJUTSU_FLASH_CLASSES = new Set([...HYPERFLOW_CORE_CLASSES, "HyperFlowH3
 // RH_DLSS5Enhance: ComfyUI-RH-DLSS5 @ 71ab106, MIT, native parts rebuilt from source; NVIDIA runtime files supplied locally.
 // BlockSparseAttention: ComfyUI core comfy_extras/nodes_sparse_attention.py (source read 2026-12-03: torch attention patch
 // only, no network, file, process or eval access); added by the manifest speedContract (sparse-attention.ts).
-const HYPERFLOW_QUALITY_CLASSES = new Set([...HYPERFLOW_CORE_CLASSES, "HyperFlowLoader", "BlockSparseAttention", "DenoMiniMaxH3TiledSampler", "MiniMaxH3AddGuide", "CreativeFieldDetailBox", "CreativeFieldDetailPaste", "CreativeFieldDetailAtlas", "CreativeFieldDetailAtlasPaste", "RH_DLSS5Enhance"]);
+const HYPERFLOW_QUALITY_CLASSES = new Set([...HYPERFLOW_CORE_CLASSES, "HyperFlowLoader", "BlockSparseAttention", "DenoMiniMaxH3TiledSampler", "MiniMaxH3AddGuide", "MiniMaxH3MotionContext", "MiniMaxH3MotionContextTrim", "CreativeFieldDetailBox", "CreativeFieldDetailPaste", "CreativeFieldDetailAtlas", "CreativeFieldDetailAtlasPaste", "RH_DLSS5Enhance"]);
 const HYPERFLOW_WORKFLOWS = new Set([
   "h3-effects-hyperflow",
   "hyperflow-h3-flash-i2v",
@@ -173,6 +175,7 @@ const HYPERFLOW_WORKFLOWS = new Set([
   "hyperflow-h3-flash-t2v-deno",
   "hyperflow-h3-flash-flf2v",
   "hyperflow-h3-flash-flf2v-deno",
+  "hyperflow-h3-video-extend",
 ]);
 
 /** ComfyUI core LoRA training (comfy_extras/nodes_train.py), reviewed 2026-12-01 for the authored Style LoRA graph
@@ -205,7 +208,7 @@ const LORA_PREFIX = new RegExp(`^loras/creativefield(?:/style|-style-${STYLE_KEY
 /** Lakonik/ComfyUI-piFlow (Apache-2.0, Hansheng Chen) at f259c78, all 30 Python files searched 2026-12-03: torch and
  *  ComfyUI only, adapters read through folder_paths, no network, process, eval or pickle loading. pi-H3 text to video only. */
 const PI_H3_CLASSES = new Set(["Load LakonLab Adapter", "pi-Flow Scheduler", "DWD Decode", "MiniMaxH3SigmaShift"]);
-const AUTHORED_WORKFLOW_CLASSES: Readonly<Record<string, ReadonlySet<string>>> = { "style-lora-z-image": TRAINING_CLASSES, "part-grid-sam3": PART_GRID_CLASSES, "pi-h3-t2v": PI_H3_CLASSES };
+const AUTHORED_WORKFLOW_CLASSES: Readonly<Record<string, ReadonlySet<string>>> = { "style-lora-z-image": TRAINING_CLASSES, "part-grid-sam3": PART_GRID_CLASSES, "pi-h3-t2v": PI_H3_CLASSES, "pi-h3-i2v": PI_H3_CLASSES };
 
 /** Packs this computer adds from its own local workflow folder (CREATIVEFIELD_LOCAL_WORKFLOWS, server/catalogue.ts): the
  *  person who put a pack there reviewed it, so exactly the node classes its own requirements name are allowed, for that pack only. */

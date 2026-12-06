@@ -5,6 +5,7 @@ import {mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
 import {execFile} from "node:child_process";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {Readable} from "node:stream";
 import {promisify} from "node:util";
 import {HttpError, member} from "./auth";
 import type {DiskStore} from "./storage";
@@ -64,7 +65,11 @@ export function replacementOps(project: {timeline?: unknown}, itemId: string, cl
   if (!Number.isFinite(length) || length <= 0 || !Number.isFinite(start)) return undefined;
   const whole = Math.max(1, Math.floor(frames));
   const out = fit === "speed" ? whole : Math.min(whole, length);
-  const fields = fit === "speed" ? {in: 0, out, speed: +(out / length).toFixed(4)} : {in: 0, out};
+  let fitSpeed = +(out / length).toFixed(4);
+  if (fit === "speed" && (fitSpeed <= 0 || Math.round(out / fitSpeed) > length)) {
+    fitSpeed = Math.ceil((out / length) * 10000) / 10000;
+  }
+  const fields = fit === "speed" ? {in: 0, out, speed: fitSpeed} : {in: 0, out};
   /* Placing a clip longer than the gap makes the editor push every later shot back before the trim (seen 2026-11-24,
      21 frames for one 3.5 s clip). So the clip is placed past the end of the timeline, trimmed there, and only then
      moved into its slot, which it now fits exactly. */
@@ -116,7 +121,9 @@ export function frameAfter(project: {timeline?: unknown}, clipId: string | undef
   const placed = (project.timeline as TimelineItem[])
     .filter(item => item?.clip === clipId && Number.isFinite(Number(item.start)) && Number(item.out) > Number(item.in))
     .sort((left, right) => Number(left.start) - Number(right.start))[0];
-  return placed ? Number(placed.start) + Number(placed.out) - Number(placed.in) : undefined;
+  if (!placed) return undefined;
+  const speed = Number(placed.speed) > 0 ? Number(placed.speed) : 1;
+  return Number(placed.start) + Math.max(1, Math.round((Number(placed.out) - Number(placed.in)) / speed));
 }
 
 /**
@@ -197,8 +204,13 @@ export async function h3EditorRoutes(app: FastifyInstance, pool: Pool, store: Di
     const response = await fetch(upstream, {signal: AbortSignal.timeout(60_000)});
     if (!response.ok) throw new HttpError(response.status === 404 ? 404 : 502, "The clip is not available");
     const type = response.headers.get("content-type") ?? "application/octet-stream";
-    const bytes = Buffer.from(await response.arrayBuffer());
-    return reply.header("Cache-Control", "private, max-age=60").type(type).send(bytes);
+    const length = response.headers.get("content-length");
+    const ranges = response.headers.get("accept-ranges");
+    if (length) reply.header("Content-Length", length);
+    if (ranges) reply.header("Accept-Ranges", ranges);
+    reply.header("Cache-Control", "private, max-age=60").type(type);
+    if (response.body) return reply.send(Readable.fromWeb(response.body as never));
+    return reply.send(Buffer.from(await response.arrayBuffer()));
   });
 
   app.post("/api/v1/workspaces/:workspaceId/h3-editor/project/:name/notes", async request => {

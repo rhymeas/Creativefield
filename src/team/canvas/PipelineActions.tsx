@@ -8,7 +8,7 @@ import {Button,type MediaAction} from "../../ds";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {assetUrl,postRun,type Call,type Worker} from "../api";
 import {composerReadyWorker} from "../state";
-import {MODEL_VIEW_SETS,type RunScope,blockModel,blockRunBodies,blockTask,joinModel,joinRunBody,pictureRunBodies,turnModel,turnaroundRunBody} from "./blocks";
+import {MODEL_VIEW_SETS,type RunScope,blockModel,blockRunBodies,blockTask,continueVideoModel,joinModel,joinRunBody,pictureRunBodies,turnModel,turnaroundRunBody} from "./blocks";
 import {turnaroundPath} from "./turnaround";
 import {uploadBlockoutClip} from "../../film-studio/stage/handoff";
 import {uploadAsset} from "./boards-api";
@@ -59,12 +59,21 @@ export function ContinueClip({assetId,prompt,onSent,onError,...context}:Pipeline
   const [busy,setBusy]=useState(false);
   const frameInput:MediaItem={id:"frame",kind:"image",assetId:"",x:0,y:0,w:1,h:1};
   const block:BlockItem={id:"continue",kind:"block",block:"extend",prompt,params:{},runs:[],x:0,y:0,w:1,h:1};
+  const direct=continueVideoModel(context.ready),directWorker=direct?composerReadyWorker(direct,context.workers):"";
   const model=blockModel("video.from-image",context.ready,[frameInput]),workerId=model?composerReadyWorker(model,context.workers):"";
   const join=joinModel(context.ready),joinWorker=join?composerReadyWorker(join,context.workers):"";
-  if(!model||!workerId||!join||!joinWorker)return null;
+  if(!(direct&&directWorker)&&(!model||!workerId||!join||!joinWorker))return null;
   async function run(){
     if(busy)return;setBusy(true);
     try{
+      if(direct&&directWorker){
+        const scope={projectId:context.projectId,workerId:directWorker,idempotencyKey:crypto.randomUUID(),threadId:context.threadId??"",seed:Math.floor(Math.random()*2147483647)};
+        const videoInput:MediaItem={id:"video",kind:"video",assetId,x:0,y:0,w:1,h:1};
+        const [body]=blockRunBodies(block,[videoInput],direct,context.catalogue,scope);
+        await postRun(context.call,context.workspaceId,{...body,audioPolicy:"preserve"});
+        onSent();
+        return;
+      }
       const file=await lastFrame(assetUrl(context.workspaceId,assetId)),frame=await uploadAsset(context.call,context.workspaceId,context.projectId,file);
       const scope={projectId:context.projectId,workerId,idempotencyKey:crypto.randomUUID(),threadId:context.threadId??"",seed:Math.floor(Math.random()*2147483647)};
       const [body]=blockRunBodies(block,[{...frameInput,assetId:frame.id}],model!,context.catalogue,scope);

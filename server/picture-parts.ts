@@ -111,6 +111,49 @@ function cacheAssetSha1(workspaceId: string, assetId: string, storageKey: string
   assetSha1.set(cacheKey, {sha1, storageKey});
   while (assetSha1.size > SHA1_CACHE) assetSha1.delete(assetSha1.keys().next().value!);
 }
+type GridFetchResult = {ok: true; png: Buffer} | {ok: false; status: number; message: string};
+const inFlightGrids = new Map<string, Promise<GridFetchResult>>();
+
+/** Shared single-flight part-grid fetcher used by both `/part-grid` and `/part-grid/point` 404 recovery so concurrent
+ *  requests for the same asset never trigger duplicate ONNX passes on the single-threaded sidecar. */
+async function fetchPartGrid(
+  worker: {origin: string; api_prefix: string},
+  cacheKey: string,
+  loadPicture: () => Promise<Buffer>,
+  options: {forceRefresh?: boolean; onLoaded?: (picture: Buffer) => void} = {},
+): Promise<GridFetchResult> {
+  if (!options.forceRefresh) {
+    const cached = grids.get(cacheKey);
+    if (cached) { grids.delete(cacheKey); grids.set(cacheKey, cached); return {ok: true, png: cached}; }
+  }
+  const existing = inFlightGrids.get(cacheKey);
+  if (existing) return existing;
+  const work = (async (): Promise<GridFetchResult> => {
+    const side = await sidecarOf(worker);
+    if (!side) return {ok: false, status: 404, message: "This worker has no part grid sidecar"};
+    const picture = await loadPicture();
+    options.onLoaded?.(picture);
+    const response = await askSidecar(worker, "/part-grid", () => ({
+      method: "POST", body: picture,
+      headers: {"Content-Type": "application/octet-stream"}, signal: AbortSignal.timeout(30_000), redirect: "error",
+    }));
+    if (response?.status === 409) return {ok: false, status: 409, message: "The worker is busy"};
+    if (response?.status === 503) return {ok: false, status: 503, message: "The part finder is busy freeing memory"};
+    if (!response?.ok || response.headers.get("content-type") !== "image/png") {
+      return {ok: false, status: 502, message: "The worker could not find the parts"};
+    }
+    const png = Buffer.from(await response.arrayBuffer());
+    if (png.length > 4 * 1024 * 1024) return {ok: false, status: 502, message: "The worker's answer was too large"};
+    grids.delete(cacheKey);
+    grids.set(cacheKey, png);
+    while (grids.size > GRID_CACHE) grids.delete(grids.keys().next().value!);
+    return {ok: true, png};
+  })().finally(() => {
+    inFlightGrids.delete(cacheKey);
+  });
+  inFlightGrids.set(cacheKey, work);
+  return work;
+}
 const recovering = new Map<string, Promise<string | undefined>>();
 
 /** Stall rule (2026-12-04): a sidecar that does not answer (gone, not a busy 409) is forgotten, the worker's /where is
@@ -181,7 +224,7 @@ export async function picturePartsRoutes(app: FastifyInstance, pool: Pool, store
     const body = pointSchema.parse(request.body ?? {});
     const worker = (await pool.query("SELECT origin,api_prefix FROM workers WHERE workspace_id=$1 AND id=$2 AND enabled=true AND kind='local' AND inventory->'nodes' ? 'CreativeFieldPartGrid'", [workspaceId, body.workerId])).rows[0] as {origin: string; api_prefix: string} | undefined;
     if (!worker) throw new HttpError(404, "No worker here can find a picture's parts");
-    const asset = (await pool.query("SELECT storage_key,content_type FROM assets WHERE workspace_id=$1 AND project_id=$2 AND id=$3", [workspaceId, body.projectId, body.assetId])).rows[0];
+    const asset = (await pool.query("SELECT storage_key,sha256,content_type FROM assets WHERE workspace_id=$1 AND project_id=$2 AND id=$3", [workspaceId, body.projectId, body.assetId])).rows[0];
     if (!asset || !["image/png", "image/jpeg", "image/webp"].includes(asset.content_type)) throw new HttpError(404, "Picture not found");
     const side = await sidecarOf(worker);
     if (!side) throw new HttpError(404, "This worker has no part grid sidecar");
@@ -196,9 +239,9 @@ export async function picturePartsRoutes(app: FastifyInstance, pool: Pool, store
     const ask = () => askSidecar(worker, "/point", () => ({method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({key, x: body.u, y: body.v}), signal: AbortSignal.timeout(10_000), redirect: "error"}));
     let response = await ask();
     if (response?.status === 404) {
-      const picture = await loadBytes();
-      const read = await askSidecar(worker, "/part-grid", () => ({method: "POST", body: picture, headers: {"Content-Type": "application/octet-stream"}, signal: AbortSignal.timeout(30_000), redirect: "error"}));
-      if (read?.ok) response = await ask();
+      const gridResult = await fetchPartGrid(worker, `v2|${worker.origin}|${asset.sha256}`, loadBytes, {forceRefresh: true});
+      if (!gridResult.ok) throw new HttpError(gridResult.status, gridResult.message);
+      response = await ask();
     }
     if (response?.status === 409) throw new HttpError(409, "The worker is busy");
     if (response?.status === 503) throw new HttpError(503, "The part finder is busy freeing memory");
@@ -214,23 +257,11 @@ export async function picturePartsRoutes(app: FastifyInstance, pool: Pool, store
     const asset = (await pool.query("SELECT storage_key,sha256,content_type FROM assets WHERE workspace_id=$1 AND project_id=$2 AND id=$3", [workspaceId, body.projectId, body.assetId])).rows[0];
     if (!asset || !["image/png", "image/jpeg", "image/webp"].includes(asset.content_type)) throw new HttpError(404, "Picture not found");
     const key = `v2|${worker.origin}|${asset.sha256}`;
-    let png = grids.get(key);
-    if (!png) {
-      const side = await sidecarOf(worker);
-      if (!side) throw new HttpError(404, "This worker has no part grid sidecar");
-      const picture = await readFile(await store.file(workspaceId, asset.storage_key));
-      cacheAssetSha1(workspaceId, body.assetId, asset.storage_key, createHash("sha1").update(picture).digest("hex"));
-      const response = await askSidecar(worker, "/part-grid", () => ({method: "POST", body: picture,
-        headers: {"Content-Type": "application/octet-stream"}, signal: AbortSignal.timeout(30_000), redirect: "error"}));
-      if (response?.status === 409) throw new HttpError(409, "The worker is busy");
-      if (response?.status === 503) throw new HttpError(503, "The part finder is busy freeing memory");
-      if (!response?.ok || response.headers.get("content-type") !== "image/png") throw new HttpError(502, "The worker could not find the parts");
-      png = Buffer.from(await response.arrayBuffer());
-      if (png.length > 4 * 1024 * 1024) throw new HttpError(502, "The worker's answer was too large");
-      grids.set(key, png);
-      while (grids.size > GRID_CACHE) grids.delete(grids.keys().next().value!);
-    }
-    return reply.type("image/png").header("Cache-Control", "private, max-age=86400").send(png);
+    const result = await fetchPartGrid(worker, key, async () => readFile(await store.file(workspaceId, asset.storage_key)), {
+      onLoaded: picture => cacheAssetSha1(workspaceId, body.assetId, asset.storage_key, createHash("sha1").update(picture).digest("hex")),
+    });
+    if (!result.ok) throw new HttpError(result.status, result.message);
+    return reply.type("image/png").header("Cache-Control", "private, max-age=86400").send(result.png);
   });
   app.post("/api/v1/workspaces/:workspaceId/picture-parts", async (request) => {
     const {workspaceId} = z.object({workspaceId: z.uuid()}).parse(request.params);

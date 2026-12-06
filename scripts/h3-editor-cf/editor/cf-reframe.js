@@ -17,6 +17,8 @@
 // States of a placed clip: whole picture -> framed (zoomed, moved) -> whole again (Reset).
 // States of the cut's shape: the project's -> portrait or square -> the project's.
 
+import { startDrag } from "./cf-util.js";
+
 let tools = null;
 const t = () => tools();
 export const MAX_ZOOM = 4;
@@ -25,6 +27,7 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, Number.isFinite(Number(v)
 export const SHAPES = { portrait: [9, 16, "9:16"], square: [1, 1, "1:1"] };
 /** The aspect a project's cut is shown and exported in when it is not its own, or null. Pure. */
 export const shapeOf = (project) => (SHAPES[project?.cf_shape] ? SHAPES[project.cf_shape][0] / SHAPES[project.cf_shape][1] : null);
+const projectOutAspect = (project) => shapeOf(project) || ((project?.width && project?.height) ? project.width / project.height : 16 / 9);
 
 /** The visible part of the take for a frame, as fractions of the picture: left and top edge, width w and height h.
  *  out is the shape shown (null: the take's own), src the take's own aspect. Pure. */
@@ -111,11 +114,14 @@ function itemAt(list, frame) {
 
 const aspectOf = (video) => (video?.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9);
 
+let showTimer = 0;
 function show() {
-  requestAnimationFrame(show);
+  showTimer = 0;
   const s = tools?.()?.state;
   if (!s?.project) return;
-  const out = document.getElementById("screen")?.classList.contains("cut") ? shapeOf(s.project) : null;
+  const screen = document.getElementById("screen");
+  const isCut = screen?.classList.contains("cut");
+  const out = isCut ? projectOutAspect(s.project) : null;
   const v1 = itemAt(s.project.timeline, s.playhead);
   for (const video of document.querySelectorAll("#screen video")) {
     if (video.id === "cfV2") continue;
@@ -128,32 +134,42 @@ function show() {
     if (v2.style.objectViewBox !== box) v2.style.objectViewBox = box;
   }
   chip();
-  document.getElementById("screen")?.classList.toggle("cf-placing", Boolean(placing));
+  screen?.classList.toggle("cf-placing", Boolean(placing));
+  if (s.playing || [...document.querySelectorAll("#screen video")].some((v) => !v.paused)) wakeShow();
+}
+
+function wakeShow() {
+  if (!showTimer && typeof requestAnimationFrame === "function") showTimer = requestAnimationFrame(show);
 }
 
 function bindViewer() {
   const screen = document.getElementById("screen");
   if (!screen || screen.dataset.cfReframe) return;
   screen.dataset.cfReframe = "1";
+  const fit = document.getElementById("cfViewChip");
+  if (fit && typeof ResizeObserver !== "undefined") new ResizeObserver(() => chip()).observe(fit);
+  new MutationObserver(() => wakeShow()).observe(screen, { attributes: true, attributeFilter: ["class"], childList: true, subtree: true });
+  screen.addEventListener("play", wakeShow, true);
+  window.addEventListener("pointerup", wakeShow, { passive: true });
+  window.addEventListener("keydown", wakeShow, { passive: true });
   screen.addEventListener("pointerdown", (event) => {
     if (!placing || event.button !== 0) return;
-    const video = screen.querySelector("video.show") || screen.querySelector("video");
+    const isV2 = Boolean(t().state.project?.cf_v2?.some((i) => i.id === placing));
+    const video = (isV2 && document.getElementById("cfV2")) || screen.querySelector("video.show") || screen.querySelector("video");
     const rect = video?.getBoundingClientRect();
     if (!rect?.width) return;
-    event.preventDefault();
     event.stopPropagation();
     t().checkpoint();
     const start = { x: event.clientX, y: event.clientY, frame: { ...(frameOf(live(placing), t().state.project) || { zoom: 1, x: 0, y: 0 }) } };
-    const out = shapeOf(t().state.project), src = aspectOf(video);
-    const move = (ev) => setFrame(placing, dragged(start.frame, (ev.clientX - start.x) / rect.width, (ev.clientY - start.y) / rect.height, out, src));
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
+    const out = projectOutAspect(t().state.project), src = aspectOf(video);
+    startDrag(event, (ev) => {
+      setFrame(placing, dragged(start.frame, (ev.clientX - start.x) / rect.width, (ev.clientY - start.y) / rect.height, out, src));
+      wakeShow();
+    }, () => {
       t().save();
       t().renderAll();
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+      wakeShow();
+    });
   }, true);
   screen.addEventListener("wheel", (event) => {
     if (!placing) return;
@@ -161,8 +177,9 @@ function bindViewer() {
     event.stopPropagation();
     const now = frameOf(live(placing), t().state.project) || { zoom: 1, x: 0, y: 0 };
     setFrame(placing, { ...now, zoom: clamp(now.zoom * (event.deltaY < 0 ? 1.06 : 1 / 1.06), 1, MAX_ZOOM) });
+    wakeShow();
     clearTimeout(bindViewer.saving);
-    bindViewer.saving = setTimeout(() => { t().save(); t().renderAll(); }, 400);
+    bindViewer.saving = setTimeout(() => { t().save(); t().renderAll(); wakeShow(); }, 400);
   }, { capture: true, passive: false });
 }
 
@@ -194,8 +211,9 @@ export function controls(item) {
     if (!started) { t().checkpoint(); started = true; }
     setFrame(item.id, { ...(frameOf(live(item.id), t().state.project) || { x: 0, y: 0 }), zoom: Number(zoom.value) });
     say();
+    wakeShow();
   });
-  zoom.addEventListener("change", () => { started = false; t().save(); t().renderAll(); });
+  zoom.addEventListener("change", () => { started = false; t().save(); t().renderAll(); wakeShow(); });
   const place = document.createElement("button");
   place.type = "button";
   place.className = "quiet";
@@ -205,7 +223,9 @@ export function controls(item) {
   place.addEventListener("click", () => {
     placing = placing === item.id ? null : item.id;
     place.setAttribute("aria-pressed", String(placing === item.id));
-    const room = view(frameOf(live(item.id), t().state.project), shapeOf(t().state.project), aspectOf(document.querySelector("#screen video.show")));
+    const isV2 = Boolean(t().state.project?.cf_v2?.some((i) => i.id === item.id));
+    const vid = (isV2 && document.getElementById("cfV2")) || document.querySelector("#screen video.show");
+    const room = view(frameOf(live(item.id), t().state.project), projectOutAspect(t().state.project), aspectOf(vid));
     if (placing && room.w >= 0.999 && room.h >= 0.999) {   // moving needs room: start a little closer
       t().checkpoint();
       setFrame(item.id, { zoom: 1.25, x: 0, y: 0 });
@@ -213,6 +233,7 @@ export function controls(item) {
       say();
       t().save();
     }
+    wakeShow();
   });
   row.append(zoom, amount, place);
   if (frameOf(item, t().state.project)) {
@@ -240,6 +261,7 @@ export function controls(item) {
 export function screenShape(shape) {
   const out = shape && tools ? shapeOf(t().state.project) : null;
   if (out) document.getElementById("screen")?.style.setProperty("--frame", String(out));
+  wakeShow();
 }
 
 /** Set the cut's shape ("portrait", "square" or "" for the project's), saved with the project. */
@@ -251,7 +273,10 @@ export function setShape(name) {
   else delete project.cf_shape;
   t().save();
   t().renderAll();
+  wakeShow();
 }
+
+let fitWidthCache = 0;
 
 /** The shape chip beside the viewer's Fit chip: it says the cut's shape and steps through them. */
 function chip() {
@@ -270,11 +295,18 @@ function chip() {
       setShape(order[(order.indexOf(t().state.project.cf_shape || "") + 1) % order.length]);
     });
     screen.append(button);
+    if (typeof ResizeObserver !== "undefined") {
+      new ResizeObserver((entries) => {
+        fitWidthCache = entries[0]?.contentRect?.width ?? fit.offsetWidth;
+        button.style.right = fitWidthCache + 16 + "px";
+      }).observe(fit);
+    }
   }
   const name = t().state.project.cf_shape;
   const text = SHAPES[name] ? SHAPES[name][2] : "Project shape";
   if (button.textContent !== text) button.textContent = text;
-  const right = fit.offsetWidth + 16 + "px";
+  if (!fitWidthCache && fit.offsetWidth) fitWidthCache = fit.offsetWidth;
+  const right = fitWidthCache + 16 + "px";
   if (button.style.right !== right) button.style.right = right;
   button.hidden = !screen.classList.contains("cut");
 }

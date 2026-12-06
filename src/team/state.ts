@@ -54,10 +54,12 @@ export async function refreshWorkerInventory(
   if(canProbe){const results=await Promise.allSettled(workers.map(worker=>probe(worker)));probeError=results.find(result=>result.status==="rejected")?.reason;}
   return {workers:await list(),...(probeError===undefined?{}:{probeError})};
 }
-export const runLabel:Record<string,string>={pending:"Pending",submitting:"Submitting",submission_unknown:"Submission uncertain",queued:"Queued",running:"Running",succeeded:"Succeeded",failed:"Failed",cancel_requested:"Cancellation requested",canceled:"Cancelled"};
+/** What a job is doing, in one or two calm words (user 2026-12-05: "softer… like Checking"). The one list for every
+ *  job status: the feed, the Jobs menu, the image screen and the running tile (develop-state.ts). */
+export const runLabel:Record<string,string>={pending:"Getting ready",submitting:"Sending",submission_unknown:"Checking",queued:"Waiting",running:"Working",succeeded:"Done",failed:"Failed",cancel_requested:"Stopping",canceled:"Cancelled"};
 export function activeRun(state:string){return ["pending","submitting","submission_unknown","queued","running","cancel_requested"].includes(state);}
 export type ElementInputBinding={elementId:string;assetId:string};
-export type Draft={controls:Record<string,string|number|boolean>;inputs:Record<string,string>;elementInputs:Record<string,ElementInputBinding>;audioPolicy:"preserve"|"replace"|"mix"|"mute";presetId?:string;cameraMove?:string;cameraPose?:{x:number;y:number;zoom:number}};
+export type Draft={controls:Record<string,string|number|boolean>;inputs:Record<string,string>;elementInputs:Record<string,ElementInputBinding>;audioPolicy:"preserve"|"replace"|"mix"|"mute";presetId?:string;/** Quality tier (video-tiers.ts): draft, 2k or 4k; the draft tier is also read from the size. */tier?:string;cameraMove?:string;cameraPose?:{x:number;y:number;zoom:number}};
 /** Carry the prompt the user is actually submitting, including an intentional empty value. */
 export function draftPromptForHandoff(manifest:CapabilityManifestV2,draft:Draft,promptOn:boolean):string {
   return promptOptional(manifest)&&!promptOn ? "" : String(draft.controls.prompt??"");

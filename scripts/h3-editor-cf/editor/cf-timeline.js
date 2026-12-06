@@ -27,7 +27,7 @@ import * as cutPlus from "./cf-cutplus.js";
 import * as reframe from "./cf-reframe.js";
 import "./cf-hints.js";      // descriptions behind an "i", everywhere in the editor
 import "./cf-sections.js";   // every right-panel section folds
-import "./cf-renderbar.js";  // the render controls above the play controls
+import "./cf-renderbar.js";  // the render controls in the right panel footer (sound switch)
 import "./cf-loading.js";    // a loading line until the project is in
 import "./cf-chips.js";      // chip rows packed to fill their width
 
@@ -59,6 +59,7 @@ export function splitItem(item, frame, len, uid) {
   keepEdge(piece, "out");
   keepEdge(item, "in");
   item.out = cut;
+  piece.start = item.start + len(item);
   return piece;
 }
 
@@ -72,45 +73,72 @@ function cover(other, a, b, len, uid, mover) {
   if (a <= s && b >= e) return [];
   const rate = rateOf(other);
   if (a <= s) {
-    other.in += Math.round((b - s) * rate);
+    const nextIn = other.in + Math.round((b - s) * rate);
+    if (nextIn >= other.out) return [];
+    other.in = nextIn;
     other.start = b;
     delete other.transition;
     return [other];
   }
   if (b >= e) {
-    other.out = other.in + Math.round((a - s) * rate);
+    let nextOut = other.in + Math.round((a - s) * rate);
+    while (nextOut > other.in && s + Math.max(1, Math.round((nextOut - other.in) / rate)) > a) nextOut--;
+    if (nextOut <= other.in) return [];
+    other.out = nextOut;
     return [other];
   }
   const tail = splitItem(other, b, len, uid);
-  other.out = other.in + Math.round((a - s) * rate);
-  return tail ? [other, tail] : [other];
+  let nextOut = other.in + Math.round((a - s) * rate);
+  while (nextOut > other.in && s + Math.max(1, Math.round((nextOut - other.in) / rate)) > a) nextOut--;
+  if (nextOut <= other.in) return tail && tail.out > tail.in ? [tail] : [];
+  other.out = nextOut;
+  return tail && tail.out > tail.in ? [other, tail] : [other];
 }
 
 /** Lay the items in `moved` (a Set of ids) over the rest: the rest are trimmed, split or taken out under them.
- *  Returns the new timeline array; trimmed items are changed in place, so their ids stay. */
+ *  Uses a sorted two-pointer sweep over movers so complexity is O((N + M) log M) instead of O(N * M). */
 export function overwrite(timeline, moved, len, uid) {
   const movers = timeline.filter((i) => moved.has(i.id)).sort((x, y) => x.start - y.start);
+  if (!movers.length) return [...timeline];
+  const mStarts = movers.map((m) => m.start);
+  const mEnds = movers.map((m) => m.start + len(m));
   const out = [];
+  let mi = 0;
+  // Fast sweep when non-movers are mostly ordered; reset mi only if unsorted item appears.
+  let prevStart = -Infinity;
   for (const item of timeline) {
     if (moved.has(item.id)) {
       out.push(item);
       continue;
     }
+    if (item.start < prevStart) mi = 0;
+    prevStart = item.start;
+    const iEnd = item.start + len(item);
+    while (mi < movers.length && mEnds[mi] <= item.start) mi++;
     let pieces = [item];
-    for (const m of movers) pieces = pieces.flatMap((p) => cover(p, m.start, m.start + len(m), len, uid, m));
+    for (let j = mi; j < movers.length && mStarts[j] < iEnd; j++) {
+      const m = movers[j], a = mStarts[j], b = mEnds[j];
+      if (pieces.length === 1) pieces = cover(pieces[0], a, b, len, uid, m);
+      else pieces = pieces.flatMap((p) => cover(p, a, b, len, uid, m));
+      if (!pieces.length) break;
+    }
     out.push(...pieces);
   }
   return out;
 }
 
-/** Where each item would start with every gap closed, from frame 0. A transition keeps its overlap. */
+/** Where each item would start with every gap closed, from frame 0. A transition keeps its overlap (clamped strictly
+ *  below the preceding clip's length so closeGaps preserves order and is idempotent). */
 function packed(timeline, len) {
   const at = new Map();
-  let end = 0;
+  let end = 0, prevStart = -1, prevLen = 0;
   for (const item of [...timeline].sort((x, y) => x.start - y.start)) {
-    const start = Math.max(0, end - tr(item));
+    const overlap = prevStart < 0 ? 0 : Math.min(tr(item), Math.max(0, prevLen - 1));
+    const start = Math.max(prevStart + 1, end - overlap);
     at.set(item, start);
-    end = Math.max(end, start + len(item));
+    prevStart = start;
+    prevLen = len(item);
+    end = Math.max(end, start + prevLen);
   }
   return at;
 }
@@ -132,13 +160,21 @@ export function closeGaps(timeline, len) {
 /** Take the items in `ids` out. With ripple, the clips after each one close up by its length (gaps that were there
  *  before stay). Returns the new timeline array. */
 export function removeItems(timeline, ids, len, ripple) {
-  const gone = timeline.filter((i) => ids.has(i.id)).sort((x, y) => y.start - x.start);
+  const gone = timeline.filter((i) => ids.has(i.id)).sort((x, y) => x.start - y.start);
   const kept = timeline.filter((i) => !ids.has(i.id));
-  if (ripple) {
-    for (const r of gone) {
+  if (ripple && gone.length) {
+    // Process right-to-left when transitions are present, or prefix-sum when clean; clamp start >= 0 and clear
+    // dangling transition when shifted onto frame 0 or directly after a removed predecessor.
+    for (let k = gone.length - 1; k >= 0; k--) {
+      const r = gone[k];
       const end = r.start + len(r);
       const shift = len(r) - tr(r);
-      for (const other of kept) if (other.start >= end - tr(other)) other.start -= shift;
+      for (const other of kept) {
+        if (other.start >= end - tr(other)) {
+          other.start = Math.max(0, other.start - shift);
+          if (other.start === 0) delete other.transition;
+        }
+      }
     }
   }
   return kept;
@@ -158,25 +194,29 @@ export function cutAt(timeline, frame, ids, len, uid) {
   return made;
 }
 
-/** Sync lock for closing gaps (user 2026-11-30: a gap before the first clip, with Picture 2, VFX and sound above it):
- *  each thing on another line moves by as much as the Picture clip it sits over or follows; one before the first clip
- *  moves with the first clip. moves: [[old start, new start], ...] of the Picture clips. Changes `others` in place. */
+/** Sync lock for closing gaps (user 2026-11-30): binary search O((N + M) log N) over sorted moves. */
 export function follow(moves, others, at = (o) => o.start) {
   const sorted = [...moves].sort((a, b) => a[0] - b[0]);
   if (!sorted.length) return;
   for (const other of others) {
-    const under = sorted.filter(([from]) => from <= at(other)).at(-1) || sorted[0];
+    const pos = at(other);
+    let lo = 0, hi = sorted.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (sorted[mid][0] <= pos) lo = mid + 1; else hi = mid; }
+    const under = sorted[Math.max(0, lo - 1)];
     other.start = Math.max(0, other.start + under[1] - under[0]);
   }
 }
 
-/** Ripple after a front trim, on release (user 2026-11-30): the clip goes back to where it started, and the clips after
- *  it move by what the clip gained or lost, so a shorter front leaves no gap and a longer one pushes the rest along
- *  instead of covering the clip before. start/end/length are the clip's before the trim. */
+/** Ripple after a front trim, on release (user 2026-11-30). */
 export function rippleFront(list, item, start, end, length, len) {
   const shift = len(item) - length;
-  for (const other of list) if (other !== item && other.start >= end - tr(other)) other.start += shift;
-  item.start = start;
+  for (const other of list) {
+    if (other !== item && other.start >= end - tr(other)) {
+      other.start = Math.max(0, other.start + shift);
+      if (other.start === 0) delete other.transition;
+    }
+  }
+  item.start = Math.max(0, start);
 }
 
 /** The ids of the items a marquee from frame a to frame b touches. */
@@ -358,7 +398,16 @@ function still(event, item) {
 /** Snap points for a drag, without the clips that move along, and the state the drag starts from. */
 export function begin(item, edge) {
   const group = !edge && many() && sel.has(item.id) ? new Set(sel) : new Set([item.id]);
-  drag = { item, edge, group, from: new Map(items().map((i) => [i.id, { start: i.start, in: i.in, out: i.out }])), length: len(item), y: null };
+  const domMap = new Map();
+  if (typeof document !== "undefined") {
+    for (const el of document.querySelectorAll(".block[data-item], .wave[data-item]")) {
+      const k = el.dataset.item;
+      let arr = domMap.get(k);
+      if (!arr) { arr = []; domMap.set(k, arr); }
+      arr.push(el);
+    }
+  }
+  drag = { item, edge, group, track: lineOf(item.id), from: new Map(items().map((i) => [i.id, { start: i.start, in: i.in, out: i.out }])), length: len(item), y: null, domMap };
   const here = drag;
   const follow = (ev) => { here.y = ev.clientY; };   // which picture line the clip is over (cf-v2.js)
   window.addEventListener("pointermove", follow);
@@ -370,10 +419,12 @@ export function begin(item, edge) {
 
 function place(item) {
   const left = Math.round(item.start * S().zoom) + "px";
-  for (const el of document.querySelectorAll('.block[data-item="' + item.id + '"], .wave[data-item="' + item.id + '"]')) el.style.left = left;
+  const cached = drag?.domMap?.get(item.id);
+  const els = cached || document.querySelectorAll('.block[data-item="' + item.id + '"], .wave[data-item="' + item.id + '"]');
+  for (const el of els) el.style.left = left;
 }
 
-/** After each pointer move: the group follows its clip; with ripple, a trim moves the clips after it along. */
+/** After each pointer move: the group follows its clip; with ripple, a trim moves the clips on its own line along. */
 export function during(item, edge, origin) {
   if (!drag || drag.item !== item) return;
   if (!edge && drag.group.size === 1) {
@@ -393,16 +444,16 @@ export function during(item, edge, origin) {
     return cue(item);
   }
   if (!edge) return cue(item);
-  // The front edge always goes where it is dragged (user 2026-11-30: dragging the start moved the clip's end). Ripple
-  // only works on the end edge: the clips after a clip follow its end.
-  if (edge !== "r" || !ripple) return;
+  // The front edge always goes where it is dragged; ripple works on the end edge and stays on this clip's own line.
+  if (edge !== "r" || !ripple || sound.lineLocked(S().project, drag.track)) return;
   const end = origin.start + drag.length;
   const shift = len(item) - drag.length;
-  for (const other of items()) {
+  const line = drag.track === "v2" ? V2() : S().project.timeline;
+  for (const other of line) {
     if (other === item) continue;
     const from = drag.from.get(other.id);
     if (from && from.start >= end - tr(other)) {
-      other.start = from.start + shift;
+      other.start = Math.max(0, from.start + shift);
       place(other);
     }
   }
@@ -503,8 +554,19 @@ export function carry(run) {
   // Only what sits from the first moved clip on goes along; what is before it stays.
   const first = Math.min(...moves.map(([from]) => from));
   follow([[0, 0], ...moves], others.filter((o) => middle(o) >= first), middle);
+  enforceV2Order(S().project);
   t().save();
   t().renderAll();
+}
+
+function enforceV2Order(project) {
+  const v2List = !sound.lineLocked(project, "v2") && !project.cf_view && project.cf_v2;
+  if (!v2List || v2List.length < 2) return;
+  let end = 0;
+  for (const item of [...v2List].sort((a, b) => a.start - b.start)) {
+    if (item.start < end) item.start = end;
+    end = item.start + len(item);
+  }
 }
 
 cutPlus.useCarry(carry);
@@ -520,6 +582,7 @@ export function closeAll() {
   const was = list.map((u) => [u, u.start]);
   const moved = closeGaps(list, ulen);
   follow(was.map(([u, from]) => [from, u.start]), riders(S().project), middle);
+  enforceV2Order(S().project);
   put(list);
   S().gap = null;
   changed("Closed the gaps: " + moved + (moved === 1 ? " clip moved." : " clips moved."));

@@ -14,6 +14,8 @@
 //
 // Tab states: Sequence (main track) <-> one nest open (click a tab, double-click a nest, Escape-free: click Sequence).
 
+import { startDrag } from "./cf-util.js";
+
 const rateOf = (item) => item.speed || 1;
 const clone = (value) => JSON.parse(JSON.stringify(value));
 export const pieceId = (use, innerId) => use.id + "-" + innerId;
@@ -23,24 +25,32 @@ export const nestLength = (nest, len) => (nest?.items || []).reduce((end, i) => 
 
 /** The timeline items one use shows: each inner item cut to the window [in, out), placed from use.start. */
 export function flattenUse(use, nest, len) {
-  const pieces = [];
+  const raw = [];
   for (const inner of [...(nest?.items || [])].sort((a, b) => a.start - b.start)) {
     const s = Math.max(inner.start, use.in), e = Math.min(inner.start + len(inner), use.out);
     if (e <= s) continue;
     const rate = rateOf(inner);
-    const piece = { ...clone(inner), id: pieceId(use, inner.id), start: use.start + (s - use.in),
-      in: inner.in + Math.round((s - inner.start) * rate), out: inner.in + Math.round((e - inner.start) * rate) };
-    piece.cf_nest = { use: use.id, nest: nest.id, src: inner.id, at: piece.start, first: s === use.in, last: e === use.out };
-    if (s !== inner.start || piece.cf_nest.first) delete piece.transition;
+    const pIn = Math.max(inner.in, Math.min(inner.out, inner.in + Math.round((s - inner.start) * rate)));
+    const pOut = Math.min(inner.out, inner.in + Math.round((e - inner.start) * rate));
+    if (pOut <= pIn) continue;
+    raw.push({ inner, s, e, pIn, pOut });
+  }
+  const pieces = [];
+  for (let idx = 0; idx < raw.length; idx++) {
+    const { inner, s, e, pIn, pOut } = raw[idx];
+    const isFirst = idx === 0, isLast = idx === raw.length - 1;
+    const piece = { ...clone(inner), id: pieceId(use, inner.id), start: use.start + (s - use.in), in: pIn, out: pOut };
+    piece.cf_nest = { use: use.id, nest: nest.id, src: inner.id, at: piece.start, first: isFirst, last: isLast };
+    if (s !== inner.start || isFirst) delete piece.transition;
     if (piece.cf_edge) {
-      if (s !== inner.start || piece.cf_nest.first) delete piece.cf_edge.in;
-      if (e !== inner.start + len(inner) || piece.cf_nest.last) delete piece.cf_edge.out;
+      if (s !== inner.start || isFirst) delete piece.cf_edge.in;
+      if (e !== inner.start + len(inner) || isLast) delete piece.cf_edge.out;
     }
-    if (piece.cf_nest.first && use.transition) piece.transition = clone(use.transition);
-    if (piece.cf_nest.first && use.cf_edge?.in) piece.cf_edge = { ...piece.cf_edge, in: clone(use.cf_edge.in) };
-    if (piece.cf_nest.last && use.cf_edge?.out) piece.cf_edge = { ...piece.cf_edge, out: clone(use.cf_edge.out) };
+    if (isFirst && use.transition) piece.transition = clone(use.transition);
+    if (isFirst && use.cf_edge?.in) piece.cf_edge = { ...piece.cf_edge, in: clone(use.cf_edge.in) };
+    if (isLast && use.cf_edge?.out) piece.cf_edge = { ...piece.cf_edge, out: clone(use.cf_edge.out) };
     if (piece.cf_edge && !Object.keys(piece.cf_edge).length) delete piece.cf_edge;
-    if (use.cf_mute && !piece.muted) Object.assign(piece, { muted: true, cf_sound_locked: true });   // cf-soundlock.js
+    if (use.cf_mute && !piece.muted && (piece.speed || 1) === 1) Object.assign(piece, { muted: true, cf_sound_locked: true });   // cf-soundlock.js
     delete piece.cf_group;   // on the main track a nest is grouped as a whole (cf-timeline.js)
     if (use.cf_group) piece.cf_group = use.cf_group;
     pieces.push(piece);
@@ -123,6 +133,7 @@ export function makeNest(project, ids, len, uid) {
   project.cf_nests = project.cf_nests || [];
   project.cf_nest_uses = project.cf_nest_uses || [];
   const first = chosen.reduce((x, y) => (y.start < x.start ? y : x));
+  const last = chosen.reduce((x, y) => (y.start + len(y) > x.start + len(x) ? y : x));
   const nest = { id: uid("n"), name: "Nest " + (project.cf_nests.length + 1), items: chosen.map((i) => ({ ...clone(i), start: i.start - a })) };
   const use = { id: uid("u"), cf_use: nest.id, start: a, in: 0, out: b - a };
   const lead = nest.items.find((i) => i.id === first.id);
@@ -130,6 +141,11 @@ export function makeNest(project, ids, len, uid) {
     use.transition = lead.transition;   // the cut into the nest belongs to the main track
     delete lead.transition;
   }
+  const tail = nest.items.find((i) => i.id === last.id);
+  const edge = {};
+  if (lead.cf_edge?.in) { edge.in = lead.cf_edge.in; delete lead.cf_edge.in; if (!Object.keys(lead.cf_edge).length) delete lead.cf_edge; }
+  if (tail.cf_edge?.out) { edge.out = tail.cf_edge.out; delete tail.cf_edge.out; if (!Object.keys(tail.cf_edge).length) delete tail.cf_edge; }
+  if (Object.keys(edge).length) use.cf_edge = edge;
   project.cf_nests.push(nest);
   list.push(use);
   commit(project, list, len);
@@ -352,44 +368,59 @@ export function trim(event, item) {
   if (!use || !nest) return true;
   const most = nestLength(nest, len), size = unitLength(len);
   const x0 = event.clientX, oldEnd = use.start + size(use);
-  let changed = false, frame = 0, lastIn = use.in;
-  const move = (ev) => {
-    const d = Math.round((ev.clientX - x0) / S().zoom);
+  let changed = false, lastIn = use.in, lastOut = use.out, lastStart = use.start;
+  const pieceEls = [...document.querySelectorAll('.block[data-item]')].filter((el) => {
+    const it = project.timeline.find((p) => p.id === el.dataset.item);
+    return it?.cf_nest?.use === use.id;
+  });
+  const baseLefts = pieceEls.map((el) => parseFloat(el.style.left) || 0);
+  const baseWidths = pieceEls.map((el) => parseFloat(el.style.width) || 0);
+  startDrag(event, (ev) => {
+    const rawD = Math.round((ev.clientX - x0) / S().zoom);
+    const d = side === "l" ? Math.max(-use.start, Math.max(-use.in, Math.min(rawD, use.out - MIN - use.in))) : Math.max(use.in + MIN - use.out, Math.min(rawD, most - use.out));
     if (!d && !changed) return;
     if (!changed) t().checkpoint();
     changed = true;
+    if (side === "l") {
+      lastIn = use.in + d;
+      lastStart = use.start + d;
+    } else {
+      lastOut = use.out + d;
+    }
+    const pxDelta = d * S().zoom;
+    pieceEls.forEach((el, idx) => {
+      if (side === "l") {
+        if (idx === 0) {
+          el.style.left = baseLefts[idx] + pxDelta + "px";
+          el.style.width = Math.max(4, baseWidths[idx] - pxDelta) + "px";
+        }
+      } else if (idx === pieceEls.length - 1) {
+        el.style.width = Math.max(4, baseWidths[idx] + pxDelta) + "px";
+      }
+    });
+  }, () => {
+    if (!changed) return;
     const list = clone(base);
     const mine = list.find((u) => u.id === use.id);
-    if (side === "l") {
-      mine.in = lastIn = Math.max(0, Math.min(use.in + d, use.out - MIN));
-      mine.start = Math.max(0, use.start + (mine.in - use.in));   // the front edge goes where it is dragged
-    } else mine.out = Math.max(use.in + MIN, Math.min(use.out + d, most));
-    if (side === "r" && timeline.rippleOn()) {   // ripple follows the end only
+    mine.in = lastIn;
+    mine.out = lastOut;
+    mine.start = lastStart;
+    if (side === "r" && timeline.rippleOn()) {
       const shift = size(mine) - size(use);
-      for (const other of list) if (other !== mine && other.start >= oldEnd - (other.transition?.frames || 0)) other.start += shift;
+      for (const other of list) if (other !== mine && other.start >= oldEnd - (other.transition?.frames || 0)) other.start = Math.max(0, other.start + shift);
     }
-    commit(project, list, len);
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => extra.renderTimeline());
-  };
-  const up = () => {
-    window.removeEventListener("pointermove", move);
-    window.removeEventListener("pointerup", up);
-    cancelAnimationFrame(frame);
-    if (!changed) return;
     if (side === "l" && timeline.rippleOn()) {   // the front of a nest ripples once it is let go, like a clip's
-      const list = clone(base);
-      const mine = list.find((u) => u.id === use.id);
-      mine.in = lastIn;
       timeline.rippleFront(list, mine, use.start, oldEnd, size(use), size);
       commit(project, list, len);
-    } else if (side === "l" || !timeline.rippleOn()) commit(project, timeline.overwrite(units(project), new Set([use.id]), size, t().uid), len);
+    } else if (side === "l" || !timeline.rippleOn()) {
+      commit(project, timeline.overwrite(list, new Set([use.id]), size, t().uid), len);
+    } else {
+      commit(project, list, len);
+    }
     t().save();
     extra.renderTimeline();
     extra.showFrame();
-  };
-  window.addEventListener("pointermove", move);
-  window.addEventListener("pointerup", up);
+  });
   return true;
 }
 

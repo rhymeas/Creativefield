@@ -35,9 +35,10 @@ def mask_nodes(graph, edit, width, height):
     graph[str(MASK)] = {"class_type": "SolidMask", "inputs": {"value": 0.0, "width": width, "height": height}}
     out = [str(MASK), 0]
     for i, b in enumerate(edit["boxes"][:MAX_BOXES]):
-        x, y = max(0, round(float(b["x"]) * width)), max(0, round(float(b["y"]) * height))
-        w = max(8, min(width - x, round(float(b["w"]) * width)))
-        h = max(8, min(height - y, round(float(b["h"]) * height)))
+        w = max(8, min(width, round(float(b["w"]) * width)))
+        h = max(8, min(height, round(float(b["h"]) * height)))
+        x = max(0, min(width - w, round(float(b["x"]) * width)))
+        y = max(0, min(height - h, round(float(b["y"]) * height)))
         graph[str(BOX + i)] = {"class_type": "SolidMask", "inputs": {"value": 1.0, "width": w, "height": h}}
         graph[str(ADD + i)] = {"class_type": "MaskComposite", "inputs": {
             "destination": out, "source": [str(BOX + i), 0], "x": x, "y": y, "operation": "add"}}
@@ -86,8 +87,10 @@ def anchor_nodes(graph, edit, file, frame, region):
         n(13): {"class_type": "GetImageSize", "inputs": {"image": [n(0), 0]}},
         n(14): {"class_type": "ImageScale", "inputs": {"image": [n(12), 0], "upscale_method": "lanczos", "width": [n(13), 0], "height": [n(13), 1], "crop": "disabled"}},
         n(15): {"class_type": "MaskToImage", "inputs": {"mask": region}},
-        # a tracked mask has one frame per frame of the take: the note's frame is the one for this picture
-        n(19): {"class_type": "ImageFromBatch", "inputs": {"image": [n(15), 0], "batch_index": frame, "length": 1}},
+        # a tracked or windowed mask has one frame per frame of the take; a static box mask has 1 frame (index 0)
+        n(19): {"class_type": "ImageFromBatch", "inputs": {"image": [n(15), 0],
+                                                            "batch_index": frame if (edit.get("follow", True) or edit.get("window")) else 0,
+                                                            "length": 1}},
         n(16): {"class_type": "ImageScale", "inputs": {"image": [n(19), 0], "upscale_method": "bilinear", "width": [n(13), 0], "height": [n(13), 1], "crop": "disabled"}},
         n(17): {"class_type": "ImageToMask", "inputs": {"image": [n(16), 0], "channel": "red"}},
         n(18): {"class_type": "ImageCompositeMasked", "inputs": {"destination": [n(0), 0], "source": [n(14), 0], "x": 0, "y": 0,
@@ -389,10 +392,12 @@ def track_nodes(graph, edit, file, size):
                                                                   "refine_iterations": 2, "individual_masks": False, "positive_coords": [n(k), 0]}}
         # only what lies in the box, with a little room around it
         pad = 0.08
-        bx, by = max(0, int(x0 - bw * pad)), max(0, int(y0 - bh * pad))
+        mw = max(8, min(w, int(bw * (1 + 2 * pad))))
+        mh = max(8, min(h, int(bh * (1 + 2 * pad))))
+        bx = max(0, min(w - mw, int(x0 - bw * pad)))
+        by = max(0, min(h - mh, int(y0 - bh * pad)))
         graph[n(k + 2)] = {"class_type": "SolidMask", "inputs": {"value": 0.0, "width": w, "height": h}}
-        graph[n(k + 3)] = {"class_type": "SolidMask", "inputs": {"value": 1.0, "width": max(8, min(w - bx, int(bw * (1 + 2 * pad)))),
-                                                                "height": max(8, min(h - by, int(bh * (1 + 2 * pad))))}}
+        graph[n(k + 3)] = {"class_type": "SolidMask", "inputs": {"value": 1.0, "width": mw, "height": mh}}
         graph[n(k + 4)] = {"class_type": "MaskComposite", "inputs": {"destination": [n(k + 2), 0], "source": [n(k + 3), 0], "x": bx, "y": by, "operation": "add"}}
         graph[n(k + 5)] = {"class_type": "MaskComposite", "inputs": {"destination": [n(k + 1), 0], "source": [n(k + 4), 0], "x": 0, "y": 0, "operation": "multiply"}}
         graph[n(k + 6)] = {"class_type": "MaskToImage", "inputs": {"mask": [n(k + 5), 0]}}

@@ -8,6 +8,8 @@ import {endFrameControls,endFrameFinishPair,endFramePair,endFrameRoute,withOptio
 import {CAMERA_MOVES,cameraPair,cameraRoute as cameraPathRoute,cameraSentence,supportsH3PromptCamera} from "./camera-route";
 import {describeEndFrameMention,modelPromptReferences,usesH3Prompt} from "./prompt-reference";
 import {promptOptional,type Draft} from "./state";
+import {currentTier,offersTiers,tierUpscaleStep} from "../capabilities/video-tiers";
+import {finishRoleOf} from "../capabilities/roles";
 
 type Manifest=CapabilityManifestV2;
 type Controls=Draft["controls"];
@@ -85,11 +87,17 @@ export function videoRunBody(request:VideoRunRequest){
   if(seedControl&&seed!==undefined)controls[seedControl.id]=seed;
   const path=cameraMove&&cameraPathModel&&!draft.inputs.end_image&&!imagePorts.some(port=>/reference/i.test(port.id)&&(draft.inputs[port.id]||draft.elementInputs[port.id]))?cameraPathRoute(cameraPathModel,cameraMove,draft.inputs,controls):undefined;
   const route=path?{capabilityId:path.capabilityId,version:path.version,inputs:path.inputs}:textFinish?{capabilityId:textFinish.id,version:textFinish.version,inputs:draft.inputs}:(({capabilityId,version,inputs})=>({capabilityId,version,inputs}))(endFrameRoute(manifest,renderEndPair,draft.inputs));
+  /* Quality tier (video-tiers.ts, user 2026-12-05): a non-draft tier's upscale step runs at once, first in the chain,
+     unless the person chose an upscale step themselves. */
+  const tierStep=offersTiers(manifest)?tierUpscaleStep(currentTier(manifest,draft),catalogue.filter(m=>m.coverage.local==="implemented")):undefined;
+  const isUpscale=(id:string)=>{const pack=catalogue.find(m=>m.id===id);return !!pack&&finishRoleOf(pack)?.task==="upscale";};
+  const ownUpscale=(finish??[]).some(step=>isUpscale(step.capabilityId));
+  const steps=[...(tierStep&&!ownUpscale?[tierStep]:[]),...(finish??[])];
   return {
     projectId,workerId,...route,routeId:"local",elementInputs:draft.elementInputs,
     controls:path?path.controls:cameraInstruction?{...controls,prompt:`${cameraInstruction}\n\n${String(controls.prompt??"").trim()}`.trim()}:controls,
     ...(draft.presetId?{presetId:draft.presetId}:{}),audioPolicy:draft.audioPolicy,
     ...(consent&&Object.keys(consent).length?{consent}:{}),
-    ...(finish?.length?{finish}:{}),
+    ...(steps.length?{finish:steps}:{}),
   };
 }

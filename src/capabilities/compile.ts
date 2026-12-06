@@ -2,9 +2,10 @@ import { secondsToWanFrames, type ApiGraph } from "../workflow/build";
 import { styleLoraFile, styleLoraPrefix } from "./style-lora";
 import type { CapabilityBundle, Invocation } from "./types";
 import { assertCloudGraphPolicy, assertLocalGraphPolicy, assertRoutePolicy, localWorkflowClasses } from "./policy";
-import {buildHyperflowFirstLastFinish, buildHyperflowQuality, selectHyperflowTextFinish, type HyperflowQuality} from "./hyperflow-quality";
-import {h3Frames} from "./timing";
+import {applyGraphBuilder} from "./graph-builders";
 import {applySparseAttention} from "./sparse-attention";
+import {applyStartColourHold} from "./colour-hold";
+import {applyContinuationSize} from "./video-continuation";
 import {omitMissingReferences} from "./optional-image-references";
 import {applyH3PictureMentions,applyH3LargeCanvas,applyH3SourceSize,applyH3HiresFinish} from "./h3-image-mentions";
 import {applyFluxEditCanvas} from "./flux-edit-size";
@@ -78,6 +79,7 @@ export function compileLocal(bundle: CapabilityBundle, invocation: Invocation,op
       if (typeof count !== "number" || !Number.isSafeInteger(count) || count < (control.min ?? 1) || count > (control.max ?? 1)) throw new Error(`Out of range: ${control.id}`);
       continue;
     }
+    if (control.onlyWithInput && !invocation.inputs[control.onlyWithInput]) continue;
     const binding = control.binding;
     if (!binding || !graph[binding.node] || !(binding.field in graph[binding.node].inputs)) throw new Error(`Unbound control: ${control.id}`);
     let value = values[control.id] ?? control.default;
@@ -153,23 +155,6 @@ export function compileLocal(bundle: CapabilityBundle, invocation: Invocation,op
       }
     }
   }
-  if (manifest.id === "hyperflow-h3-flash-i2v") {
-    // Autogrow packs connected images in order. Keep explicit picture numbers
-    // aligned when a user removes a reference from the middle of the tray.
-    const slots = ["reference_image", "reference_image_2", "reference_image_3"];
-    const positions = new Map<number,number>([[1,1]]);
-    let next = 2;
-    for (let i = 0; i < slots.length; i++) if (invocation.inputs[slots[i]]) positions.set(i + 2, next++);
-    let prompt = String(graph["5"].inputs.prompt).replace(/<Picture\s+(\d+)>/gi, (match, number: string) => {
-      const position = positions.get(Number(number));
-      return position === undefined ? match : `<Picture ${position}>`;
-    });
-    if (next > 2) {
-      const references = Array.from({length:next-2}, (_, index) => `<Picture ${index+2}>`).join(", ");
-      prompt += `\n\nReference roles: <Picture 1> is the primary scene and composition. ${references} are supplementary references for the changes requested above, not replacement scenes. Follow the user's explicit instructions when they request a scene or composition change.`;
-    }
-    graph["5"].inputs.prompt = prompt;
-  }
   if (isOpenJutsuAdvanced(manifest.id)) {
     const ports = ["reference_image", "reference_image_2", "reference_image_3", "reference_image_4"];
     const filenames: string[] = [];
@@ -197,25 +182,9 @@ export function compileLocal(bundle: CapabilityBundle, invocation: Invocation,op
     const binding = promptControl.binding, text = graph[binding.node].inputs[binding.field];
     if (typeof text === "string") graph[binding.node].inputs[binding.field] = keepSourceSubjectPrompt(text);
   }
-  if (["hyperflow-h3-flash-t2v", "hyperflow-h3-flash-t2v-deno", "hyperflow-h3-flash-flf2v", "hyperflow-h3-flash-flf2v-deno"].includes(manifest.id)) {
-    graph["5"].inputs.length = h3Frames(Number(graph["5"].inputs.length), 24);
-  }
-  if(manifest.id === "hyperflow-h3-flash-t2v" && (values.quality ?? "normal")!=="normal") throw new Error("Upscale requires the HyperFlow Deno workflow");
-  if(manifest.id === "hyperflow-h3-flash-t2v-deno") graph=selectHyperflowTextFinish(graph,values.quality==="hd-upscale"?"hd-upscale":"upscale");
-  if(manifest.id === "hyperflow-h3-flash-flf2v-deno") graph=buildHyperflowFirstLastFinish(graph,String(values.quality ?? "hd-upscale") as "upscale"|"hd-upscale");
-  if (manifest.id === "hyperflow-h3-flash-i2v" || manifest.id === "h3-effects-hyperflow") {
-    graph = buildHyperflowQuality(graph, {
-      quality: String(values.quality ?? "upscale") as HyperflowQuality,
-      image: invocation.inputs.start_image,
-      endImage: manifest.inputs.some(port => port.id === "end_image") ? invocation.inputs.end_image : undefined,
-      prompt: String(graph["5"].inputs.prompt),
-      seed: Number(graph["8"].inputs.noise_seed),
-      width: Number(graph["5"].inputs.width),
-      height: Number(graph["5"].inputs.height),
-      seconds: Number(graph["5"].inputs.length),
-      holdColour: manifest.id === "hyperflow-h3-flash-i2v",
-    });
-  }
+  graph = applyGraphBuilder(graph, manifest, invocation, values);   // engine-specific steps, named by the manifest (graph-builders.ts)
+  if (manifest.continuesVideo) applyContinuationSize(graph, invocation.sourceSize);
+  graph = applyStartColourHold(graph, manifest, invocation);
   if(manifest.voiceContract){
     const frames=secondsToWanFrames(Number(values.length??manifest.controls.find(c=>c.id==="length")?.default),manifest.timing!.fps);
     graph[manifest.voiceContract.trimNode].inputs.duration=frames/manifest.timing!.fps;

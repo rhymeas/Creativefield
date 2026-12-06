@@ -215,7 +215,7 @@
   "finish:sigmas": {
     "class_type": "ManualSigmas",
     "inputs": {
-      "sigmas": "0.42, 0.0"
+      "sigmas": "0.26, 0.0"
     }
   },
   "finish:tiled": {

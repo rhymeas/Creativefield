@@ -843,18 +843,3 @@ export function ReferenceMedia({session}: {session: FilmStudioSession}) {
     </div>
   );
 }
-
-/** The same upload box used by the panel, shown from the timeline (works with `openSlot` below). */
-export function ReferenceUploadSlot({onFile}: {onFile: (file: File | null) => void}) {
-  return (
-    <UploadSlot
-      label="Reference clip"
-      hint="Drop a clip or choose a file"
-      accept="video/mp4,video/webm,video/quicktime"
-      kinds={["video"]}
-      compact
-      previewKind="video"
-      onFile={onFile}
-    />
-  );
-}

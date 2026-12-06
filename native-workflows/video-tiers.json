@@ -1,0 +1,29 @@
+{
+  "_comment": "The one video quality ladder (user 2026-12-05: 'holistisch, dass ist alles das gleiche, damit wir es nicht wieder an mehreren orten anpassen muessen'). Read by every surface that makes a video: Create Video, the Simple chat and free input, Canvas (src/capabilities/video-tiers.ts, src/capabilities/finish-size.ts, src/capabilities/hyperflow-quality.ts) and the Film Studio (scripts/h3-editor-cf/cf_ladder.py, copied beside the editor by apply.py). No surface keeps its own copy of a number below; test/video-ladder.test.ts fails when one does. Draft 480p to try the idea; 2K draws that same draft again at `redraw.long_side` (the 'hd-upscale' finish: the draft's size, seed and prompt, then a light redraw, not an upscale); 4K is that 2K drawing upscaled at once (user: '2k neu zeichnen ist gut, und 4k hochskaliert')..",
+  "default": "2k",
+  "grid": 32,
+  "draft": {
+    "_comment": "A draft's pixels in every shape: 832x480 landscape, 480x832 portrait, 640x640 square, 736x544 / 544x736 for 4:3 and 3:4. Each side on `grid`. Workflows that set \"videoLadder\": true get these sizes as their '<shape>-preview' resolutions.",
+    "pixels": 399360
+  },
+  "finish": {
+    "_comment": "The 'upscale' Finish (not a tier): the tested 1.44x, and at least long_side on the long side.",
+    "long_side": 1472,
+    "min_scale": 1.44
+  },
+  "redraw": {
+    "_comment": "2K: the draft enlarged in latent space to long_side on the long side and redrawn over these sigmas. 0.6/0.3 won 8 of 8 blind judgements against 0.26 (, 2026-12-05): small faces sharp instead of smeared, at +5-30 s per 3 s clip.",
+    "long_side": 2048,
+    "sigmas": "0.6, 0.3, 0.0"
+  },
+  "text_encoder": {
+    "_comment": "The text encoder every ladder video is drawn with: the 4B Qwen3-VL through the ClipProj celeb projection. It won 5 of 6 blind judgements against the 32B int4hybrid (, 2026-12-05): it keeps the cast as described (outfit, hair, gaze). The app's ladder templates carry it (test/video-ladder.test.ts checks they match); the Film Studio puts it first (cf_ladder.adopt_encoder). A machine without it falls back to the 32B order in h3-text-encoders.json.",
+    "clip_name": "qwen3vl_4b_int8_convrot.safetensors",
+    "projection": "mmh3-4b-ClipProj-celeb-mlp.safetensors"
+  },
+  "tiers": [
+    {"id": "draft", "label": "Draft 480p", "note": "Fast, to try the idea", "size": "preview", "finish": "normal"},
+    {"id": "2k", "label": "2K", "note": "The draft drawn again at 2K", "size": "preview", "finish": "hd-upscale"},
+    {"id": "4k", "label": "4K", "note": "The 2K drawing, upscaled", "size": "preview", "finish": "hd-upscale", "upscale": {"option": "fast", "scale": 2}}
+  ]
+}

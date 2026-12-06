@@ -6,6 +6,9 @@ import {bakeBestWords,bakePartMap} from "./part-bake";
 import {firstRealLevel} from "./part-level";
 import {partMaskSvg} from "./part-mask-draw";
 import {mapFromBlob,type PartMap} from "./part-map";
+import {recolorPartOklab} from "./oklab";
+import {buildAllowMask,edt2d,maskBounds,seamlessCompositePixels,seamlessEdgeParams,type CropEdges} from "./seamless-composite";
+import {makeSeamlessTile} from "./seamless-tile";
 import type {PartWorkAnswer,PartWorkAsk} from "./part-work.worker";
 
 let worker:Worker|null|undefined,asked=0;
@@ -128,4 +131,50 @@ export async function workBakePartMap(
   }
   const {bestEntries,svgs}=bakePartMap(map,grow,picture?.edges,picture?.lab);
   return {bestEntries,masks:svgs.map(svg=>new Blob([svg],{type:"image/svg+xml"}))};
+}
+
+/** Build the seamless edit allow-mask in the part worker with main-thread fallback. */
+export async function workAllowMask(binary:Uint8Array,width:number,height:number,fullWidth:number,fullHeight:number):Promise<Uint8ClampedArray>{
+  const run=partWorker();
+  if(run){
+    const answer=await ask(run,{kind:"allowMask",id:++asked,binary,width,height,fullWidth,fullHeight});
+    if(answer.bytes)return answer.bytes;
+  }
+  const dist=edt2d(binary,width,height);
+  const b=maskBounds(binary,width,height,1,0,0)??{x:0,y:0,w:width,h:height};
+  const {coreGrow,feather,ringWidth}=seamlessEdgeParams(b,fullWidth,fullHeight);
+  return buildAllowMask(dist,width,height,coreGrow+feather+ringWidth,8);
+}
+
+/** Quilt a material swatch into a seamless texture in the part worker with main-thread fallback. */
+export async function workSeamlessTile(rgba:Uint8ClampedArray,width:number,height:number):Promise<Uint8ClampedArray>{
+  const run=partWorker();
+  if(run){
+    const answer=await ask(run,{kind:"seamlessTile",id:++asked,rgba,width,height});
+    if(answer.bytes)return answer.bytes;
+  }
+  return makeSeamlessTile(rgba,width,height);
+}
+
+/** Composite an edited patch back into its source off the main thread with main-thread fallback. */
+export async function workSeamlessComposite(params:{
+  generated:Uint8ClampedArray;original:Uint8ClampedArray;mask:Uint8Array;width:number;height:number;fullWidth:number;fullHeight:number;
+  cropEdges?:CropEdges;mode?:"blend"|"layer";guide?:boolean;
+}):Promise<Uint8ClampedArray>{
+  const run=partWorker();
+  if(run){
+    const answer=await ask(run,{kind:"seamlessComposite",id:++asked,...params});
+    if(answer.bytes)return answer.bytes;
+  }
+  return seamlessCompositePixels({...params,mode:params.mode??"blend"}).rgba;
+}
+
+/** Apply OKLab chromatic recolouring off the main thread with main-thread fallback. */
+export async function workRecolorPartOklab(rgba:Uint8ClampedArray,maskRgba:Uint8ClampedArray,width:number,height:number,colorHex:string):Promise<Uint8ClampedArray>{
+  const run=partWorker();
+  if(run){
+    const answer=await ask(run,{kind:"oklabRecolor",id:++asked,rgba,maskRgba,width,height,colorHex});
+    if(answer.bytes)return answer.bytes;
+  }
+  return recolorPartOklab(rgba,maskRgba,width,height,colorHex,{maskStride:4,maskOffset:3});
 }

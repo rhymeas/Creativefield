@@ -8,17 +8,59 @@ import {loadBoard,saveBoard} from "./boards-api";
 
 export type BoardState={status:"loading"}|{status:"failed";error:string}|{status:"ready";board:Board;saving:boolean;error?:string};
 const HISTORY=80;
+const MAX_CONFLICT_RETRIES=2;
+
+function mergeById<T extends {id:string}>(base:readonly T[],local:readonly T[],remote:readonly T[]):T[]{
+  const baseMap=new Map(base.map(entry=>[entry.id,JSON.stringify(entry)]));
+  const localMap=new Map(local.map(entry=>[entry.id,entry]));
+  const seen=new Set<string>();
+  const merged:T[]=[];
+  for(const remoteEntry of remote){
+    seen.add(remoteEntry.id);
+    const localEntry=localMap.get(remoteEntry.id);
+    if(!localEntry){
+      if(!baseMap.has(remoteEntry.id))merged.push(remoteEntry);
+      continue;
+    }
+    const baseJson=baseMap.get(remoteEntry.id);
+    const localChanged=baseJson===undefined||JSON.stringify(localEntry)!==baseJson;
+    merged.push(localChanged?localEntry:remoteEntry);
+  }
+  for(const localEntry of local){
+    if(seen.has(localEntry.id))continue;
+    if(!baseMap.has(localEntry.id))merged.push(localEntry);
+  }
+  return merged;
+}
+
+/** Merge concurrent server edits into unsaved local edits while preserving local deletions and undo history. */
+export function mergeBoards(base:Board,local:Board,remote:Board):Board{
+  const items=mergeById(base.items,local.items,remote.items);
+  const present=new Set(items.map(item=>item.id));
+  const edges=mergeById(base.edges,local.edges,remote.edges).filter(edge=>present.has(edge.from)&&present.has(edge.to));
+  const spots:Record<string,{x:number;y:number}>={...(remote.spots??{})};
+  const baseSpots=base.spots??{},localSpots=local.spots??{};
+  for(const key of Object.keys(baseSpots)){
+    if(!(key in localSpots))delete spots[key];
+  }
+  for(const [key,spot] of Object.entries(localSpots)){
+    const baseSpot=baseSpots[key];
+    if(!baseSpot||baseSpot.x!==spot.x||baseSpot.y!==spot.y)spots[key]=spot;
+  }
+  return {version:1,items,edges,...(remote.view||local.view?{view:local.view??remote.view}:{}),...(Object.keys(spots).length?{spots}:{})};
+}
 
 export function useBoard(call:Call,workspace:string,boardId:string){
   const [state,setState]=useState<BoardState>({status:"loading"});
-  const revision=useRef(0),past=useRef<Board[]>([]),future=useRef<Board[]>([]),dirty=useRef(false),current=useRef<Board>(emptyBoard());
+  const revision=useRef(0),past=useRef<Board[]>([]),future=useRef<Board[]>([]),dirty=useRef(false),current=useRef<Board>(emptyBoard()),synced=useRef<Board>(emptyBoard()),conflictRetries=useRef(0);
   const [version,setVersion]=useState(0);
 
   const load=useCallback(async()=>{
     setState({status:"loading"});
     try{
       const saved=await loadBoard(call,workspace,boardId);
-      revision.current=saved.revision;current.current=saved.document??emptyBoard();past.current=[];future.current=[];dirty.current=false;
+      const doc=saved.document??emptyBoard();
+      revision.current=saved.revision;current.current=doc;synced.current=doc;conflictRetries.current=0;past.current=[];future.current=[];dirty.current=false;
       setState({status:"ready",board:current.current,saving:false});
     }catch(e){setState({status:"failed",error:(e as Error).message});}
   },[call,workspace,boardId]);
@@ -29,6 +71,7 @@ export function useBoard(call:Call,workspace:string,boardId:string){
     const before=current.current,after=typeof next==="function"?next(before):next;
     if(after===before)return;
     if(record){past.current=[...past.current.slice(-HISTORY+1),before];future.current=[];}
+    conflictRetries.current=0;
     current.current=after;dirty.current=true;
     setState(old=>old.status==="ready"?{...old,board:after}:old);setVersion(v=>v+1);
   },[]);
@@ -45,9 +88,24 @@ export function useBoard(call:Call,workspace:string,boardId:string){
     if(saving.current){queued.current=true;return;}
     saving.current=true;dirty.current=false;const sent=current.current;
     setState(old=>old.status==="ready"?{...old,saving:true}:old);
-    try{const result=await saveBoard(call,workspace,boardId,revision.current,sent);revision.current=result.revision;setState(old=>old.status==="ready"?{...old,saving:false,error:undefined}:old);}
+    try{const result=await saveBoard(call,workspace,boardId,revision.current,sent);revision.current=result.revision;synced.current=sent;conflictRetries.current=0;setState(old=>old.status==="ready"?{...old,saving:false,error:undefined}:old);}
     catch(e){
-      if(e instanceof ApiError&&e.status===409){await load();}
+      if(e instanceof ApiError&&e.status===409){
+        if(conflictRetries.current<MAX_CONFLICT_RETRIES){
+          conflictRetries.current+=1;
+          try{
+            const fresh=await loadBoard(call,workspace,boardId);
+            const remoteDoc=fresh.document??emptyBoard();
+            const merged=mergeBoards(synced.current,current.current,remoteDoc);
+            revision.current=fresh.revision;synced.current=remoteDoc;current.current=merged;
+            dirty.current=true;queued.current=true;
+            setState(old=>old.status==="ready"?{...old,board:merged,saving:false,error:undefined}:{status:"ready",board:merged,saving:false});
+          }catch(loadErr){dirty.current=true;setState(old=>old.status==="ready"?{...old,saving:false,error:(loadErr as Error).message}:old);}
+        }else{
+          dirty.current=true;
+          setState(old=>old.status==="ready"?{...old,saving:false,error:"Someone else saved newer changes on this board; keep editing or reload."}:old);
+        }
+      }
       else{dirty.current=true;setState(old=>old.status==="ready"?{...old,saving:false,error:(e as Error).message}:old);}
     }finally{
       saving.current=false;

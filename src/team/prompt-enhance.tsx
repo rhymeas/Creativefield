@@ -5,13 +5,15 @@ import {workspacePath,type Call} from "./api";
 
 /** One shared prompt enhancer for images and videos: the server's Qwen3.5 9B caption model.
  *  Every prompt field imports this hook and button, so there is one request path and one wording. */
-export function usePromptExpander({call,workspaceId,getPrompt,setPrompt,disabled=false,notify}:{
+export function usePromptExpander({call,workspaceId,getPrompt,setPrompt,disabled=false,notify,video}:{
   call:Call;
   workspaceId:string;
   getPrompt:()=>string;
   setPrompt:(text:string)=>void;
   disabled?:boolean;
   notify?:(message:string)=>void;
+  /** On a video screen: write a finished video prompt (timed beats, camera, sound) instead of an image caption. */
+  video?:{seconds?:number};
 }){
   const [busy,setBusy]=useState(false);
   const run=async()=>{
@@ -20,7 +22,7 @@ export function usePromptExpander({call,workspaceId,getPrompt,setPrompt,disabled
     if(!text){notify?.("Write a prompt first.");return;}
     setBusy(true);
     try{
-      const result=await call<{text:string;seconds?:number}>(workspacePath(workspaceId,"prompt-expand"),"POST",{prompt:text});
+      const result=await call<{text:string;seconds?:number}>(workspacePath(workspaceId,"prompt-expand"),"POST",{prompt:text,...(video?{kind:"video",...(video.seconds?{seconds:video.seconds}:{})}:{})});
       setPrompt(result.text);
       notify?.(`Prompt expanded${result.seconds?` in ${result.seconds} s`:""}`);
     }catch(error){notify?.((error as Error).message);}

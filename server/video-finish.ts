@@ -15,6 +15,9 @@ export const isH3VideoResult = (manifest: Pick<CapabilityManifestV2, "id" | "gen
  *  the video upscalers: a source clip that sinks into black keeps sinking through the upscale, user 2026-12-04). */
 export const holdsVideoToe = (manifest: Pick<CapabilityManifestV2, "id" | "generatesAudio" | "videoTone">) => isH3VideoResult(manifest) || manifest.videoTone === "hold_toe";
 
+/** A pack whose clips get Cinema Clean motion de-shimmer, subtle OLPF softness and 16-bit deband in finishVideo. */
+export const cleansVideoMotion = (manifest: Pick<CapabilityManifestV2, "id" | "generatesAudio" | "videoTone">) => holdsVideoToe(manifest);
+
 /** A pack whose clips get the eye detail (videoEyes "detail", the video upscalers). */
 export const detailsVideoEyes = (manifest: Pick<CapabilityManifestV2, "videoEyes">) => manifest.videoEyes === "detail";
 
@@ -55,8 +58,8 @@ export const toesFit = (toes: number[][] | undefined, clip: unknown): toes is nu
  *  Each step replaces the stored file only when it changed something; a failed step keeps the clip as it was. */
 export async function finishVideo(store: DiskStore, workspaceId: string, manifest: CapabilityManifestV2, last: Stored, filename: string,
   o: {stitched: boolean; polishAudio: boolean; comfyOrigins?: () => Promise<string[]>; early?: EarlyReads}): Promise<string> {
-  const holdToe = holdsVideoToe(manifest), eyes = detailsVideoEyes(manifest) && o.comfyOrigins !== undefined;
-  if ((!holdToe && !eyes) || o.stitched) return filename;
+  const holdToe = holdsVideoToe(manifest), cinemaClean = cleansVideoMotion(manifest), eyes = detailsVideoEyes(manifest) && o.comfyOrigins !== undefined;
+  if ((!holdToe && !cinemaClean && !eyes) || o.stitched) return filename;
   const put = (output: string) => store.put(workspaceId, createReadStream(output));
   const swap = async (result: {key: string} | undefined, metadata: Record<string, unknown>) => {
     if (!result) return;
@@ -77,8 +80,8 @@ export async function finishVideo(store: DiskStore, workspaceId: string, manifes
   const clip = last.metadata as Clip | undefined;
   const info = clip?.width && clip.height ? {width: clip.width, height: clip.height, frameRate: clip.frameRate} : undefined;
   const toes = o.early?.toes?.then(found => toesFit(found, clip) ? found : undefined);
-  const held = await withToeHeldVideo(filename, put, {holdToe, step, info, toes}).catch(error => { console.warn(`[toe-hold] kept the clip as made: ${(error as Error).message}`); return undefined; });
-  if (held) await swap(held.result, {...(holdToe ? {toeHold: held.hold} : {}), ...(outlines ? {eyeDetail: {eyes: eyeCount, frames: outlines.frames, searchSeconds: search}} : {})});
+  const held = await withToeHeldVideo(filename, put, {holdToe, cinemaClean, step, info, toes}).catch(error => { console.warn(`[toe-hold] kept the clip as made: ${(error as Error).message}`); return undefined; });
+  if (held) await swap(held.result, {...(holdToe ? {toeHold: held.hold} : {}), ...(cinemaClean ? {cinemaClean: true} : {}), ...(outlines ? {eyeDetail: {eyes: eyeCount, frames: outlines.frames, searchSeconds: search}} : {})});
   if (o.polishAudio && isH3VideoResult(manifest)) {
     const polished = await withPolishedH3Audio(filename, put).catch(() => undefined);
     await swap(polished, {audioPolish: {originalTrack: 1, defaultTrack: 0}});

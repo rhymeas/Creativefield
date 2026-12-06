@@ -8,9 +8,12 @@ import {materialTile,materialsFromRows,type ElementRow,type SavedMaterial} from 
 export function MaterialShelf({workspaceId}:{workspaceId:string}){
   const [materials,setMaterials]=useState<SavedMaterial[]>([]);
   useEffect(()=>{let current=true;
-    void fetch(`/api/v1${workspacePath(workspaceId,"elements")}`,{credentials:"same-origin"}).then(r=>r.ok?r.json():[]).then((rows:ElementRow[])=>{
-      if(current)setMaterials(materialsFromRows(rows));}).catch(()=>{});
-    return()=>{current=false;};},[workspaceId]);
+    const load=()=>{void fetch(`/api/v1${workspacePath(workspaceId,"elements")}`,{credentials:"same-origin"}).then(r=>r.ok?r.json():[]).then((rows:ElementRow[])=>{
+      if(current)setMaterials(materialsFromRows(rows));}).catch(()=>{});};
+    const onHash=()=>{if(/^#(imageedit|fotofield)(\/|$)/.test(location.hash))load();};
+    load();
+    window.addEventListener("hashchange",onHash);
+    return()=>{current=false;window.removeEventListener("hashchange",onHash);};},[workspaceId]);
   if(!materials.length)return null;
   return <div className="cf-editor-materials"><MaterialTray items={materials.map(m=>materialTile(m,id=>assetUrl(workspaceId,id)))}/></div>;
 }

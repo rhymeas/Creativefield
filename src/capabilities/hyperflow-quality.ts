@@ -1,6 +1,8 @@
 import detailTemplate from "../../scripts/detail-pass/segment.api.json";
 import type {ApiGraph} from "../workflow/build";
 import {h3Frames} from "./timing";
+import {FINISH_REFINE_SIGMAS, finishSize, scaleFor} from "./finish-size";
+export {FINISH_LONG_SIDE, FINISH_REFINE_SIGMAS, HD_LONG_SIDE, finishScale, finishSize, hdFinishScale} from "./finish-size";
 
 /** Variants of the tested HyperFlow reference-to-video graph.
  * The graph is server-owned; this selects one output, it does not accept nodes from a client.
@@ -41,27 +43,28 @@ const ENCODER_CLASSES = new Set(["CLIPLoader", "ClipProjLoader"]);
  * HyperFlowLoader with the INT8 convrot weights (same quality as Q4 at the 1024 draft, 18-26 s faster;). */
 export const HYPERFLOW_LOADER_CLASSES = new Set(["HyperFlowGGUFLoader", "HyperFlowLoader"]);
 const matches = (id:string, actual:string|undefined, wanted:string) => id === "7" ? !!actual && SAMPLER_CLASSES.has(actual) : id === "10" ? !!actual && PASS_CLASSES.has(actual) : id === "2" && wanted === "CLIPLoader" ? !!actual && ENCODER_CLASSES.has(actual) : id === "1" ? !!actual && HYPERFLOW_LOADER_CLASSES.has(actual) : actual === wanted;
-/** Upscale finishes reach at least this many pixels on the long side. */
-export const FINISH_LONG_SIDE = 1472;
-/** The image-to-video finishing scale: the tested 1.44x, or more for small drafts so they still finish at 1472 px. */
-export const finishScale = (width:number, height:number) => Math.max(1.44, FINISH_LONG_SIDE / Math.max(width, height));
-/** "HD upscale" of image to video finishes at 2K: 2048 px on the long side (576x1024 -> 1152x2048, 480x832 -> 1184x2048). */
-export const HD_LONG_SIDE = 2048;
-export const hdFinishScale = (width:number, height:number) => HD_LONG_SIDE / Math.max(width, height);
-/** Output size of a finish, on the 32 px grid the latent upscaler needs. */
-export const finishSize = (width:number, height:number, scale:number) => ({width:32*Math.round(width*scale/32), height:32*Math.round(height*scale/32)});
 
 /** Tile layout for the one-step refine (DenoMiniMaxH3TiledSampler). Refine time grows faster than tile area, and every
- * overlap is computed twice, so the frame is cut into the fewest tiles of at most 1184 px across and 1088 px along the
- * long side, overlapping 128 px. Measured on the 4090 (IDEA-2466): 864x1472 in 2 tiles 12.2 s instead of 3 tiles 16.5 s,
- * 1184x2048 in 2 tiles 28 s instead of 10 tiles 66 s; no visible seam; peak memory unchanged (about 9.4 GiB). */
+ * overlap is computed twice. Up to ~1.31 MP (max side 1472, covering 864x1472 and 1472x832 Fast HD) fits in a single
+ * full-frame pass at ~9.5 GiB peak VRAM (~35-40% faster, zero seam, full-frame RoPE); larger 2K frames split into the
+ * fewest tiles of at most 1184x1088 px overlapping 128 px. */
 const TILE_OVERLAP = 128;
+const MAX_SINGLE_TILE_AREA = 1_310_720;
+const MAX_SINGLE_TILE_SIDE = 1472;
 const axisTile = (length:number, max:number) => {
   if (length <= max) return length;
   const count = Math.ceil((length - TILE_OVERLAP) / (max - TILE_OVERLAP));
   return 32 * Math.ceil((length + (count - 1) * TILE_OVERLAP) / count / 32);
 };
 export function finishTiles(width:number, height:number) {
+  if (width * height <= MAX_SINGLE_TILE_AREA && Math.max(width, height) <= MAX_SINGLE_TILE_SIDE) {
+    return {
+      tile_width: width,
+      tile_height: height,
+      overlap_x: Math.min(TILE_OVERLAP, width - 32),
+      overlap_y: Math.min(TILE_OVERLAP, height - 32),
+    };
+  }
   const portrait = height >= width;
   const tile_width = axisTile(width, portrait ? 1184 : 1088), tile_height = axisTile(height, portrait ? 1088 : 1184);
   // The node wants an overlap below the tile size even when one tile covers the axis.
@@ -122,7 +125,7 @@ export type HyperflowRequest = {
 const DECODE_TO_VIDEO: Record<HyperflowQuality,[string,string]> = {normal:["11","13"], upscale:["finish:decode","finish:video"], "hd-upscale":["guide:decode","guide:video"], detail:["finish:decode","finish:video"]};
 function holdStartColour(graph:ApiGraph, quality:HyperflowQuality) {
   const [decode, video] = DECODE_TO_VIDEO[quality];
-  graph["colour:hold"] = {class_type:"ColorTransfer", inputs:{image_target:[decode,0], image_ref:["20",0], method:"mkl_lab", source_stats:"per_frame", strength:1}};
+  graph["colour:hold"] = {class_type:"ColorTransfer", inputs:{image_target:[decode,0], image_ref:["20",0], method:"mkl_lab", source_stats:"per_frame", strength:0.85}};
   graph[video].inputs.images = ["colour:hold",0];
 }
 
@@ -162,8 +165,9 @@ export function buildHyperflowQuality(template:ApiGraph, request:HyperflowReques
     // Upscale: the tested ~1.44x finishing scale, and at least FINISH_LONG_SIDE on the long side, so the small 480x832 /
     // 832x480 drafts finish at 864x1472 in about the time a 576x1024 clip takes without upscale (Fast HD).
     // HD upscale: 2K, 2048 px on the long side, about 25 s more than Fast HD on the 4090 (IDEA-2466).
-    const size = finishSize(request.width, request.height, quality === "hd-upscale" ? hdFinishScale(request.width, request.height) : finishScale(request.width, request.height));
+    const size = finishSize(request.width, request.height, scaleFor(quality, request.width, request.height));
     Object.assign(graph["finish:up"].inputs, size);
+    if (graph["finish:sigmas"]) graph["finish:sigmas"].inputs.sigmas = FINISH_REFINE_SIGMAS;
     Object.assign(graph[quality === "upscale" ? "finish:tiled" : "guide:tiled"].inputs, {seed:request.seed, ...finishTiles(size.width, size.height)});
   }
   if (request.holdColour && !request.endImage) holdStartColour(graph, quality);
@@ -225,8 +229,9 @@ export function buildHyperflowFirstLastFinish(template:ApiGraph, quality:"upscal
     graph[id]=structuredClone(template[id]);
   }
   const width=Number(graph["5"].inputs.width),height=Number(graph["5"].inputs.height);
-  const outputWidth=32*Math.round(width*1.44/32),outputHeight=32*Math.round(height*1.44/32);
+  const {width:outputWidth,height:outputHeight}=finishSize(width,height,scaleFor(quality,width,height));
   Object.assign(graph["finish:up"].inputs,{width:outputWidth,height:outputHeight});
+  if(graph["finish:sigmas"])graph["finish:sigmas"].inputs.sigmas=FINISH_REFINE_SIGMAS;
   const tiled=graph[quality==="upscale"?"finish:tiled":"guide:tiled"];
   Object.assign(tiled.inputs,{seed:graph["8"].inputs.noise_seed,...finishTiles(outputWidth,outputHeight)});
   if(quality==="hd-upscale")graph["high-conditioning"].inputs={...graph["5"].inputs,width:outputWidth,height:outputHeight};
@@ -250,11 +255,10 @@ export function selectHyperflowTextFinish(template:ApiGraph, quality:HyperflowQu
   }
   if(quality!=="normal"){
     const width=Number(graph["5"].inputs.width),height=Number(graph["5"].inputs.height);
-    // Text has no original HD image to guide the refinement. Use the same
-    // Deno pass at a higher output resolution for HD.
-    const scale=quality==="hd-upscale"?1.875:1.44;
-    const size=finishSize(width,height,scale);
+    // Text has no original HD image to guide the refinement: the same Deno pass, at the ladder's size for the Finish.
+    const size=finishSize(width,height,scaleFor(quality,width,height));
     Object.assign(graph["finish:up"].inputs,size);
+    if(graph["finish:sigmas"])graph["finish:sigmas"].inputs.sigmas=FINISH_REFINE_SIGMAS;
     Object.assign(graph["finish:tiled"].inputs,{seed:graph["8"].inputs.noise_seed,...finishTiles(size.width,size.height)});
   }
   for(const [id,node] of Object.entries(graph))for(const value of Object.values(node.inputs)){

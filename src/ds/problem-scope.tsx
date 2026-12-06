@@ -4,8 +4,9 @@
 import {useContext,useMemo,type ReactNode} from "react";
 import {ProblemContext} from "./components";
 
+const NOOP=()=>{};
 export function ProblemScope({muted,children}:{muted:boolean;children:ReactNode}){
   const outer=useContext(ProblemContext);
-  const value=useMemo(()=>muted?{slot:null,setSlot:outer.setSlot}:outer,[muted,outer]);
+  const value=useMemo(()=>muted?{slot:null,setSlot:NOOP}:outer,[muted,outer]);
   return <ProblemContext.Provider value={value}>{children}</ProblemContext.Provider>;
 }

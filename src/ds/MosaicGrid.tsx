@@ -39,6 +39,22 @@ function tileShape(cell:Element){
  return media instanceof HTMLImageElement&&media.naturalHeight?media.naturalWidth/media.naturalHeight:null;
 }
 
+/** The shape a tile asked for (MosaicTile shape, or HistoryItem shape on its media), before any media has loaded. */
+function askedShape(cell:HTMLElement){
+ const inner=cell.firstElementChild as HTMLElement|null,media=cell.querySelector<HTMLElement>(".ds-media");
+ return parseFloat(inner?.style.getPropertyValue("--mosaic-shape")||"")||parseFloat(media?.style.getPropertyValue("--media-shape")||"")||undefined;
+}
+/** Columns per tile in the masonry: a landscape tile takes two when the count is even and at least four. A working
+ *  tile is sized as it is drawn (mosaic-grid.css): the shape asked for, else its nearest finished neighbour's, else
+ *  16:9, so a job alone in its day row is as large as the clip it becomes, not one narrow column. */
+export function masonrySpans(shapes:ReadonlyArray<number|null>,asked:ReadonlyArray<number|undefined>,working:ReadonlyArray<boolean>,cols:number){
+ return shapes.map((shape,index)=>{
+  const near=nearestFinished(shapes,index),neighbour=near===undefined?undefined:shapes[near]??undefined;
+  const effective=shape??(working[index]?asked[index]??neighbour??16/9:neighbour);
+  return effective&&effective>=1.15&&cols>=4&&cols%2===0?2:1;
+ });
+}
+
 export function MosaicGrid({label,head,children,maxColumns,square,justified}:{label:string;
  /** The feed's header line; its `end` part (a filter) is revealed on hover or focus. */
  head?:{start:ReactNode;end?:ReactNode};children:ReactNode;
@@ -59,7 +75,7 @@ export function MosaicGrid({label,head,children,maxColumns,square,justified}:{la
   if(!justified)return;
     /* Media-sized rows: one height for the whole feed, a landscape clip two cells wide. Measured from the
        available width so the row fills left to right and the media keeps its own framing (covered, not letterboxed). */
-    const declaredShape=(cell:HTMLElement)=>{const inner=cell.firstElementChild as HTMLElement|null,media=cell.querySelector<HTMLElement>(".ds-media");return parseFloat(inner?.style.getPropertyValue("--mosaic-shape")||"")||parseFloat(media?.style.getPropertyValue("--media-shape")||"")||tileShape(cell);};
+    const declaredShape=(cell:HTMLElement)=>askedShape(cell)??tileShape(cell);
     const layout=()=>{const rect=el.getBoundingClientRect(),gap=parseFloat(getComputedStyle(el).columnGap||"16")||16,cellWidth=Math.max(120,(rect.width-gap*Math.max(0,cols-1))/cols);el.style.setProperty("--mosaic-cell-w",`${cellWidth}px`);el.style.setProperty("--mosaic-tile-h",`${Math.round(cellWidth*0.9)}px`);const cells=Array.from(el.children) as HTMLElement[],shapes=cells.map(declaredShape);cells.forEach((cell,index)=>{const developing=!!cell.querySelector("[data-develop]"),shape=declaredShape(cell),neighbour=developing?nearestShape(shapes,index):undefined;/* A working tile copies the nearest finished tile's shape, so at the shared row height it also has its exact size. */cell.style.setProperty("--tile-aspect",String(shape&&shape>0.1?shape:neighbour??(developing?2.2:16/9)));});};
     const sizes=new ResizeObserver(layout);sizes.observe(el);for(const cell of Array.from(el.children))sizes.observe(cell);
     const medias=Array.from(el.querySelectorAll("video,img"));
@@ -68,12 +84,11 @@ export function MosaicGrid({label,head,children,maxColumns,square,justified}:{la
     const retry=setTimeout(layout,400);
     return()=>{sizes.disconnect();feed.disconnect();clearTimeout(retry);for(const media of medias){media.removeEventListener("loadedmetadata",layout);media.removeEventListener("load",layout);}};
  },[cols,justified]);
- /* Measured masonry (useMasonry): a working tile first takes its nearest finished neighbour's shape and span,
-    a landscape clip takes two columns when the column count is even and at least four, so it reads bigger than a
-    portrait tile; with 3 or 5 columns a run of two-column clips would leave the last column empty. */
+ /* Measured masonry (useMasonry): spans from masonrySpans; a working tile without a shape of its own takes its
+    nearest finished neighbour's. With 3 or 5 columns a run of two-column clips would leave the last column empty. */
  useMasonry(grid,cols,{enabled:!justified,
   prepare:cells=>{const shapes=cells.map(tileShape);cells.forEach((cell,index)=>{if(!cell.querySelector('[data-develop]'))return;const shape=nearestShape(shapes,index);if(shape)cell.style.setProperty('--mosaic-neighbour',String(shape));else cell.style.removeProperty('--mosaic-neighbour');});},
-  span:cells=>{const shapes=cells.map(tileShape);return shapes.map((shape,index)=>{const near=nearestFinished(shapes,index),effective=shape??(near===undefined?null:shapes[near]);return effective&&effective>=1.15&&cols>=4&&cols%2===0?2:1;});}});
+  span:cells=>masonrySpans(cells.map(tileShape),cells.map(cell=>askedShape(cell as HTMLElement)),cells.map(cell=>!!cell.querySelector('[data-develop]')),cols)});
  return <section className="ds-mosaic" aria-label={label}>
   {head&&<div className="ds-mosaic__head"><span className="ds-mosaic__title">{head.start}</span>{head.end&&<span className="ds-mosaic__filter">{head.end}</span>}</div>}
   <div ref={grid} className="ds-mosaic__grid" role="list" data-square={square||undefined} data-justified={justified||undefined} style={{['--mosaic-cols' as string]:cols,['--mosaic-row' as string]:`${ROW}px`,['--mosaic-tile-h' as string]:`${tileHeight}px`} as CSSProperties}>

@@ -41,14 +41,14 @@ def _skin(rgb):
     return near * np.clip(chroma / 0.12, 0, 1) * (r >= g)
 
 
-def look_rows(name, size=cf_grade.LUT_SIZE):
-    """The look's .cube rows, red changing fastest."""
+_LOOK_CUBE_CACHE = {}
+
+
+def _look_array(name, size=cf_grade.LUT_SIZE):
     if np is None:
         raise ValueError("house looks need numpy in the worker")
     _, toe, contrast, shoulder, saturation, keeps, low_tint, high_tint = LOOKS[name]
-    axis = np.linspace(0, 1, size)
-    b, g, r = np.meshgrid(axis, axis, axis, indexing="ij")
-    rgb = np.stack([r, g, b], -1).reshape(-1, 3)
+    rgb = cf_grade._ident_grid(size)
     y = rgb @ np.array([0.2126, 0.7152, 0.0722])
     toned = _curve(y, toe, contrast, shoulder)
     ratio = np.where(y > 1e-4, toned / np.maximum(y, 1e-4), 1.0)[:, None]
@@ -56,14 +56,23 @@ def look_rows(name, size=cf_grade.LUT_SIZE):
     amount = saturation + (1 - saturation) * keeps * _skin(rgb)   # skin keeps more of its own colour
     out = toned[:, None] + (out - toned[:, None]) * amount[:, None]
     out = out + np.array(low_tint) * ((1 - toned) ** 2)[:, None] + np.array(high_tint) * (toned ** 2)[:, None]
-    return np.clip(out, 0, 1).tolist()
+    return np.clip(out, 0, 1)
+
+
+def look_rows(name, size=cf_grade.LUT_SIZE):
+    """The look's .cube rows, red changing fastest."""
+    return _look_array(name, size).tolist()
 
 
 def look_cube(name):
     """The look as .cube text, titled with its name."""
     if name not in LOOKS:
         raise ValueError("look is one of %s" % ", ".join(LOOKS))
-    return cf_grade.write_cube(cf_grade.LUT_SIZE, look_rows(name), "CreativeField " + LOOKS[name][0])
+    cached = _LOOK_CUBE_CACHE.get(name)
+    if cached is None:
+        cached = cf_grade.write_cube(cf_grade.LUT_SIZE, _look_array(name), "CreativeField " + LOOKS[name][0])
+        _LOOK_CUBE_CACHE[name] = cached
+    return cached
 
 
 def file_name(name):

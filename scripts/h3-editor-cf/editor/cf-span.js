@@ -3,6 +3,8 @@
 // A bubble asks what happens, and whether to render a draft of it or make its first frame picture. A plain click
 // still selects the gap, as before.
 
+import { startDrag } from "./cf-util.js";
+
 const STEP = 0.5, LEAST = 1, MOST = 20;
 
 let bubble = null;
@@ -77,7 +79,7 @@ export function bind(get) {
     const frameAt = (x) => Math.max(0, (x - box.left) / t.state.zoom);
     const x0 = event.clientX, from = frameAt(x0);
     let ghost = null, span = null;
-    const move = (ev) => {
+    startDrag(event, (ev) => {
       if (!ghost && Math.abs(ev.clientX - x0) < 6) return;
       const to = frameAt(ev.clientX);
       const a = Math.min(from, to);
@@ -98,10 +100,7 @@ export function bind(get) {
       }
       Object.assign(ghost.style, { left: a * t.state.zoom + "px", width: seconds * t.FPS * t.state.zoom + "px" });
       ghost.textContent = seconds + " s";
-    };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
+    }, () => {
       ghost?.remove();
       if (!span) return;
       t.checkpoint();
@@ -118,8 +117,6 @@ export function bind(get) {
       const block = lane.querySelector('.block[data-item="' + CSS.escape(item.id) + '"]');
       block?.classList.add("cf-span-new");
       ask(clip, block || lane, t);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    });
   });
 }

@@ -10,7 +10,6 @@
  *     bounce light render naturally across the full image; falling back to masked Qwen Image if only that is ready)
  *     applies the material onto the highlighted part. */
 import {cropFor,maskBox,workSize,type Box} from "./crop-stitch";
-import {buildAllowMask,edt2d,maskBounds,seamlessCompositePixels,seamlessEdgeParams} from "../../image/seamless-composite";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {defaultImageDraft,imageRunBodies} from "../../image/image-state";
 import {assetThumbUrl,assetUrl,postRun,workspacePath,type Call,type Run,type Worker} from "../api";
@@ -22,9 +21,7 @@ import type {BakedPartMap} from "../../image/part-bake";
 import {pictureFeatures} from "../../image/part-edges";
 import {levelGrid} from "../../image/part-level";
 import {loadPartMap,savePartMap} from "../../image/part-cache";
-import {recolorPartOklab} from "../../image/oklab";
-import {makeSeamlessTile} from "../../image/seamless-tile";
-import {workBakeBestWords,workMapFromBlob,workPartMask} from "../../image/part-work";
+import {workAllowMask,workBakeBestWords,workMapFromBlob,workPartMask,workRecolorPartOklab,workSeamlessComposite,workSeamlessTile} from "../../image/part-work";
 /* The part map itself lives in src/image/part-map.ts (FotoField reads it too). */
 export {partMapFromPixels,partsAt,partPixels,partsInOrder,partBox,mapFromBlob,type PartMap} from "../../image/part-map";
 
@@ -84,19 +81,25 @@ export function warmParts(context:DropContext){
   void fetch(`/api/v1${workspacePath(context.workspaceId,"part-grid/warm")}`,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({workerId:route.workerId})}).catch(()=>undefined);
 }
 /** Every part of a picture: one run of the part grid (keyed per picture, so reading it again reuses that run). */
-export async function readParts(context:DropContext,assetId:string):Promise<PartMap|undefined>{
+export async function readParts(
+  context:DropContext,assetId:string,
+  deps:{fetcher?:typeof fetch;wait?:(ms:number)=>Promise<void>;retryDelayMs?:number}={},
+):Promise<PartMap|undefined>{
   const route=dropRoute("parts",context.ready,context.workers);
   if(!route)return undefined;
+  const fetcher=deps.fetcher??fetch,wait=deps.wait??(ms=>new Promise(resolve=>setTimeout(resolve,ms))),retryDelayMs=deps.retryDelayMs??800;
   const url=assetUrl(context.workspaceId,assetId),guide=guideFromUrl(url,512);
   const cached=await loadPartMap(assetId);
   if(cached){
     const guideSize=cached.size===512?512:cached.size;
     return {...cached,guide:cached.size===512?await guide:await guideFromUrl(url,cached.size),guideKey:guideKeyOf(url,guideSize)};
   }
-  /* Fast way: the worker's direct route through the server (about 0.8 s warm). A busy worker or an older node falls back
-     to the queued part grid workflow (about 2 s), which returns the same parts. */
-  const direct=await fetch(`/api/v1${workspacePath(context.workspaceId,"part-grid")}`,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
+  /* Fast way: the worker's direct route through the server (about 0.8 s warm). Retry once on transient 409/503 before
+     falling back to the queued part grid workflow, which is much slower on the first load. */
+  const askDirect=()=>fetcher(`/api/v1${workspacePath(context.workspaceId,"part-grid")}`,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({projectId:context.projectId,assetId,workerId:route.workerId})}).catch(()=>undefined);
+  let direct=await askDirect();
+  if(direct&&(direct.status===409||direct.status===503)){await wait(retryDelayMs);direct=await askDirect();}
   let blob=direct?.ok?await direct.blob():undefined;
   if(!blob){
     const posted=await postRun(context.call,context.workspaceId,runBody(context,route,`part-grid:${assetId}:${route.model.version}`,{source_image:assetId}));
@@ -165,33 +168,35 @@ export function bakeParts(workspaceId:string,assetId:string,map:PartMap):Promise
   bakedMaps.set(assetId,entry);
   void entry.made.catch(()=>bakedMaps.delete(assetId));
   while(bakedMaps.size>24){
-    const [old,gone]=bakedMaps.entries().next().value!;
+    const [old]=bakedMaps.entries().next().value!;
     bakedMaps.delete(old);
-    void gone.made.then(b=>b?.masks.forEach(url=>{if(url)URL.revokeObjectURL(url);}),()=>{});
   }
   return entry.made;
 }
 export function partMaskReady(key:string,map:PartMap,part:number):Promise<string>{
-  const baked=bakedMaps.get(key)?.value?.masks[part];if(baked)return Promise.resolve(baked);
-  const id=`${key}:${part}`,had=hoverMasks.get(id);if(had)return had.made;
+  const id=`${key}:${part}`,had=hoverMasks.get(id);
+  if(had){hoverMasks.delete(id);hoverMasks.set(id,had);return had.made;}
   const entry:{url?:string;made:Promise<string>}={made:workPartMask(map,part,PREVIEW_GROW,key).then(blob=>{
     const url=URL.createObjectURL(blob);
     entry.url=url;
-    const cached=bakedMaps.get(key)?.value;
-    if(cached&&!cached.masks[part])cached.masks[part]=url;
     return url;
   })};
   hoverMasks.set(id,entry);
   void entry.made.catch(()=>hoverMasks.delete(id));
-  /* Precise parts make one mask per resting point: the oldest go, and their files with them. */
+  /* Single ownership in `hoverMasks`: the oldest go, and their blob URLs with them. */
   while(hoverMasks.size>96){const [old,gone]=hoverMasks.entries().next().value!;hoverMasks.delete(old);void gone.made.then(url=>URL.revokeObjectURL(url),()=>{});}
   return entry.made;
 }
 /** The lit part's mask when it is made; otherwise undefined while it is made (`onReady` hears when). The page never
  *  waits for it: about half a second of work per part ran in the render before (user 2026-12-03: drags froze). */
 export function partMaskUrl(key:string,map:PartMap,part:number,onReady?:()=>void):string|undefined{
-  const baked=bakedMaps.get(key)?.value?.masks[part];if(baked)return baked;
-  const entry=hoverMasks.get(`${key}:${part}`);if(entry?.url)return entry.url;
+  const id=`${key}:${part}`,entry=hoverMasks.get(id);
+  if(entry){
+    hoverMasks.delete(id);hoverMasks.set(id,entry);
+    if(entry.url)return entry.url;
+    void entry.made.then(()=>onReady?.(),()=>{});
+    return undefined;
+  }
   void partMaskReady(key,map,part).then(()=>onReady?.(),()=>{});
   return undefined;
 }
@@ -200,8 +205,17 @@ const pngFile=async(canvas:OffscreenCanvas,name:string)=>new File([await canvas.
 const upload=(context:DropContext,file:File,kind:"image"|"mask")=>uploadAsset(context.call,context.workspaceId,context.projectId,file,{kind,intermediate:true}).then(asset=>asset.id);
 /* Each upload is made once per session: the source as a fresh PNG (the masked edit checks it is the exact picture the
    mask belongs to), a scaled material. */
+const MAX_SESSION_UPLOADS=64;
 const uploads=new Map<string,Promise<string>>();
-const once=(key:string,make:()=>Promise<string>)=>{let made=uploads.get(key);if(!made){made=make();made.catch(()=>uploads.delete(key));uploads.set(key,made);}return made;};
+const once=(key:string,make:()=>Promise<string>)=>{
+  const existing=uploads.get(key);
+  if(existing){uploads.delete(key);uploads.set(key,existing);return existing;}
+  const made=make();
+  made.catch(()=>uploads.delete(key));
+  uploads.set(key,made);
+  while(uploads.size>MAX_SESSION_UPLOADS)uploads.delete(uploads.keys().next().value!);
+  return made;
+};
 
 /** Ready to send: the edit's mask uploaded at the picture's size, and the part's, object's and material's names when
  *  the vision model gave them. */
@@ -217,91 +231,93 @@ export async function prepareDrop(context:DropContext,sourceAssetId:string,map:P
   /* Everything at once: the material is named while the guide/mask is drawn and the part is named. */
   const material=ask({materialAssetId});
   const source=await bitmapOf(context,sourceAssetId);
-  const maskUpload=(async()=>{
-    if(holistic){
-      /* Holistic full-image edit (Fibo 2.0): upload one full-frame selection guide with the target part highlighted in
-         blue on the same neutral backdrop as @1. No partMask or crop, so stitchDrop keeps Fibo's natural full render. */
-      const scale=Math.min(1,768/Math.max(source.width,source.height));
-      const gw=Math.max(1,Math.round(source.width*scale)),gh=Math.max(1,Math.round(source.height*scale));
-      const guide=new OffscreenCanvas(gw,gh),gc=guide.getContext("2d")!;
-      gc.imageSmoothingQuality="high";
-      gc.fillStyle="#e8e8e8";gc.fillRect(0,0,gw,gh);
-      gc.drawImage(source,0,0,gw,gh);
-      const tint=new OffscreenCanvas(map.size,map.size);
-      tint.getContext("2d")!.putImageData(new ImageData(partPixels(map,part,[30,120,255,145]),map.size,map.size),0,0);
-      gc.drawImage(tint,0,0,gw,gh);
-      return {mask:await upload(context,await pngFile(guide,"drop-guide.png"),"image")};
-    }
-    /* Draw SAM's part mask at the picture's size and binarize cleanly without hard dilation into the backdrop. */
-    const small=new OffscreenCanvas(map.size,map.size);small.getContext("2d")!.putImageData(new ImageData(partPixels(map,part),map.size,map.size),0,0);
-    const full=new OffscreenCanvas(source.width,source.height),fc=full.getContext("2d",{willReadFrequently:true})!;fc.imageSmoothingQuality="high";fc.drawImage(small,0,0,source.width,source.height);
-    const fullPixels=fc.getImageData(0,0,source.width,source.height),totalFull=source.width*source.height;
-    const binary=new Uint8Array(totalFull);
-    for(let i=0;i<totalFull;i++)binary[i]=fullPixels.data[i*4]>=128?1:0;
-
-    const area=maskBox(fullPixels.data,source.width,source.height),box=area&&cropFor(area,source.width,source.height);
-    const patchBox=box??{x:0,y:0,w:source.width,h:source.height};
-    const patchTotal=patchBox.w*patchBox.h,patchBinary=new Uint8Array(patchTotal);
-    const partCanvas=new OffscreenCanvas(patchBox.w,patchBox.h),pc=partCanvas.getContext("2d")!,partImg=pc.createImageData(patchBox.w,patchBox.h);
-    for(let y=0;y<patchBox.h;y++){
-      const srcRow=(patchBox.y+y)*source.width+patchBox.x,dstRow=y*patchBox.w;
-      for(let x=0;x<patchBox.w;x++){
-        const on=binary[srcRow+x];patchBinary[dstRow+x]=on;
-        const v=on?255:0,p=(dstRow+x)*4;partImg.data[p]=partImg.data[p+1]=partImg.data[p+2]=v;partImg.data[p+3]=255;
+  try{
+    const maskUpload=(async()=>{
+      if(holistic){
+        /* Holistic full-image edit (Fibo 2.0): upload one full-frame selection guide with the target part highlighted in
+           blue on the same neutral backdrop as @1. No partMask or crop, so stitchDrop keeps Fibo's natural full render. */
+        const scale=Math.min(1,768/Math.max(source.width,source.height));
+        const gw=Math.max(1,Math.round(source.width*scale)),gh=Math.max(1,Math.round(source.height*scale));
+        const guide=new OffscreenCanvas(gw,gh),gc=guide.getContext("2d")!;
+        gc.imageSmoothingQuality="high";
+        gc.fillStyle="#e8e8e8";gc.fillRect(0,0,gw,gh);
+        gc.drawImage(source,0,0,gw,gh);
+        const tint=new OffscreenCanvas(map.size,map.size);
+        tint.getContext("2d")!.putImageData(new ImageData(partPixels(map,part,[30,120,255,145]),map.size,map.size),0,0);
+        gc.drawImage(tint,0,0,gw,gh);
+        return {mask:await upload(context,await pngFile(guide,"drop-guide.png"),"image")};
       }
-    }
-    pc.putImageData(partImg,0,0);
+      /* Draw SAM's part mask at the picture's size and binarize cleanly without hard dilation into the backdrop. */
+      const small=new OffscreenCanvas(map.size,map.size);small.getContext("2d")!.putImageData(new ImageData(partPixels(map,part),map.size,map.size),0,0);
+      const full=new OffscreenCanvas(source.width,source.height),fc=full.getContext("2d",{willReadFrequently:true})!;fc.imageSmoothingQuality="high";fc.drawImage(small,0,0,source.width,source.height);
+      const fullPixels=fc.getImageData(0,0,source.width,source.height),totalFull=source.width*source.height;
+      const binary=new Uint8Array(totalFull);
+      for(let i=0;i<totalFull;i++)binary[i]=fullPixels.data[i*4]>=128?1:0;
 
-    const dist=edt2d(patchBinary,patchBox.w,patchBox.h);
-    const bounds=maskBounds(patchBinary,patchBox.w,patchBox.h,1,0,0)??{x:0,y:0,w:patchBox.w,h:patchBox.h};
-    const {coreGrow,feather,ringWidth}=seamlessEdgeParams(bounds,source.width,source.height);
-    const allowBytes=buildAllowMask(dist,patchBox.w,patchBox.h,coreGrow+feather+ringWidth,8);
-    const allowCanvas=new OffscreenCanvas(patchBox.w,patchBox.h),ac=allowCanvas.getContext("2d")!,allowImg=ac.createImageData(patchBox.w,patchBox.h);
-    for(let i=0;i<patchTotal;i++){const v=allowBytes[i],p=i*4;allowImg.data[p]=allowImg.data[p+1]=allowImg.data[p+2]=v;allowImg.data[p+3]=255;}
-    ac.putImageData(allowImg,0,0);
+      const area=maskBox(fullPixels.data,source.width,source.height),box=area&&cropFor(area,source.width,source.height);
+      const patchBox=box??{x:0,y:0,w:source.width,h:source.height};
+      const patchTotal=patchBox.w*patchBox.h,patchBinary=new Uint8Array(patchTotal);
+      const partCanvas=new OffscreenCanvas(patchBox.w,patchBox.h),pc=partCanvas.getContext("2d")!,partImg=pc.createImageData(patchBox.w,patchBox.h);
+      for(let y=0;y<patchBox.h;y++){
+        const srcRow=(patchBox.y+y)*source.width+patchBox.x,dstRow=y*patchBox.w;
+        for(let x=0;x<patchBox.w;x++){
+          const on=binary[srcRow+x];patchBinary[dstRow+x]=on;
+          const v=on?255:0,p=(dstRow+x)*4;partImg.data[p]=partImg.data[p+1]=partImg.data[p+2]=v;partImg.data[p+3]=255;
+        }
+      }
+      pc.putImageData(partImg,0,0);
 
-    if(!box){
-      const [mask,partMask]=await Promise.all([upload(context,await pngFile(allowCanvas,"drop-mask.png"),"mask"),upload(context,await pngFile(partCanvas,"drop-part-mask.png"),"mask")]);
-      return {mask,partMask};
-    }
-    const work=workSize(box),cut=(from:CanvasImageSource)=>{const c=new OffscreenCanvas(work.width,work.height),cc=c.getContext("2d")!;cc.imageSmoothingQuality="high";cc.drawImage(from,0,0,box.w,box.h,0,0,work.width,work.height);return c;};
-    /* Fill neutral studio grey behind transparent cutouts so the edit model lights the new material cleanly instead of
-       seeing pitch-black rgba(0,0,0,0) behind the object (stitchDrop preserves the original transparent silhouette). */
-    const sourceCut=new OffscreenCanvas(work.width,work.height),sc=sourceCut.getContext("2d")!;sc.imageSmoothingQuality="high";sc.fillStyle="#e8e8e8";sc.fillRect(0,0,work.width,work.height);sc.drawImage(source,box.x,box.y,box.w,box.h,0,0,work.width,work.height);
-    const [mask,partMask,cropSource]=await Promise.all([
-      upload(context,await pngFile(cut(allowCanvas),"drop-mask-crop.png"),"mask"),
-      upload(context,await pngFile(partCanvas,"drop-part-mask.png"),"mask"),
-      upload(context,await pngFile(sourceCut,"drop-source-crop.png"),"image"),
-    ]);
-    return {mask,partMask,crop:{box,source:cropSource}};
-  })();
-  const partName=(async()=>{
-    /* What the vision model reads: a crop around the part (with room around it), at most 512 px, the part tinted. */
-    const box=partBox(map,part),sx=box.x*source.width,sy=box.y*source.height,sw=box.w*source.width,sh=box.h*source.height;
-    const scale=Math.min(1,512/Math.max(sw,sh)),w=Math.max(1,Math.round(sw*scale)),h=Math.max(1,Math.round(sh*scale));
-    const look=new OffscreenCanvas(w,h),lc=look.getContext("2d")!;lc.drawImage(source,sx,sy,sw,sh,0,0,w,h);
-    const tint=new OffscreenCanvas(map.size,map.size);tint.getContext("2d")!.putImageData(new ImageData(partPixels(map,part,[30,120,255,150]),map.size,map.size),0,0);
-    lc.drawImage(tint,box.x*map.size,box.y*map.size,box.w*map.size,box.h*map.size,0,0,w,h);
-    /* The whole object chosen: its name is the part (the prompt then says "the coffee mug", not one of its parts). */
-    return ask({partAssetId:await upload(context,await pngFile(look,"drop-part.png"),"image"),...(options.whole?{whole:true}:{})});
-  })();
-  const [masked,named,materialNamed]=await Promise.all([maskUpload,partName,material]);
-  return {...masked,part:named.part,object:named.object,material:materialNamed.material,...(named.light?{light:named.light}:{})};
+      const allowBytes=await workAllowMask(patchBinary,patchBox.w,patchBox.h,source.width,source.height);
+      const allowCanvas=new OffscreenCanvas(patchBox.w,patchBox.h),ac=allowCanvas.getContext("2d")!,allowImg=ac.createImageData(patchBox.w,patchBox.h);
+      for(let i=0;i<patchTotal;i++){const v=allowBytes[i],p=i*4;allowImg.data[p]=allowImg.data[p+1]=allowImg.data[p+2]=v;allowImg.data[p+3]=255;}
+      ac.putImageData(allowImg,0,0);
+
+      if(!box){
+        const [mask,partMask]=await Promise.all([upload(context,await pngFile(allowCanvas,"drop-mask.png"),"mask"),upload(context,await pngFile(partCanvas,"drop-part-mask.png"),"mask")]);
+        return {mask,partMask};
+      }
+      const work=workSize(box),cut=(from:CanvasImageSource)=>{const c=new OffscreenCanvas(work.width,work.height),cc=c.getContext("2d")!;cc.imageSmoothingQuality="high";cc.drawImage(from,0,0,box.w,box.h,0,0,work.width,work.height);return c;};
+      /* Fill neutral studio grey behind transparent cutouts so the edit model lights the new material cleanly instead of
+         seeing pitch-black rgba(0,0,0,0) behind the object (stitchDrop preserves the original transparent silhouette). */
+      const sourceCut=new OffscreenCanvas(work.width,work.height),sc=sourceCut.getContext("2d")!;sc.imageSmoothingQuality="high";sc.fillStyle="#e8e8e8";sc.fillRect(0,0,work.width,work.height);sc.drawImage(source,box.x,box.y,box.w,box.h,0,0,work.width,work.height);
+      const [mask,partMask,cropSource]=await Promise.all([
+        upload(context,await pngFile(cut(allowCanvas),"drop-mask-crop.png"),"mask"),
+        upload(context,await pngFile(partCanvas,"drop-part-mask.png"),"mask"),
+        upload(context,await pngFile(sourceCut,"drop-source-crop.png"),"image"),
+      ]);
+      return {mask,partMask,crop:{box,source:cropSource}};
+    })();
+    const partName=(async()=>{
+      /* What the vision model reads: a crop around the part (with room around it), at most 512 px, the part tinted. */
+      const box=partBox(map,part),sx=box.x*source.width,sy=box.y*source.height,sw=box.w*source.width,sh=box.h*source.height;
+      const scale=Math.min(1,512/Math.max(sw,sh)),w=Math.max(1,Math.round(sw*scale)),h=Math.max(1,Math.round(sh*scale));
+      const look=new OffscreenCanvas(w,h),lc=look.getContext("2d")!;lc.drawImage(source,sx,sy,sw,sh,0,0,w,h);
+      const tint=new OffscreenCanvas(map.size,map.size);tint.getContext("2d")!.putImageData(new ImageData(partPixels(map,part,[30,120,255,150]),map.size,map.size),0,0);
+      lc.drawImage(tint,box.x*map.size,box.y*map.size,box.w*map.size,box.h*map.size,0,0,w,h);
+      /* The whole object chosen: its name is the part (the prompt then says "the coffee mug", not one of its parts). */
+      return ask({partAssetId:await upload(context,await pngFile(look,"drop-part.png"),"image"),...(options.whole?{whole:true}:{})});
+    })();
+    const [masked,named,materialNamed]=await Promise.all([maskUpload,partName,material]);
+    return {...masked,part:named.part,object:named.object,material:materialNamed.material,...(named.light?{light:named.light}:{})};
+  }finally{source.close();}
 }
 
 function scaled(context:DropContext,materialId:string,scale:number){
   const {tiles,zoom}=textureLayout(scale);
   return once(`material:${materialId}:${scale}`,async()=>{
-    const source=await bitmapOf(context,materialId),canvas=new OffscreenCanvas(source.width,source.height),c=canvas.getContext("2d")!,w=canvas.width,h=canvas.height;
-    if(tiles>1){
-      /* Quilt the swatch so multi-tile repeats ("Texture scale: Finer") have zero visible borders. */
-      const raw=new OffscreenCanvas(w,h),rc=raw.getContext("2d",{willReadFrequently:true})!;
-      rc.drawImage(source,0,0,w,h);
-      const tiled=makeSeamlessTile(rc.getImageData(0,0,w,h).data,w,h);
-      rc.putImageData(new ImageData(new Uint8ClampedArray(tiled),w,h),0,0);
-      for(let x=0;x<tiles;x++)for(let y=0;y<tiles;y++)c.drawImage(raw,x*w/tiles,y*h/tiles,w/tiles,h/tiles);
-    }else{const sw=w/zoom,sh=h/zoom;c.drawImage(source,(w-sw)/2,(h-sh)/2,sw,sh,0,0,w,h);}
-    return upload(context,await pngFile(canvas,`material-x${scale}.png`),"image");
+    const source=await bitmapOf(context,materialId);
+    try{
+      const canvas=new OffscreenCanvas(source.width,source.height),c=canvas.getContext("2d")!,w=canvas.width,h=canvas.height;
+      if(tiles>1){
+        /* Quilt the swatch so multi-tile repeats ("Texture scale: Finer") have zero visible borders. */
+        const raw=new OffscreenCanvas(w,h),rc=raw.getContext("2d",{willReadFrequently:true})!;
+        rc.drawImage(source,0,0,w,h);
+        const tiled=await workSeamlessTile(rc.getImageData(0,0,w,h).data,w,h);
+        rc.putImageData(new ImageData(new Uint8ClampedArray(tiled),w,h),0,0);
+        for(let x=0;x<tiles;x++)for(let y=0;y<tiles;y++)c.drawImage(raw,x*w/tiles,y*h/tiles,w/tiles,h/tiles);
+      }else{const sw=w/zoom,sh=h/zoom;c.drawImage(source,(w-sw)/2,(h-sh)/2,sw,sh,0,0,w,h);}
+      return upload(context,await pngFile(canvas,`material-x${scale}.png`),"image");
+    }finally{source.close();}
   });
 }
 
@@ -310,27 +326,29 @@ function scaled(context:DropContext,materialId:string,scale:number){
 export async function stitchDrop(context:DropContext,sourceAssetId:string,prepared:PreparedDrop,outputAssetId:string):Promise<string>{
   if(!prepared.crop&&!prepared.partMask)return outputAssetId;
   const [source,output,maskBitmap]=await Promise.all([bitmapOf(context,sourceAssetId),bitmapOf(context,outputAssetId),bitmapOf(context,prepared.partMask??prepared.mask)]);
-  const box=prepared.crop?.box??{x:0,y:0,w:source.width,h:source.height};
-  const genCanvas=new OffscreenCanvas(box.w,box.h),gc=genCanvas.getContext("2d",{willReadFrequently:true})!;
-  gc.imageSmoothingQuality="high";gc.drawImage(output,0,0,box.w,box.h);
-  const origCanvas=new OffscreenCanvas(box.w,box.h),oc=origCanvas.getContext("2d",{willReadFrequently:true})!;
-  oc.drawImage(source,box.x,box.y,box.w,box.h,0,0,box.w,box.h);
-  const maskCanvas=new OffscreenCanvas(box.w,box.h),mc=maskCanvas.getContext("2d",{willReadFrequently:true})!;
-  mc.imageSmoothingQuality="high";mc.drawImage(maskBitmap,0,0,box.w,box.h);
-  const genData=gc.getImageData(0,0,box.w,box.h),origData=oc.getImageData(0,0,box.w,box.h),maskPixels=mc.getImageData(0,0,box.w,box.h).data;
-  const total=box.w*box.h,mask=new Uint8Array(total);
-  for(let i=0;i<total;i++)mask[i]=maskPixels[i*4]>=128?1:0;
-  const composited=seamlessCompositePixels({
-    generated:genData.data,original:origData.data,mask,width:box.w,height:box.h,
-    fullWidth:source.width,fullHeight:source.height,
-    cropEdges:{left:box.x>0,top:box.y>0,right:box.x+box.w<source.width,bottom:box.y+box.h<source.height},
-    mode:"blend",guide:true,
-  });
-  const patch=new OffscreenCanvas(box.w,box.h);
-  patch.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(composited.rgba),box.w,box.h),0,0);
-  const whole=new OffscreenCanvas(source.width,source.height),wc=whole.getContext("2d")!;
-  wc.drawImage(source,0,0);wc.drawImage(patch,box.x,box.y);
-  return upload(context,await pngFile(whole,"drop-result.png"),"image");
+  try{
+    const box=prepared.crop?.box??{x:0,y:0,w:source.width,h:source.height};
+    const genCanvas=new OffscreenCanvas(box.w,box.h),gc=genCanvas.getContext("2d",{willReadFrequently:true})!;
+    gc.imageSmoothingQuality="high";gc.drawImage(output,0,0,box.w,box.h);
+    const origCanvas=new OffscreenCanvas(box.w,box.h),oc=origCanvas.getContext("2d",{willReadFrequently:true})!;
+    oc.drawImage(source,box.x,box.y,box.w,box.h,0,0,box.w,box.h);
+    const maskCanvas=new OffscreenCanvas(box.w,box.h),mc=maskCanvas.getContext("2d",{willReadFrequently:true})!;
+    mc.imageSmoothingQuality="high";mc.drawImage(maskBitmap,0,0,box.w,box.h);
+    const genData=gc.getImageData(0,0,box.w,box.h),origData=oc.getImageData(0,0,box.w,box.h),maskPixels=mc.getImageData(0,0,box.w,box.h).data;
+    const total=box.w*box.h,mask=new Uint8Array(total);
+    for(let i=0;i<total;i++)mask[i]=maskPixels[i*4]>=128?1:0;
+    const rgba=await workSeamlessComposite({
+      generated:genData.data,original:origData.data,mask,width:box.w,height:box.h,
+      fullWidth:source.width,fullHeight:source.height,
+      cropEdges:{left:box.x>0,top:box.y>0,right:box.x+box.w<source.width,bottom:box.y+box.h<source.height},
+      mode:"blend",guide:true,
+    });
+    const patch=new OffscreenCanvas(box.w,box.h);
+    patch.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(rgba),box.w,box.h),0,0);
+    const whole=new OffscreenCanvas(source.width,source.height),wc=whole.getContext("2d")!;
+    wc.drawImage(source,0,0);wc.drawImage(patch,box.x,box.y);
+    return upload(context,await pngFile(whole,"drop-result.png"),"image");
+  }finally{source.close();output.close();maskBitmap.close();}
 }
 
 export type DropRequest={sourceAssetId:string;prepared:PreparedDrop;materialAssetId:string;scale:number};
@@ -340,8 +358,12 @@ export async function sendDrop(context:DropContext,request:DropRequest):Promise<
   if(!edit)throw new Error("No model on this computer can change a part's material. Open Models to set one up.");
   const holistic=!isMaskedMaterialEdit(edit.model);
   const [source,reference]=await Promise.all([
-    !holistic&&request.prepared.crop?Promise.resolve(request.prepared.crop.source):once(`source:${request.sourceAssetId}`,async()=>{const bitmap=await bitmapOf(context,request.sourceAssetId),canvas=new OffscreenCanvas(bitmap.width,bitmap.height),c=canvas.getContext("2d")!;
-      c.fillStyle="#e8e8e8";c.fillRect(0,0,bitmap.width,bitmap.height);c.drawImage(bitmap,0,0);return upload(context,await pngFile(canvas,"drop-source.png"),"image");}),
+    !holistic&&request.prepared.crop?Promise.resolve(request.prepared.crop.source):once(`source:${request.sourceAssetId}`,async()=>{const bitmap=await bitmapOf(context,request.sourceAssetId);
+      try{
+        const canvas=new OffscreenCanvas(bitmap.width,bitmap.height),c=canvas.getContext("2d")!;
+        c.fillStyle="#e8e8e8";c.fillRect(0,0,bitmap.width,bitmap.height);c.drawImage(bitmap,0,0);
+        return upload(context,await pngFile(canvas,"drop-source.png"),"image");
+      }finally{bitmap.close();}}),
     request.scale===1?Promise.resolve(request.materialAssetId):scaled(context,request.materialAssetId,request.scale),
   ]);
   const {mask,part,object,material,light}=request.prepared;
@@ -356,12 +378,14 @@ export async function sendDrop(context:DropContext,request:DropRequest):Promise<
 /** Instant 60 fps zero-GPU CMF recolour: apply a Canvas colour swatch onto a SAM part preserving shading and speculars. */
 export async function applySwatchToPart(context:DropContext,sourceAssetId:string,map:PartMap,part:number,colorHex:string):Promise<string>{
   const source=await bitmapOf(context,sourceAssetId);
-  const w=source.width,h=source.height;
-  const canvas=new OffscreenCanvas(w,h),ctx=canvas.getContext("2d",{willReadFrequently:true})!;
-  ctx.drawImage(source,0,0);
-  const img=ctx.getImageData(0,0,w,h);
-  const {rgba:maskRgba}=partAlpha(map,part,w,h);
-  const recolored=recolorPartOklab(img.data,maskRgba,w,h,colorHex,{maskStride:4,maskOffset:3});
-  ctx.putImageData(new ImageData(new Uint8ClampedArray(recolored),w,h),0,0);
-  return upload(context,await pngFile(canvas,`swatch-${colorHex.replace("#","")}.png`),"image");
+  try{
+    const w=source.width,h=source.height;
+    const canvas=new OffscreenCanvas(w,h),ctx=canvas.getContext("2d",{willReadFrequently:true})!;
+    ctx.drawImage(source,0,0);
+    const img=ctx.getImageData(0,0,w,h);
+    const {rgba:maskRgba}=partAlpha(map,part,w,h);
+    const recolored=await workRecolorPartOklab(img.data,maskRgba,w,h,colorHex);
+    ctx.putImageData(new ImageData(new Uint8ClampedArray(recolored),w,h),0,0);
+    return upload(context,await pngFile(canvas,`swatch-${colorHex.replace("#","")}.png`),"image");
+  }finally{source.close();}
 }

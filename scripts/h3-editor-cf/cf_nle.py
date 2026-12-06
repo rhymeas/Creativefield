@@ -26,10 +26,6 @@ def _rate():
     return "<rate><timebase>%d</timebase><ntsc>FALSE</ntsc></rate>" % FPS
 
 
-def _db(gain):
-    return -96.0 if gain <= 0 else 20 * math.log10(gain)
-
-
 class _Files:
     """Each media file is described once (with its length); later uses only point at it."""
 
@@ -65,12 +61,21 @@ def _speed_filter(speed):
 
 def _level_filter(gain, fade_in=0.0, fade_out=0.0, frames=0):
     keys = ""
-    if fade_in or fade_out:
+    if (fade_in or fade_out) and frames > 0:
+        fi = max(0, min(frames, int(round(fade_in * FPS)))) if fade_in else 0
+        fo = max(0, min(frames, int(round(fade_out * FPS)))) if fade_out else 0
+        if fi + fo > frames:
+            scale = frames / float(fi + fo)
+            fi = int(round(fi * scale))
+            fo = frames - fi
         points = []
-        if fade_in:
-            points += [(0, 0.0), (int(round(fade_in * FPS)), gain)]
-        if fade_out:
-            points += [(frames - int(round(fade_out * FPS)), gain), (frames, 0.0)]
+        if fi > 0:
+            points += [(0, 0.0), (fi, gain)]
+        if fo > 0:
+            fo_at = max(fi, frames - fo)
+            if not points or fo_at > points[-1][0]:
+                points.append((fo_at, gain))
+            points.append((frames, 0.0))
         keys = "".join("<keyframe><when>%d</when><value>%.4f</value></keyframe>" % p for p in points)
     return ("<filter><effect><name>Audio Levels</name><effectid>audiolevels</effectid><effectcategory>audiolevels</effectcategory>"
             "<effecttype>audiolevels</effecttype><mediatype>audio</mediatype><parameter><parameterid>level</parameterid>"
@@ -83,7 +88,7 @@ def _pictures(files, rows, track, prefix, end=None):
     same number. end, when given, cuts a clip that runs past it (the V1 cut sets the length)."""
     video, audio, last = [], [], 0
     for c in rows:
-        length = int(round((c["out"] - c["in"]) / c["speed"]))
+        length = max(1, int(round((c["out"] - c["in"]) / c["speed"])))
         start, stop, out = c["start"], c["start"] + length, c["out"]
         if end is not None:
             if start >= end:

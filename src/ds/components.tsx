@@ -1,4 +1,6 @@
 import {Tooltip} from "./hover-tag";
+import { Dropdown, PillMenu } from "./PillMenu";
+export { PillMenu } from "./PillMenu";
 import { selectProblems } from "./problems";
 import {EXAMPLE_DRAG,readExampleFile} from "./example-media";
 import { isTopmostModal,useModalFocus } from "./useModalFocus";
@@ -17,9 +19,11 @@ import "./media-input-paste.css";
 import {
   Children,
   type CSSProperties,
+  type Dispatch,
   Fragment,
   isValidElement,
   createContext,
+  type SetStateAction,
   useCallback,
   useContext,
   useEffect,
@@ -43,6 +47,7 @@ import { AlertCircle, MessageSquarePlus, Trash2, ArrowLeftRight, Repeat, Downloa
 
 import { ItemList, ListItem } from "./ItemList";
 import { RenameText } from "./Rename";
+import { ProblemDetails } from "./problem-details";
 const cx = (...c: Array<string | false | null | undefined>) => c.filter(Boolean).join(" ");
 
 /* ── TopBar ─────────────────────────────────────────────────── */
@@ -2263,55 +2268,6 @@ export function TabbedPanel<T extends string>({ label, tabs, value, onChange, me
   );
 }
 
-/* Dropdown: a short list that hangs directly under its button (left- or right-aligned to it). */
-function Dropdown({ anchor, align, items, value, onPick, onDismiss }: {
-  anchor: RefObject<HTMLElement>;
-  align: "left" | "right";
-  items: Array<{ id: string; label: string; icon?: ReactNode }>;
-  value?: string;
-  onPick: (id: string, alt: boolean) => void;
-  onDismiss: () => void;
-}) {
-  const menu = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ top: number; left?: number; right?: number; minWidth: number } | null>(null);
-  useLayoutEffect(() => {
-    const place = () => {
-      const r = anchor.current?.getBoundingClientRect();
-      if (!r) return;
-      // Centred under its button, kept inside the window (user 2026-12-02); upward when it does not fit below and there is more room above.
-      const h = menu.current?.offsetHeight ?? 0, w = Math.max(menu.current?.offsetWidth ?? 0, r.width), up = r.bottom + 4 + h > innerHeight && r.top > innerHeight - r.bottom;
-      const top = up ? r.top - 4 - h : r.bottom + 4;
-      setPos({ top, left: Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)), minWidth: align === "left" ? r.width : 0 });
-    };
-    place();
-    addEventListener("resize", place);
-    addEventListener("scroll", place, true);
-    return () => { removeEventListener("resize", place); removeEventListener("scroll", place, true); };
-  }, [anchor, align]);
-  useEffect(() => {
-    const away = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (menu.current?.contains(t) || anchor.current?.contains(t)) return;
-      onDismiss();
-    };
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onDismiss();
-    document.addEventListener("mousedown", away);
-    document.addEventListener("keydown", key);
-    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", key); };
-  }, [anchor, onDismiss]);
-  return createPortal(
-    <div ref={menu} className="ds-menu ds-dropdown" role="menu" style={{ position: "fixed", top: pos?.top ?? -9999, left: pos?.left ?? "auto", right: pos?.right ?? "auto", bottom: "auto", minWidth: pos?.minWidth ?? 0, zIndex: 100 }}>
-      {items.map((i) => (
-        <button key={i.id} type="button" role={value === undefined ? "menuitem" : "menuitemradio"} aria-checked={value === undefined ? undefined : i.id === value} className="ds-menu__item" onClick={(e) => onPick(i.id, e.altKey)}>
-          {value !== undefined && <span className="ds-dropdown__check">{i.id === value && <Check size={12} />}</span>}
-          {i.icon}{i.label}
-        </button>
-      ))}
-    </div>,
-    document.body,
-  );
-}
-
 /* InlineSelect: a dropdown that shows only its value (Normal ▾), in the one picker look (picker.css, rule 83). */
 export function InlineSelect<T extends string>({ label, value, options, onChange, disabled }: { label: string; value: T; options: Option<T>[]; onChange: (v: T) => void; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -2453,6 +2409,27 @@ export function ResultGrid({ count, aspect, label, children }: { count: number; 
   );
 }
 
+/* Keeps the last decoded develop preview image on screen until the next frame decodes or if a trailing poll clears it. */
+function DevelopPreviewImage({ src }: { src?: string }) {
+  const [shown, setShown] = useState(src);
+  useEffect(() => {
+    if (!src || src === shown) return;
+    let alive = true;
+    const next = new Image();
+    next.decoding = "async";
+    const commit = () => { if (alive && next.naturalWidth > 0) setShown(src); };
+    if (typeof next.decode === "function") {
+      next.src = src;
+      void next.decode().then(commit, () => { if (next.complete && next.naturalWidth > 0) commit(); });
+    } else {
+      next.onload = commit;
+      next.src = src;
+    }
+    return () => { alive = false; };
+  }, [src, shown]);
+  return shown ? <img className="ds-resulttile__preview" src={shown} alt="" /> : null;
+}
+
 /* ResultTile: one image in a ResultGrid, or its place while it is being made (pass a status instead of children). */
 export function ResultTile({ children, status, caption, actions, onOpen, develop, dragAsset, onRecreate, onDelete, viewerInfo, viewerCompare, deleteTitle = "Delete this file?", deleteText = "It is removed from this project for everyone." }: { /** Opens the tool this was made in with the same inputs and settings: the hover button bottom right. */ onRecreate?: () => void; /** Removes the tile after a confirm (rule 69): every upload, reference, film and example can go, not only results. */ onDelete?: () => Promise<void> | void; deleteTitle?: string; deleteText?: string; children?: ReactNode; status?: ReactNode; caption?: ReactNode; actions?: ReactNode; onOpen?: () => void; viewerInfo?: ReactNode; /** Puts this file beside the result in the full view (for example the original under an upscale). */ viewerCompare?: {src:string;name:string}; dragAsset?: { id: string; url: string; contentType?: string }; develop?: { src?: string; label: ReactNode; detail?: ReactNode; elapsed?: ReactNode; /** One word for what the job does now ("Rendering", "Upscaling"), set small before the clock. */ stage?: ReactNode; progress?: number; active?: boolean; onCancel?: () => void; cancelling?: boolean } }) {
   const preview=useSurfacePreview({onRecreate,info:viewerInfo,navigable:!develop&&!onOpen,compare:viewerCompare,onDelete});
@@ -2474,7 +2451,7 @@ export function ResultTile({ children, status, caption, actions, onOpen, develop
         >
           {/* A drifting grain, the live preview sharpening as the run advances, an orbit while it works; the
               elapsed time sits top right and the ways out appear on hover. */}
-          {develop.src && <img className="ds-resulttile__preview" src={develop.src} alt="" />}
+          <DevelopPreviewImage src={develop.src} />
           <span className="ds-resulttile__grain" aria-hidden="true" />
           {develop.elapsed && <span className="ds-resulttile__elapsed">{develop.stage && develop.active !== false && <span className="ds-resulttile__stage">{develop.stage}</span>}{develop.elapsed}</span>}
           <span className="ds-resulttile__developtext">
@@ -3145,24 +3122,6 @@ export function WorkspaceBar<T extends string>({ tabs, end, density, info }: {
   );
 }
 
-/* PillMenu: a small chip that shows a choice (the project, the free input's mode) and opens a short list under it,
-   or above it near the bottom of the screen. `name` says what is chosen ("Mode") for its accessible name. */
-export function PillMenu({ icon, label, name, items, value, footer, align = "right", onPick }: { icon?: ReactNode; label: string; name?: string; items: Array<{ id: string; label: string; icon?: ReactNode }>; value?: string; footer?: { id: string; label: string }; align?: "left" | "right"; onPick: (id: string) => void }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLSpanElement>(null);
-  const all = footer ? [...items, footer] : items;
-  return (
-    <span className="ds-popbtn" ref={ref}>
-      <button type="button" className="ds-picker ds-pillmenu" aria-label={name ? `${name}: ${label}` : undefined} title={name} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        {icon}
-        <span className="ds-picker__value">{label}</span>
-        <span className="ds-picker__caret" aria-hidden>▾</span>
-      </button>
-      {open && <Dropdown anchor={ref} align={align} value={value ?? ""} items={all} onPick={(id) => { setOpen(false); onPick(id); }} onDismiss={() => setOpen(false)} />}
-    </span>
-  );
-}
-
 /* TrimTimeline: cut a clip on a timeline. A preview that loops the chosen range, a film strip of real frames, two
    handles for in and out (frame-exact; arrows move one frame, Shift ten) and a playhead you place by clicking. */
 export function TrimTimeline({ src, frames, start, end, onChange, label = "Trim range" }: { src: string; frames: number; start: number; end: number; onChange: (start: number, end: number) => void; label?: string }) {
@@ -3442,7 +3401,7 @@ type SaveCrop=(file:File)=>Promise<CropResult|void>|CropResult|void;
 /** One place a picture or clip can go from the full view; `run` fills that tool and opens it. */
 export type MediaToolChoice={id:string;label:string;note?:string;icon?:ReactNode;run:()=>Promise<void>|void};
 /** What the app can do with one picture or clip. A button is drawn only for what is present (rule 26). */
-export type MediaGenerationInfo={model:string;prompt?:string;facts?:Array<{label:string;value:string}>;inputs?:Array<{src:string;label:string;video?:boolean}>;date?:string;mode?:string;recreate?:()=>Promise<void>|void};
+export type MediaGenerationInfo={/** Absent for a file no run made: its origin is the mode. */model?:string;prompt?:string;facts?:Array<{label:string;value:string}>;inputs?:Array<{src:string;label:string;video?:boolean}>;date?:string;mode?:string;recreate?:()=>Promise<void>|void};
 export type MediaToolSet={animate?:()=>Promise<void>|void;openIn?:MediaToolChoice[];reference?:MediaToolChoice[];upscale?:()=>Promise<void>|void;downloadHref?:string;generation?:()=>Promise<MediaGenerationInfo|undefined>};
 type MediaToolMedia={src:string;name:string;mediaType:"image"|"video";/** The chat the media sits in: runs started from it are filed there. */threadId?:string};
 const mediaEditContext=createContext<{onEdit?:(source:MediaEditSource)=>Promise<void>|void;saveCrop?:SaveCrop;canAnnotate?:boolean;tools?:(media:MediaToolMedia)=>MediaToolSet|undefined}>({});
@@ -3889,7 +3848,7 @@ export function ContextBar({ start, meta, center, end }: { start?: ReactNode; me
    (through a portal, so its buttons stay live). The bar shows the most important one as a single row; the others sit
    behind "+N more". A Notice that is only a consequence of another (no queue because the server is down) is hidden while
    its cause is shown. Notices inside dialogs and forms stay where they are. */
-export const ProblemContext = createContext<{ slot: HTMLElement | null; setSlot: (el: HTMLElement | null) => void }>({ slot: null, setSlot: () => {} });
+export const ProblemContext = createContext<{ slot: HTMLElement | null; setSlot: Dispatch<SetStateAction<HTMLElement | null>> }>({ slot: null, setSlot: () => {} });
 const InDialogContext = createContext(false);
 
 export function ProblemHost({ children }: { children: ReactNode }) {
@@ -3930,7 +3889,7 @@ export function ProblemBar() {
     watcher.observe(el, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["style", "data-consequence"] });
     return () => {
       watcher.disconnect();
-      setSlot(null);
+      setSlot(current => current === el ? null : current);
     };
   }, [arrange, setSlot]);
   return (
@@ -4044,7 +4003,7 @@ export function ConfirmDialog({ open, title, text, confirmLabel, busy, error, on
     <Dialog
       open={open}
       title={title}
-      onClose={onCancel}
+      onClose={onCancel} className="ds-dialog--confirm"
       footer={
         <>
           <Button variant="ghost" onClick={onCancel}>
@@ -4505,7 +4464,7 @@ export function Notice({
           {title && <span className="ds-problemrow__title">{title}</span>}
           {!title && children && <span className="ds-problemrow__text">{children}</span>}
         </div>
-        {(children || details) && title && <ProblemDetails title={title} details={details}>{children}</ProblemDetails>}
+        {(children || details) && title && <ProblemDetails title={title} details={details} icon={<Icon size={16} className="ds-problemrow__icon" aria-hidden />} actions={actions}>{children}</ProblemDetails>}
         {!title && details && <ProblemDetails title="Error details" details={details} />}
         {actions && <div className="ds-problemrow__actions">{actions}</div>}
       </div>,
@@ -4523,11 +4482,6 @@ export function Notice({
       </div>
     </div>
   );
-}
-
-function ProblemDetails({title,details,children}:{title:string;details?:string;children?:ReactNode}) {
-  const [open,setOpen]=useState(false);
-  return <><Button variant="ghost" onClick={()=>setOpen(true)}>Details</Button><Dialog open={open} title={title} onClose={()=>setOpen(false)}>{children}{details && <CodeLine copyLabel="Copy details">{details}</CodeLine>}</Dialog></>;
 }
 
 /* The technical half of a problem: closed by default, copyable when a person asks for it (rule 39). */
@@ -4695,9 +4649,12 @@ export function Dialog({
   footer,
   wide = false,
   className,
+  icon,
 }: {
   open: boolean;
   title: string;
+  /** A small status icon before the title (a problem's Details). */
+  icon?: ReactNode;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
@@ -4716,7 +4673,7 @@ export function Dialog({
       <div className={cx("ds-dialog", wide && "ds-dialog--wide", className)} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={panel} data-sheet>
         <span className="ds-sheet__grab" data-sheet-grab aria-hidden />
         <header className="ds-dialog__head" data-sheet-grab>
-          <h2 id={titleId} className="ds-dialog__title">{title}</h2>
+          <h2 id={titleId} className="ds-dialog__title">{icon}{title}</h2>
           <IconButton label="Close" onClick={onClose}>
             <X size={16} />
           </IconButton>

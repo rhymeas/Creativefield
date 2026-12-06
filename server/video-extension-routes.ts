@@ -26,16 +26,25 @@ async function sourcePlan(pool:Pool,store:DiskStore,workspaceId:string,body:z.in
   try{
     const envelope=await inspectVideoSource(await store.file(workspaceId,source.storage_key),{sourceAssetId:source.id,projectId:source.project_id});
     if(envelope.sha256!==source.sha256||envelope.bytes!==Number(source.bytes))throw new Error("stored metadata mismatch");
-    return planVideoExtension({contractVersion:1,projectId:body.projectId,sourceAssetId:body.sourceAssetId,startFrame:body.startFrame,endFrameExclusive:body.endFrameExclusive,extensionFrames:body.extensionFrames,overlapFrames:body.overlapFrames,audioPolicy:body.audioPolicy,...(body.preserveFrameRate===undefined?{}:{preserveFrameRate:body.preserveFrameRate})},envelope);
+    return planVideoExtension({contractVersion:1,projectId:body.projectId,sourceAssetId:body.sourceAssetId,startFrame:body.startFrame,endFrameExclusive:body.endFrameExclusive,extensionFrames:body.extensionFrames,overlapFrames:body.overlapFrames,audioPolicy:body.audioPolicy,...(body.preserveFrameRate===undefined?{}:{preserveFrameRate:body.preserveFrameRate}),...(body.engine?{engine:body.engine}:{})},envelope);
   }catch(error){if(error instanceof HttpError)throw error;if(error instanceof VideoExtensionToolUnavailableError)throw new HttpError(422,error.message);if(error instanceof VideoExtensionMediaError)throw new HttpError(422,error.message);throw new HttpError(422,"Source video is missing, changed or outside the supported frame contract");}
 }
 
 export async function videoExtensionRoutes(app:FastifyInstance,pool:Pool,store:DiskStore,catalogue:CapabilityBundle[]){
-  const service=new VideoExtensionService(pool,store),workflow=()=>catalogue.find(bundle=>bundle.manifest.id==="video-edit");
+  const service=new VideoExtensionService(pool,store),vaceWorkflow=()=>catalogue.find(bundle=>bundle.manifest.id==="video-edit"),h3Workflow=()=>catalogue.find(bundle=>bundle.manifest.continuesVideo==="h3_motion_context");
   app.get(`${base}/video-extension-requirements`,async request=>{
-    const {workspaceId}=ws.parse(request.params);await member(pool,request,workspaceId);const query=z.object({workerId:z.uuid().optional()}).strict().parse(request.query),tools=await videoExtensionReadiness(),bundle=workflow();let local:any={state:"unsupported",reasons:["The local VACE continuation workflow is unavailable."],missing:bundle?.manifest.routes[0]?.requirements??[]};
-    if(bundle&&query.workerId){const worker=(await pool.query("SELECT inventory,checked_at FROM workers WHERE workspace_id=$1 AND id=$2 AND enabled=true",[workspaceId,query.workerId])).rows[0];if(worker){const inventory=structuredClone(worker.inventory??{online:false,nodes:[],models:[],credentials:[]});if(!worker.checked_at||Date.now()-new Date(worker.checked_at).getTime()>5*60*1000)inventory.online=false;local=capabilityReadiness(bundle.manifest,"local",inventory);}}
-    return {contractVersion:1,trim:tools,forwardExtension:{workflow:local,tools},audioPolicies:["mute","preserve"],limits:{fps:{numerator:16,denominator:1},trimFps:{min:8,max:60},direction:"forward_only",maximumGenerationFrames:81}};
+    const {workspaceId}=ws.parse(request.params);await member(pool,request,workspaceId);const query=z.object({workerId:z.uuid().optional()}).strict().parse(request.query),tools=await videoExtensionReadiness(),h3Bundle=h3Workflow(),vaceBundle=vaceWorkflow();let local:any={state:"unsupported",reasons:["The local continuation workflow is unavailable."],missing:vaceBundle?.manifest.routes[0]?.requirements??[]},engine:"h3"|"vace"="vace";
+    if(query.workerId){
+      const worker=(await pool.query("SELECT inventory,checked_at FROM workers WHERE workspace_id=$1 AND id=$2 AND enabled=true",[workspaceId,query.workerId])).rows[0];
+      if(worker){
+        const inventory=structuredClone(worker.inventory??{online:false,nodes:[],models:[],credentials:[]});
+        if(!worker.checked_at||Date.now()-new Date(worker.checked_at).getTime()>5*60*1000)inventory.online=false;
+        const h3Ready=h3Bundle?capabilityReadiness(h3Bundle.manifest,"local",inventory):undefined;
+        if(h3Ready?.state==="ready"){local=h3Ready;engine="h3";}
+        else if(vaceBundle){local=capabilityReadiness(vaceBundle.manifest,"local",inventory);engine="vace";}
+      }
+    }
+    return {contractVersion:1,trim:tools,forwardExtension:{engine,workflow:local,tools},audioPolicies:["mute","preserve"],limits:engine==="h3"?{fps:{numerator:24,denominator:1},trimFps:{min:8,max:60},direction:"forward_only",maximumExtensionFrames:240,maximumGenerationFrames:260}:{fps:{numerator:16,denominator:1},trimFps:{min:8,max:60},direction:"forward_only",maximumGenerationFrames:81}};
   });
   app.post(`${base}/video-extension-plans`,async request=>{const {workspaceId}=ws.parse(request.params);await member(pool,request,workspaceId,"creator");const body=planRequest.parse(request.body);return sourcePlan(pool,store,workspaceId,body);});
   app.post(`${base}/video-sources/prepare`,async(request,reply)=>{
@@ -48,13 +57,18 @@ export async function videoExtensionRoutes(app:FastifyInstance,pool:Pool,store:D
     const existing=(await pool.query(`SELECT ${columns},request_hash FROM video_extension_jobs WHERE workspace_id=$1 AND idempotency_key=$2`,[workspaceId,body.idempotencyKey])).rows[0];
     if(existing){if(existing.request_hash!==requestHash)throw new HttpError(409,"Idempotency key was already used for another video-extension request");delete existing.request_hash;return existing;}
     const tools=await videoExtensionReadiness();if(tools.state!=="ready")throw new HttpError(422,`Video editing installation required: ${tools.missing.join(", ")}. ${tools.instructions}`);
-    const plan=await sourcePlan(pool,store,workspaceId,body),bundle=workflow();let prepared:PreparedRun|undefined;
+    const plan=await sourcePlan(pool,store,workspaceId,body),bundle=plan.engine==="h3"?h3Workflow():vaceWorkflow();let prepared:PreparedRun|undefined;
     if(plan.operation==="forward_extend"){
       if(!body.workerId)throw new HttpError(400,"Choose a local worker for forward extension");
       const route=bundle?.manifest.routes.find(candidate=>candidate.id==="local");
-      if(!bundle||route?.implementation!=="implemented")throw new HttpError(422,"Forward extension remains experimental and unavailable until a reviewed VACE continuation graph is locally qualified");
-      if(["generation_frames","overlap_frames","context_start_frame"].some(key=>key in body.controls))throw new HttpError(400,"Continuation context controls are server-owned; use the planned trim and overlap fields.");
-      prepared=await transaction(pool,client=>prepareInvocation(client,catalogue,workspaceId,{projectId:body.projectId,workerId:body.workerId!,idempotencyKey:body.idempotencyKey,capabilityId:bundle.manifest.id,version:bundle.manifest.version,routeId:"local",inputs:{source_video:body.sourceAssetId},controls:{...body.controls,generation_frames:plan.continuation!.generationFrames,overlap_frames:plan.continuation!.overlapFrames,context_start_frame:plan.continuation!.contextStartFrame},audioPolicy:"mute"},store,{videoContinuationPlan:plan}));
+      if(!bundle||route?.implementation!=="implemented")throw new HttpError(422,"Forward extension remains experimental and unavailable until a reviewed continuation graph is locally qualified");
+      if(plan.engine==="h3"){
+        const seconds=Math.max(1,Math.min(10,Math.round(plan.continuation!.requestedFrames/24)));
+        prepared=await transaction(pool,client=>prepareInvocation(client,catalogue,workspaceId,{projectId:body.projectId,workerId:body.workerId!,idempotencyKey:body.idempotencyKey,capabilityId:bundle.manifest.id,version:bundle.manifest.version,routeId:"local",inputs:{source_video:body.sourceAssetId},controls:{...body.controls,length:seconds,stitch_source:false},audioPolicy:body.audioPolicy==="preserve"?"preserve":"mute"},store,{videoContinuationPlan:plan}));
+      }else{
+        if(["generation_frames","overlap_frames","context_start_frame"].some(key=>key in body.controls))throw new HttpError(400,"Continuation context controls are server-owned; use the planned trim and overlap fields.");
+        prepared=await transaction(pool,client=>prepareInvocation(client,catalogue,workspaceId,{projectId:body.projectId,workerId:body.workerId!,idempotencyKey:body.idempotencyKey,capabilityId:bundle.manifest.id,version:bundle.manifest.version,routeId:"local",inputs:{source_video:body.sourceAssetId},controls:{...body.controls,generation_frames:plan.continuation!.generationFrames,overlap_frames:plan.continuation!.overlapFrames,context_start_frame:plan.continuation!.contextStartFrame},audioPolicy:"mute"},store,{videoContinuationPlan:plan}));
+      }
     }else if(body.workerId||Object.keys(body.controls).length)throw new HttpError(400,"Trim-only requests do not accept a worker or generation controls");
     return transaction(pool,async client=>{
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[`video-extension-request:${workspaceId}/${body.idempotencyKey}`]);

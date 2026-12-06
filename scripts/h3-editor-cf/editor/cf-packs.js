@@ -140,6 +140,44 @@ async function usePack(pack, clipId) {
     + (pack.missing ? " " + pack.missing + " left the catalog and stay out." : ""), false, t.undoAction);
 }
 
+// The packs in the panel (user 2026-12-06: "show packs in the panel"). Under In this shot, a row of the saved packs:
+// one click makes a pack's references exactly this shot's references (Ctrl+Z / Undo brings the old ones back). The
+// project's own pack (its references, packed on their own) is left out: it is already what In this shot shows. Shown
+// only when there are other packs; saving, overwriting and deleting stay in Add > RefPacks.
+const ownPack = (t) => String(t.state.project.name || t.state.folder || "Project").replace(/^cf-[0-9a-f-]{8,}$/, "Project " + String(t.state.folder).slice(3, 9));
+let loading = null;
+
+export function panelRow(clip) {
+  const t = tools?.();
+  if (!t || !clip) return null;
+  if (packs === null) {
+    loading ||= load().then(() => t.renderAll()).catch(() => {}).finally(() => { loading = null; });
+    return null;
+  }
+  const own = ownPack(t);
+  const shown = packs.filter((p) => p.name !== own && p.members.length);
+  if (!shown.length) return null;
+  const row = document.createElement("div");
+  row.className = "cf-pack-row";
+  const label = document.createElement("span");
+  label.className = "cf-pack-row-label";
+  label.textContent = "Packs";
+  row.append(label);
+  const ids = [...(clip.cast || [])].sort().join(",");
+  for (const pack of shown) {
+    const here = pack.members.map((m) => (t.state.project.cast || []).find((p) => p.catalog?.id === m.catalog)?.id).filter(Boolean).sort().join(",");
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "quiet small cf-pack-chip" + (here && here === ids ? " on" : "");
+    b.textContent = pack.name;
+    b.title = "Use " + pack.name + " in " + clip.name + ": " + pack.members.map((m) => m.name).join(", ");
+    b.disabled = Boolean(busy);
+    b.addEventListener("click", () => run("Using " + pack.name, () => usePack(pack, clip.id)));
+    row.append(b);
+  }
+  return row;
+}
+
 function button(text, click, primary = false, title = "") {
   const b = document.createElement("button");
   b.className = (primary ? "primary" : "quiet") + " small";

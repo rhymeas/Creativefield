@@ -407,6 +407,8 @@ export function pictureRunBodies(action:PictureAction,inputs:readonly MediaItem[
 }
 
 /** Join two clips (Key frames, Continue): the qualified two-clip join, found by its inputs. */
+/** Continue a clip in one run (seam and sound joined on the server): the workflow that declares `continuesVideo`. */
+export const continueVideoModel=(ready:readonly Manifest[])=>ready.find(m=>!!m.continuesVideo);
 export const joinModel=(ready:readonly Manifest[])=>ready.find(m=>m.inputs.some(p=>p.id==="first_video"&&p.type==="video")&&m.inputs.some(p=>p.id==="second_video"&&p.type==="video")&&m.outputs.some(o=>o.type==="video"));
 export function joinRunBody(manifest:Manifest,catalogue:Manifest[],first:string,second:string,size:{width:number;height:number},scope:RunScope){
   const base=defaultDraft(manifest),even=(v:number)=>Math.max(64,Math.round(v/2)*2);

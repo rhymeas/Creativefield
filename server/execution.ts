@@ -22,7 +22,7 @@ import {compileScailChunks,planScailChunks,SCAIL_CHUNK_FRAMES} from "../src/capa
 import {compileJutsuRelay,planJutsuRelay} from "../src/capabilities/jutsu";
 import {inspectReplaceClip} from "./replace-clip-check";
 import {isOpenJutsuAdvanced,OPENJUTSU_ADVANCED_FLASH_ID} from "../src/capabilities/openjutsu-advanced";
-import {openJutsuFlashSourceFrames,withExactOpenJutsuFlashOutput,withPaddedOpenJutsuFlashSource} from "./openjutsu-flash-timeline";
+import {openJutsuFlashSourceFrames,withPaddedOpenJutsuFlashSource} from "./openjutsu-flash-timeline";
 import {readOpenJutsuTracking} from "./openjutsu-tracking";
 import {prepareOpenJutsuFlashGraph} from "./openjutsu-flash-graph";
 import {inspectCharacterReference,needsOpenJutsuReferencePreparation,prepareOpenJutsuUpload} from "./openjutsu-reference";
@@ -84,7 +84,7 @@ const squareReferenceRoles=(manifest:{inputs:Array<{id:string;squareReference?:b
 import {type FaceCropPlan,withStitchedFace} from "./face-crop";
 import {VIDEO_REFRAME_ID} from "../src/capabilities/video-reframe";
 import {finishRoleOf} from "../src/capabilities/roles";
-import {withReframedAudio} from "./video-reframe";
+import {stitchesSource,withSourceBoundOutput} from "./source-bound-output";
 import {VideoExtensionMediaError} from "./video-extension-media";
 import {queueKeepFace,wantsKeepFace} from "./keep-face";
 
@@ -1175,13 +1175,13 @@ export class ExecutionService {
               }
             }
           }
-          if(manifest.id===VIDEO_REFRAME_ID||flashFrames){
+          const stitch=stitchesSource(manifest,run.invocation?.controls);
+          if(manifest.id===VIDEO_REFRAME_ID||flashFrames||stitch){
             const source=(await this.pool.query("SELECT a.storage_key FROM run_inputs i JOIN assets a ON a.id=i.asset_id AND a.workspace_id=i.workspace_id WHERE i.workspace_id=$1 AND i.run_id=$2 AND i.role='source_video'",[run.workspace_id,run.id])).rows[0];
             if(!source?.storage_key)throw new PermanentArtifactError("The original clip is unavailable.");
             const sourceFile=await this.store.file(run.workspace_id,source.storage_key);
             const publish=(file:string)=>file===filename?Promise.resolve(undefined):this.store.put(run.workspace_id,createReadStream(file));
-            const artifact=await (flashFrames?withExactOpenJutsuFlashOutput(sourceFile,filename,flashFrames,publish)
-              :withReframedAudio(sourceFile,filename,run.invocation.controls.aspect_ratio,publish)).catch(error=>{
+            const artifact=await withSourceBoundOutput({flashFrames,stitch},sourceFile,filename,run.invocation,publish).catch(error=>{
               if(error instanceof VideoExtensionMediaError||error instanceof AudioProcessingError)throw new PermanentArtifactError(error.message);
               throw error;
             });

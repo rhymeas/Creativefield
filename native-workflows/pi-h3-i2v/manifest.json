@@ -1,0 +1,250 @@
+{
+  "schemaVersion": 2,
+  "id": "pi-h3-i2v",
+  "version": "0.1.0",
+  "title": "pi-H3 picture to video",
+  "category": "i2v",
+  "description": "Bring a picture to life as a video with sound in four steps. pi-H3 starts on your picture exactly, keeps faces and skin as they are, and creates your take locally on your computer.",
+  "inputs": [
+    {
+      "id": "start_image",
+      "label": "Start image",
+      "type": "image",
+      "required": true,
+      "binding": {
+        "node": "30",
+        "field": "image"
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "id": "video",
+      "label": "Video",
+      "type": "video",
+      "required": true
+    }
+  ],
+  "controls": [
+    {
+      "id": "prompt",
+      "label": "Prompt",
+      "type": "string",
+      "default": "",
+      "binding": {
+        "node": "6",
+        "field": "prompt"
+      }
+    },
+    {
+      "id": "width",
+      "label": "Width",
+      "type": "integer",
+      "min": 256,
+      "max": 1344,
+      "default": 1024,
+      "binding": {
+        "node": "6",
+        "field": "width"
+      }
+    },
+    {
+      "id": "height",
+      "label": "Height",
+      "type": "integer",
+      "min": 256,
+      "max": 1344,
+      "default": 576,
+      "binding": {
+        "node": "6",
+        "field": "height"
+      }
+    },
+    {
+      "id": "length",
+      "label": "Length (seconds)",
+      "type": "number",
+      "min": 1,
+      "max": 10,
+      "step": 1,
+      "default": 5,
+      "binding": {
+        "node": "20",
+        "field": "value"
+      }
+    },
+    {
+      "id": "seed",
+      "label": "Seed",
+      "type": "integer",
+      "min": 0,
+      "max": 2147483647,
+      "default": 20261031,
+      "binding": {
+        "node": "10",
+        "field": "noise_seed"
+      }
+    }
+  ],
+  "presets": [],
+  "timing": {
+    "fps": 24,
+    "minSeconds": 1,
+    "maxSeconds": 10,
+    "sourceTimed": false,
+    "frameMapping": "h3_seconds_17n5"
+  },
+  "resolutions": {
+    "portrait": {
+      "width": 576,
+      "height": 1024
+    },
+    "landscape": {
+      "width": 1024,
+      "height": 576
+    },
+    "square": {
+      "width": 768,
+      "height": 768
+    },
+    "portrait-standard": {
+      "width": 768,
+      "height": 1024
+    },
+    "landscape-standard": {
+      "width": 1024,
+      "height": 768
+    }
+  },
+  "routes": [
+    {
+      "id": "local",
+      "execution": "local_comfy",
+      "provider": "comfy-local",
+      "upstreamProviders": [],
+      "implementation": "implemented",
+      "workflowId": "pi-h3-i2v",
+      "requirements": [
+        {
+          "id": "node:LakonLabAdapter",
+          "kind": "node",
+          "name": "Load LakonLab Adapter",
+          "source": "https://github.com/Lakonik/ComfyUI-piFlow",
+          "instructions": "Install ComfyUI-piFlow (Apache-2.0; reviewed at commit f259c78: torch and ComfyUI only, no network, process or eval calls)."
+        },
+        {
+          "id": "node:piFlowScheduler",
+          "kind": "node",
+          "name": "pi-Flow Scheduler",
+          "instructions": "Install ComfyUI-piFlow."
+        },
+        {
+          "id": "node:DWDDecode",
+          "kind": "node",
+          "name": "DWD Decode",
+          "instructions": "Install ComfyUI-piFlow."
+        },
+        {
+          "id": "node:MiniMaxH3SigmaShift",
+          "kind": "node",
+          "name": "MiniMaxH3SigmaShift",
+          "instructions": "Update ComfyUI: MiniMaxH3SigmaShift is part of ComfyUI core."
+        },
+        {
+          "id": "node:MiniMaxH3ImageToVideo",
+          "kind": "node",
+          "name": "MiniMaxH3ImageToVideo",
+          "instructions": "Update ComfyUI: MiniMaxH3ImageToVideo is part of ComfyUI core."
+        },
+        {
+          "id": "node:ComfyMathExpression",
+          "kind": "node",
+          "name": "ComfyMathExpression",
+          "instructions": "Update ComfyUI: ComfyMathExpression is part of ComfyUI core."
+        },
+        {
+          "id": "model:h3-fl2va-int8",
+          "kind": "model",
+          "name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+          "location": "diffusion_models",
+          "source": "https://huggingface.co/Comfy-Org/MiniMax-H3/blob/main/diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+          "instructions": "Add the official MiniMax H3 FL2VA pruned INT8 model (21 GB)."
+        },
+        {
+          "id": "model:pi-h3-4step",
+          "kind": "model",
+          "name": "pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors",
+          "location": "loras",
+          "source": "https://huggingface.co/Lakonik/pi-H3/blob/main/pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors",
+          "instructions": "Add the pi-H3 1.5 four-step DWD adapter (INT8 ConvRot) to the LoRA folder."
+        },
+        {
+          "id": "model:encoder-32b-int4hybrid",
+          "kind": "model",
+          "name": "qwen3vl_32b_minimax_h3_int4hybrid_convrot.safetensors",
+          "location": "text_encoders",
+          "instructions": "Add the Qwen3-VL-32B MiniMax H3 text encoder in INT4 hybrid (15 GB). The INT8 one (27 GB) leaves too little Windows commit memory next to the model."
+        },
+        {
+          "id": "model:video-vae",
+          "kind": "model",
+          "name": "minimax_h3_video_vae_fp16.safetensors",
+          "location": "vae",
+          "instructions": "Add the MiniMax H3 video VAE."
+        },
+        {
+          "id": "model:audio-vae",
+          "kind": "model",
+          "name": "minimax_h3_audio_vae_fp32.safetensors",
+          "location": "vae",
+          "instructions": "Add the MiniMax H3 audio VAE."
+        }
+      ],
+      "evidence": [
+        "Local RTX 4090, 2026-12-05: Maya pier shot, 1024 x 576, 3 s, 48 s. Against HyperFlow H3 Flash on the same picture, prompt and seed (A app, B 32B encoder, C 1024 draft): the only one that keeps her freckles and skin texture and adds no make-up; user: pi works perfectly."
+      ]
+    }
+  ],
+  "coverage": {
+    "local": "implemented",
+    "hosted": "planned"
+  },
+  "licenses": {
+    "software": "ComfyUI-piFlow (Hansheng Chen): Apache-2.0. MiniMax H3 nodes: ComfyUI core (GPL-3.0).",
+    "weights": [
+      {
+        "name": "pi-H3 1.5 DWD adapter",
+        "license": "Check model licenses before use.",
+        "source": "https://huggingface.co/Lakonik/pi-H3"
+      },
+      {
+        "name": "MiniMax H3 FL2VA, text encoder and VAEs",
+        "license": "Check model licenses before use.",
+        "source": "https://huggingface.co/Comfy-Org/MiniMax-H3"
+      }
+    ]
+  },
+  "credit": {
+    "name": "Hansheng Chen (pi-Flow, pi-H3)",
+    "url": "https://github.com/Lakonik/ComfyUI-piFlow",
+    "license": "Apache-2.0",
+    "what": "The pi-H3 four-step adapter, the pi-Flow schedule and the DWD pixel head that replaces the VAE decoder."
+  },
+  "sources": [
+    {
+      "url": "https://github.com/Lakonik/ComfyUI-piFlow/blob/main/docs/piH3.md",
+      "observedAt": "2026-12-05",
+      "kind": "implementation"
+    }
+  ],
+  "tickets": [
+    ""
+  ],
+  "audioPolicies": [
+    "replace",
+    "mute"
+  ],
+  "generatesAudio": true,
+  "promptCamera": true,
+  "videoColour": "hold_start"
+}

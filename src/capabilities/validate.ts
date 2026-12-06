@@ -1,6 +1,7 @@
 import type { CapabilityBundle, SourceLinkedMaskSnapshot } from "./types";
 import { assertRoutePolicy } from "./policy";
 import {assertH3SecondsGraph,assertHyperflowSecondsGraph,assertSecondsDurationGraph,hasQualifiedDurationMapping} from "./timing";
+import {isGraphBuilderId} from "./graph-builders";
 import { validateImageArtifacts } from "./image-artifacts";
 import {validatePosePreviewContract} from "./pose-preview";
 import { validateImageInputContract } from "./image-input-contract";
@@ -62,6 +63,7 @@ export function validateCapability(bundle: CapabilityBundle): string[] {
     if(m.subjectContract.kind!=="keep_source_subject_v1")errors.push("Invalid keep-subject prompt contract");
     if(!prompt||prompt.disabledReason||prompt.binding?.field!=="text"||bundle.template?.[prompt.binding.node]?.class_type!=="CLIPTextEncode")errors.push("Invalid keep-subject prompt control");
   }
+  if(m.graphBuilder!==undefined&&!isGraphBuilderId(m.graphBuilder))errors.push("Unknown graph builder");
   if(m.speedContract){
     if(m.speedContract.kind!=="sparse_attention_v1")errors.push("Invalid speed contract");
     if(!m.routes.every(r=>r.execution!=="local_comfy"||r.requirements.some(q=>q.kind==="node"&&q.name==="BlockSparseAttention")))errors.push("Sparse attention needs the BlockSparseAttention node requirement");

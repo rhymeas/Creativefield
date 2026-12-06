@@ -106,7 +106,7 @@ function angleRad(value: YamlValue | undefined, fallback: number): number {
   if (typeof value === "number" && Number.isFinite(value)) return rad(value);
   if (typeof value === "string") {
     const trimmed = value.trim();
-    if (/[-+]?\d*\.?\d+\s*rad$/i.test(trimmed)) return numberAt(trimmed, deg(fallback) as number);
+    if (/^[+-]?(?:\d+\.?\d*|\.\d+)\s*rad$/i.test(trimmed)) return numberAt(trimmed, fallback);
     return rad(numberAt(trimmed, deg(fallback) as number));
   }
   return fallback;
@@ -418,16 +418,16 @@ function cameraCue(source: Dict, id: string, startSec: number, endSec: number, c
   end.target = targetAnchor;
   end.targetOffset = vec3(pick(source, "target_offset_end", "targetOffsetEnd"), vec3(pick(source, "target_offset", "targetOffset"), offsetDefault));
   end.distance = clamp(numberAt(pick(source, "distance_end"), singleDistance ?? start.distance), 0.4, 100);
-  const endPitch = optionalNumber(pick(source, "pitch_end", "pitchEnd")) ?? singlePitch;
-  end.pitch = clamp(endPitch === undefined ? start.pitch : rad(endPitch), rad(-85), rad(85));
-  const endRoll = optionalNumber(pick(source, "roll_end", "rollEnd")) ?? singleRoll;
-  end.roll = clamp(endRoll === undefined ? start.roll : rad(endRoll), -Math.PI * 4, Math.PI * 4);
+  const rawEndPitch = pick(source, "pitch_end", "pitchEnd") ?? pick(source, "pitch");
+  end.pitch = clamp(angleRad(rawEndPitch, start.pitch), rad(-85), rad(85));
+  const rawEndRoll = pick(source, "roll_end", "rollEnd") ?? pick(source, "roll");
+  end.roll = clamp(angleRad(rawEndRoll, start.roll), -Math.PI * 4, Math.PI * 4);
   end.lensMm = lensMm(pick(source, "lens_end", "lens", "focal_length", "focalLengthMm"), start.lensMm);
   // A standard cut treats a single value as a static hold; a continuous take glides into it.
   if (!continuous) {
     if (singleDistance !== undefined && pick(source, "distance_start") === undefined) start.distance = clamp(singleDistance, 0.4, 100);
-    if (singlePitch !== undefined && pick(source, "pitch_start", "pitchStart") === undefined) start.pitch = clamp(rad(singlePitch), rad(-85), rad(85));
-    if (singleRoll !== undefined && pick(source, "roll_start", "rollStart") === undefined) start.roll = clamp(rad(singleRoll), -Math.PI * 4, Math.PI * 4);
+    if (singlePitch !== undefined && pick(source, "pitch_start", "pitchStart") === undefined) start.pitch = clamp(angleRad(pick(source, "pitch"), start.pitch), rad(-85), rad(85));
+    if (singleRoll !== undefined && pick(source, "roll_start", "rollStart") === undefined) start.roll = clamp(angleRad(pick(source, "roll"), start.roll), -Math.PI * 4, Math.PI * 4);
     if (singleLens !== undefined && pick(source, "lens_start") === undefined) start.lensMm = lensMm(singleLens, start.lensMm);
   }
 
@@ -650,7 +650,7 @@ function normalizeShot(entry: YamlValue, index: number, context: {rootContinuous
   const previous = context.previousShot;
   const explicitStart = optionalNumber(pick(source, "start", "_start"));
   const shotContinuous = pick(source, "continuous") === undefined ? context.rootContinuous : flag(pick(source, "continuous"), context.rootContinuous);
-  const startSec = explicitStart ?? (shotContinuous && previous ? previous.endSec : 0);
+  const startSec = Math.max(0, explicitStart ?? (previous ? previous.endSec : 0));
   const explicitEnd = optionalNumber(pick(source, "end", "_end"));
   const endSec = Math.max(startSec + MIN_SHOT_SEC, explicitEnd ?? startSec + 5);
   const cameraSource = dict(pick(source, "stage_camera", "stageCamera", "camera"));

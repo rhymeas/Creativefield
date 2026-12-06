@@ -311,9 +311,9 @@
 
 /* Material drop (rule 81): the part under the pointer lights up in the accent (its SAM mask as a CSS luminance mask),
    with its name in a chip; a part waiting for its drop pulses; a picture being read pulses whole. No gradients. */
-.ds-wb-maskhi { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.ds-wb-maskhi { position: absolute; inset: 0; z-index: 2; pointer-events: none; border-radius: inherit; overflow: visible; }
 .ds-wb-maskhi__fill {
-  position: absolute; inset: 0; background: var(--accent); opacity: 0.4;
+  position: absolute; inset: 0; border-radius: inherit; overflow: hidden; background: var(--accent); opacity: 0.4;
   -webkit-mask-image: var(--ds-mask); mask-image: var(--ds-mask); -webkit-mask-size: 100% 100%; mask-size: 100% 100%; mask-mode: luminance;
 }
 .ds-wb-maskhi--whole .ds-wb-maskhi__fill { -webkit-mask-image: none; mask-image: none; opacity: 0.14; }
@@ -328,15 +328,20 @@
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Ccircle cx='7' cy='7' r='1.1' fill='black'/%3E%3C/svg%3E") 0 0 / 14px 14px;
   animation: ds-wb-glitter-up 1.2s linear infinite;
 }
-.ds-wb-maskhi__rise { position: absolute; left: -10%; right: -10%; height: 35%; background: var(--accent); opacity: 0.5; filter: blur(24px); animation: ds-wb-rise 2.2s var(--ease) infinite; }
+.ds-wb-maskhi__rise { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.ds-wb-maskhi__rise::before, .ds-wb-maskhi__rise::after {
+  content: ""; position: absolute; left: -10%; right: -10%; top: 0; height: 35%;
+  background: var(--accent); opacity: 0; filter: blur(24px); animation: ds-wb-rise 2.8s linear infinite;
+}
+.ds-wb-maskhi__rise::after { animation-delay: -1.4s; }
 /* The dots wrapped around the part (WrapDots): crowded and flatter where the part turns away. */
 .ds-wb-maskhi__wrap { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--text-primary); opacity: 0.8; }
 @keyframes ds-wb-glitter-up { from { transform: translateY(0); } to { transform: translateY(-28px); } }
-@keyframes ds-wb-rise { from { top: 100%; } to { top: -35%; } }
-@media (prefers-reduced-motion: reduce) { .ds-wb-maskhi__glitter, .ds-wb-maskhi__rise { animation: none; } }
+@keyframes ds-wb-rise { 0% { transform: translateY(330%); opacity: 0; } 50% { opacity: 0.45; } 100% { transform: translateY(-130%); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ds-wb-maskhi__glitter, .ds-wb-maskhi__rise::before, .ds-wb-maskhi__rise::after { animation: none; } }
 /* A part waiting for Apply: the rest of the picture darkens a little (the part's mask, inverted). */
 .ds-wb-maskhi__dim {
-  position: absolute; inset: 0; background: var(--site-scrim-strong);
+  position: absolute; inset: 0; border-radius: inherit; overflow: hidden; background: var(--scrim-focus);
   -webkit-mask-image: linear-gradient(#fff, #fff), var(--ds-mask); mask-image: linear-gradient(#fff, #fff), var(--ds-mask);
   -webkit-mask-size: 100% 100%; mask-size: 100% 100%; mask-mode: luminance; -webkit-mask-composite: xor; mask-composite: exclude;
 }
@@ -361,11 +366,12 @@
 /* The bar keeps its screen size at any zoom and never gets wider than the picture shows (less a margin): on a small
    picture its groups wrap onto a second row, centred (2026-12-03: Detail and Cancel were cut off). */
 .ds-wb-maskhi__actions {
-  position: absolute; left: 50%; top: 50%; display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2);
-  width: max-content; max-width: calc(100% * var(--wb-zoom, 1) - 2 * var(--space-2));
-  padding: var(--pad-min); border-radius: var(--radius-2xl);
+  position: absolute; left: 50%; top: 50%; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-3);
+  box-sizing: border-box; width: max-content; max-width: max(220px, calc(100% * var(--wb-zoom, 1) - 2 * var(--space-2)));
+  padding: var(--space-3) var(--space-4); border-radius: var(--radius-2xl);
   background: var(--surface-tool); box-shadow: var(--shadow-pop); pointer-events: auto; transform: translate(-50%, -50%) scale(calc(1 / var(--wb-zoom, 1)));
 }
+.ds-wb-maskhi__actions .ds-btn { min-height: var(--control-h); padding: 0 var(--space-5); font-size: var(--text-sm); line-height: var(--lh-sm); }
 @keyframes ds-wb-maskpulse { from { opacity: 0.12; } to { opacity: 0.42; } }
 @media (prefers-reduced-motion: reduce) { .ds-wb-maskhi__fill { animation: none !important; } }
 .ds-wb-frame[data-carrying] { opacity: 0.3; transition: opacity var(--dur-fast) var(--ease); pointer-events: none; }

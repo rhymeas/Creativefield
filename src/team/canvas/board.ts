@@ -40,7 +40,27 @@ export const MEDIA_SIZE=320;
 export const emptyBoard=():Board=>({version:1,items:[],edges:[]});
 export const isMedia=(item:Item|undefined):item is MediaItem=>!!item&&(item.kind==="image"||item.kind==="video"||item.kind==="model");
 export const isBlock=(item:Item|undefined):item is BlockItem=>item?.kind==="block";
-export const itemById=(board:Board,id:string)=>board.items.find(item=>item.id===id);
+
+type BoardIndex={byId:Map<string,Item>;incoming:Map<string,Edge[]>;outgoing:Map<string,Edge[]>};
+const boardIndices=new WeakMap<Board,BoardIndex>();
+function getIndex(board:Board):BoardIndex{
+  let idx=boardIndices.get(board);
+  if(idx)return idx;
+  const byId=new Map<string,Item>();
+  for(const item of board.items)byId.set(item.id,item);
+  const incoming=new Map<string,Edge[]>(),outgoing=new Map<string,Edge[]>();
+  for(const edge of board.edges){
+    let inc=incoming.get(edge.to);if(!inc){inc=[];incoming.set(edge.to,inc);}
+    inc.push(edge);
+    let out=outgoing.get(edge.from);if(!out){out=[];outgoing.set(edge.from,out);}
+    out.push(edge);
+  }
+  idx={byId,incoming,outgoing};
+  boardIndices.set(board,idx);
+  return idx;
+}
+
+export const itemById=(board:Board,id:string)=>getIndex(board).byId.get(id);
 
 let counter=0;
 /** A short id that is unique within a board (time + counter + random). */
@@ -78,12 +98,13 @@ export function splitGhosts(ids:readonly string[]):{items:string[];runs:string[]
  *  leaves its Keyframes node's renders. Its placeholder disappears with it. */
 export function forgetRun(board:Board,runId:string):Board{
   const render=runId.startsWith("storyboard:")?runId.slice("storyboard:".length):null;
+  const spots=board.spots&&runId in board.spots?(()=>{const {[runId]:_gone,...rest}=board.spots;return Object.keys(rest).length?rest:undefined;})():board.spots;
   return {...board,items:board.items.map(item=>{
     if(render&&isBlock(item)&&item.block==="keyframes"){const renders=String(item.params.renders??"").split(",").filter(Boolean);
       return renders.includes(render)?{...item,params:{...item.params,renders:renders.filter(r=>r!==render).join(",")}}:item;}
     if(!render&&(isBlock(item)||isMedia(item))&&item.runs?.includes(runId))return {...item,runs:item.runs.filter(r=>r!==runId)};
     return item;
-  })};
+  }),...(spots?{spots}:{spots:undefined})};
 }
 export function removeItems(board:Board,ids:readonly string[]):Board{
   const gone=new Set(ids);
@@ -98,21 +119,51 @@ export function removeItems(board:Board,ids:readonly string[]):Board{
 
 /** The media wired into a block, in wire order: the order of @1, @2… in its prompt. */
 export function inputsOf(board:Board,blockId:string):MediaItem[]{
-  return board.edges.filter(edge=>edge.to===blockId).map(edge=>itemById(board,edge.from)).filter(isMedia);
+  const idx=getIndex(board),edges=idx.incoming.get(blockId);
+  if(!edges)return [];
+  const out:MediaItem[]=[];
+  for(const edge of edges){const item=idx.byId.get(edge.from);if(isMedia(item))out.push(item);}
+  return out;
 }
 /** What a block made, oldest first. */
-export const resultsOf=(board:Board,blockId:string):MediaItem[]=>board.edges.filter(edge=>edge.from===blockId).map(edge=>itemById(board,edge.to)).filter(isMedia);
+export function resultsOf(board:Board,blockId:string):MediaItem[]{
+  const idx=getIndex(board),edges=idx.outgoing.get(blockId);
+  if(!edges)return [];
+  const out:MediaItem[]=[];
+  for(const edge of edges){const item=idx.byId.get(edge.to);if(isMedia(item))out.push(item);}
+  return out;
+}
+
+/** Whether connecting `from` into `to` would close a directed cycle of any hop length. */
+export function hasCyclePath(board:Board,from:string,to:string):boolean{
+  if(from===to)return true;
+  const idx=getIndex(board);
+  const seen=new Set<string>([to]);
+  const queue=[to];
+  for(let q=0;q<queue.length;q++){
+    const edges=idx.outgoing.get(queue[q]);
+    if(!edges)continue;
+    for(const edge of edges){
+      if(edge.to===from)return true;
+      if(!seen.has(edge.to)){seen.add(edge.to);queue.push(edge.to);}
+    }
+  }
+  return false;
+}
 
 export type ConnectProblem="same"|"not-block"|"not-media"|"full"|"exists"|"loop";
 /** Why `from` cannot be wired into block `to`, or null when it can. */
 export function connectProblem(board:Board,from:string,to:string):ConnectProblem|null{
   if(from===to)return "same";
-  const source=itemById(board,from),target=itemById(board,to);
+  const idx=getIndex(board),source=idx.byId.get(from),target=idx.byId.get(to);
   if(!isBlock(target))return "not-block";
   if(!isMedia(source))return "not-media";
-  if(board.edges.some(edge=>edge.from===from&&edge.to===to))return "exists";
-  if(resultsOf(board,to).some(item=>item.id===from))return "loop";
-  if(inputsOf(board,to).length>=MAX_INPUTS)return "full";
+  const incoming=idx.incoming.get(to);
+  if(incoming?.some(edge=>edge.from===from))return "exists";
+  if(hasCyclePath(board,from,to))return "loop";
+  let mediaCount=0;
+  if(incoming)for(const edge of incoming)if(isMedia(idx.byId.get(edge.from)))mediaCount++;
+  if(mediaCount>=MAX_INPUTS)return "full";
   return null;
 }
 export function connect(board:Board,from:string,to:string,id=newItemId("e")):Board{
@@ -142,6 +193,19 @@ export function addBlock(board:Board,block:BlockItem["block"],inputs:readonly st
 /** Results sit in rows of four right next to what made them. */
 export const RESULTS_PER_ROW=4;
 const RESULT_GAP=32;
+const spotOverlaps=(board:Board,box:{x:number;y:number;w:number;h:number},ignoreId?:string)=>
+  board.items.some(item=>item.kind!=="section"&&item.id!==ignoreId&&box.x<item.x+item.w&&item.x<box.x+box.w&&box.y<item.y+item.h&&item.y<box.y+box.h);
+/** Places a drop beside its source picture (right first, left if right is occupied, else `resultSpot`). */
+export function sideBySideSpot(board:Board,ownerId:string,size:{w:number;h:number}){
+  const owner=itemById(board,ownerId);
+  if(!owner)return free(board,{x:0,y:0,...size});
+  const y=owner.y+owner.h/2-size.h/2;
+  const right={x:owner.x+owner.w+RESULT_GAP,y,...size};
+  if(!spotOverlaps(board,right,ownerId))return right;
+  const left={x:owner.x-size.w-RESULT_GAP,y,...size};
+  if(!spotOverlaps(board,left,ownerId))return left;
+  return resultSpot(board,ownerId,size);
+}
 /** Where a block's (or picture's) next result goes: the next cell of its grid, rows of four to its right, top-aligned;
  *  running again adds the next take. A cell taken by something else falls back to the first free spot. */
 export function resultSpot(board:Board,blockId:string,size:{w:number;h:number}){
@@ -150,20 +214,24 @@ export function resultSpot(board:Board,blockId:string,size:{w:number;h:number}){
   const made=resultsOf(board,blockId),index=made.length,cell=made[0]??size;
   /* The first row is centred on the owner's middle, 32 from it, 32 between takes. */
   const spot={x:owner.x+owner.w+RESULT_GAP+(index%RESULTS_PER_ROW)*(cell.w+RESULT_GAP),y:owner.y+owner.h/2-cell.h/2+Math.floor(index/RESULTS_PER_ROW)*(cell.h+RESULT_GAP),...size};
-  const taken=board.items.some(item=>item.kind!=="section"&&item.id!==blockId&&spot.x<item.x+item.w&&item.x<spot.x+spot.w&&spot.y<item.y+item.h&&item.y<spot.y+spot.h);
-  return taken?free(board,spot,new Set([blockId])):spot;
+  return spotOverlaps(board,spot,blockId)?free(board,spot,new Set([blockId])):spot;
 }
 
 /** The run results a board has not placed yet: one media item per output, beside the block that sent the run. */
 /** `blockId`: the block or picture that sent the run. */
-export type RunOutput={runId:string;blockId:string;assetId:string;kind:MediaKind;aspect?:number;prompt?:string;name?:string};
+export type RunOutput={runId:string;blockId:string;assetId:string;kind:MediaKind;aspect?:number;size?:{w:number;h:number};prompt?:string;name?:string};
 export function placeResults(board:Board,outputs:readonly RunOutput[]):Board{
+  if(!outputs.length)return board;
+  const seen=new Set<string>();
+  for(const item of board.items)if(isMedia(item)&&item.runId)seen.add(`${item.runId}\0${item.assetId}`);
   let next=board;
   for(const output of outputs){
-    if(next.items.some(item=>isMedia(item)&&item.assetId===output.assetId&&item.runId===output.runId))continue;
+    const key=`${output.runId}\0${output.assetId}`;
+    if(seen.has(key))continue;
     const owner=itemById(next,output.blockId);
     if(!isBlock(owner)&&!isMedia(owner))continue;
-    const size=output.kind==="model"?{w:MEDIA_SIZE,h:MEDIA_SIZE}:mediaSize(output.aspect),moved=next.spots?.[output.runId],id=newItemId("r");
+    seen.add(key);
+    const size=output.size??(output.kind==="model"?{w:MEDIA_SIZE,h:MEDIA_SIZE}:mediaSize(output.aspect)),moved=next.spots?.[output.runId],id=newItemId("r");
     /* A placeholder the person moved: the run's results land there, side by side. */
     const before=moved?next.items.filter(item=>isMedia(item)&&item.runId===output.runId).length:0;
     const spot=moved?{x:moved.x+before*(size.w+RESULT_GAP),y:moved.y,...size}:resultSpot(next,output.blockId,size);
@@ -175,7 +243,8 @@ export function placeResults(board:Board,outputs:readonly RunOutput[]):Board{
 
 /** Wraps items in a titled section (Shift+S). */
 export function wrapSection(board:Board,ids:readonly string[],name="Section"):{board:Board;id:string}{
-  const chosen=board.items.filter(item=>ids.includes(item.id));
+  const wanted=new Set(ids);
+  const chosen=board.items.filter(item=>wanted.has(item.id));
   if(!chosen.length)return {board,id:""};
   const box=bounds(chosen),pad=GAP/2,id=newItemId("s");
   const section:SectionItem={id,kind:"section",name,x:box.x-pad,y:box.y-pad*2,w:box.w+pad*2,h:box.h+pad*3};
@@ -214,21 +283,35 @@ export function readingOrder<T extends Box>(items:readonly T[]):T[]{
 /** Tidies items into a clean grid (Arrange): reading order kept, about as many columns as rows, each column as wide
  *  as its widest item and each row as tall as its tallest, every item centred in its cell, 32 apart. Sizes never change. */
 export function arrange(board:Board,ids:readonly string[]):Board{
-  const chosen=readingOrder(board.items.filter(item=>ids.includes(item.id)&&item.kind!=="section"));
+  const wanted=new Set(ids);
+  const chosen=readingOrder(board.items.filter(item=>wanted.has(item.id)&&item.kind!=="section"));
   if(chosen.length<2)return board;
   const columns=Math.ceil(Math.sqrt(chosen.length)),rowCount=Math.ceil(chosen.length/columns),origin=bounds(chosen);
-  const widths=Array.from({length:columns},(_,c)=>Math.max(0,...chosen.filter((_,i)=>i%columns===c).map(i=>i.w)));
-  const heights=Array.from({length:rowCount},(_,r)=>Math.max(0,...chosen.filter((_,i)=>Math.floor(i/columns)===r).map(i=>i.h)));
-  const left=(c:number)=>origin.x+widths.slice(0,c).reduce((sum,w)=>sum+w+RESULT_GAP,0),top=(r:number)=>origin.y+heights.slice(0,r).reduce((sum,h)=>sum+h+RESULT_GAP,0);
-  const place=new Map(chosen.map((item,index)=>{const c=index%columns,r=Math.floor(index/columns);
-    return [item.id,{x:Math.round(left(c)+(widths[c]-item.w)/2),y:Math.round(top(r)+(heights[r]-item.h)/2)}];}));
+  const widths=new Array<number>(columns).fill(0),heights=new Array<number>(rowCount).fill(0);
+  for(let i=0;i<chosen.length;i++){
+    const c=i%columns,r=Math.floor(i/columns),item=chosen[i];
+    if(item.w>widths[c])widths[c]=item.w;
+    if(item.h>heights[r])heights[r]=item.h;
+  }
+  const colLeft=new Array<number>(columns),rowTop=new Array<number>(rowCount);
+  let xCursor=origin.x;for(let c=0;c<columns;c++){colLeft[c]=xCursor;xCursor+=widths[c]+RESULT_GAP;}
+  let yCursor=origin.y;for(let r=0;r<rowCount;r++){rowTop[r]=yCursor;yCursor+=heights[r]+RESULT_GAP;}
+  const place=new Map<string,{x:number;y:number}>();
+  for(let i=0;i<chosen.length;i++){
+    const c=i%columns,r=Math.floor(i/columns),item=chosen[i];
+    place.set(item.id,{x:Math.round(colLeft[c]+(widths[c]-item.w)/2),y:Math.round(rowTop[r]+(heights[r]-item.h)/2)});
+  }
   return {...board,items:board.items.map(item=>place.has(item.id)?{...item,...place.get(item.id)}:item)};
 }
 
 /** Copies items offset down-right (Ctrl+D). */
 export function duplicate(board:Board,ids:readonly string[]):{board:Board;ids:string[]}{
-  const map=new Map<string,string>();
-  const copies=board.items.filter(item=>ids.includes(item.id)).map(item=>{const id=newItemId(item.id[0]);map.set(item.id,id);return {...item,id,x:item.x+GAP,y:item.y+GAP,...(isBlock(item)?{runs:[]}:{})} as Item;});
+  const wanted=new Set(ids),map=new Map<string,string>();
+  const copies=board.items.filter(item=>wanted.has(item.id)).map(item=>{
+    const id=newItemId(item.id[0]);map.set(item.id,id);
+    const cloned=structuredClone(item);
+    return {...cloned,id,x:cloned.x+GAP,y:cloned.y+GAP,...(isBlock(cloned)?{runs:[]}:{})} as Item;
+  });
   /* Wires among the copies are copied; a copied block also keeps the pictures wired into it (copy a block to try
      another model on the same inputs). */
   const wires=board.edges.filter(edge=>map.has(edge.to)&&(map.has(edge.from)||isBlock(itemById(board,edge.to))&&isMedia(itemById(board,edge.from))))
@@ -238,13 +321,15 @@ export function duplicate(board:Board,ids:readonly string[]):{board:Board;ids:st
 
 /** Bring to front / send to back (] and [): items later in the list draw over earlier ones. */
 export function reorder(board:Board,ids:readonly string[],to:"front"|"back"):Board{
-  const moving=board.items.filter(item=>ids.includes(item.id)),rest=board.items.filter(item=>!ids.includes(item.id));
+  const wanted=new Set(ids);
+  const moving=board.items.filter(item=>wanted.has(item.id)),rest=board.items.filter(item=>!wanted.has(item.id));
   return {...board,items:to==="front"?[...rest,...moving]:[...moving,...rest]};
 }
 /** What Copy keeps: the items and the wires among them (runs stay with the originals). */
 export type Clip={items:Item[];edges:Board["edges"]};
 export function copyItems(board:Board,ids:readonly string[]):Clip{
-  return {items:board.items.filter(item=>ids.includes(item.id)).map(item=>structuredClone(item)),edges:board.edges.filter(edge=>ids.includes(edge.from)&&ids.includes(edge.to)).map(edge=>({...edge}))};
+  const wanted=new Set(ids);
+  return {items:board.items.filter(item=>wanted.has(item.id)).map(item=>structuredClone(item)),edges:board.edges.filter(edge=>wanted.has(edge.from)&&wanted.has(edge.to)).map(edge=>({...edge}))};
 }
 /** Paste: the copied items with new ids, their box's corner at `at`; blocks start without runs. */
 export function pasteItems(board:Board,clip:Clip,at:{x:number;y:number}):{board:Board;ids:string[]}{
@@ -294,6 +379,21 @@ export {clampZoom,fitView,toScreen,toWorld,zoomAt,MIN_ZOOM,MAX_ZOOM} from "../..
 export function within(board:Board,rect:{x:number;y:number;w:number;h:number}){
   const r={x:Math.min(rect.x,rect.x+rect.w),y:Math.min(rect.y,rect.y+rect.h),w:Math.abs(rect.w),h:Math.abs(rect.h)};
   return board.items.filter(item=>item.kind!=="section"&&overlaps(r,item)).map(item=>item.id);
+}
+
+/** Topmost item at a world point without forcing a DOM layout query. */
+export function topItemAt(board:Board,at:{x:number;y:number},exceptId?:string,hidden?:ReadonlySet<string>):Item|undefined{
+  for(let pass=0;pass<2;pass++){
+    for(let i=board.items.length-1;i>=0;i--){
+      const item=board.items[i];
+      if(item.id===exceptId||hidden?.has(item.id))continue;
+      if((pass===0&&item.kind==="section")||(pass===1&&item.kind!=="section"))continue;
+      const w=item.kind==="section"&&item.group&&item.folded?FOLDER_SIZE.w:item.w;
+      const h=item.kind==="section"&&item.group&&item.folded?FOLDER_SIZE.h:item.h;
+      if(at.x>=item.x&&at.x<=item.x+w&&at.y>=item.y&&at.y<=item.y+h)return item;
+    }
+  }
+  return undefined;
 }
 
 /** Extract › Color: one swatch per colour in a row right of the block, wired to it; earlier swatches are replaced. */

@@ -27,13 +27,14 @@ export function combineEstimate(median:number|undefined,seconds:number|undefined
 /**
  * How long a job like this usually takes here: the median of the last finished runs of the same workflow,
  * with the same quality and length, or failing that the same quality. Another quality is never used: an HD finish takes far longer.
- * Submit to result, so a queue wait counts. For a video it is never below one minute per second of video, and the
+ * Submit to its 'succeeded' event (054 index), so a queue wait counts and a later edit of the run does not. For a video it is never below one minute per second of video, and the
  * steps that run on the made clip afterwards add their own medians. Null when there is nothing to go on.
  */
 export async function runEstimate(pool:Pool,workspaceId:string,capabilityId:string,quality?:string,length?:string,extra:{seconds?:number;after?:readonly string[]}={}){
   const median=async(id:string,withLength:boolean,q?:string)=>(await pool.query<{seconds:number|null;samples:number}>(
     `SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY seconds)::float AS seconds,count(*)::int AS samples FROM (
-       SELECT extract(epoch FROM updated_at-created_at) AS seconds FROM runs
+       -- Finished = its first 'succeeded' event; updated_at moves on later edits (a 1-minute run once read as 22 h).
+       SELECT extract(epoch FROM coalesce((SELECT min(e.created_at) FROM run_events e WHERE e.run_id=runs.id AND e.state='succeeded'),updated_at)-created_at) AS seconds FROM runs
        WHERE workspace_id=$1 AND capability_id=$2 AND state='succeeded' AND deleted_at IS NULL
          AND coalesce(invocation->'controls'->>'quality','')=coalesce($4,'')
          AND ($3::boolean IS FALSE OR coalesce(invocation->'controls'->>'length','')=coalesce($5,''))

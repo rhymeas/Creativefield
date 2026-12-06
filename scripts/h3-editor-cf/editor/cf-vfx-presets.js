@@ -93,7 +93,7 @@ ${BELOW}
   size: { type: 'number', min: 0.5, max: 4, step: 0.1, default: 1, label: 'Size' },
   type: { type: 'enum', options: ['Mono', 'Colour'], default: 'Mono', label: 'Type' },
 } };
-let tile = null;
+let tile = null, tileImg = null, tile32 = null;
 export function frame(env, k) {
   const c = env.canvas.getContext('2d');
   const { width: w, height: h } = env;
@@ -103,17 +103,24 @@ export function frame(env, k) {
   else { c.fillStyle = '#000'; c.fillRect(0, 0, w, h); }
   const p = env.params, n = 256, colour = p.type === 'Colour';
   tile = tile || new OffscreenCanvas(n, n);
-  const g = tile.getContext('2d'), img = g.createImageData(n, n);
+  const g = tile.getContext('2d');
+  if (!tileImg) { tileImg = g.createImageData(n, n); tile32 = new Uint32Array(tileImg.data.buffer); }
   let s = (k + 1) * 2654435761 >>> 0;                 // the same grain for the same frame, every render
-  const next = () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s & 255; };
-  for (let i = 0; i < img.data.length; i += 4) {
-    const v = next();
-    img.data[i] = v;
-    img.data[i + 1] = colour ? next() : v;
-    img.data[i + 2] = colour ? next() : v;
-    img.data[i + 3] = 255;
+  const len = tile32.length;
+  if (colour) {
+    for (let i = 0; i < len; i++) {
+      s ^= s << 13; s ^= s >>> 17; s ^= s << 5; const r = s & 255;
+      s ^= s << 13; s ^= s >>> 17; s ^= s << 5; const gr = s & 255;
+      s ^= s << 13; s ^= s >>> 17; s ^= s << 5; const b = s & 255;
+      tile32[i] = (255 << 24) | (b << 16) | (gr << 8) | r;
+    }
+  } else {
+    for (let i = 0; i < len; i++) {
+      s ^= s << 13; s ^= s >>> 17; s ^= s << 5; const v = s & 255;
+      tile32[i] = (255 << 24) | (v << 16) | (v << 8) | v;
+    }
   }
-  g.putImageData(img, 0, 0);
+  g.putImageData(tileImg, 0, 0);
   c.globalCompositeOperation = 'overlay'; c.globalAlpha = p.amount;
   // One grain is about size pixels of a 1920-wide frame, whatever size this frame is drawn at, and never under one
   // pixel: the 960-wide preview smoothed half-pixel grain away to grey. Drawn crisp, as film grain is.
@@ -256,7 +263,10 @@ export function frame(env, k) {
   c.globalCompositeOperation = 'lighter'; c.globalAlpha = 1 / steps;
   for (let i = 0; i < steps; i++) {
     const x = shift + (i / (steps - 1) - 0.5) * smear;
-    for (const wrap of [-w, 0, w]) c.drawImage(env.below, x + wrap, 0, w, h);
+    for (const wrap of [-w, 0, w]) {
+      const px = x + wrap;
+      if (px + w > 0 && px < w) c.drawImage(env.below, px, 0, w, h);
+    }
   }
   c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
 }

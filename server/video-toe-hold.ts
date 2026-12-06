@@ -136,17 +136,56 @@ async function measureToes(source: string, info: VideoStream): Promise<number[][
  *  a global -sws_flags before -i does not reach the decoder's conversion. */
 export const EXACT_SWS = "bicubic+accurate_rnd+full_chroma_int+full_chroma_inp";
 
+/** Cinema OLPF anti-alias roll-off first (attenuates 1-px Nyquist boiling so edge jitter stays inside atadenoise's
+ *  safe motion-gated window), followed by 5-frame adaptive temporal de-shimmer, 16-bit deband and micro-grain. */
+export const CINEMA_CLEAN_FILTER = "gblur=sigma=0.42,atadenoise=0a=0.025:0b=0.06:1a=0.015:1b=0.04:2a=0.015:2b=0.04:s=5,deband=1thr=0.012:2thr=0.012:3thr=0.012:blur=true,noise=c0s=1:c0f=t:c0_seed=42";
+
+let nvencCache: {path: string; ok: Promise<boolean>} | undefined;
+/** Cached probe for NVIDIA NVENC H.264 hardware encoding (256x256 minimum frame dimension for NVENC). */
+export function hasNvenc(): Promise<boolean> {
+  if (process.env.CREATIVEFIELD_DISABLE_NVENC === "1") return Promise.resolve(false);
+  const bin = ffmpegPath();
+  if (nvencCache?.path === bin) return nvencCache.ok;
+  const ok = runTool(bin, [
+    "-hide_banner", "-loglevel", "error", "-nostdin", "-f", "lavfi", "-i", "color=s=256x256:d=0.04:r=25",
+    "-frames:v", "1", "-c:v", "h264_nvenc", "-f", "null", "-",
+  ], undefined, 4000).then(() => true, () => false);
+  nvencCache = {path: bin, ok};
+  return ok;
+}
+
+const LIBX264_ARGS = ["-c:v", "libx264", "-crf", "14", "-preset", "fast"];
+const NVENC_ARGS = ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "15", "-b:v", "0"];
+async function finishEncoderArgs(info: VideoStream, cinemaClean?: boolean): Promise<string[]> {
+  if (!cinemaClean) return LIBX264_ARGS;
+  const fitsNvenc = info.width >= 256 && info.height >= 256 && info.width <= 4096 && info.height <= 4096;
+  return fitsNvenc && await hasNvenc() ? NVENC_ARGS : LIBX264_ARGS;
+}
+
+/** Re-encode directly with Cinema Clean in one FFmpeg process when no per-frame RGB LUT or eye step is needed. */
+async function applyCinemaCleanDirect(source: string, output: string, info: VideoStream) {
+  const codec = await finishEncoderArgs(info, true);
+  await runTool(ffmpegPath(), [
+    "-hide_banner", "-loglevel", "error", "-y", "-nostdin", "-i", source,
+    "-map", "0:v:0", "-map", "0:a?", ...codec,
+    "-vf", `${CINEMA_CLEAN_FILTER},scale=flags=${EXACT_SWS},format=yuv420p`,
+    "-pix_fmt", "yuv420p", "-color_range", "tv", "-c:a", "copy", "-movflags", "+faststart", output,
+  ], undefined, 120000);
+}
+
 /** Work on one decoded frame in place: interleaved 16-bit RGB, after the curve (video-eye-detail.ts). */
 export type FrameStep = (pixels: Uint16Array, width: number, height: number, index: number) => void;
 
 /** Re-encode with one curve per frame (none: the picture keeps its tone) and an optional step per frame: decode to
  *  16-bit RGB, map, step, encode; every sound stream copied. */
-async function applyCurves(source: string, output: string, info: VideoStream, curves: Array<Array<[number, number]>> | undefined, step?: FrameStep) {
+async function applyCurves(source: string, output: string, info: VideoStream, curves: Array<Array<[number, number]>> | undefined, step?: FrameStep, cinemaClean?: boolean) {
   const rate = typeof info.frameRate === "string" && /^\d+(\/\d+)?$/.test(info.frameRate) ? info.frameRate
     : String(typeof info.frameRate === "number" && Number.isFinite(info.frameRate) && info.frameRate > 0 ? info.frameRate : 24);
+  const codec = await finishEncoderArgs(info, cinemaClean);
+  const vf = cinemaClean ? `${CINEMA_CLEAN_FILTER},scale=flags=${EXACT_SWS},format=yuv420p` : `scale=flags=${EXACT_SWS},format=yuv420p`;
   const decode = spawn(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-nostdin", "-i", source, "-map", "0:v:0", "-vf", `scale=flags=${EXACT_SWS},format=rgb48le`, "-f", "rawvideo", "-"], {windowsHide: true});
   const encode = spawn(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb48le", "-s", `${info.width}x${info.height}`, "-r", rate, "-i", "-",
-    "-i", source, "-map", "0:v:0", "-map", "1:a?", "-c:v", "libx264", "-crf", "14", "-preset", "fast", "-vf", `scale=flags=${EXACT_SWS},format=yuv420p`, "-pix_fmt", "yuv420p", "-color_range", "tv", "-c:a", "copy", "-movflags", "+faststart", output], {windowsHide: true});
+    "-i", source, "-map", "0:v:0", "-map", "1:a?", ...codec, "-vf", vf, "-pix_fmt", "yuv420p", "-color_range", "tv", "-c:a", "copy", "-movflags", "+faststart", output], {windowsHide: true});
   const frameBytes = info.width * info.height * 6;
   // One frame is filled chunk by chunk (concatenating chunks copied the growing frame each time: 18 s per clip).
   let frame = Buffer.allocUnsafe(frameBytes), filled = 0, index = 0;
@@ -177,24 +216,30 @@ async function applyCurves(source: string, output: string, info: VideoStream, cu
   await done;
 }
 
-export type ToeHold = {applied: boolean; largestLift: number; frames: number};
+export type ToeHold = {applied: boolean; cinemaClean?: boolean; largestLift: number; frames: number};
 
 /** Writes a held copy of a clip whose toe sinks and hands it to `use`; a clip that holds its toe is left alone.
- *  `holdToe: false` skips the hold; `step` changes every frame in the same pass (and makes the pass run). A step still
- *  being found (a promise) is found while the toe is measured. `info` (the caller's probe of this clip) and `toes`
- *  (measured earlier on the same frames; undefined means measure here) save a probe and a decode. */
+ *  `holdToe: false` skips the hold; `step` changes every frame in the same pass (and makes the pass run);
+ *  `cinemaClean: true` adds temporal de-shimmer, subtle Cinema OLPF softness, deband and hardware NVENC encoding.
+ *  A step still being found (a promise) is found while the toe is measured. `info` (the caller's probe of this clip)
+ *  and `toes` (measured earlier on the same frames; undefined means measure here) save a probe and a decode. */
 export async function withToeHeldVideo<T>(source: string, use: (file: string) => Promise<T>,
-  o: {holdToe?: boolean; step?: FrameStep | Promise<FrameStep | undefined>; info?: VideoStream; toes?: Promise<number[][] | undefined>} = {}): Promise<{hold: ToeHold; result?: T}> {
+  o: {holdToe?: boolean; cinemaClean?: boolean; step?: FrameStep | Promise<FrameStep | undefined>; info?: VideoStream; toes?: Promise<number[][] | undefined>} = {}): Promise<{hold: ToeHold; result?: T}> {
   const info = o.info ?? await videoStream(source);
   const measured = o.holdToe === false ? [] : Promise.resolve(o.toes).catch(() => undefined).then(toes => toes ?? measureToes(source, info));
   const [toes, step] = await Promise.all([measured, o.step]);
   const curves = toes.length > REFERENCE_FRAMES ? toeCurves(toes) : undefined, lift = curves ? largestLift(curves) : 0;
-  const hold = {applied: lift >= MIN_LIFT, largestLift: Math.round(lift * 2550) / 10, frames: toes.length};
-  if (!hold.applied && !step) return {hold};
+  const cinemaClean = !!o.cinemaClean;
+  const hold: ToeHold = {applied: lift >= MIN_LIFT, ...(cinemaClean ? {cinemaClean: true} : {}), largestLift: Math.round(lift * 2550) / 10, frames: toes.length};
+  if (!hold.applied && !step && !cinemaClean) return {hold};
   const folder = await mkdtemp(join(dirname(source), ".toe-hold-"));
   const output = join(folder, "held.mp4");
   try {
-    await applyCurves(source, output, info, hold.applied ? curves : undefined, step);
+    if (!hold.applied && !step && cinemaClean) {
+      await applyCinemaCleanDirect(source, output, info);
+    } else {
+      await applyCurves(source, output, info, hold.applied ? curves : undefined, step, cinemaClean);
+    }
     await runTool(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-nostdin", "-i", output, "-f", "null", "-"], undefined, 60000);
     return {hold, result: await use(output)};
   } finally {

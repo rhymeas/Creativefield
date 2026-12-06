@@ -6,21 +6,22 @@ import {HttpError,member} from "./auth";
 import {aiTextSettings,generateText,imageTextProvider,type AiTextImage} from "./ai-text";
 import type {DiskStore} from "./storage";
 import {extractJsonObject} from "./storyboard-plan";
-import {CAMERA_MOVE_WITH_PURPOSE,GENERATION_PITFALLS} from "./cinematography";
+import {CAMERA_MOVE_WITH_PURPOSE,GENERATION_PITFALLS,H3_VIDEO_STYLE} from "./cinematography";
 
 const requestSchema=z.object({projectId:z.uuid(),startImageId:z.uuid(),endImageId:z.uuid().optional(),referenceImageIds:z.array(z.uuid()).max(3).default([]),intent:z.string().max(4000).default(""),seconds:z.number().min(1).max(30)}).strict();
-/* The whole object goes to the video model as text, so a field the model nested is as good as a plain one. */
-const filled=z.union([z.string().min(1),z.record(z.string(),z.unknown()).refine(value=>Object.keys(value).length>0)]);
-const resultSchema=z.object({meta:z.record(z.string(),z.unknown()),scene:z.record(z.string(),z.unknown()),characters:z.array(z.unknown()),action:filled,preservation:filled,audio:z.union([z.string(),filled]),quality:filled}).passthrough();
+/* The answer is one finished prompt in the H3 video style (cinematography.ts H3_VIDEO_STYLE); JSON only carries it safely. */
+const resultSchema=z.object({prompt:z.string().trim().min(40)}).passthrough();
+/** A beat's time span at the start of a line, for example "0–3s" or "02.5-05s". */
+const BEAT=/^\s*\d+(?:\.\d+)?\s*s?\s*[-–]\s*\d+(?:\.\d+)?\s*s\b/m;
 
-/** Structured H3 prompt, adapted to still-image animation rather than character swap. */
+/** The "Write prompt from images" writer: one H3 video prompt in the app's video style, from the start picture. */
 export function videoPromptInstruction(hasEnd:boolean,referenceCount=0){
   const imageRoles=referenceCount?`the images in order: first is the start, the next ${referenceCount} ${referenceCount===1?"is an additional reference":"are additional references"}${hasEnd?", and the last is the intended end":""}`:hasEnd?"both images in order: first is the start and second is the intended end":"the single start image";
-  const referenceInstructions=referenceCount?`In the prompt explicitly identify the start as <Picture 1> and the additional reference images as ${Array.from({length:referenceCount},(_,i)=>`<Picture ${i+2}>`).join(", ")}. Treat <Picture 1> as the primary source for the scene, composition, and starting subject; the other images are supplementary and must not replace the scene unless the user asks. Explain the role of each additional image according to the user's direction. If no role was specified, describe it as an additional visual reference without inventing a replacement or claiming it is the start frame. Do not add preservation instructions that contradict the requested use of a reference.`:"";
-  return `Create an accurate image-to-video generation prompt. Inspect ${imageRoles}. Return only a JSON object with meta (aspect_ratio, style, camera), scene (location, lighting, atmosphere), characters (array), action, preservation, audio, quality; action, preservation, audio and quality are plain strings. The user's direction is the primary instruction: faithfully include its requested action, style, camera, audio and changes; never replace or contradict it with generic defaults. ${referenceInstructions} Ground visual details in the images and do not invent identities, dialog or major events. ${hasEnd?"Describe a plausible continuous transition from the first image towards the end; keep their order clear.":"When no action was requested, describe natural, restrained motion suited to the image."} Preserve identity, composition and background unless the user asks to change them. ${CAMERA_MOVE_WITH_PURPOSE} ${GENERATION_PITFALLS} Keep the JSON concise and omit unsupported claims.`;
+  const referenceInstructions=referenceCount?`In the REFERENCES block call the start <Picture 1> and the additional reference images ${Array.from({length:referenceCount},(_,i)=>`<Picture ${i+2}>`).join(", ")}. <Picture 1> is the primary source for the scene, composition and starting subject; the other images are supplementary and must not replace the scene unless the user asks. Give each additional image its role according to the user's direction. If no role was specified, describe it as an additional visual reference without inventing a replacement or claiming it is the start frame. Do not add keep or never lines that contradict the requested use of a reference.`:"";
+  return `Write an accurate image-to-video prompt for the MiniMax H3 video model. Inspect ${imageRoles}. The user's direction is the primary instruction: faithfully include its requested action, style, camera, sound and changes; never replace or contradict it with generic defaults. ${referenceInstructions} Ground every visual detail in the images and do not invent identities, dialogue or major events. ${hasEnd?"The beats describe a plausible continuous transition from the first image to the end image, and the last beat ends exactly on the end image.":"When no action was requested, the beats describe natural, restrained motion suited to the image."} The first beat starts from the start picture as it is: keep its identity, composition and background unless the user asks to change them. ${H3_VIDEO_STYLE} ${CAMERA_MOVE_WITH_PURPOSE} ${GENERATION_PITFALLS} Return only a JSON object {"prompt": "<the whole prompt, blocks separated by blank lines>"}.`;
 }
 export function parseVideoPrompt(text:string){
-  try{const value=resultSchema.parse(JSON.parse(extractJsonObject(text)));return JSON.stringify(value,null,2);}
+  try{const value=resultSchema.parse(JSON.parse(extractJsonObject(text)));if(!BEAT.test(value.prompt))throw new Error("no timed beat");return value.prompt.replace(/\r\n/g,"\n").replace(/\n{3,}/g,"\n\n");}
   catch{throw new HttpError(502,"The prompt assistant could not produce a usable prompt. Your text was not changed.");}
 }
 export async function videoPromptRoutes(app:FastifyInstance,pool:Pool,store:DiskStore){
@@ -38,7 +39,7 @@ export async function videoPromptRoutes(app:FastifyInstance,pool:Pool,store:Disk
     }
     const provider=imageTextProvider(await aiTextSettings(pool,workspaceId));
     if(!provider)throw new HttpError(503,"Reading images needs ChatGPT or a text API. Connect one in Settings.");
-    const answer=await generateText(provider,{workspaceId,system:videoPromptInstruction(!!body.endImageId,body.referenceImageIds.length),prompt:`Duration: ${body.seconds} seconds. User direction: ${body.intent.trim()||"No additional direction; choose subtle motion."}`,images,maxTokens:1400,json:true},{pool});
+    const answer=await generateText(provider,{workspaceId,system:videoPromptInstruction(!!body.endImageId,body.referenceImageIds.length),prompt:`Duration: ${body.seconds} seconds. User direction: ${body.intent.trim()||"No additional direction; choose subtle motion."}`,images,maxTokens:2000,json:true},{pool});
     return {prompt:parseVideoPrompt(answer.text),provider:answer.provider,model:answer.model};
   });
 }

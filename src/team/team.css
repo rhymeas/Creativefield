@@ -3,6 +3,7 @@
 .cf-team { height:100%; display:flex; flex-direction:column; overflow:hidden; }
 .cf-team > .cf-team__body { padding: var(--gap-block); gap: var(--gap-block); }
 .cf-team__main > .ds-wsbar { margin-top: var(--gap-block); }
+.cf-team__main > .ds-problembar { margin-top: var(--space-2); }
 .cf-team__body { flex:1; min-height:0; display:flex; }
 .cf-team__main { flex:1; min-width:0; display:flex; flex-direction:column; overflow:hidden; }
 .cf-team__body { min-height:0; flex:1; display:flex; overflow:hidden; }

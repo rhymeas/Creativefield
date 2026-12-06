@@ -3,7 +3,6 @@ import { LinkButton, ResultTile, StatusText } from "../ds";
 import { workspacePath, type Run } from "./api";
 import { developPresentation,DEVELOP_LIVE_STATES } from "./develop-state";
 import "./run-develop.css";
-import "../ds/running-result.css";
 import { useDevelopPreview } from "./useDevelopPreview";
 
 export function elapsedRunTime(createdAt:string,now:number):string|null {
@@ -35,7 +34,7 @@ export function RunDevelop({ workspaceId, run,caption,actions,onCancel,cancellin
   const [usual,setUsual]=useState<string>();
   useEffect(()=>{if(!active)return;let current=true;void fetch(`/api/v1${workspacePath(workspaceId,`run-estimate?runId=${encodeURIComponent(run.id)}`)}`,{credentials:"include"}).then(r=>r.ok?r.json():null).then((b:{estimate?:{seconds:number}|null}|null)=>{if(current&&b?.estimate)setUsual(aboutTime(b.estimate.seconds));}).catch(()=>{});return()=>{current=false;};},[active,run.id,workspaceId]);
   const url = `/api/v1${workspacePath(workspaceId, `runs/${encodeURIComponent(run.id)}/preview`)}?v=${frame?.seq ?? 0}`;
-  return <div className="cf-run-develop"><ResultTile caption={caption} actions={actions}
+  return <div className="cf-run-develop"><ResultTile key={run.id} caption={caption} actions={actions}
     develop={(()=>{const d=developPresentation(run.state, frame, url);
       // While it works, the run's own graph can be watched live in Nodes, as a copy that never touches the job.
       return d&&{...d,onCancel,cancelling,elapsed:elapsed&&<span aria-label={`Elapsed ${elapsed}${usual?`, usually ${usual}`:""}`}>{elapsed}{usual&&` / ${usual}`}</span>,detail:d.active?<LinkButton variant="ghost" href={`#nodes/run/${encodeURIComponent(run.id)}`}>Open in Nodes</LinkButton>:d.detail};})()}

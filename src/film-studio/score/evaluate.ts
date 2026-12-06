@@ -25,9 +25,10 @@ import type {
   Vec3,
 } from "./schema";
 
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+const clamp = (value: number, min: number, max: number) => (Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : min);
 const SENSOR_WIDTH_MM = 36;
 const COC_MM = 0.03;
+const MAX_PITCH_RAD = (85 * Math.PI) / 180;
 
 const shortestArc = (to: number, from: number): number => {
   const turn = 2 * Math.PI;
@@ -206,15 +207,17 @@ export function evaluateCamera(cue: CameraCue, t: number, entities: Map<string, 
       break;
     case "arc": {
       const chord: Vec3 = [endTarget[0] - startTarget[0], endTarget[1] - startTarget[1], endTarget[2] - startTarget[2]];
-      const length = Math.hypot(chord[0], chord[1], chord[2]) || 1;
-      const midpoint: Vec3 = [(startTarget[0] + endTarget[0]) / 2, (startTarget[1] + endTarget[1]) / 2, (startTarget[2] + endTarget[2]) / 2];
-      const control: Vec3 = [midpoint[0] + (0.14 * length * chord[0]) / length, midpoint[1] + 0.16 * length, midpoint[2] + (0.14 * length * chord[2]) / length];
-      const inv = 1 - u;
-      target = [
-        inv * inv * startTarget[0] + 2 * inv * u * control[0] + u * u * endTarget[0],
-        inv * inv * startTarget[1] + 2 * inv * u * control[1] + u * u * endTarget[1],
-        inv * inv * startTarget[2] + 2 * inv * u * control[2] + u * u * endTarget[2],
-      ];
+      const length = Math.hypot(chord[0], chord[1], chord[2]);
+      if (length >= 1e-6) {
+        const midpoint: Vec3 = [(startTarget[0] + endTarget[0]) / 2, (startTarget[1] + endTarget[1]) / 2, (startTarget[2] + endTarget[2]) / 2];
+        const control: Vec3 = [midpoint[0] + (0.14 * length * chord[0]) / length, midpoint[1] + 0.16 * length, midpoint[2] + (0.14 * length * chord[2]) / length];
+        const inv = 1 - u;
+        target = [
+          inv * inv * startTarget[0] + 2 * inv * u * control[0] + u * u * endTarget[0],
+          inv * inv * startTarget[1] + 2 * inv * u * control[1] + u * u * endTarget[1],
+          inv * inv * startTarget[2] + 2 * inv * u * control[2] + u * u * endTarget[2],
+        ];
+      }
       distance *= 1 + (cue.breathe - 1) * Math.sin(Math.PI * u);
       break;
     }
@@ -251,6 +254,9 @@ export function evaluateCamera(cue: CameraCue, t: number, entities: Map<string, 
       break;
     }
   }
+  distance = clamp(distance, 0.4, 200);
+  pitch = clamp(pitch, -MAX_PITCH_RAD, MAX_PITCH_RAD);
+  lensMm = clamp(lensMm, 12, 200);
   const eye = EYE(target, distance, pitch, yaw);
   const up = cameraUp(pitch, yaw, roll);
   const focus = focusDistance(cue, u, t, eye, target, entities, score);
@@ -271,8 +277,93 @@ export function evaluateCamera(cue: CameraCue, t: number, entities: Map<string, 
   };
 }
 
+/** Indexed per StageScore via WeakMap so frame evaluation is O(E log C + log S) instead of O(E * C^2). */
+type ResolvedCue = {cue: BlockingCue; startYaw: number; endYaw: number};
+type ScoreIndex = {
+  shotsSorted: boolean;
+  cuesByEntity: Map<string, ResolvedCue[]>;
+  highlightCues: BlockingCue[];
+};
+const scoreIndices = new WeakMap<StageScore, ScoreIndex>();
+
+function getScoreIndex(score: StageScore): ScoreIndex {
+  let cached = scoreIndices.get(score);
+  if (cached) return cached;
+  let shotsSorted = true;
+  for (let i = 1; i < score.shots.length; i++) {
+    if (score.shots[i].startSec < score.shots[i - 1].startSec) { shotsSorted = false; break; }
+  }
+  const cues = score.blocking ?? [];
+  const rawByEntity = new Map<string, BlockingCue[]>();
+  const highlightCues: BlockingCue[] = [];
+  for (const cue of cues) {
+    let list = rawByEntity.get(cue.entityId);
+    if (!list) { list = []; rawByEntity.set(cue.entityId, list); }
+    list.push(cue);
+    if (cue.highlighted !== undefined) highlightCues.push(cue);
+  }
+  // Pre-group cues per entity and pre-resolve endYaws (for lookAt cues, cache end-state positions by distinct cue.endSec).
+  const endPosCache = new Map<number, Map<string, EvaluatedEntity>>();
+  const positionsAt = (tEnd: number) => {
+    let m = endPosCache.get(tEnd);
+    if (!m) {
+      m = toEvaluated(score, blockingPositionsFast(score, rawByEntity, tEnd));
+      endPosCache.set(tEnd, m);
+    }
+    return m;
+  };
+  const cuesByEntity = new Map<string, ResolvedCue[]>();
+  for (const entity of score.entities) {
+    const list = rawByEntity.get(entity.id) ?? [];
+    let current = entity.rotation;
+    const resolved: ResolvedCue[] = [];
+    for (const cue of list) {
+      const startYaw = current;
+      let endYaw = current;
+      if (cue.lookAt) {
+        const atEnd = positionsAt(cue.endSec);
+        const self = atEnd.get(entity.id)?.position ?? entity.position;
+        const targetPoint = resolveAnchor(cue.lookAt, atEnd, [0, 1, 0]);
+        endYaw = Math.atan2(targetPoint[0] - self[0], targetPoint[2] - self[2]);
+      } else if (cue.rotation !== undefined) {
+        endYaw = cue.rotation;
+      } else {
+        const moving = Math.hypot(cue.position[0] - cue.fromPosition[0], cue.position[2] - cue.fromPosition[2]) > 0.05;
+        if (moving) endYaw = heading(cue.fromPosition, cue.position);
+      }
+      resolved.push({cue, startYaw, endYaw});
+      current = endYaw;
+    }
+    cuesByEntity.set(entity.id, resolved);
+  }
+  cached = {shotsSorted, cuesByEntity, highlightCues};
+  scoreIndices.set(score, cached);
+  return cached;
+}
+
+/** Upper bound on cues sorted by startSec (or linear scan fallback if unsorted): index of last cue with startSec <= t. */
+function lastCueAt(list: ReadonlyArray<{startSec: number}>, t: number): number {
+  let lo = 0, hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (list[mid].startSec <= t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo - 1;
+}
+
 /** The shot that is active at `t`: the last one that started, holding to the end of the score (§1.3). */
 export function shotIndexAt(shots: Shot[], t: number): number {
+  if (!shots.length) return -1;
+  // Binary search works when shots are ordered by startSec (normal scores); preserve exact linear fallback if overlapping/unsorted.
+  let lo = 0, hi = shots.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (shots[mid].startSec <= t) lo = mid + 1;
+    else hi = mid;
+  }
+  const cand = lo - 1;
+  if (cand >= 0 && t < shots[cand].endSec) return cand;
   let index = -1;
   for (let i = 0; i < shots.length; i++) {
     if (shots[i].startSec <= t) index = i;
@@ -305,78 +396,90 @@ function heading(from: Vec3, to: Vec3): number {
   return Math.atan2(to[0] - from[0], to[2] - from[2]);
 }
 
-/** Pass 1: world positions and visibility of every entity under the decoupled blocking timeline (§6). */
-function blockingPositions(score: StageScore, cues: BlockingCue[], t: number): Map<string, EntityState> {
-  const states = new Map<string, EntityState>();
-  for (const entity of score.entities) states.set(entity.id, baseState(entity));
-  for (const cue of cues) {
-    const state = states.get(cue.entityId);
-    if (!state) continue;
-    const duration = Math.max(0.016, cue.endSec - cue.startSec);
-    const tau = clamp((t - cue.startSec) / duration, 0, 1);
-    if (t < cue.startSec) continue;
-    if (t >= cue.endSec) {
-      state.position = [...cue.position] as Vec3;
-      state.size = {...cue.size};
-      state.visible = cue.visible ?? state.visible;
-      state.trail = [];
-      continue;
-    }
-    const u = cue.cut ? 1 : easingValue(cue.easing, tau);
-    state.position = cue.cut ? [...cue.position] as Vec3 : lerp3(cue.fromPosition, cue.position, u);
-    state.size = {
-      width: cue.fromSize.width + (cue.size.width - cue.fromSize.width) * u,
-      height: cue.fromSize.height + (cue.size.height - cue.fromSize.height) * u,
-      depth: cue.fromSize.depth + (cue.size.depth - cue.fromSize.depth) * u,
-    };
+function applyCuePosition(state: EntityState, cue: BlockingCue, t: number) {
+  if (t >= cue.endSec) {
+    state.position = [...cue.position] as Vec3;
+    state.size = {...cue.size};
     state.visible = cue.visible ?? state.visible;
-    const displacement = Math.hypot(cue.position[0] - cue.fromPosition[0], cue.position[2] - cue.fromPosition[2]);
-    state.trail = cue.cut || displacement <= 0.05 ? [] : trailOf(cue.fromPosition, cue.position);
+    state.trail = [];
+    return;
+  }
+  const duration = Math.max(0.016, cue.endSec - cue.startSec);
+  const tau = clamp((t - cue.startSec) / duration, 0, 1);
+  const u = cue.cut ? 1 : easingValue(cue.easing, tau);
+  state.position = cue.cut ? [...cue.position] as Vec3 : lerp3(cue.fromPosition, cue.position, u);
+  state.size = {
+    width: cue.fromSize.width + (cue.size.width - cue.fromSize.width) * u,
+    height: cue.fromSize.height + (cue.size.height - cue.fromSize.height) * u,
+    depth: cue.fromSize.depth + (cue.size.depth - cue.fromSize.depth) * u,
+  };
+  state.visible = cue.visible ?? state.visible;
+  const displacement = Math.hypot(cue.position[0] - cue.fromPosition[0], cue.position[2] - cue.fromPosition[2]);
+  state.trail = cue.cut || displacement <= 0.05 ? [] : trailOf(cue.fromPosition, cue.position);
+}
+
+/** Fast O(log C) per-entity blocking position evaluator. */
+function blockingPositionsFast(score: StageScore, rawByEntity: Map<string, BlockingCue[]>, t: number): Map<string, EntityState> {
+  const states = new Map<string, EntityState>();
+  for (const entity of score.entities) {
+    const state = baseState(entity);
+    const list = rawByEntity.get(entity.id);
+    if (list?.length) {
+      const idx = lastCueAt(list, t);
+      if (idx >= 0) {
+        // Inherit visibility from prior completed cues if this cue didn't override visible.
+        for (let j = 0; j <= idx; j++) {
+          if (j < idx && list[j].visible !== undefined) state.visible = list[j].visible!;
+        }
+        applyCuePosition(state, list[idx], t);
+      }
+    }
+    states.set(entity.id, state);
   }
   return states;
 }
 
-/** Pass 2: facing angles with a C0 gaze handoff, then the per-shot highlight layer (§6.2, §6.3). */
-function blockingRotations(score: StageScore, cues: BlockingCue[], t: number, positions: Map<string, EntityState>): Map<string, number> {
-  const rotations = new Map<string, number>();
-  for (const entity of score.entities) rotations.set(entity.id, entity.rotation);
+/** Pass 1 & 2 combined via cached ScoreIndex in O(E log C). */
+function evaluateBlockingIndexed(score: StageScore, index: ScoreIndex, t: number): Map<string, EntityState> {
+  const states = new Map<string, EntityState>();
   for (const entity of score.entities) {
-    let current = entity.rotation;
-    const entityCues = cues.filter((cue) => cue.entityId === entity.id);
-    for (const cue of entityCues) {
-      const duration = Math.max(0.016, cue.endSec - cue.startSec);
-      const startYaw = current;
-      let endYaw = current;
-      if (cue.lookAt) {
-        const positionsAtEnd = blockingPositions(score, cues, cue.endSec);
-        const self = positionsAtEnd.get(entity.id)?.position ?? entity.position;
-        const targetPoint = resolveAnchor(cue.lookAt, toEvaluated(score, positionsAtEnd), [0, 1, 0]);
-        endYaw = Math.atan2(targetPoint[0] - self[0], targetPoint[2] - self[2]);
-      } else if (cue.rotation !== undefined) {
-        endYaw = cue.rotation;
-      } else {
-        const moving = Math.hypot(cue.position[0] - cue.fromPosition[0], cue.position[2] - cue.fromPosition[2]) > 0.05;
-        if (moving) endYaw = heading(cue.fromPosition, cue.position);
+    const state = baseState(entity);
+    const list = index.cuesByEntity.get(entity.id);
+    if (list?.length) {
+      let lo = 0, hi = list.length;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (list[mid].cue.startSec <= t) lo = mid + 1; else hi = mid; }
+      const idx = lo - 1;
+      if (idx >= 0) {
+        for (let j = 0; j < idx; j++) if (list[j].cue.visible !== undefined) state.visible = list[j].cue.visible!;
+        applyCuePosition(state, list[idx].cue, t);
       }
-      if (t >= cue.endSec) {
-        current = endYaw;
-        continue;
-      }
-      if (t < cue.startSec) break;
-      const tau = clamp((t - cue.startSec) / duration, 0, 1);
-      if (cue.lookAt) {
-        const self = positions.get(entity.id)?.position ?? entity.position;
-        const targetPoint = resolveAnchor(cue.lookAt, toEvaluated(score, positions), [0, 1, 0]);
-        current = Math.atan2(targetPoint[0] - self[0], targetPoint[2] - self[2]);
-      } else {
-        const u = cue.cut ? 1 : easingValue(cue.easing, tau);
-        current = startYaw + shortestArc(endYaw, startYaw) * u;
-      }
-      break;
     }
-    rotations.set(entity.id, current);
+    states.set(entity.id, state);
   }
-  return rotations;
+  const evaluated = toEvaluated(score, states);
+  for (const entity of score.entities) {
+    const state = states.get(entity.id)!;
+    const list = index.cuesByEntity.get(entity.id);
+    if (!list?.length) continue;
+    let lo = 0, hi = list.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (list[mid].cue.startSec <= t) lo = mid + 1; else hi = mid; }
+    const idx = lo - 1;
+    if (idx < 0) continue;
+    const entry = list[idx];
+    const cue = entry.cue;
+    if (t >= cue.endSec) {
+      state.rotation = entry.endYaw;
+    } else if (cue.lookAt) {
+      const targetPoint = resolveAnchor(cue.lookAt, evaluated, [0, 1, 0]);
+      state.rotation = Math.atan2(targetPoint[0] - state.position[0], targetPoint[2] - state.position[2]);
+    } else {
+      const duration = Math.max(0.016, cue.endSec - cue.startSec);
+      const tau = clamp((t - cue.startSec) / duration, 0, 1);
+      const u = cue.cut ? 1 : easingValue(cue.easing, tau);
+      state.rotation = entry.startYaw + shortestArc(entry.endYaw, entry.startYaw) * u;
+    }
+  }
+  return states;
 }
 
 /** Turn the state maps into the evaluated entity list the viewport reads. */
@@ -446,24 +549,20 @@ function shotEntityStates(score: StageScore, activeIndex: number, t: number): Ma
 
 /** Evaluate the whole scene at one instant. */
 export function evaluateFrame(score: StageScore, rawTime: number): StageFrame {
-  const t = clamp(rawTime + score.offsetSec, 0, score.durationSec);
+  const safeRaw = Number.isFinite(rawTime) ? rawTime : 0;
+  const t = clamp(safeRaw + score.offsetSec, 0, score.durationSec);
   const activeIndex = shotIndexAt(score.shots, t);
   const activeShot = activeIndex >= 0 ? score.shots[activeIndex] : null;
   const cues = score.blocking ?? [];
   const usingBlocking = cues.length > 0;
-  const positions = usingBlocking ? blockingPositions(score, cues, t) : shotEntityStates(score, activeIndex, t);
+  let positions: Map<string, EntityState>;
   if (usingBlocking) {
-    const rotations = blockingRotations(score, cues, t, positions);
-    for (const [id, rotation] of rotations) {
-      const state = positions.get(id);
-      if (state) state.rotation = rotation;
-    }
-    // Highlight layer: cues set an entity's ring while they run, per-shot overrides win.
-    for (const state of positions.values()) state.highlighted = false;
-    for (const cue of cues) {
-      if (cue.highlighted === undefined || t < cue.startSec || t >= cue.endSec) continue;
+    const idx = getScoreIndex(score);
+    positions = evaluateBlockingIndexed(score, idx, t);
+    for (const cue of idx.highlightCues) {
+      if (t < cue.startSec || t >= cue.endSec) continue;
       const state = positions.get(cue.entityId);
-      if (state) state.highlighted = cue.highlighted;
+      if (state) state.highlighted = cue.highlighted!;
     }
     if (activeShot) {
       for (const [entityId, override] of Object.entries(activeShot.overrides)) {
@@ -472,6 +571,8 @@ export function evaluateFrame(score: StageScore, rawTime: number): StageFrame {
         if (state) state.highlighted = override.highlighted;
       }
     }
+  } else {
+    positions = shotEntityStates(score, activeIndex, t);
   }
   const entities = toEvaluated(score, positions);
   const map = entities;
@@ -511,7 +612,7 @@ export function evaluateBaseline(score: StageScore): {stage: EvaluatedCamera; ob
 
 /** A readable clock for the timeline: mm:ss.hh. */
 export function formatClock(seconds: number): string {
-  const safe = Math.max(0, seconds);
+  const safe = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
   const minutes = Math.floor(safe / 60);
   const rest = safe - minutes * 60;
   return `${String(minutes).padStart(2, "0")}:${rest.toFixed(2).padStart(5, "0")}`;

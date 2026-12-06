@@ -42,6 +42,7 @@ import {beginOperation,finishOperation,invalidateOperation,operationGate,ownsOpe
 import {chooseElementInput,compatibleElementOptions} from "./element-selection";
 import {capabilitySurface} from "../capabilities/surfaces";
 import {finishRows,offersFinishChoice,planFinish} from "../capabilities/finish-steps";
+import {VIDEO_TIERS,currentTier,offersTiers,shapeLabel,shapeOf,shapes,tierById,tierControls,tierNote} from "../capabilities/video-tiers";
 import {FinishParams,useFinishChoice} from "./finish-params";
 import {secondsToWanFrames} from "../workflow/build";
 import {WAN_ANIMATE_MAX_DESIRED_FRAMES} from "../capabilities/motion";
@@ -426,7 +427,9 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
   }
   const toast=useToast();
   /* One shared expander for every video prompt: the same Qwen3.5 9B service Image Studio uses. */
-  const promptEnhancer=usePromptExpander({call,workspaceId:workspace.id,getPrompt:()=>String(draft.controls.prompt??""),setPrompt:text=>changeControl("prompt",text),disabled:locked,notify:toast});
+  const promptEnhancer=usePromptExpander({call,workspaceId:workspace.id,getPrompt:()=>String(draft.controls.prompt??""),setPrompt:text=>changeControl("prompt",text),disabled:locked,notify:toast,
+    /* Create Video writes a whole video prompt in the shared H3 style (server/cinematography.ts H3_VIDEO_STYLE). */
+    video:createVideoCandidate(manifest,manifest.id)?{seconds:Number(draft.controls.length??0)||undefined}:undefined});
   /* A failed request is said in everyday words; the raw text waits behind Details (rule 36). */
   const failure=error?plainProblem(error,{settings:settingsPlace}):null;
   useEffect(()=>{if(saved)toast(saved);},[saved]);
@@ -451,6 +454,10 @@ const advanced=advancedControls(manifest,motionRoute,nativeCamera).filter(c=>c.i
   /* Quality is the frame size the clip comes out at; the menu notes its length and speed. */
   const qualityOptions=resolutions.map(([id,size])=>({value:id,label:resolutionLabel(size.width,size.height),note:[length?`${draft.controls.length} s`:null,manifest.timing?`${manifest.timing.fps} fps`:null].filter(Boolean).join(" · ")}));
   const quality=qualityOptions.find(option=>option.value===selectedResolution);
+  /* Quality tiers (video-tiers.ts, user 2026-12-05): Size picks the shape, Quality picks Draft 480p, 2K or 4K. */
+  const tiered=offersTiers(manifest),tier=tiered?currentTier(manifest,draft):undefined,shapeNow=tiered?shapeOf(manifest,draft.controls):undefined;
+  const pickShape=(key:string)=>{if(!locked)setDraft(d=>({...d,controls:tierControls(manifest,d.controls,currentTier(manifest,d),key)}));};
+  const pickTier=(id:string)=>{if(!locked)setDraft(d=>({...d,tier:id,controls:tierControls(manifest,d.controls,tierById(id))}));};
   /* Speed is a quick camera setting like duration, so both share one Params row. */
   const speedOptions=nativeSpeedControl?CAMERA_SPEEDS.filter(speed=>speed>=Number(nativeSpeedControl.min??0)&&speed<=Number(nativeSpeedControl.max??10)).map(speed=>({value:speed,label:`${speed}×`})):[];
   /* "Edit first frame": frame 1 of the clip becomes this slot's picture and opens in FotoField;
@@ -492,11 +499,12 @@ const advanced=advancedControls(manifest,motionRoute,nativeCamera).filter(c=>c.i
     {!canQueue&&(workspace.role==="viewer"
       ?<Notice tone="info" title="Viewer access">You can look, but not upload or queue runs.</Notice>
       :<Notice priority={10} consequence title="Sign in or reconnect to queue">Your draft is preserved.</Notice>)}
-    {/* A frozen request is a state, not a failure: its retry is the panel's own primary action. */}
-    {pending&&<Notice tone="info" title="Request awaiting confirmation">The request is frozen. The Generate button checks and retries it with the same identifier, so no duplicate job is created.</Notice>}{masked&&requirements===null&&<ShimmerText>Checking FFmpeg and FFprobe…</ShimmerText>}
+    {/* An unconfirmed request is a state, not a failure: its check is the panel's own primary action. While it is
+        being sent nothing is said here: the button says Sending (user 2026-12-05, "softer, like Checking"). */}
+    {pending&&busy!=="queue"&&<Notice tone="info" title="Not confirmed yet">Press Check. It never starts the job twice.</Notice>}{masked&&requirements===null&&<ShimmerText>Checking FFmpeg and FFprobe…</ShimmerText>}
     {motionNotice&&<Notice inline>{motionNotice}</Notice>}
     {error&&failure&&<Notice priority={60} title={failure.title||"This request did not go through"} actions={<Button variant="secondary" disabled={!!busy||!canQueue} onClick={()=>void queue()}>Try again</Button>} details={error}>{failure.text}</Notice>}
-    {<GenerateButton disabled={!!busy} aria-disabled={!busy&&(!canQueue||(!pending&&(!ready||!valid)))} disabledReason={pending?undefined:[missing.length?`Add ${missing.map(p=>p.label.toLowerCase()).join(" and ")}.`:"",...errors].filter(Boolean).join(" ")||undefined} onClick={()=>{if(busy||!canQueue||(!pending&&(!ready||!valid))){if(!pending&&!ready)toast(blocker?.text??"This workflow cannot run here yet.");else if(!pending&&!valid)toast(missing[0]?`${missing[0].label}: select available shared ${missing[0].type} media.`:errors[0]??motionNotice??"This request is not ready yet.");return;}void queue();}} label={pending?"Check / retry same request":make3d?"Generate Mesh":"Generate"} estimate={pending?undefined:usual}/>}
+    {<GenerateButton disabled={!!busy} aria-disabled={!busy&&(!canQueue||(!pending&&(!ready||!valid)))} disabledReason={pending?undefined:[missing.length?`Add ${missing.map(p=>p.label.toLowerCase()).join(" and ")}.`:"",...errors].filter(Boolean).join(" ")||undefined} onClick={()=>{if(busy||!canQueue||(!pending&&(!ready||!valid))){if(!pending&&!ready)toast(blocker?.text??"This workflow cannot run here yet.");else if(!pending&&!valid)toast(missing[0]?`${missing[0].label}: select available shared ${missing[0].type} media.`:errors[0]??motionNotice??"This request is not ready yet.");return;}void queue();}} label={busy==="queue"?"Sending…":pending?"Check":make3d?"Generate Mesh":"Generate"} estimate={pending?undefined:usual}/>}
     {promptProblem&&<Notice priority={60} title="The prompt was not written" actions={<>{promptProblem.settings&&onWorkerSettings?<Button variant="secondary" onClick={onWorkerSettings}>Open Settings</Button>:<Button variant="secondary" disabled={locked} onClick={()=>void writeVideoPrompt()}>Try again</Button>}</>}>{promptProblem.text}</Notice>}
   </div>}>
     <div className="cf-form"><TeamChoice variant="model" label="Model" display={threeD?(text3d?"Text to 3D":"Make 3D"):finish?.title??modelChoice?.title??manifest.title.split(" (")[0]} subtitle={threeD?manifest.title.split(" (")[0]:finish?.subtitle??modelChoice?.subtitle??manifest.title.split(" (")[1]?.replace(")","")??"Local ComfyUI"} video={reelForManifest(manifest.id)??reelForSection("video")} value={manifest.id} options={modelChoice?.options??workflowOptions} onChange={changeModel} disabled={locked||!!finish}/>{top}{memoryTight&&<Notice inline title="Low free memory, a run may wait to start"/>}
@@ -519,7 +527,7 @@ const advanced=advancedControls(manifest,motionRoute,nativeCamera).filter(c=>c.i
         {isOpenJutsuAdvanced(manifest.id)&&manifest.controls.filter(c=>c.id==="roles").map(c=><div key={c.id}>{controlField(c)}</div>)}
         {manifest.controls.filter(c=>c.id==="motion_prompt"&&!motionRoute).map(c=><div key={c.id}>{controlField(c)}</div>)}
         {(size||qualityOptions.length>0||lengthControl||aspect||count||openJutsuClip)&&<Params>
-          {size?<ParamButton disabled={locked} title={openJutsuFlash?"Resolution":"Size"} icon={<Maximize2 size={16}/>} label={sizeLabel(size.id,draft.controls[size.id]??size.default)} value={String(draft.controls[size.id]??size.default)} onChange={v=>changeControl(size.id,size.options?.find(o=>String(o)===v)??v)} options={(size.options??[]).map(o=>({value:String(o),label:sizeLabel(size.id,o)}))}/>:qualityOptions.length>0?<ParamButton disabled={locked} title="Size" icon={<Maximize2 size={16}/>} label={quality?.label??"Choose size"} value={selectedResolution} options={qualityOptions} onChange={id=>{if(locked)return;const selected=manifest.resolutions![id];setDraft(d=>({...d,controls:{...d.controls,width:selected.width,height:selected.height}}));}}/>:null}
+          {size?<ParamButton disabled={locked} title={openJutsuFlash?"Resolution":"Size"} icon={<Maximize2 size={16}/>} label={sizeLabel(size.id,draft.controls[size.id]??size.default)} value={String(draft.controls[size.id]??size.default)} onChange={v=>changeControl(size.id,size.options?.find(o=>String(o)===v)??v)} options={(size.options??[]).map(o=>({value:String(o),label:sizeLabel(size.id,o)}))}/>:tiered?<ParamButton disabled={locked} title="Size" icon={<Maximize2 size={16}/>} label={shapeNow?shapeLabel(shapeNow[1]):"Choose size"} value={shapeNow?.[0]??""} options={shapes(manifest).map(([key,shape])=>({value:key,label:shapeLabel(shape)}))} onChange={pickShape}/>:qualityOptions.length>0?<ParamButton disabled={locked} title="Size" icon={<Maximize2 size={16}/>} label={quality?.label??"Choose size"} value={selectedResolution} options={qualityOptions} onChange={id=>{if(locked)return;const selected=manifest.resolutions![id];setDraft(d=>({...d,controls:{...d.controls,width:selected.width,height:selected.height}}));}}/>:null}
           {lengthControl&&<ParamButton disabled={locked} title="Duration" icon={<Clock size={16}/>} label={lengthLabel(Number(draft.controls[lengthControl.id]??lengthControl.default))} value={Number(draft.controls[lengthControl.id]??lengthControl.default)} onChange={v=>changeControl(lengthControl.id,Number(v))} options={lengthOptions}/>}
           {aspect&&<ParamButton<string|number> disabled={locked} title="Aspect ratio" icon={<RectangleHorizontal size={16}/>} label={String(draft.controls[aspect.id]??aspect.default??aspect.options![0])} value={(draft.controls[aspect.id]??aspect.default??aspect.options![0]) as string|number} onChange={v=>changeControl(aspect.id,v)} options={aspect.options!.map(o=>({value:o as string|number,label:String(o)}))}/>}
           {count&&<ParamButton<number> disabled={locked} title="Images" icon={<Images size={16}/>} label={`${Number(draft.controls[count.id]??count.default??count.min)} ${Number(draft.controls[count.id]??count.default??count.min)===1?"image":"images"}`} value={Number(draft.controls[count.id]??count.default??count.min)} onChange={v=>changeControl(count.id,Number(v))} options={countOptions(count).map(n=>({value:n,label:String(n)}))}/>}
@@ -531,7 +539,7 @@ const advanced=advancedControls(manifest,motionRoute,nativeCamera).filter(c=>c.i
               onQueued();
             }}/>}
         </Params>}
-        {(()=>{const finishButton=offersFinishChoice(manifest)&&<ParamButton disabled={locked} title="Finish" icon={<Sparkles size={16}/>} label={finishLabels[finishValue as keyof typeof finishLabels]??"Normal"} value={finishValue} options={finishOptions} onChange={v=>changeControl("quality",v)}/>;return (finishButton||afterRows.length>0)&&<FinishParams lead={finishButton||undefined} rows={afterRows} choice={afterChoice} steps={afterSteps} onChange={setAfterChoice} disabled={locked}/>;})()}
+        {(()=>{const finishButton=tiered&&tier?<ParamButton disabled={locked} title="Quality" icon={<Sparkles size={16}/>} label={tier.label} value={tier.id} options={VIDEO_TIERS.map(item=>({value:item.id,label:item.label,note:tierNote(manifest,shapeNow?.[1],item)}))} onChange={pickTier}/>:offersFinishChoice(manifest)&&<ParamButton disabled={locked} title="Finish" icon={<Sparkles size={16}/>} label={finishLabels[finishValue as keyof typeof finishLabels]??"Normal"} value={finishValue} options={finishOptions} onChange={v=>changeControl("quality",v)}/>;return (finishButton||afterRows.length>0)&&<FinishParams lead={finishButton||undefined} rows={afterRows} choice={afterChoice} steps={afterSteps} onChange={setAfterChoice} disabled={locked}/>;})()}
         {manifest.id==="hyperflow-h3-flash-i2v"&&draft.inputs.end_image&&!combinedVideoReferences&&renderEndPair?.id!=="hyperflow-h3-flash-flf2v-deno"&&draft.controls.quality!=="normal"&&<Meta>Deno finish is unavailable for this start and end image workflow.</Meta>}
         {finish?.params}
 

@@ -301,6 +301,7 @@ export function reset(video) {
 }
 
 let overlay = null, overlayHeld = false;
+let lastFrame = -1, lastTlRef = null, lastTlLen = -1, cachedItems = null, lastSource = false;
 function overlayAt(alpha, colour) {
   if (!overlay) return;
   overlayHeld = alpha > 0;
@@ -316,19 +317,37 @@ function watch() {
   overlay = document.createElement("div");
   overlay.className = "cf-fx-overlay";
   stage.append(overlay);
-  const tick = () => {
-    requestAnimationFrame(tick);
+  const update = () => {
     const s = t().state;
-    if (!s.project || s.source) return overlayAt(0, "black");
+    if (!s.project || s.source) {
+      if (overlayHeld || !lastSource) { overlayAt(0, "black"); lastSource = true; }
+      return;
+    }
+    const tl = s.project.timeline;
     const frame = s.playhead;
-    const items = sorted().filter((i) => frame >= i.start && frame < end(i));
-    const item = items[0];
-    const coming = items.find((i) => i.transition && frame < i.start + i.transition.frames);
+    if (!lastSource && frame === lastFrame && tl === lastTlRef && tl.length === lastTlLen) return;
+    lastSource = false;
+    if (tl !== lastTlRef || tl.length !== lastTlLen) {
+      cachedItems = sorted().filter((i) => i.transition || i.cf_edge);
+      lastTlRef = tl;
+      lastTlLen = tl.length;
+    }
+    lastFrame = frame;
+    if (!cachedItems.length) { if (overlayHeld) overlayAt(0, "black"); return; }
+    let lo = 0, hi = cachedItems.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (cachedItems[mid].start <= frame) lo = mid + 1; else hi = mid; }
+    const active = [];
+    for (let k = lo - 1; k >= 0; k--) {
+      const i = cachedItems[k];
+      if (end(i) > frame) active.push(i);
+      else if (frame - i.start > 600) break;
+    }
+    const coming = active.find((i) => i.transition && frame < i.start + i.transition.frames);
     if (coming && BY_ID[coming.transition.type] && coming.transition.type === "white") {
       return overlayAt(1 - Math.abs(((frame - coming.start) / coming.transition.frames) * 2 - 1), "white");
     }
     let alpha = 0, colour = "black";
-    for (const i of items) {
+    for (const i of active) {
       for (const [side, edge] of Object.entries(i.cf_edge || {})) {
         const into = side === "in" ? frame - i.start : end(i) - 1 - frame;
         if (into < edge.frames) {
@@ -337,9 +356,22 @@ function watch() {
         }
       }
     }
-    if (item || overlayHeld) overlayAt(alpha, colour);
+    if (active.length || overlayHeld) overlayAt(alpha, colour);
   };
-  requestAnimationFrame(tick);
+  let timer = 0;
+  const tick = () => {
+    update();
+    const s = t().state;
+    const playing = Boolean(s?.playing || (front && !front.paused));
+    if (playing) timer = requestAnimationFrame(tick);
+    else timer = 0;
+  };
+  const wake = () => { if (!timer) timer = requestAnimationFrame(tick); };
+  stage.addEventListener("play", wake, true);
+  window.addEventListener("pointerup", wake, { passive: true });
+  window.addEventListener("keydown", wake, { passive: true });
+  new MutationObserver(() => update()).observe(stage, { attributes: true, attributeFilter: ["class"] });
+  update();
 }
 
 export function bind(get, more) {

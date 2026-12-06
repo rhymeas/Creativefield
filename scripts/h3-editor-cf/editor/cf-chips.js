@@ -1,3 +1,5 @@
+import { observeDom } from "./cf-util.js";
+
 // CreativeField: rows of choice chips fill their width (user 2026-11-30: "the tags should arrange themselves by length so
 // the full width is used and at least three fit side by side").
 //   - Every chip row (.cf-frame-models: the colour card's rules, models, kinds) is packed longest first: each chip goes
@@ -37,11 +39,21 @@ function arrange(row) {
   pack(widths, row.clientWidth, gap).forEach((at, i) => { chips[i].style.order = String(at); });
 }
 
-function scan() {
-  scheduled = false;
-  // Only rows not seen before: the editor draws a row anew when its chips change, and the size watch packs a row again
-  // when it gets wider or narrower (its first report comes right away).
-  for (const row of document.querySelectorAll(ROWS)) {
+function scan(records) {
+  let rows;
+  if (!records || !records.length) {
+    rows = document.querySelectorAll(ROWS);
+  } else {
+    rows = [];
+    for (const r of records) {
+      for (const node of r.addedNodes) {
+        if (node.nodeType !== 1) continue;
+        if (node.matches?.(ROWS)) rows.push(node);
+        if (node.firstElementChild) rows.push(...node.querySelectorAll(ROWS));
+      }
+    }
+  }
+  for (const row of rows) {
     if (watched.has(row)) continue;
     watched.add(row);
     sizes ||= new ResizeObserver((entries) => entries.forEach((e) => arrange(e.target)));
@@ -50,15 +62,6 @@ function scan() {
   }
 }
 
-let scheduled = false;
-function soon() {
-  if (scheduled) return;
-  scheduled = true;
-  queueMicrotask(scan);
-}
-
 if (typeof document !== "undefined" && !globalThis.__cfChips) {
-  globalThis.__cfChips = true;
-  new MutationObserver(soon).observe(document.documentElement, { childList: true, subtree: true });
-  soon();
+  observeDom("__cfChips", scan);
 }

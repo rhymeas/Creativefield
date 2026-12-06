@@ -43,8 +43,23 @@ export function turnInput(request:AiTextRequest):AiInputItem[]{
  * kept in memory so the user's own Codex history stays clean. The preview limits are app-server's job —
  * it sends `store: false` and `stream: true` itself, and no Responses field is ever set from here.
  */
-export function threadParams(){
-  return {ephemeral:true,cwd:tmpdir(),approvalPolicy:"never",sandbox:"read-only"};
+export function threadParams(model?:string){
+  return {ephemeral:true,cwd:tmpdir(),approvalPolicy:"never",sandbox:"read-only",...(model?{model}:{})};
+}
+
+/* The user's Codex config may name a model their ChatGPT plan does not offer (2026-12-05: "gpt-6.2-astra ... not supported
+   when using Codex with a ChatGPT account"); every prompt assistant then failed. Such a refusal is answered once with
+   the plan's own default from model/list. The user's config file is never changed. */
+const MODEL_REFUSED=/model is not supported|model .* (?:is )?not (?:available|supported)|unsupported model/i;
+export const modelRefused=(error:unknown)=>error instanceof Error&&MODEL_REFUSED.test(error.message);
+/** The plan's default model from a model/list answer, or the first visible one. */
+export function planDefaultModel(list:unknown):string|undefined{
+  const data=(list as {data?:unknown})?.data??list;
+  if(!Array.isArray(data))return undefined;
+  const shown=data.filter(entry=>entry&&typeof entry==="object"&&!(entry as {hidden?:boolean}).hidden) as Array<{id?:unknown;model?:unknown;isDefault?:boolean}>;
+  const pick=shown.find(entry=>entry.isDefault)??shown[0];
+  const id=pick?.id??pick?.model;
+  return typeof id==="string"&&id?id:undefined;
 }
 
 /** One plain sentence for the app's Notice. A refused request and a failed turn both land here. */
@@ -87,19 +102,31 @@ export class CodexAppServer{
       this.started=true;
       this.notify("initialized",{});
       await this.requireAccount();
-      const thread=(await this.request("thread/start",threadParams())).thread;
-      const threadId=String(thread?.id??"");
-      if(!threadId)throw new HttpError(502,"Codex did not open a conversation.");
-      // Listen first: a short answer can finish before the turn/start response reaches us.
-      const answered=this.answer(threadId);
-      await this.request("turn/start",{threadId,input:turnInput(request)});
-      const text=await answered;
-      return {provider:"chatgpt",model:typeof thread?.model==="string"?thread.model:"ChatGPT plan",text};
+      try{return await this.turn(request);}
+      catch(error){
+        const refused=error instanceof RpcError?failure(error.message):error;
+        if(!modelRefused(refused))throw error;
+        const model=planDefaultModel(await this.request("model/list",{}).catch(()=>undefined));
+        if(!model)throw refused;
+        return await this.turn(request,model);
+      }
     }catch(error){
       throw error instanceof RpcError?failure(error.message):error;
     }finally{
       clearTimeout(timeout);
     }
+  }
+
+  /** One thread and one turn; `model` only when the configured one was refused. */
+  private async turn(request:AiTextRequest,model?:string):Promise<AiTextResult>{
+    const thread=(await this.request("thread/start",threadParams(model))).thread;
+    const threadId=String(thread?.id??"");
+    if(!threadId)throw new HttpError(502,"Codex did not open a conversation.");
+    // Listen first: a short answer can finish before the turn/start response reaches us.
+    const answered=this.answer(threadId);
+    await this.request("turn/start",{threadId,input:turnInput(request)});
+    const text=await answered;
+    return {provider:"chatgpt",model:typeof thread?.model==="string"?thread.model:model??"ChatGPT plan",text};
   }
 
   /** The sign-in stays in the user's Codex home; this only asks whether it is there. */

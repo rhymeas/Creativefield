@@ -2,6 +2,7 @@
   "schemaVersion": 2,
   "id": "h3-effects-hyperflow",
   "version": "0.2.0",
+  "graphBuilder": "hyperflow_effects_v1",
   "title": "HyperFlow H3 Flash Effects",
   "category": "finishing",
   "description": "Animate a photo with Fire breath, Storm magic and other MiniMax H3 effect presets. Choose a normal or Deno tiled finish.",

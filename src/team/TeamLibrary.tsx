@@ -164,7 +164,7 @@ function ProjectRuns({workspace,project,call,canEdit,authorized,version,user,tit
   /** File names in plain words: "ReCaVSR int8", "FlashDecoder", "Prompt encoder". */
   const modelLabel=(name:string)=>{
     const base=name.split("/").pop()?.replace(/\.(safetensors|ckpt|gguf|pth|bin)$/i,"")??name;
-    const known:Record<string,string>={"transformer_int8_convrot":"ReCaVSR int8","flashdecoder":"FlashDecoder","prompt":"Prompt encoder"};
+    const known:Record<string,string>={"relayvsr_x2_lightx2v_int8_convrot":"RelayVSR x2 int8","relayvsr_flash_vae_x2_fp32":"RelayVSR Flash VAE","transformer_int8_convrot":"ReCaVSR int8","flashdecoder":"FlashDecoder","prompt":"Prompt encoder"};
     return known[base]??base.replace(/[_-]+/g," ").replace(/\b\w/g,letter=>letter.toUpperCase());
   };
   const richFacts=(run:Run,full:Run,output:Asset|undefined)=>{
@@ -177,7 +177,7 @@ function ProjectRuns({workspace,project,call,canEdit,authorized,version,user,tit
       facts.push({label:"Source",value:[jobQueueTitle(up.parentCapabilityId??"",titles),sourceShape,up.sourceDurationSeconds?`${up.sourceDurationSeconds.toFixed(1)} s`:undefined,up.parentSeconds?`rendered in ${up.parentSeconds} s`:undefined].filter(Boolean).join(" · ")});
       facts.push({label:"Upscale",value:`×${up.scale}${up.seconds?` · ${up.seconds} s`:""}`});
       if(up.capabilityId)facts.push({label:"Upscale model",value:upscaleModelName(up.capabilityId,titles)});
-      const settings=[controls.scale!==undefined?`×${controls.scale}`:undefined,controls.decoder,controls.color_fix&&controls.color_fix!=="none"?controls.color_fix:undefined,controls.kernels].filter(Boolean).join(" · ");
+      const settings=[controls.scale!==undefined?`×${controls.scale}`:undefined,controls.detail!==undefined?`detail ${controls.detail}`:undefined,controls.decoder,controls.color_fix&&controls.color_fix!=="none"?controls.color_fix:undefined,controls.kernels].filter(Boolean).join(" · ");
       if(settings)facts.push({label:"Settings",value:settings});
     }else if(linked?.scale){
       /* The result tile shows the original; its upscaled sibling is the media in Compare. */

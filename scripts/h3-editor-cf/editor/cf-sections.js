@@ -5,19 +5,24 @@
 //     clip is chosen. Sections that already fold (details) keep their own way.
 // States of a section: open -> folded (heading only) -> open.
 
+import { observeDom, readStore, writeStore } from "./cf-util.js";
+
 const KEY = "h3take.cf.sections.folded";
-const read = () => { try { return new Set(JSON.parse(localStorage.getItem(KEY) || "[]")); } catch (_) { return new Set(); } };
-const write = (set) => { try { localStorage.setItem(KEY, JSON.stringify([...set])); } catch (_) { /* this visit only */ } };
+let foldedCache = null;
+const read = () => (foldedCache ||= new Set(readStore(KEY, [])));
+const write = (set) => { foldedCache = set; writeStore(KEY, [...set]); };
 
 /** A section's name as kept: its heading's own words, without the words of buttons in it. Pure on the element. */
 export function nameOf(head) {
+  if (head.dataset?.cfName) return head.dataset.cfName;
   const clone = head.cloneNode(true);
   for (const el of clone.querySelectorAll("button, select, input, .cf-info")) el.remove();
-  return clone.textContent.replace(/\s+/g, " ").trim();
+  const name = clone.textContent.replace(/\s+/g, " ").trim();
+  if (head.dataset && name) head.dataset.cfName = name;
+  return name;
 }
 
 function prepare() {
-  scheduled = false;
   const folded = read();
   for (const section of document.querySelectorAll("#inspector section.section, #cfDockRight section.section")) {
     const head = section.querySelector(":scope > h3");
@@ -48,15 +53,13 @@ function prepare() {
   }
 }
 
-let scheduled = false;
-function soon() {
-  if (scheduled) return;
-  scheduled = true;
-  queueMicrotask(prepare);   // right after this batch of changes; a frame never comes in a background tab
-}
-
 if (typeof document !== "undefined" && !globalThis.__cfSections) {
-  globalThis.__cfSections = true;
-  new MutationObserver(soon).observe(document.documentElement, { childList: true, subtree: true });
-  soon();
+  const watch = () => {
+    const insp = document.getElementById("inspector");
+    const dock = document.getElementById("cfDockRight");
+    if (!insp && !dock) return setTimeout(watch, 200);
+    if (insp) observeDom("__cfSectionsInsp", prepare, insp);
+    if (dock) observeDom("__cfSectionsDock", prepare, dock);
+  };
+  watch();
 }

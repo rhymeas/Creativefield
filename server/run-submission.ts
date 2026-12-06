@@ -216,6 +216,12 @@ export async function prepareInvocation(client:PoolClient,catalogue:CapabilityBu
       }catch{/* Fall back to the source's own size when the stored picture cannot be probed. */}
     }
   }
+  if(store&&bundle.manifest.continuesVideo&&assets.source_video?.storage_key&&body.controls.width===undefined&&body.controls.height===undefined){
+    try{
+      const metadata=await probeVideo(await store.file(workspaceId,assets.source_video.storage_key));
+      invocation.sourceSize={width:metadata.width,height:metadata.height};
+    }catch{/* Fall back to default extend dimensions when the clip cannot be probed. */}
+  }
   if(bundle.manifest.upscaleFinish){
     const sourceId=resolved.inputIds[bundle.manifest.upscaleFinish.sourceInput],scale=Number(controls[bundle.manifest.upscaleFinish.scaleControl]??0);
     if(sourceId&&(scale===2||scale===4)){

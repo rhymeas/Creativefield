@@ -182,8 +182,14 @@ function WorkbenchPicture({src,label,onSize}:{src:string;label:string;onSize?:(w
   const [shown,setShown]=useState(src);
   useEffect(()=>{
     if(src===shown)return;
-    let alive=true;const next=new Image();next.decoding="async";next.src=src;
-    next.decode().catch(()=>undefined).then(()=>{if(alive)setShown(src);});
+    let alive=true;const next=new Image();next.decoding="async";
+    const commit=()=>{if(alive&&next.naturalWidth>0)setShown(src);};
+    if(typeof next.decode==="function"){
+      next.src=src;
+      void next.decode().then(commit,()=>{if(next.complete&&next.naturalWidth>0)commit();});
+    }else{
+      next.onload=commit;next.src=src;
+    }
     return()=>{alive=false;};
   },[src,shown]);
   return <img className="ds-wb-media" src={shown} alt={label} draggable={false} decoding="async" loading="lazy" onLoad={event=>onSize?.(event.currentTarget.naturalWidth,event.currentTarget.naturalHeight,shown)}/>;

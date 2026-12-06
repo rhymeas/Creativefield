@@ -15,7 +15,8 @@ import {planToScoreYaml} from "./score-build";
 import {isFrameScanCacheMiss,requestGeometryBatch,scanReferenceFrames} from "./analysis-client";
 import {youtubeId,youtubeSection,type YoutubeSection} from "./session";
 import {analyseYoutubeVideo,captureEmbeddedPlayer,supportsTabCapture,YouTubePlayerClock} from "./youtube-capture";
-import {renderShotClipFrames} from "./stage/shot-capture";
+import {createShotRenderer} from "./stage/shot-capture";
+import {clipFrameTimes} from "./stage/clip-timing";
 import {uploadBlockoutClip,uploadProjectAsset} from "./stage/handoff";
 import type {StageScore} from "./score/schema";
 import type {ShotGeometry} from "./analysis-contract";
@@ -59,14 +60,21 @@ const PREVIS_FPS=24,PREVIS_MAX_FRAMES=480;
  *  rebuilt set and figures, in the handoff look, joined in order so the clip cuts where the source cuts. */
 async function renderPrevisFrames(score:StageScore,geometries:readonly ShotGeometry[],onProgress:(done:number,total:number)=>void){
   const frames:string[]=[];
-  for(const [index,shot] of score.shots.entries()){
-    const left=PREVIS_MAX_FRAMES-frames.length;
-    if(left<2)break;
-    const set=viewSet(geometries.find(geometry=>geometry.shotIndex===index));
-    const clip=await renderShotClipFrames(score,shot.id,{fps:PREVIS_FPS,width:1280,maxFrames:left,maxDurationSec:Math.max(0.1,shot.endSec-shot.startSec),look:"handoff",set});
-    frames.push(...clip.frames);
-    onProgress(index+1,score.shots.length);
-  }
+  const renderer=createShotRenderer(score,1280,{look:"handoff"});
+  try{
+    for(const [index,shot] of score.shots.entries()){
+      const left=PREVIS_MAX_FRAMES-frames.length;
+      if(left<2)break;
+      renderer.setSceneSet(viewSet(geometries.find(geometry=>geometry.shotIndex===index)));
+      const end=Math.min(shot.endSec,shot.startSec+Math.max(0.1,shot.endSec-shot.startSec));
+      const timing=clipFrameTimes(shot.startSec+0.001,Math.max(shot.startSec+0.05,end),PREVIS_FPS,left);
+      for(const [frameIdx,time] of timing.times.entries()){
+        frames.push(renderer.jpeg(time));
+        if(frameIdx%24===23)await new Promise(resolve=>setTimeout(resolve,0));
+      }
+      onProgress(index+1,score.shots.length);
+    }
+  }finally{renderer.dispose();}
   return frames;
 }
 /** The shot's set without boxes in the camera's view of its people; also cleans older cached sets. */
@@ -159,6 +167,8 @@ export function H3FilmStudio({workspace,project,call,canCreate,onOpenShotGenerat
       return parseStageScore(built.yaml).score??null;
     }catch{return null;}
   },[scan,scanClip,youtube]);
+  const initialFrame=useMemo(()=>blockingScore?evaluateFrame(blockingScore,0):null,[blockingScore]);
+  const firstShotSet=useMemo(()=>scan?viewSet(scan.geometries.find(geometry=>geometry.shotIndex===scan.shots[0]?.index)):undefined,[scan]);
   useEffect(()=>{if(!scanning&&!measuring)setBriefDraft(briefLines.join("\n\n"));},[briefLines,scanning,measuring]);
 
   useEffect(()=>{
@@ -345,15 +355,17 @@ export function H3FilmStudio({workspace,project,call,canCreate,onOpenShotGenerat
   }
 
   /* The editor's ... menu (scripts/h3-editor-embed.js) asks for CreativeField's own actions by message. */
+  const openAnalysisRef=useRef(openAnalysis);
+  openAnalysisRef.current=openAnalysis;
   useEffect(()=>{
     const listen=(event:MessageEvent)=>{
       if(event.origin!==location.origin||typeof event.data?.type!=="string")return;
-      if(event.data.type==="creativefield:analyze"&&origin)void openAnalysis();
+      if(event.data.type==="creativefield:analyze"&&origin)void openAnalysisRef.current();
       if(event.data.type==="creativefield:about")setAbout(true);
       if(event.data.type==="creativefield:newtab")window.open(`/h3-editor/${workspace.id}/h3take/editor?project=${encodeURIComponent(name)}`,"_blank","noopener");
     };
     addEventListener("message",listen);return()=>removeEventListener("message",listen);
-  });
+  },[origin,workspace.id,name]);
   if(legacy)return <LegacyFilmStudio workspace={workspace} project={project} canCreate={canCreate} onOpenShotGenerator={onOpenShotGenerator} onSendToVideo={onSendToVideo}/>;
   // The Film Studio has no workspace bar (the editor's bar is its bar): its info opens from the editor's ... menu.
   const info=<>
@@ -401,7 +413,7 @@ export function H3FilmStudio({workspace,project,call,canCreate,onOpenShotGenerat
         <div className="cf-h3analysis__layout">
           {/* The stage the previs clip is rendered from: what was rebuilt, at a glance. */}
           <div className="cf-h3analysis__stage">
-            {blockingScore?<Suspense fallback={null}><StageViewport score={blockingScore} frame={evaluateFrame(blockingScore,0)} view="stage" labels="off" setBlocks={viewSet(scan.geometries.find(geometry=>geometry.shotIndex===scan.shots[0]?.index))} onNavigateStart={()=>{}}/></Suspense>
+            {blockingScore&&initialFrame?<Suspense fallback={null}><StageViewport score={blockingScore} frame={initialFrame} view="stage" labels="off" setBlocks={firstShotSet} onNavigateStart={()=>{}}/></Suspense>
               :<EmptyState plain title="No stage yet" text="Measure the camera to rebuild the place and the people."/>}
           </div>
           <div className="cf-h3analysis__facts">

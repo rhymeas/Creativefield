@@ -1,0 +1,139 @@
+{
+  "schemaVersion": 2,
+  "id": "nvidia-vfx-frame-gen",
+  "version": "0.1.0",
+  "title": "Smooth motion, 90 Hz (RTX)",
+  "category": "enhance",
+  "description": "Raises a video's frame rate 2x or 4x (up to 96 fps for 90 Hz+ motion) with NVIDIA RTX Video Frame Generation on hardware. Keeps audio intact. Runs after upscaling so only clean 24 fps frames are interpolated.",
+  "role": {"tool": "upscale", "task": "interpolate", "option": "90 Hz", "rank": 1, "order": 30, "label": "RTX 90 Hz (4x)", "controls": {"multiplier": 4, "mode": "HIGH"}, "fpsFromSource": {"control": "output_fps", "multiplierControl": "multiplier"}, "defaultOption": true},
+  "inputs": [
+    {
+      "id": "source_video",
+      "label": "Source video",
+      "type": "video",
+      "required": true,
+      "binding": {
+        "node": "1",
+        "field": "file"
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "id": "video",
+      "label": "Smooth video",
+      "type": "video",
+      "required": true
+    }
+  ],
+  "controls": [
+    {
+      "id": "multiplier",
+      "label": "Multiplier",
+      "type": "select",
+      "options": [2, 4],
+      "default": 4,
+      "binding": {
+        "node": "3",
+        "field": "generation_type.multiplier"
+      }
+    },
+    {
+      "id": "mode",
+      "label": "Mode",
+      "type": "select",
+      "options": ["LOW", "MEDIUM", "HIGH"],
+      "default": "HIGH",
+      "binding": {
+        "node": "3",
+        "field": "mode"
+      }
+    },
+    {
+      "id": "output_fps",
+      "label": "Output FPS",
+      "type": "integer",
+      "min": 24,
+      "max": 240,
+      "default": 96,
+      "binding": {
+        "node": "4",
+        "field": "fps"
+      }
+    }
+  ],
+  "presets": [],
+  "routes": [
+    {
+      "id": "local",
+      "execution": "local_comfy",
+      "provider": "comfy-local",
+      "upstreamProviders": [],
+      "implementation": "implemented",
+      "workflowId": "nvidia-vfx-frame-gen",
+      "requirements": [
+        {
+          "id": "node:LoadVideo",
+          "kind": "node",
+          "name": "LoadVideo",
+          "instructions": "Install a ComfyUI version providing LoadVideo."
+        },
+        {
+          "id": "node:GetVideoComponents",
+          "kind": "node",
+          "name": "GetVideoComponents",
+          "instructions": "Install a ComfyUI version providing GetVideoComponents."
+        },
+        {
+          "id": "node:RTXVideoFrameGeneration",
+          "kind": "node",
+          "name": "RTXVideoFrameGeneration",
+          "instructions": "Install ComfyUI Nvidia VFX Nodes v0.2.1 and the nvidia-vfx runtime into ComfyUI's own Python, then restart ComfyUI. See docs/NVIDIA-VFX.md."
+        },
+        {
+          "id": "node:CreateVideo",
+          "kind": "node",
+          "name": "CreateVideo",
+          "instructions": "Install a ComfyUI version providing CreateVideo."
+        },
+        {
+          "id": "node:SaveVideo",
+          "kind": "node",
+          "name": "SaveVideo",
+          "instructions": "Install a ComfyUI version providing SaveVideo."
+        }
+      ],
+      "evidence": [
+        "2026-12-05: GPU-qualified end-to-end through CreativeField on Local ComfyUI (127.0.0.1:8188): Enhance chain a5aeef1f -> b52b6465 upscaled 576x1024 24 fps to 1152x2048 24 fps with Cinema Clean (asset 72362c40) and generated 1152x2048 at 96 fps with audio preserved (asset 867e358d)."
+      ]
+    }
+  ],
+  "coverage": {
+    "local": "implemented",
+    "hosted": "planned"
+  },
+  "licenses": {
+    "software": "ComfyUI core: GPL-3.0. ComfyUI Nvidia VFX Nodes: Apache-2.0 (repository LICENSE, commit 38d790d). nvidia-vfx Python wheel: NVIDIA proprietary (LicenseRef-NvidiaProprietary), installed separately and not redistributed. Integration license follows this repository.",
+    "weights": [
+      {
+        "name": "NVIDIA VFX runtime (nvidia-vfx 0.2.0.0)",
+        "license": "NVIDIA proprietary (LicenseRef-NvidiaProprietary); external runtime wheel, not bundled. No model weights are downloaded by this pack.",
+        "source": "https://pypi.org/project/nvidia-vfx/0.2.0.0/"
+      }
+    ]
+  },
+  "sources": [
+    {
+      "url": "https://github.com/Comfy-Org/ComfyUI_Nvidia_VFX_Nodes",
+      "observedAt": "2026-12-05",
+      "kind": "implementation"
+    },
+    {
+      "url": "https://pypi.org/project/nvidia-vfx/0.2.0.0/",
+      "observedAt": "2026-12-05",
+      "kind": "implementation"
+    }
+  ],
+  "tickets": [],
+  "audioPolicies": ["preserve", "mute"]
+}

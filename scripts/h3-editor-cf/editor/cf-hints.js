@@ -9,6 +9,8 @@
 //   - The editor redraws its panels often; a watcher folds what each redraw brings, once per frame.
 // States of a description: shown (before folding, or interactive) -> folded with an "i" -> shown in the bubble.
 
+import { observeDom } from "./cf-util.js";
+
 const SELECTOR = "p.hint, p.help, p.cf-colour-preview, p.cf-says";
 const BOX = ".section, .cf-card, .cf-group, dialog, [popover], .cf-viewer, .bubble, .cf-bubble";
 const HEAD = ":scope > h2, :scope > h3, :scope > summary, :scope > .panel-head, :scope > .keys-head, :scope > header, :scope > .cf-card-head";
@@ -77,9 +79,22 @@ function attach(box) {
   }
 }
 
-function fold() {
-  scheduled = false;
-  for (const p of document.querySelectorAll(SELECTOR)) {
+function fold(records) {
+  let targets;
+  if (!records || !records.length) {
+    targets = document.querySelectorAll(SELECTOR);
+  } else {
+    targets = [];
+    for (const r of records) {
+      for (const node of r.addedNodes) {
+        if (node.nodeType !== 1) continue;
+        if (node.classList.contains("cf-info") || node.classList.contains("cf-hint-bubble")) continue;
+        if (node.matches?.(SELECTOR)) targets.push(node);
+        if (node.firstElementChild) targets.push(...node.querySelectorAll(SELECTOR));
+      }
+    }
+  }
+  for (const p of targets) {
     if (p.classList.contains("cf-hint-folded") || p.closest(".cf-hint-bubble") || !foldable(p)) continue;
     const box = p.closest(BOX) || p.parentElement;
     if (!box) continue;
@@ -88,17 +103,8 @@ function fold() {
   }
 }
 
-let scheduled = false;
-function soon() {
-  if (scheduled) return;
-  scheduled = true;
-  queueMicrotask(fold);   // right after this batch of changes; a frame never comes in a background tab
-}
-
 if (typeof document !== "undefined" && !globalThis.__cfHints) {
-  globalThis.__cfHints = true;
-  new MutationObserver(soon).observe(document.documentElement, { childList: true, subtree: true });
+  observeDom("__cfHints", fold);
   document.addEventListener("pointerdown", (event) => { if (pinned && !event.target.closest(".cf-info, .cf-hint-bubble")) hide(); }, true);
   document.addEventListener("keydown", (event) => { if (event.key === "Escape" && bubble?.isConnected) hide(); });
-  soon();
 }

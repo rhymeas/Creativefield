@@ -16,11 +16,34 @@ const overlaps = (a, b, len) => a.start < b.start + len(b) && b.start < a.start 
  *  (the front when moved left, the back when moved right: `dir` < 0 or > 0), or null when they overlap nothing. A clip
  *  that starts inside a transition offers its neighbour's end instead. Pure. */
 export function insertCut(list, ids, len, dir = -1) {
-  const movers = list.filter((i) => ids.has(i.id)), others = list.filter((i) => !ids.has(i.id));
-  if (!movers.length || !movers.some((m) => others.some((o) => overlaps(m, o, len)))) return null;
-  const front = dir > 0 ? Math.max(...movers.map((m) => m.start + len(m))) : Math.min(...movers.map((m) => m.start));
-  const cuts = [...new Set(others.flatMap((o) => (tr(o) ? [o.start + len(o)] : [o.start, o.start + len(o)])))];
-  return cuts.reduce((a, b) => (Math.abs(b - front) < Math.abs(a - front) ? b : a));
+  const movers = [], others = [];
+  for (const i of list) (ids.has(i.id) ? movers : others).push(i);
+  if (!movers.length || !others.length) return null;
+  const oSorted = others.sort((a, b) => a.start - b.start);
+  const mSorted = movers.sort((a, b) => a.start - b.start);
+  let hit = false, oi = 0;
+  for (const m of mSorted) {
+    const ms = m.start, me = ms + len(m);
+    while (oi < oSorted.length && oSorted[oi].start + len(oSorted[oi]) <= ms) oi++;
+    for (let j = oi; j < oSorted.length && oSorted[j].start < me; j++) {
+      if (oSorted[j].start + len(oSorted[j]) > ms) { hit = true; break; }
+    }
+    if (hit) break;
+  }
+  if (!hit) return null;
+  let front = dir > 0 ? -Infinity : Infinity;
+  for (const m of movers) front = dir > 0 ? Math.max(front, m.start + len(m)) : Math.min(front, m.start);
+  let best = null, bestD = Infinity;
+  for (const o of others) {
+    const end = o.start + len(o);
+    if (!tr(o)) {
+      const d0 = Math.abs(o.start - front);
+      if (d0 < bestD) { bestD = d0; best = o.start; }
+    }
+    const d1 = Math.abs(end - front);
+    if (d1 < bestD) { bestD = d1; best = end; }
+  }
+  return best;
 }
 
 /**
@@ -38,8 +61,13 @@ export function insertMove(list, ids, at, len, ripple) {
   if (ripple) {
     for (const m of [...movers].reverse()) {   // the later hole first, as removing them does
       const end = m.start + len(m), shift = len(m) - tr(m);
-      for (const o of rest) if (o.start >= end - tr(o)) o.start -= shift;
-      if (to >= end) to -= shift;
+      for (const o of rest) {
+        if (o.start >= end - tr(o)) {
+          o.start = Math.max(0, o.start - shift);
+          if (o.start === 0) delete o.transition;
+        }
+      }
+      if (to >= end) to = Math.max(0, to - shift);
     }
   }
   const after = rest.filter((o) => o.start + tr(o) >= to);

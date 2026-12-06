@@ -140,29 +140,75 @@ def graph_path(path):
     return path.replace("\\", "/").replace(":", "\\:").replace("'", "")
 
 
-def read_cube(text):
-    """(size, rows) of a 3D .cube LUT; rows are [r, g, b] with red changing fastest. Raises on anything else."""
-    size, rows = None, []
-    for line in text.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or line.split()[0] in ("TITLE", "DOMAIN_MIN", "DOMAIN_MAX"):
+_IDENT_CACHE = {}
+
+
+def _ident_grid(size):
+    grid = _IDENT_CACHE.get(size)
+    if grid is None:
+        axis = np.linspace(0.0, 1.0, size)
+        b, g, r = np.meshgrid(axis, axis, axis, indexing="ij")
+        grid = np.stack([r, g, b], -1).reshape(-1, 3)
+        _IDENT_CACHE[size] = grid
+    return grid
+
+
+def _read_cube_array(text):
+    size = None
+    lines = text.splitlines()
+    data_lines = []
+    fast_tried = False
+    for idx, line in enumerate(lines):
+        s = line.strip()
+        if not s or s[0] == "#":
             continue
-        if line.startswith("LUT_1D_SIZE"):
+        head = s.split(None, 1)[0]
+        if head in ("TITLE", "DOMAIN_MIN", "DOMAIN_MAX"):
+            continue
+        if head == "LUT_1D_SIZE":
             raise ValueError("that is a 1D LUT; use a 3D .cube LUT")
-        if line.startswith("LUT_3D_SIZE"):
-            size = int(line.split()[1])
+        if head == "LUT_3D_SIZE":
+            size = int(s.split()[1])
             continue
-        parts = line.split()
-        if len(parts) == 3:
-            rows.append([float(v) for v in parts])
+        if np is not None and not fast_tried:
+            fast_tried = True
+            if not size or not 2 <= size <= CUBE_LIMIT:
+                raise ValueError("a .cube LUT names LUT_3D_SIZE from 2 to %d" % CUBE_LIMIT)
+            arr = np.fromstring("\n".join(lines[idx:]), sep=" ", dtype=np.float64)
+            if arr.size == size ** 3 * 3 and np.all(np.isfinite(arr)):
+                return size, arr.reshape(-1, 3)
+        data_lines.append(s)
     if not size or not 2 <= size <= CUBE_LIMIT:
         raise ValueError("a .cube LUT names LUT_3D_SIZE from 2 to %d" % CUBE_LIMIT)
+    if np is not None:
+        arr = np.fromstring("\n".join(data_lines), sep=" ", dtype=np.float64)
+        if arr.size != size ** 3 * 3 or not np.all(np.isfinite(arr)):
+            raise ValueError("the LUT has %d rows; LUT_3D_SIZE %d needs %d" % (arr.size // 3, size, size ** 3))
+        return size, arr.reshape(-1, 3)
+    rows = [[float(v) for v in ln.split()] for ln in data_lines if len(ln.split()) == 3]
     if len(rows) != size ** 3:
         raise ValueError("the LUT has %d rows; LUT_3D_SIZE %d needs %d" % (len(rows), size, size ** 3))
     return size, rows
 
 
+def read_cube(text):
+    """(size, rows) of a 3D .cube LUT; rows are [r, g, b] with red changing fastest. Raises on anything else."""
+    size, rows = _read_cube_array(text)
+    return size, (rows.tolist() if np is not None and isinstance(rows, np.ndarray) else rows)
+
+
 def write_cube(size, rows, title="CreativeField"):
+    header = 'TITLE "%s"\nLUT_3D_SIZE %d\n' % (title, size)
+    if np is not None:
+        arr = np.clip(np.asarray(rows, dtype=np.float64), 0.0, 1.0).reshape(-1, 3)
+        flat = arr.ravel().tolist()
+        step = 4096 * 3
+        parts = [header]
+        row_fmt = "%.6f %.6f %.6f\n"
+        for i in range(0, len(flat), step):
+            chunk = flat[i:i + step]
+            parts.append((row_fmt * (len(chunk) // 3)) % tuple(chunk))
+        return "".join(parts)
     lines = ['TITLE "%s"' % title, "LUT_3D_SIZE %d" % size]
     lines += ["%.6f %.6f %.6f" % tuple(min(1.0, max(0.0, v)) for v in row) for row in rows]
     return "\n".join(lines) + "\n"
@@ -175,12 +221,16 @@ def blended(path, strength):
     target = "%s.cf%03d.cube" % (os.path.splitext(path)[0], int(round(strength * 100)))
     if not os.path.exists(target) or os.path.getmtime(target) < os.path.getmtime(path):
         with open(path, encoding="utf-8", errors="replace") as f:
-            size, rows = read_cube(f.read())
-        out = []
-        for index, row in enumerate(rows):
-            r, g, b = index % size, (index // size) % size, index // (size * size)
-            ident = (r / (size - 1.0), g / (size - 1.0), b / (size - 1.0))
-            out.append([ident[c] + (row[c] - ident[c]) * strength for c in range(3)])
+            size, rows = _read_cube_array(f.read())
+        if np is not None:
+            ident = _ident_grid(size)
+            out = ident + (rows - ident) * strength
+        else:
+            out = []
+            for index, row in enumerate(rows):
+                r, g, b = index % size, (index // size) % size, index // (size * size)
+                ident = (r / (size - 1.0), g / (size - 1.0), b / (size - 1.0))
+                out.append([ident[c] + (row[c] - ident[c]) * strength for c in range(3)])
         with open(target, "w", encoding="utf-8") as f:
             f.write(write_cube(size, out, "blend %d%%" % int(round(strength * 100))))
     return target
@@ -315,6 +365,14 @@ def film_graph(source, target, width, film):
         return []
     sigma = max(1.0, 22.0 * int(width) / 1920.0)
     angle = 0.10 + 0.20 * film   # radians; ffmpeg's own default (PI/5) is strong; 0.18+0.32f pushed shadows to black (2026-11-27)
+    if int(width) >= 640:
+        blur = "scale=trunc(iw/4):trunc(ih/4):flags=area,gblur=sigma=%.2f" % (sigma / 4.0)
+        return ["[%s]split[%sa][%sb]" % (source, target, target),
+                "[%sb]format=gbrp16le,curves=all='0/0 0.72/0 1/1',%s,colorchannelmixer=rr=1:gg=0.45:bb=0.22,format=gbrpf32le[%sh_s]" % (target, blur, target),
+                "[%sa]format=gbrpf32le[%sc]" % (target, target),
+                "[%sh_s][%sc]scale2ref=flags=bilinear[%sh][%sc2]" % (target, target, target, target),
+                # The vignette works on the YUV picture: on 8-bit RGB it doubled SH060's pure black (2026-11-27).
+                "[%sc2][%sh]blend=all_mode=screen:all_opacity=%.3f,format=yuv420p,vignette=angle=%.3f[%s]" % (target, target, 0.55 * film, angle, target)]
     return ["[%s]split[%sa][%sb]" % (source, target, target),
             "[%sb]format=gbrp16le,curves=all='0/0 0.72/0 1/1',gblur=sigma=%.1f,colorchannelmixer=rr=1:gg=0.45:bb=0.22,format=gbrpf32le[%sh]" % (target, sigma, target),
             "[%sa]format=gbrpf32le[%sc]" % (target, target),
@@ -398,7 +456,10 @@ def lab_to_rgb(lab):
 
 def stats(pixels):
     """Mean and spread of Lab over pixels (an N x 3 array of 0..255 RGB), ignoring the outer 1 % of lightness."""
-    lab = rgb_to_lab(np.asarray(pixels, dtype=np.float64).reshape(-1, 3) / 255.0)
+    arr = np.asarray(pixels, dtype=np.float64).reshape(-1, 3)
+    if len(arr) == 0:
+        raise ValueError("empty frame sample")
+    lab = rgb_to_lab(arr / 255.0)
     low, high = np.percentile(lab[:, 0], [1, 99])
     keep = lab[(lab[:, 0] >= low) & (lab[:, 0] <= high)]
     if len(keep) < 16:
@@ -407,32 +468,29 @@ def stats(pixels):
 
 
 SHADOW_GUARD_L = 30.0   # Lab lightness below which a match darkens less and less, quadratically, nothing at black
+_L_GRID = None
 
 
 def match_cube(source, reference, strength, size=LUT_SIZE, colour=1.0, spread_max=2.0, spread_min=0.5):
-    """A .cube that moves a clip with Lab stats source onto reference. colour scales the move on the two colour axes
-    only: Finish keeps most of a shot's own colour (a lamp-lit cabin stays warm beside a blue deck; matched in full, a
-    warm face close-up turned grey-blue, 2026-11-27) while lightness matches.
-
-    spread_max caps how much a spread may grow: Finish passes 1.0, so a match never adds contrast or saturation (user
-    2026-11-27: "colours ramped up and saturated again and blacks burned out"; stretching SH035 to the reference took
-    its pure black from 1 % to 7 % and clipped its dark colours). Shadows are guarded as the app's tone pass does
-    (cf_tone, still-tone.ts): below SHADOW_GUARD_L a match may not darken, and colour moves fade out toward black.
-    spread_min caps how much a spread may shrink: Finish passes 0.85, as matching the eyes close-up to the pale
-    chain insert took the warm skin to grey (v4, 2026-11-27)."""
+    """A .cube that moves a clip with Lab stats source onto reference, with monotone shadow-guarded lightness."""
+    global _L_GRID
     (ms, ss), (mr, sr) = source, reference
     ms, ss, mr, sr = (np.array(v) for v in (ms, ss, mr, sr))
     scale = np.clip(sr / ss, spread_min, spread_max)
-    axis = np.linspace(0, 1, size)
-    b, g, r = np.meshgrid(axis, axis, axis, indexing="ij")
-    rgb = np.stack([r, g, b], -1).reshape(-1, 3)      # red changes fastest, as .cube wants
+    rgb = _ident_grid(size)
     lab = rgb_to_lab(rgb)
     move = ((lab - ms) * scale + mr - lab) * np.array([1.0, colour, colour])
     near_black = np.clip(lab[:, 0] / SHADOW_GUARD_L, 0, 1) ** 2
-    move[:, 0] = np.where(move[:, 0] < 0, move[:, 0] * near_black, move[:, 0])
-    move[:, 1:] *= near_black[:, None]
-    out = lab_to_rgb(lab + move * strength)
-    return write_cube(size, out.tolist(), "match %d%%" % int(round(strength * 100)))
+    if _L_GRID is None:
+        _L_GRID = np.linspace(0.0, 100.0, 257)
+    g_move = ((_L_GRID - ms[0]) * scale[0] + mr[0] - _L_GRID) * strength
+    g_guard = np.clip(_L_GRID / SHADOW_GUARD_L, 0.0, 1.0) ** 2
+    g_out = _L_GRID + np.where(g_move < 0.0, g_move * g_guard, g_move)
+    g_mono = np.maximum(0.0, np.maximum.accumulate(g_out))
+    l_out = np.interp(np.clip(lab[:, 0], 0.0, 100.0), _L_GRID, g_mono)
+    ab_out = lab[:, 1:] + move[:, 1:] * (near_black[:, None] * strength)
+    out = lab_to_rgb(np.column_stack([l_out, ab_out]))
+    return write_cube(size, out, "match %d%%" % int(round(strength * 100)))
 
 
 def typical(measured):

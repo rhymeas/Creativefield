@@ -1,0 +1,335 @@
+{
+  "1": {
+    "class_type": "HyperFlowLoader",
+    "inputs": {
+      "unet_name": "minimax_h3_ref2va_hyperflow_flash_14b-int8_convrot.safetensors"
+    }
+  },
+  "2": {
+    "class_type": "ClipProjLoader",
+    "inputs": {
+      "clip_name": "qwen3vl_4b_int8_convrot.safetensors",
+      "type": "auto",
+      "projection": "mmh3-4b-ClipProj-celeb-mlp.safetensors",
+      "device": "cuda:0",
+      "mode": "streaming"
+    },
+    "_meta": {
+      "title": "Text encoder: Qwen3-VL-4B + ClipProj"
+    }
+  },
+  "3": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "minimax_h3_video_vae_fp16.safetensors"
+    }
+  },
+  "4": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "minimax_h3_audio_vae_fp32.safetensors"
+    }
+  },
+  "5": {
+    "class_type": "MiniMaxH3ReferenceToVideo",
+    "inputs": {
+      "clip": [
+        "2",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ],
+      "audio_vae": [
+        "4",
+        0
+      ],
+      "prompt": "",
+      "width": 832,
+      "height": 480,
+      "length": 141,
+      "ref_image_size": "match",
+      "ref_audios.ref_audio_0": [
+        "audio:trim",
+        0
+      ],
+      "ref_images.ref_image_0": [
+        "ref:last",
+        0
+      ]
+    }
+  },
+  "6": {
+    "class_type": "HyperFlowSigmas",
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "steps": 8
+    }
+  },
+  "7": {
+    "class_type": "KSamplerSelect",
+    "inputs": {
+      "sampler_name": "euler"
+    }
+  },
+  "8": {
+    "class_type": "RandomNoise",
+    "inputs": {
+      "noise_seed": 0
+    }
+  },
+  "9": {
+    "class_type": "BasicGuider",
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "conditioning": [
+        "mc",
+        0
+      ]
+    }
+  },
+  "10": {
+    "class_type": "SamplerCustom",
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "add_noise": false,
+      "noise_seed": 0,
+      "cfg": 1,
+      "positive": [
+        "mc",
+        0
+      ],
+      "negative": [
+        "7n",
+        0
+      ],
+      "sampler": [
+        "7",
+        0
+      ],
+      "sigmas": [
+        "7s",
+        1
+      ],
+      "latent_image": [
+        "10a",
+        0
+      ]
+    }
+  },
+  "11": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "10",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    }
+  },
+  "12": {
+    "class_type": "VAEDecodeAudio",
+    "inputs": {
+      "samples": [
+        "10",
+        0
+      ],
+      "vae": [
+        "4",
+        0
+      ]
+    }
+  },
+  "13": {
+    "class_type": "CreateVideo",
+    "inputs": {
+      "images": [
+        "mc:trim",
+        0
+      ],
+      "audio": [
+        "mc:trim",
+        1
+      ],
+      "fps": 24
+    }
+  },
+  "14": {
+    "class_type": "SaveVideo",
+    "inputs": {
+      "video": [
+        "13",
+        0
+      ],
+      "filename_prefix": "ComfyField/hyperflow-extend",
+      "format": "mp4"
+    }
+  },
+  "src:load": {
+    "class_type": "LoadVideo",
+    "inputs": {
+      "file": ""
+    }
+  },
+  "src:comp": {
+    "class_type": "GetVideoComponents",
+    "inputs": {
+      "video": [
+        "src:load",
+        0
+      ]
+    }
+  },
+  "audio:load": {
+    "class_type": "LoadAudio",
+    "inputs": {
+      "audio": ""
+    }
+  },
+  "audio:trim": {
+    "class_type": "TrimAudioDuration",
+    "inputs": {
+      "audio": [
+        "audio:load",
+        0
+      ],
+      "start_index": 0,
+      "duration": 16
+    }
+  },
+  "mc": {
+    "class_type": "MiniMaxH3MotionContext",
+    "inputs": {
+      "conditioning": [
+        "5",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ],
+      "latent": [
+        "5",
+        1
+      ],
+      "context_length": "22",
+      "audio_context_length": 18,
+      "hold": "pinned",
+      "geiru_drop": false,
+      "sound_release": 12,
+      "context_frames": [
+        "src:comp",
+        0
+      ],
+      "audio_vae": [
+        "4",
+        0
+      ],
+      "context_audio": [
+        "src:comp",
+        1
+      ]
+    }
+  },
+  "7s": {
+    "class_type": "SplitSigmas",
+    "inputs": {
+      "sigmas": [
+        "6",
+        0
+      ],
+      "step": 2
+    }
+  },
+  "7n": {
+    "class_type": "ConditioningZeroOut",
+    "inputs": {
+      "conditioning": [
+        "mc",
+        0
+      ]
+    }
+  },
+  "10a": {
+    "class_type": "SamplerCustomAdvanced",
+    "inputs": {
+      "noise": [
+        "8",
+        0
+      ],
+      "guider": [
+        "9",
+        0
+      ],
+      "sampler": [
+        "7",
+        0
+      ],
+      "sigmas": [
+        "7s",
+        0
+      ],
+      "latent_image": [
+        "mc",
+        2
+      ]
+    }
+  },
+  "mc:trim": {
+    "class_type": "MiniMaxH3MotionContextTrim",
+    "inputs": {
+      "images": [
+        "11",
+        0
+      ],
+      "trim_frames": [
+        "mc",
+        1
+      ],
+      "audio": [
+        "12",
+        0
+      ],
+      "fps": 24,
+      "level_first_frame": true,
+      "match_tail": true,
+      "geiru_drop": [
+        "mc",
+        3
+      ]
+    }
+  },
+  "ui:stitch": {
+    "class_type": "PrimitiveBoolean",
+    "inputs": {
+      "value": true
+    }
+  },
+  "ref:last": {
+    "class_type": "ImageFromBatch",
+    "inputs": {
+      "image": [
+        "src:comp",
+        0
+      ],
+      "batch_index": -1,
+      "length": 1
+    },
+    "_meta": {
+      "title": "Scene reference: the source's last frame"
+    }
+  }
+}

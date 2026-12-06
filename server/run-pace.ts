@@ -18,10 +18,10 @@
 import type {Pool} from "pg";
 import {MIN_FREE_RAM_SHARE} from "./memory-guard";
 
-export type PaceLimits={tolerance:number;evidence:number;minLossMs:number};
+export type PaceLimits={tolerance:number;evidence:number;minLossMs:number;minObservedMs:number};
 export function paceLimits(env:NodeJS.ProcessEnv=process.env):PaceLimits{
   const read=(name:string,fallback:number)=>{const v=Number(env[name]??fallback);return Number.isFinite(v)&&v>=0?v:fallback;};
-  return {tolerance:read("CREATIVEFIELD_PACE_TOLERANCE",3),evidence:Math.max(2,read("CREATIVEFIELD_PACE_EVIDENCE",100)),minLossMs:read("CREATIVEFIELD_PACE_MIN_LOSS_MINUTES",5)*60_000};
+  return {tolerance:read("CREATIVEFIELD_PACE_TOLERANCE",3),evidence:Math.max(2,read("CREATIVEFIELD_PACE_EVIDENCE",100)),minLossMs:read("CREATIVEFIELD_PACE_MIN_LOSS_MINUTES",5)*60_000,minObservedMs:read("CREATIVEFIELD_PACE_MIN_OBSERVED_SECONDS",60)*1000};
 }
 
 /** How much work a run's settings ask for, in megapixel-frames: the size of every step's latent, roughly. */
@@ -67,6 +67,16 @@ export class PaceBook{
     if(n.value>0)n.steps.push(per);  // value 0 -> first tick: model loading and warm-up, not a step
     n.value=value;n.at=at;
   }
+  /** Moving to another node (or end of graph) clears the prior node so inter-node loads cannot count as an open step. */
+  executing(runId:string,node:string|null){
+    const t=this.runs.get(runId);
+    if(t?.active&&t.active!==node)t.active=undefined;
+  }
+  /** Finishing a node clears `active` even when the node ends early (e.g. EOS on a text/VLM node) without reaching max ticks. */
+  executed(runId:string,node:string|null){
+    const t=this.runs.get(runId);
+    if(t?.active&&(!node||t.active===node))t.active=undefined;
+  }
   /** Free RAM share of a worker's computer, from the usage sampler. */
   pressure(workerId:string,ramTotal:number|null,ramUsed:number|null,at=this.clock()){
     if(ramTotal&&ramUsed!==null)this.free.set(workerId,{share:Math.max(0,(ramTotal-ramUsed)/ramTotal),at});
@@ -101,9 +111,12 @@ export class PaceBook{
     const expected=history??own;
     if(!expected)return null;
     const counted=history?n.steps:n.steps.slice(SELF);
-    const open=n.value>0?(now-n.at)/1000:0;
+    const open=n.value>0&&n.value<n.max?(now-n.at)/1000:0;
     if(cusum(counted,expected,tolerance,open)<Math.log(evidence))return null;
-    const recent=Math.max(median(counted.slice(-3)),open||0)||expected;
+    const observedSlowMs=(counted.reduce((a,b)=>a+Math.max(0,b-expected),0)+Math.max(0,open-expected))*1000;
+    if(observedSlowMs<this.limits.minObservedMs)return null;
+    const med=median(counted.slice(-3));
+    const recent=Math.max(Number.isFinite(med)?med:0,open||0)||expected;
     const remaining=Math.max(0,n.max-n.value);
     const lost=(counted.reduce((a,b)=>a+b,0)-counted.length*expected+Math.max(0,open-expected)+remaining*Math.max(0,recent-expected))*1000;
     if(lost<minLossMs)return null;

@@ -308,12 +308,13 @@ export function mergeGeometryBatch(
   // props and marks from the plan stay, and an already-measured plan keeps its cast.
   const entities = plan.measured ? [...(plan.entities ?? [])] : (plan.entities ?? []).filter((entity) => entity.kind !== "character");
   const remap = new Map<string, string>();
+  const used = new Set<string>();
   for (const measuredEntity of measured.entities) {
     const position = measuredEntity.position;
     let match: (typeof entities)[number] | null = null;
     let matchDistance = Number.POSITIVE_INFINITY;
     for (const entity of entities) {
-      if (entity.kind !== "character" || typeof entity.id !== "string") continue;
+      if (entity.kind !== "character" || typeof entity.id !== "string" || used.has(entity.id)) continue;
       const last = lastPosition(plan, entity.id);
       if (!last) continue;
       const distance = Math.hypot(last[0] - position[0], last[2] - position[2]);
@@ -323,12 +324,14 @@ export function mergeGeometryBatch(
       }
     }
     if (match && typeof match.id === "string") {
+      used.add(match.id);
       remap.set(measuredEntity.id, match.id);
       // A later measurement corrects the cast height, never the person.
       match.height = measuredEntity.height;
       match.rotation = measuredEntity.rotation;
     } else {
       const id = entities.some((entity) => entity.id === measuredEntity.id) ? freeEntityId({...plan, entities}, measured) : measuredEntity.id;
+      used.add(id);
       remap.set(measuredEntity.id, id);
       entities.push({...measuredEntity, id, label: id === measuredEntity.id ? measuredEntity.label : `Person ${id.slice(-1).toUpperCase()}`});
     }

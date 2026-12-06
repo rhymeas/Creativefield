@@ -11,7 +11,8 @@ export type MediaChooser="openIn"|"reference";
 export type MediaAction={id:string;label:string;icon?:ReactNode;onSelect:()=>void};
 
 /** One row (rule 67): Recreate is the yellow call to action, then Edit, Open in and Download as quiet icons. Every
- *  other action (the owner's own `more`, Animate, Use as reference, Upscale, Delete) sits in one "All actions" menu. */
+ *  other action (the owner's own `more`, Animate, Use as reference, Upscale) sits in one "All actions" menu; Delete is
+ *  its own icon after Download, never in the menu. */
 export function MediaToolbar({tools,mediaType,src,name,busy,recreate,more=[],onEdit,onRun,onChoose,onDelete}:{
   tools?:MediaToolSet;mediaType:"image"|"video";src:string;name:string;busy:boolean;
   recreate?:()=>Promise<void>|void;
@@ -31,13 +32,14 @@ export function MediaToolbar({tools,mediaType,src,name,busy,recreate,more=[],onE
     ...(tools?.animate&&mediaType==="image"?[{id:"animate",label:"Animate",icon:<Video size={14}/>,onSelect:()=>onRun(tools.animate!)}]:[]),
     ...(tools?.reference?.length?[{id:"reference",label:"Use as reference",icon:<ImagePlus size={14}/>,onSelect:()=>tools.reference!.length===1?onRun(tools.reference![0].run):onChoose("reference")}]:[]),
     ...(tools?.upscale?[{id:"upscale",label:"Upscale",icon:<ArrowUpRight size={14}/>,onSelect:()=>onRun(tools.upscale!)}]:[]),
-    ...(onDelete?[{id:"delete",label:"Delete",icon:<Trash2 size={14}/>,onSelect:onDelete}]:[]),
   ];
+  /* Delete is never hidden under "All actions" (user 2026-12-05): its own icon after Edit and Download, confirmed by the owner. */
   return <>
     {recreate&&<Button variant="brand" disabled={busy} onClick={()=>onRun(recreate)}><Repeat size={14}/>Recreate</Button>}
     {onEdit&&<IconButton label="Edit" disabled={busy} onClick={onEdit}><Pencil size={14}/></IconButton>}
     {!!tools?.openIn?.length&&<IconButton label="Open in" disabled={busy} onClick={()=>onChoose("openIn")}><LayoutGrid size={14}/></IconButton>}
     <a className="ds-iconbtn" href={tools?.downloadHref??src} download={name} aria-label="Download" title="Download"><Download size={14}/></a>
+    {onDelete&&<IconButton label="Delete" disabled={busy} onClick={onDelete}><Trash2 size={14}/></IconButton>}
     {!!menu.length&&<MenuButton label="All actions" icon={<MoreHorizontal size={14}/>} items={menu.map(item=>({...item,disabled:busy,onSelect:()=>item.onSelect()}))}/>}
   </>;
 }

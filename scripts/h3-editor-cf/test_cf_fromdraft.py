@@ -146,13 +146,16 @@ def test_a_fresh_final_is_cut_and_fitted_when_its_end_holds_nothing():
     assert out["80"]["inputs"]["width"] == 1920                                          # 107 frames fit at 1920
     project["timeline"][0]["out"] = 20                                                   # shows less than it holds
     assert cf_fromdraft.fit_fresh(graph(), project, clip)["80"]["inputs"]["length"] == 39
-    for held_at_end in ({"id": "d1", "link": {"mode": "bridge", "hold": 39}}, {"id": "d1", "last": {"file": "x"}}):
-        try:
-            cf_fromdraft.fit_fresh(graph(), {"timeline": [{"clip": "d1", "in": 0, "out": 50}]}, held_at_end)
-        except ValueError as e:
-            assert "8.0 s" in str(e)                                                     # left whole, and refused
-        else:
-            raise AssertionError("a clip whose end is held keeps its length")
+    # A bridge, a backwards extension or a pinned last frame keeps its whole length and is drawn a little smaller instead
+    # of refused (user 2026-12-06: "Bridge from SA is 8.0 s ..."; "as a user you just want it to work").
+    for held_at_end in ({"id": "d1", "link": {"mode": "bridge", "hold": 39}}, {"id": "d1", "link": {"mode": "extend_before", "hold": 39}},
+                        {"id": "d1", "last": {"file": "x"}}):
+        out = cf_fromdraft.fit_fresh(graph(), {"timeline": [{"clip": "d1", "in": 0, "out": 50}]}, held_at_end)
+        size = out["80"]["inputs"]
+        assert size["length"] == out["10"]["inputs"]["length"] == 192                    # left whole
+        assert size["width"] < 1920 and size["width"] == out["82"]["inputs"]["width"]     # smaller, and not refused
+        assert 192 * size["width"] * size["height"] <= cf_fromdraft.FINAL_BUDGET
+        assert abs(size["width"] / size["height"] - 1920 / 1088) < 0.03                    # same shape
 
 
 if __name__ == "__main__":

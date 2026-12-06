@@ -1,0 +1,4 @@
+/* A picker with a caption (the project picker, rule 83): a small "Projects:" above a roomier pill. */
+.ds-popbtn--caption { display: inline-grid; gap: var(--space-1); }
+.ds-pillmenu__caption { padding-inline: var(--space-3); font-size: var(--text-2xs); line-height: var(--lh-2xs); color: var(--text-meta); }
+.ds-popbtn--caption .ds-picker { padding-inline: var(--space-4); }

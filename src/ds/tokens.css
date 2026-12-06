@@ -238,6 +238,11 @@
   --tracking-site: -0.025em;
   --site-scrim: rgba(5, 6, 7, 0.34);           /* flat, never a gradient: keeps words readable on a bright frame */
   --site-scrim-strong: rgba(5, 6, 7, 0.58);
+  --scrim-focus: rgba(5, 6, 7, 0.78);
+  --guide-line: rgba(255, 255, 255, 0.55);   /* MediaViewer guides: crop edge and thirds, read on any frame */
+  --guide-safe: rgba(255, 255, 255, 0.92);   /* safe-area viewfinder corners */
+  --guide-hatch: rgba(255, 255, 255, 0.18);  /* bands under a platform's buttons and captions */
+  --guide-halo: rgba(0, 0, 0, 0.45);          /* soft dark edge so a guide line reads on a bright frame */
   --site-on-media: rgba(255, 255, 255, 0.82);  /* secondary words over a picture */
   --site-post-thumb-w: calc(260px * var(--ui-scale));
   /* Journal articles: one reading column, wider media breaks out of it. */

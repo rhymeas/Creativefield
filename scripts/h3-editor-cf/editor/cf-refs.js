@@ -30,7 +30,6 @@ let tools = null;             // () => the editor's toolbox, from editor.js (bin
 export const bind = (get) => { tools = get; };
 
 const sorting = new Set();   // ids of cast members whose kind is still being worked out
-export const isSorting = (id) => sorting.has(id);
 
 export const kindOf = (person) => (KINDS.some(([k]) => k === person.kind) ? person.kind : "person");
 
@@ -316,6 +315,33 @@ export function groupPicks(picks, cast) {
   row.className = "cf-pick-row cf-pick-flat";
   row.append(...rows.map(([, tile]) => tile));
   picks.replaceChildren(row);
+}
+
+// A grey plus tile after the references of "In this shot" (user 2026-12-05: "add a gray plus box next to it"): it picks
+// pictures from disk and adds them like a drop on the row does: each becomes a reference, in this shot.
+export function addTile(clip, ed) {
+  const tile = document.createElement("button");
+  tile.type = "button";
+  tile.className = "pick cf-pick-add";
+  tile.title = "Add pictures to this shot: people, places, props, a look or an outfit";
+  const box = document.createElement("i");
+  box.textContent = "+";
+  const words = document.createElement("span");
+  words.textContent = "Add";
+  tile.append(box, words);
+  tile.addEventListener("click", () => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/png,image/jpeg,image/webp";
+    input.multiple = true;
+    input.addEventListener("change", () => {
+      if (!input.files?.length) return;
+      ed.checkpoint();
+      addPictures(input.files, ed, clip);
+    });
+    input.click();
+  });
+  return tile;
 }
 
 // Menus show only their titles; each one's description becomes its hover text (user 2026-11-25).

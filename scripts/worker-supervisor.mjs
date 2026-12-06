@@ -3,7 +3,8 @@
    ( pass 2). The decisions are scripts/supervisor-machine.mjs; this file only carries them out.
 
    node scripts/worker-supervisor.mjs --app https://www.creativefield.app --worker <worker id> \
-        --comfy http://127.0.0.1:8188 [--token-file <path> | token in CREATIVEFIELD_WORKER_TOKEN] -- <ComfyUI command ...>
+        --comfy http://127.0.0.1:8188 [--token-file <path> | token in CREATIVEFIELD_WORKER_TOKEN]
+        [--cwd <folder>] [--out <stdout log>] [--err <stderr log>] [--log <supervisor log>] -- <ComfyUI command ...>
 
    - Starts the command and owns that process; restarts it when it exits, stops answering, or the app asks
      (backoff 10 s / 30 s / 90 s, at most 3 restarts in 15 minutes, then it stops trying and says so).
@@ -12,7 +13,7 @@
      .comfyfield/worker-tokens/<worker id>.token by itself.
    - Never matches error text: the app decides when a worker is broken and says so in the heartbeat answer. */
 import {spawn, execFile} from "node:child_process";
-import {readFileSync, existsSync, appendFileSync, mkdirSync} from "node:fs";
+import {readFileSync, existsSync, appendFileSync, mkdirSync, openSync, closeSync} from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {initial, step} from "./supervisor-machine.mjs";
@@ -24,10 +25,13 @@ const VERSION = "1";
 export function parseArgs(argv) {
   const split = argv.indexOf("--"), own = split < 0 ? argv : argv.slice(0, split), command = split < 0 ? [] : argv.slice(split + 1);
   const value = name => { const at = own.indexOf(`--${name}`); return at >= 0 ? own[at + 1] : undefined; };
-  const options = {app: value("app"), worker: value("worker"), comfy: value("comfy"), tokenFile: value("token-file"), log: value("log"), command};
+  const options = {app: value("app"), worker: value("worker"), comfy: value("comfy"), tokenFile: value("token-file"), log: value("log"),
+    cwd: value("cwd"), out: value("out"), err: value("err"), command};
   const missing = ["app", "worker", "comfy"].filter(name => !options[name]);
   if (missing.length || !command.length) throw new Error(`Missing ${[...missing.map(m => `--${m}`), ...(command.length ? [] : ["-- <ComfyUI command>"])].join(", ")}`);
-  options.tokenFile ??= path.resolve(process.env.COMFYFIELD_HOME?.trim() || ".comfyfield", "worker-tokens", `${options.worker}.token`);
+  // Where the app on this computer writes it (worker-heartbeat.ts tokenFolder): the app's folder, not wherever this was started.
+  const home = process.env.COMFYFIELD_HOME?.trim() || path.join(path.dirname(fileURLToPath(import.meta.url)), "..", ".comfyfield");
+  options.tokenFile ??= path.resolve(home, "worker-tokens", `${options.worker}.token`);
   return options;
 }
 
@@ -47,7 +51,12 @@ export function runSupervisor(options, deps = {}) {
 
   const start = () => {
     const [command, ...args] = options.command;
-    child = spawn(command, args, {stdio: "ignore", windowsHide: true, shell: process.platform === "win32" && /\.(cmd|bat|ps1)$/i.test(command)});
+    // ComfyUI's own output goes where it went before the supervisor (--out / --err), in its own folder (--cwd).
+    const sink = file => file ? openSync(file, "a") : "ignore", out = sink(options.out), err = sink(options.err);
+    try {
+      child = spawn(command, args, {cwd: options.cwd, stdio: ["ignore", out, err], windowsHide: true,
+        shell: process.platform === "win32" && /\.(cmd|bat|ps1)$/i.test(command)});
+    } finally { for (const fd of [out, err]) if (typeof fd === "number") closeSync(fd); }   // the child holds its own copy
     const mine = child;
     log(`[supervisor] started ComfyUI (pid ${mine.pid})`);
     mine.on("exit", code => { if (child === mine) child = null; if (!closed) apply({type: "exited", code, now: now()}); });

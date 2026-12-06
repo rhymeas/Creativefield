@@ -6,6 +6,7 @@ Copies the cf_*.py modules beside the editor and adds small hooks to its Python 
 replacement of upstream text; a hook already present is skipped, and upstream text that no longer matches stops
 the run with the name of the hook, so an editor update never gets a half-applied patch.
 """
+import json
 import os
 import re
 import shutil
@@ -31,7 +32,13 @@ UPGRADES = {
     # carrying either earlier form get the current one.
     "standard draft size": ['    if name == cf_studio.STANDARD:  # CreativeField: standard draft, sampled at about 1024 px and refined\n'
                             '        return cf_studio.STANDARD_SIZES[shape][0] + (True,)\n',
-                            '    if name == cf_studio.STANDARD: return cf_studio.STANDARD_SIZES[shape][0] + (False,)  # CreativeField: standard draft, drawn straight at about 1024 px\n'],
+                            '    if name == cf_studio.STANDARD: return cf_studio.STANDARD_SIZES[shape][0] + (False,)  # CreativeField: standard draft, drawn straight at about 1024 px\n',
+                            '    if name == cf_studio.STANDARD: return cf_studio.STANDARD_SIZES[shape][0] + (True,)  # CreativeField: standard draft, sampled at 1024 px, refined to 1472x832\n'],
+    # The one video ladder (, user 2026-12-05): a draft is the ladder's, drawn straight with the final's steps;
+    # Render final draws it again at 2K; the menu names follow the ladder.
+    "standard draft refine and steps": ['    elif quality == "draft":  # CreativeField: a standard draft is refined and takes the final\'s steps (app route)\n'
+                                        '        size.update(refine=True, steps=profile["steps"]["final"])\n'],
+    "standard draft name": ['  const names = { standard: "Standard", small: "Small", medium: "Medium", large: "Large", full: "Full", sharp: "Sharp" };  // CreativeField: standard draft\n'],
     # Encode reuse went from Standard drafts to every refined render (finals 244 -> 204 s, same look; user 2026-11-26).
     # Finals still redraw 3 steps from 0.675 (profile refine_from 3). A 2-step redraw from 0.385 (SplitSigmas step 4)
     # saves 10-30 s and matches on still shots, but on a walking shot the moving face turned harder (LATER-2619,
@@ -39,7 +46,8 @@ UPGRADES = {
     "standard draft reuses its encode": ['        if quality == "draft":  # CreativeField: a take that holds nothing redraws on its first encode\n'
                                          '            cf_studio.reuse_first_encode(graph)\n'],
     "standard draft hint": ['    + (table.draft.some((row) => row.id === "standard") ? " Standard drafts are sampled at about 1024 px and redrawn larger, like the app\'s video route; Small and Medium are quicker previews." : "")  // CreativeField: standard draft\n',
-                            '    + (table.draft.some((row) => row.id === "standard") ? " Standard drafts are drawn at about 1024 px, where faces, eyes and lettering hold; Small and Medium are quicker previews." : "")  // CreativeField: standard draft (1024 straight)\n'],
+                            '    + (table.draft.some((row) => row.id === "standard") ? " Standard drafts are drawn at about 1024 px, where faces, eyes and lettering hold; Small and Medium are quicker previews." : "")  // CreativeField: standard draft (1024 straight)\n',
+                            '    + (table.draft.some((row) => row.id === "standard") ? " Standard drafts are drawn at about 1024 px and refined to 1472 × 832, so faces, eyes and lettering hold; Small and Medium are quicker previews." : "")  // CreativeField: standard draft (refined)\n'],
 }
 
 HOOKS = [
@@ -462,7 +470,34 @@ HOOKS = [
     ("project.py", "standard draft size",
      '    if name == SHARP:\n        return FORMATS[shape]["final"] + (False,)\n',
      '    if name == SHARP:\n        return FORMATS[shape]["final"] + (False,)\n'
-     '    if name == cf_studio.STANDARD: return cf_studio.STANDARD_SIZES[shape][0] + (True,)  # CreativeField: standard draft, sampled at 1024 px, refined to 1472x832\n'),
+     '    if name == cf_studio.STANDARD: return cf_studio.STANDARD_SIZES[shape][0] + (False,)  # CreativeField: the video ladder\'s draft (video-tiers.json), drawn straight\n'),
+    # The one video ladder: a fresh final samples the draft's size, then draws it again at 2K.
+    ("project.py", "final samples the ladder draft",
+     '    if name == "full":\n        return FORMATS[shape]["final"] + (True,)\n',
+     '    if name == "full": return cf_studio.ladder_final_draw(shape) + (True,)  # CreativeField: a final is its draft drawn again at 2K (video ladder)\n'),
+    ("project.py", "the one video ladder",
+     'DEFAULT_PROFILE = "hyperflow"\n',
+     'DEFAULT_PROFILE = "hyperflow"\n'
+     'cf_studio.adopt_ladder(FORMATS, SIZE_CHOICES, PROFILES, QUALITIES)  # CreativeField: the one video ladder (native-workflows/video-tiers.json)\n'),
+    # A LoRA the person switched on that is not installed stops the render with a plain reason (2026-12-06).
+    ("project.py", "missing LoRA stops the render",
+     '    for n, (file, strength, start) in enumerate(project_loras(project, available, clip)):\n',
+     '    cf_studio.require_loras(project_loras(project, None, clip), available, pick_file)  # CreativeField: a chosen LoRA that is missing stops the render with a plain reason\n'
+     '    for n, (file, strength, start) in enumerate(project_loras(project, available, clip)):\n'),
+    # Clips draw with the ladder's text encoder, as Create Video does (4B + ClipProj celeb,).
+    ("project.py", "the ladder's text encoder",
+     '                    "mmh3-{size}-ClipProj-v3-mlp.safetensors", "mmh3-{size}-ClipProj-v3.safetensors", "mmh3-{size}-*"]\n',
+     '                    "mmh3-{size}-ClipProj-v3-mlp.safetensors", "mmh3-{size}-ClipProj-v3.safetensors", "mmh3-{size}-*"]\n'
+     'cf_studio.cf_ladder.adopt_encoder(MODEL_CHOICES, PROJECTION_ORDER)  # CreativeField: the ladder\'s text encoder (native-workflows/video-tiers.json)\n'),
+    # 4K is the ladder's upscale step: the pack Create Video adds (cf_ladder.upscale_step), first in the upscaler list.
+    ("project.py", "4K upscaler row",
+     '    rows = []\n    for name, entry in UPSCALERS.items():\n',
+     '    rows = cf_studio.ladder_upscaler_rows()  # CreativeField: 4K, the video ladder\'s upscale step (as Create Video), first\n'
+     '    for name, entry in UPSCALERS.items():\n'),
+    ("project.py", "4K upscale plan",
+     '    name, files = pick_upscaler(upscaler, available)\n    width, height = take_size(project, source)\n',
+     '    if upscaler == cf_studio.LADDER_UPSCALER or (not upscaler and cf_studio.ladder_upscaler_rows()[0]["installed"]): return cf_studio.ladder_upscale_plan(sys.modules[__name__], project, folder, clip, source)  # CreativeField: 4K is the ladder\'s upscale step\n'
+     '    name, files = pick_upscaler(upscaler, available)\n    width, height = take_size(project, source)\n'),
     ("project.py", "standard draft out size",
      '                             "out": list(FORMATS[shape]["refine"] if refined or name == SHARP else (width, height))})\n',
      '                             "out": list(cf_studio.STANDARD_SIZES[shape][1] if name == cf_studio.STANDARD  # CreativeField: standard draft\n'
@@ -470,8 +505,7 @@ HOOKS = [
     ("project.py", "standard draft refine and steps",
      '    if not enlarged:\n        # The project asked for finals at the size they are sampled at.\n        size.pop("refine", None)\n',
      '    if not enlarged:\n        # The project asked for finals at the size they are sampled at.\n        size.pop("refine", None)\n'
-     '    elif quality == "draft":  # CreativeField: a standard draft is refined and takes the final\'s steps (app route)\n'
-     '        size.update(refine=True, steps=profile["steps"]["final"])\n'),
+     '    if quality == "draft" and size_name(project, "draft") == cf_studio.STANDARD: size.update(steps=profile["steps"]["final"])  # CreativeField: the ladder\'s draft takes the final\'s steps, so its 2K final is the same video\n'),
     ("project.py", "standard draft refine target",
      '        tail = profile.get("refine_sigmas") or profile["refine_from"]\n        add_refine(graph, refine_size(project), tail, upscaler)\n',
      '        tail = profile.get("refine_sigmas") or profile["refine_from"]\n'
@@ -487,10 +521,10 @@ HOOKS = [
      '        cf_studio.reuse_first_encode(graph)  # CreativeField: a take that holds nothing redraws on its first encode (drafts, finals 2026-11-26)\n'),
     ("editor/editor.js", "standard draft name",
      '  const names = { small: "Small", medium: "Medium", large: "Large", full: "Full", sharp: "Sharp" };\n',
-     '  const names = { standard: "Standard", small: "Small", medium: "Medium", large: "Large", full: "Full", sharp: "Sharp" };  // CreativeField: standard draft\n'),
+     '  const names = { standard: "Draft", small: "Small", medium: "Medium", large: "Large", full: "2K", sharp: "Sharp" };  // CreativeField: the video ladder (video-tiers.json)\n'),
     ("editor/editor.js", "standard draft hint",
      '    + " Steps are set per model, in Models and their settings.";\n',
-     '    + (table.draft.some((row) => row.id === "standard") ? " Standard drafts are drawn at about 1024 px and refined to 1472 × 832, so faces, eyes and lettering hold; Small and Medium are quicker previews." : "")  // CreativeField: standard draft (refined)\n'
+     '    + (table.draft.some((row) => row.id === "standard") ? " Render final draws a draft again at 2K: the same video with more detail, as Create Video\'s 2K does." : "")  // CreativeField: the video ladder (one for the app and the Film Studio)\n'
      '    + " Steps are set per model, in Models and their settings.";\n'),
     # Footage edits as a shot (user, 2026-11-25): any clip, imported ones too, gets a prompt, a cast and Render
     # draft / final. The first render turns it into a shot (op shot_from_footage, cf_studio) that starts on its own
@@ -616,6 +650,9 @@ HOOKS += V2_HOOKS
 # A fast Film Studio (user 2026-12-03): tiles show thumbnails (cf_thumb.py).
 from hooks_speed import HOOKS as SPEED_HOOKS  # noqa: E402
 HOOKS += SPEED_HOOKS
+# The right panel: Rewrite in place, the plus tile in In this shot, the embedded editor's worker paths (user 2026-12-05).
+from hooks_panel import HOOKS as PANEL_HOOKS  # noqa: E402
+HOOKS += PANEL_HOOKS
 
 
 def signs():
@@ -655,6 +692,21 @@ def apply(editor):
     # CreativeField: the one H3 sound clean-up (app and Film Studio), read by cf_audio.py
     shutil.copyfile(os.path.join(HERE, "..", "..", "native-workflows", "h3-audio-polish.json"),
                     os.path.join(editor, "editor", "cf-workflows", "h3-audio-polish.json"))
+    # CreativeField: the one video ladder (app and Film Studio), read by cf_ladder.py
+    shutil.copyfile(os.path.join(HERE, "..", "..", "native-workflows", "video-tiers.json"),
+                    os.path.join(editor, "editor", "cf-workflows", "video-tiers.json"))
+    # CreativeField: the app's upscale packs, so the Film Studio's 4K is the ladder's own step (cf_ladder.upscale_step)
+    native = os.path.join(HERE, "..", "..", "native-workflows")
+    for workflow in sorted(os.listdir(native)):
+        manifest = os.path.join(native, workflow, "manifest.json")
+        if os.path.exists(manifest) and os.path.exists(os.path.join(native, workflow, "template.api.json")):
+            with open(manifest, encoding="utf-8-sig") as handle:
+                role = json.load(handle).get("role") or {}
+            if role.get("tool") == "upscale" and role.get("task") == "upscale":
+                target = os.path.join(editor, "editor", "cf-workflows", workflow)
+                os.makedirs(target, exist_ok=True)
+                for file in ("manifest.json", "template.api.json"):
+                    shutil.copyfile(os.path.join(native, workflow, file), os.path.join(target, file))
     texts = {}
     for file, hook, old, new in HOOKS:
         path = os.path.join(editor, file)
@@ -702,22 +754,32 @@ def superseded(file, hook, sign, text):
 
 
 def stamp_modules(editor):
-    """editor.js imports each CreativeField module with its content hash (./cf-refs.js?v=1a2b3c4d), so a browser
+    """editor.js and cf-*.js import CreativeField modules with content hashes (./cf-refs.js?v=1a2b3c4d), so a browser
     takes a changed module at once instead of a cached one."""
     import hashlib
     import re
-    path = os.path.join(editor, "editor", "editor.js")
-    text = open(path, encoding="utf-8").read()
+    editor_dir = os.path.join(editor, "editor")
 
     def stamped(match):
-        module = os.path.join(editor, "editor", "cf-%s.js" % match.group(1))
+        module = os.path.join(editor_dir, "cf-%s.js" % match.group(1))
         if not os.path.isfile(module):
             return match.group(0)
         return '"./cf-%s.js?v=%s"' % (match.group(1), hashlib.sha1(open(module, "rb").read()).hexdigest()[:8])
-    new = re.sub(r'"\./cf-([\w-]+)\.js(?:\?v=[0-9a-f]+)?"', stamped, text)
-    if new != text:
-        with open(path, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(new)
+
+    targets = [os.path.join(editor_dir, "editor.js")]
+    targets += [
+        os.path.join(editor_dir, name)
+        for name in sorted(os.listdir(editor_dir))
+        if name.startswith("cf-") and name.endswith(".js")
+    ]
+    for path in targets:
+        if not os.path.isfile(path):
+            continue
+        text = open(path, encoding="utf-8").read()
+        new = re.sub(r'"\./cf-([\w-]+)\.js(?:\?v=[0-9a-f]+)?"', stamped, text)
+        if new != text:
+            with open(path, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(new)
     # index.html (served without cache) loads editor.js and editor.css by the editor's version only: add their hashes.
     page = os.path.join(editor, "editor", "index.html")
     html = open(page, encoding="utf-8").read()

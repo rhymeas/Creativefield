@@ -19,17 +19,20 @@ holds at the final's size, the final is drawn a little smaller, same shape, inst
 import os
 
 try:
+    from . import cf_ladder
     from .holds import hold_path
     from .policy import audio_ticks, legal_length, video_steps
 except ImportError:
+    import cf_ladder
     from holds import hold_path
     from policy import audio_ticks, legal_length, video_steps
 
 LOADER = "700"
-# The sigmas the redraw runs (the standard draft redraws 1024 -> 1472 from 0.42 in one step, cf_studio.STANDARD_TAIL;
-# a final's own refine runs three steps from 0.675, project.REFINE_TAIL). Flicker stayed at the draft's level for all three.
-TAIL = "0.6, 0.3, 0.0"   # two steps: SH030 trial 2026-11-27, more knit and skin texture than 0.42, the face kept; 0.675 smoothed skin
-WHICH = "final"     # start from the draft as it was shown (its refined 1472x832 latent)
+# The sigmas the redraw runs: the one video ladder's 2K redraw (native-workflows/video-tiers.json,), the same
+# as Create Video's 2K and a fresh final's. Until 2026-12-05 this route ran "0.6, 0.3, 0.0" from a 1472x832 draft
+# (SH030 trial 2026-11-27); the A/B of the two redraws is.
+TAIL = cf_ladder.REDRAW_SIGMAS
+WHICH = "final"     # start from the draft as it was shown (a refined take's redrawn latent; a ladder draft has only "video")
 COMPARED = ("action", "camera", "speaker", "dialogue", "sound", "music", "cast")
 
 
@@ -68,13 +71,18 @@ def used_end(project, clip_id):
             end = max(end, int(item.get("out") or 0))
     nests = {n.get("id"): n for n in project.get("cf_nests") or []}
     for use in project.get("cf_nest_uses") or []:
+        use_in, use_out = int(use.get("in") or 0), int(use.get("out") or 0)
         for item in (nests.get(use.get("nest")) or {}).get("items") or []:
             if item.get("clip") != clip_id:
                 continue
-            length = int(item["out"]) - int(item["in"])
-            shown = min(length, int(use.get("out") or 0) - int(item.get("start") or 0))
-            if shown > max(0, int(use.get("in") or 0) - int(item.get("start") or 0)):
-                end = max(end, int(item["in"]) + shown)
+            speed = float(item.get("speed") or 1.0)
+            tl_len = max(1, int(round((int(item["out"]) - int(item["in"])) / speed)))
+            i_start = int(item.get("start") or 0)
+            vis_start = max(0, use_in - i_start)
+            vis_end = min(tl_len, use_out - i_start)
+            if vis_end > vis_start:
+                used_out = min(int(item["out"]), int(item["in"]) + int(round(vis_end * speed)))
+                end = max(end, used_out)
     return end
 
 
@@ -129,20 +137,26 @@ def fit_fresh(graph, project, clip):
     fitted to the card the same way, when its end holds nothing: no pinned last frame, and not a clip that extends
     backwards or bridges into the next (their held frames are at the end). An extension forwards keeps at least the
     frames it holds from its source. Refused only when it still does not fit (user 2026-11-30: heist v11 D1, an
-    extension, trimmed and nested, was refused)."""
+    extension, trimmed and nested, was refused).
+
+    A clip whose end is held (a bridge, a backwards extension, a pinned last frame) keeps its whole length and is only
+    drawn a little smaller, same shape; Export scales it (user 2026-12-06 on "Bridge from SA is 8.0 s: a final fits the
+    GPU up to 4.7 s ... Trim the clip": "as a user you just want it to work", find a smarter way without telling)."""
     name = clip.get("name") or "this clip"
     link = clip.get("link") or {}
-    if "80" in graph and "82" in graph and not clip.get("last") and link.get("mode") in (None, "extend_after"):
+    if "80" in graph and "82" in graph:
         size = graph["80"]["inputs"]
         total = int(size.get("length") or 0)
-        frames = window(used_end(project, clip["id"]), total) if total else 0
-        held = int(link.get("hold") or 0)
-        if frames and frames < held:
-            frames = window(held, total)
-        if frames:
+        frames = total
+        if total and not clip.get("last") and link.get("mode") in (None, "extend_after"):
+            frames = window(used_end(project, clip["id"]), total)
+            held = int(link.get("hold") or 0)
+            if frames < held:
+                frames = window(held, total)
             for key in ("10", "80"):
                 if key in graph:
                     graph[key]["inputs"]["length"] = frames
+        if frames:
             width, height = fit(frames, int(size.get("width") or 0), int(size.get("height") or 0))
             graph["80"]["inputs"].update({"width": width, "height": height})
             graph["82"]["inputs"].update({"width": width, "height": height})

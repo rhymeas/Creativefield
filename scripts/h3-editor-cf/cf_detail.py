@@ -18,11 +18,22 @@ PLACES = (
 NEEDS = ("frames", "reference", "model", "clip", "vae", "audio_vae", "sampler")
 
 
+_TPL_CACHE = {}
+
+
 def template():
     for path in PLACES:
-        if os.path.exists(path):
-            with open(path, encoding="utf-8") as f:
-                return json.load(f)
+        try:
+            mtime = os.stat(path).st_mtime_ns
+        except OSError:
+            continue
+        hit = _TPL_CACHE.get(path)
+        if hit and hit[0] == mtime:
+            return hit[1]
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        _TPL_CACHE[path] = (mtime, data)
+        return data
     raise FileNotFoundError("the Detail pass definition (creativefield_detail_pass/segment.api.json) is not installed")
 
 
@@ -40,8 +51,8 @@ def segment(bind, prompt, seed):
             return prompt + value[len("$prompt"):]
         return value
 
-    return {key: {"class_type": node["class_type"], "inputs": {k: fill(v) for k, v in node["inputs"].items()}}
-            for key, node in copy.deepcopy(template()).items() if not key.startswith("_")}
+    return {key: {"class_type": node["class_type"], "inputs": {k: fill(copy.deepcopy(v)) for k, v in node["inputs"].items()}}
+            for key, node in template().items() if not key.startswith("_")}
 
 
 def apply(graph, quality):

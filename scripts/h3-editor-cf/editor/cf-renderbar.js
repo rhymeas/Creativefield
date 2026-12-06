@@ -1,29 +1,22 @@
-// CreativeField: the shot's render controls sit on the play controls' line (user 2026-11-30: "the models and,
-// important, the sound toggle and Render draft and Render final should be sticky ... on the same line as play and
-// pause, so it is not so high ... play and pause must stay centred").
-//   - The editor draws them as the right panel's footer (.inspector-foot: No sound, Render draft, Render final, and the
-//     upscale model, detail and Upscale). Each footer it draws is moved, with its listeners, into a bar laid over the
-//     play row: the upscale controls at its left edge, sound and render at its right edge, play and pause in the
-//     middle as before. In a narrow viewer the bar goes below the play controls instead of covering them (theme).
-//   - The No sound tick shows as a switch with a speaker: "Sound", or "No sound" when it is ticked. The tick itself
-//     stays, so the editor reads and sets it as before.
-//   - When the panel is drawn without a footer (Project, Timeline, nothing chosen), the bar empties.
-// States of the bar: empty -> the chosen shot's controls -> empty again.
-
-let bar = null;
+// CreativeField: the shot's render controls in the right panel's sticky footer.
+//   - 2026-11-30 to 2026-12-05 they sat on the play row; user 2026-12-05: "move the render button to the right, sticky
+//     where the right side panel sits". The editor keeps .inspector-foot sticky at the panel's bottom.
+//   - User 2026-12-05: "bring Sound, 4K and Upscale into one setting that sits where Sound sits now; it opens a small
+//     popup with an arrow pointing at it with these settings in it, so the render buttons can get a little bigger, with
+//     'Clip:' before them". The footer the editor draws (.inspector-foot: .actions with No sound, Render draft, Render
+//     final, then .upscale-row with the upscaler, detail and Upscale 2x) is rearranged, its elements moved with their
+//     listeners, so the editor reads and drives them as before:
+//       row:   [settings]  Clip:  [Render draft] [Render final]
+//       popup: Sound switch, upscaler, detail, Upscale 2x (the upscale row exists for finals only)
+//   - The No sound tick shows as a switch with a speaker: "Sound", or "No sound" when it is ticked. The settings
+//     button shows the crossed speaker while No sound is set, so a silent render is never a surprise.
+// Popup states: closed -> open (settings click) -> closed (settings click, Escape, a click outside). The panel is
+// redrawn whole and often; an open popup opens again in the new footer.
 
 const SPEAKER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path class="wave" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="cross" d="M16 9.5l5 5M21 9.5l-5 5"/></svg>';
+const SLIDERS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>';
 
-function holder() {
-  if (bar?.isConnected) return bar;
-  const transport = document.querySelector(".stage > .transport");
-  if (!transport) return null;
-  bar = document.createElement("div");
-  bar.id = "cfRenderBar";
-  bar.className = "cf-renderbar";
-  transport.append(bar);
-  return bar;
-}
+let popupOpen = false;
 
 /** The No sound tick as a switch: its words and icon follow the tick. */
 function soundSwitch(foot) {
@@ -40,33 +33,63 @@ function soundSwitch(foot) {
     label.classList.toggle("off", tick.checked);
     words.textContent = tick.checked ? "No sound" : "Sound";
     label.title = tick.checked ? "Renders without sound. Click to render with sound" : "Renders with sound. Click for a silent clip";
+    foot.querySelector(".cf-clip-settings")?.classList.toggle("silent", tick.checked);
   };
   tick.addEventListener("change", show);
   show();
 }
 
-/** Over the play row when its groups clear the play controls, else on a line of its own below them. */
-function fit() {
-  if (!bar?.isConnected || bar.hidden) return;
-  bar.classList.remove("stacked");
-  const play = [...bar.parentElement.children].filter((el) => el !== bar).map((el) => el.getBoundingClientRect()).filter((r) => r.width);
-  if (!play.length) return;
-  const left = Math.min(...play.map((r) => r.left)) - 12, right = Math.max(...play.map((r) => r.right)) + 12;
-  const parts = [...bar.querySelectorAll(".inspector-foot > *")].map((el) => el.getBoundingClientRect()).filter((r) => r.width);
-  if (parts.some((r) => r.left < right && r.right > left)) bar.classList.add("stacked");
+function setOpen(foot, open) {
+  popupOpen = open;
+  const popup = foot.querySelector(".cf-clip-popup");
+  const button = foot.querySelector(".cf-clip-settings");
+  if (!popup || !button) return;
+  popup.hidden = !open;
+  button.setAttribute("aria-expanded", String(open));
+  button.classList.toggle("on", open);
 }
 
-function move() {
-  const body = document.getElementById("inspBody");
-  const into = holder();
-  if (!body || !into) return;
-  const foot = body.querySelector(":scope > .inspector-foot");
-  if (foot) {
-    soundSwitch(foot);
-    into.replaceChildren(foot);
-  } else into.replaceChildren();
-  into.hidden = !into.firstChild;
-  fit();
+/** Settings button and popup, and "Clip:" before the render buttons. Runs once per footer the editor draws. */
+function arrange(foot) {
+  if (foot.dataset.cfArranged) return;
+  const row = foot.querySelector(":scope > .actions:not(.upscale-row)");
+  const sound = foot.querySelector(".cf-nosound");
+  if (!row || !sound) return;
+  foot.dataset.cfArranged = "1";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "quiet cf-clip-settings";
+  button.title = "Sound and upscale for this clip";
+  button.setAttribute("aria-label", "Clip settings: sound and upscale");
+  button.setAttribute("aria-haspopup", "dialog");
+  button.innerHTML = '<i class="cf-settings-icon">' + SLIDERS + '</i><i class="cf-silent-icon">' + SPEAKER + "</i>";
+  const popup = document.createElement("div");
+  popup.className = "cf-clip-popup";
+  popup.setAttribute("role", "dialog");
+  popup.setAttribute("aria-label", "Clip settings");
+  popup.hidden = true;
+  popup.append(sound);
+  const upscale = foot.querySelector(":scope > .upscale-row");
+  if (upscale) popup.append(upscale);
+  const label = document.createElement("span");
+  label.className = "cf-foot-label";
+  label.textContent = "Clip:";
+  row.prepend(button, label);
+  foot.append(popup);
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setOpen(foot, popup.hidden);
+  });
+  popup.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") { event.stopPropagation(); setOpen(foot, false); button.focus(); }
+  });
+  soundSwitch(foot);
+  setOpen(foot, popupOpen);
+}
+
+function dress() {
+  const foot = document.querySelector("#inspBody > .inspector-foot");
+  if (foot) arrange(foot);
 }
 
 if (typeof document !== "undefined" && !globalThis.__cfRenderBar) {
@@ -75,15 +98,15 @@ if (typeof document !== "undefined" && !globalThis.__cfRenderBar) {
   const watch = () => {
     const body = document.getElementById("inspBody");
     if (!body) return setTimeout(watch, 200);
-    // A redraw adds the panel's own elements. Taking the footer out (move itself) only removes one, and the side boxes
-    // put between the sections (cf-dock.js) are not a redraw either: neither changes anything here.
-    const box = (n) => n.nodeType === 1 && (n.classList.contains("cf-card") || n.classList.contains("cf-group"));
-    new MutationObserver((records) => {
-      if (records.some((r) => [...r.addedNodes].some((n) => !box(n)))) move();
-    }).observe(body, { childList: true });
-    move();
-    const row = document.querySelector(".stage > .transport");
-    if (row) new ResizeObserver(fit).observe(row.parentElement);   // a wider or narrower viewer measures again
+    new MutationObserver(dress).observe(body, { childList: true });
+    dress();
   };
   watch();
+  // A click outside the popup, or anywhere once the panel shows no footer, closes it.
+  document.addEventListener("pointerdown", (event) => {
+    const foot = document.querySelector("#inspBody > .inspector-foot");
+    if (!popupOpen || event.target.closest?.(".cf-clip-popup, .cf-clip-settings")) return;
+    if (foot) setOpen(foot, false);
+    else popupOpen = false;
+  }, true);
 }

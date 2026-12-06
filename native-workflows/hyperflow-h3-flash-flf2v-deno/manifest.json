@@ -2,6 +2,7 @@
   "schemaVersion": 2,
   "id": "hyperflow-h3-flash-flf2v-deno",
   "version": "0.4.0",
+  "graphBuilder": "hyperflow_first_last_finish_v1",
   "title": "HyperFlow H3 Flash first and last frame with Deno",
   "category": "i2v",
   "description": "Finish a first-and-last-frame HyperFlow video with the reviewed Deno tiled sampler.",
@@ -156,6 +157,7 @@
     "maxSeconds": 15,
     "sourceTimed": false
   },
+  "videoLadder": true,
   "resolutions": {
     "portrait": {
       "width": 576,

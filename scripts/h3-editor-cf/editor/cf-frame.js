@@ -28,7 +28,9 @@ const STORE = "cf.frame.model";
 // The app's toe curve (server/still-tone.ts STILL_TONE_FILTER), on RGB only: black stays dark, shadows open, mid-tones
 // and highlights as made. Its toe slope is under 1, so 8 bits are enough and nothing posterises.
 const CURVE = [[0, 0.035], [0.08, 0.11], [0.25, 0.265], [0.5, 0.5], [0.75, 0.75], [1, 1]];
+let _toneTable = null;
 export function toneTable() {
+  if (_toneTable) return _toneTable;
   const table = new Uint8ClampedArray(256);
   for (let i = 0; i < 256; i++) {
     const x = i / 255;
@@ -36,7 +38,7 @@ export function toneTable() {
     const [[x0, y0], [x1, y1]] = [CURVE[k - 1], CURVE[k]];
     table[i] = Math.round((y0 + (y1 - y0) * (x - x0) / (x1 - x0)) * 255);
   }
-  return table;
+  return (_toneTable = table);
 }
 
 // Colour kept natural (user 2026-11-27: "colors are waaaay too crazy", an oversaturated stock look). Measured as chroma,
@@ -47,15 +49,22 @@ export const CALM = 0.125;
 export function calm(px) {
   let sum = 0, n = 0;
   for (let i = 0; i < px.length; i += 16) {   // every 4th pixel is enough to measure
-    sum += (Math.max(px[i], px[i + 1], px[i + 2]) - Math.min(px[i], px[i + 1], px[i + 2])) / 255;
+    const r = px[i], g = px[i + 1], b = px[i + 2];
+    const hi = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    const lo = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    sum += (hi - lo) / 255;
     n++;
   }
   const mean = n ? sum / n : 0;
   const keep = mean > CALM ? Math.max(0.5, CALM / mean) : 1;
   if (keep < 1) {
+    const comp = 1 - keep;
     for (let i = 0; i < px.length; i += 4) {
-      const grey = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
-      for (let c = 0; c < 3; c++) px[i + c] = Math.round(grey + (px[i + c] - grey) * keep);
+      const r = px[i], g = px[i + 1], b = px[i + 2];
+      const grey = (0.299 * r + 0.587 * g + 0.114 * b) * comp;
+      px[i] = Math.round(grey + r * keep);
+      px[i + 1] = Math.round(grey + g * keep);
+      px[i + 2] = Math.round(grey + b * keep);
     }
   }
   return { mean, keep };
@@ -71,7 +80,7 @@ async function opened(blob, tone = true) {
   const data = g.getImageData(0, 0, canvas.width, canvas.height);
   const px = data.data;
   let black = 0;
-  for (let i = 0; i < px.length; i += 4) if (0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2] <= 15) black++;
+  for (let i = 0; i < px.length; i += 4) if ((77 * px[i] + 150 * px[i + 1] + 29 * px[i + 2]) <= 15 * 256) black++;
   const crushed = tone && black / (px.length / 4) >= 0.015;   // the app's threshold: only crushed pictures are opened
   if (crushed) {
     const table = toneTable();

@@ -32,13 +32,17 @@ export function offered(before, after, project) {
   return !(before.cf_nest && after.cf_nest && before.cf_nest.use === after.cf_nest.use);
 }
 
+let cutCache = [], activeCut = null;
+
 /** The marker for one cut, placed by the editor's renderTimeline. */
 export function mark(before, after, px) {
   if (!editor || !offered(before, after, t().state.project)) return [];
   const at = t().itemEnd(before);
+  const left = px(at);
   const cut = document.createElement("div");
   cut.className = "cf-cut-plus";
-  cut.style.left = px(at) + "px";
+  cut.style.left = left + "px";
+  cut.dataset.cfLeft = String(left);
   const plus = document.createElement("button");
   plus.type = "button";
   const names = t().clipOf(before.clip)?.name + " and " + t().clipOf(after.clip)?.name;
@@ -67,18 +71,33 @@ function rows(before, after) {
   return out;
 }
 
-// The line and + of the cut nearest the pointer, while it is over Picture 1.
+// The line and + of the cut nearest the pointer, while it is over Picture 1 (binary search over sorted cuts).
 function near(event) {
   const lane = document.getElementById("laneV");
-  if (!lane) return;
-  const inside = lane.contains(event.target) && !event.buttons;
-  let best = null, gap = NEAR;
-  for (const cut of lane.querySelectorAll(".cf-cut-plus")) {
-    const d = inside ? Math.abs(cut.getBoundingClientRect().left + cut.offsetWidth / 2 - event.clientX) : Infinity;
-    if (d <= gap) [best, gap] = [cut, d];
+  if (!lane || !lane.contains(event.target) || event.buttons) {
+    if (activeCut) { activeCut.classList.remove("near"); activeCut = null; }
+    return;
   }
-  for (const cut of lane.querySelectorAll(".cf-cut-plus.near")) if (cut !== best) cut.classList.remove("near");
-  best?.classList.add("near");
+  const cuts = lane.querySelectorAll(".cf-cut-plus");
+  if (!cuts.length) return;
+  if (cutCache.length !== cuts.length || cutCache[0]?.el !== cuts[0]) {
+    cutCache = [...cuts].map((el) => ({ el, x: parseFloat(el.dataset.cfLeft || el.style.left) || 0 })).sort((a, b) => a.x - b.x);
+  }
+  const localX = event.clientX - lane.getBoundingClientRect().left;
+  let lo = 0, hi = cutCache.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (cutCache[mid].x < localX) lo = mid + 1; else hi = mid; }
+  let best = null, gap = NEAR;
+  for (const idx of [lo - 1, lo]) {
+    const entry = cutCache[idx];
+    if (!entry) continue;
+    const d = Math.abs(entry.x - localX);
+    if (d <= gap) { best = entry.el; gap = d; }
+  }
+  if (activeCut !== best) {
+    activeCut?.classList.remove("near");
+    best?.classList.add("near");
+    activeCut = best;
+  }
 }
 
 if (typeof document !== "undefined" && !globalThis.__cfCutPlus) {

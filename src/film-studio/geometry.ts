@@ -117,47 +117,100 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-const pointAt = (points: Float32Array, index: number): Vec3 => [points[index * 3], points[index * 3 + 1], points[index * 3 + 2]];
-
 /** Camera-space samples that can plausibly be part of a floor: in front of the camera, finite, not absurdly far. */
-function floorCandidates(points: Float32Array, maxPoints: number): {indices: number[]; stride: number} {
+type CandidatePool = {
+  n: number;
+  indices: Int32Array;
+  xs: Float32Array;
+  ys: Float32Array;
+  zs: Float32Array;
+};
+
+function floorCandidates(points: Float32Array, maxPoints: number): CandidatePool {
   const total = Math.floor(points.length / 3);
-  const indices: number[] = [];
+  const rawIndices: number[] = [];
   for (let index = 0; index < total; index++) {
-    const x = points[index * 3];
-    const y = points[index * 3 + 1];
-    const z = points[index * 3 + 2];
+    const base = index * 3;
+    const x = points[base];
+    const y = points[base + 1];
+    const z = points[base + 2];
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
     if (z < 0.15 || z > 80 || Math.abs(x) > 80 || Math.abs(y) > 40) continue;
-    indices.push(index);
+    rawIndices.push(index);
   }
-  const stride = Math.max(1, Math.ceil(indices.length / Math.max(1, maxPoints)));
-  return {indices: stride > 1 ? indices.filter((_, order) => order % stride === 0) : indices, stride};
+  const stride = Math.max(1, Math.ceil(rawIndices.length / Math.max(1, maxPoints)));
+  const n = stride > 1 ? Math.ceil(rawIndices.length / stride) : rawIndices.length;
+  const indices = new Int32Array(n);
+  const xs = new Float32Array(n);
+  const ys = new Float32Array(n);
+  const zs = new Float32Array(n);
+  for (let out = 0; out < n; out++) {
+    const idx = rawIndices[out * stride];
+    const base = idx * 3;
+    indices[out] = idx;
+    xs[out] = points[base];
+    ys[out] = points[base + 1];
+    zs[out] = points[base + 2];
+  }
+  return {n, indices, xs, ys, zs};
 }
 
 /** Plane through three points, oriented up and normalised; null for degenerate samples. */
-function planeThrough(a: Vec3, b: Vec3, c: Vec3): {normal: Vec3; offsetM: number} | null {
-  let normal = normalize(cross(sub(b, a), sub(c, a)));
-  if (length(normal) < 0.5) return null;
+function planeThroughCoords(
+  ax: number, ay: number, az: number,
+  bx: number, by: number, bz: number,
+  cx: number, cy: number, cz: number,
+): {normal: Vec3; offsetM: number} | null {
+  const ux = bx - ax, uy = by - ay, uz = bz - az;
+  const vx = cx - ax, vy = cy - ay, vz = cz - az;
+  let nx = uy * vz - uz * vy;
+  let ny = uz * vx - ux * vz;
+  let nz = ux * vy - uy * vx;
+  const norm = Math.sqrt(nx * nx + ny * ny + nz * nz);
+  if (norm < 1e-8) return null;
+  nx /= norm; ny /= norm; nz /= norm;
   // A floor normal points up; in camera space "up" is -Y.
-  if (normal[1] > 0) normal = scale(normal, -1);
-  if (normal[1] > -0.5) return null; // steeper than 60 deg of camera pitch is not a floor
-  const offsetM = -dot(normal, a);
+  if (ny > 0) { nx = -nx; ny = -ny; nz = -nz; }
+  if (ny > -0.5) return null; // steeper than 60 deg of camera pitch is not a floor
+  const offsetM = -(nx * ax + ny * ay + nz * az);
   if (offsetM < 0.35 || offsetM > 9) return null; // camera height plausibility
-  return {normal, offsetM};
+  return {normal: [nx, ny, nz], offsetM};
 }
 
-function countInliers(points: Float32Array, indices: number[], normal: Vec3, offsetM: number, maxDistanceM: number): {count: number; squared: number; inliers: number[]} {
-  const inliers: number[] = [];
+/** Allocation-free inlier scorer with strict early-abandon when it cannot tie bestCount. */
+function scorePlane(
+  pool: CandidatePool,
+  nx: number,
+  ny: number,
+  nz: number,
+  offsetM: number,
+  maxDistanceM: number,
+  bestCount: number,
+): {count: number; squared: number} | null {
+  const {n, xs, ys, zs} = pool;
+  let count = 0;
   let squared = 0;
-  for (const index of indices) {
-    const residual = dot(normal, pointAt(points, index)) + offsetM;
+  for (let i = 0; i < n; i++) {
+    const residual = nx * xs[i] + ny * ys[i] + nz * zs[i] + offsetM;
     if (Math.abs(residual) <= maxDistanceM) {
-      inliers.push(index);
+      count += 1;
       squared += residual * residual;
+    } else if (count + (n - 1 - i) < bestCount) {
+      return null;
     }
   }
-  return {count: inliers.length, squared, inliers};
+  return {count, squared};
+}
+
+function collectInliers(pool: CandidatePool, normal: Vec3, offsetM: number, maxDistanceM: number): number[] {
+  const [nx, ny, nz] = normal;
+  const {n, indices, xs, ys, zs} = pool;
+  const inliers: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const residual = nx * xs[i] + ny * ys[i] + nz * zs[i] + offsetM;
+    if (Math.abs(residual) <= maxDistanceM) inliers.push(indices[i]);
+  }
+  return inliers;
 }
 
 /** Smallest-eigenvalue eigenvector of a symmetric 3x3 matrix (Jacobi rotations). */
@@ -254,34 +307,37 @@ export function fitFloorPlane(points: Float32Array, options: FloorOptions = {}):
   const iterations = options.iterations ?? 256;
   const seed = options.seed ?? 0x5eed1234;
   const minInliers = options.minInliers ?? 40;
-  const {indices} = floorCandidates(points, options.maxPoints ?? 60_000);
-  if (indices.length < Math.max(3, minInliers)) return null;
+  const pool = floorCandidates(points, options.maxPoints ?? 60_000);
+  const {n, xs, ys, zs} = pool;
+  if (n < Math.max(3, minInliers)) return null;
   const random = mulberry32(seed);
-  let best: {normal: Vec3; offsetM: number; inliers: number[]; squared: number} | null = null;
+  let best: {normal: Vec3; offsetM: number; count: number; squared: number} | null = null;
   for (let iteration = 0; iteration < iterations; iteration++) {
-    const a = indices[Math.floor(random() * indices.length)];
-    const b = indices[Math.floor(random() * indices.length)];
-    const c = indices[Math.floor(random() * indices.length)];
+    const a = Math.floor(random() * n);
+    const b = Math.floor(random() * n);
+    const c = Math.floor(random() * n);
     if (a === b || b === c || a === c) continue;
-    const plane = planeThrough(pointAt(points, a), pointAt(points, b), pointAt(points, c));
+    const plane = planeThroughCoords(xs[a], ys[a], zs[a], xs[b], ys[b], zs[b], xs[c], ys[c], zs[c]);
     if (!plane) continue;
-    const inlierInfo = countInliers(points, indices, plane.normal, plane.offsetM, maxDistanceM);
-    if (!best || inlierInfo.count > best.inliers.length || (inlierInfo.count === best.inliers.length && inlierInfo.squared < best.squared)) {
-      best = {...plane, inliers: inlierInfo.inliers, squared: inlierInfo.squared};
+    const info = scorePlane(pool, plane.normal[0], plane.normal[1], plane.normal[2], plane.offsetM, maxDistanceM, best ? best.count : 0);
+    if (!info) continue;
+    if (!best || info.count > best.count || (info.count === best.count && info.squared < best.squared)) {
+      best = {normal: plane.normal, offsetM: plane.offsetM, count: info.count, squared: info.squared};
     }
   }
-  if (!best || best.inliers.length < minInliers) return null;
-  const refined = refinePlane(points, best.inliers) ?? {normal: best.normal, offsetM: best.offsetM};
+  if (!best || best.count < minInliers) return null;
+  const winnerInliers = collectInliers(pool, best.normal, best.offsetM, maxDistanceM);
+  const refined = refinePlane(points, winnerInliers) ?? {normal: best.normal, offsetM: best.offsetM};
   if (refined.normal[1] > -0.2 || refined.offsetM <= 0.2 || refined.offsetM > 9) return null;
   // Recount against the refined plane so inliers/confidence describe the returned plane.
-  const final = countInliers(points, indices, refined.normal, refined.offsetM, maxDistanceM);
-  if (final.count < minInliers) return null;
+  const final = scorePlane(pool, refined.normal[0], refined.normal[1], refined.normal[2], refined.offsetM, maxDistanceM, minInliers);
+  if (!final || final.count < minInliers) return null;
   return {
     normal: refined.normal,
     offsetM: refined.offsetM,
     inliers: final.count,
-    confidence: clamp(final.count / indices.length, 0, 1),
-    candidateCount: indices.length,
+    confidence: clamp(final.count / n, 0, 1),
+    candidateCount: n,
     rmsM: Math.sqrt(final.squared / Math.max(1, final.count)),
   };
 }
@@ -339,9 +395,8 @@ export function sceneBasis(floor: Pick<FloorPlane, "normal">): SceneBasis {
   const cameraForward: Vec3 = [0, 0, 1];
   let forward = normalize(sub(cameraForward, scale(up, dot(cameraForward, up))));
   if (length(forward) < 0.5) {
-    // Camera pointing straight down/up: any consistent direction works, pick +Z.
-    forward = normalize(sub([0, 0, 1], scale(up, dot([0, 0, 1], up)))) as Vec3;
-    if (length(forward) < 0.5) forward = [1, 0, 0];
+    // Camera pointing straight down/up: any consistent direction works, pick +X.
+    forward = [1, 0, 0];
   }
   // Stage +x is the stage camera's LEFT: a camera looking along +z with +y up (three.js) has its
   // screen right at -x. So image right maps to -x; forward x up gave +x and mirrored every
@@ -560,16 +615,39 @@ export function personHeightFromMaskTop(
   const rootPoint = cameraPointFromScene(floor, basis, root.xM, root.zM);
   const minM = options.minM ?? 0.4;
   const maxM = options.maxM ?? 2.6;
-  const stepM = options.stepM ?? 0.005;
+  if (!(maxM >= minM)) return null;
+  const u = basis.up;
+  const u0 = topPixel.px - (intrinsics.width / 2 - 0.5);
+  const v0 = topPixel.py - (intrinsics.height / 2 - 0.5);
+  const a1 = intrinsics.fxPx * rootPoint[0] - u0 * rootPoint[2];
+  const b1 = intrinsics.fxPx * u[0] - u0 * u[2];
+  const a2 = intrinsics.fyPx * rootPoint[1] - v0 * rootPoint[2];
+  const b2 = intrinsics.fyPx * u[1] - v0 * u[2];
+  const c = rootPoint[2];
+  const d = u[2];
+  const p1 = b1 * c - a1 * d;
+  const p2 = b2 * c - a2 * d;
+  const denom = p1 * b1 + p2 * b2;
+  const candidates: number[] = [minM, maxM];
+  if (Math.abs(denom) > 1e-12) {
+    const crit = -(p1 * a1 + p2 * a2) / denom;
+    if (crit > minM && crit < maxM) candidates.push(crit);
+  }
+  if (Math.abs(d) > 1e-12) {
+    const edge = (1e-4 + 1e-6 - c) / d;
+    if (edge > minM && edge < maxM) candidates.push(edge);
+  }
   let bestHeight = Number.NaN;
   let bestSquared = Number.POSITIVE_INFINITY;
-  for (let height = minM; height <= maxM + EPSILON; height += stepM) {
-    const projected = projectToPixel(intrinsics, add(rootPoint, scale(basis.up, height)));
-    if (!projected) continue;
-    const squared = (projected.px - topPixel.px) ** 2 + (projected.py - topPixel.py) ** 2;
-    if (squared < bestSquared) {
-      bestSquared = squared;
-      bestHeight = height;
+  for (const h of candidates) {
+    const z = c + d * h;
+    if (z <= 1e-4) continue;
+    const ex = (a1 + b1 * h) / z;
+    const ey = (a2 + b2 * h) / z;
+    const sq = ex * ex + ey * ey;
+    if (sq < bestSquared) {
+      bestSquared = sq;
+      bestHeight = h;
     }
   }
   return Number.isFinite(bestHeight) ? bestHeight : null;
@@ -681,39 +759,24 @@ const round2 = (value: number): number => Math.round(value * 100) / 100;
  * x-runs merged, then z-runs merged, implausible cells dropped, person footprints cleared,
  * capped and sorted deterministically. Pure: the same points always give the same blocks.
  */
-export function voxelizeStagePoints(points: ArrayLike<number>, options: SceneVoxelOptions = {}): SceneBlock[] {
-  const voxel = Math.max(0.1, options.voxelSizeM ?? 0.5);
-  const minPoints = Math.max(1, Math.round(options.minPointsPerCell ?? 15));
-  const maxBlocks = Math.max(1, Math.round(options.maxBlocks ?? 200));
-  const yMin = options.yMinM ?? -0.4;
-  const yMax = options.yMaxM ?? 4;
-  const zMin = options.zMinM ?? 0.3;
-  const zMax = options.zMaxM ?? 30;
-  const xMax = options.xMaxAbsM ?? 25;
-  type Cell = {ix: number; iy: number; iz: number; count: number};
-  const cells = new Map<string, Cell>();
-  const count = Math.floor(points.length / 3);
-  for (let index = 0; index < count; index++) {
-    const x = points[index * 3];
-    const y = points[index * 3 + 1];
-    const z = points[index * 3 + 2];
-    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
-    if (y < yMin || y > yMax || z < zMin || z > zMax || Math.abs(x) > xMax) continue;
-    const ix = Math.floor(x / voxel);
-    const iy = Math.floor(y / voxel);
-    const iz = Math.floor(z / voxel);
-    const key = `${ix}|${iy}|${iz}`;
-    const cell = cells.get(key);
-    if (cell) cell.count += 1;
-    else cells.set(key, {ix, iy, iz, count: 1});
-  }
+type VoxelKey = number | string;
+const voxKey = (ix: number, iy: number, iz: number): VoxelKey =>
+  ix >= -512 && ix < 512 && iy >= -512 && iy < 512 && iz >= -512 && iz < 512
+    ? ((ix + 512) | ((iy + 512) << 10) | ((iz + 512) << 20))
+    : `${ix}|${iy}|${iz}`;
+const key2 = (a: number, b: number): VoxelKey =>
+  a >= -16384 && a < 16384 && b >= -16384 && b < 16384 ? (a + 16384) * 32768 + (b + 16384) : `${a}|${b}`;
+
+type VoxelCell = {ix: number; iy: number; iz: number; count: number};
+
+function mergeVoxelCells(cells: Map<VoxelKey, VoxelCell>, voxel: number, minPoints: number, maxBlocks: number, options: SceneVoxelOptions): SceneBlock[] {
   if (cells.size === 0) return [];
   // 1. Merge runs along x (same y/z row).
   type Box = {ix0: number; ix1: number; iy: number; iz0: number; iz1: number; count: number};
-  const rows = new Map<string, Cell[]>();
+  const rows = new Map<VoxelKey, VoxelCell[]>();
   for (const cell of cells.values()) {
     if (cell.count < minPoints) continue;
-    const key = `${cell.iy}|${cell.iz}`;
+    const key = key2(cell.iy, cell.iz);
     const row = rows.get(key);
     if (row) row.push(cell);
     else rows.set(key, [cell]);
@@ -740,9 +803,9 @@ export function voxelizeStagePoints(points: ArrayLike<number>, options: SceneVox
     flush();
   }
   // 2. Merge runs along z (same y and same x span).
-  const zGroups = new Map<string, Box[]>();
+  const zGroups = new Map<VoxelKey, Box[]>();
   for (const box of xBoxes) {
-    const key = `${box.iy}|${box.ix0}|${box.ix1}`;
+    const key = voxKey(box.iy, box.ix0, box.ix1);
     const group = zGroups.get(key);
     if (group) group.push(box);
     else zGroups.set(key, [box]);
@@ -763,8 +826,7 @@ export function voxelizeStagePoints(points: ArrayLike<number>, options: SceneVox
     }
     merged.push(current);
   }
-  // 2b. Merge runs along y (same x and z span): a wall becomes one column, not a stack of slabs,
-  //     so the block budget covers the whole set instead of a few layers of it.
+  // 2b. Merge runs along y (same x and z span): a wall becomes one column, not a stack of slabs.
   type Column = {ix0: number; ix1: number; iy0: number; iy1: number; iz0: number; iz1: number; count: number};
   const yGroups = new Map<string, Box[]>();
   for (const box of merged) {
@@ -791,32 +853,36 @@ export function voxelizeStagePoints(points: ArrayLike<number>, options: SceneVox
   }
   // 3. Blocks, with person clearance and labels.
   const clearance = Math.max(0, options.personClearanceM ?? 0.4);
+  const roots = options.personRoots ?? [];
   const blocks: Array<SceneBlock & {pointCount: number}> = [];
   for (const box of columns) {
     const sizeX = (box.ix1 - box.ix0 + 1) * voxel;
     const sizeY = (box.iy1 - box.iy0 + 1) * voxel;
     const sizeZ = (box.iz1 - box.iz0 + 1) * voxel;
-    const centre: [number, number, number] = [
-      (box.ix0 + (box.ix1 - box.ix0 + 1) / 2) * voxel,
-      box.iy0 * voxel + sizeY / 2,
-      (box.iz0 + (box.iz1 - box.iz0 + 1) / 2) * voxel,
-    ];
+    const cx = (box.ix0 + (box.ix1 - box.ix0 + 1) / 2) * voxel;
+    const cy = box.iy0 * voxel + sizeY / 2;
+    const cz = (box.iz0 + (box.iz1 - box.iz0 + 1) / 2) * voxel;
     const boxY0 = box.iy0 * voxel;
     const boxY1 = boxY0 + sizeY;
-    const coversPerson = (options.personRoots ?? []).some((root) => {
-      if (!(boxY1 > 0 && boxY0 < 2.2)) return false;
+    let coversPerson = false;
+    if (roots.length && boxY1 > 0 && boxY0 < 2.2) {
       const reach = clearance + Math.max(sizeX, sizeZ) / 2;
-      return Math.hypot(centre[0] - root.xM, centre[2] - root.zM) < reach;
-    });
+      const reachSq = reach * reach;
+      for (const root of roots) {
+        const dx = cx - root.xM;
+        const dz = cz - root.zM;
+        if (dx * dx + dz * dz < reachSq) { coversPerson = true; break; }
+      }
+    }
     if (coversPerson) continue;
     let kind: NonNullable<SceneBlock["kind"]> = "object";
-    if (centre[1] - sizeY / 2 <= 0.3 && sizeY <= 0.6) kind = "ground";
+    if (cy - sizeY / 2 <= 0.3 && sizeY <= 0.6) kind = "ground";
     else if (sizeY >= 1.2 && sizeY > Math.max(sizeX, sizeZ)) kind = "wall";
-    else if (options.subjectDistanceM !== undefined && centre[2] > options.subjectDistanceM + 0.5) kind = "background";
+    else if (options.subjectDistanceM !== undefined && cz > options.subjectDistanceM + 0.5) kind = "background";
     blocks.push({
-      xM: round2(centre[0]),
-      yM: round2(centre[1]),
-      zM: round2(centre[2]),
+      xM: round2(cx),
+      yM: round2(cy),
+      zM: round2(cz),
       sizeX: round2(sizeX),
       sizeY: round2(sizeY),
       sizeZ: round2(sizeZ),
@@ -831,6 +897,36 @@ export function voxelizeStagePoints(points: ArrayLike<number>, options: SceneVox
   return kept.map(({pointCount: _pointCount, ...block}) => block);
 }
 
+export function voxelizeStagePoints(points: ArrayLike<number>, options: SceneVoxelOptions = {}): SceneBlock[] {
+  const voxel = Math.max(0.1, options.voxelSizeM ?? 0.5);
+  const minPoints = Math.max(1, Math.round(options.minPointsPerCell ?? 15));
+  const maxBlocks = Math.max(1, Math.round(options.maxBlocks ?? 200));
+  const yMin = options.yMinM ?? -0.4;
+  const yMax = options.yMaxM ?? 4;
+  const zMin = options.zMinM ?? 0.3;
+  const zMax = options.zMaxM ?? 30;
+  const xMax = options.xMaxAbsM ?? 25;
+  const invVoxel = 1 / voxel;
+  const cells = new Map<VoxelKey, VoxelCell>();
+  const count = Math.floor(points.length / 3);
+  for (let index = 0; index < count; index++) {
+    const base = index * 3;
+    const x = points[base];
+    const y = points[base + 1];
+    const z = points[base + 2];
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+    if (y < yMin || y > yMax || z < zMin || z > zMax || Math.abs(x) > xMax) continue;
+    const ix = Math.floor(x * invVoxel);
+    const iy = Math.floor(y * invVoxel);
+    const iz = Math.floor(z * invVoxel);
+    const key = voxKey(ix, iy, iz);
+    const cell = cells.get(key);
+    if (cell) cell.count += 1;
+    else cells.set(key, {ix, iy, iz, count: 1});
+  }
+  return mergeVoxelCells(cells, voxel, minPoints, maxBlocks, options);
+}
+
 /** Depth bands of the rebuilt set: fine cells near the camera, coarser ones far away. */
 export const SET_DEPTH_BANDS: ReadonlyArray<{zMinM: number; zMaxM: number; voxelSizeM: number; maxBlocks: number}> = [
   {zMinM: 0.3, zMaxM: 4, voxelSizeM: 0.12, maxBlocks: 260},
@@ -841,14 +937,42 @@ export const SET_DEPTH_BANDS: ReadonlyArray<{zMinM: number; zMaxM: number; voxel
 export const MAX_SET_BLOCKS = SET_DEPTH_BANDS.reduce((total, band) => total + band.maxBlocks, 0);
 
 /**
- * The rebuilt set of one shot: the stage points voxelized per depth band (a cell covers a
- * similar image area in every band, so near furniture keeps its shape and the far background
- * does not eat the block budget), then concatenated in camera-distance order. Pure.
+ * The rebuilt set of one shot: the stage points voxelized per depth band in a single pass over `points`,
+ * then concatenated in camera-distance order. Pure.
  */
 export function voxelizeSetBands(points: ArrayLike<number>, options: Omit<SceneVoxelOptions, "voxelSizeM" | "maxBlocks" | "zMinM" | "zMaxM"> = {}): SceneBlock[] {
+  const minPoints = Math.max(1, Math.round(options.minPointsPerCell ?? 15));
+  const yMin = options.yMinM ?? -0.4;
+  const yMax = options.yMaxM ?? 4;
+  const xMax = options.xMaxAbsM ?? 25;
+  const bandCells = SET_DEPTH_BANDS.map(() => new Map<VoxelKey, VoxelCell>());
+  const invVoxels = SET_DEPTH_BANDS.map((band) => 1 / band.voxelSizeM);
+  const count = Math.floor(points.length / 3);
+  for (let index = 0; index < count; index++) {
+    const base = index * 3;
+    const x = points[base];
+    const y = points[base + 1];
+    const z = points[base + 2];
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+    if (y < yMin || y > yMax || Math.abs(x) > xMax) continue;
+    for (let b = 0; b < SET_DEPTH_BANDS.length; b++) {
+      const band = SET_DEPTH_BANDS[b];
+      if (z < band.zMinM || z > band.zMaxM) continue;
+      const inv = invVoxels[b];
+      const ix = Math.floor(x * inv);
+      const iy = Math.floor(y * inv);
+      const iz = Math.floor(z * inv);
+      const key = voxKey(ix, iy, iz);
+      const map = bandCells[b];
+      const cell = map.get(key);
+      if (cell) cell.count += 1;
+      else map.set(key, {ix, iy, iz, count: 1});
+    }
+  }
   const blocks: SceneBlock[] = [];
-  for (const band of SET_DEPTH_BANDS) {
-    blocks.push(...voxelizeStagePoints(points, {...options, voxelSizeM: band.voxelSizeM, maxBlocks: band.maxBlocks, zMinM: band.zMinM, zMaxM: band.zMaxM}));
+  for (let b = 0; b < SET_DEPTH_BANDS.length; b++) {
+    const band = SET_DEPTH_BANDS[b];
+    blocks.push(...mergeVoxelCells(bandCells[b], band.voxelSizeM, minPoints, band.maxBlocks, options));
   }
   return blocks;
 }
@@ -946,7 +1070,6 @@ export function toContractFloor(floor: FloorPlane): GeometryFloor {
   return {normal: [...floor.normal] as [number, number, number], offsetM: floor.offsetM, inliers: floor.inliers, confidence: floor.confidence};
 }
 
-export const VERTICAL_PERSON_HEIGHT_M = 1.75;
 
 /** Eigenvector of the smallest eigenvalue of a symmetric n x n matrix (cyclic Jacobi). */
 function smallestEigenvectorN(matrix: number[][]): number[] {
@@ -1086,14 +1209,15 @@ export function depthScaleBetween(
 ): {scale: number; spread: number; cells: number} | null {
   const cellsX = options.cellsX ?? 48;
   const cellsY = options.cellsY ?? 27;
-  const binned = (mesh: {points: ArrayLike<number>; uvs: ArrayLike<number>}, flipV: boolean) => {
+  const binned = (mesh: {points: ArrayLike<number>; uvs: ArrayLike<number>}): Float64Array => {
     const bins = new Map<number, number[]>();
     const count = Math.min(Math.floor(mesh.points.length / 3), Math.floor(mesh.uvs.length / 2));
     for (let index = 0; index < count; index++) {
       const u = mesh.uvs[index * 2];
-      const rawV = mesh.uvs[index * 2 + 1];
-      const v = flipV ? 1 - rawV : rawV;
-      const distance = Math.hypot(mesh.points[index * 3], mesh.points[index * 3 + 1], mesh.points[index * 3 + 2]);
+      const v = mesh.uvs[index * 2 + 1];
+      const p = index * 3;
+      const px = mesh.points[p], py = mesh.points[p + 1], pz = mesh.points[p + 2];
+      const distance = Math.sqrt(px * px + py * py + pz * pz);
       if (!Number.isFinite(u) || !Number.isFinite(v) || !Number.isFinite(distance) || distance <= 0) continue;
       if (u < 0 || u >= 1 || v < 0 || v >= 1) continue;
       const key = Math.floor(v * cellsY) * cellsX + Math.floor(u * cellsX);
@@ -1101,27 +1225,33 @@ export function depthScaleBetween(
       if (list) list.push(distance);
       else bins.set(key, [distance]);
     }
-    const medians = new Map<number, number>();
+    const medians = new Float64Array(cellsX * cellsY);
     for (const [key, list] of bins) {
       list.sort((left, right) => left - right);
-      medians.set(key, list[Math.floor(list.length / 2)]);
+      medians[key] = list[list.length >> 1];
     }
     return medians;
   };
-  const ref = binned(reference, false);
+  const ref = binned(reference);
+  const oth = binned(other);
+  const refKeys: number[] = [];
+  for (let key = 0; key < ref.length; key++) if (ref[key] > 0) refKeys.push(key);
   let best: {scale: number; spread: number; cells: number} | null = null;
   for (const flip of [false, true]) {
-    const oth = binned(other, flip);
     const ratios: number[] = [];
-    for (const [key, distance] of ref) {
-      const matched = oth.get(key);
-      if (matched) ratios.push(Math.log(distance / matched));
+    for (const key of refKeys) {
+      const matched = flip
+        ? oth[(cellsY - 1 - Math.floor(key / cellsX)) * cellsX + (key % cellsX)]
+        : oth[key];
+      if (matched > 0) ratios.push(Math.log(ref[key] / matched));
     }
     if (ratios.length < 20) continue;
     ratios.sort((left, right) => left - right);
-    const median = ratios[Math.floor(ratios.length / 2)];
-    const deviations = ratios.map((value) => Math.abs(value - median)).sort((left, right) => left - right);
-    const spread = deviations[Math.floor(deviations.length / 2)];
+    const median = ratios[ratios.length >> 1];
+    const deviations = new Float64Array(ratios.length);
+    for (let i = 0; i < ratios.length; i++) deviations[i] = Math.abs(ratios[i] - median);
+    deviations.sort();
+    const spread = deviations[deviations.length >> 1];
     if (!best || spread < best.spread) best = {scale: Math.exp(median), spread, cells: ratios.length};
   }
   return best;
@@ -1185,36 +1315,39 @@ function fitCircle(points: ReadonlyArray<[number, number]>): {cx: number; cz: nu
   return {cx, cz, radius, rms: Math.sqrt(squared / points.length)};
 }
 
-/** RMS distance of points to their total-least-squares line. */
-function lineRms(points: ReadonlyArray<[number, number]>): number {
-  if (points.length < 2) return 0;
-  let mx = 0;
-  let mz = 0;
-  for (const [x, z] of points) {
-    mx += x / points.length;
-    mz += z / points.length;
-  }
-  let cxx = 0;
-  let czz = 0;
-  let cxz = 0;
-  for (const [x, z] of points) {
-    cxx += (x - mx) ** 2;
-    czz += (z - mz) ** 2;
-    cxz += (x - mx) * (z - mz);
-  }
-  const trace = cxx + czz;
-  const smallest = trace / 2 - Math.sqrt(((cxx - czz) / 2) ** 2 + cxz * cxz);
-  return Math.sqrt(Math.max(0, smallest) / points.length);
-}
-
-/** Best fit of a footprint as two straight runs (a corner), split along the given order. */
+/** Best fit of a footprint as two straight runs (a corner), split along the given order in O(N). */
 function twoLineRms(ordered: ReadonlyArray<[number, number]>): number {
+  const n = ordered.length;
+  if (n < 6) return Infinity;
+  const x0 = ordered[0][0];
+  const z0 = ordered[0][1];
+  const px = new Float64Array(n + 1);
+  const pz = new Float64Array(n + 1);
+  const pxx = new Float64Array(n + 1);
+  const pzz = new Float64Array(n + 1);
+  const pxz = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) {
+    const dx = ordered[i][0] - x0;
+    const dz = ordered[i][1] - z0;
+    px[i + 1] = px[i] + dx;
+    pz[i + 1] = pz[i] + dz;
+    pxx[i + 1] = pxx[i] + dx * dx;
+    pzz[i + 1] = pzz[i] + dz * dz;
+    pxz[i + 1] = pxz[i] + dx * dz;
+  }
+  const segSquared = (a: number, b: number): number => {
+    const k = b - a;
+    const sx = px[b] - px[a];
+    const sz = pz[b] - pz[a];
+    const cxx = (pxx[b] - pxx[a]) - (sx * sx) / k;
+    const czz = (pzz[b] - pzz[a]) - (sz * sz) / k;
+    const cxz = (pxz[b] - pxz[a]) - (sx * sz) / k;
+    return Math.max(0, (cxx + czz - Math.sqrt((cxx - czz) * (cxx - czz) + 4 * cxz * cxz)) / 2);
+  };
   let best = Infinity;
-  for (let split = 3; split <= ordered.length - 3; split++) {
-    const left = ordered.slice(0, split);
-    const right = ordered.slice(split);
-    const rms = Math.sqrt((lineRms(left) ** 2 * left.length + lineRms(right) ** 2 * right.length) / ordered.length);
-    best = Math.min(best, rms);
+  for (let split = 3; split <= n - 3; split++) {
+    const rms = Math.sqrt((segSquared(0, split) + segSquared(split, n)) / n);
+    if (rms < best) best = rms;
   }
   return best;
 }
@@ -1235,8 +1368,8 @@ export function fitSetShapes(points: ArrayLike<number>, options: SetShapeOptions
   const xMax = options.xMaxAbsM ?? 40;
   const maxShapes = Math.max(1, Math.round(options.maxShapes ?? MAX_SET_BLOCKS));
   const clearance = options.personClearanceM ?? 0.4;
-  const cells = new Map<string, ShapeCell>();
-  const key = (ix: number, iy: number, iz: number) => `${ix}|${iy}|${iz}`;
+  const cells = new Map<VoxelKey, ShapeCell>();
+  const key = voxKey;
   const count = Math.floor(points.length / 3);
   for (let index = 0; index < count; index++) {
     const x = points[index * 3];
@@ -1263,7 +1396,7 @@ export function fitSetShapes(points: ArrayLike<number>, options: SetShapeOptions
   }
   // Connected parts (26-neighbourhood).
   const parts: ShapeCell[][] = [];
-  const seen = new Set<string>();
+  const seen = new Set<VoxelKey>();
   for (const [id, start] of cells) {
     if (seen.has(id)) continue;
     seen.add(id);
@@ -1424,32 +1557,78 @@ export function fitSetShapes(points: ArrayLike<number>, options: SetShapeOptions
  * `nearM`, or when it crosses the sight line from the camera to a person's body or head.
  * Stage coordinates: camera at (0, cameraHeightM, 0) looking along +z; y is height above the floor.
  */
+function clipSlab(origin: number, dir: number, halfExtent: number, tLo: number, tHi: number): [number, number] | null {
+  if (Math.abs(dir) <= 1e-12) return Math.abs(origin) <= halfExtent ? [tLo, tHi] : null;
+  const inv = 1 / dir;
+  let a = (-halfExtent - origin) * inv;
+  let b = (halfExtent - origin) * inv;
+  if (a > b) { const tmp = a; a = b; b = tmp; }
+  const lo = Math.max(tLo, a);
+  const hi = Math.min(tHi, b);
+  return lo <= hi ? [lo, hi] : null;
+}
+
 export function clearCameraView(
   set: readonly SceneBlock[],
   options: {cameraHeightM: number; personRoots?: ReadonlyArray<{xM: number; zM: number}>; nearM?: number},
 ): SceneBlock[] {
-  const eye: [number, number, number] = [0, options.cameraHeightM, 0];
+  const eyeY = options.cameraHeightM;
   const nearM = options.nearM ?? 1.2;
-  const inside = (block: SceneBlock, point: readonly [number, number, number]) => {
-    const dx = point[0] - block.xM;
-    const dy = point[1] - block.yM;
-    const dz = point[2] - block.zM;
-    if (Math.abs(dy) > Math.abs(block.sizeY) / 2) return false;
-    if (block.shape === "cylinder") return Math.hypot(dx, dz) <= Math.abs(block.sizeX) / 2;
-    const yaw = ((block.yawDeg ?? 0) * Math.PI) / 180;
-    const localX = dx * Math.cos(yaw) - dz * Math.sin(yaw);
-    const localZ = dx * Math.sin(yaw) + dz * Math.cos(yaw);
-    return Math.abs(localX) <= Math.abs(block.sizeX) / 2 && Math.abs(localZ) <= Math.abs(block.sizeZ) / 2;
-  };
-  const crosses = (block: SceneBlock, target: readonly [number, number, number], from: number, to: number) => {
-    for (let t = from; t <= to; t += 0.02) {
-      if (inside(block, [eye[0] + (target[0] - eye[0]) * t, eye[1] + (target[1] - eye[1]) * t, eye[2] + (target[2] - eye[2]) * t])) return true;
+  const sightTargets: Array<[number, number, number]> = [];
+  for (const root of options.personRoots ?? []) {
+    if (!Number.isFinite(root.xM) || !Number.isFinite(root.zM) || root.zM <= 0) continue;
+    sightTargets.push([root.xM, 1.0, root.zM], [root.xM, 1.5, root.zM]);
+  }
+  const hitsSegment = (
+    block: SceneBlock,
+    hy: number,
+    hx: number,
+    hz: number,
+    isCyl: boolean,
+    cosY: number,
+    sinY: number,
+    tx: number,
+    ty: number,
+    tz: number,
+    from: number,
+    to: number,
+  ): boolean => {
+    const yClip = clipSlab(eyeY - block.yM, ty - eyeY, hy, from, to);
+    if (!yClip) return false;
+    const [tLo, tHi] = yClip;
+    const ox = -block.xM;
+    const oz = -block.zM;
+    if (isCyl) {
+      const a = tx * tx + tz * tz;
+      const b = ox * tx + oz * tz;
+      const tBest = a > 1e-18 ? clamp(-b / a, tLo, tHi) : tLo;
+      const px = ox + tx * tBest;
+      const pz = oz + tz * tBest;
+      return px * px + pz * pz <= hx * hx;
     }
-    return false;
+    const lx0 = ox * cosY - oz * sinY;
+    const lz0 = ox * sinY + oz * cosY;
+    const ldx = tx * cosY - tz * sinY;
+    const ldz = tx * sinY + tz * cosY;
+    const xClip = clipSlab(lx0, ldx, hx, tLo, tHi);
+    if (!xClip) return false;
+    return clipSlab(lz0, ldz, hz, xClip[0], xClip[1]) !== null;
   };
-  const axisEnd: [number, number, number] = [0, eye[1], nearM];
-  const sightTargets = (options.personRoots ?? [])
-    .filter((root) => Number.isFinite(root.xM) && Number.isFinite(root.zM) && root.zM > 0)
-    .flatMap((root) => [1.0, 1.5].map((heightM) => [root.xM, heightM, root.zM] as [number, number, number]));
-  return set.filter((block) => !crosses(block, axisEnd, 0.25, 1) && !sightTargets.some((target) => crosses(block, target, 0.02, 0.9)));
+  return set.filter((block) => {
+    const hy = Math.abs(block.sizeY) / 2;
+    const hx = Math.abs(block.sizeX) / 2;
+    const hz = Math.abs(block.sizeZ) / 2;
+    const isCyl = block.shape === "cylinder";
+    let cosY = 1, sinY = 0;
+    if (!isCyl && block.yawDeg) {
+      const yaw = (block.yawDeg * Math.PI) / 180;
+      cosY = Math.cos(yaw);
+      sinY = Math.sin(yaw);
+    }
+    if (hitsSegment(block, hy, hx, hz, isCyl, cosY, sinY, 0, eyeY, nearM, 0.02, 1)) return false;
+    for (const target of sightTargets) {
+      if (hitsSegment(block, hy, hx, hz, isCyl, cosY, sinY, target[0], target[1], target[2], 0.02, 0.9)) return false;
+    }
+    return true;
+  });
 }

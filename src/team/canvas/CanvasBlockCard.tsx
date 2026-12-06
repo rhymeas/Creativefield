@@ -1,7 +1,7 @@
 /** One Workbench block on the canvas (, design A with C's settings line): the wired pictures numbered in the
  *  prompt box with the words and the send arrow, then one line of facts that opens the few choices its model has. Every choice is read from the model's manifest; nothing here knows a model by name. */
 import {Layers,PenLine,Shirt,BookmarkPlus,ArrowLeftRight,Box,Brush,Clapperboard,Droplet,FastForward,Film,ImagePlus,Palette,Rotate3d,Shuffle,Sparkles,WandSparkles,Smartphone,GalleryHorizontal} from "lucide-react";
-import {useRef,useState,type ReactNode} from "react";
+import {memo,useRef,useState,type ReactNode} from "react";
 import {insertReferenceMention} from "../prompt-reference";
 import {IconButton,InlineSelect,WorkbenchAspectGrid,PromptField,SegmentedTabs,WorkbenchBlock,WorkbenchRow,type WorkbenchBlockMessage,type WorkbenchPorts} from "../../ds";
 import {KeyframeSegment} from "../../ds/KeyframeStrip";
@@ -21,7 +21,7 @@ export const extraIcons={upload:<ImagePlus size={16}/>,phone:<Smartphone size={1
 
 const label=(value:string|number)=>typeof value==="number"?String(value):value.replace(/\s*\(.*\)$/,"");
 
-export function CanvasBlockCard({block,inputs,thumb,models,model,missing,missingTone,message,busy,onChange,onSend,onFocusInput,onRemoveInput,onSwap,onReorderInputs,styles=[],onSaveStyle,onPorts}:{
+export const CanvasBlockCard=memo(function CanvasBlockCard({block,inputs,thumb,models,model,missing,missingTone,message,busy,onChange,onSend,onFocusInput,onRemoveInput,onSwap,onReorderInputs,styles=[],onSaveStyle,onPorts}:{
   /** Where its ports sit, for the wires. */onPorts?:(ports:WorkbenchPorts)=>void;
   /** Style: the workspace's saved styles, and saving the wired pictures as one. */styles?:SavedStyle[];onSaveStyle?:()=>void;
   /** Key frames with two pictures: swap start and end (⇄). */onSwap?:()=>void;
@@ -103,4 +103,4 @@ export function CanvasBlockCard({block,inputs,thumb,models,model,missing,missing
         options={choices.map(choice=>({value:String(choice),label:detail?MESH_DETAIL_NAMES[MESH_DETAIL[control.id].indexOf(Number(choice))]??String(choice):control.id==="length"?`${choice} s`:control.id==="strength"?`${Math.round(Number(choice)*100)} %`:control.id==="train_steps"?`${choice} steps`:control.id==="megapixels"?sizeLabel(Number(choice),choices.map(Number)):label(choice)}))}/></WorkbenchRow>;
     })}
   </WorkbenchBlock>;
-}
+});

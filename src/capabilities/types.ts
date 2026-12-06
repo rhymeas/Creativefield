@@ -128,6 +128,8 @@ export type Control = {
   /** Not sent to the graph: the client queues this many runs, each with the next seed. For models whose graph
    * makes one image per run (no batch input); the workflow itself stays unchanged. */
   runCount?: boolean;
+  /** Only sent when this input is given (an offset into an optional reference sound). */
+  onlyWithInput?: string;
   /** A megapixels select that image apps show as a Size choice in the main row (DS rule 66): only for models
    * tuned for high resolution, where the workflow default is too small for some uses. */
   sizeChoice?: boolean;
@@ -162,6 +164,16 @@ export type CapabilityManifestV2 = {
   /** "detail": the server raises the fine detail inside the eyes of a finished clip made on this computer, in the toe hold's
    *  pass (server/video-eye-detail.ts). The video upscalers declare it. */
   videoEyes?: "detail";
+  /** "hold_start": every frame of a picture-to-video clip keeps the start picture's colour (colour-hold.ts), unless an
+   *  end picture is given. The HyperFlow picture graph adds the same step in its own builder. */
+  videoColour?: "hold_start";
+  /** "h3_motion_context": continues its `source_video`: `length` is the new part in seconds on the 22 + 17k frame grid,
+   *  the size follows the source (video-continuation.ts), and the server joins source and new part with a matched seam
+   *  and sound (server/source-bound-output.ts) unless `stitch_source` is false. */
+  continuesVideo?: "h3_motion_context";
+  /** The engine-specific graph steps this workflow needs (frame grid, finish branch, reference numbering), named from the
+   *  one registry in graph-builders.ts, so compile.ts never compares pack ids. */
+  graphBuilder?: import("./graph-builders").GraphBuilderId;
   /** Where this workflow sits in the app: one of the four tools (Create, Change, Upscale, Film Studio).
    *  Read it through roleOf in roles.ts, which also accepts the older `finishStep`. */
   role?: CapabilityRole;
@@ -218,6 +230,8 @@ export type CapabilityManifestV2 = {
   /** The picture-to-video workflow that takes over when a start picture is added to this text-to-video one
    *  (Create Video hand-off, storyboard stills). */
   imageSibling?: string;
+  /** Draft sizes come from the one video ladder (native-workflows/video-tiers.json, video-tiers.ts withLadderSizes). */
+  videoLadder?: true;
 };
 export type CapabilityBundle = { manifest: CapabilityManifestV2; template?: ApiGraph };
 export type Readiness = { state: ReadinessState; reasons: string[]; missing: Requirement[] };

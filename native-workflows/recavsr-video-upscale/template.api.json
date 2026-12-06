@@ -29,7 +29,7 @@
         0
       ],
       "scale": 2.0,
-      "color_fix": "none",
+      "color_fix": "wavelet",
       "seed": 42,
       "decoder": "flashdecoder",
       "kernels": "fast",

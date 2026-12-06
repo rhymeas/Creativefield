@@ -3,6 +3,12 @@
 Installed beside the editor by scripts/h3-editor-cf/apply.py, which adds small checked hooks to project.py.
 Kept in its own module so the upstream files change as little as possible (GPL-3.0, like the editor).
 """
+import copy
+try:
+    from . import cf_ladder
+except ImportError:
+    import cf_ladder
+
 
 FADE_FIELDS = ("fade_in", "fade_out", "echo_out", "echo_delay")
 FADE_LIMIT = 30.0   # seconds
@@ -56,15 +62,19 @@ def fade_chain(row, fps):
 
 
 def echo_graph(row, playing, fade_out, echo, dry):
-    """An echo fade-out (user 2026-11-29: "i love music echo fade outs"): the sound plays with its fades, and its last
-    stretch (the fade-out, at least two repeats long) goes into a delay whose repeats keep decaying after the sound has
-    ended, for echo seconds. echo_delay sets the spacing in ms; one beat (60000 / BPM) keeps the repeats in time.
-    The filters branch and join again, so they still read as one step after the sound's volume."""
+    """An echo fade-out (user 2026-11-29): delays & repeats the sound's end; skips aecho when no tap fits."""
     delay = int(row.get("echo_delay") or ECHO_DELAY)
     seg = min(playing, max(fade_out, 2 * delay / 1000.0, 0.2))
     start = playing - seg
-    label = "e%s" % "".join(ch for ch in str(row.get("id") or "x") if ch.isalnum())
+    raw_id = str(row.get("id") or "x")
+    clean_id = "".join(ch for ch in raw_id if ch.isalnum()) or "x"
+    if clean_id != raw_id:
+        import hashlib
+        clean_id = "%s_%s" % (clean_id, hashlib.sha1(raw_id.encode("utf-8")).hexdigest()[:4])
+    label = "e%s" % clean_id
     taps = [delay * k for k in range(1, 9) if delay * k <= (seg + echo) * 1000]
+    if not taps:
+        return dry
     decays = ["%.3f" % (0.62 ** k) for k in range(1, len(taps) + 1)]
     wet = ("atrim=start=%.3f,asetpts=PTS-STARTPTS,apad=pad_dur=%.3f,aecho=0:1:%s:%s,atrim=end=%.3f,afade=t=out:st=0:d=%.3f,adelay=%d:all=1"
            % (start, echo, "|".join(str(t) for t in taps), "|".join(decays), seg + echo, seg + echo, int(round(start * 1000))))
@@ -93,22 +103,18 @@ def latent_upscaler(name, available=None):
     return None
 
 
-# The standard draft: a Film Studio draft takes the app's chosen video route (,)
-# instead of the editor's 640x352 sketch. It is sampled at about 1024 px with the final's steps, then enlarged by
-# MiniMax's latent upscaler and redrawn from sigma 0.42, the app's finish (about 100 s). A straight 1024 render
-# (63 s) was tried and turned down by the user (2026-11-25): the sharper refined draft is worth the seconds.
-# Small and medium stay as quick previews.
+# The standard draft is the one video ladder's draft (, native-workflows/video-tiers.json through cf_ladder):
+# the ladder's draft pixels at the project's shape (832x480 at 16:9), drawn straight with the final's steps, so Render
+# final draws that same video again at 2K, as Create Video's 2K does. Until 2026-12-05 it was sampled at about 1024 px
+# and refined to 1472x832 from 0.42; the user moved every surface to one ladder.
 STANDARD = "standard"
-STANDARD_SIZES = {   # format: (sampled at, comes out at); every side a multiple of 32, as H3's latent needs
-    "16:9": ((1024, 576), (1472, 832)),
-    "9:16": ((576, 1024), (832, 1472)),
-    "1:1": ((768, 768), (1088, 1088)),
-}
-STANDARD_TAIL = "0.42, 0.0"
+STANDARD_SIZES = {shape: (cf_ladder.shape_draft(shape),) * 2 for shape in cf_ladder.SHAPES}   # format: (sampled at, comes out at)
+# Only a refined draft read this; ladder drafts are drawn straight. Kept so the editor's hook still resolves.
+STANDARD_TAIL = cf_ladder.REDRAW_SIGMAS
 
 
 def standard_out(project):
-    """The size a standard draft comes out at in this project's format."""
+    """The size a standard draft comes out at in this project's format (the ladder's draft size)."""
     shape = project.get("format") if project.get("format") in STANDARD_SIZES else "16:9"
     return STANDARD_SIZES[shape][1]
 
@@ -237,3 +243,70 @@ def follow_pushes(project, moved, before):
             if a <= row.get("start", 0) < b:
                 row["start"] = max(0, row["start"] + delta)
                 break
+
+
+def adopt_ladder(formats, size_choices, profiles, qualities):
+    """The editor's tables take the one video ladder (cf_ladder.adopt); called by one hook in project.py."""
+    cf_ladder.adopt(formats, size_choices, profiles, qualities, STANDARD)
+
+
+def ladder_final_draw(shape):
+    """What a fresh final samples at before its 2K redraw: the ladder's draft size, so it is its draft drawn again."""
+    return cf_ladder.shape_draft(shape)
+
+
+# 4K in the Film Studio is the ladder's upscale step, the pack Create Video adds (cf_ladder.upscale_step). It is the
+# first upscaler on offer; RelayVSR and SeedVR2 stay as choices. Two hooks in project.py use these.
+LADDER_UPSCALER = "ladder-4k"
+
+
+def _node_classes():
+    try:
+        import nodes
+        return set(nodes.NODE_CLASS_MAPPINGS)
+    except ImportError:
+        return None
+
+
+def ladder_upscaler_rows():
+    """The 4K row for the editor's upscaler list, first; ready when the app's pack can run on this worker."""
+    step = cf_ladder.upscale_step(_node_classes())
+    title = cf_ladder.TIERS["4k"]["label"]
+    return [{"id": LADDER_UPSCALER, "title": title, "detail": False, "installed": bool(step), "missing": [] if step else ["the app's fast upscale pack"],
+             "about": "The 2K take upscaled at once, the same step as Create Video's 4K (%s)." % (step["manifest"]["role"].get("label") if step else "not ready"),
+             "source": step["pack"] if step else "native-workflows"}]
+
+
+def ladder_upscale_plan(editor, project, folder, clip, source):
+    """The job and graph that make the 4K take of a clip's active take (editor is the project module)."""
+    step = cf_ladder.upscale_step(_node_classes())
+    if not step:
+        raise ValueError("4K needs the app's fast upscale pack (ReCaVSR) on this worker")
+    width, height = editor.take_size(project, source)
+    scale = float(step["controls"]["scale"])
+    size = [int(width * scale + 0.5), int(height * scale + 0.5)]
+    if max(size) > editor.MAX_SIDE:
+        raise ValueError("%s is %sx%s: %s that is larger than the editor handles" % (clip["name"], width, height, scale))
+    take = editor.new_id("t")
+    file = "%s/%s" % (source["subfolder"], source["file"]) if source.get("subfolder") else source["file"]
+    prefix = "%s/%s/clips/%s_%s" % (editor.ROOT, folder, clip["id"], take)
+    job = {"clip": clip["id"], "take": take, "quality": "final", "seed": int(source.get("seed") or 0),
+           "saved": copy.deepcopy(source.get("saved")), "size": size, "upscaled": source["id"], "upscaler": LADDER_UPSCALER,
+           "models": dict(source.get("models") or {}, video_upscaler=step["pack"]), "loads": step["pack"]}
+    return job, cf_ladder.upscale_graph(step, file, prefix, editor.FPS)
+
+
+def require_loras(rows, available, pick_file):
+    """A LoRA a person switched on for a project or a shot that this worker does not have stops the render with a
+    plain reason. Before, the editor left it out and the take came out with another look and no word about it (seen
+    2026-12-06, when a clean-up removed sulphur3_s3_raw_lora_r128 for a few minutes). rows are project_loras(...,
+    available=None, ...): the switched-on rows; available and pick_file as in project.py (available None: not checked)."""
+    if available is None:
+        return
+    missing = [file for file, _strength, _start in rows if pick_file([file.replace("\\", "/")], available) is None]
+    if missing:
+        names = ", ".join(file.replace("\\", "/").rsplit("/", 1)[-1] for file in missing)
+        one = len(missing) == 1
+        raise ValueError("The LoRA %s %s not installed on this computer, so this shot would come out without %s. Put "
+                         "the file back in models/loras, or switch the LoRA off for this shot."
+                         % (names, "is" if one else "are", "it" if one else "them"))

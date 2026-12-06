@@ -24,6 +24,14 @@ export function placeTag(anchor:Box,size:{width:number;height:number},view:{widt
 
 const placeStyle=(place:TagPlace)=>({left:place.left,top:place.top,"--arrow-x":`${place.arrow}px`}) as CSSProperties;
 
+/** The element whose `title` becomes the tag under the pointer, or null. A frame's title is its name for screen readers,
+ *  not a tooltip, and the pointer inside a frame is never seen here, so its tag would stay up (the Film Studio's
+ *  "H3 Editor" tag stuck over the app, user 2026-12-06). */
+export function tagTarget(target:{closest?:(selector:string)=>Element|null}|null):Element|null{
+  const next=target?.closest?.("[title]")??null;
+  return next&&next.tagName!=="IFRAME"&&next.tagName!=="FRAME"?next:null;
+}
+
 /** The browser's own tooltip shows late, unstyled and without an arrow; this tag shows after this long instead. */
 export const HOVER_TAG_DELAY_MS=450;
 
@@ -57,11 +65,11 @@ export function useHoverTags(){
       if(e.pointerType!=="mouse")return;
       const target=e.target as Element|null;
       if(!target||(el&&el.contains(target)))return;
-      const next=target.closest?.("[title]");
+      const next=tagTarget(target);
       if(next)take(next,HOVER_TAG_DELAY_MS);else release();
     };
     const out=(e:PointerEvent)=>{if(!e.relatedTarget)release();};
-    const focus=(e:FocusEvent)=>{const target=e.target as Element|null;if(target?.matches?.(":focus-visible")&&target.hasAttribute("title"))take(target,0);};
+    const focus=(e:FocusEvent)=>{const target=e.target as Element|null;if(target?.matches?.(":focus-visible")&&target.hasAttribute("title")&&tagTarget(target)===target)take(target,0);};
     const blur=(e:FocusEvent)=>{if(e.target===el)release();};
     const key=(e:KeyboardEvent)=>{if(e.key==="Escape")hide();};
     const gone=window.setInterval(()=>{if(el&&!el.isConnected)release();},500);

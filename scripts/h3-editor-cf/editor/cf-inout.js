@@ -7,6 +7,8 @@
 //   - Stored in the project as cf_export_range {in?, out?}: a missing end follows the cut.
 // States of each mark: following the cut <-> set (dragged); a double-click goes back.
 
+import { startDrag } from "./cf-util.js";
+
 let tools = null;
 const t = () => tools();
 const S = () => t().state;
@@ -15,7 +17,15 @@ const S = () => t().state;
 export function marks(range, end) {
   const set = range && typeof range === "object" ? range : {};
   const inSet = Number.isFinite(set.in), outSet = Number.isFinite(set.out);
-  return { in: inSet ? Math.max(0, set.in) : 0, out: outSet ? Math.max(1, set.out) : end, inAuto: !inSet, outAuto: !outSet };
+  const safeEnd = Math.max(1, end || 1);
+  let outVal = outSet ? Math.max(1, set.out) : safeEnd;
+  let inVal = inSet ? Math.max(0, set.in) : 0;
+  if (inVal >= outVal) {
+    if (outSet && !inSet) inVal = 0;
+    else if (!outSet) inVal = Math.max(0, Math.min(inVal, outVal - 1));
+    else inVal = Math.max(0, outVal - 1);
+  }
+  return { in: inVal, out: outVal, inAuto: !inSet, outAuto: !outSet };
 }
 
 /** The frame a dragged mark lands on: the nearest edit point or playhead within reach, else where it was dropped. */
@@ -83,7 +93,7 @@ function bindMark(el, side) {
     const box = content.getBoundingClientRect();
     const reach = 8 / S().zoom, snaps = points();
     let changed = false;
-    const move = (ev) => {
+    startDrag(event, (ev) => {
       const project = S().project;
       const end = t().sceneEnd();
       const now = marks(project.cf_export_range, end);
@@ -93,14 +103,7 @@ function bindMark(el, side) {
       changed = true;
       project.cf_export_range = { ...(project.cf_export_range || {}), [side]: frame };
       place();
-    };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      if (changed) t().save();
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    }, () => { if (changed) t().save(); });
   });
   el.addEventListener("dblclick", (event) => {
     event.stopPropagation();

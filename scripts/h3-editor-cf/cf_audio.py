@@ -13,13 +13,24 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PLACES = (os.path.join(HERE, "editor", "cf-workflows", "h3-audio-polish.json"),           # beside the editor
           os.path.join(HERE, "..", "..", "native-workflows", "h3-audio-polish.json"))       # in the repository
 _cache = {}
+_cfg_cache = {}
+_win_cache = {}
 
 
 def config():
     for path in PLACES:
         try:
+            mtime = os.stat(path).st_mtime_ns
+        except OSError:
+            continue
+        hit = _cfg_cache.get(path)
+        if hit and hit[0] == mtime:
+            return hit[1]
+        try:
             with open(path, encoding="utf-8") as f:
-                return json.load(f)
+                data = json.load(f)
+            _cfg_cache[path] = (mtime, data)
+            return data
         except (OSError, ValueError):
             continue
     return None
@@ -30,21 +41,33 @@ def find_whines(samples, cfg):
     import numpy as np
     w = cfg["whine"]
     n, hop, sr = int(w["window"]), int(w["hop"]), float(w["sample_rate"])
-    x = np.asarray(samples, dtype=np.float64)
+    x = np.asarray(samples, dtype=np.float32)
     if len(x) < n * 4:
         return []
-    starts = range(0, len(x) - n + 1, hop)
-    win = np.hanning(n)
-    power = np.array([np.abs(np.fft.rfft(x[s:s + n] * win)) ** 2 for s in starts]) + 1e-20
+    win = _win_cache.get(n)
+    if win is None:
+        win = np.hanning(n).astype(np.float32)
+        _win_cache[n] = win
+    frames = np.lib.stride_tricks.sliding_window_view(x, n)[::hop]
+    spec = np.fft.rfft(frames * win, axis=1)
+    power = (spec.real * spec.real + spec.imag * spec.imag) + 1e-20
     freqs = np.fft.rfftfreq(n, 1.0 / sr)
     core = power[:, (freqs > 300) & (freqs < 4000)].sum(1)
     loud = core > np.percentile(core, w["quiet_percentile"])
     if loud.sum() >= 6:
         power = power[loud]
-    db = 10 * np.log10(power)
+    db = 10.0 * np.log10(power)
     half = int(w["neighbour_hz"] / (sr / n))
-    kernel = np.ones(2 * half + 1) / (2 * half + 1)
-    local = np.array([np.convolve(row, kernel, mode="same") for row in db])
+    # O(1)-per-bin 2D prefix-sum box filter, algebraically identical to convolve(..., ones(2*half+1)/(2*half+1), "same")
+    width_k = 2 * half + 1
+    if half > 0:
+        pad = np.pad(db, ((0, 0), (half, half)), mode="constant")
+        cs = np.empty((pad.shape[0], pad.shape[1] + 1), dtype=np.float64)
+        cs[:, 0] = 0.0
+        np.cumsum(pad, axis=1, out=cs[:, 1:])
+        local = (cs[:, width_k:] - cs[:, :-width_k]) / width_k
+    else:
+        local = db
     steady = ((db - local) > w["prominence_db"]).mean(0)
     band = np.where((freqs >= w["from_hz"]) & (freqs < w["below_hz"]) & (steady > w["steady_share"]))[0]
     notches = []

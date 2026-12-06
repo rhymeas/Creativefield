@@ -6,6 +6,9 @@ import {bakeBestWords,bakePartMap} from "./part-bake";
 import {firstRealLevel} from "./part-level";
 import {partMaskSvg} from "./part-mask-draw";
 import {mapFromBlob,type PartMap} from "./part-map";
+import {recolorPartOklab} from "./oklab";
+import {buildAllowMask,edt2d,maskBounds,seamlessCompositePixels,seamlessEdgeParams,type CropEdges} from "./seamless-composite";
+import {makeSeamlessTile} from "./seamless-tile";
 
 export type PartWorkAsk=
   {kind:"picture";key:string;edges:Float32Array;lab?:Float32Array}
@@ -13,8 +16,12 @@ export type PartWorkAsk=
   |{kind:"level";id:number;key:string;map:PartMap;list:number[];grid:number}
   |{kind:"mask";id:number;mapKey?:string;map:PartMap;part:number;grow:number;guideKey?:string}
   |{kind:"bake";id:number;mapKey:string;map:PartMap;grow:number;pictureKey?:string;guideKey?:string;masks?:boolean}
-  |{kind:"decode";id:number;blob:Blob};
-export type PartWorkAnswer={id:number;first?:number;mask?:Blob;bestEntries?:Array<[number,number]>;masks?:Blob[];map?:PartMap;error?:string};
+  |{kind:"decode";id:number;blob:Blob}
+  |{kind:"allowMask";id:number;binary:Uint8Array;width:number;height:number;fullWidth:number;fullHeight:number}
+  |{kind:"seamlessTile";id:number;rgba:Uint8ClampedArray;width:number;height:number}
+  |{kind:"seamlessComposite";id:number;generated:Uint8ClampedArray;original:Uint8ClampedArray;mask:Uint8Array;width:number;height:number;fullWidth:number;fullHeight:number;cropEdges?:CropEdges;mode?:"blend"|"layer";guide?:boolean}
+  |{kind:"oklabRecolor";id:number;rgba:Uint8ClampedArray;maskRgba:Uint8ClampedArray;width:number;height:number;colorHex:string};
+export type PartWorkAnswer={id:number;first?:number;mask?:Blob;bestEntries?:Array<[number,number]>;masks?:Blob[];map?:PartMap;bytes?:Uint8ClampedArray;error?:string};
 
 const KEEP=24,KEEP_GUIDES=16,KEEP_MAPS=32;
 const pictures=new Map<string,{edges:Float32Array;lab?:Float32Array}>();
@@ -59,6 +66,48 @@ scope.onmessage=event=>{
       const {bestEntries,svgs}=bakePartMap(target,ask.grow,picture?.edges,picture?.lab);
       const masks=svgs.map(svg=>new Blob([svg],{type:"image/svg+xml"}));
       scope.postMessage({id:ask.id,bestEntries,masks});
+    }catch(error){
+      scope.postMessage({id:ask.id,error:error instanceof Error?error.message:String(error)});
+    }
+    return;
+  }
+  if(ask.kind==="allowMask"){
+    try{
+      const dist=edt2d(ask.binary,ask.width,ask.height);
+      const b=maskBounds(ask.binary,ask.width,ask.height,1,0,0)??{x:0,y:0,w:ask.width,h:ask.height};
+      const {coreGrow,feather,ringWidth}=seamlessEdgeParams(b,ask.fullWidth,ask.fullHeight);
+      const bytes=buildAllowMask(dist,ask.width,ask.height,coreGrow+feather+ringWidth,8);
+      (scope.postMessage as (message:PartWorkAnswer,transfer:Transferable[])=>void)({id:ask.id,bytes},[bytes.buffer]);
+    }catch(error){
+      scope.postMessage({id:ask.id,error:error instanceof Error?error.message:String(error)});
+    }
+    return;
+  }
+  if(ask.kind==="seamlessTile"){
+    try{
+      const bytes=makeSeamlessTile(ask.rgba,ask.width,ask.height);
+      (scope.postMessage as (message:PartWorkAnswer,transfer:Transferable[])=>void)({id:ask.id,bytes},[bytes.buffer]);
+    }catch(error){
+      scope.postMessage({id:ask.id,error:error instanceof Error?error.message:String(error)});
+    }
+    return;
+  }
+  if(ask.kind==="seamlessComposite"){
+    try{
+      const composited=seamlessCompositePixels({
+        generated:ask.generated,original:ask.original,mask:ask.mask,width:ask.width,height:ask.height,
+        fullWidth:ask.fullWidth,fullHeight:ask.fullHeight,cropEdges:ask.cropEdges,mode:ask.mode??"blend",guide:ask.guide,
+      });
+      (scope.postMessage as (message:PartWorkAnswer,transfer:Transferable[])=>void)({id:ask.id,bytes:composited.rgba},[composited.rgba.buffer]);
+    }catch(error){
+      scope.postMessage({id:ask.id,error:error instanceof Error?error.message:String(error)});
+    }
+    return;
+  }
+  if(ask.kind==="oklabRecolor"){
+    try{
+      const bytes=recolorPartOklab(ask.rgba,ask.maskRgba,ask.width,ask.height,ask.colorHex,{maskStride:4,maskOffset:3});
+      (scope.postMessage as (message:PartWorkAnswer,transfer:Transferable[])=>void)({id:ask.id,bytes},[bytes.buffer]);
     }catch(error){
       scope.postMessage({id:ask.id,error:error instanceof Error?error.message:String(error)});
     }

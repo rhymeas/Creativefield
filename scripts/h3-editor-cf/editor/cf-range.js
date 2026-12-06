@@ -4,6 +4,8 @@
 
 // Notes on the ruler move too: drag a note's mark to put it on another frame of the same clip; drag an end of a
 // range note's mark to change its range. A click without moving still jumps to the note.
+import { startDrag } from "./cf-util.js";
+
 const EDGE = 7;
 
 function bindNotes(get) {
@@ -26,7 +28,8 @@ function bindNotes(get) {
     const from0 = note.range ? note.range.from : note.frame, to0 = note.range ? note.range.to : note.frame;
     const lo = item.in, hi = item.out - 1;
     let next = null;
-    const move = (ev) => {
+    document.body.classList.add("cf-range-dragging");
+    startDrag(event, (ev) => {
       const d = Math.round((ev.clientX - x0) / t.state.zoom);
       if (!next && Math.abs(ev.clientX - x0) < 3) return;
       let from = from0, to = to0;
@@ -37,10 +40,7 @@ function bindNotes(get) {
       mark.style.left = left0 + (from - from0) * t.state.zoom + "px";
       if (note.range) mark.style.width = Math.max(6, width0 + (to - to0 - (from - from0)) * t.state.zoom) + "px";
       t.seek(item.start + (which === "to" ? to : from) - item.in);
-    };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
+    }, () => {
       document.body.classList.remove("cf-range-dragging");
       if (!next) return;
       swallow = true;
@@ -51,11 +51,7 @@ function bindNotes(get) {
       t.renderAll();
       t.toast(note.range ? "The note covers frames " + next.from + " to " + next.to + " now." : "The note is on frame " + next.from + " now.",
         false, t.undoAction);
-    };
-    event.preventDefault();
-    document.body.classList.add("cf-range-dragging");
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    });
   }, true);
 }
 
@@ -67,20 +63,12 @@ function bindPan() {
   scroller.dataset.cfPan = "1";
   scroller.addEventListener("pointerdown", (event) => {
     if (event.button !== 1) return;
-    event.preventDefault();
     const x0 = event.clientX, y0 = event.clientY, left = scroller.scrollLeft, top = scroller.scrollTop;
     document.body.classList.add("cf-panning");
-    const move = (ev) => {
+    startDrag(event, (ev) => {
       scroller.scrollLeft = left - (ev.clientX - x0);
       scroller.scrollTop = top - (ev.clientY - y0);
-    };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      document.body.classList.remove("cf-panning");
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    }, () => document.body.classList.remove("cf-panning"));
   });
   // The browser's own middle-click scrolling would fight the drag.
   scroller.addEventListener("mousedown", (event) => { if (event.button === 1) event.preventDefault(); });
@@ -116,23 +104,15 @@ export function bind(get) {
     const t = get();
     const range = t.state.range;
     if (!range || event.button !== 0) return;
-    event.preventDefault();
     event.stopPropagation();
     const x0 = event.clientX, a0 = range.a, b0 = range.b, length = b0 - a0;
-    const move = (ev) => {
+    document.body.classList.add("cf-range-dragging");
+    startDrag(event, (ev) => {
       const d = Math.round((ev.clientX - x0) / t.state.zoom);
       if (which === "a") { t.setRange(Math.min(a0 + d, b0 - 1), b0); t.seek(t.state.range?.a ?? a0); }
       else if (which === "b") { t.setRange(a0, Math.max(b0 + d, a0 + 1)); t.seek(Math.max(0, (t.state.range?.b ?? b0) - 1)); }
       else { const a = Math.max(0, a0 + d); t.setRange(a, a + length); t.seek(t.state.range?.a ?? a); }
-    };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      document.body.classList.remove("cf-range-dragging");
-    };
-    document.body.classList.add("cf-range-dragging");
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    }, () => document.body.classList.remove("cf-range-dragging"));
   };
   start.addEventListener("pointerdown", drag("a"));
   end.addEventListener("pointerdown", drag("b"));

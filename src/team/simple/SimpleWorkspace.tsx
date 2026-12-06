@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from "react";
 import {Folder,MessageSquare,Plus,SquarePen} from "lucide-react";
-import {Button,EmptyState,Hero,IconButton,ItemList,ListItem,Notice,PanelSection,ProblemBar,ProgressRing,SearchField,ThreadLayout,ThreadView} from "../../ds";
+import {Button,EmptyState,Hero,IconButton,ItemList,ListItem,Notice,PanelSection,ProgressRing,SearchField,ThreadLayout,ThreadView} from "../../ds";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {postRun,workspacePath,type Asset,type Call,type Project,type Run,type User,type Worker,type Workspace} from "../api";
 import {IntentDock} from "../intent/IntentDock";
@@ -167,7 +167,6 @@ export function SimpleWorkspace({workspace,call,canEdit,authorized,user,version,
   </>;
 
   return <ThreadLayout sidebar={sidebar}>
-    <ProblemBar/>
     {error&&<Notice priority={40} title="The chat could not do that" actions={<Button variant="secondary" onClick={()=>setError("")}>Dismiss</Button>}>{error}</Notice>}
     <ThreadView label={thread?.title??"New chat"} input={input}
       empty={project

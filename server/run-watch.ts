@@ -44,7 +44,8 @@ export function watchDevelopSocket(run:any,worker:any,develop:Map<string,Develop
       if(typeof data.prompt_id==="string"&&run.remote_id&&data.prompt_id!==run.remote_id)return;
       /* Any message about this job (a node starting, progress, a node finishing) is a sign of life. */
       if(["executing","progress","executed","execution_cached","progress_state"].includes(message?.type))sign(run.id);
-      if(message?.type==="executing"&&data.node===null)done?.(run.id);  // this socket is this run's own (clientId = run id)
+      if(message?.type==="executing"){sharedPace.executing(run.id,typeof data.node==="string"?data.node:null);if(data.node===null)done?.(run.id);}  // this socket is this run's own (clientId = run id)
+      if(message?.type==="executed")sharedPace.executed(run.id,typeof data.node==="string"?data.node:null);
       if(message?.type!=="progress")return;
       const value=typeof data.value==="number"?data.value:null,max=typeof data.max==="number"?data.max:null,node=typeof data.node==="string"?data.node:null;
       sharedPace.tick(run.id,node,value,max);  // pace per step, for crawl detection (run-pace.ts)

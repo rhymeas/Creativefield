@@ -203,10 +203,6 @@ const hasFrames = (sample: FramedSample): boolean => Boolean(sample.frame320) &&
 
 const roleRank: Record<KeyframeRole, number> = {start: 0, middle: 1, end: 2, motion: 3};
 
-/** The framed samples inside a shot window (the server tolerates +-0.1 s around a shot). */
-const shotWindowSamples = (samples: FramedSample[], startSec: number, endSec: number): FramedSample[] =>
-  samples.filter((sample) => hasFrames(sample) && sample.timeSec >= startSec - 0.09 && sample.timeSec <= endSec + 0.09);
-
 /** The sample nearest to a target time that was not already assigned to another role. */
 function nearestSample(samples: FramedSample[], targetSec: number, used: Set<number>): FramedSample | null {
   let best: FramedSample | null = null;
@@ -227,8 +223,7 @@ function nearestSample(samples: FramedSample[], targetSec: number, used: Set<num
  * keyframes as they actually have frames for (start+end for two frames, the
  * middle for one), which is what the server contract accepts.
  */
-function pickKeyframes(samples: FramedSample[], startSec: number, endSec: number, keyframes = CAPTURE_KEYFRAMES): CapturedKeyframe[] {
-  const windowSamples = shotWindowSamples(samples, startSec, endSec);
+function pickKeyframesFromWindow(windowSamples: FramedSample[], startSec: number, endSec: number, keyframes = CAPTURE_KEYFRAMES): CapturedKeyframe[] {
   if (!windowSamples.length) return [];
   const span = Math.max(0.01, endSec - startSec);
   const inset = clampNumber(span * 0.08, 0.04, 0.35);
@@ -267,6 +262,11 @@ function pickKeyframes(samples: FramedSample[], startSec: number, endSec: number
 export function captureShotsFromSamples(samples: CaptureSample[], cuts: number[], durationSec: number, keyframes = CAPTURE_KEYFRAMES): CapturedShot[] {
   const framed = samples.filter(hasFrames);
   if (!framed.length || !Number.isFinite(durationSec) || durationSec <= 0) return [];
+  let sorted = true;
+  for (let i = 1; i < framed.length; i++) {
+    if (framed[i].timeSec < framed[i - 1].timeSec) { sorted = false; break; }
+  }
+  if (!sorted) framed.sort((a, b) => a.timeSec - b.timeSec);
   const bounds: number[] = [0];
   for (const cut of [...cuts].sort((left, right) => left - right)) {
     const timeSec = round3(cut);
@@ -278,11 +278,17 @@ export function captureShotsFromSamples(samples: CaptureSample[], cuts: number[]
   }
   bounds.push(round3(durationSec));
   const shots: CapturedShot[] = [];
+  let lo = 0;
   for (let index = 0; index < bounds.length - 1; index++) {
     const startSec = bounds[index];
     const endSec = bounds[index + 1];
     if (!(endSec - startSec > 0.01)) continue;
-    const keyframeList = pickKeyframes(framed, startSec, endSec, keyframes);
+    const winStart = startSec - 0.09;
+    const winEnd = endSec + 0.09;
+    while (lo < framed.length && framed[lo].timeSec < winStart) lo++;
+    let hi = lo;
+    while (hi < framed.length && framed[hi].timeSec <= winEnd) hi++;
+    const keyframeList = pickKeyframesFromWindow(framed.slice(lo, hi), startSec, endSec, keyframes);
     if (!keyframeList.length) continue;
     shots.push({index: shots.length, startSec, endSec, keyframes: keyframeList});
   }
@@ -780,16 +786,21 @@ const createCanvas = (width: number, height: number, frequent = false): {canvas:
 };
 
 /** Every other stored still of the open shot is dropped once it grows past the memory bound. */
-function thinOpenShotFrames(samples: CaptureSample[], shotStartSec: number): void {
-  const inShot = samples.filter((sample) => sample.timeSec >= shotStartSec - 0.05);
-  const framed = inShot.filter(hasFrames);
-  if (framed.length <= CAPTURE_MAX_OPEN_FRAMES) return;
+function thinOpenShotFrames(samples: CaptureSample[], startIdx: number, shotStartSec: number): number {
+  const framed: CaptureSample[] = [];
+  for (let i = Math.max(0, startIdx - 1); i < samples.length; i++) {
+    const sample = samples[i];
+    if (sample.timeSec >= shotStartSec - 0.05 && hasFrames(sample)) framed.push(sample);
+  }
+  if (framed.length <= CAPTURE_MAX_OPEN_FRAMES) return framed.length;
   const keepEvery = Math.ceil(framed.length / Math.max(1, Math.floor(CAPTURE_MAX_OPEN_FRAMES / 2)));
-  framed.forEach((sample, index) => {
-    if (index % keepEvery === 0) return;
-    sample.frame320 = "";
-    sample.still640 = "";
-  });
+  let kept = 0;
+  for (let index = 0; index < framed.length; index++) {
+    if (index % keepEvery === 0) { kept += 1; continue; }
+    framed[index].frame320 = "";
+    framed[index].still640 = "";
+  }
+  return kept;
 }
 
 /**
@@ -797,9 +808,15 @@ function thinOpenShotFrames(samples: CaptureSample[], shotStartSec: number): voi
  * of a long video never holds every sampled JPEG in memory. The histograms of
  * the dropped samples stay, so the cut list and shot boundaries are unchanged.
  */
-function pruneFinishedShot(samples: CaptureSample[], startSec: number, endSec: number): void {
-  const inShot = samples.filter((sample) => sample.timeSec >= startSec - 0.05 && sample.timeSec < endSec);
-  const picked = pickKeyframes(samples, startSec, endSec, CAPTURE_KEYFRAMES);
+function pruneFinishedShot(samples: CaptureSample[], startIdx: number, startSec: number, endSec: number): void {
+  const inShot: CaptureSample[] = [];
+  const winFramed: CaptureSample[] = [];
+  for (let i = Math.max(0, startIdx - 1); i < samples.length; i++) {
+    const sample = samples[i];
+    if (sample.timeSec >= startSec - 0.05 && sample.timeSec < endSec) inShot.push(sample);
+    if (hasFrames(sample) && sample.timeSec >= startSec - 0.09 && sample.timeSec <= endSec + 0.09) winFramed.push(sample);
+  }
+  const picked = pickKeyframesFromWindow(winFramed, startSec, endSec, CAPTURE_KEYFRAMES);
   const keep = new Set(picked.map((keyframe) => keyframe.timeSec));
   for (const sample of inShot) {
     if (keep.has(round3(sample.timeSec))) continue;
@@ -941,6 +958,8 @@ export async function captureEmbeddedPlayer(options: CaptureEngineOptions): Prom
     let playedMs = 0;
     let skippedMs = 0;
     let shotStartSec = 0;
+    let shotStartIdx = 0;
+    let openFramedCount = 0;
     let lastPlayingAt = startedAt;
     let lastAdvanceAt = startedAt;
     let timer: number | null = null;
@@ -1078,6 +1097,7 @@ export async function captureEmbeddedPlayer(options: CaptureEngineOptions): Prom
             const sample = drawSample(Math.max(0, playerTime - sectionStart));
             if (sample) {
               samples.push(sample);
+              if (hasFrames(sample)) openFramedCount += 1;
               if (lastRecordedSec !== null && sample.timeSec > lastRecordedSec) playedMs += (sample.timeSec - lastRecordedSec) * 1000;
               lastRecordedSec = sample.timeSec;
               lastAdvanceAt = now();
@@ -1087,11 +1107,15 @@ export async function captureEmbeddedPlayer(options: CaptureEngineOptions): Prom
                 if (cut !== null) {
                   cuts.push(cut);
                   // The just-finished shot keeps only its keyframe stills; the histograms stay for the cut list.
-                  pruneFinishedShot(samples, shotStartSec, cut);
+                  pruneFinishedShot(samples, shotStartIdx, shotStartSec, cut);
                   shotStartSec = cut;
+                  shotStartIdx = Math.max(0, samples.length - 1);
+                  openFramedCount = hasFrames(sample) ? 1 : 0;
                 }
               }
-              thinOpenShotFrames(samples, shotStartSec);
+              if (openFramedCount > CAPTURE_MAX_OPEN_FRAMES) {
+                openFramedCount = thinOpenShotFrames(samples, shotStartIdx, shotStartSec);
+              }
             }
           }
           const wallNow = now();

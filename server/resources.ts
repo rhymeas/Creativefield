@@ -223,7 +223,9 @@ export async function resourceRoutes(app: FastifyInstance, pool: Pool, store: Di
       if(source)try{const video=await probeVideo(await store.file(workspaceId,source.storage_key));asset.metadata={...asset.metadata,durationSeconds:video.durationSeconds};}catch{/* Keep older uploads usable when the file or probe is unavailable. */}
     }
     const relations=(await pool.query("SELECT related_asset_id AS asset_id,role,ordinal,metadata FROM asset_relations WHERE workspace_id=$1 AND asset_id=$2 ORDER BY role,ordinal",[workspaceId,id])).rows.map(relation=>({...relation,metadata:sanitizedRelationMetadata(relation.metadata)}));
-    return {...asset,relations,provenance:sanitizedImageProvenance(asset.metadata)};
+    /* The run that made it, found by its output (the full view's details, 2026-12-05): no project run list to search. */
+    const producer=(await pool.query("SELECT id FROM runs WHERE workspace_id=$1 AND output_ids ? $2 ORDER BY created_at DESC LIMIT 1",[workspaceId,id])).rows[0]?.id??null;
+    return {...asset,relations,provenance:sanitizedImageProvenance(asset.metadata),producer_run_id:producer};
   });
   app.post(`${base}/assets`, async request => {
     const { workspaceId } = ws.parse(request.params), user = await member(pool,request,workspaceId,"creator");

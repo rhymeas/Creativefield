@@ -5,6 +5,7 @@ import { validateCapability } from "../src/capabilities/validate";
 import {posePreviewWorkflow} from "./pose-preview-workflow";
 import {allowLocalPackClasses} from "../src/capabilities/policy";
 import {isFlashVideoCreate} from "../src/capabilities/tasks";
+import {withLadderSizes} from "../src/capabilities/video-tiers";
 import {routerBundles} from './providers/comfy-router';
 import {dreaminaBundles} from './dreamina-catalogue';
 import type { ApiGraph } from "../src/workflow/build";
@@ -42,7 +43,7 @@ async function nestedPack(dir: URL) {
 async function nativePack(name: string, dir: URL, log: (message: string) => void) {
   const manifestUrl = new URL("manifest.json", dir), templateUrl = new URL("template.api.json", dir);
   const [hasManifest, hasTemplate] = await Promise.all([exists(manifestUrl), exists(templateUrl)]);
-  if (hasManifest && hasTemplate) return { manifest: await readJson(manifestUrl), template: await readJson(templateUrl) };
+  if (hasManifest && hasTemplate) return { manifest: withLadderSizes(await readJson(manifestUrl)), template: await readJson(templateUrl) };
   if (hasManifest || hasTemplate) throw new Error(`Incomplete native workflow ${name}: ${hasManifest ? "manifest.json without template.api.json" : "template.api.json without manifest.json"}`);
   const nested = await nestedPack(dir);
   if (!nested) {

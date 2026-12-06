@@ -56,6 +56,8 @@ export type ShotRenderer = {
   still: (t: number) => string;
   /** The same frame as a JPEG data URL, for deterministic clip encoding. */
   jpeg: (t: number) => string;
+  /** Swap the active shot's grey scene blocks without recreating the WebGL context. */
+  setSceneSet: (set: readonly SceneBlock[] | undefined) => void;
   /** Real-time recording of the film camera between two timestamps, as webm. */
   recordClip: (startSec: number, endSec: number, fps: number) => Promise<Blob>;
   dispose: () => void;
@@ -127,6 +129,9 @@ export function createShotRenderer(score: StageScore, width = 360, options: {loo
     jpeg(timeSec) {
       paint(timeSec);
       return canvas.toDataURL("image/jpeg", 0.9);
+    },
+    setSceneSet(set) {
+      applySceneSet(built, set, "studio");
     },
     async recordClip(startSec, endSec, fps) {
       if (typeof MediaRecorder === "undefined" || typeof canvas.captureStream !== "function") {

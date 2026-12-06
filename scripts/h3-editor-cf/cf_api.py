@@ -4,6 +4,7 @@ and Finish (match, look, soft finish, film detail and grain in one click).
 Registered beside the editor's own routes by a hook in editor_api.py (scripts/h3-editor-cf/apply.py).
 The editor module is imported when a request comes in, not at load time: editor_api imports this module.
 """
+import asyncio
 import copy
 import json
 import os
@@ -18,8 +19,11 @@ from . import cf_looks
 from . import cf_nle
 from . import cf_packs
 from . import cf_region
+from . import cf_scorecache
 from . import cf_studio
 from . import cf_v2
+
+_STATS_CACHE = cf_scorecache.Store("grade_stats")
 
 ROUTES = (
     ("POST", "/h3take/api/project/{name}/lut", "upload_lut"),
@@ -70,34 +74,49 @@ async def upload_lut(request):
 
 
 async def _clip_stats(api, store, clip, item):
-    """Lab mean and spread of a clip, from three small frames inside the part the timeline shows."""
+    """Lab mean and spread of a clip, from three small frames inside the part the timeline shows (cached + single ffmpeg)."""
     take = store.active_take(clip)
     source = api.output_path(take.get("subfolder"), take["file"])
     first, last = int(item["in"]), int(item["out"])
-    rows = []
+    try:
+        mtime = os.stat(source).st_mtime_ns
+    except OSError:
+        mtime = 0
+    cache_key = ("stats", source, mtime, first, last)
+    hit = _STATS_CACHE.get(cache_key)
+    if hit is not None:
+        return hit
+    args = ["ffmpeg", "-v", "error"]
     for share in SAMPLES:
         second = (first + (last - first) * share) / float(store.FPS)
-        raw = await api.run_bytes(["ffmpeg", "-v", "error", "-ss", "%.3f" % second, "-i", source, "-frames:v", "1",
-                                   "-vf", "scale=%d:-2" % SAMPLE_WIDTH, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
-        rows.append(cf_grade.np.frombuffer(raw, dtype=cf_grade.np.uint8).reshape(-1, 3))
-    return cf_grade.stats(cf_grade.np.concatenate(rows))
+        args += ["-ss", "%.3f" % second, "-i", source]
+    args += ["-filter_complex", "[0:v][1:v][2:v]concat=n=3:v=1:a=0,scale=%d:-2" % SAMPLE_WIDTH,
+             "-frames:v", "3", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+    raw = await api.run_bytes(args)
+    result = cf_grade.stats(cf_grade.np.frombuffer(raw, dtype=cf_grade.np.uint8).reshape(-1, 3))
+    _STATS_CACHE.put(cache_key, result)
+    return result
 
 
 async def _measure(api, store, data, keep=None):
-    """(shown, measured): the first timeline item of every rendered clip not set to keep its own colours (keep, the
-    reference, is measured anyway), and {clip: Lab mean and spread} of those whose file could be read."""
+    """(shown, measured): bounded concurrent Lab stats across clips."""
     clips = {c["id"]: c for c in data.get("clips", [])}
     shown = {}
     for item in sorted(data.get("timeline", []), key=lambda i: i["start"]):
         own = clips[item["clip"]].get("grade") or {}
         if item["clip"] not in shown and store.active_take(clips[item["clip"]]) and (not own.get("skip_match") or item["clip"] == keep):
             shown[item["clip"]] = item
-    measured = {}
-    for clip_id, item in shown.items():
-        try:
-            measured[clip_id] = await _clip_stats(api, store, clips[clip_id], item)
-        except (web.HTTPException, ValueError):
-            continue        # a clip whose file cannot be read keeps its colours
+    sem = asyncio.Semaphore(min(8, os.cpu_count() or 4))
+
+    async def measure_one(clip_id, item):
+        async with sem:
+            try:
+                return clip_id, await _clip_stats(api, store, clips[clip_id], item)
+            except (web.HTTPException, ValueError):
+                return clip_id, None
+
+    results = await asyncio.gather(*(measure_one(cid, it) for cid, it in shown.items()))
+    measured = {cid: val for cid, val in results if val is not None}
     return shown, measured
 
 
@@ -348,6 +367,8 @@ async def export_nle(request):
         return target
 
     rows, luts, sound_of = [], {}, {}
+    ordered_v1 = []
+    probe_paths = []
     for item in sorted(data.get("timeline", []), key=lambda i: i["start"]):
         clip = clips.get(item["clip"])
         take = store.active_take(clip) if clip else None
@@ -356,6 +377,20 @@ async def export_nle(request):
         path = api.output_path(take.get("subfolder"), take["file"])
         if not os.path.exists(path):
             continue
+        ordered_v1.append((item, clip, take, path))
+        if path not in probe_paths:
+            probe_paths.append(path)
+
+    async def probe_audio(p):
+        try:
+            await api.run_bytes(["ffmpeg", "-v", "error", "-i", p, "-map", "0:a:0", "-t", "0.05", "-f", "null", "-"])
+            sound_of[p] = True
+        except web.HTTPException:
+            sound_of[p] = False
+
+    if probe_paths:
+        await asyncio.gather(*(probe_audio(p) for p in probe_paths))
+    for item, clip, take, path in ordered_v1:
         notes = []
         s = cf_grade.settings(data, clip)
         for label, asset in (("match", s["match_lut"]), ("look", s["look"])):
@@ -365,15 +400,9 @@ async def export_nle(request):
                     os.makedirs(os.path.join(out, "luts"), exist_ok=True)
                     shutil.copy2(source, os.path.join(out, "luts", os.path.basename(source)))
                     notes.append("%s LUT: luts/%s" % (label, os.path.basename(source)))
-        if path not in sound_of:      # an imported clip may have no sound; its A1 clip would be offline in the NLE
-            try:
-                await api.run_bytes(["ffmpeg", "-v", "error", "-i", path, "-map", "0:a:0", "-t", "0.05", "-f", "null", "-"])
-                sound_of[path] = True
-            except web.HTTPException:
-                sound_of[path] = False
         rows.append({"name": clip.get("name") or clip["id"], "path": place(path), "frames": int(take.get("frames") or item["out"]),
                      "start": int(item["start"]), "in": int(item["in"]), "out": int(item["out"]),
-                     "speed": float(item.get("speed") or 1.0), "has_audio": sound_of[path], "note": "; ".join(notes)})
+                     "speed": float(item.get("speed") or 1.0), "has_audio": sound_of[path] and not item.get("muted"), "note": "; ".join(notes)})
     if not rows:
         shutil.rmtree(out, ignore_errors=True)
         return api.refused("there are no rendered clips on the timeline to export")
@@ -396,8 +425,10 @@ async def export_nle(request):
         path = api.output_path(take.get("subfolder"), take["file"])
         if os.path.exists(path):
             frames = int(take.get("frames") or effect["frames"])
-            effects.append({"name": effect.get("name") or "VFX", "path": place(path), "frames": frames, "start": int(effect["start"]),
-                            "length": min(int(effect["frames"]), frames - int(effect.get("skip") or 0))})
+            eff_len = min(int(effect["frames"]), frames - int(effect.get("skip") or 0))
+            if eff_len > 0:
+                effects.append({"name": effect.get("name") or "VFX", "path": place(path), "frames": frames,
+                                "start": int(effect["start"]), "length": eff_len})
     xml = cf_nle.build(data, data.get("name") or stem, rows, sounds, effects,
                        v2=await cf_v2.nle_rows(data, store, api, place, sound_of))  # CreativeField: Picture 2 on video track 2
     with open(os.path.join(out, stem + ".xml"), "w", encoding="utf-8") as f:
@@ -406,11 +437,15 @@ async def export_nle(request):
         f.write("Open %s.xml in DaVinci Resolve (File > Import > Timeline) or Premiere Pro (File > Import).\n"
                 "The media is in media/. Each clip's notes name its grading LUTs in luts/; apply them in the colour page.\n" % stem)
     archive = out + ".zip"
-    with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED) as zf:
-        for base, _, names in os.walk(out):
-            for name in names:
-                full = os.path.join(base, name)
-                zf.write(full, os.path.join(os.path.basename(out), os.path.relpath(full, out)))
+
+    def _zip_dir():
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED) as zf:
+            for base, _, names in os.walk(out):
+                for name in names:
+                    full = os.path.join(base, name)
+                    zf.write(full, os.path.join(os.path.basename(out), os.path.relpath(full, out)))
+
+    await asyncio.to_thread(_zip_dir)
     sub = "%s/%s/exports" % (store.ROOT, folder)
     return web.json_response({"xml": {"file": stem + ".xml", "subfolder": "%s/%s" % (sub, os.path.basename(out))},
                               "zip": {"file": os.path.basename(archive), "subfolder": sub}, "folder": out,
@@ -441,16 +476,21 @@ async def grade_preview(request):
     second = (item["in"] + (frame - item["start"]) * float(item.get("speed") or 1)) / float(store.FPS)
     directory = os.path.join(api.root(), folder, "assets")
     os.makedirs(directory, exist_ok=True)
-    out = {}
-    for label, filters in (("before", ""), ("after", cf_grade.item_filters(data, clip))):
-        # The same soft finish, film detail and grain as the export (cf_grade.finish_video), at the still's size.
-        chains = ["[0:v]scale=960:544%s[g]" % filters]
-        last = cf_grade.finish_video(data, chains, "g", 960, 544) if label == "after" else "g"
-        graph = ";".join(chains + ["[%s]null[o]" % last])
-        name = "cf-preview-%s.jpg" % label
-        await api.run_bytes(["ffmpeg", "-y", "-v", "error", "-ss", "%.3f" % second, "-i", source, "-frames:v", "1",
-                             "-filter_complex", graph, "-map", "[o]", "-q:v", "3", os.path.join(directory, name)])
-        out[label] = {"file": name, "subfolder": "%s/%s/assets" % (store.ROOT, folder)}
+    filters = cf_grade.item_filters(data, clip)
+    chains = ["[0:v]scale=960:544,split[before][after_in]", "[after_in]null%s[g]" % filters]
+    last = cf_grade.finish_video(data, chains, "g", 960, 544)
+    graph = ";".join(chains + ["[%s]null[after]" % last])
+    before_path = os.path.join(directory, "cf-preview-before.jpg")
+    after_path = os.path.join(directory, "cf-preview-after.jpg")
+    await api.run_bytes([
+        "ffmpeg", "-y", "-v", "error", "-ss", "%.3f" % second, "-i", source, "-filter_complex", graph,
+        "-map", "[before]", "-frames:v", "1", "-q:v", "3", before_path,
+        "-map", "[after]", "-frames:v", "1", "-q:v", "3", after_path,
+    ])
+    out = {
+        "before": {"file": "cf-preview-before.jpg", "subfolder": "%s/%s/assets" % (store.ROOT, folder)},
+        "after": {"file": "cf-preview-after.jpg", "subfolder": "%s/%s/assets" % (store.ROOT, folder)},
+    }
     return web.json_response(dict(out, clip=clip["id"], name=clip.get("name") or ""))
 
 

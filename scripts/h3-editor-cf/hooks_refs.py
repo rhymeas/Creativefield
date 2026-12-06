@@ -154,11 +154,8 @@ HOOKS = [
      '  document.querySelector("#inspector textarea.big")?.focus();\n'
      '  if (mode === "bridge") cfBridge.write(clip, cfTools(), true);  // CreativeField: the writer fills in how it gets there\n'
      '}\n\nconst assetUrl = (asset) => viewUrl(asset.file, asset.subfolder);\n'),
-    ("editor/editor.js", "write the middle button",
-     '  happensLabel.append(rewriteButton(clip));\n',
-     '  happensLabel.append(rewriteButton(clip));\n'
-     '  const cfMiddle = cfBridge.button(clip, cfTools());  // CreativeField: a bridge writes its middle\n'
-     '  if (cfMiddle) happensLabel.append(cfMiddle);\n'),
+    # The "Write the middle" button beside Rewrite was removed 2026-12-06: Rewrite on a bridge sees both frames
+    # (cf-bridge bridgeContext), one text helper instead of two.
     ("project.py", "short source holds what there is",
      '        if item[which] == frame:\n'
      '            side.update({"file": take["file"], "subfolder": take.get("subfolder")})\n'

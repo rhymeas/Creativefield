@@ -10,7 +10,7 @@ function since(iso:string){
   const minutes=Math.max(0,Math.round((Date.now()-new Date(iso).getTime())/60000));
   return minutes<1?"just started":minutes<60?`${minutes} min`:minutes<1440?`${Math.round(minutes/60)} h`:`${Math.round(minutes/1440)} d`;
 }
-const preparationState=(state:string)=>state==="pending"||state==="preparing"?"Preparing":state==="cancel_requested"?"Cancelling":"Queued";
+const preparationState=(state:string)=>state==="pending"||state==="preparing"?runLabel.pending:state==="cancel_requested"?runLabel.cancel_requested:runLabel.queued;
 const preparationTitle=(state:string)=>state==="pending"||state==="preparing"?"Preparing pose preview":"Pose preview queued";
 
 export function JobQueueIndicator({workspace,call,authorized,titles,onOpenRun,version=0}:{workspace:Workspace;call:Call;authorized:boolean;titles:Record<string,string>;onOpenRun:(run:JobQueueRun)=>void;version?:number}){
@@ -33,7 +33,7 @@ export function JobQueueIndicator({workspace,call,authorized,titles,onOpenRun,ve
   const items=[
     /* "TRELLIS.2 · Take 5" over "Running · 1 min": the short model name (model-names.ts), the job's picture beside it. */
     ...newest.map(run=>({id:run.id,title:[modelName(jobQueueTitle(run.capability_id,titles)),run.take?`Take ${run.take}`:null].filter(Boolean).join(" · "),
-      status:`${run.state==="cancel_requested"?"Cancelling":runLabel[run.state]??"Working"} · ${since(run.created_at)}`,detail:run.subject?`“${run.subject}”`:undefined,progress:state.progress[run.id],
+      status:`${runLabel[run.state]??runLabel.running} · ${since(run.created_at)}`,detail:run.subject?`“${run.subject}”`:undefined,progress:state.progress[run.id],
       picture:run.picture?assetUrl(workspace.id,run.picture):undefined,cancellable:run.state!=="cancel_requested"})),
     ...preparations.map(preparation=>({id:`pose-${preparation.id}`,title:preparationTitle(preparation.state),status:`${preparationState(preparation.state)} · ${since(preparation.created_at)}`,detail:preparation.source_name?`from ${preparation.source_name}`:undefined,selectable:false})),
   ];

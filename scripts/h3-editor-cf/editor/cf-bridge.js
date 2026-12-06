@@ -2,15 +2,19 @@
 // lands on the start of the next; when its text names only one side, H3 dissolves between two places or melts what
 // has to go. The editor's writer model looks at both frames (the last one held, the first one it lands on) and
 // writes, in order, how the shot gets from one to the other: one continuous move, what leaves the frame, nothing
-// morphs. It goes into What happens before anything renders; Ctrl+Z brings the old text back. New bridges get it
-// at once, any bridge from the button beside Rewrite.
+// morphs. A new bridge gets it at once; afterwards Rewrite does the same with both frames (bridgeContext), so there
+// is one text helper, not a second "Write the middle" button (user 2026-12-06: "I don't understand why we need
+// Rewrite and Write the middle"). Both write in the established H3 template (cf-craft WRITING: timed beats).
+
+import { WRITING } from "./cf-craft.js";
 
 const DIRECTIONS = [
   "This shot is a bridge between two shots of the film.",
   "It starts exactly on picture 1, the last frame of the shot before, and must end exactly on picture 2, the first frame of the next shot.",
   "Write what happens in between, in order, as one continuous camera move with no cut, dissolve or fade:",
   "what moves, what leaves the frame and how, and how the camera travels from the first place to the second.",
-  "People, animals and objects stay separate and whole; nothing morphs into anything else. Two or three short sentences.",
+  "People, animals and objects stay separate and whole; nothing morphs into anything else.",
+  "Write it as the H3 template's timed beats (0–2s — A SHORT TITLE: the shot line, the action, the state it ends in), the last beat ending exactly on picture 2.",
 ].join(" ");
 
 async function frameOf(t, side, last) {
@@ -61,6 +65,21 @@ async function labelledAnswer() {
   }
 }
 
+/** What a bridge's writer sees besides its text: the frame it starts on and the one it lands on, and how to write the
+ *  way between them. Null for any other clip. Rewrite uses it too (cf-rewrite.js). */
+export async function bridgeContext(clip, t, asked = "") {
+  const link = clip?.link;
+  if (!link || link.mode !== "bridge") return null;
+  const [from, to] = await Promise.all([frameOf(t, link.a, true), frameOf(t, link.b, false)]);
+  const pictures = [];
+  if (from) pictures.push({ blob: from, label: "The last frame of the shot before (where this shot starts)" });
+  if (to) pictures.push({ blob: to, label: "The first frame of the next shot (where this shot must end)" });
+  const said = String(clip.action || "").trim();
+  const generic = /^One continuous shot that moves naturally from/.test(said);
+  const keep = said && !generic && !asked ? " Keep what the shot's text already says: " + said : "";
+  return { pictures, directions: DIRECTIONS + keep, clip: generic ? { ...clip, action: "" } : clip };
+}
+
 export async function write(clip, t, quiet = false) {
   const link = clip?.link;
   if (!link || link.mode !== "bridge") return;
@@ -71,16 +90,10 @@ export async function write(clip, t, quiet = false) {
   }
   t.toast("Writing how " + clip.name + " gets from one shot to the next...");
   try {
-    const [from, to] = await Promise.all([frameOf(t, link.a, true), frameOf(t, link.b, false)]);
-    const pictures = [];
-    if (from) pictures.push({ blob: from, label: "The last frame of the shot before (where this shot starts)" });
-    if (to) pictures.push({ blob: to, label: "The first frame of the next shot (where this shot must end)" });
-    const said = String(clip.action || "").trim();
-    const generic = /^One continuous shot that moves naturally from/.test(said);
-    const directions = DIRECTIONS + (said && !generic ? " Keep what the shot's text already says: " + said : "");
+    const ask = await bridgeContext(clip, t);
     let made;
     try {
-      made = await t.writer.rewrite({ project: t.state.project, clip: { ...clip, action: generic ? "" : clip.action }, ...t.neighbours(clip), directions, pictures }, given);
+      made = await t.writer.rewrite({ project: t.state.project, clip: ask.clip, ...t.neighbours(clip), directions: ask.directions + " " + WRITING, pictures: ask.pictures }, given);
     } catch (error) {
       made = given.type === "comfyui" ? await labelledAnswer() : null;
       if (!made) throw error;
@@ -92,22 +105,10 @@ export async function write(clip, t, quiet = false) {
     if (made.camera && !String(live.camera || "").trim()) live.camera = made.camera;
     t.save();
     t.renderAll();
-    t.toast("Wrote the middle of " + live.name + ". Read it in What happens; Ctrl+Z brings the old text back.", false, t.undoAction);
+    t.toast("Wrote how " + live.name + " gets from one shot to the next. Read it in What happens; Ctrl+Z brings the old text back.", false, t.undoAction);
   } catch (error) {
-    t.toast("Could not write the middle: " + error.message, true);
+    t.toast("Could not write how " + clip.name + " gets there: " + error.message, true);
   }
-}
-
-// The button beside Rewrite on a bridge's What happens.
-export function button(clip, t) {
-  if (clip?.link?.mode !== "bridge") return null;
-  const b = document.createElement("button");
-  b.type = "button";
-  b.className = "label-tool";
-  b.textContent = "Write the middle";
-  b.title = "The language model looks at the frame this bridge starts on and the one it lands on, and writes how it gets there";
-  b.addEventListener("click", (event) => { event.preventDefault(); write(clip, t); });
-  return b;
 }
 
 // Write shots and Rewrite call this first, so they also write with the best local model installed.

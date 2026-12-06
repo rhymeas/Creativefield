@@ -80,13 +80,6 @@
 .cf-team__main:has(.cf-h3studio) > .ds-wsbar:not(:has(.ds-problemrow)) { display: none; }
 
 
-/* Analysis bridge inside the hosted H3 Editor. */
-.cf-h3analysis { display: flex; flex-direction: column; gap: var(--gap-inline); max-height: 46vh; overflow: auto; }
-
-
-/* Measured blocking inside the H3 analysis dialog. */
-.cf-h3blocking__stage { height: 240px; overflow: hidden; }
-.cf-h3blocking__stage canvas { display: block; width: 100%; height: 100%; }
 /* Analyze clip: the rebuilt stage large on the left, the measured facts and the brief on the right. */
 .cf-h3analysis__layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr); gap: var(--gap-block); align-items: start; }
 .cf-h3analysis__stage { aspect-ratio: 16 / 10; min-height: 280px; overflow: hidden; display: grid; }

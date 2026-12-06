@@ -1,0 +1,224 @@
+{
+  "schemaVersion": 2,
+  "id": "relayvsr-video-upscale",
+  "version": "0.1.0",
+  "title": "Upscale video, fast 2K (RelayVSR 2x)",
+  "category": "enhance",
+  "description": "One-step relay super-resolution built into ComfyUI core: only every 15th frame runs through the diffusion model while the RelayVSR Flash VAE reconstructs coherent 2x frames across the clip. Detail 0.30 keeps motion calm without AI texture shimmer while preserving original sound and frame rate.",
+  "role": {
+    "tool": "upscale",
+    "task": "upscale",
+    "option": "fast",
+    "rank": 1,
+    "order": 20,
+    "label": "RelayVSR 2x",
+    "controls": {
+      "scale": 2,
+      "detail": 0.3
+    },
+    "defaultOption": true
+  },
+  "videoTone": "hold_toe",
+  "videoEyes": "detail",
+  "inputs": [
+    {
+      "id": "source_video",
+      "label": "Your video",
+      "type": "video",
+      "required": true,
+      "binding": {
+        "node": "1",
+        "field": "file"
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "id": "video",
+      "label": "Upscaled video",
+      "type": "video",
+      "required": true
+    }
+  ],
+  "controls": [
+    {
+      "id": "scale",
+      "label": "Enlarge by",
+      "type": "select",
+      "options": [
+        2
+      ],
+      "default": 2,
+      "binding": {
+        "node": "ui:scale",
+        "field": "value"
+      }
+    },
+    {
+      "id": "detail",
+      "label": "Detail strength",
+      "type": "number",
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "default": 0.3,
+      "binding": {
+        "node": "8",
+        "field": "detail"
+      }
+    },
+    {
+      "id": "seed",
+      "label": "Seed",
+      "type": "integer",
+      "min": 0,
+      "max": 2147483647,
+      "default": 42,
+      "binding": {
+        "node": "7",
+        "field": "seed"
+      }
+    }
+  ],
+  "upscaleFinish": {
+    "sourceInput": "source_video",
+    "scaleControl": "scale"
+  },
+  "modelFiles": [
+    "diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors",
+    "vae/relayvsr_flash_vae_x2_fp32.safetensors"
+  ],
+  "presets": [],
+  "routes": [
+    {
+      "id": "local",
+      "execution": "local_comfy",
+      "provider": "comfy-local",
+      "upstreamProviders": [],
+      "implementation": "implemented",
+      "workflowId": "relayvsr-video-upscale",
+      "requirements": [
+        {
+          "id": "node:LoadVideo",
+          "kind": "node",
+          "name": "LoadVideo",
+          "instructions": "Use ComfyUI 0.45.1 or newer."
+        },
+        {
+          "id": "node:GetVideoComponents",
+          "kind": "node",
+          "name": "GetVideoComponents",
+          "instructions": "Use ComfyUI 0.45.1 or newer."
+        },
+        {
+          "id": "node:UNETLoader",
+          "kind": "node",
+          "name": "UNETLoader",
+          "instructions": "Use ComfyUI core UNETLoader."
+        },
+        {
+          "id": "node:VAELoader",
+          "kind": "node",
+          "name": "VAELoader",
+          "instructions": "Use ComfyUI core VAELoader."
+        },
+        {
+          "id": "node:RelayVSRConditioning",
+          "kind": "node",
+          "name": "RelayVSRConditioning",
+          "instructions": "Use ComfyUI 0.45.1 or newer (comfy_extras/nodes_wan.py)."
+        },
+        {
+          "id": "node:ConditioningZeroOut",
+          "kind": "node",
+          "name": "ConditioningZeroOut",
+          "instructions": "Use ComfyUI core ConditioningZeroOut."
+        },
+        {
+          "id": "node:KSampler",
+          "kind": "node",
+          "name": "KSampler",
+          "instructions": "Use ComfyUI core KSampler."
+        },
+        {
+          "id": "node:VSRDecode",
+          "kind": "node",
+          "name": "VSRDecode",
+          "instructions": "Use ComfyUI 0.45.1 or newer (comfy_extras/nodes_wan.py)."
+        },
+        {
+          "id": "node:CreateVideo",
+          "kind": "node",
+          "name": "CreateVideo",
+          "instructions": "Use ComfyUI core CreateVideo."
+        },
+        {
+          "id": "node:SaveVideo",
+          "kind": "node",
+          "name": "SaveVideo",
+          "instructions": "Use ComfyUI core SaveVideo."
+        },
+        {
+          "id": "node:PrimitiveInt",
+          "kind": "node",
+          "name": "PrimitiveInt",
+          "instructions": "Use ComfyUI core PrimitiveInt."
+        },
+        {
+          "id": "model:relayvsr-2x",
+          "kind": "model",
+          "name": "relayvsr_x2_lightx2v_int8_convrot.safetensors",
+          "location": "diffusion_models",
+          "version": "sha256:240e75e0c17cf2845d559b25254a230ff7458f81449d7a8c5e7e3fb8275c7b3c",
+          "source": "https://huggingface.co/Comfy-Org/RelayVSR",
+          "instructions": "Place relayvsr_x2_lightx2v_int8_convrot.safetensors (5,163,295,248 bytes) in models/diffusion_models."
+        },
+        {
+          "id": "model:relayvsr-vae-2x",
+          "kind": "model",
+          "name": "relayvsr_flash_vae_x2_fp32.safetensors",
+          "location": "vae",
+          "version": "sha256:b5bb0339acb5b52545911ea29a51b4c5b805776a779222b5a14591571f42e21c",
+          "source": "https://huggingface.co/Comfy-Org/RelayVSR",
+          "instructions": "Place relayvsr_flash_vae_x2_fp32.safetensors (127,759,464 bytes) in models/vae."
+        }
+      ],
+      "evidence": [
+        "2026-12-05: 3-motif visual & motion shimmer comparison on :8309: M1/M3 at detail=0.30 ran 21.4s per 2.5s clip with calm temporal MAD (0.66 / 8.38 vs ReCaVSR 0.85 / 10.39); user chose Option E.",
+        "2026-12-05: Accepted through app API :8787 on worker :8309 (run c5bafe59-67b8-4e72-88e2-8b995cf537e8, 20.2s): 2.5s M1_platform.mp4 (1024x576, 24 fps) upscaled to 2048x1152, 24 fps, 60 frames, aac@32000 preserved (asset 245083a3-7781-408f-b5d8-0051c904a735)."
+      ]
+    }
+  ],
+  "coverage": {
+    "local": "implemented",
+    "hosted": "planned"
+  },
+  "licenses": {
+    "software": "ComfyUI core RelayVSR nodes (GPL-3.0).",
+    "weights": [
+      {
+        "name": "RelayVSR x2 int8 ConvRot & Flash VAE",
+        "license": "Apache-2.0 (Comfy-Org/RelayVSR).",
+        "source": "https://huggingface.co/Comfy-Org/RelayVSR"
+      }
+    ]
+  },
+  "sources": [
+    {
+      "url": "https://huggingface.co/Comfy-Org/RelayVSR",
+      "observedAt": "2026-12-05",
+      "kind": "implementation"
+    }
+  ],
+  "credit": {
+    "name": "Comfy-Org / RelayVSR",
+    "url": "https://huggingface.co/Comfy-Org/RelayVSR",
+    "license": "Apache-2.0",
+    "what": "RelayVSR 2x diffusion super-resolution and Flash VAE"
+  },
+  "tickets": [],
+  "audioPolicies": [
+    "preserve",
+    "mute"
+  ]
+}

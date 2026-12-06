@@ -166,4 +166,3 @@ export const EXAMPLE_SCORES: ExampleScore[] = [
 ];
 
 export const DEFAULT_SCORE = WALK_AND_TALK;
-export const DEFAULT_SCORE_TITLE = "Walk and talk: the corridor";

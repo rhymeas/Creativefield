@@ -65,7 +65,7 @@ export async function pointRegions(scope:PartScope,assetId:string,u:number,v:num
  *  concept by concept (the background and a person first; with a person its parts, otherwise scene parts). Regions are
  *  pushed into `regions` as they are found. Returns the regions and the uploaded picture (points are asked about it). */
 export async function analyseRegions(o:{
-  doc:Doc;current:()=>boolean;workspaceId:string;projectId:string;segment:InpaintRoute;regions:ObjectRegion[];
+  doc:Doc;current:()=>boolean;workspaceId:string;projectId:string;segment:InpaintRoute;partGridWorkerId?:string;regions:ObjectRegion[];
   uploadPng:(canvas:HTMLCanvasElement,kind:"image"|"mask",name:string)=>Promise<{id:string}>;
   runAndWait:(route:InpaintRoute,inputs:Record<string,string>,extra:Record<string,unknown>)=>Promise<Run|null>;
   onProgress:(done:number,total:number)=>void;
@@ -83,7 +83,7 @@ export async function analyseRegions(o:{
   }
   const source=await o.uploadPng(flat,"image",`objects-source-${Date.now()}.png`);
   if(!o.current())return;
-  const map=await readPartGrid({workspaceId:o.workspaceId,projectId:o.projectId,workerId:o.segment.workerId},source.id,o.current);
+  const map=await readPartGrid({workspaceId:o.workspaceId,projectId:o.projectId,workerId:o.partGridWorkerId??o.segment.workerId},source.id,o.current);
   if(map?.count&&o.current()){
     for(const key of new Set([...(o.cacheKeys??[]),source.id]))void savePartMap(key,map);
     map.guide=guideFromSource(flat,map.size);o.regions.push(...regionsOf(map,snapshot.width,snapshot.height));
@@ -139,8 +139,13 @@ export async function namedMaterialPrompt(o:{workspaceId:string;projectId:string
     lc.drawImage(flat,sx,sy,sw,sh,0,0,look.width,look.height);
     /* The part tinted for the vision model (picture content, as the canvas's crop). */
     lc.globalAlpha=.6;lc.drawImage(tintedRegion(o.region,"rgb(30,120,255)"),sx,sy,sw,sh,0,0,look.width,look.height);lc.globalAlpha=1;
-    const bitmap=await createImageBitmap(o.material),mScale=Math.min(1,512/Math.max(bitmap.width,bitmap.height)),swatch=blankCanvas(Math.max(1,Math.round(bitmap.width*mScale)),Math.max(1,Math.round(bitmap.height*mScale)));
-    swatch.getContext("2d")!.drawImage(bitmap,0,0,swatch.width,swatch.height);
+    const bitmap=await createImageBitmap(o.material);
+    let swatch:HTMLCanvasElement;
+    try{
+      const mScale=Math.min(1,512/Math.max(bitmap.width,bitmap.height));
+      swatch=blankCanvas(Math.max(1,Math.round(bitmap.width*mScale)),Math.max(1,Math.round(bitmap.height*mScale)));
+      swatch.getContext("2d")!.drawImage(bitmap,0,0,swatch.width,swatch.height);
+    }finally{bitmap.close();}
     const [part,material]=await Promise.all([o.uploadPng(look,"image",`drop-part-${Date.now()}.png`,undefined,true),o.uploadPng(swatch,"image",`drop-material-${Date.now()}.png`,undefined,true)]);
     const response=await fetch(`/api/v1${workspacePath(o.workspaceId,"picture-parts")}`,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({projectId:o.projectId,partAssetId:part.id,materialAssetId:material.id})});

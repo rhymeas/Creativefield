@@ -1,0 +1,291 @@
+{
+  "schemaVersion": 2,
+  "id": "hyperflow-h3-video-extend",
+  "version": "0.1.0",
+  "title": "Continue video with sound (HyperFlow H3 Motion Context)",
+  "category": "video",
+  "description": "Continues any video at 24 fps using 22 frames of latent motion context and 18 frames of synchronized audio context on HyperFlow H3 Flash. Server post-processing aligns the visual seam (early frame shift and exposure leveling) and applies continuous audio gain matching.",
+  "generatesAudio": true,
+  "videoTone": "hold_toe",
+  "inputs": [
+    {
+      "id": "source_video",
+      "label": "Source video",
+      "type": "video",
+      "required": true,
+      "binding": {
+        "node": "src:load",
+        "field": "file"
+      }
+    },
+    {
+      "id": "reference_audio",
+      "label": "Optional audio track",
+      "type": "audio",
+      "required": false,
+      "omitWhenMissing": true,
+      "binding": {
+        "node": "audio:load",
+        "field": "audio"
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "id": "video",
+      "label": "Continued video",
+      "type": "video",
+      "required": true
+    }
+  ],
+  "controls": [
+    {
+      "id": "prompt",
+      "label": "Prompt",
+      "type": "string",
+      "default": "Continuous natural motion continuing smoothly from the previous shot with matching scene, camera movement, subjects and sound.",
+      "binding": {
+        "node": "5",
+        "field": "prompt"
+      }
+    },
+    {
+      "id": "width",
+      "label": "Width",
+      "type": "integer",
+      "min": 256,
+      "max": 1280,
+      "step": 32,
+      "default": 832,
+      "binding": {
+        "node": "5",
+        "field": "width"
+      }
+    },
+    {
+      "id": "height",
+      "label": "Height",
+      "type": "integer",
+      "min": 256,
+      "max": 1280,
+      "step": 32,
+      "default": 480,
+      "binding": {
+        "node": "5",
+        "field": "height"
+      }
+    },
+    {
+      "id": "length",
+      "label": "Extend by (seconds)",
+      "type": "number",
+      "min": 1,
+      "max": 10,
+      "step": 1,
+      "default": 5,
+      "binding": {
+        "node": "5",
+        "field": "length"
+      }
+    },
+    {
+      "id": "audio_offset_seconds",
+      "label": "Audio timeline offset (seconds)",
+      "type": "number",
+      "min": 0,
+      "max": 600,
+      "step": 0.1,
+      "default": 0,
+      "binding": {
+        "node": "audio:trim",
+        "field": "start_index"
+      },
+      "onlyWithInput": "reference_audio"
+    },
+    {
+      "id": "stitch_source",
+      "label": "Join onto source video",
+      "type": "boolean",
+      "default": true,
+      "binding": {
+        "node": "ui:stitch",
+        "field": "value"
+      }
+    },
+    {
+      "id": "seed",
+      "label": "Seed",
+      "type": "integer",
+      "min": 0,
+      "max": 2147483647,
+      "default": 20261205,
+      "binding": {
+        "node": "8",
+        "field": "noise_seed"
+      },
+      "alsoBindings": [
+        {
+          "node": "10",
+          "field": "noise_seed"
+        }
+      ]
+    }
+  ],
+  "presets": [],
+  "timing": {
+    "fps": 24,
+    "minSeconds": 1,
+    "maxSeconds": 10,
+    "sourceTimed": false
+  },
+  "routes": [
+    {
+      "id": "local",
+      "execution": "local_comfy",
+      "provider": "comfy-local",
+      "upstreamProviders": [],
+      "implementation": "implemented",
+      "workflowId": "hyperflow-h3-video-extend",
+      "requirements": [
+        {
+          "id": "node:HyperFlowLoader",
+          "kind": "node",
+          "name": "HyperFlowLoader",
+          "instructions": "Install the reviewed HyperFlowLoader node."
+        },
+        {
+          "id": "node:ClipProjLoader",
+          "kind": "node",
+          "name": "ClipProjLoader",
+          "instructions": "Install ComfyUI-ClipProj (MIT)."
+        },
+        {
+          "id": "node:HyperFlowSigmas",
+          "kind": "node",
+          "name": "HyperFlowSigmas",
+          "instructions": "Install HyperFlowSigmas."
+        },
+        {
+          "id": "node:MiniMaxH3ReferenceToVideo",
+          "kind": "node",
+          "name": "MiniMaxH3ReferenceToVideo",
+          "instructions": "Use ComfyUI 0.45.1 or newer with MiniMax H3 support."
+        },
+        {
+          "id": "node:MiniMaxH3MotionContext",
+          "kind": "node",
+          "name": "MiniMaxH3MotionContext",
+          "instructions": "Install h3_motion_context_reviewed in custom_nodes."
+        },
+        {
+          "id": "node:MiniMaxH3MotionContextTrim",
+          "kind": "node",
+          "name": "MiniMaxH3MotionContextTrim",
+          "instructions": "Install h3_motion_context_reviewed in custom_nodes."
+        },
+        {
+          "id": "node:BlockSparseAttention",
+          "kind": "node",
+          "name": "BlockSparseAttention",
+          "instructions": "Use ComfyUI core BlockSparseAttention."
+        },
+        {
+          "id": "node:LoadVideo",
+          "kind": "node",
+          "name": "LoadVideo",
+          "instructions": "Use ComfyUI 0.45 or newer."
+        },
+        {
+          "id": "node:GetVideoComponents",
+          "kind": "node",
+          "name": "GetVideoComponents",
+          "instructions": "Use ComfyUI 0.45 or newer."
+        },
+        {
+          "id": "node:CreateVideo",
+          "kind": "node",
+          "name": "CreateVideo",
+          "instructions": "Use ComfyUI 0.45 or newer."
+        },
+        {
+          "id": "node:SaveVideo",
+          "kind": "node",
+          "name": "SaveVideo",
+          "instructions": "Use ComfyUI 0.45 or newer."
+        },
+        {
+          "id": "node:TrimAudioDuration",
+          "kind": "node",
+          "name": "TrimAudioDuration",
+          "instructions": "Use ComfyUI core TrimAudioDuration."
+        },
+        {
+          "id": "model:hyperflow-int8",
+          "kind": "model",
+          "name": "minimax_h3_ref2va_hyperflow_flash_14b-int8_convrot.safetensors",
+          "location": "diffusion_models"
+        },
+        {
+          "id": "model:encoder-4b",
+          "kind": "model",
+          "name": "qwen3vl_4b_int8_convrot.safetensors",
+          "location": "text_encoders"
+        },
+        {
+          "id": "model:clipproj-4b",
+          "kind": "model",
+          "name": "mmh3-4b-ClipProj-celeb-mlp.safetensors",
+          "location": "clip_projections"
+        },
+        {
+          "id": "model:video-vae",
+          "kind": "model",
+          "name": "minimax_h3_video_vae_fp16.safetensors",
+          "location": "vae"
+        },
+        {
+          "id": "model:audio-vae",
+          "kind": "model",
+          "name": "minimax_h3_audio_vae_fp32.safetensors",
+          "location": "vae"
+        }
+      ],
+      "evidence": [
+        "Pending real GPU qualification run through :8787 on :8309."
+      ]
+    }
+  ],
+  "coverage": {
+    "local": "implemented",
+    "hosted": "planned"
+  },
+  "licenses": {
+    "software": "H3 Motion Context (MIT), ComfyUI core (GPL-3.0), HyperFlowLoader (GPL-3.0), ComfyUI-ClipProj (MIT).",
+    "weights": [
+      {
+        "name": "HyperFlow H3 Flash and MiniMax H3 components",
+        "license": "Check the model licenses before use.",
+        "source": "https://huggingface.co/VideoRebirthAI/hyperflow-h3-flash"
+      }
+    ]
+  },
+  "sources": [
+    {
+      "url": "https://github.com/tritant/ComfyUI_MiniMax_H3_Extender",
+      "observedAt": "2026-12-05",
+      "kind": "research"
+    }
+  ],
+  "tickets": [
+    ""
+  ],
+  "audioPolicies": [
+    "preserve",
+    "mute",
+    "replace"
+  ],
+  "speedContract": {
+    "kind": "sparse_attention_v1"
+  },
+  "continuesVideo": "h3_motion_context"
+}

@@ -18,15 +18,18 @@ import {
   DoubleSide,
   Float32BufferAttribute,
   Group,
+  InstancedMesh,
   Line,
   LineBasicMaterial,
   LineDashedMaterial,
   LineSegments,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
   PerspectiveCamera,
   PlaneGeometry,
+  Quaternion,
   RingGeometry,
   Scene,
   SphereGeometry,
@@ -84,6 +87,8 @@ export type BuiltScene = {
   /** Grey analysis set of the active shot; rebuilt when the shot or its blocks change. */
   setGroup: Group;
   setKey: string;
+  setBlocksRef?: readonly SceneBlock[];
+  setLookRef?: SetLook;
   cameraRig: Group;
   frustum: LineSegments;
   cameraLabelSlot: Group;
@@ -272,6 +277,7 @@ function disposeObject(object: Object3D) {
   object.traverse((node) => {
     const mesh = node as Mesh;
     mesh.geometry?.dispose();
+    if (node instanceof InstancedMesh) node.dispose();
     // A mesh may carry one material or a list (one per face group, such as a face texture on one side).
     const materials = [mesh.material].flat() as (MeshStandardMaterial | MeshBasicMaterial | LineBasicMaterial | SpriteMaterial | undefined)[];
     for (const material of materials) {
@@ -313,7 +319,7 @@ export function buildStageScene(score: StageScore): BuiltScene {
     ring.position.y = 0.004;
     group.add(ring);
     scene.add(group);
-    const trail = new Line(new BufferGeometry(), new LineDashedMaterial({color: colorOf(entity), transparent: true, opacity: 0.85, dashSize: 0.18, gapSize: 0.12}));
+    const trail = new Line(new BufferGeometry().setAttribute("position", new Float32BufferAttribute(new Float32Array(0), 3)), new LineDashedMaterial({color: colorOf(entity), transparent: true, opacity: 0.85, dashSize: 0.18, gapSize: 0.12}));
     trail.visible = false;
     scene.add(trail);
     entities.set(entity.id, {
@@ -338,7 +344,7 @@ export function buildStageScene(score: StageScore): BuiltScene {
   lens.rotation.x = Math.PI / 2;
   lens.position.z = 0.24;
   cameraRig.add(lens);
-  const frustum = new LineSegments(new BufferGeometry(), new LineBasicMaterial({color: 0xfbbf24, transparent: true, opacity: 0.5}));
+  const frustum = new LineSegments(new BufferGeometry().setAttribute("position", new Float32BufferAttribute(new Float32Array(48), 3)), new LineBasicMaterial({color: 0xfbbf24, transparent: true, opacity: 0.5}));
   scene.add(frustum);
   const cameraLabelSlot = new Group();
   scene.add(cameraLabelSlot);
@@ -378,24 +384,51 @@ export function buildStageScene(score: StageScore): BuiltScene {
  * and the previous meshes (geometry + material) are disposed. A shot without blocks
  * (older cache) clears the group.
  */
+const _setMat4 = new Matrix4();
+const _setPos = new Vector3();
+const _setQuat = new Quaternion();
+const _setScale = new Vector3();
+const _setYAxis = new Vector3(0, 1, 0);
+const _setColor = new Color();
+
 export function applySceneSet(built: BuiltScene, blocks: readonly SceneBlock[] | undefined, look: SetLook = "studio") {
+  if (blocks === built.setBlocksRef && look === built.setLookRef) return;
   const meshes = sceneBlockMeshes(blocks, look);
   const key = meshes.map((mesh) => `${mesh.position.join(",")}|${mesh.size.join(",")}|${mesh.shade}|${mesh.shape}|${mesh.rotationY}`).join(";");
+  built.setBlocksRef = blocks;
+  built.setLookRef = look;
   if (key === built.setKey) return;
   built.setKey = key;
   for (const child of [...built.setGroup.children]) {
     built.setGroup.remove(child);
     disposeObject(child);
   }
-  for (const entry of meshes) {
-    const material = new MeshStandardMaterial({color: look === "studio" ? STUDIO.set : entry.shade, roughness: 0.92, metalness: 0});
-    const geometry = entry.shape === "cylinder" ? new CylinderGeometry(entry.size[0] / 2, entry.size[0] / 2, entry.size[1], 40) : roundedBox(entry.size[0], entry.size[1], entry.size[2]);
-    const mesh = new Mesh(geometry, material);
-    studioShadows(mesh);
-    mesh.position.set(entry.position[0], entry.position[1], entry.position[2]);
-    mesh.rotation.y = entry.rotationY;
-    built.setGroup.add(mesh);
-  }
+  const boxes = meshes.filter((entry) => entry.shape !== "cylinder");
+  const cylinders = meshes.filter((entry) => entry.shape === "cylinder");
+  const addInstanced = (items: typeof meshes, geometry: BufferGeometry) => {
+    if (!items.length) {
+      geometry.dispose();
+      return;
+    }
+    const material = new MeshStandardMaterial({color: look === "studio" ? STUDIO.set : 0xffffff, roughness: 0.92, metalness: 0});
+    const inst = new InstancedMesh(geometry, material, items.length);
+    studioShadows(inst);
+    for (let i = 0; i < items.length; i++) {
+      const entry = items[i];
+      _setPos.set(entry.position[0], entry.position[1], entry.position[2]);
+      _setQuat.setFromAxisAngle(_setYAxis, entry.rotationY);
+      _setScale.set(entry.size[0], entry.size[1], entry.size[2]);
+      _setMat4.compose(_setPos, _setQuat, _setScale);
+      inst.setMatrixAt(i, _setMat4);
+      if (look !== "studio") inst.setColorAt(i, _setColor.setHex(entry.shade));
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    inst.computeBoundingSphere();
+    built.setGroup.add(inst);
+  };
+  addInstanced(boxes, new BoxGeometry(1, 1, 1));
+  addInstanced(cylinders, new CylinderGeometry(0.5, 0.5, 1, 24));
 }
 
 /** Turn an evaluated camera into a three camera. */
@@ -497,10 +530,21 @@ export function applyStageFrame(built: BuiltScene, score: StageScore, frame: Sta
     const showTrail = entity.trailPoints.length > 1;
     visual.trail.visible = showTrail;
     if (showTrail) {
-      const points: number[] = [];
-      for (const point of entity.trailPoints) points.push(point[0], point[1] + 0.012, point[2]);
-      visual.trail.geometry.dispose();
-      visual.trail.geometry = new BufferGeometry().setAttribute("position", new Float32BufferAttribute(points, 3));
+      const need = entity.trailPoints.length;
+      let attr = visual.trail.geometry.getAttribute("position") as Float32BufferAttribute | undefined;
+      if (!attr || attr.array.length < need * 3) {
+        attr = new Float32BufferAttribute(new Float32Array(Math.max(need, 64) * 3), 3);
+        visual.trail.geometry.setAttribute("position", attr);
+      }
+      const arr = attr.array as Float32Array;
+      for (let i = 0; i < need; i++) {
+        const point = entity.trailPoints[i];
+        arr[i * 3] = point[0];
+        arr[i * 3 + 1] = point[1] + 0.012;
+        arr[i * 3 + 2] = point[2];
+      }
+      attr.needsUpdate = true;
+      visual.trail.geometry.setDrawRange(0, need);
       visual.trail.computeLineDistances();
     }
   }
@@ -523,21 +567,26 @@ export function applyStageFrame(built: BuiltScene, score: StageScore, frame: Sta
   const forward = new Vector3().subVectors(target, eye).normalize();
   const right = new Vector3().crossVectors(forward, up).normalize();
   const realUp = new Vector3().crossVectors(right, forward).normalize();
-  const corners = [
-    new Vector3().copy(target).addScaledVector(right, halfWidth).addScaledVector(realUp, halfHeight),
-    new Vector3().copy(target).addScaledVector(right, -halfWidth).addScaledVector(realUp, halfHeight),
-    new Vector3().copy(target).addScaledVector(right, -halfWidth).addScaledVector(realUp, -halfHeight),
-    new Vector3().copy(target).addScaledVector(right, halfWidth).addScaledVector(realUp, -halfHeight),
-  ];
-  const points: number[] = [];
+  const rx = right.x * halfWidth, ry = right.y * halfWidth, rz = right.z * halfWidth;
+  const ux = realUp.x * halfHeight, uy = realUp.y * halfHeight, uz = realUp.z * halfHeight;
+  const c0x = target.x + rx + ux, c0y = target.y + ry + uy, c0z = target.z + rz + uz;
+  const c1x = target.x - rx + ux, c1y = target.y - ry + uy, c1z = target.z - rz + uz;
+  const c2x = target.x - rx - ux, c2y = target.y - ry - uy, c2z = target.z - rz - uz;
+  const c3x = target.x + rx - ux, c3y = target.y + ry - uy, c3z = target.z + rz - uz;
+  const cx = [c0x, c1x, c2x, c3x];
+  const cy = [c0y, c1y, c2y, c3y];
+  const cz = [c0z, c1z, c2z, c3z];
+  const fAttr = built.frustum.geometry.getAttribute("position") as Float32BufferAttribute;
+  const fArr = fAttr.array as Float32Array;
+  let k = 0;
   for (let index = 0; index < 4; index++) {
-    const corner = corners[index];
-    points.push(eye.x, eye.y, eye.z, corner.x, corner.y, corner.z);
-    const next = corners[(index + 1) % 4];
-    points.push(corner.x, corner.y, corner.z, next.x, next.y, next.z);
+    const next = (index + 1) & 3;
+    fArr[k++] = eye.x; fArr[k++] = eye.y; fArr[k++] = eye.z;
+    fArr[k++] = cx[index]; fArr[k++] = cy[index]; fArr[k++] = cz[index];
+    fArr[k++] = cx[index]; fArr[k++] = cy[index]; fArr[k++] = cz[index];
+    fArr[k++] = cx[next]; fArr[k++] = cy[next]; fArr[k++] = cz[next];
   }
-  built.frustum.geometry.dispose();
-  built.frustum.geometry = new BufferGeometry().setAttribute("position", new Float32BufferAttribute(points, 3));
+  fAttr.needsUpdate = true;
 }
 
 export const StageViewport = forwardRef<StageViewportHandle, Props>(function StageViewport({score, frame, view, labels, setBlocks, onNavigateStart}, ref) {
@@ -549,6 +598,7 @@ export const StageViewport = forwardRef<StageViewportHandle, Props>(function Sta
   const free = useRef({azimuth: 0.7, elevation: 0.35, distance: 12, target: new Vector3(0, 1, 0), lastX: 0, lastY: 0});
   const drag = useRef<{mode: "orbit" | "pan"; lastX: number; lastY: number} | null>(null);
   const renderCamera = useRef(new PerspectiveCamera(40, 16 / 9, 0.05, 500));
+  const scheduleDrawRef = useRef<() => void>(() => {});
 
   /** Start from the pose the locked view is showing, so the first drag does not jump. */
   const syncFreeFromObserver = () => {
@@ -583,6 +633,7 @@ export const StageViewport = forwardRef<StageViewportHandle, Props>(function Sta
       if (angles.azimuth !== undefined) orbit.azimuth = angles.azimuth;
       // Only skip the next "entering free orbit" sync when that switch is still to come.
       framed.current = latest.current.view !== "free";
+      scheduleDrawRef.current();
     },
     capturePng: () =>
       new Promise<Blob>((resolve, reject) => {
@@ -630,12 +681,13 @@ export const StageViewport = forwardRef<StageViewportHandle, Props>(function Sta
       element.style.width = `${width}px`;
       element.style.height = `${height}px`;
     };
-    resize();
-    const sizeObserver = new ResizeObserver(resize);
-    sizeObserver.observe(holder);
     let raf = 0;
-    const draw = () => {
+    const schedule = () => {
+      if (disposed || raf) return;
       raf = requestAnimationFrame(draw);
+    };
+    const draw = () => {
+      raf = 0;
       if (disposed) return;
       const builtScene = sceneRef.current;
       if (!builtScene) return;
@@ -668,10 +720,19 @@ export const StageViewport = forwardRef<StageViewportHandle, Props>(function Sta
         applyCamera(camera, state.frame.observerCamera, aspect);
       }
       renderer.render(builtScene.scene, camera as Camera);
+      if (state.frame.entities.some((entity) => entity.highlighted)) schedule();
     };
+    scheduleDrawRef.current = schedule;
+    resize();
+    const sizeObserver = new ResizeObserver(() => {
+      resize();
+      schedule();
+    });
+    sizeObserver.observe(holder);
     draw();
     return () => {
       disposed = true;
+      scheduleDrawRef.current = () => {};
       cancelAnimationFrame(raf);
       sizeObserver.disconnect();
       sceneRef.current?.dispose();
@@ -679,6 +740,10 @@ export const StageViewport = forwardRef<StageViewportHandle, Props>(function Sta
       renderer.dispose();
     };
   }, [score]);
+
+  useEffect(() => {
+    scheduleDrawRef.current();
+  }, [frame, view, labels, setBlocks]);
 
   // Entering free orbit starts from the current observer pose so the view does not jump.
   useEffect(() => {
@@ -715,6 +780,7 @@ export const StageViewport = forwardRef<StageViewportHandle, Props>(function Sta
         if (active.mode === "orbit") {
           orbit.azimuth -= dx * 0.006;
           orbit.elevation = Math.max(-1.35, Math.min(1.35, orbit.elevation + dy * 0.005));
+          scheduleDrawRef.current();
           return;
         }
         // Pan: move the pivot across the camera plane, the way a 3D viewport's middle mouse does.
@@ -723,6 +789,7 @@ export const StageViewport = forwardRef<StageViewportHandle, Props>(function Sta
         const up = new Vector3().crossVectors(right, forward).normalize();
         const scale = orbit.distance * 0.0018;
         orbit.target.addScaledVector(right, -dx * scale).addScaledVector(up, dy * scale);
+        scheduleDrawRef.current();
       },
       onPointerUp: (event: React.PointerEvent<HTMLCanvasElement>) => {
         drag.current = null;
@@ -747,6 +814,7 @@ export const StageViewport = forwardRef<StageViewportHandle, Props>(function Sta
         latest.current.onNavigateStart();
       }
       free.current.distance = Math.max(1.5, Math.min(80, free.current.distance * (1 + event.deltaY * 0.0012)));
+      scheduleDrawRef.current();
     };
     element.addEventListener("wheel", onWheel, {passive: false});
     return () => element.removeEventListener("wheel", onWheel);

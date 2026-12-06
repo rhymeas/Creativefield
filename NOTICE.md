@@ -95,5 +95,10 @@ GPL-3.0), where the masked hold was first published, with masked keyframes by Re
 Comfyui-MMH3-UltimateUpscale (MIT), whose upscaler code Chain Upscale ports. Our earlier ComfyUI-MiniMaxH3-Context-Loop
 dependency (D3voz/openjutsu, GPL-3.0) grew from the same H3 Motion Context work.
 
+Extend a video (native-workflows/hyperflow-h3-video-extend) continues a clip with the same H3 Motion Context nodes on
+HyperFlow H3 Flash. Its seam check (skip a stalled first frame, dim a brighter flash, match the sound level across the
+join, server/h3-video-extend.ts) follows the seam method of tritant's ComfyUI_MiniMax_H3_Extender
+(https://github.com/tritant/ComfyUI_MiniMax_H3_Extender, observed 2026-12-05); credit for that method goes to tritant.
+
 Upload from phone draws its QR code with uqr (https://github.com/unjs/uqr, MIT License, Copyright (c) 2023 Anthony Fu),
 which builds on Project Nayuki's QR Code generator (MIT License, Copyright (c) Project Nayuki).

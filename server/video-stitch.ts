@@ -1,9 +1,10 @@
 import {execFile} from "node:child_process";
 import {promisify} from "node:util";
 import {createReadStream} from "node:fs";
-import {lstat,mkdir,realpath,readdir,unlink,rmdir} from "node:fs/promises";
+import {copyFile,lstat,mkdir,realpath,readdir,unlink,rmdir} from "node:fs/promises";
 import path from "node:path";
 import type {DiskStore} from "./storage";
+import {withStitchedH3Continuation} from "./h3-video-extend";
 import type {VideoExtensionPlan} from "./video-extension-plan";
 import {inspectNormalizedVideo,inspectVideoSource,VideoExtensionMediaError,VideoExtensionToolUnavailableError} from "./video-extension-media";
 
@@ -41,10 +42,24 @@ export async function stitchVideoExtension(store:DiskStore,workspaceId:string,so
     await mkdir(dir,{recursive:false});
     const source=await store.file(workspaceId,sourceKey),currentSource=await inspectVideoSource(source,{sourceAssetId:plan.source.sourceAssetId,projectId:plan.source.projectId},signal);
     if(currentSource.sha256!==plan.source.sha256||currentSource.bytes!==plan.source.bytes||currentSource.width!==plan.source.width||currentSource.height!==plan.source.height||currentSource.frameCount!==plan.source.frameCount||currentSource.timestampDigest!==plan.source.timestampDigest||currentSource.ffmpegVersion!==plan.source.ffmpegVersion||currentSource.ffprobeVersion!==plan.source.ffprobeVersion)throw new VideoStitchError("Source video envelope or verification tools changed after planning");
-    const args=["-hide_banner","-loglevel","error","-nostdin","-y","-protocol_whitelist","file,pipe","-i",source];
     const preserveAudio=plan.output.audioPolicy==="preserve";
     if(preserveAudio&&!plan.source.hasAudio)throw new VideoStitchError("Plan cannot preserve audio from a silent source");
     const rate=plan.output.frameRate,outputFps=rate.numerator/rate.denominator;
+    if(plan.continuation&&plan.engine==="h3"){
+      if(!continuationKey)throw new VideoStitchError("Forward extension requires a verified continuation artifact");
+      const continuation=await store.file(workspaceId,continuationKey);
+      const sourceFps=plan.source.frameRate.numerator/plan.source.frameRate.denominator;
+      const stitchedInfo=await withStitchedH3Continuation(source,continuation,async(file,info)=>{await copyFile(file,target);return info;},{
+        audioPolicy:plan.output.audioPolicy,
+        sourceTrimSeconds:{start:plan.trim.startFrame/sourceFps,end:plan.trim.endFrameExclusive/sourceFps},
+        signal,
+      });
+      const facts=await inspectNormalizedVideo(target,signal);
+      if(facts.width!==plan.source.width||facts.height!==plan.source.height||facts.frameRate.numerator*rate.denominator!==rate.numerator*facts.frameRate.denominator||facts.frameCount<plan.trim.frames)throw new VideoStitchError("Published video failed exact frame, geometry or audio verification");
+      saved=await store.put(workspaceId,createReadStream(target),attempt.candidateId);
+      return {...saved,metadata:{validationVersion:1,planDigest:plan.planDigest,operation:plan.operation,engine:"h3",sourceSha256:plan.source.sha256,sourceRange:plan.trim,continuation:{...plan.continuation,...stitchedInfo},output:{...plan.output,...facts},artifactSha256:saved.sha256}};
+    }
+    const args=["-hide_banner","-loglevel","error","-nostdin","-y","-protocol_whitelist","file,pipe","-i",source];
     let filter=`[0:v:0]trim=start_frame=${plan.trim.startFrame}:end_frame=${plan.trim.endFrameExclusive},setpts=PTS-STARTPTS,fps=${rate.numerator}/${rate.denominator},setsar=1,format=yuv420p[src]`,map="[src]",audioMap:string|null=null;
     if(plan.continuation){
       if(!continuationKey)throw new VideoStitchError("Forward extension requires a verified continuation artifact");
