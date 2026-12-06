@@ -4,6 +4,7 @@
   "version": "0.2.0",
   "title": "OpenJutsu multiple characters (HyperFlow H3 Flash)",
   "category": "replacement",
+  "engine": "hyperflow-h3",
   "role": {
     "tool": "change",
     "task": "replace-person",

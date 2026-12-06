@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "title": "pi-H3 text to video",
   "category": "t2v",
+  "engine": "pi-h3",
   "description": "Turn a few words into a video with sound in four steps. pi-H3 follows the scene and camera you describe closely and creates your take locally on your computer.",
   "inputs": [],
   "outputs": [

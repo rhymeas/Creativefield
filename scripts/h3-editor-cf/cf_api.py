@@ -94,7 +94,7 @@ async def _clip_stats(api, store, clip, item):
              "-frames:v", "3", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
     raw = await api.run_bytes(args)
     result = cf_grade.stats(cf_grade.np.frombuffer(raw, dtype=cf_grade.np.uint8).reshape(-1, 3))
-    _STATS_CACHE.put(cache_key, result)
+    _STATS_CACHE[cache_key] = result
     return result
 
 

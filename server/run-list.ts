@@ -4,10 +4,12 @@ import {publicColumns} from "./run-submission";
 /** A thread's runs also carry invocation limited to {controls,inputs} (the prompt and reference pictures of each turn).
  *  The lightweight run list (project feed and chat threads): public columns plus the first output's type and shape.
  *  A thread lists its newest 200 runs, oldest first, so a chat reads top to bottom. */
+/** The video Finish a run asked for ("normal" is the draft): a finished draft offers Make 2K (src/team/make-2k.ts). */
+const QUALITY="invocation->'controls'->>'quality' AS quality";
 export async function listRuns(pool:Pool,workspaceId:string,scope:{projectId?:string;threadId?:string}){
   const rows=(await pool.query(scope.threadId
-    ?`SELECT * FROM (SELECT ${publicColumns},jsonb_build_object('controls',invocation->'controls','inputs',invocation->'inputs') AS invocation FROM runs WHERE workspace_id=$1 AND deleted_at IS NULL AND thread_id=$2 ORDER BY created_at DESC,id DESC LIMIT 200) newest ORDER BY created_at ASC,id ASC`
-    :`SELECT ${publicColumns} FROM runs WHERE workspace_id=$1 AND deleted_at IS NULL AND ($2::uuid IS NULL OR project_id=$2) ORDER BY created_at DESC LIMIT 200`,
+    ?`SELECT * FROM (SELECT ${publicColumns},${QUALITY},jsonb_build_object('controls',invocation->'controls','inputs',invocation->'inputs') AS invocation FROM runs WHERE workspace_id=$1 AND deleted_at IS NULL AND thread_id=$2 ORDER BY created_at DESC,id DESC LIMIT 200) newest ORDER BY created_at ASC,id ASC`
+    :`SELECT ${publicColumns},${QUALITY} FROM runs WHERE workspace_id=$1 AND deleted_at IS NULL AND ($2::uuid IS NULL OR project_id=$2) ORDER BY created_at DESC LIMIT 200`,
     [workspaceId,scope.threadId??scope.projectId??null])).rows;
   const ids=[...new Set(rows.flatMap(row=>Array.isArray(row.output_ids)?row.output_ids:[]).filter((id):id is string=>typeof id==="string"&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)))];
   /* The output's shape travels with the run, so a feed tile keeps its place before its picture arrives. */

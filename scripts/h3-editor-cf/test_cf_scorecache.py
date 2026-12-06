@@ -49,3 +49,9 @@ def test_a_cut_short_line_is_skipped_and_the_file_is_trimmed():
                 assert sum(1 for _ in file) <= 2 * 3 + 2
         finally:
             cf_scorecache.LIMIT = old
+
+
+def test_cf_api_uses_dict_assignment_on_stats_cache():
+    text = open(os.path.join(HERE, "cf_api.py"), encoding="utf-8").read()
+    assert "_STATS_CACHE.put(" not in text
+    assert "_STATS_CACHE[cache_key] = result" in text

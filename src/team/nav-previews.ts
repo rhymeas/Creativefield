@@ -14,7 +14,7 @@ export const NAV_PREVIEWS:Record<string,HoverPreviewItem>={
   "#video":{clip:`${N}video.mp4`,title:"Video",text:"Make a clip from words or a picture, change it, finish it."},
   "#image":{clip:`${N}image.mp4`,title:"Image",text:"Make a picture from a few words, change it, turn it, relight it."},
   "#3d":{clip:`${N}model3d.mp4`,title:"3D",text:"A model from a picture or a few words."},
-  "#audio":{clip:`${N}audio.mp4`,title:"Audio",text:"Type the words, get a voice and moving lips."},
+  "#audio":{clip:`${N}audio.mp4`,title:"Audio",text:"Type the words, get a voice."},
   "#make":{clip:`${N}tools.mp4`,title:"All tools",text:"Every tool in one place."},
   "#catalogue":{clip:`${N}models.mp4`,title:"Models",text:"Every model on this computer and in Comfy Cloud, by kind."},
   "#nodes":{clip:`${N}nodes.mp4`,title:"Nodes",text:"The ComfyUI graph behind a tool, to change by hand."},

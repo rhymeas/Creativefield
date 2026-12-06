@@ -4,6 +4,7 @@
   "version": "0.3.0",
   "title": "OpenJutsu character swap (HyperFlow H3 Flash)",
   "category": "replacement",
+  "engine": "hyperflow-h3",
   "role": {
     "tool": "change",
     "task": "replace-person",

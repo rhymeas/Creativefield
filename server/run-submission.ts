@@ -20,11 +20,8 @@ import {canonicalTrackingControls,trackingRequestSchema,validateTrackingSelectio
 import {elementInputsSchema,resolveRunInputs} from "./element-inputs";
 import {admitAlignedImageInputs} from "./image-input-admission";
 import {probeImage} from "./image-media";
-import {validateVoiceInput} from "./voice-input";
 import {admitPosePreview} from "./pose-preview-admission";
-import {secondsToWanFrames} from "../src/workflow/build";
 import {exactImageArtifactSlotSpecs,persistArtifactPlanWithClient,type ArtifactSlotSpec} from "./image-artifacts";
-import {admitAlignedDepthVideo} from "./depth-video-admission";
 import {admitPreparedFpsSource} from "./fps-prepare";
 import {admitCleanVideoSource} from "./video-extension-prepare";
 import {cleanSourceRule,maskNamesSource} from "../src/capabilities/clean";
@@ -35,6 +32,7 @@ import {admitSceneReference} from "./scene-probe-admission";
 import {inspectNormalizedVideo,VideoExtensionMediaError,VideoExtensionToolUnavailableError} from "./video-extension-media";
 import {VIDEO_REFRAME_ID} from "../src/capabilities/video-reframe";
 import {inspectReframeSource} from "./video-reframe";
+import {keptDraftFor} from "./kept-draft";
 
 export const scalarControls=z.record(z.string(),z.union([z.string().max(20000),z.number().finite(),z.boolean()]));
 export const consentSchema=z.object({webcam:z.boolean().optional(),voice:z.boolean().optional(),cloudCredits:z.boolean().optional()}).strict();
@@ -43,7 +41,7 @@ export const finishStepsSchema=z.array(z.object({capabilityId:z.string().max(120
 /** Every idempotency-key prefix the server uses for runs it creates itself; a public request may not take one, or it
     could stand in for (and so block) that internal run. Add a prefix here when new server code writes such a key. */
 export const INTERNAL_KEY_PREFIXES=["storyboard:","storyboard-still:","video-extension:","pose-preview:","upscale:","finish:","keep-face:","replace-anchor:"] as const;
-export const requestSchema=z.object({projectId:z.uuid(),workerId:z.uuid(),idempotencyKey:z.string().min(8).max(128).refine(key=>!INTERNAL_KEY_PREFIXES.some(prefix=>key.startsWith(prefix)),"Internal execution prefixes are reserved"),capabilityId:z.string().max(120),version:z.string().max(40),routeId:z.string().max(80),inputs:z.record(z.string(),z.uuid()),elementInputs:elementInputsSchema.optional(),controls:scalarControls,presetId:z.string().min(1).max(80).optional(),consent:consentSchema.optional(),audioPolicy:z.enum(["preserve","replace","mix","mute"]),tracking:trackingRequestSchema.optional(),finish:finishStepsSchema.optional()}).strict();
+export const requestSchema=z.object({projectId:z.uuid(),workerId:z.uuid(),idempotencyKey:z.string().min(8).max(128).refine(key=>!INTERNAL_KEY_PREFIXES.some(prefix=>key.startsWith(prefix)),"Internal execution prefixes are reserved"),capabilityId:z.string().max(120),version:z.string().max(40),routeId:z.string().max(80),inputs:z.record(z.string(),z.uuid()),elementInputs:elementInputsSchema.optional(),controls:scalarControls,presetId:z.string().min(1).max(80).optional(),consent:consentSchema.optional(),audioPolicy:z.enum(["preserve","replace","mix","mute"]),tracking:trackingRequestSchema.optional(),finish:finishStepsSchema.optional(),fromDraftRun:z.uuid().optional()}).strict();
 export type RunRequest=z.infer<typeof requestSchema>;
 /** A run the server queues itself (an Enhance chain step): its key is server-owned and its prefix is reserved for
     public requests, so the body is validated without the key and the key joins afterwards. */
@@ -148,23 +146,10 @@ export async function prepareInvocation(client:PoolClient,catalogue:CapabilityBu
     return admitPreparedFpsSource(client,store,workspaceId,source);
   })();
   if(fpsPrepare&&bundle.manifest.fpsPrepare){const sourceInput=bundle.manifest.fpsPrepare.sourceInput;assets[sourceInput]=fpsPrepare.asset;resolved.inputIds[sourceInput]=fpsPrepare.asset.id;}
-  const depthAlignmentSnapshot=bundle.manifest.id==="vace-depth-restyle"?await (async()=>{
-    if(!store)throw new HttpError(503,"Depth alignment validation is unavailable");
-    const source=assets.source_video,depth=assets.depth_video;
-    if(!source?.storage_key||!depth?.storage_key)throw new HttpError(422,"Depth restyle requires stored source and preprocessed depth videos");
-    return admitAlignedDepthVideo(source,depth,await store.file(workspaceId,source.storage_key),await store.file(workspaceId,depth.storage_key),body.projectId);
-  })():undefined;
   if(bundle.manifest.id==="video-edit"){
     if(!context?.videoContinuationPlan)throw new HttpError(400,"Create forward continuation through the video-extension planner.");
     if(!store)throw new HttpError(503,"Continuation source validation is unavailable.");
     await admitVideoContinuation(assets.source_video,workspaceId,store,body.controls,context.videoContinuationPlan);
-  }
-  if(bundle.manifest.voiceContract){
-    if(body.consent?.voice!==true)throw new HttpError(422,"Confirm permission to animate this portrait with the selected voice.");
-    if(!store)throw new HttpError(503,"Voice input validation is unavailable.");
-    const audio=assets[bundle.manifest.voiceContract.audioInput],controls=Object.fromEntries(bundle.manifest.controls.map(c=>[c.id,body.controls[c.id]??c.default]));
-    const duration=secondsToWanFrames(Number(controls.length),bundle.manifest.timing!.fps)/bundle.manifest.timing!.fps;
-    await validateVoiceInput(await store.file(workspaceId,audio.storage_key),audio.sha256,Number(controls.audio_start??0),duration);
   }
   // Receipt-only admission runs before any workflow revision or run is persisted.
   const imageInputSnapshot=bundle.manifest.imageInputContract?admitAlignedImageInputs(bundle.manifest.imageInputContract,assets):undefined;
@@ -198,7 +183,9 @@ export async function prepareInvocation(client:PoolClient,catalogue:CapabilityBu
   const preset=body.presetId?bundle.manifest.presets.find(candidate=>candidate.id===body.presetId):undefined;
   if(body.presetId&&!preset)throw new HttpError(400,"Selected preset is not part of this workflow");
   const invocation:Invocation={capabilityId:body.capabilityId,version:body.version,routeId:body.routeId,inputs:resolved.inputIds,controls,audioPolicy:body.audioPolicy,...(preset?{presetId:preset.id}:{}),...(body.consent?{consent:body.consent}:{})};
-  if(depthAlignmentSnapshot)invocation.depthAlignmentSnapshot=depthAlignmentSnapshot;
+  /* A HyperFlow draft keeps its latents on the worker; a 2K asked from a draft (fromDraftRun) redraws them when they fit. */
+  const keptDraft=await keptDraftFor({client,workspaceId,manifest:bundle.manifest,request:{fromDraftRun:body.fromDraftRun,workerId:body.workerId},invocation,inventory,workerBase:`${worker.origin}${worker.api_prefix??""}`});
+  if(keptDraft)invocation.keptDraft=keptDraft;
   if(fpsPrepare)invocation.fpsPrepare=fpsPrepare.snapshot;
   if(cleanSource)invocation.cleanSource=cleanSource.snapshot;
   if(bundle.manifest.posePreviewContract){if(!store)throw new HttpError(422,"Pose preview requires stored driving frames");invocation.posePreviewSnapshot=await admitPosePreview(client,bundle.manifest,assets,workspaceId,body.projectId,store);}

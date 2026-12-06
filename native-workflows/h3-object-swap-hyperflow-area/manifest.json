@@ -4,6 +4,7 @@
   "version": "0.2.0",
   "title": "Swap a thing (HyperFlow H3 Flash, area only)",
   "category": "replacement",
+  "engine": "hyperflow-h3",
   "description": "Change one thing in a clip into the thing in a picture. Only the tracked area is rendered new; every other pixel stays the source clip's own, at its full resolution, with the original sound.",
   "inputs": [
     {

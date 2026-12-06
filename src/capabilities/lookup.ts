@@ -28,3 +28,20 @@ export function capability<Id extends string>(id: Id): { id: Id; version: string
 export function capabilityHasControl(id:string,control:string):boolean {
   return workflowIndex.some(manifest=>manifest.id===id&&manifest.controls.includes(control));
 }
+
+/** Whether a run is a HyperFlow draft whose latents can be redrawn into a 2K take. */
+export function isKeptDraftRun(id:string,quality:unknown):boolean {
+  const row=workflowIndex.find(manifest=>manifest.id===id);
+  if(!row?.keepsDraft)return false;
+  return row.quality?quality==="normal":true;
+}
+
+/** The local workflow id and version that redraws a kept draft into 2K (`hd-upscale`): the pack itself, or the
+ *  pack its manifest names in `draftTwoK`. */
+export function draft2kTarget(id:string):CapabilityRef|undefined {
+  const row=workflowIndex.find(manifest=>manifest.id===id);
+  if(!row?.keepsDraft)return undefined;
+  if(row.quality?.includes("hd-upscale"))return {id:row.id,version:row.version};
+  const named=row.draftTwoK&&workflowIndex.find(manifest=>manifest.id===row.draftTwoK&&manifest.keepsDraft&&manifest.quality?.includes("hd-upscale"));
+  return named?{id:named.id,version:named.version}:undefined;
+}

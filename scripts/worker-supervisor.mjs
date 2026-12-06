@@ -17,6 +17,7 @@ import {readFileSync, existsSync, appendFileSync, mkdirSync, openSync, closeSync
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {initial, step} from "./supervisor-machine.mjs";
+import {HOLD_DAYS, HOLD_PRUNE_MS, outputFolder, pruneHolds} from "./hold-prune.mjs";
 
 const HEARTBEAT_MS = Number(process.env.SUPERVISOR_HEARTBEAT_MS ?? 30_000);
 const PROBE_MS = Number(process.env.SUPERVISOR_PROBE_MS ?? 5_000);
@@ -107,8 +108,17 @@ export function runSupervisor(options, deps = {}) {
     } catch (error) { log(`[supervisor] heartbeat failed: ${error instanceof Error ? error.message : error}`); }
   }
 
+  /* Kept drafts older than HOLD_DAYS are deleted from this worker's output folder (hold-prune.mjs,). */
+  const prune = () => {
+    try {
+      const output = outputFolder(options.command, options.cwd), done = (deps.pruneHolds ?? pruneHolds)(output, HOLD_DAYS, now());
+      if (done.files) log(`[supervisor] deleted ${done.files} kept drafts older than ${HOLD_DAYS} days (${Math.round(done.bytes / 1e6)} MB) in ${output}`);
+    } catch (error) { log(`[supervisor] kept-draft cleanup failed: ${error instanceof Error ? error.message : error}`); }
+  };
+
   start();
-  timers.push(setInterval(() => void probe(), PROBE_MS), setInterval(() => void beat(), HEARTBEAT_MS));
+  prune();
+  timers.push(setInterval(() => void probe(), PROBE_MS), setInterval(() => void beat(), HEARTBEAT_MS), setInterval(prune, HOLD_PRUNE_MS));
   void beat();
   return {
     state: () => state,

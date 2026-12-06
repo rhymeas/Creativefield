@@ -5,7 +5,7 @@
 /** Known model names. Matching ignores case, spaces, dots, dashes and underscores, so "flux3_klein" is "FLUX 3 Klein". */
 export const MODEL_NAMES = [
   "Bria Remove Background", "Bria Upscale", "Kling Lip Sync", "HyperFlow H3 Flash", "MiniMax H3 Image", "MiniMax H3",
-  "FLUX 3 Klein", "FLUX 2 Pro", "Qwen Image 2.1", "Fibo 2.0", "Wan 2.1 VACE 1.3B", "Wan 2.1 VACE", "Wan Animate 2",
+  "FLUX 3 Klein", "FLUX 2 Pro", "Qwen Image 2.1", "Fibo 2.0", "pi-H3", "Wan 2.1 VACE 1.3B", "Wan 2.1 VACE", "Wan Animate 2",
   "SCAIL-2", "Real-ESRGAN", "FILM", "Seedance 2.5", "Kling", "Seedream 5.0 Pro", "Seedream 5.0 Lite", "Seedream 5.5",
   "GPT Image 2", "Nano Banana Pro", "Ming-Image 0.2 Design", "Ming-Image 0.2", "Z-Image Turbo", "TRELLIS.2", "SeedVR2",
   "ReCaVSR", "RelayVSR", "BiRefNet", "SAM 3.1",

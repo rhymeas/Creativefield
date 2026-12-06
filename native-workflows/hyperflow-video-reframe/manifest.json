@@ -4,6 +4,7 @@
   "version": "0.2.0",
   "title": "HyperFlow H3 Flash",
   "category": "enhance",
+  "engine": "hyperflow-h3",
   "description": "Extend the edges of a clip to a different aspect ratio while keeping its original picture, movement and sound.",
   "inputs": [
     {

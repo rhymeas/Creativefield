@@ -1,6 +1,7 @@
 import type { ApiGraph } from "../workflow/build";
 import type { RouteDefinition } from "./types";
 import { STYLE_KEY } from "./style-lora";
+import { HOLD_FILE } from "./kept-draft";
 
 // This is a reviewed-template policy, not a network sandbox. Audit custom node code
 // and use OS/network isolation before claiming a route has no network access.
@@ -167,7 +168,10 @@ const OPENJUTSU_FLASH_CLASSES = new Set([...HYPERFLOW_CORE_CLASSES, "HyperFlowH3
 // RH_DLSS5Enhance: ComfyUI-RH-DLSS5 @ 71ab106, MIT, native parts rebuilt from source; NVIDIA runtime files supplied locally.
 // BlockSparseAttention: ComfyUI core comfy_extras/nodes_sparse_attention.py (source read 2026-12-03: torch attention patch
 // only, no network, file, process or eval access); added by the manifest speedContract (sparse-attention.ts).
-const HYPERFLOW_QUALITY_CLASSES = new Set([...HYPERFLOW_CORE_CLASSES, "HyperFlowLoader", "BlockSparseAttention", "DenoMiniMaxH3TiledSampler", "MiniMaxH3AddGuide", "MiniMaxH3MotionContext", "MiniMaxH3MotionContextTrim", "CreativeFieldDetailBox", "CreativeFieldDetailPaste", "CreativeFieldDetailAtlas", "CreativeFieldDetailAtlasPaste", "RH_DLSS5Enhance"]);
+// H3SaveHold (comfyui-h3-editor nodes.py/holds.py, already run by the Film Studio) and H3HoldLatent (our patch,
+// scripts/h3-editor-cf/cf_fromdraft.py): safetensors write/read inside ComfyUI's output folder only, realpath-checked,
+// no network, process or pickle; the graph may name only HOLD_FILE paths (kept-draft.ts,).
+const HYPERFLOW_QUALITY_CLASSES = new Set([...HYPERFLOW_CORE_CLASSES, "HyperFlowLoader", "BlockSparseAttention", "DenoMiniMaxH3TiledSampler", "MiniMaxH3AddGuide", "MiniMaxH3MotionContext", "MiniMaxH3MotionContextTrim", "CreativeFieldDetailBox", "CreativeFieldDetailPaste", "CreativeFieldDetailAtlas", "CreativeFieldDetailAtlasPaste", "RH_DLSS5Enhance", "H3SaveHold", "H3HoldLatent"]);
 const HYPERFLOW_WORKFLOWS = new Set([
   "h3-effects-hyperflow",
   "hyperflow-h3-flash-i2v",
@@ -220,7 +224,6 @@ const OPENJUTSU_FLASH_WORKFLOWS = new Set(["openjutsu-h3-swap-hyperflow", "openj
 export function localWorkflowClasses(workflowId: string): ReadonlySet<string> | undefined {
   if (workflowId === "hyperflow-video-reframe") return HYPERFLOW_REFRAME_CLASSES;
   if (workflowId === "openjutsu-h3-advanced-hyperflow") return OPENJUTSU_ADVANCED_FLASH_CLASSES;
-  if (workflowId === "openjutsu-h3-advanced") return OPENJUTSU_ADVANCED_CLASSES;
   if (OPENJUTSU_FLASH_WORKFLOWS.has(workflowId)) return OPENJUTSU_FLASH_CLASSES;
   if (workflowId === "previs-to-video-hyperflow" || workflowId === "h3-object-swap-hyperflow" || workflowId === "h3-object-swap-hyperflow-area") return HYPERFLOW_CORE_CLASSES;
   if (HYPERFLOW_WORKFLOWS.has(workflowId)) return HYPERFLOW_QUALITY_CLASSES;
@@ -241,6 +244,7 @@ export function assertLocalGraphPolicy(graph: ApiGraph, additionalClasses: Reado
     }
     if (node.class_type === "StringFormat") assertPlainFormat(id, node.inputs.f_string);
     if (node.class_type === "SaveLoRA" && (typeof node.inputs.prefix !== "string" || !LORA_PREFIX.test(node.inputs.prefix))) throw new Error(`SaveLoRA may only write CreativeField style LoRAs at ${id}`);
+    if ((node.class_type === "H3SaveHold" || node.class_type === "H3HoldLatent") && (typeof node.inputs.file !== "string" || !HOLD_FILE.test(node.inputs.file))) throw new Error(`${node.class_type} may only use a kept draft's file at ${id}`);
   }
 }
 

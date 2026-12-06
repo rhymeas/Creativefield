@@ -14,7 +14,7 @@ export function CharacterReferencePicker({open,onClose,onPick,workspaceId,projec
     return()=>abort.abort();
   },[open,authorized,workspaceId,projectId,call,attempt]);
   return <Dialog open={open&&authorized} title="Choose a character" onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
-    {loading?<ShimmerText>Loading characters…</ShimmerText>:error?<Notice title="Characters unavailable" actions={<Button onClick={()=>setAttempt(value=>value+1)}>Retry</Button>}>{error}</Notice>:records.length?<ThumbGrid label="Saved characters">{records.map(record=>{
+    {loading?<ShimmerText>Loading characters…</ShimmerText>:error?<Notice priority={40} title="Characters unavailable" actions={<Button onClick={()=>setAttempt(value=>value+1)}>Retry</Button>}>{error}</Notice>:records.length?<ThumbGrid label="Saved characters">{records.map(record=>{
       let reason="";try{characterEditBindings(record,manifest,projectId);}catch(cause){reason=(cause as Error).message;}
       const portrait=[...record.referencePack.references].sort((a,b)=>a.ordinal-b.ordinal)[0];
       const thumb=<Thumb src={portrait?assetUrl(workspaceId,portrait.assetId):undefined} label={record.name} onSelect={reason?undefined:()=>{onPick(record);onClose();}} info={reason||record.name}/>;

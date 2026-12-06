@@ -211,7 +211,7 @@ export type MenuTile = { id: string; title: string; /** The model that runs it; 
 export type MenuGroup = { id: string; title: string; text?: string; tiles: MenuTile[] };
 
 /** A short mark for a model name: its own letters, never a vendor logo. */
-const MARKS: Record<string, string> = { "FLUX 3 Klein": "FX", "FLUX 2 Pro": "FX", "Qwen Image 2.1": "QW", "Fibo 2.0": "FB","HyperFlow H3 Flash": "H3", "MiniMax H3 Image": "H3", "MiniMax H3": "H3", "Wan 2.1 VACE": "WN", "Wan 2.1 VACE 1.3B": "WN", "Wan Animate 2": "WN", "SCAIL-2": "SC", "Real-ESRGAN": "ES", "FILM": "FI", "Seedance 2.5": "SD", "Kling": "KL" };
+const MARKS: Record<string, string> = { "FLUX 3 Klein": "FX", "FLUX 2 Pro": "FX", "Qwen Image 2.1": "QW", "Fibo 2.0": "FB","HyperFlow H3 Flash": "H3", "MiniMax H3 Image": "H3", "MiniMax H3": "H3", "pi-H3": "PI", "Wan 2.1 VACE": "WN", "Wan 2.1 VACE 1.3B": "WN", "Wan Animate 2": "WN", "SCAIL-2": "SC", "Real-ESRGAN": "ES", "FILM": "FI", "Seedance 2.5": "SD", "Kling": "KL" };
 export function ModelMark({ name, size = "md" }: { name: string; size?: "sm" | "md" }) {
   const mark = MARKS[name] ?? name.replace(/[^A-Za-z0-9]/g, "").slice(0, 2).toUpperCase();
   return <span className={cx("ds-modelmark", size === "sm" && "ds-modelmark--sm")}><i aria-hidden>{mark}</i>{size === "md" && name}</span>;
@@ -4432,7 +4432,7 @@ export function Notice({
   children,
   actions,
   details,
-  priority = 0,
+  priority = 20,
   consequence,
   inline,
   global,

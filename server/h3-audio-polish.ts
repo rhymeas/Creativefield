@@ -8,7 +8,7 @@ import { AUDIO_POLISH, decodeMono, findWhines, notchFilters } from "./audio-whin
 const h3VideoPacks = new Set([
   VIDEO_REFRAME_ID,
   "h3-t2v", "h3-i2v", "h3-flf2v", "h3-effects", "minimax-h3-video",
-  "h3-object-swap", "h3-object-swap-hyperflow", "h3-object-swap-hyperflow-area", "openjutsu-h3-swap", "openjutsu-h3-swap-hyperflow", "openjutsu-h3-advanced", "openjutsu-h3-advanced-hyperflow", "previs-to-video", "previs-to-video-hyperflow",
+  "h3-object-swap", "h3-object-swap-hyperflow", "h3-object-swap-hyperflow-area", "openjutsu-h3-swap", "openjutsu-h3-swap-hyperflow", "openjutsu-h3-advanced-hyperflow", "previs-to-video", "previs-to-video-hyperflow",
 ]);
 
 export const usesH3AudioPolish = (id: string) => hasOwnVideoFinish(id) || h3VideoPacks.has(id);

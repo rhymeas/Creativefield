@@ -4,7 +4,7 @@ import { buildCatalogue } from "../src/capabilities/catalogue";
 import { validateCapability } from "../src/capabilities/validate";
 import {posePreviewWorkflow} from "./pose-preview-workflow";
 import {allowLocalPackClasses} from "../src/capabilities/policy";
-import {isFlashVideoCreate} from "../src/capabilities/tasks";
+import {isEngineId} from "../src/capabilities/engines";
 import {withLadderSizes} from "../src/capabilities/video-tiers";
 import {routerBundles} from './providers/comfy-router';
 import {dreaminaBundles} from './dreamina-catalogue';
@@ -118,17 +118,14 @@ export async function loadServerCatalogue(options: CatalogueRoots = {}) {
   return catalogue.filter(bundle=>!invalid.has(bundle));
 }
 
-/** Video model workflows must run on HyperFlow H3 Flash. The local H3 and Wan families are retired:
- *  every video-producing model workflow that is not a HyperFlow variant never reaches the app.
- *  Finishing/utility packs (category enhance, 3d) stay: upscale, trim, join, interpolation.
- *  A pack the task router names for creating video stays too: pi-H3 text to video (user go 2026-12-03,). */
-export function retireNonHyperflowVideoModels(bundles: CapabilityBundle[]): CapabilityBundle[] {
+/** A video-making pack reaches the app only when it names an engine this app runs (src/capabilities/engines.ts):
+ *  today HyperFlow H3 Flash and pi-H3. The local H3, Wan, SCAIL and imported video workflows name none and stay out.
+ *  Finishing/utility packs (category enhance, 3d) stay: upscale, trim, join, interpolation ( step 2). */
+export function retireVideoPacksWithoutEngine(bundles: CapabilityBundle[]): CapabilityBundle[] {
   return bundles.filter(bundle => {
     const manifest = bundle.manifest;
     if (!manifest.outputs.some(output => output.type === "video")) return true;
     if (manifest.category === "enhance" || manifest.category === "3d") return true;
-    if (isFlashVideoCreate(manifest.id)) return true;
-    const routes = manifest.routes ?? [];
-    return /hyperflow/i.test(manifest.title) || routes.some(route => (route.requirements ?? []).some(requirement => requirement.kind === "node" && /hyperflow/i.test(requirement.name)));
+    return isEngineId(manifest.engine);
   });
 }

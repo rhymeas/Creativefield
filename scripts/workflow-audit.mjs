@@ -22,8 +22,6 @@ const TIMEOUT_MS=8000;
 export const renamedFolders={
   "native-workflows/instantid-sdxl-character":"elements",
   "native-workflows/video-edit-extend-vace":"video-edit",
-  "native-workflows/wan21-infinitetalk":"lip-sync",
-  "native-workflows/wan22-fun-camera":"camera",
   "pipelines/t2v/wan22-ti2v-5b":"wan22-ti2v-5b-t2v"
 };
 
@@ -102,7 +100,7 @@ export function screenFor(manifest){
   if(route?.implementation!=="implemented")return "-";
   const types=Array.isArray(manifest.outputs)?manifest.outputs.map(output=>output.type):[];
   if(manifest.category==="motion"||manifest.modes?.includes("motion_control"))return "#motion";
-  if(manifest.category==="audio"||types.includes("audio")||manifest.voiceContract)return "#audio";
+  if(manifest.category==="audio"||types.includes("audio"))return "#audio";
   if(manifest.imageInputContract)return "#imageedit";
   if(manifest.mediaContract||manifest.outputContract)return "#video";
   if(manifest.category==="3d"||types.includes("model3d"))return "#3d";

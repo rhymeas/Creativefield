@@ -1,6 +1,7 @@
 import detailTemplate from "../../scripts/detail-pass/segment.api.json";
 import type {ApiGraph} from "../workflow/build";
 import {h3Frames} from "./timing";
+import {COLOUR_HOLD} from "./colour-hold";
 import {FINISH_REFINE_SIGMAS, finishSize, scaleFor} from "./finish-size";
 export {FINISH_LONG_SIDE, FINISH_REFINE_SIGMAS, HD_LONG_SIDE, finishScale, finishSize, hdFinishScale} from "./finish-size";
 
@@ -125,7 +126,7 @@ export type HyperflowRequest = {
 const DECODE_TO_VIDEO: Record<HyperflowQuality,[string,string]> = {normal:["11","13"], upscale:["finish:decode","finish:video"], "hd-upscale":["guide:decode","guide:video"], detail:["finish:decode","finish:video"]};
 function holdStartColour(graph:ApiGraph, quality:HyperflowQuality) {
   const [decode, video] = DECODE_TO_VIDEO[quality];
-  graph["colour:hold"] = {class_type:"ColorTransfer", inputs:{image_target:[decode,0], image_ref:["20",0], method:"mkl_lab", source_stats:"per_frame", strength:0.85}};
+  graph["colour:hold"] = {class_type:"ColorTransfer", inputs:{image_target:[decode,0], image_ref:["20",0], ...COLOUR_HOLD}};   // the one setting, shared with pi-H3 (colour-hold.ts)
   graph[video].inputs.images = ["colour:hold",0];
 }
 

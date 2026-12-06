@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "title": "Chroma-dummy character swap (crowded shots)",
   "category": "replacement",
+  "engine": "hyperflow-h3",
   "role": {
     "tool": "change",
     "task": "replace-person",

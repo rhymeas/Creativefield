@@ -357,7 +357,7 @@ def soft_graph(source, target, width, soft):
             % (target, target, soft, target)]
 
 
-def film_graph(source, target, width, film):
+def film_graph(source, target, width, film, height=None):
     """Film detail over [source] as [target] (user 2026-11-26: subtle cinematographic detail): halation, a warm glow
     bled from the brightest parts as film does, and a gentle vignette; film 0 is off, 1 the most. The glow follows the
     picture's width, so a smaller export looks the same."""
@@ -365,14 +365,14 @@ def film_graph(source, target, width, film):
         return []
     sigma = max(1.0, 22.0 * int(width) / 1920.0)
     angle = 0.10 + 0.20 * film   # radians; ffmpeg's own default (PI/5) is strong; 0.18+0.32f pushed shadows to black (2026-11-27)
-    if int(width) >= 640:
+    if int(width) >= 640 and height:
         blur = "scale=trunc(iw/4):trunc(ih/4):flags=area,gblur=sigma=%.2f" % (sigma / 4.0)
         return ["[%s]split[%sa][%sb]" % (source, target, target),
-                "[%sb]format=gbrp16le,curves=all='0/0 0.72/0 1/1',%s,colorchannelmixer=rr=1:gg=0.45:bb=0.22,format=gbrpf32le[%sh_s]" % (target, blur, target),
+                "[%sb]format=gbrp16le,curves=all='0/0 0.72/0 1/1',%s,colorchannelmixer=rr=1:gg=0.45:bb=0.22,scale=%d:%d:flags=bilinear,format=gbrpf32le[%sh]"
+                % (target, blur, int(width), int(height), target),
                 "[%sa]format=gbrpf32le[%sc]" % (target, target),
-                "[%sh_s][%sc]scale2ref=flags=bilinear[%sh][%sc2]" % (target, target, target, target),
                 # The vignette works on the YUV picture: on 8-bit RGB it doubled SH060's pure black (2026-11-27).
-                "[%sc2][%sh]blend=all_mode=screen:all_opacity=%.3f,format=yuv420p,vignette=angle=%.3f[%s]" % (target, target, 0.55 * film, angle, target)]
+                "[%sc][%sh]blend=all_mode=screen:all_opacity=%.3f,format=yuv420p,vignette=angle=%.3f[%s]" % (target, target, 0.55 * film, angle, target)]
     return ["[%s]split[%sa][%sb]" % (source, target, target),
             "[%sb]format=gbrp16le,curves=all='0/0 0.72/0 1/1',gblur=sigma=%.1f,colorchannelmixer=rr=1:gg=0.45:bb=0.22,format=gbrpf32le[%sh]" % (target, sigma, target),
             "[%sa]format=gbrpf32le[%sc]" % (target, target),
@@ -402,7 +402,7 @@ def finish_video(project, chains, video, width=1920, height=1088):
     if soft:
         chains.extend(soft)
         video = "cfsoft"
-    film = film_graph(video, "cffilm", width, float((project.get("grade") or {}).get("film") or 0.0))
+    film = film_graph(video, "cffilm", width, float((project.get("grade") or {}).get("film") or 0.0), height=height)
     if film:
         chains.extend(film)
         video = "cffilm"

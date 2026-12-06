@@ -2,6 +2,7 @@ import type {CapabilityManifestV2,Readiness,ReadinessState} from "../capabilitie
 import {isEffectClips,isObjectSwapWorkflow,isOpenJutsuSingleSwap} from "../capabilities/tasks";
 import {capabilityReadiness} from "../capabilities/readiness";
 import {capabilitySurface as surfaceOf} from "../capabilities/surfaces";
+import {VIDEO_TIERS,currentTier,offersTiers,tierControls} from "../capabilities/video-tiers";
 import type {Worker} from "./api";
 
 export function workerReadiness(manifest:CapabilityManifestV2,worker:Worker,now=Date.now(),presetId?:string){
@@ -67,7 +68,17 @@ export function draftPromptForHandoff(manifest:CapabilityManifestV2,draft:Draft,
 /** Keep compatible settings when adding a start image changes the HyperFlow graph. */
 export function hyperflowImageHandoff(source:CapabilityManifestV2,target:CapabilityManifestV2,current:Draft,next:Draft):Draft {
   const sibling=source.imageSibling===target.id||source.id==="hyperflow-h3-flash-t2v"&&target.id==="hyperflow-h3-flash-i2v";
-  if(!sibling)return next;
+  return sibling?carrySettings(source,target,current,next):next;
+}
+/** Picking another model keeps what the person chose: the prompt, length, seed, quality tier (Draft 480p stays Draft 480p),
+ *  shape and sound, wherever the new model supports them. Its own saved values fill the rest. */
+export function modelSwitchHandoff(source:CapabilityManifestV2,target:CapabilityManifestV2,current:Draft,next:Draft,promptOn=true):Draft {
+  const carried=carrySettings(source,target,current,next);
+  const prompt=draftPromptForHandoff(source,current,promptOn);
+  if(prompt.trim()&&target.controls.some(c=>c.id==="prompt"&&!c.disabledReason))carried.controls.prompt=prompt;
+  return carried;
+}
+function carrySettings(source:CapabilityManifestV2,target:CapabilityManifestV2,current:Draft,next:Draft):Draft {
   const controls={...next.controls};
   for(const id of ["length","seed","quality"]){
     const setting=target.controls.find(c=>c.id===id&&!c.disabledReason),value=current.controls[id];
@@ -76,13 +87,17 @@ export function hyperflowImageHandoff(source:CapabilityManifestV2,target:Capabil
     if((setting.type==="number"||setting.type==="integer")&&typeof value==="number"&&Number.isFinite(value)&&(setting.type!=="integer"||Number.isSafeInteger(value))&&(setting.min===undefined||value>=setting.min)&&(setting.max===undefined||value<=setting.max))controls[id]=value;
   }
   const {width,height}=current.controls;
-  if(Object.values(target.resolutions??{}).some(size=>size.width===width&&size.height===height)){controls.width=width;controls.height=height;}
-  return {...next,controls,audioPolicy:target.audioPolicies.includes(current.audioPolicy)?current.audioPolicy:next.audioPolicy};
+  const sized=Object.values(target.resolutions??{}).some(size=>size.width===width&&size.height===height);
+  if(sized){controls.width=width;controls.height=height;}
+  // The quality tier (Draft 480p / 2K / 4K) lives beside the controls; a size the new model lacks is rebuilt for the tier.
+  const tiered=offersTiers(source)&&offersTiers(target)&&VIDEO_TIERS.some(tier=>tier.finish===current.controls.quality)?currentTier(source,current):undefined;
+  if(tiered)Object.assign(controls,sized?{quality:tiered.finish}:tierControls(target,controls,tiered));
+  return {...next,...(tiered?{tier:tiered.id}:{}),controls,audioPolicy:target.audioPolicies.includes(current.audioPolicy)?current.audioPolicy:next.audioPolicy};
 }
 /** These H3 creation graphs decode generated audio; replace retains that output. */
 export function h3GeneratedAudio(m:CapabilityManifestV2){return (m.generatesAudio===true||["h3-t2v","h3-i2v","h3-flf2v","h3-effects","h3-effects-hyperflow","hyperflow-h3-flash-i2v","hyperflow-h3-flash-t2v","hyperflow-h3-flash-flf2v","previs-to-video-hyperflow"].includes(m.id))&&m.audioPolicies.includes("replace");}
 export function defaultDraft(m:CapabilityManifestV2):Draft {
-  return {controls:Object.fromEntries(m.controls.filter(c=>!c.disabledReason&&c.default!==undefined).map(c=>[c.id,c.default])) as Draft["controls"],inputs:{},elementInputs:{},audioPolicy:m.voiceContract||h3GeneratedAudio(m)?"replace":m.audioPolicies.includes("preserve")?"preserve":"mute"};
+  return {controls:Object.fromEntries(m.controls.filter(c=>!c.disabledReason&&c.default!==undefined).map(c=>[c.id,c.default])) as Draft["controls"],inputs:{},elementInputs:{},audioPolicy:h3GeneratedAudio(m)?"replace":m.audioPolicies.includes("preserve")?"preserve":"mute"};
 }
 /** Restore only fields that still belong to this workflow before replacing an input. */
 export function restoreDraft(m:CapabilityManifestV2,saved:unknown):Draft {
@@ -100,11 +115,11 @@ export function restoreDraft(m:CapabilityManifestV2,saved:unknown):Draft {
 }
 
 /** The prompt is optional only where a picture or clip already carries the subject: the Create screen,
- *  where the words just add a movement or a mood. A masked edit or a voice take says what changes in
+ *  where the words just add a movement or a mood. A masked edit says what changes in
  *  words, an effect's words are the instruction, and motion transfer needs them to say what happens. */
 export function promptOptional(m:CapabilityManifestV2):boolean{
   if(m.id==="hyperflow-video-reframe")return true;
-  if(m.mediaContract||m.voiceContract||m.category==="motion")return false;
+  if(m.mediaContract||m.category==="motion")return false;
   // These prompts are the instruction itself, not an example: the object swap names the thing to change, and
   // OpenJutsu's default tells H3 to put the picture's person into the clip. Sent empty, H3 returned the source unchanged.
   if(isObjectSwapWorkflow(m.id)||isOpenJutsuSingleSwap(m.id)||m.id==="previs-to-video"||m.id==="previs-to-video-hyperflow")return false;

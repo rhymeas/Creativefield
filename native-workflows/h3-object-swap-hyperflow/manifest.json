@@ -4,6 +4,7 @@
   "version": "0.2.0",
   "title": "Swap a thing (HyperFlow H3 Flash)",
   "category": "replacement",
+  "engine": "hyperflow-h3",
   "description": "Change one thing in a clip into the thing in a picture. Name what to change and keep the scene, movement and original sound.",
   "inputs": [
     {

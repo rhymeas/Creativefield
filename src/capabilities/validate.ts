@@ -2,6 +2,7 @@ import type { CapabilityBundle, SourceLinkedMaskSnapshot } from "./types";
 import { assertRoutePolicy } from "./policy";
 import {assertH3SecondsGraph,assertHyperflowSecondsGraph,assertSecondsDurationGraph,hasQualifiedDurationMapping} from "./timing";
 import {isGraphBuilderId} from "./graph-builders";
+import {isEngineId} from "./engines";
 import { validateImageArtifacts } from "./image-artifacts";
 import {validatePosePreviewContract} from "./pose-preview";
 import { validateImageInputContract } from "./image-input-contract";
@@ -39,16 +40,6 @@ export function validateCapability(bundle: CapabilityBundle): string[] {
     const contract=m.fpsPrepare,source=m.inputs.find(p=>p.id===contract.sourceInput);
     if(contract.kind!=="source_16fps_v1"||!source?.required||source.type!=="video"||m.audioPolicies.some(policy=>policy!=="mute"))errors.push("Invalid 16 fps prepare contract");
   }
-  if(m.voiceContract){
-    const c=m.voiceContract,audio=m.inputs.find(p=>p.id===c.audioInput);
-    if(c.kind!=="wan_infinitetalk_v1"||!audio?.required||audio.type!=="audio"||m.timing?.fps!==25||m.timing.maxSeconds>3.2||!m.audioPolicies.includes("replace")||m.audioPolicies.some(p=>p!=="replace"&&p!=="mute"))errors.push("Invalid single-speaker voice contract");
-    if(bundle.template?.[c.trimNode]?.class_type!=="TrimAudioDuration"||bundle.template?.[c.artifactNode]?.class_type!=="SaveVideo")errors.push("Invalid voice trim/artifact node");
-    if(!m.controls.some(control=>control.id==="length"&&control.binding?.transform==="seconds_to_wan_frames"))errors.push("Voice duration needs a frame binding");
-    const graph=bundle.template??{},link=(value:unknown,node:string)=>Array.isArray(value)&&value.length===2&&value[0]===node&&value[1]===0;
-    const audioNode=audio?.binding?.node??"",encoder=Object.entries(graph).find(([,n])=>n.class_type==="AudioEncoderEncode"),video=Object.entries(graph).find(([,n])=>n.class_type==="CreateVideo"),length=m.controls.find(control=>control.id==="length"),performance=graph[length?.binding?.node??""];
-    if(graph[audioNode]?.class_type!=="LoadAudio"||!link(graph[c.trimNode]?.inputs.audio,audioNode)||!encoder||!link(encoder[1].inputs.audio,c.trimNode)||!video||!link(video[1].inputs.audio,c.trimNode)||video[1].inputs.fps!==25||!link(graph[c.artifactNode]?.inputs.video,video[0]))errors.push("Voice audio must use the same bounded window for encoding and output");
-    if(performance?.class_type!=="WanInfiniteTalkToVideo"||performance.inputs.mode!=="single_speaker"||!encoder||!link(performance.inputs.audio_encoder_output_1,encoder[0])||!m.controls.some(control=>control.id==="audio_start"&&control.binding?.node===c.trimNode&&control.binding.field==="start_index"))errors.push("Invalid single-speaker performance binding");
-  }
   if(m.motionContract){
     const contract=m.motionContract,port=m.inputs.find(p=>p.id===contract.motionInput),out=m.outputs.find(p=>p.required&&p.type==="video");
     if(contract.kind!=="wan_animate_motion_v1"||contract.fps!==24||!port?.required||port.type!=="video"||!out||m.audioPolicies.length!==1||m.audioPolicies[0]!=="mute")errors.push("Invalid Wan Animate motion contract");
@@ -58,17 +49,15 @@ export function validateCapability(bundle: CapabilityBundle): string[] {
   errors.push(...validatePosePreviewContract(bundle));
   if (m.imageInputContract) errors.push(...validateImageInputContract(m.imageInputContract, m));
   if (m.editPreservation) errors.push(...validateEditPreservation(bundle));
-  if(m.subjectContract){
-    const prompt=m.controls.find(control=>control.id==="prompt");
-    if(m.subjectContract.kind!=="keep_source_subject_v1")errors.push("Invalid keep-subject prompt contract");
-    if(!prompt||prompt.disabledReason||prompt.binding?.field!=="text"||bundle.template?.[prompt.binding.node]?.class_type!=="CLIPTextEncode")errors.push("Invalid keep-subject prompt control");
-  }
   if(m.graphBuilder!==undefined&&!isGraphBuilderId(m.graphBuilder))errors.push("Unknown graph builder");
+  if(m.engine!==undefined&&!isEngineId(m.engine))errors.push("Unknown video engine");
   if(m.speedContract){
     if(m.speedContract.kind!=="sparse_attention_v1")errors.push("Invalid speed contract");
     if(!m.routes.every(r=>r.execution!=="local_comfy"||r.requirements.some(q=>q.kind==="node"&&q.name==="BlockSparseAttention")))errors.push("Sparse attention needs the BlockSparseAttention node requirement");
     if(Object.values(bundle.template??{}).filter(n=>n.class_type==="HyperFlowLoader"||n.class_type==="HyperFlowGGUFLoader").length!==1)errors.push("Sparse attention needs exactly one HyperFlow loader");
   }
+  if(m.keepsDraft&&!/^SamplerCustom/.test(bundle.template?.["10"]?.class_type??""))errors.push("A kept draft needs the draft sampler in node 10");
+  if(m.draftTwoK!==undefined&&(!m.keepsDraft||typeof m.draftTwoK!=="string"||m.draftTwoK===m.id))errors.push("draftTwoK names another pack, on a pack that keeps drafts");
   if(m.timing?.frameMapping){
     if(!hasQualifiedDurationMapping(m))errors.push("Invalid duration mapping");
     else if(m.timing.frameMapping==="wan_seconds_floor_4n1"){

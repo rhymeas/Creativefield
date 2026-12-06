@@ -49,7 +49,7 @@ export function validateRunEdit(original: ApiGraph, edited: ApiGraph, manifest: 
     if (!/^(Save|Preview)/.test(node.class_type) && node.class_type !== "MiniMaxH3ChainAssemble") continue;
     if (edited[id]?.class_type !== node.class_type) throw new Error(`Keep the original result node ${id} (${node.class_type}).`);
   }
-  for (const contract of [manifest.outputContract, manifest.motionContract, manifest.replaceContract, manifest.voiceContract, manifest.posePreviewContract]) {
+  for (const contract of [manifest.outputContract, manifest.motionContract, manifest.replaceContract, manifest.posePreviewContract]) {
     const id = contract?.artifactNode;
     if (id && original[id] && edited[id]?.class_type !== original[id].class_type) throw new Error(`Keep the original result node ${id}.`);
   }

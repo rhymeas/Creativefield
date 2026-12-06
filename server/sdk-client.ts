@@ -71,7 +71,7 @@ export function sdkClient(worker?: string | SdkWorker): Comfy {
  *  A replace contract is graph-level (the chunk compile rewrites the graph after compileLocal), so the
  *  SDK path would post one 81-frame pass with no error. */
 export function sdkSupportsManifest(manifest:CapabilityManifestV2):boolean{
-  return manifest.outputs.some(output=>output.required&&(output.type==="image"||output.type==="video"))&&!manifest.voiceContract&&!manifest.motionContract&&!manifest.mediaContract&&!manifest.imageInputContract&&!manifest.imageArtifacts&&!manifest.outputContract&&!manifest.posePreviewContract&&!manifest.replaceContract;
+  return manifest.outputs.some(output=>output.required&&(output.type==="image"||output.type==="video"))&&!manifest.motionContract&&!manifest.mediaContract&&!manifest.imageInputContract&&!manifest.imageArtifacts&&!manifest.outputContract&&!manifest.posePreviewContract&&!manifest.replaceContract;
 }
 
 /** One input on its way to Comfy Cloud: the role the manifest names, the name the graph loads,

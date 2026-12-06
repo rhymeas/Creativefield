@@ -64,7 +64,7 @@ export function cloudReadiness(manifest: CapabilityManifestV2, routeId: string, 
 
 /** Contracts whose qualified path reads, rewrites or measures a local clip or mask. Comfy Cloud
  *  cannot carry them, so the run is refused in plain words instead of failing after upload. */
-const LOCAL_ONLY_CONTRACTS = ["mediaContract", "outputContract", "voiceContract", "motionContract", "editPreservation", "imageArtifacts", "posePreviewContract", "fpsPrepare", "imageInputContract"] as const;
+const LOCAL_ONLY_CONTRACTS = ["mediaContract", "outputContract", "motionContract", "editPreservation", "imageArtifacts", "posePreviewContract", "fpsPrepare", "imageInputContract"] as const;
 
 /** Validate and freeze a cloud run before any work is queued, then describe what to submit. */
 export async function prepareCloudInvocation(client: PoolClient, catalogue: CapabilityBundle[], workspaceId: string, body: RunRequest): Promise<PreparedRun> {

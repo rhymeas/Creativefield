@@ -41,7 +41,6 @@ export const Guide=preloadable(()=>import("./Guide").then(m=>m.Guide));
 export const OnboardingGate=preloadable(()=>import("./OnboardingGate").then(m=>m.OnboardingGate));
 export const EnhanceVideo=preloadable(()=>import("./EnhanceVideo").then(m=>m.EnhanceVideo));
 export const SwapPanel=preloadable(()=>import("./SwapPanel").then(m=>m.SwapPanel));
-export const SwapThingPanel=preloadable(()=>import("./SwapThingPanel").then(m=>m.SwapThingPanel));
 export const ReferenceReplacePanel=preloadable(()=>import("./ReferenceReplacePanel").then(m=>m.ReferenceReplacePanel));
 
 /** Which screens a link's hash may open; the first match wins. */
@@ -59,7 +58,7 @@ const ROUTES:[RegExp,Preloadable<any>[]][]=[
   [/settings/,[TeamSettings]],
   [/image|picture/,[ImageStudio]],
   [/enhance/,[EnhanceVideo]],
-  [/trim|transform|replace|swap|edit/,[VideoEditStudio,TransformVideo,SwapPanel,SwapThingPanel,ReferenceReplacePanel]],
+  [/trim|transform|replace|swap|edit/,[VideoEditStudio,TransformVideo,SwapPanel,ReferenceReplacePanel]],
 ];
 
 /** Start loading the screens a hash leads to. Safe to call often; each screen loads once. */

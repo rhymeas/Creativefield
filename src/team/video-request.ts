@@ -5,7 +5,7 @@
 import type {CapabilityManifestV2,FinishStepRequest} from "../capabilities/types";
 import {isOpenJutsuAdvanced,isOpenJutsuFlash,OPENJUTSU_SCENE_GUIDE} from "../capabilities/openjutsu-advanced";
 import {endFrameControls,endFrameFinishPair,endFramePair,endFrameRoute,withOptionalEndImage} from "./end-frame";
-import {CAMERA_MOVES,cameraPair,cameraRoute as cameraPathRoute,cameraSentence,supportsH3PromptCamera} from "./camera-route";
+import {CAMERA_MOVES,cameraSentence,supportsH3PromptCamera} from "./camera-route";
 import {describeEndFrameMention,modelPromptReferences,usesH3Prompt} from "./prompt-reference";
 import {promptOptional,type Draft} from "./state";
 import {currentTier,offersTiers,tierUpscaleStep} from "../capabilities/video-tiers";
@@ -36,15 +36,14 @@ export function videoRoute(manifest:Manifest,catalogue:Manifest[],endPair:Manife
   return {combinedVideoReferences,renderEndPair,usesTextFinish,textFinish,executionManifest};
 }
 
-/** The camera move a draft asks for, said either as a camera-path graph or as a sentence in the prompt. */
-export function videoCamera(chosen:Manifest,manifest:Manifest,catalogue:Manifest[],draft:Draft){
-  const cameraRoute=(manifest.id==="wan22-i2v-14b"&&manifest.controls.some(c=>c.id==="prompt"))||supportsH3PromptCamera(manifest);
+/** The camera move a draft asks for, said as a sentence in the prompt. */
+export function videoCamera(manifest:Manifest,draft:Draft){
+  const cameraRoute=supportsH3PromptCamera(manifest);
   const cameraMoves=supportsH3PromptCamera(manifest)?CAMERA_MOVES:CAMERA_MOVES.filter(move=>move.id!=="static");
   const cameraMove=draft.cameraMove??"";
   const cameraMoveInfo=cameraMoves.find(move=>move.id===cameraMove);
-  const cameraPathModel=cameraRoute?cameraPair(chosen,catalogue):undefined;
   const cameraInstruction=cameraRoute&&draft.cameraPose?cameraSentence(draft.cameraPose):cameraRoute&&cameraMoveInfo?`Camera move: ${cameraMoveInfo.instruction}`:"";
-  return {cameraRoute,cameraMoves,cameraMove,cameraMoveInfo,cameraPathModel,cameraInstruction};
+  return {cameraRoute,cameraMoves,cameraMove,cameraMoveInfo,cameraInstruction};
 }
 
 /** Picture inputs in @Image order: the OpenJutsu scene guide is not a numbered picture. */
@@ -74,7 +73,7 @@ export function videoRunBody(request:VideoRunRequest){
   const {chosen,catalogue,draft,projectId,workerId,promptOn,seed,consent,finish}=request;
   const {manifest,endPair,textDeno}=videoManifest(chosen,catalogue);
   const {renderEndPair,textFinish}=videoRoute(manifest,catalogue,endPair,textDeno,draft);
-  const {cameraMove,cameraPathModel,cameraInstruction}=videoCamera(chosen,manifest,catalogue,draft);
+  const {cameraInstruction}=videoCamera(manifest,draft);
   const {imagePorts}=videoImagePorts(manifest);
   /* A switched-off prompt is not sent: an empty text is a run without words, not an example prompt. */
   const rawControls:Controls=promptOptional(manifest)&&!promptOn?{...draft.controls,prompt:""}:draft.controls;
@@ -85,8 +84,7 @@ export function videoRunBody(request:VideoRunRequest){
   const controls=endFrameControls(manifest,renderEndPair,draft.inputs,referenceControls);
   const seedControl=manifest.controls.find(c=>c.id==="seed");
   if(seedControl&&seed!==undefined)controls[seedControl.id]=seed;
-  const path=cameraMove&&cameraPathModel&&!draft.inputs.end_image&&!imagePorts.some(port=>/reference/i.test(port.id)&&(draft.inputs[port.id]||draft.elementInputs[port.id]))?cameraPathRoute(cameraPathModel,cameraMove,draft.inputs,controls):undefined;
-  const route=path?{capabilityId:path.capabilityId,version:path.version,inputs:path.inputs}:textFinish?{capabilityId:textFinish.id,version:textFinish.version,inputs:draft.inputs}:(({capabilityId,version,inputs})=>({capabilityId,version,inputs}))(endFrameRoute(manifest,renderEndPair,draft.inputs));
+  const route=textFinish?{capabilityId:textFinish.id,version:textFinish.version,inputs:draft.inputs}:(({capabilityId,version,inputs})=>({capabilityId,version,inputs}))(endFrameRoute(manifest,renderEndPair,draft.inputs));
   /* Quality tier (video-tiers.ts, user 2026-12-05): a non-draft tier's upscale step runs at once, first in the chain,
      unless the person chose an upscale step themselves. */
   const tierStep=offersTiers(manifest)?tierUpscaleStep(currentTier(manifest,draft),catalogue.filter(m=>m.coverage.local==="implemented")):undefined;
@@ -95,7 +93,7 @@ export function videoRunBody(request:VideoRunRequest){
   const steps=[...(tierStep&&!ownUpscale?[tierStep]:[]),...(finish??[])];
   return {
     projectId,workerId,...route,routeId:"local",elementInputs:draft.elementInputs,
-    controls:path?path.controls:cameraInstruction?{...controls,prompt:`${cameraInstruction}\n\n${String(controls.prompt??"").trim()}`.trim()}:controls,
+    controls:cameraInstruction?{...controls,prompt:`${cameraInstruction}\n\n${String(controls.prompt??"").trim()}`.trim()}:controls,
     ...(draft.presetId?{presetId:draft.presetId}:{}),audioPolicy:draft.audioPolicy,
     ...(consent&&Object.keys(consent).length?{consent}:{}),
     ...(steps.length?{finish:steps}:{}),

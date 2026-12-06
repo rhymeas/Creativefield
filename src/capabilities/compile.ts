@@ -4,6 +4,7 @@ import type { CapabilityBundle, Invocation } from "./types";
 import { assertCloudGraphPolicy, assertLocalGraphPolicy, assertRoutePolicy, localWorkflowClasses } from "./policy";
 import {applyGraphBuilder} from "./graph-builders";
 import {applySparseAttention} from "./sparse-attention";
+import {applyKeptDraft} from "./kept-draft";
 import {applyStartColourHold} from "./colour-hold";
 import {applyContinuationSize} from "./video-continuation";
 import {omitMissingReferences} from "./optional-image-references";
@@ -13,8 +14,7 @@ import {applyEditCanvas} from "./edit-size";
 import {applySourceSizeBlend} from "./size-blend";
 import {applyH3VideoPrompt} from "./h3-video-prompt";
 import {applySaid} from "./prompt-interpreter";
-import {keepSourceSubjectPrompt} from "./keep-subject";
-import {isOpenJutsuAdvanced,OPENJUTSU_SCENE_GUIDE,openJutsuRoles,prepareOpenJutsuAdvancedCharacters} from "./openjutsu-advanced";
+import {isOpenJutsuAdvanced,OPENJUTSU_SCENE_GUIDE,prepareOpenJutsuAdvancedCharacters} from "./openjutsu-advanced";
 import {addOpenJutsuUserInstruction,experimentalOpenJutsuRoles} from "./openjutsu-user-instruction";
 import {addOpenJutsuSceneGuide} from "./openjutsu-scene-guide";
 
@@ -166,29 +166,15 @@ export function compileLocal(bundle: CapabilityBundle, invocation: Invocation,op
       filenames.push(filename);
     }
     const userText = String(values.prompt ?? values.roles ?? "");
-    const roles = manifest.id === "openjutsu-h3-advanced-hyperflow"
-      ? experimentalOpenJutsuRoles(userText,filenames.length)
-      : openJutsuRoles(userText,filenames.length);
+    const roles = experimentalOpenJutsuRoles(userText,filenames.length);
     while (roles.length && !roles[roles.length - 1].trim()) roles.pop();
     graph = prepareOpenJutsuAdvancedCharacters(graph, filenames, roles);
-    if (manifest.id === "openjutsu-h3-advanced-hyperflow") {
-      graph = addOpenJutsuUserInstruction(graph, userText, filenames.length);
-      if (invocation.inputs[OPENJUTSU_SCENE_GUIDE]) addOpenJutsuSceneGuide(graph, filenames.length);
-    }
-  }
-  /* The words are read after presets and defaults, because the look, the note and the clause meet there. */
-  const promptControl = manifest.controls.find(c => c.id === "prompt" && !c.disabledReason);
-  if (manifest.subjectContract?.kind === "keep_source_subject_v1" && promptControl?.binding) {
-    const binding = promptControl.binding, text = graph[binding.node].inputs[binding.field];
-    if (typeof text === "string") graph[binding.node].inputs[binding.field] = keepSourceSubjectPrompt(text);
+    graph = addOpenJutsuUserInstruction(graph, userText, filenames.length);
+    if (invocation.inputs[OPENJUTSU_SCENE_GUIDE]) addOpenJutsuSceneGuide(graph, filenames.length);
   }
   graph = applyGraphBuilder(graph, manifest, invocation, values);   // engine-specific steps, named by the manifest (graph-builders.ts)
   if (manifest.continuesVideo) applyContinuationSize(graph, invocation.sourceSize);
   graph = applyStartColourHold(graph, manifest, invocation);
-  if(manifest.voiceContract){
-    const frames=secondsToWanFrames(Number(values.length??manifest.controls.find(c=>c.id==="length")?.default),manifest.timing!.fps);
-    graph[manifest.voiceContract.trimNode].inputs.duration=frames/manifest.timing!.fps;
-  }
   if (invocation.audioPolicy === "mute") for (const node of Object.values(graph)) {
     if (node.class_type === "CreateVideo") delete node.inputs.audio;
   }
@@ -196,6 +182,7 @@ export function compileLocal(bundle: CapabilityBundle, invocation: Invocation,op
   applySaid(graph, invocation.said);   // the prompt interpreter's lines after the user's words
   applyH3VideoPrompt(graph, manifest, values, invocation.audioPolicy);
   if (manifest.speedContract && !cloud) graph = applySparseAttention(graph);
+  if (manifest.keepsDraft && !cloud) graph = applyKeptDraft(graph, invocation.keptDraft);   //
   graphPolicy(graph);
   return graph;
 }

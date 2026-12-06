@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "title": "pi-H3 picture to video",
   "category": "i2v",
+  "engine": "pi-h3",
   "description": "Bring a picture to life as a video with sound in four steps. pi-H3 starts on your picture exactly, keeps faces and skin as they are, and creates your take locally on your computer.",
   "inputs": [
     {

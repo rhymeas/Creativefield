@@ -1,9 +1,9 @@
 import type { ApiGraph } from "../workflow/build";
 
-export const OPENJUTSU_ADVANCED_ID = "openjutsu-h3-advanced";
 export const OPENJUTSU_ADVANCED_FLASH_ID = "openjutsu-h3-advanced-hyperflow";
 export const OPENJUTSU_SCENE_GUIDE = "scene_guide";
-export const isOpenJutsuAdvanced = (id: string) => id === OPENJUTSU_ADVANCED_ID || id === OPENJUTSU_ADVANCED_FLASH_ID;
+/** The multi-character OpenJutsu pack; the older non-HyperFlow one was removed with its models. */
+export const isOpenJutsuAdvanced = (id: string) => id === OPENJUTSU_ADVANCED_FLASH_ID;
 /** The HyperFlow OpenJutsu pack: the one with a scene guide and Resolution instead of Size. */
 export const isOpenJutsuFlash = (id: string) => id === OPENJUTSU_ADVANCED_FLASH_ID;
 

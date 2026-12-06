@@ -34,12 +34,21 @@ export const TASKS: Readonly<Record<TaskId, Task>> = {
 
 export type Routed<T> = { task: TaskId; pack: T; reason: string; fallback: boolean };
 
-/** The first candidate of a task that `ready` contains, or undefined when none is ready here. */
-export function routeTask<T extends { id: string }>(task: TaskId, ready: readonly T[]): Routed<T> | undefined {
+/** Can this pack take a request that carries these inputs (start/end picture, references)? It needs a port for each. */
+export const takesInputs = (pack: { inputs?: readonly { id: string }[] }, needs: readonly string[]) =>
+  needs.every(role => pack.inputs?.some(port => port.id === role) ?? false);
+
+/** The first candidate of a task that `ready` contains and that takes `needs`, or undefined when none does here.
+ *  The order is the task's, never an engine's name: a pack that cannot take the request's inputs is
+ *  skipped by what it can do, so a plain start picture may go to pi-H3 while references stay on HyperFlow. */
+export function routeTask<T extends { id: string; inputs?: readonly { id: string }[] }>(task: TaskId, ready: readonly T[], needs: readonly string[] = []): Routed<T> | undefined {
   const { candidates, reason } = TASKS[task];
   for (const [index, id] of candidates.entries()) {
     const pack = ready.find((m) => m.id === id);
-    if (pack) return { task, pack, reason: index === 0 ? reason : `Fallback: ${candidates[0]} is not ready here`, fallback: index > 0 };
+    if (!pack || !takesInputs(pack, needs)) continue;
+    if (index === 0) return { task, pack, reason, fallback: false };
+    const first = ready.find((m) => m.id === candidates[0]);
+    return { task, pack, reason: first ? `Fallback: ${candidates[0]} cannot take ${needs.join(", ")}` : `Fallback: ${candidates[0]} is not ready here`, fallback: true };
   }
   return undefined;
 }
@@ -69,9 +78,9 @@ export const isOpenJutsuSingleSwap = (id: string) => id === "openjutsu-h3-swap-h
  *  computer without the first one still gets the fallback, and a saved choice of the second stays valid. */
 export const isFlashVideoCreate = (id: string) => videoCreationTasks.some(task => taskPacks(task).includes(id));
 
-/** The Create Video handoff uses the Flash picture-to-video graph, even in an offline draft. */
+/** The picture-to-video hand-off: the task's first pack that takes a start picture, even in an offline draft. */
 export function routeImageToVideo<T extends {id:string;inputs:readonly {id:string;type:string}[]}>(ready:readonly T[]):{pack:T;inputId:string}|undefined {
-  const pack=ready.find(item=>item.id===taskPacks('video.from-image')[0]&&item.inputs.some(port=>port.type==='image'&&port.id==='start_image'));
+  const pack=routeTask('video.from-image',ready.filter(item=>item.inputs.some(port=>port.type==='image'&&port.id==='start_image')),['start_image'])?.pack;
   return pack?{pack,inputId:'start_image'}:undefined;
 }
 

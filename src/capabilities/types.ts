@@ -4,6 +4,7 @@ import type { ImageInputContractV1 } from "./image-input-contract";
 import type {EditPreservationContract} from "./edit-preservation";
 import type {WorkerHardware} from "./hardware";
 import type {PosePreviewSnapshot} from "./pose-preview";
+import type {KeptDraft} from "./kept-draft";
 
 export type MediaType = "image" | "video" | "audio" | "mask" | "layer" | "reference" | "timeline" | "model3d";
 export type ExecutionRoute = "local_comfy" | "comfy_cloud" | "comfy_partner" | "direct_provider";
@@ -174,6 +175,9 @@ export type CapabilityManifestV2 = {
   /** The engine-specific graph steps this workflow needs (frame grid, finish branch, reference numbering), named from the
    *  one registry in graph-builders.ts, so compile.ts never compares pack ids. */
   graphBuilder?: import("./graph-builders").GraphBuilderId;
+  /** The video model this pack runs on (engines.ts). The app shows a video-making pack only when its engine is listed
+   *  there; retiring or upgrading a model changes that list, not code. */
+  engine?: import("./engines").EngineId;
   /** Where this workflow sits in the app: one of the four tools (Create, Change, Upscale, Film Studio).
    *  Read it through roleOf in roles.ts, which also accepts the older `finishStep`. */
   role?: CapabilityRole;
@@ -215,12 +219,9 @@ export type CapabilityManifestV2 = {
    *  condition node; local jutsu compiles the reviewed anchor and Wan Animate 2 graph.
    *  `maxWindows` is how many windows the pack has actually been run with. */
   replaceContract?:{kind:"scail_replace_chunks_v1"|"jutsu_relay_v1";sourceInput:string;artifactNode:string;maxWindows?:number};
-  voiceContract?:{kind:"wan_infinitetalk_v1";audioInput:string;trimNode:string;artifactNode:string};
   imageArtifacts?: ImageArtifactsContractV1;
   imageInputContract?: ImageInputContractV1;
   editPreservation?: EditPreservationContract;
-  /** Edge-guided restyle: the prompt names the new place and this clause keeps the person from the clip. */
-  subjectContract?:{kind:"keep_source_subject_v1"};
   /** Drafts sample with ComfyUI core block-sparse attention behind the HyperFlow loader (src/capabilities/sparse-attention.ts). */
   speedContract?:{kind:"sparse_attention_v1"};
   /** The graph decodes sound of its own, so a new draft keeps it ("replace") instead of muting (state.ts h3GeneratedAudio). */
@@ -232,6 +233,12 @@ export type CapabilityManifestV2 = {
   imageSibling?: string;
   /** Draft sizes come from the one video ladder (native-workflows/video-tiers.json, video-tiers.ts withLadderSizes). */
   videoLadder?: true;
+  /** A draft keeps its sampled latents on the worker and a 2K from it redraws them instead of sampling again
+   *  (kept-draft.ts, server/kept-draft.ts). The graph samples its draft in node 10. */
+  keepsDraft?: true;
+  /** The pack that redraws this pack's kept draft at 2K, when this pack has no 2K Finish of its own (the text and
+   *  first-last finish packs). Make 2K reads it (src/capabilities/lookup.ts draft2kTarget). */
+  draftTwoK?: string;
 };
 export type CapabilityBundle = { manifest: CapabilityManifestV2; template?: ApiGraph };
 export type Readiness = { state: ReadinessState; reasons: string[]; missing: Requirement[] };
@@ -278,6 +285,8 @@ export type Invocation = {
   presetId?: string;
   /** Consent receipts for locally captured performance media. Stored with the run; never leaves this machine. */
   consent?: { webcam?: boolean; voice?: boolean; cloudCredits?:boolean };
+  /** Server-derived (server/kept-draft.ts): save this draft's latents, or redraw another draft's; never accepted from public requests. */
+  keptDraft?: KeptDraft;
   /** Server-derived validation receipt; never accepted from the public request. */
   mediaSnapshot?: MaskSequenceSnapshot;
   /** Server-derived independent admissions for additional masks; never accepted from public requests. */

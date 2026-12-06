@@ -42,7 +42,7 @@ import {roleCandidates,roleOf} from "../capabilities/roles";
 import type {AudioRequirements} from "./audio/state";
 import {videoModeFromHash,type VideoEditRequirements} from "./video-edit/state";
 import {videoEditRequirementsPath,videoExtensionRoute} from "./video-edit/extension-route";
-import {AudioStudio,CapabilityCatalogue,CharacterWorkspace,ChatgptImageStudio,CloudRenderStudio,ComfyLibraryPanel,ComfyNodes,EnhanceVideo,Guide,ImageEditor,ImageStudio,ImageTo3DPanel,KeyframeStudio,ModelToolsPanel,OnboardingGate,ReferenceReplacePanel,SwapPanel,SwapThingPanel,TeamSettings,TeamStoryboard,TextTo3DPanel,ThreeDStudio,TransformVideo,VideoEditStudio} from "./lazy-screens";
+import {AudioStudio,CapabilityCatalogue,CharacterWorkspace,ChatgptImageStudio,CloudRenderStudio,ComfyLibraryPanel,ComfyNodes,EnhanceVideo,Guide,ImageEditor,ImageStudio,ImageTo3DPanel,KeyframeStudio,ModelToolsPanel,OnboardingGate,ReferenceReplacePanel,SwapPanel,TeamSettings,TeamStoryboard,TextTo3DPanel,ThreeDStudio,TransformVideo,VideoEditStudio} from "./lazy-screens";
 import {useIntentReference} from "./intent/useIntentReference";
 import {prefillComposer} from "./intent/prefill";
 import {ChatgptUnavailable,ModeScreen,pipelineChoices} from "./ModeScreen";
@@ -150,7 +150,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   }));
   const routeFor=(id:string,candidates=runWorkers)=>{const m=catalogue.find(x=>x.id===id&&x.coverage.local==="implemented");if(!m||!canCreate)return undefined;const w=candidates.filter(worker=>workerReadiness(m,worker).state==="ready").sort((a,b)=>a.id.localeCompare(b.id))[0],r=m.routes.find(r=>r.execution==="local_comfy"&&r.implementation==="implemented")?.id;return w&&r?{manifest:m,workerId:w.id,routeId:r}:undefined;};
   const objectSwapLocal=routeTask("video.swap-thing",catalogue)?.pack;
-  const replaceRoute=routeFor("scail2-character-replace"),swapMaskRoute=routeFor("sam31-video-mask"),swapEditRoute=routeFor("wan21-vace-masked-edit");
+  const replaceRoute=routeFor("scail2-character-replace");
   const localWorkers=targetWorkers(workers,"local");
   const readyIds=new Set(Object.keys(statuses).filter(id=>statuses[id].state==="ready"));
   const localReady=runOn==="local"||runOn==="router"?readyIds:new Set(offline?[]:
@@ -177,7 +177,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     requirements:{
       audio:audioRequirements?(audioRequirements.state==="ready"?"ready":"unavailable"):"checking",
       trim:videoEditRequirements?(trimReady?"ready":"unavailable"):"checking",
-      editArea:!objectSwapLocal&&!!(swapMaskRoute&&swapEditRoute),changeSwap:!!objectSwapLocal,
+      editArea:false,changeSwap:!!objectSwapLocal,
     },
     openJutsuExperiment:replaceRoute?.manifest.id,filmStudioInstalled,workspaceMode,
     models:{open:modelsRequested,returnHash:modelsReturnHash.current},
@@ -411,23 +411,6 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
       localStorage.setItem(key,JSON.stringify(draft));setCapabilityId(target.id);setVideoMode("create");location.hash=videoWorkflowHash(target.id);
     }catch(e){setError((e as Error).message);}
   }
-  async function useAudioInLipSync(assetId:string,imageAssetId?:string){
-    if(!project||!canCreate)return;
-    const target=readyManifests.find(m=>!!m.voiceContract);
-    if(!target){setError("A ready local lip-sync workflow is required.");return;}
-    setError("");
-    try{
-      const asset=await call<Asset>(workspacePath(workspace.id,`assets/${assetId}`));
-      if(asset.project_id!==project.id||asset.media_type!=="audio")throw new Error("Choose an audio take in this project.");
-      if(!["audio/wav","audio/x-wav"].includes(asset.content_type))throw new Error("Use a saved microphone take or mono PCM16 WAV for local lip sync.");
-      let imageInput="";
-      if(imageAssetId){const image=await call<Asset>(workspacePath(workspace.id,`assets/${imageAssetId}`));if(image.project_id!==project.id||image.media_type!=="image"||!image.content_type.startsWith("image/"))throw new Error("Choose a portrait image in this project.");imageInput=target.inputs.find(input=>input.type==="image"&&input.required)?.id??"";if(!imageInput)throw new Error("The local lip-sync workflow does not accept a portrait image.");}
-      const key=draftKey(user.id,workspace.id,project.id,target.id);
-      if(sessionStorage.getItem(`${key}:intent`)||localStorage.getItem(`${key}:intent`))throw new Error("Resolve the pending lip-sync submission before changing its audio.");
-      const draft=defaultDraft(target);draft.inputs[target.voiceContract!.audioInput]=assetId;if(imageInput)draft.inputs[imageInput]=imageAssetId!;
-      localStorage.setItem(key,JSON.stringify(draft));setCapabilityId(target.id);setVideoMode("create");location.hash="video";
-    }catch(e){setError((e as Error).message);}
-  }
   const prefill=(target:Catalogue[number],text:string)=>prefillComposer({userId:user.id,workspaceId:workspace.id,projectId:project?.id},target,text);
   function runIntent(target:Exclude<IntentTarget,"unknown">,typed="",reference=intentReference){
     const text=typed.trim();if(!text)return;
@@ -545,8 +528,8 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   /* Change a video is one screen: the panel and the results pane beside it stay, only the tool body swaps
      inside them, and the pane keeps showing the runs of the tool that is open. */
   const changeScreen=(target:Project,tool:"person"|"swap"|"edit",body:ReactNode)=>{
-    const capabilities=tool==="person"?["scail2-character-replace","local-jutsu-replace","openjutsu-h3-swap",...CLOUD_REPLACE_MODELS]:[swapEditRoute?.manifest.id??"","wan21-vace-masked-edit-reference"];
-    return <div className="cf-production"><Panel>{body}</Panel><ProductionContent><TeamRuns examples="video" workspace={workspace} project={target} call={call} canEdit={canCreate} authorized={authorized} version={version} user={user} hero={latest=><ToolHero latest={latest} kind={tool==="person"?"replace":tool} workflowId={tool==="person"?replaceRoute?.manifest.id:swapEditRoute?.manifest.id}/>} titles={catalogueTitles(catalogue)} capabilityId={capabilities} feed={feedScope(catalogue,"video",capabilities)}/></ProductionContent></div>;
+    const capabilities=tool==="person"?["scail2-character-replace","local-jutsu-replace","openjutsu-h3-swap",...CLOUD_REPLACE_MODELS]:[];
+    return <div className="cf-production"><Panel>{body}</Panel><ProductionContent><TeamRuns examples="video" workspace={workspace} project={target} call={call} canEdit={canCreate} authorized={authorized} version={version} user={user} hero={latest=><ToolHero latest={latest} kind={tool==="person"?"replace":tool} workflowId={tool==="person"?replaceRoute?.manifest.id:undefined}/>} titles={catalogueTitles(catalogue)} capabilityId={capabilities} feed={feedScope(catalogue,"video",capabilities)}/></ProductionContent></div>;
   };
   /** The project asset behind a preview. A preview that is not in the project yet is imported first. */
   async function mediaAssetId(source:{src:string;name:string}):Promise<string>{
@@ -625,7 +608,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     if(m.id===VIDEO_REFRAME_ID)return {hash:VIDEO_REFRAME_HASH,mode:"transform" as const};
     if(isOpenJutsuAdvanced(m.id)||isOpenJutsuSingleSwap(m.id))return {hash:`openjutsu/${m.id}`,mode:"transform" as const};
     if(m.category==="motion")return {hash:"video/transform/motion",mode:"transform" as const};
-    if(isMaskedEdit(m))return swapMaskRoute&&swapEditRoute?{hash:"video/edit",mode:"edit" as const}:undefined;
+    if(isMaskedEdit(m))return undefined;
     const surface=capabilitySurface(m);
     if(surface==="video-effect")return {hash:"video/transform/restyle",mode:"transform" as const};
     if(isFlashVideoCreate(m.id)||surface==="video-enhance")return {hash:videoWorkflowHash(m.id),mode:"create" as const};
@@ -845,11 +828,9 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
       onOpenScenes={canCreate?()=>openProjectTab("scenes"):undefined}
       onOpenImages={characterEditor?record=>openCharacterImages(record,characterEditor,project.id):undefined}
         />,undefined,characters.tab==="characters"?"cast":"scenes")),
-    audio:inProject(project=>audioRequirements&&page(<AudioStudio userId={user.id} key={`${workspace.id}:${project.id}`} workspace={workspace} project={project} call={call} requirements={audioRequirements} onChanged={refresh} onLipSync={canCreate&&readyManifests.some(m=>!!m.voiceContract)?(assetId,imageAssetId)=>void useAudioInLipSync(assetId,imageAssetId):undefined}/>)),
-    // Wan VACE fallback only: with the H3 swap installed, Edit Area addresses open Change › Object swap (navigation.ts).
-    "edit-area":inProject(project=>editArea&&page(changeScreen(project,"edit",editArea.ready&&swapEditRoute?
-      <SwapThingPanel promptOnly modelTitle={swapEditRoute.manifest.title} key={`edit:${project.id}:${editArea.assetId??""}`}
-        {...screenAccess} initialVideo={editArea.assetId} project={project} workerId={swapEditRoute.workerId} onChanged={refresh}/>:
+    audio:inProject(project=>audioRequirements&&page(<AudioStudio userId={user.id} key={`${workspace.id}:${project.id}`} workspace={workspace} project={project} call={call} requirements={audioRequirements} onChanged={refresh}/>)),
+    // An old Edit Area address: with the H3 swap installed it opens Change › Object swap (navigation.ts).
+    "edit-area":inProject(project=>editArea&&page(changeScreen(project,"edit",
       <EmptyState title="Video editing is not ready" text="Check the required local workflows in Models."
         action={<Button variant="secondary" onClick={openModels}>Open Models</Button>}/>),"fill")),
     trim:inProject(project=>trim&&videoEditRequirements&&page(<VideoEditStudio key={`${workspace.id}:${project.id}`} initialAssetId={trim.assetId}
@@ -862,8 +843,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
       replace={transform.person?top=>renderOpenJutsu(project,transform.person!,top):undefined}
       swapThing={swapPicksHere.thing||swapPicksHere.person||swapPicksHere.look?top=>changeScreen(project,"swap",<SwapPanel key={project.id} top={top} workspace={workspace} project={project} call={call}
         canEdit={canCreate} picks={swapPicksHere} onChanged={refresh}/>)
-        :swapMaskRoute&&swapEditRoute?top=>changeScreen(project,"swap",<SwapThingPanel {...screenAccess} key={project.id}
-          top={top} project={project} workerId={swapEditRoute.workerId} onChanged={refresh}/>):undefined}
+        :undefined}
         />,"fill")),
     image:renderImage,
     remix:renderImage,

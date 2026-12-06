@@ -14,7 +14,7 @@ import {isEffectClips,isObjectSwapWorkflow,isFlashVideoCreate,routeImageToVideoD
 import {endFrameFinishPair,isEndFrameVariant} from "./end-frame";
 import {videoCamera,videoImagePorts,videoManifest,videoRoute,videoRunBody} from "./video-request";
 import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from "react";
-import { acceptsFile, Button, DropStack, SegmentedTabs, UploadPair, useToast, Checkbox, TextField, Collapsible, GenerateButton, Meta, Notice, Panel, PromptField, Params, ParamButton, ReferenceTray, Row, Rule, Thumb, ToggleRow, Dialog, ShimmerText, GestureStage, CameraPathPreview, LinkButton, PresetGrid, PresetCard, HowItWorks, useMediaEditor } from "../ds";
+import { acceptsFile, Button, DropStack, SegmentedTabs, UploadPair, useToast, Checkbox, TextField, Collapsible, GenerateButton, Meta, Notice, Panel, PromptField, Params, ParamButton, ReferenceTray, Row, Rule, Thumb, ToggleRow, Dialog, ShimmerText, LinkButton, PresetGrid, PresetCard, HowItWorks, useMediaEditor } from "../ds";
 import {readSweepFrames} from "../image/sweep-frames";
 import {Clock,Gauge,Images,RectangleHorizontal,Sparkles,Volume2,WandSparkles, Maximize2} from "lucide-react";
 import {countOptions,frameControls} from "../capabilities/frame-controls";
@@ -25,7 +25,7 @@ import {ToolHero} from "./heroes";
 import {ProductionContent} from "./ProductionWorkspace";
 import type {CapabilityManifestV2,FinishStepRequest} from "../capabilities/types";
 import {ApiError,loadAiText,assetUrl,workspacePath,composerAssets,mergeAssets,type Asset,type Call,type Project,type ReusableElement,type User,type Worker,type Workspace} from "./api";
-import {bestWorkerReadiness,composerHyperflowRecoveryWorker,composerReadyWorker,defaultDraft,draftErrors,draftKey,draftPromptForHandoff,h3GeneratedAudio,hyperflowImageHandoff,promptOptional,restoreDraft,submissionIntent,workerReadiness,type Draft} from "./state";
+import {bestWorkerReadiness,composerHyperflowRecoveryWorker,composerReadyWorker,defaultDraft,draftErrors,draftKey,draftPromptForHandoff,h3GeneratedAudio,hyperflowImageHandoff,modelSwitchHandoff,promptOptional,restoreDraft,submissionIntent,workerReadiness,type Draft} from "./state";
 import {plainProblem,plainReasons,workerBlocker} from "./problems";
 import {audienceOf,settingsLabel} from "./audience";
 import {TeamRuns} from "./TeamLibrary";
@@ -44,19 +44,15 @@ import {capabilitySurface} from "../capabilities/surfaces";
 import {finishRows,offersFinishChoice,planFinish} from "../capabilities/finish-steps";
 import {VIDEO_TIERS,currentTier,offersTiers,shapeLabel,shapeOf,shapes,tierById,tierControls,tierNote} from "../capabilities/video-tiers";
 import {FinishParams,useFinishChoice} from "./finish-params";
-import {secondsToWanFrames} from "../workflow/build";
 import {WAN_ANIMATE_MAX_DESIRED_FRAMES} from "../capabilities/motion";
 import {reelForManifest,reelForSection} from "./reels";
-import {nativeCameraGesture,nativeCameraMoves,nativeCameraPose} from "./camera-controls";
 import {CAMERA_MOVES,cameraMovePose,cameraPoseMove,supportsH3PromptCamera} from "./camera-route";
 import {CameraPoseField} from "../ds/CameraMovePicker";
 import {feedKind,feedScope} from "./media-feed";
 import {workflowChoice} from "./model-option";
 
-const VoicePreview=lazy(()=>import("./audio/VoicePreview").then(module=>({default:module.VoicePreview})));
 const PosePreview=lazy(()=>import("./performance/PosePreview").then(module=>({default:module.PosePreview})));
 const MaskCorrectionEditor=lazy(()=>import("./video-mask/MaskCorrectionEditor").then(module=>({default:module.MaskCorrectionEditor})));
-const TwoRegionEditor=lazy(()=>import("./video-mask/TwoRegionEditor").then(module=>({default:module.TwoRegionEditor})));
 
 type Intent={projectId:string;workerId:string;idempotencyKey:string;capabilityId:string;version:string;routeId:string;inputs:Record<string,string>;elementInputs:Draft["elementInputs"];controls:Draft["controls"];audioPolicy:Draft["audioPolicy"];presetId?:string;consent?:{webcam?:boolean;voice?:boolean};finish?:FinishStepRequest[]};
 /** What a tool built on the composer (Enhance video) puts in place of the model picker, and the run it asks for. */
@@ -65,8 +61,6 @@ function readDraft(key:string,m:CapabilityManifestV2):Draft {try{const draft=res
 function readIntent(key:string):Intent|null {try{return JSON.parse(sessionStorage.getItem(`${key}:intent`)??"null");}catch{return null;}}
 const mediaLabels:Record<string,string>={start_image:"Start image",end_image:"End image",motion_video:"Motion video",source_video:"Source clip",edit_mask:"Mask"};
 const audioLabels:Record<string,string>={preserve:"Preserve source",mute:"Mute",replace:"Replace",mix:"Mix"};
-/** The speed control runs 0–10; half steps keep the compact menu short. */
-export const CAMERA_SPEEDS=Array.from({length:21},(_,index)=>index/2);
 /** A frame size said the way the clip comes out: width × height, e.g. 480 × 848. */
 export function resolutionLabel(width:number,height:number){return `${width} × ${height}`;}
 /** A row that offers a single option is not a choice; only a real audio decision earns the Audio button. */
@@ -74,8 +68,8 @@ export const audioChoice=(manifest:CapabilityManifestV2)=>manifest.audioPolicies
 /** A size said the way people know it: 0.4/0.9/1.5 megapixels at 16:9 are about 480p/720p/900p; a resolution is its short side. */
 export function sizeLabel(id:string,value:unknown){const n=Number(value);if(id==="resolution")return Number.isFinite(n)?`${n}p`:String(value);return n<=0.5?"480p":n<=1?"720p":n<=1.6?"900p":`${n} MP`;}
 /** The Advanced dialog holds the settings the panel keeps out of sight. Motion adds its pose text and its negative prompt. */
-export function advancedControls(manifest:CapabilityManifestV2,motionRoute:boolean,nativeCamera:boolean){
-  const inline=["width","height","length","seconds","prompt","seed","megapixels","resolution",...frameControls(manifest).ids,...(offersFinishChoice(manifest)?["quality"]:[]),...(isOpenJutsuAdvanced(manifest.id)?["roles"]:[]),...(nativeCamera?["camera_pose","speed"]:[]),...(manifest.controls.some(c=>c.id==="steps"&&c.type==="select"&&c.options?.length)?["steps"]:[])];
+export function advancedControls(manifest:CapabilityManifestV2,motionRoute:boolean){
+  const inline=["width","height","length","seconds","prompt","seed","megapixels","resolution",...frameControls(manifest).ids,...(offersFinishChoice(manifest)?["quality"]:[]),...(isOpenJutsuAdvanced(manifest.id)?["roles"]:[]),...(manifest.controls.some(c=>c.id==="steps"&&c.type==="select"&&c.options?.length)?["steps"]:[])];
   return manifest.controls.filter(control=>!inline.includes(control.id)&&(motionRoute?control.id==="motion_prompt"||control.id==="negative":control.id!=="motion_prompt"));
 }
 /** Lip sync is an audio tool, so Create Video leaves it out; a workflow already open stays in its own list. */
@@ -114,7 +108,6 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
   const [promptOn,setPromptOn]=useState(()=>!promptOptional(manifest)||String(draft.controls.prompt??"")!==String(defaultDraft(manifest).controls.prompt??""));
   const [trimInput,setTrimInput]=useState<{role:string;assetId:string}|null>(null);
   const cameraMove=draft.cameraMove??"";
-  const [voiceConsent,setVoiceConsent]=useState(false);
   const [requirements,setRequirements]=useState<{state:string;missing:string[];instructions:string}|null>(null);
   const [drivingSeconds,setDrivingSeconds]=useState<number|null>(null);
   const [starting,setStarting]=useState(false),[checkingWorker,setCheckingWorker]=useState(false),mounted=useRef(true),referenceDropEpoch=useRef(0);
@@ -124,7 +117,7 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
   const assetEpoch=useRef(0),loadingAssetsRef=useRef(false),uploadGate=useRef(operationGate());
   const masked=isMaskedEdit(manifest),contract=manifest.mediaContract;
   const [maskMethod,setMaskMethod]=useState<"track"|"upload">("track");
-  const [trackingBusy,setTrackingBusy]=useState(false),[multiEditBusy,setMultiEditBusy]=useState(false),[correctionBusy,setCorrectionBusy]=useState(false);
+  const [trackingBusy,setTrackingBusy]=useState(false),[correctionBusy,setCorrectionBusy]=useState(false);
   const closeAdvanced=useCallback(()=>setAdvancedOpen(false),[]);
   useEffect(()=>{try{localStorage.setItem(key,JSON.stringify(draft));}catch{setError("Draft could not be saved in this browser.");}},[key,draft]);
   /* A picture or clip sent here from the full view arrives as a new draft; an open composer takes it at once. */
@@ -240,12 +233,7 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
   const unresolved=manifest.inputs.filter(p=>draft.inputs[p.id]&&!assets.some(a=>a.id===draft.inputs[p.id]&&assetMatchesPort(a,p)));
   const unresolvedElements=manifest.inputs.filter(port=>{const binding=draft.elementInputs[port.id];if(!binding)return false;const element=elements.find(item=>item.id===binding.elementId),asset=element?.assets.find(item=>item.id===binding.assetId);return !asset||!assetMatchesPort(asset,port);});
   const source=contract?assets.find(a=>a.id===draft.inputs[contract.sourceInput]):undefined;
-  const {cameraRoute,cameraMoves,cameraPathModel}=videoCamera(chosenManifest,manifest,catalogue,draft);
-  const nativeMoves=nativeCameraMoves(manifest);
-  const nativeCamera=nativeMoves.length>0;
-  const nativePoseControl=manifest.controls.find(c=>c.id==="camera_pose");
-  const nativeSpeedControl=manifest.controls.find(c=>c.id==="speed"&&!c.disabledReason);
-  const cameraSource=cameraRoute||nativeCamera?assets.find(a=>a.id===draft.inputs.start_image):undefined;
+  const {cameraRoute}=videoCamera(manifest,draft);
   const motionRoute=manifest.category==="motion"&&manifest.inputs.some(port=>port.id==="motion_video");
   const drivingClip=motionRoute&&!files.motion_video?assets.find(asset=>asset.id===draft.inputs.motion_video&&asset.project_id===project.id&&asset.media_type==="video"):undefined;
   /* The result is exactly as long as the driving clip, so read its length before queueing. */
@@ -264,7 +252,6 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
   const poseBinding=drivingClip?.sha256&&workerId?{userId:user.id,workspaceId:workspace.id,projectId:project.id,workerId,sourceAssetId:drivingClip.id,sourceSha256:drivingClip.sha256}:undefined;
   const webcamSelected=!!assets.find(asset=>asset.id===draft.inputs.motion_video)?.name.startsWith("webcam-take-");
   const selectedMask=contract?assets.find(a=>a.id===draft.inputs[contract.maskInput]):undefined;
-  const voiceAudio=manifest.voiceContract?assets.find(a=>a.id===draft.inputs[manifest.voiceContract!.audioInput]):undefined;
   const maskCreator=masked?catalogue.find(item=>item.id==="sam31-video-mask"&&item.coverage.local==="implemented"):undefined;
   const trackingReady=!!maskCreator&&workers.some(candidate=>workerReadiness(maskCreator,candidate).state==="ready");
   const useTracking=trackingReady&&maskMethod==="track";
@@ -280,8 +267,8 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
     String(draft.controls.prompt??""),
   ):undefined;
   const sceneGuideIssue=sceneGuideSelected?openJutsuSceneGuideIssue(referencePorts.length-openReferencePorts.length):undefined;
-  const errors=[...draftErrors(manifest,draft),...(referenceIssue?[referenceIssue]:[]),...(sceneGuideIssue?[sceneGuideIssue]:[]),...unresolved.map(p=>`${p.label}: select available shared ${p.type} media.`),...unresolvedElements.map(p=>`${p.label}: select an available compatible Element asset.`),...(invalidMask?["The selected mask was not validated for this exact source video."]:[]),...(manifest.voiceContract&&!voiceConsent?["Confirm permission for this portrait and voice."]:[]),...(Object.values(files).some(Boolean)?["Upload the chosen media before queueing."]:[])],valid=missing.length===0&&errors.length===0&&!motionNotice;
-  const locked=!!pending||!canQueue||!!busy||trackingBusy||multiEditBusy||correctionBusy;
+  const errors=[...draftErrors(manifest,draft),...(referenceIssue?[referenceIssue]:[]),...(sceneGuideIssue?[sceneGuideIssue]:[]),...unresolved.map(p=>`${p.label}: select available shared ${p.type} media.`),...unresolvedElements.map(p=>`${p.label}: select an available compatible Element asset.`),...(invalidMask?["The selected mask was not validated for this exact source video."]:[]),...(Object.values(files).some(Boolean)?["Upload the chosen media before queueing."]:[])],valid=missing.length===0&&errors.length===0&&!motionNotice;
+  const locked=!!pending||!canQueue||!!busy||trackingBusy||correctionBusy;
   useEffect(()=>{if(locked)setAdvancedOpen(false);},[locked]);
   /* @N: compact picture reference badges in order (@1, @2, ...); compilers still accept @Image N too. */
   const mentionLabels=imagePorts.map((_,index)=>`@${index+1}`);
@@ -312,7 +299,7 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
     if(!pending&&manifest.id==="hyperflow-h3-flash-i2v"&&draft.inputs.end_image&&!combinedVideoReferences&&(draft.controls.quality??"upscale")!=="normal"&&renderEndPair?.id!=="hyperflow-h3-flash-flf2v-deno"){setError("Deno upscale is unavailable for start and end images on this setup. Choose Normal or install the required workflow.");return;}
     if(!pending&&usesTextFinish&&!textFinish){setError("Deno upscale is unavailable on this setup. Choose Normal or install the required workflow.");return;}
     setBusy("queue");setError("");setSaved("");
-    const consent={...(webcamSelected?{webcam:true}:{}),...(manifest.voiceContract?{voice:voiceConsent}:{})};
+    const consent={...(webcamSelected?{webcam:true}:{})};
     /* Every new request gets a fresh seed; a retried pending intent keeps the seed it was saved with. */
     const nextSeed=seed&&!pending?Math.floor(Math.random()*2147483647):undefined;
     if(seed&&nextSeed!==undefined)setDraft(d=>({...d,controls:{...d.controls,[seed.id]:nextSeed}}));
@@ -338,9 +325,10 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
   const createSurface=createVideoCandidate(manifest,manifest.id)||masked;
   const imageTarget=createSurface&&!masked&&!manifest.inputs.some(port=>port.type==="image")?routeImageToVideoDraft(candidates.filter(m=>workers.some(w=>workerReadiness(m,w).state==="ready")),candidates)?.pack:undefined;
   function changeModel(id:string){
-    const target=catalogue.find(item=>item.id===id);
-    if(target&&supportsH3PromptCamera(manifest)&&supportsH3PromptCamera(target)){
-      try{const targetKey=draftKey(user.id,workspace.id,project.id,target.id),next=readDraft(targetKey,target);next.cameraMove=draft.cameraMove;next.cameraPose=draft.cameraPose;localStorage.setItem(targetKey,JSON.stringify(next));}catch{setError("Camera choice could not be saved in this browser.");return;}
+    const picked=catalogue.find(item=>item.id===id),target=picked&&videoManifest(picked,catalogue).manifest;   // as its screen shows it (H3 text's 2K)
+    if(target&&target.id!==manifest.id){
+      // The prompt, length, quality tier, shape, sound and camera move go along; the new model's saved values fill the rest.
+      try{const targetKey=draftKey(user.id,workspace.id,project.id,target.id),next=modelSwitchHandoff(manifest,target,draft,readDraft(targetKey,target),promptOn);if(supportsH3PromptCamera(manifest)&&supportsH3PromptCamera(target)){next.cameraMove=draft.cameraMove;next.cameraPose=draft.cameraPose;}localStorage.setItem(targetKey,JSON.stringify(next));}catch{setError("Your settings could not be kept for the new model in this browser.");return;}
     }
     onCapability(id);
   }
@@ -437,7 +425,7 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
 const make3d=layout==="make3d";const text3d=layout==="text3d";const threeD=make3d||text3d;
 const meshDetail=make3d?manifest.controls.find(c=>c.type==="integer"&&(c.id==="octree_resolution"||c.id==="face_count")):undefined;
 const meshDetailOptions=meshDetail?Array.from({length:Math.floor((Number(meshDetail.max)-Number(meshDetail.min))/Number(meshDetail.step??1))+1},(_,i)=>{const v=Number(meshDetail.min)+i*Number(meshDetail.step??1);return {value:v,label:String(v)};}):[];
-const advanced=advancedControls(manifest,motionRoute,nativeCamera).filter(c=>c.id!==meshDetail?.id);
+const advanced=advancedControls(manifest,motionRoute).filter(c=>c.id!==meshDetail?.id);
   function controlField(c:(typeof manifest.controls)[number]){
     const label=c.id==="prompt"?(masked?"3 · Describe the change":motionRoute?"What should happen?":manifest.category==="motion"?"Describe the shot":promptCopy?.label??"Prompt"):c.id==="motion_prompt"?"Motion details":c.id==="negative"?"Negative prompt":c.label;
     if(c.disabledReason)return <Notice inline title={c.label}>{c.disabledReason}</Notice>;
@@ -459,7 +447,6 @@ const advanced=advancedControls(manifest,motionRoute,nativeCamera).filter(c=>c.i
   const pickShape=(key:string)=>{if(!locked)setDraft(d=>({...d,controls:tierControls(manifest,d.controls,currentTier(manifest,d),key)}));};
   const pickTier=(id:string)=>{if(!locked)setDraft(d=>({...d,tier:id,controls:tierControls(manifest,d.controls,tierById(id))}));};
   /* Speed is a quick camera setting like duration, so both share one Params row. */
-  const speedOptions=nativeSpeedControl?CAMERA_SPEEDS.filter(speed=>speed>=Number(nativeSpeedControl.min??0)&&speed<=Number(nativeSpeedControl.max??10)).map(speed=>({value:speed,label:`${speed}×`})):[];
   /* "Edit first frame": frame 1 of the clip becomes this slot's picture and opens in FotoField;
      "Use and go back" brings the edited frame back here (reference-return.ts). */
   const mediaEditor=useMediaEditor(),[frameBusy,setFrameBusy]=useState("");
@@ -481,15 +468,15 @@ const advanced=advancedControls(manifest,motionRoute,nativeCamera).filter(c=>c.i
   function mediaZone(port:(typeof manifest.inputs)[number],referenceSlot=false){
     const isMask=!!contract&&port.id===contract.maskInput,sourceReady=!isMask||!!source;
     if(isMask&&useTracking&&!selectedMask)return <div key={port.id} className="cf-form">{maskChoice}</div>;
-    const options=assets.filter(a=>isMask?matchingMask(a,source,project.id,manifest):assetMatchesPort(a,port)&&(!manifest.voiceContract||port.id!==manifest.voiceContract.audioInput||["audio/wav","audio/x-wav"].includes(a.content_type)));
+    const options=assets.filter(a=>isMask?matchingMask(a,source,project.id,manifest):assetMatchesPort(a,port));
     const elementOptions=masked?[]:compatibleElementOptions(elements,port);
     const elementBinding=draft.elementInputs[port.id],elementValue=elementBinding?`${elementBinding.elementId}:${elementBinding.assetId}`:"",elementChoice=elementOptions.find(option=>option.value===elementValue);
     /* The longest clip a run takes is the one fact the drop zone itself says, in short words. */
-    const clipHint=port.id==="motion_video"&&motionRoute?`Drop a video, up to ${Math.floor(MOTION_MAX_CLIP_SECONDS)} s`:port.id==="source_video"?guide?.clipHint:undefined;
+    const clipHint=port.id==="motion_video"&&motionRoute?`Drop a video, up to ${Math.floor(MOTION_MAX_CLIP_SECONDS)} s`:undefined;
     const hint=isMask?(sourceReady?"White marks edits; black uses the source before export. Exported pixels can differ. The mask must match your clip frame for frame.":"Add a source clip first. The mask is checked against it."):clipHint;
     const supersedeReferenceDrop=()=>{if(referencePorts.includes(port))invalidateReferenceDrop(referenceDropEpoch);};
     const selected=assets.find(asset=>asset.id===draft.inputs[port.id]);
-    return <div key={port.id} className="cf-form">{isMask&&maskChoice}{port.frameOf&&draft.inputs[port.frameOf]&&!draft.inputs[port.id]&&!locked&&mediaEditor.onEdit&&<Button variant="secondary" disabled={!!frameBusy} onClick={()=>void editFirstFrame(port)}>{frameBusy===port.id?"Opening frame 1…":"Edit first frame"}</Button>}<TeamMediaInput returnKey={`${key}:${port.id}`} tile={referenceSlot} onFiles={referenceSlot?files=>dropReferenceFiles(openReferencePorts,files):undefined} projectId={project.id} onReferenceClick={port.type==="image"&&!port.frameOf&&port!==sceneGuide&&!!(draft.inputs[port.id]||draft.elementInputs[port.id])&&!locked&&manifest.controls.some(c=>c.id==="prompt")?()=>mentionImage(port.id):undefined} onLoadMore={assetCursor?()=>void moreAssets():undefined} loadingMore={loadingAssets} loadMoreError={assetPageError} accept={manifest.voiceContract&&port.id===manifest.voiceContract.audioInput?"audio/wav,audio/x-wav,.wav":undefined} label={referenceSlot?"Add":make3d&&port.type==="image"?"Front":manifest.category==="motion"&&port.id==="start_image"?"Character image":masked&&port.id==="source_video"?"1 · Clip to change":masked&&port.id==="edit_mask"?"2 · Mask (white = change)":(manifest.category==="3d"?port.label:`${mediaLabels[port.id]??port.label}${port.id==="end_image"&&!port.required?" (optional)":""}`)} type={port.type} representation={port.representation} hint={hint} uploadLabel={isMask?(busy===port.id?"Validating mask…":"Validate and upload mask"):undefined} file={files[port.id]??null} selected={selected} element={elementChoice&&elementBinding?{name:elementChoice.label,src:assetUrl(workspace.id,elementBinding.assetId)}:undefined} options={options} characters={elementOptions.map(option=>({value:option.value,label:option.label,kind:option.note.split(" · ")[0],assetId:option.value.slice(option.value.indexOf(":")+1)}))} uploading={busy===port.id?(isMask?"Checking the mask…":"Uploading…"):undefined} onCharacter={value=>{supersedeReferenceDrop();setElementInput(port.id,value);}} disabled={locked||!sourceReady} canUpload={workspace.role!=="viewer"} workspace={workspace.id} onFile={file=>{supersedeReferenceDrop();setFiles(old=>{const next={...old,[port.id]:file};if(contract&&port.id===contract.sourceInput)next[contract.maskInput]=null;return next;});if(file)setDraft(d=>{const elementInputs={...d.elementInputs};delete elementInputs[port.id];return {...d,elementInputs};});if(contract&&port.id===contract.sourceInput)setInput(port.id,"");/* A chosen clip or image is uploaded at once, so "Queue" never waits on a hidden second step; masks keep their explicit validation. */if(file&&!isMask&&workspace.role!=="viewer")void upload(port.id,file);}} onSelect={id=>{supersedeReferenceDrop();setInput(port.id,id);if(!id)setElementInput(port.id,"");}} onUpload={()=>void upload(port.id)} onTrim={!(isOpenJutsuAdvanced(manifest.id)&&port.id==="source_video")&&port.type==="video"&&draft.inputs[port.id]?()=>setTrimInput({role:port.id,assetId:draft.inputs[port.id]}):undefined}/>
+    return <div key={port.id} className="cf-form">{isMask&&maskChoice}{port.frameOf&&draft.inputs[port.frameOf]&&!draft.inputs[port.id]&&!locked&&mediaEditor.onEdit&&<Button variant="secondary" disabled={!!frameBusy} onClick={()=>void editFirstFrame(port)}>{frameBusy===port.id?"Opening frame 1…":"Edit first frame"}</Button>}<TeamMediaInput returnKey={`${key}:${port.id}`} tile={referenceSlot} onFiles={referenceSlot?files=>dropReferenceFiles(openReferencePorts,files):undefined} projectId={project.id} onReferenceClick={port.type==="image"&&!port.frameOf&&port!==sceneGuide&&!!(draft.inputs[port.id]||draft.elementInputs[port.id])&&!locked&&manifest.controls.some(c=>c.id==="prompt")?()=>mentionImage(port.id):undefined} onLoadMore={assetCursor?()=>void moreAssets():undefined} loadingMore={loadingAssets} loadMoreError={assetPageError} label={referenceSlot?"Add":make3d&&port.type==="image"?"Front":manifest.category==="motion"&&port.id==="start_image"?"Character image":masked&&port.id==="source_video"?"1 · Clip to change":masked&&port.id==="edit_mask"?"2 · Mask (white = change)":(manifest.category==="3d"?port.label:`${mediaLabels[port.id]??port.label}${port.id==="end_image"&&!port.required?" (optional)":""}`)} type={port.type} representation={port.representation} hint={hint} uploadLabel={isMask?(busy===port.id?"Validating mask…":"Validate and upload mask"):undefined} file={files[port.id]??null} selected={selected} element={elementChoice&&elementBinding?{name:elementChoice.label,src:assetUrl(workspace.id,elementBinding.assetId)}:undefined} options={options} characters={elementOptions.map(option=>({value:option.value,label:option.label,kind:option.note.split(" · ")[0],assetId:option.value.slice(option.value.indexOf(":")+1)}))} uploading={busy===port.id?(isMask?"Checking the mask…":"Uploading…"):undefined} onCharacter={value=>{supersedeReferenceDrop();setElementInput(port.id,value);}} disabled={locked||!sourceReady} canUpload={workspace.role!=="viewer"} workspace={workspace.id} onFile={file=>{supersedeReferenceDrop();setFiles(old=>{const next={...old,[port.id]:file};if(contract&&port.id===contract.sourceInput)next[contract.maskInput]=null;return next;});if(file)setDraft(d=>{const elementInputs={...d.elementInputs};delete elementInputs[port.id];return {...d,elementInputs};});if(contract&&port.id===contract.sourceInput)setInput(port.id,"");/* A chosen clip or image is uploaded at once, so "Queue" never waits on a hidden second step; masks keep their explicit validation. */if(file&&!isMask&&workspace.role!=="viewer")void upload(port.id,file);}} onSelect={id=>{supersedeReferenceDrop();setInput(port.id,id);if(!id)setElementInput(port.id,"");}} onUpload={()=>void upload(port.id)} onTrim={!(isOpenJutsuAdvanced(manifest.id)&&port.id==="source_video")&&port.type==="video"&&draft.inputs[port.id]?()=>setTrimInput({role:port.id,assetId:draft.inputs[port.id]}):undefined}/>
       {make3d&&port.type==="image"&&!referenceSlot&&!!draft.inputs[port.id]&&<Meta>Front</Meta>}{make3d&&filesOver&&port.type==="image"&&!referenceSlot&&<span className="cf-make3d-stack"><DropStack label="Front"/></span>}{trimInput?.role===port.id&&<TrimToFit workspace={workspace} project={project} call={call} assetId={trimInput.assetId} maxSeconds={port.id==="motion_video"&&motionRoute?MOTION_MAX_CLIP_SECONDS:undefined} open onClose={()=>setTrimInput(null)} onTrimmed={id=>{setFiles(old=>({...old,[port.id]:null}));setInput(port.id,id);onQueued();}}/>}</div>;
   }
   return <div className="cf-production"><WorkflowDescription title={finish?.title??manifest.title}>{workflowInfo??<><Meta>{manifest.description}</Meta>{masked&&<MaskHowItWorks/>}{guide&&<HowItWorks compact title={guide.summary} lead="" steps={guide.steps.map(step=>({icon:<WandSparkles size={16}/>,...step}))}/>}<SourceCredit credit={manifest.credit}/></>}</WorkflowDescription><div className="cf-make3d-drop" onDragEnter={make3d?fileDragEnter:undefined} onDragLeave={make3d?fileDragLeave:undefined} onDrop={make3d?fileDrop:undefined}><Panel card={threeD} footer={<div className="cf-form">
@@ -545,7 +532,7 @@ const advanced=advancedControls(manifest,motionRoute,nativeCamera).filter(c=>c.i
 
         {(()=>{const steps=manifest.controls.find(c=>c.id==="steps"&&c.type==="select"&&c.options?.length);const sound=audioChoice(manifest)&&!masked;
           /* Sound and quality steps sit up front, side by side, instead of under Advanced settings. */
-          return (sound||steps)&&<Params>{sound&&<ParamButton disabled={locked} title="Audio" icon={<Volume2 size={16}/>} label={manifest.voiceContract&&draft.audioPolicy==="replace"?"Voice take":h3GeneratedAudio(manifest)?(draft.audioPolicy==="replace"?"Sound: On":"Sound: Off"):audioLabels[draft.audioPolicy]} value={draft.audioPolicy} onChange={v=>setDraft(d=>({...d,audioPolicy:v}))} options={manifest.audioPolicies.map(p=>({value:p,label:manifest.voiceContract&&p==="replace"?"Voice take":h3GeneratedAudio(manifest)&&p==="replace"?"Generate sound":audioLabels[p]}))}/>}{steps&&<ParamButton<string|number> disabled={locked} title="Quality steps" icon={<Gauge size={16}/>} label={`${String(draft.controls.steps??steps.default??steps.options![0])} steps`} value={(draft.controls.steps??steps.default??steps.options![0]) as string|number} options={steps.options!.map(o=>({value:o as string|number,label:`${o} steps`}))} onChange={v=>changeControl("steps",v)}/>}</Params>;})()}
+          return (sound||steps)&&<Params>{sound&&<ParamButton disabled={locked} title="Audio" icon={<Volume2 size={16}/>} label={h3GeneratedAudio(manifest)?(draft.audioPolicy==="replace"?"Sound: On":"Sound: Off"):audioLabels[draft.audioPolicy]} value={draft.audioPolicy} onChange={v=>setDraft(d=>({...d,audioPolicy:v}))} options={manifest.audioPolicies.map(p=>({value:p,label:h3GeneratedAudio(manifest)&&p==="replace"?"Generate sound":audioLabels[p]}))}/>}{steps&&<ParamButton<string|number> disabled={locked} title="Quality steps" icon={<Gauge size={16}/>} label={`${String(draft.controls.steps??steps.default??steps.options![0])} steps`} value={(draft.controls.steps??steps.default??steps.options![0]) as string|number} options={steps.options!.map(o=>({value:o as string|number,label:`${o} steps`}))} onChange={v=>changeControl("steps",v)}/>}</Params>;})()}
         {meshDetail&&<Params><ParamButton disabled={locked} title="Mesh detail" icon={<Maximize2 size={16}/>} label={String(draft.controls[meshDetail.id]??meshDetail.default)} value={Number(draft.controls[meshDetail.id]??meshDetail.default)} options={meshDetailOptions} onChange={v=>changeControl(meshDetail.id,v)}/></Params>}
         {!finish&&<Row subtle disabled={locked} label="Advanced settings" display="Optional controls" onClick={()=>setAdvancedOpen(true)}/>}
       </fieldset>
@@ -553,38 +540,19 @@ const advanced=advancedControls(manifest,motionRoute,nativeCamera).filter(c=>c.i
       <fieldset disabled={locked} className="cf-fieldset">
         {manifest.presets.length>0&&!masked&&!finish&&!threeD&&<PresetGrid label="Look">{manifest.presets.map(preset=><PresetCard key={preset.id} label={preset.title} thumb={preset.thumb} selected={draft.presetId===preset.id} onSelect={()=>choosePreset(preset.id)} icon={<WandSparkles size={18}/>}/>)}</PresetGrid>}
         {masked&&selectedMask&&contract&&<Button variant="secondary" disabled={locked} onClick={()=>setInput(contract.maskInput,"")}>Change area</Button>}
-        {authorized&&manifest.voiceContract&&manifest.timing&&voiceAudio&&<Suspense fallback={null}><VoicePreview key={`${voiceAudio.id}:${draft.controls.audio_start}:${draft.controls.length}`} workspace={workspace.id} asset={voiceAudio} startSeconds={Number(draft.controls.audio_start??0)} durationSeconds={secondsToWanFrames(Number(draft.controls.length),manifest.timing.fps)/manifest.timing.fps}/></Suspense>}
-        {manifest.voiceContract&&<><Checkbox checked={voiceConsent} onChange={setVoiceConsent}>I have permission to animate this portrait with this voice and save the result in this project.</Checkbox><Meta>WAV, up to 60 s</Meta></>}
         {masked&&selectedMask&&source&&<TrackedMaskReview key={selectedMask.id} workspace={workspace.id} source={source} mask={selectedMask}/>}
       </fieldset>
       {motionRoute&&authorized&&canQueue&&poseBinding&&<Suspense fallback={null}><PosePreview key={JSON.stringify(poseBinding)} binding={poseBinding} call={call} disabled={!!pending||!!busy}/></Suspense>}
         {useTracking&&!selectedMask&&maskCreator&&source&&contract&&<RegionMaskCreator pointManifest={catalogue.find(item=>item.id==="sam31-video-point-mask"&&item.coverage.local==="implemented")} backgroundManifest={catalogue.find(item=>item.id==="sam31-video-background-mask"&&item.coverage.local==="implemented")} userId={user.id} onBusyChange={setTrackingBusy} key={`${source.id}:${maskCreator.id}`} manifest={maskCreator} workers={workers} workspace={workspace} project={project} source={source} call={call} canEdit={canQueue&&authorized&&workspace.role!=="viewer"} onApproved={asset=>{setAssets(current=>mergeAssets([asset],current));setInput(contract.maskInput,asset.id);}}/>}
-      {masked&&source&&selectedMask&&!invalidMask&&<Suspense fallback={null}><MaskCorrectionEditor key={`correct:${selectedMask.id}`} workspace={workspace.id} userId={user.id} source={source} mask={selectedMask} call={call} disabled={!canQueue||!authorized||workspace.role==="viewer"||!!pending||!!busy||trackingBusy||multiEditBusy} onBusyChange={setCorrectionBusy} onCorrected={asset=>{setAssets(current=>mergeAssets([asset],current));setInput(contract!.maskInput,asset.id);}}/></Suspense>}
-      {masked&&source&&selectedMask&&!invalidMask&&catalogue.find(m=>m.id==="wan21-vace-two-region-edit"&&m.coverage.local==="implemented")&&<Suspense fallback={<Button variant="secondary" disabled>Loading…</Button>}><TwoRegionEditor key={`${workspace.id}:${project.id}:${source.id}:${selectedMask.id}`} manifest={catalogue.find(m=>m.id==="wan21-vace-two-region-edit")!} catalogue={catalogue} workspace={workspace} project={project} userId={user.id} source={source} firstMask={selectedMask} assets={assets} workers={workers} preferredWorkerId={workerId} firstPrompt={String(draft.controls.prompt??"")} baseControls={draft.controls} call={call} disabled={!canQueue||!authorized||workspace.role==="viewer"||!!pending||!!busy||trackingBusy||correctionBusy} onBusyChange={setMultiEditBusy} onQueued={()=>{setRunVersion(v=>v+1);onQueued();}}/></Suspense>}
+      {masked&&source&&selectedMask&&!invalidMask&&<Suspense fallback={null}><MaskCorrectionEditor key={`correct:${selectedMask.id}`} workspace={workspace.id} userId={user.id} source={source} mask={selectedMask} call={call} disabled={!canQueue||!authorized||workspace.role==="viewer"||!!pending||!!busy||trackingBusy} onBusyChange={setCorrectionBusy} onCorrected={asset=>{setAssets(current=>mergeAssets([asset],current));setInput(contract!.maskInput,asset.id);}}/></Suspense>}
       <fieldset disabled={locked} className="cf-fieldset">
-        {nativeCamera&&<div className="cf-form">
-          <Row disabled={locked} label="Camera move" display={String(draft.controls.camera_pose??"Static")} value={String(draft.controls.camera_pose??"Static")} options={nativePoseControl?.options?.map(pose=>({value:pose,label:String(pose)}))} onChange={pose=>changeControl("camera_pose",pose)}/>
-          <GestureStage
-            src={cameraSource?assetUrl(workspace.id,cameraSource.id):undefined}
-            alt="Selected start frame for the native camera move"
-            value={nativeCameraGesture(manifest,draft.controls.camera_pose)}
-            moves={nativeMoves}
-            onChange={gesture=>{const pose=nativeCameraPose(manifest,gesture);if(pose!==undefined)changeControl("camera_pose",pose);}}
-            disabled={locked}
-            instruction="Gestures snap to a straight pan or zoom; the selected trajectory guides generation"
-          />
-          <CameraPathPreview src={cameraSource?assetUrl(workspace.id,cameraSource.id):undefined} alt="Start frame moving along the chosen camera path" pose={String(draft.controls.camera_pose??"Static")} speed={Number(draft.controls.speed??1)} seconds={Number(draft.controls.length??1)}/>
-        </div>}
         {cameraRoute&&<div className="cf-form">
-          <CameraPoseField inline label="Camera move" value={draft.cameraPose??cameraMovePose(cameraMove)} presets={cameraPathModel?cameraMoves.map(move=>cameraMovePose(move.id)!):undefined} src={draft.inputs.start_image?assetUrl(workspace.id,draft.inputs.start_image):undefined} disabled={locked} onChange={pose=>setDraft(d=>({...d,cameraMove:pose?cameraPoseMove(pose):undefined,cameraPose:pose??undefined}))}/>
+          <CameraPoseField inline label="Camera move" value={draft.cameraPose??cameraMovePose(cameraMove)} src={draft.inputs.start_image?assetUrl(workspace.id,draft.inputs.start_image):undefined} disabled={locked} onChange={pose=>setDraft(d=>({...d,cameraMove:pose?cameraPoseMove(pose):undefined,cameraPose:pose??undefined}))}/>
         </div>}
         <span className="cf-scroll-reserve" aria-hidden/>
       </fieldset>
     </div>
-  </Panel></div><ProductionContent><TeamRuns workspace={workspace} project={project} user={user} call={call} canEdit={canQueue} authorized={authorized} version={runVersion} titles={catalogueTitles(catalogue)} capabilityId={[manifest.id,...(endPair?[endPair.id]:[]),...(cameraPathModel?[cameraPathModel.id]:[])]} feed={feedKind(manifest)?feedScope(catalogue,feedKind(manifest)!,[manifest.id,...(endPair?[endPair.id]:[]),...(cameraPathModel?[cameraPathModel.id]:[])]):undefined} examples={manifest.outputs.some(p=>p.type==="video")?"video":manifest.outputs.some(p=>p.type==="image")?"image":undefined} outputAction={onUseImage?run=>run.output_ids[0]?<Button variant="secondary" onClick={()=>onUseImage(run.output_ids[0])}>Use for 3D</Button>:null:undefined} hero={latest=>(capabilitySurface(manifest)==="image"||(!manifest.outputs.some(p=>p.type==="video")&&manifest.category!=="3d"))?undefined:<ToolHero latest={latest} kind={finish?"enhance":manifest.id===VIDEO_REFRAME_ID?"reframe":isEffectClips(manifest.id)?"effects":manifest.category==="3d"?"model3d":capabilitySurface(manifest)==="motion"||manifest.category==="motion"?"motion":capabilitySurface(manifest)==="video-effect"?"restyle":isObjectSwapWorkflow(manifest.id)?"swap":"create"} workflowId={manifest.id}/>} /></ProductionContent><Dialog className="ds-advanced-dialog" open={advancedOpen&&!locked} title="Advanced" onClose={closeAdvanced} footer={<Button variant="primary" onClick={closeAdvanced}>Done</Button>}><div className="cf-advanced-grid">
-    {nativeSpeedControl&&<div className="cf-advanced-grid__full"><Params>
-      {nativeSpeedControl&&<ParamButton disabled={locked} title="Camera speed" icon={<Gauge size={16}/>} label={`${Number(draft.controls.speed??nativeSpeedControl.default??1)}×`} value={Number(draft.controls.speed??nativeSpeedControl.default??1)} onChange={v=>changeControl("speed",v)} options={speedOptions}/>}
-    </Params></div>}
+  </Panel></div><ProductionContent><TeamRuns workspace={workspace} project={project} user={user} call={call} canEdit={canQueue} authorized={authorized} version={runVersion} titles={catalogueTitles(catalogue)} capabilityId={[manifest.id,...(endPair?[endPair.id]:[])]} feed={feedKind(manifest)?feedScope(catalogue,feedKind(manifest)!,[manifest.id,...(endPair?[endPair.id]:[])]):undefined} examples={manifest.outputs.some(p=>p.type==="video")?"video":manifest.outputs.some(p=>p.type==="image")?"image":undefined} outputAction={onUseImage?run=>run.output_ids[0]?<Button variant="secondary" onClick={()=>onUseImage(run.output_ids[0])}>Use for 3D</Button>:null:undefined} hero={latest=>(capabilitySurface(manifest)==="image"||(!manifest.outputs.some(p=>p.type==="video")&&manifest.category!=="3d"))?undefined:<ToolHero latest={latest} kind={finish?"enhance":manifest.id===VIDEO_REFRAME_ID?"reframe":isEffectClips(manifest.id)?"effects":manifest.category==="3d"?"model3d":capabilitySurface(manifest)==="motion"||manifest.category==="motion"?"motion":capabilitySurface(manifest)==="video-effect"?"restyle":isObjectSwapWorkflow(manifest.id)?"swap":"create"} workflowId={manifest.id}/>} /></ProductionContent><Dialog className="ds-advanced-dialog" open={advancedOpen&&!locked} title="Advanced" onClose={closeAdvanced} footer={<Button variant="primary" onClick={closeAdvanced}>Done</Button>}><div className="cf-advanced-grid">
     {advanced.map(c=><div key={c.id}>{controlField(c)}</div>)}{seed&&<TextField label="Seed" type="number" min={seed.min} max={seed.max} step={1} value={String(draft.controls.seed??"")} onChange={v=>changeControl("seed",v===""?"":Number(v))}/>}{(!ready||workers.length>1)&&workerChoice}{masked&&<div className="cf-advanced-grid__full"><Collapsible title="Requirements"><Meta>Constant 16 FPS · 17–81 frames · 4n+1 frames · timestamp zero · dimensions divisible by 16 · up to 832 pixels per side and 399360 pixels per frame · square pixels · no rotation · source may include audio · mask must be grayscale and silent · output is muted</Meta></Collapsible></div>}</div></Dialog></div>;
 }
 

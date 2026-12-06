@@ -1,10 +1,13 @@
-/* Swap a thing: the run loop behind Generate. One press of Generate is one attempt: every step of that attempt
+/* Swap: the run loop behind Generate. One press of Generate is one attempt: every step of that attempt
    gets its own idempotency key, so pressing Generate again queues a new run instead of fetching the old failed
    one. Each step says what it is doing, a failure names the step that failed, and the run in flight can be
    cancelled. No UI here, so the whole loop is testable without a browser. */
 import {workspacePath, type Call, type Run} from "./api";
 import {activeRun} from "./state";
-import type {SwapStep} from "./swap-thing";
+import type {ReplaceStep} from "./reference-replace";
+
+/** One step of a swap: SAM 3.1 takes the object phrase as tracking input; `approveOutput` stays unset until someone looked at the mask. */
+export type SwapStep = ReplaceStep & {tracking?: {prompt: string}; approveOutput?: boolean};
 
 /** A step that carries its own words for the server (the mask step sends a tracking prompt, not a control). */
 export type TrackedStep = SwapStep & {tracking?: Record<string, unknown>; /** The worker for this step, when the steps of one attempt run on different ComfyUIs. */ workerId?: string;

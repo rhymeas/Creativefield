@@ -4,6 +4,7 @@
   "version": "0.2.0",
   "title": "Grey-block to video (HyperFlow H3 Flash)",
   "category": "video",
+  "engine": "hyperflow-h3",
   "description": "Turn a grey-block clip and character references into a cinematic shot with HyperFlow H3 Flash on this computer.",
   "inputs": [
     {

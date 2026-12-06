@@ -1,7 +1,7 @@
 import type {ReactNode} from "react";
 import {Fragment,lazy,Suspense,useEffect,useRef,useState} from "react";
 import {Boxes,Clapperboard,Download,Eye,Image as ImageIcon,Palette,Pencil} from "lucide-react";
-import {ASSET_TYPE_DRAG,DayRail,useToast,dayAnchor,FrameStrip,Block,LazyVideo,useNearScreen,MosaicGrid,MosaicTile,ResultTile,mosaicAccent,Button,ClampText,ConfirmDialog,ContactSheet,Dialog,IconButton,MediaViewer,MediaViewerInfo,Notice,EmptyState,HistoryItem,LinkButton,MediaCard,Meta,PerformanceMirror,ResultGrid,SectionHeader,SegmentedTabs,StatusText,Toolbar,UploadSlot,UploadTile,densityColumnsClass,useDensity,type ContactSheetItem} from "../ds";
+import {ASSET_TYPE_DRAG,DayRail,useToast,dayAnchor,FrameStrip,Block,LazyVideo,useNearScreen,MosaicGrid,MosaicTile,ResultTile,mosaicAccent,Button,ClampText,ConfirmDialog,ContactSheet,Dialog,IconButton,MediaViewer,MediaViewerInfo,Notice,EmptyState,HistoryItem,LinkButton,MediaCard,Meta,ResultGrid,SectionHeader,SegmentedTabs,StatusText,Toolbar,UploadSlot,UploadTile,densityColumnsClass,useDensity,type ContactSheetItem} from "../ds";
 
 import {assetThumbUrl,assetUrl,workspacePath,type Asset,type AssetPage,type Call,type Catalogue,type Project,type Run,type User,type Worker,type Workspace} from "./api";
 import type {LibraryScreen} from "./navigation";
@@ -13,7 +13,6 @@ import {runFacts} from "./run-facts";
 import {runShape} from "./run-shape";
 import {groupByDay} from "./day-groups";
 import {KeepTextDialog} from "./KeepTextDialog";
-const VoiceRunReview=lazy(()=>import("./audio/VoiceRunReview").then(module=>({default:module.VoiceRunReview})));
 const SpeechAudioPlayer=lazy(()=>import("./audio/SpeechAudioPlayer").then(module=>({default:module.SpeechAudioPlayer})));
 import {activeRun,runLabel} from "./state";
 import {ExampleTiles} from "./ExampleTiles";
@@ -25,6 +24,7 @@ import {jobQueueTitle} from "./job-queue";
 import {producerRunId,useRecreate,useRecreateById,useRescue} from "./recreate";
 import {capabilityHasControl,isTrackedMaskWorkflow} from "../capabilities/lookup";
 import {sharpenRunBody} from "./sharpen-run";
+import {canMake2k,make2kRunBody} from "./make-2k";
 import {feedHiddenIds,isEndResultAsset,libraryFeedAssets,useStoryboardFeed,type FeedScope} from "./media-feed";
 import {assetCardFacts,assetFormat,assetSize,feedModeLabel,finishWords,generationOf,runCardFacts,upscaleModelName,type FeedCard} from "./feed-facts";
 import {upscaleFactsFor,visibleRunInputs} from "./media-info";
@@ -124,14 +124,20 @@ function ProjectRuns({workspace,project,call,canEdit,authorized,version,user,tit
     try{await call(workspacePath(workspace.id,"runs"),"POST",sharpenRunBody(run,crypto.randomUUID()));setUpdate(v=>v+1);}
     catch(e){setError((e as Error).message);}finally{setCanceling("");}
   }
+  /** Make 2K from this draft: redraw its kept latents at 2K without sampling the draft again. */
+  async function make2k(run:Run){
+    setCanceling(run.id);
+    try{
+      const ready=run.invocation?.routeId&&run.invocation?.audioPolicy?run:await call<Run>(workspacePath(workspace.id,`runs/${run.id}`));
+      if(ready!==run)setDetail(old=>({...old,[run.id]:ready}));
+      await call(workspacePath(workspace.id,"runs"),"POST",make2kRunBody(ready,crypto.randomUUID(),thread?.id));
+      setUpdate(v=>v+1);
+    }catch(e){setError((e as Error).message);}finally{setCanceling("");}
+  }
   async function cancel(run:Run){setCanceling(run.id);try{await call(workspacePath(workspace.id,`runs/${run.id}/cancel`),"POST");setUpdate(v=>v+1);}catch(e){setError((e as Error).message);}finally{setCanceling("");}}
   async function resolveUnknown(run:Run){setCanceling(run.id);try{await call(workspacePath(workspace.id,`runs/${run.id}/resolve-unknown`),"POST");setUpdate(v=>v+1);}catch(e){setError((e as Error).message);}finally{setCanceling("");}}
   async function markFailed(run:Run){setCanceling(run.id);try{await call(workspacePath(workspace.id,`runs/${run.id}/resolve-unknown`),"POST",{resolution:"mark_failed"});setUpdate(v=>v+1);}catch(e){setError((e as Error).message);}finally{setCanceling("");}}
   async function exportGraph(run:Run){try{downloadJson(await call(workspacePath(workspace.id,`runs/${run.id}/workflow`)),`comfyfield-${run.id}.json`);}catch(e){setError((e as Error).message);}}
-  const motionCandidate=runs.find(run=>run.state==="succeeded"&&run.output_ids[0]&&run.capability_id==="wan-animate2-distilled");
-  const [motionDetail,setMotionDetail]=useState<Run|null>(null);
-  useEffect(()=>{let current=true;setMotionDetail(null);if(authorized&&motionCandidate)void call<Run>(workspacePath(workspace.id,`runs/${motionCandidate.id}`)).then(run=>{if(current)setMotionDetail(run);}).catch(e=>{if(current)setError((e as Error).message);});return()=>{current=false;};},[authorized,workspace.id,project.id,motionCandidate?.id,call]);
-  const motionRun=motionDetail?.id===motionCandidate?.id&&motionDetail?.project_id===project.id&&motionDetail.invocation?.inputs.motion_video?motionDetail:null;
   const seenImages=new Set<string>();
   const imageOutputs=runs.flatMap(run=>run.output_content_type?.startsWith("image/")?run.output_ids.map((id,index)=>({id,index,run})):[]).filter(output=>{if(seenImages.has(output.id))return false;seenImages.add(output.id);return true;});
   const pickedOutputs=imageOutputs.filter(output=>picked[output.id]);
@@ -194,11 +200,11 @@ function ProjectRuns({workspace,project,call,canEdit,authorized,version,user,tit
       {canEdit&&needsReconciliation(run)&&(workspace.role==="admin"||run.created_by===user.id)&&<Button variant="secondary" aria-label={`Resolve run ${run.id}`} disabled={canceling===run.id} onClick={()=>void resolveUnknown(run)}>Resolve</Button>}
       {canEdit&&needsReconciliation(run)&&(workspace.role==="admin"||run.created_by===user.id)&&<Button variant="ghost" aria-label={`Mark run ${run.id} failed`} disabled={canceling===run.id} onClick={()=>setManual(run)}>Mark not accepted</Button>}
       {imageOutputs.filter(output=>output.run.id===run.id).map(output=><Button variant="ghost" key={output.id} aria-label={`${picked[output.id]?"Remove":"Add"} image ${output.index+1} of run ${run.id} ${picked[output.id]?"from":"to"} contact sheet`} onClick={()=>togglePicked(output.id)}>{picked[output.id]?"Remove from sheet":`Add to sheet${run.output_ids.length>1?` ${output.index+1}`:""}`}</Button>)}
-      {authorized&&run.capability_id==="wan21-infinitetalk"&&run.state==="succeeded"&&run.output_ids[0]&&<Suspense fallback={null}><VoiceRunReview key={run.id} workspace={workspace.id} project={project.id} runId={run.id} outputId={run.output_ids[0]} call={call}/></Suspense>}
       {run.output_ids.map((id,i)=><LinkButton variant="secondary" key={id} href={assetUrl(workspace.id,id,true)}>Download{run.output_ids.length>1?` ${i+1}`:""}</LinkButton>)}
       {canOpenRunInNodes(run,localWorkers)&&<LinkButton variant="secondary" href={`#nodes/run/${encodeURIComponent(run.id)}`}>Open in Nodes</LinkButton>}
       {/* The tool's own next steps (Edit image, Use in video) live here, in the result's details, never under the content. */}
       {run.state==="succeeded"&&outputAction?.(run)}
+      {canEdit&&canMake2k(full)&&!cloudWorkers[run.worker_id!]&&<Button variant="secondary" disabled={canceling===run.id} onClick={()=>void make2k(full)}>Make 2K</Button>}
       {canEdit&&run.state==="succeeded"&&full.invocation&&full.worker_id&&full.invocation.controls.sharpen!==true&&capabilityHasControl(run.capability_id,"sharpen")&&<Button variant="secondary" disabled={canceling===run.id} onClick={()=>void sharpen(full)}>Sharpen this take</Button>}
       {canEdit&&user.localSingleUser&&run.state==="succeeded"&&output?.content_type?.startsWith("video/")&&<Button variant="secondary" onClick={()=>void addToStudio(output.id,output.name)}>Add to Film Studio</Button>}
       {/* Keep text: lettering from the start picture tracked onto every frame (local app only, Pad DOC-1343). */}
@@ -241,7 +247,6 @@ function ProjectRuns({workspace,project,call,canEdit,authorized,version,user,tit
     {rescueOffer&&rescueRun&&<Notice priority={30} title="The graphics card ran out of memory" details={rescueRun.error??undefined}
       actions={<><Button onClick={()=>{rescueOffer.go();dismissRescue(rescueRun.id);}}>Try again smaller</Button><Button variant="ghost" onClick={()=>dismissRescue(rescueRun.id)}>Dismiss</Button></>}>
       Same inputs and seed, smaller: {rescueOffer.changes.join(", ")}. The tool opens with these settings; nothing runs until you press Generate.</Notice>}{!shown.length&&!examples&&!thread&&<Meta>{capabilityId?"No runs yet. Runs of this workflow appear here after you queue one.":"No runs yet. Queue a workflow from Video or Motion Control and it will show up here."}</Meta>}
-    {motionRun&&<PerformanceMirror driving={assetUrl(workspace.id,motionRun.invocation!.inputs.motion_video)} result={assetUrl(workspace.id,motionRun.output_ids[0])} caption="Latest motion run · driving performance and result side by side"/>}
     {pickedOutputs.length>0&&<Toolbar><Button variant="secondary" onClick={()=>setSheetOpen(true)}>Contact sheet · {pickedOutputs.length}</Button><Button variant="ghost" onClick={()=>{setPicked({});setSheetOpen(false);}}>Clear</Button></Toolbar>}
     {feedAssetError&&<Notice priority={20} consequence title="Library couldn't be updated" details={feedAssetError}>The feed shows the last media it read.</Notice>}
     {thread?thread.arrange(shown.map(run=>({run,tile:runItem(run,true,compareUrl(runCard(run)))}))):feed?feedView:examples?<ExampleTiles kind={examples} leading={runTiles} leadingCount={shown.length} videoSources={examples==="video"&&promoReelForCapability(capabilityId)?[...new Set([...FEATURED_VIDEO_EXAMPLES,...SQUAREHEAD_EXAMPLE_VIDEOS,promoReelForCapability(capabilityId)!])]:undefined}/>:<ResultGrid count={shown.length} aspect={0} label="Project runs">{runTiles}</ResultGrid>}
@@ -299,7 +304,7 @@ export function TeamLibrary({screen,workspace,project,call,canEdit,authorized,ve
 };
   return <><Block label="Project library">{canEdit&&pendingDeletion&&!deleting&&<Notice priority={25} title="Finish removing a file" actions={<Button onClick={()=>{setDeleteError("");setDeleting(pendingDeletion);}}>Finish removal</Button>}>Its stored copy still needs cleanup. Retry to complete the removal.</Notice>}{error&&<Notice priority={20} consequence title="Assets couldn't be read" actions={<Button variant="secondary" disabled={busy} onClick={()=>setUpdate(v=>v+1)}>Check again</Button>} details={error}>The library shows the last list it read; nothing was deleted. Checking again reads the project's files once more.</Notice>}<SectionHeader large title="Library" end={<SegmentedTabs quiet label="Show" value={scope} onChange={value=>chooseScope(value==="all"?"all":"project")} items={[{id:"project",label:"This project"},{id:"all",label:"All projects"}]}/>}/>{screen.tab==="runs"?<TeamRuns {...{workspace,project,call,canEdit,authorized,version,user,titles}} linkedRunId={screen.linkedRunId}/>:<>
     
-    {!!unavailable.size&&<Notice title="Some previews aren't available" actions={<><Button variant="secondary" onClick={()=>{setUnavailable(new Set());setShowUnavailable(false);setPreviewRetry(value=>value+1);}}>Try again</Button><Button variant="ghost" onClick={()=>setShowUnavailable(value=>!value)}>{showUnavailable?"Hide unavailable":"Show unavailable"}</Button></>}>The files haven't been deleted.</Notice>}
+    {!!unavailable.size&&<Notice priority={20} title="Some previews aren't available" actions={<><Button variant="secondary" onClick={()=>{setUnavailable(new Set());setShowUnavailable(false);setPreviewRetry(value=>value+1);}}>Try again</Button><Button variant="ghost" onClick={()=>setShowUnavailable(value=>!value)}>{showUnavailable?"Hide unavailable":"Show unavailable"}</Button></>}>The files haven't been deleted.</Notice>}
     {!assets.length&&!pending?(canEdit?null:<EmptyState stage icon={<ImageIcon size={18}/>} title="No shared media yet" text="Nothing has been shared with this project."/>)
     :<><DayRail days={groupByDay(visibleAssets,asset=>asset.created_at).map(day=>day.label)}/>{groupByDay(visibleAssets,asset=>asset.created_at).concat(visibleAssets.length?[]:[{label:"",items:[]}]).map((day,dayIndex)=><Fragment key={day.label||"new"}>
       {day.label&&<div id={dayAnchor(day.label)}><SectionHeader title={day.label}/></div>}

@@ -5,6 +5,7 @@
   "graphBuilder": "hyperflow_text_finish_v1",
   "title": "HyperFlow H3 Flash text to video with Deno",
   "category": "t2v",
+  "engine": "hyperflow-h3",
   "description": "Create video from a prompt with HyperFlow H3 Flash, with an optional Deno tiled finish.",
   "inputs": [],
   "outputs": [
@@ -129,6 +130,7 @@
     "sourceTimed": false
   },
   "videoLadder": true,
+  "keepsDraft": true,
   "resolutions": {
     "portrait": {
       "width": 576,

@@ -16,7 +16,7 @@ export const START_TASKS: StartTask[] = [
   { video: "/examples/tiles/menu-picture.mp4", id: "picture", group: "Create", label: "Make a picture", text: "Describe it in words and get a picture.", href: "#image", needs: "image", thumb: "/reels/wan22-i2v-5b.png" },
   { video: "/examples/tiles/effect-clips.mp4", id: "effect-clips", group: "Create", label: "Effect clips", text: "One photo, one effect: breathe fire, call a storm, let flowers bloom.", href: "#video/effects", needs: "h3effects" },
   { video: "/examples/tiles/ad.mp4", id: "ad", group: "Create", label: "Ad Studio", text: "Create a product shot and turn it into a video.", href: "#marketing", needs: "adimage" },
-  { video: "/examples/tiles/talk.mp4", id: "talk", group: "Create", label: "Make it talk", text: "Type the words, get a voice and moving lips.", href: "#audio", needs: "audio" },
+  { video: "/examples/tiles/talk.mp4", id: "talk", group: "Create", label: "Make it talk", text: "Type the words, get a voice.", href: "#audio", needs: "audio" },
   { video: "/examples/nav/model3d.mp4", id: "model3d", group: "Create", label: "3D models", text: "Preview a model you have or browse 3D templates.", href: "#3d", needs: "always" },
   { video: "/examples/tiles/menu-character.mp4", id: "character", group: "Create", label: "My characters", text: "Save a person once, then use them to replace a face, make a picture or fill a shot.", href: "#characters", needs: "always" },
   { promo: true, video: "/examples/welcome-fotofield.mp4", id: "fix-picture", group: "Change", label: "FotoField", text: "Our free, open-source photo editor: layers, masks and AI edits.", href: "#imageedit/layers", needs: "always", thumb: "/examples/fotofield.webp", featured: true },

@@ -21,7 +21,7 @@ const LINES:Record<string,{title:string;text:string}>={
   library:{title:"Everything you made, in one place",text:"Pictures, clips and runs of this project. Drop media in, pick it anywhere."},
   cast:{title:"Save a person once, use them everywhere",text:"A character keeps the same face across replacements, pictures and shots."},
   scenes:{title:"From a character to a scene",text:"Write the shot, make the frames, then bring them to life."},
-  voice:{title:"Type the words, get a voice",text:"Speech and moving lips from plain text, on your computer."},
+  voice:{title:"Type the words, get a voice",text:"Speech from plain text, on your computer."},
   film:{title:"Write the shots, get one film",text:"Make each shot on its own, then join them into one video."},
   keyframes:{title:"Bring keyframes to life",text:"Choose the moments, describe each transition, and make one animation."},
   enhance:{title:"Sharper, bigger, smoother",text:"Add a clip, pick the steps, and they run one after the other."},

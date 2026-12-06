@@ -166,4 +166,27 @@ HOOKS = [
      '  return wrap;\n'
      '}\n\n'
      'function placeOnTimeline(clip, start) {\n'),
+    # One action to bring the whole cut to 4K: upscale every 2K final on the timeline, then export as rendered.
+    ("editor/index.html", "export cut in 4K button",
+     '    <button id="cfRenderFinals" class="quiet" hidden>Render all finals</button><!-- CreativeField: reached from the project menu -->\n',
+     '    <button id="cfRenderFinals" class="quiet" hidden>Render all finals</button><!-- CreativeField: reached from the project menu -->\n'
+     '    <button id="cfCut4k" class="quiet" hidden>Export in 4K</button><!-- CreativeField: upscale every 2K final on the timeline, then export as rendered -->\n'),
+    ("editor/index.html", "export cut in 4K menu entry",
+     '      item("Render all finals", "Every draft on the timeline as a final that keeps its picture", click("cfRenderFinals")),  // CreativeField: render all finals\n',
+     '      item("Render all finals", "Every draft on the timeline as a final that keeps its picture", click("cfRenderFinals")),  // CreativeField: render all finals\n'
+     '      item("Export in 4K", "Upscale every 2K final on the timeline to 4K, then export as rendered", click("cfCut4k")),  // CreativeField: export cut in 4K\n'),
+    ("editor/editor.js", "cut 4K module import",
+     'import * as cfRewrite from "./cf-rewrite.js";  // CreativeField: Rewrite in the panel, with Undo\n',
+     'import * as cfRewrite from "./cf-rewrite.js";  // CreativeField: Rewrite in the panel, with Undo\n'
+     'import * as cfCut4k from "./cf-cut4k.js";  // CreativeField: one action to bring the whole cut to 4K\n'),
+    ("editor/editor.js", "cut 4K bind",
+     'cfStudioControls();\n',
+     'cfStudioControls();\n'
+     'cfCut4k.bind(cfTools, { openExporter, runExport });  // CreativeField: Export in 4K (upscale every 2K final, then export as rendered)\n'),
+    ("editor/editor.js", "cut 4K dialog sync",
+     '  if ($("cfOpenFolder")) $("cfOpenFolder").hidden = true;\n'
+     '  $("exporterLink").hidden = true;\n',
+     '  if ($("cfOpenFolder")) $("cfOpenFolder").hidden = true;\n'
+     '  cfCut4k.syncDialog(cfTools());  // CreativeField: show Export in 4K in the dialog only while 2K finals wait for 4K\n'
+     '  $("exporterLink").hidden = true;\n'),
 ]

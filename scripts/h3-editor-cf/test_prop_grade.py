@@ -82,16 +82,18 @@ def test_prop_finish_graphs_bug_6_1_7_1_7_2(soft, film, lift, grain, width):
     else:
         assert "gbrpf32le" in s_g[0]
         assert "yuv420p" in s_g[-1]
-    f_g = cf_grade.film_graph("v", "f", width, film)
+    height = max(240, width * 9 // 16)
+    f_g = cf_grade.film_graph("v", "f", width, film, height=height)
     if film > 0:
         joined = ";".join(f_g)
         assert "vignette=" in joined and "yuv420p" in joined
+        assert "scale2ref" not in joined
         if width >= 640:
-            assert "scale2ref" in joined and "iw/4" in joined
+            assert "iw/4" in joined and f"scale={width}:{height}:flags=bilinear" in joined
     l_g = cf_grade.lift_graph("v", "l", lift)
     if lift > 0:
         assert "[cflift]" in cf_grade.lift_graph("v", "cflift", lift)[0]
-    g_g = cf_grade.grain_graph("v", "g", width, max(240, width * 9 // 16), grain)
+    g_g = cf_grade.grain_graph("v", "g", width, height, grain)
     if grain > 0:
         assert "tpad=stop_mode=clone" in ";".join(g_g) and "shortest=1" in ";".join(g_g)
 

@@ -281,7 +281,7 @@ def ladder_upscale_plan(editor, project, folder, clip, source):
     """The job and graph that make the 4K take of a clip's active take (editor is the project module)."""
     step = cf_ladder.upscale_step(_node_classes())
     if not step:
-        raise ValueError("4K needs the app's fast upscale pack (ReCaVSR) on this worker")
+        raise ValueError("4K needs the app's fast upscale pack on this worker")
     width, height = editor.take_size(project, source)
     scale = float(step["controls"]["scale"])
     size = [int(width * scale + 0.5), int(height * scale + 0.5)]

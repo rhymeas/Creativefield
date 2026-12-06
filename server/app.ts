@@ -12,7 +12,7 @@ import { CLOUD_KEY_HEADER, browserCloudKey, guestRouterKey, forgetBrowserCloudKe
 import { generateOpaqueToken, hashToken, hashPassword, verifyPassword, newId, encryptProviderSecret } from "./crypto";
 import { guardPool, queryWithRetry, transaction } from "./db";
 import { DiskStore } from "./storage";
-import { loadServerCatalogue, retireNonHyperflowVideoModels } from "./catalogue";
+import { loadServerCatalogue, retireVideoPacksWithoutEngine } from "./catalogue";
 import { assertIndependentProvider, assertWorkerUrl } from "../src/capabilities/policy";
 import { capabilityReadiness } from "../src/capabilities/readiness";
 import {probeWorker,WorkerMonitor} from "./workers";
@@ -102,7 +102,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   guardPool(pool);
   const app = Fastify({ logger: false, bodyLimit: 1024 * 1024 });
   const store = new DiskStore(config.storageRoot, config.maxUploadBytes);
-  const retire=(bundles:CapabilityBundle[])=>dependencies.keepRetiredVideoModels?bundles:retireNonHyperflowVideoModels(bundles);
+  const retire=(bundles:CapabilityBundle[])=>dependencies.keepRetiredVideoModels?bundles:retireVideoPacksWithoutEngine(bundles);
   const catalogue = retire(dependencies.catalogue??await loadServerCatalogue());
   const registry=dependencies.registry??productionDirectRegistry;
   await app.register(cookie);

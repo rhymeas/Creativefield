@@ -100,7 +100,7 @@ export function TrueAnglesPanel({workspace,project,userId,workerId,call,sourceAs
     {rendered&&meshAsset&&<OrbitPreview url={assetUrl(workspace.id,meshAsset)}/>}
     {rendered&&<CameraAngleSheet items={items} source={{src:source}} selected={selected} disabled={anyWorking} onChange={next=>setSelected(next as TrueViewId[])} label="True camera angles"/>}
     {rendered&&toPaint.length===0&&!anyWorking&&<Meta>Select views that are not painted yet to paint them.</Meta>}
-    {(error||meshFailed)&&<Notice title="The 3D model didn't finish" actions={<Button variant="secondary" disabled={!sourceAssetId||busy==="mesh"} onClick={()=>void buildModel()}>Try again</Button>} details={error||mesh?.error||undefined}>{error||"Building the 3D model stopped before it produced anything. Trying again uses this picture; a picture with one clear subject works best."}</Notice>}
+    {(error||meshFailed)&&<Notice priority={60} title="The 3D model didn't finish" actions={<Button variant="secondary" disabled={!sourceAssetId||busy==="mesh"} onClick={()=>void buildModel()}>Try again</Button>} details={error||mesh?.error||undefined}>{error||"Building the 3D model stopped before it produced anything. Trying again uses this picture; a picture with one clear subject works best."}</Notice>}
     <Dialog wide open={sheet} title="True angles contact sheet" onClose={()=>setSheet(false)} footer={<Button variant="secondary" onClick={()=>setSheet(false)}>Close</Button>}>
       <ContactSheet items={[{src:source,label:"Original"},...items.filter(item=>item.src).map(item=>({src:item.src,label:`${item.label} · ${item.status}`}))]} fileName="true-angles-contact-sheet.png"/>
     </Dialog>

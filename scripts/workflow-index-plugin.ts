@@ -8,7 +8,7 @@ import type {Plugin} from "vite";
 
 const ID="virtual:workflow-index",RESOLVED=`\0${ID}`;
 
-export type WorkflowIndexRow={id:string;version:string;controls:string[];contract?:string};
+export type WorkflowIndexRow={id:string;version:string;controls:string[];contract?:string;keepsDraft?:true;draftTwoK?:string;quality?:string[]};
 
 /** The facts of every `native-workflows/<pack>/manifest.json` under `dir`. Pure apart from reading files; tested. */
 export function readWorkflowIndex(dir:string):{rows:WorkflowIndexRow[];files:string[]}{
@@ -17,9 +17,13 @@ export function readWorkflowIndex(dir:string):{rows:WorkflowIndexRow[];files:str
     const file=join(dir,pack,"manifest.json");
     if(!existsSync(file))continue;
     files.push(file);
-    const manifest=JSON.parse(readFileSync(file,"utf8")) as {id:string;version:string;controls?:{id:string}[];outputContract?:{kind?:string}};
+    const manifest=JSON.parse(readFileSync(file,"utf8")) as {id:string;version:string;keepsDraft?:boolean;draftTwoK?:string;controls?:{id:string;options?:unknown[]}[];outputContract?:{kind?:string}};
+    const quality=manifest.controls?.find(control=>control.id==="quality"&&Array.isArray(control.options))?.options?.map(String);
     rows.push({id:manifest.id,version:manifest.version,controls:(manifest.controls??[]).map(control=>control.id),
-      ...(manifest.outputContract?.kind?{contract:manifest.outputContract.kind}:{})});
+      ...(manifest.outputContract?.kind?{contract:manifest.outputContract.kind}:{}),
+      ...(manifest.keepsDraft?{keepsDraft:true as const}:{}),
+      ...(manifest.draftTwoK?{draftTwoK:manifest.draftTwoK}:{}),
+      ...(quality?.length?{quality}:{})});
   }
   return {rows,files};
 }

@@ -46,9 +46,7 @@ import type { DiskStore } from "./storage";
 import {hasRoomToStart,IdleUnloader,freeIdleWorkerForMemory,MIN_FREE_RAM_SHARE,ramNote,preferInstalledEncoder,commitState,commitLow,commitBook} from "./memory-guard";
 import { MediaProbeUnavailableError,probeVideo } from "./media";
 import {BackgroundMaskValidationError,assertBackgroundMaskRegions,fileSha256,inspectMaskCoverage,sourceLinkedMaskSchema,validateMaskPair,verifyMaskedOutput} from "./masked-media";
-import {EffectInputValidationError,verifyEffectInputs} from "./depth-video-admission";
 import {AlignedMaskInputError,verifyAlignedMaskInputs} from "./aligned-mask-input";
-import {verifyVoiceInput} from "./voice-input";
 import {verifySceneReference} from "./scene-probe-admission";
 import {verifyPosePreviewInputs,posePreviewOutputMetadata} from "./pose-preview-admission";
 import {admissionSchema,enqueueDirect} from "./providers/submission";
@@ -123,7 +121,7 @@ const MAX_IMAGE_ARTIFACTS=4;
 const MAX_PRE_SUBMISSION_ATTEMPTS=3;
 const transientPreparation=/fetch failed|ECONN|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|UND_ERR|socket hang up|network|timeout|timed out|Worker upload failed .*\((?:5\d\d|429)\)/i;
 function isTransientPreparationError(error:unknown){
-  if(error instanceof EffectInputValidationError||error instanceof AlignedMaskInputError)return false;
+  if(error instanceof AlignedMaskInputError)return false;
   if(error instanceof HttpError&&error.statusCode>=400&&error.statusCode<500&&error.statusCode!==429)return false;
   if(error instanceof ComfyError&&(error.httpStatus??0)>=400&&(error.httpStatus??0)<500&&error.httpStatus!==429)return false;
   const name=error instanceof Error?error.name:"",message=error instanceof Error?error.message:String(error);
@@ -644,8 +642,6 @@ export class ExecutionService {
       const bundle=pinned?{manifest:pinned.manifest,template:pinned.graph} as CapabilityBundle:undefined;
       if(!bundle||bundle.manifest.version!==run.capability_version)throw new Error("Capability revision unavailable");
       const assets=(await this.pool.query("SELECT a.*,r.role FROM run_inputs r JOIN assets a ON a.workspace_id=r.workspace_id AND a.id=r.asset_id WHERE r.workspace_id=$1 AND r.run_id=$2",[run.workspace_id,run.id])).rows;
-      await verifyEffectInputs(bundle.manifest.id,run.invocation,assets,run.project_id,key=>this.store.file(run.workspace_id,key));
-      await verifyVoiceInput(bundle.manifest,run.invocation,assets,run.project_id,key=>this.store.file(run.workspace_id,key));
       await verifySceneReference(bundle.manifest.id,run.invocation,assets,key=>this.store.file(run.workspace_id,key));
       await verifyPosePreviewInputs(this.pool,bundle.manifest,run.invocation,assets,run.workspace_id,run.project_id,key=>this.store.file(run.workspace_id,key));
       await verifyAlignedMaskInputs(bundle.manifest,run.invocation,assets,run.project_id,key=>this.store.file(run.workspace_id,key));
@@ -689,7 +685,7 @@ export class ExecutionService {
         await this.pool.query("UPDATE runs SET state=CASE WHEN state='cancel_requested' THEN state ELSE 'submission_unknown' END,error='Submission outcome is being reconciled; it will not be automatically resubmitted',updated_at=now() WHERE workspace_id=$1 AND id=$2",[run.workspace_id,run.id]);
         await this.event(run.workspace_id,run.id,"submission_unknown");
       } else {
-        const message=error instanceof EffectInputValidationError||error instanceof AlignedMaskInputError||manifest?.posePreviewContract&&error instanceof HttpError&&error.statusCode===422?error.message:`Workflow preparation or media upload failed before submission: ${preparationFailureDetail(error)}`;
+        const message=error instanceof AlignedMaskInputError||manifest?.posePreviewContract&&error instanceof HttpError&&error.statusCode===422?error.message:`Workflow preparation or media upload failed before submission: ${preparationFailureDetail(error)}`;
         if(isTransientPreparationError(error)&&await this.retryPreparation(run,message)==="retry")return;
         await this.finish(run,"failed",message);
       }
@@ -713,8 +709,6 @@ export class ExecutionService {
       const assets=(await this.pool.query("SELECT a.*,r.role FROM run_inputs r JOIN assets a ON a.workspace_id=r.workspace_id AND a.id=r.asset_id WHERE r.workspace_id=$1 AND r.run_id=$2",[run.workspace_id,run.id])).rows;
       // The proxy forwards to the same ComfyUI instance. Uploading through the
       // native endpoint keeps the existing input validation and ComfyUI names.
-      await verifyEffectInputs(bundle.manifest.id,run.invocation,assets,run.project_id,key=>this.store.file(run.workspace_id,key));
-      await verifyVoiceInput(bundle.manifest,run.invocation,assets,run.project_id,key=>this.store.file(run.workspace_id,key));
       await verifySceneReference(bundle.manifest.id,run.invocation,assets,key=>this.store.file(run.workspace_id,key));
       await verifyPosePreviewInputs(this.pool,bundle.manifest,run.invocation,assets,run.workspace_id,run.project_id,key=>this.store.file(run.workspace_id,key));
       await verifyAlignedMaskInputs(bundle.manifest,run.invocation,assets,run.project_id,key=>this.store.file(run.workspace_id,key));
@@ -758,7 +752,7 @@ export class ExecutionService {
       } else {
         const detail=preparationFailureDetail(error);
         console.error(`[runs] ${run.id}: SDK submit stopped before any request: ${detail}`);
-        const message=error instanceof EffectInputValidationError||error instanceof AlignedMaskInputError?error.message:`Workflow preparation or media upload failed before SDK submission: ${detail}`;
+        const message=error instanceof AlignedMaskInputError?error.message:`Workflow preparation or media upload failed before SDK submission: ${detail}`;
         if(isTransientPreparationError(error)&&await this.retryPreparation(run,message,{transport:"sdk"})==="retry")return;
         await this.finish(run,"failed",message);
       }

@@ -3,8 +3,7 @@
 
 import {isOpenJutsuSingleSwap} from "../capabilities/tasks";
 
-/** Feature cards, by the workflow they run. Restyle and Effects share the VACE family: the reference
-    route is the restyle card, the canny presets are the effects looks. */
+/** Feature cards, by the workflow they run. */
 const REELS = {
   "h3-t2v": "/examples/promo/video-studio.mp4",
   "h3-i2v": "/examples/promo/video-studio.mp4",
@@ -17,20 +16,6 @@ const REELS = {
   "openjutsu-h3-swap": "/examples/squarehead/jutsu-01.mp4",
   "openjutsu-h3-swap-hyperflow": "/examples/squarehead/jutsu-01.mp4",
 
-  "wan-animate2-distilled": "/reels/mj-07.mp4",
-  "wan21-vace-masked-edit": "/reels/feature-swap.mp4",
-  "wan21-vace-masked-edit-reference": "/reels/feature-swap.mp4",
-  "wan21-vace-two-region-edit": "/reels/feature-swap.mp4",
-  "vace-reference-restyle": "/reels/mj-04.mp4",
-  "vace-canny-restyle": "/reels/feature-effects.mp4",
-  "vace-canny-restyle-14b": "/reels/feature-effects.mp4",
-  "vace-depth-restyle": "/reels/feature-effects.mp4",
-  /* Create Video models: the ocean take of wan22-ti2v-5b-t2v, and placeholder loops (Midjourney clips) until each model has its own. */
-  "wan22-flf2v-14b": "/reels/mj-01.mp4",
-  "wan22-i2v-14b": "/reels/mj-02.mp4",
-  "camera": "/reels/mj-03.mp4",
-  "wan22-ti2v-5b": "/reels/wan22-t2v-5b.mp4",
-  "wan22-ti2v-5b-t2v": "/reels/wan22-t2v-5b.mp4",
 } as const;
 
 /** The placeholder clips that take turns behind heroes (Midjourney set). */
@@ -79,7 +64,7 @@ export function promoStillForImage(id:string,ad=false,remix=false){
 
 /** The one loop behind a whole section's surfaces. */
 const SECTION_REELS: Record<string, string> = {
-  video: REELS["wan22-ti2v-5b-t2v"],
+  video: "/reels/wan22-t2v-5b.mp4",
   image: "/reels/mj-05.mp4",
   characters: "/reels/mj-06.mp4",
   influencer: "/reels/mj-00.mp4",
