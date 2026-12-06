@@ -1,4 +1,6 @@
 import {runShape} from "./run-shape";
+import {frameControls} from "../capabilities/frame-controls";
+import type {CapabilityManifestV2} from "../capabilities/types";
 
 /** The format option closest to a picture's shape; undefined when no option names a shape. */
 export function nearestFormat<T>(shape:number,options:readonly T[]){
@@ -24,4 +26,14 @@ export function nearestSize<S extends {width:number;height:number}>(shape:number
   const close=entries.filter(([,s])=>gap(s)<=best+0.05);
   if(!(area>0))return close.find(([,s])=>gap(s)===best)?.[0];
   return close.reduce((a,b)=>Math.abs(Math.log(b[1].width*b[1].height/area))<Math.abs(Math.log(a[1].width*a[1].height/area))?b:a)[0];
+}
+
+/** The controls that put a draft in a picture's shape: the nearest aspect option, else the nearest named size of the
+ *  draft's tier (nearestSize). Undefined when the workflow has neither. Create Video uses it when a start picture is set,
+ *  also when that picture switches text to picture to video ( step 6). */
+export function pictureShapeControls(manifest:Pick<CapabilityManifestV2,"controls"|"resolutions">,controls:Record<string,unknown>,shape:number):Record<string,string|number>|undefined{
+  const aspect=frameControls(manifest).aspect;
+  if(aspect?.options){const format=nearestFormat(shape,aspect.options);return format===undefined?undefined:{[aspect.id]:format as string|number};}
+  const sizes=manifest.resolutions,named=sizes?nearestSize(shape,sizes,controls):undefined;
+  return named?{width:sizes![named].width,height:sizes![named].height}:undefined;
 }

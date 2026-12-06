@@ -14,6 +14,9 @@ export const HD_LONG_SIDE = LADDER.redraw.long_side;
 export const hdFinishScale = (width:number, height:number) => HD_LONG_SIDE / Math.max(width, height);
 /** The sigmas every finish redraws over (upscale and hd-upscale, image, text and first/last frame). */
 export const FINISH_REFINE_SIGMAS = LADDER.redraw.sigmas;
+const ENGINE_REDRAW: Record<string, {sigmas: string}> = LADDER.redraw.engines;
+/** The sigmas an engine draws its 2K over: its own where the ladder names one (pi-H3), else the ladder's. */
+export const redrawSigmasFor = (engine: string) => ENGINE_REDRAW[engine]?.sigmas ?? FINISH_REFINE_SIGMAS;
 /** The scale a Finish enlarges a draft of this size by. */
 export const scaleFor = (quality:string, width:number, height:number) => quality === "hd-upscale" ? hdFinishScale(width, height) : finishScale(width, height);
 /** Output size of a finish, on the grid. */

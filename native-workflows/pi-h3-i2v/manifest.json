@@ -5,6 +5,7 @@
   "title": "pi-H3 picture to video",
   "category": "i2v",
   "engine": "pi-h3",
+  "graphBuilder": "pi_picture_v1",
   "description": "Bring a picture to life as a video with sound in four steps. pi-H3 starts on your picture exactly, keeps faces and skin as they are, and creates your take locally on your computer.",
   "inputs": [
     {
@@ -14,6 +15,17 @@
       "required": true,
       "binding": {
         "node": "30",
+        "field": "image"
+      }
+    },
+    {
+      "id": "end_image",
+      "label": "End image (optional)",
+      "type": "image",
+      "required": false,
+      "omitWhenMissing": true,
+      "binding": {
+        "node": "31",
         "field": "image"
       }
     }
@@ -71,6 +83,20 @@
       "default": 5,
       "binding": {
         "node": "20",
+        "field": "value"
+      }
+    },
+    {
+      "id": "quality",
+      "label": "Finish",
+      "type": "select",
+      "options": [
+        "normal",
+        "hd-upscale"
+      ],
+      "default": "normal",
+      "binding": {
+        "node": "ui:quality",
         "field": "value"
       }
     },
@@ -180,11 +206,35 @@
           "instructions": "Add the pi-H3 1.5 four-step DWD adapter (INT8 ConvRot) to the LoRA folder."
         },
         {
-          "id": "model:encoder-32b-int4hybrid",
+          "id": "model:encoder-4b",
           "kind": "model",
-          "name": "qwen3vl_32b_minimax_h3_int4hybrid_convrot.safetensors",
+          "name": "qwen3vl_4b_int8_convrot.safetensors",
           "location": "text_encoders",
-          "instructions": "Add the Qwen3-VL-32B MiniMax H3 text encoder in INT4 hybrid (15 GB). The INT8 one (27 GB) leaves too little Windows commit memory next to the model."
+          "version": "sha256:32de113cbf8282b02cbff0794b637b9d6676da09314a1db5a30bcea9bf4ee01c",
+          "source": "https://huggingface.co/Comfy-Org/Krea-2/blob/main/text_encoders/qwen3vl_4b_int8_convrot.safetensors",
+          "instructions": "Add the Qwen3-VL-4B text encoder (4.9 GB, Apache-2.0). It must be the VL model. It is the ladder's encoder (video-tiers.json); on pi it drew the same pictures as the 32B int4hybrid (A/B 2026-12-06, step 5)."
+        },
+        {
+          "id": "model:clipproj-4b",
+          "kind": "model",
+          "name": "mmh3-4b-ClipProj-celeb-mlp.safetensors",
+          "location": "clip_projections",
+          "version": "sha256:275b389991276532d969dbb32f91ce67e170549873e61819cfec52a770660699",
+          "source": "https://huggingface.co/NicoLab28/ClipProj-MiniMax-H3/blob/main/mmh3-4b-ClipProj-celeb-mlp.safetensors",
+          "instructions": "Add the 4B ClipProj projection (304 MB, MIT; the author calls it a research proof of concept)."
+        },
+        {
+          "id": "node:ClipProjLoader",
+          "kind": "node",
+          "name": "ClipProjLoader",
+          "instructions": "Install ComfyUI-ClipProj (github.com/nicolab28/ComfyUI-ClipProj, MIT; reviewed at commit c01ba8f, version 0.1.13). No Python packages needed."
+        },
+        {
+          "id": "model:latent-upscaler",
+          "kind": "model",
+          "name": "minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors",
+          "location": "latent_upscale_models",
+          "instructions": "Add the MiniMax H3 latent upscaler (the 2K rung draws the enlarged draft again)."
         },
         {
           "id": "model:video-vae",
@@ -247,5 +297,6 @@
   ],
   "generatesAudio": true,
   "promptCamera": true,
-  "videoColour": "hold_start"
+  "videoColour": "hold_start",
+  "videoLadder": true
 }

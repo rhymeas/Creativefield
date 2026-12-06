@@ -30,7 +30,8 @@ def test_sizes_match_create_video():
 def test_adopt_puts_the_ladder_into_the_editor_tables():
     formats = {"16:9": {"draft": (640, 352), "final": (1344, 768), "refine": (1920, 1088)}}
     choices = {"draft": ("standard", "small"), "final": ("full", "sharp")}
-    profiles = {"hyperflow": {"refine_from": 3}, "other": {"refine_sigmas": "0.675, 0.0"}}
+    profiles = {"hyperflow": {"refine_from": 3, "steps": {"draft": 4, "final": 6}, "sampler": "euler"},
+                "other": {"refine_sigmas": "0.675, 0.0", "steps": {"draft": 10, "final": 20}, "sampler": "res_multistep"}}
     qualities = {"draft": {}, "final": {"refine": True, "lora": 1.2, "lora_start_sigma": 0.93}}
     cf_ladder.adopt(formats, choices, profiles, qualities, "standard")
     assert formats["16:9"]["refine"] == (2048, 1184)
@@ -38,6 +39,9 @@ def test_adopt_puts_the_ladder_into_the_editor_tables():
     assert choices == {"draft": ("standard",), "final": ("full",)}
     assert all(p["refine_sigmas"] == cf_ladder.REDRAW_SIGMAS for p in profiles.values())
     assert qualities["final"]["lora_start_sigma"] == cf_ladder.first_sigma()
+    #: HyperFlow samples the ladder's draft steps and sampler, as the app's templates do; other models keep theirs
+    assert profiles["hyperflow"]["steps"]["final"] == cf_ladder.DRAFT_STEPS == 6 and profiles["hyperflow"]["sampler"] == "euler"
+    assert profiles["other"]["steps"] == {"draft": 10, "final": 20} and profiles["other"]["sampler"] == "res_multistep"
 
 
 def test_clips_draw_with_the_ladders_text_encoder():

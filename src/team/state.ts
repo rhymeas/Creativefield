@@ -2,7 +2,7 @@ import type {CapabilityManifestV2,Readiness,ReadinessState} from "../capabilitie
 import {isEffectClips,isObjectSwapWorkflow,isOpenJutsuSingleSwap} from "../capabilities/tasks";
 import {capabilityReadiness} from "../capabilities/readiness";
 import {capabilitySurface as surfaceOf} from "../capabilities/surfaces";
-import {VIDEO_TIERS,currentTier,offersTiers,tierControls} from "../capabilities/video-tiers";
+import {VIDEO_TIERS,currentTier,offersTiers,tierById,tierControls} from "../capabilities/video-tiers";
 import type {Worker} from "./api";
 
 export function workerReadiness(manifest:CapabilityManifestV2,worker:Worker,now=Date.now(),presetId?:string){
@@ -100,9 +100,17 @@ export function defaultDraft(m:CapabilityManifestV2):Draft {
   return {controls:Object.fromEntries(m.controls.filter(c=>!c.disabledReason&&c.default!==undefined).map(c=>[c.id,c.default])) as Draft["controls"],inputs:{},elementInputs:{},audioPolicy:h3GeneratedAudio(m)?"replace":m.audioPolicies.includes("preserve")?"preserve":"mute"};
 }
 /** Restore only fields that still belong to this workflow before replacing an input. */
+/** A draft on a workflow with quality tiers renders what its tier button says: the tier's size in the draft's shape and
+ *  its Finish ( step 6). One where no tier was ever chosen (fresh, or saved without a Finish) is on the
+ *  ladder's default tier; a chosen one keeps its tier and shape. */
+function onTier(m:CapabilityManifestV2,draft:Draft,chosen:boolean):Draft {
+  if(!offersTiers(m))return draft;
+  const tier=chosen?currentTier(m,draft):tierById(undefined);
+  return {...draft,tier:tier.id,controls:tierControls(m,draft.controls,tier)};
+}
 export function restoreDraft(m:CapabilityManifestV2,saved:unknown):Draft {
   const draft=defaultDraft(m);
-  if(!saved||typeof saved!=="object")return draft;
+  if(!saved||typeof saved!=="object")return onTier(m,draft,false);
   const data=saved as Partial<Draft>;
   if(data.controls&&typeof data.controls==="object")for(const c of m.controls){const value=data.controls[c.id];if(!c.disabledReason&&value!==undefined&&["string","number","boolean"].includes(typeof value))draft.controls[c.id]=value;}
   if(data.inputs&&typeof data.inputs==="object")for(const p of m.inputs){const value=data.inputs[p.id];if(typeof value==="string")draft.inputs[p.id]=value;}
@@ -110,8 +118,9 @@ export function restoreDraft(m:CapabilityManifestV2,saved:unknown):Draft {
   if(data.audioPolicy&&m.audioPolicies.includes(data.audioPolicy))draft.audioPolicy=data.audioPolicy;
   if(typeof data.presetId==="string"&&m.presets.some(preset=>preset.id===data.presetId))draft.presetId=data.presetId;
   if(typeof data.cameraMove==="string")draft.cameraMove=data.cameraMove;
+  if(typeof data.tier==="string")draft.tier=data.tier;
   if(data.cameraPose&&[data.cameraPose.x,data.cameraPose.y,data.cameraPose.zoom].every(Number.isFinite)&&Math.abs(data.cameraPose.x)<=.5&&Math.abs(data.cameraPose.y)<=.5&&data.cameraPose.zoom>=.75&&data.cameraPose.zoom<=2.5)draft.cameraPose=data.cameraPose;
-  return draft;
+  return onTier(m,draft,data.tier!==undefined||data.controls?.quality!==undefined);
 }
 
 /** The prompt is optional only where a picture or clip already carries the subject: the Create screen,

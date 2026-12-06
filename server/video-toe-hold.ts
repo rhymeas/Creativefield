@@ -1,6 +1,7 @@
 import {spawn} from "node:child_process";
 import {mkdtemp, rmdir, unlink} from "node:fs/promises";
-import {dirname, join} from "node:path";
+import {readFileSync} from "node:fs";
+import path, {dirname, join} from "node:path";
 import {ffmpegPath, probeMedia, runTool, streamsOfType} from "./audio-processing-validation";
 
 /** Toe hold for H3 video (user 2026-12-04: "the blacks are coming back and the natural look dissolves").
@@ -19,15 +20,19 @@ import {ffmpegPath, probeMedia, runTool, streamsOfType} from "./audio-processing
  *  - applied per channel in 16-bit RGB like the still and Film Studio curve; sound streams are copied.
  *  A clip whose toe never sinks is left untouched (no re-encode). */
 
-export const TOE_QUANTILES = [0.0025, 0.005, 0.01, 0.02, 0.04, 0.08, 0.12] as const;
+/** Every number below comes from native-workflows/video-finish.json, which the Film Studio reads too (cf_tone.py). */
+type VideoFinish = {toe: {quantiles: number[]; reference_frames: number; smooth_radius: number; min_lift_255: number; measure_width: number; still_cap: Array<[number, number]>};
+  cinema_clean: string; exact_sws: string; encode: {nvenc: string[]; libx264: string[]}};
+export const VIDEO_FINISH: VideoFinish = JSON.parse(readFileSync(path.resolve("native-workflows", "video-finish.json"), "utf8"));
+export const TOE_QUANTILES: readonly number[] = VIDEO_FINISH.toe.quantiles;
 /** Frames the opening reference is taken from (half a second at 24 fps). */
-export const REFERENCE_FRAMES = 12;
+export const REFERENCE_FRAMES = VIDEO_FINISH.toe.reference_frames;
 /** Frames on each side the toe is smoothed over. */
-export const SMOOTH_RADIUS = 6;
+export const SMOOTH_RADIUS = VIDEO_FINISH.toe.smooth_radius;
 /** A clip is re-encoded only when some frame is lifted by at least this much (1.5 of 255). */
-export const MIN_LIFT = 1.5 / 255;
-/** The approved still and Film Studio curve (server/still-tone.ts, scripts/h3-editor-cf/cf_tone.py): the most the hold lifts. */
-const STILL_CAP: Array<[number, number]> = [[0, 0.035], [0.08, 0.11], [0.25, 0.265], [0.5, 0.5], [1, 1]];
+export const MIN_LIFT = VIDEO_FINISH.toe.min_lift_255 / 255;
+/** The approved still and Film Studio curve (server/still-tone.ts): the most the hold lifts. */
+const STILL_CAP = VIDEO_FINISH.toe.still_cap;
 
 const lerpPoints = (points: Array<[number, number]>, x: number) => {
   if (x <= points[0][0]) return points[0][1];
@@ -114,7 +119,7 @@ export async function measureClipToes(source: string): Promise<number[][]> {
 }
 
 async function measureToes(source: string, info: VideoStream): Promise<number[][]> {
-  const width = 320;
+  const width = VIDEO_FINISH.toe.measure_width;
   const height = 2 * Math.round(info.height * width / info.width / 2);
   const raw = await new Promise<Buffer>((resolve, reject) => {
     const ff = spawn(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-nostdin", "-i", source, "-map", "0:v:0", "-vf", `scale=${width}:${height}:flags=area,format=rgb24`, "-f", "rawvideo", "-"], {windowsHide: true});
@@ -134,11 +139,11 @@ async function measureToes(source: string, info: VideoStream): Promise<number[][
  *  by 1.2 of 255 on an upscaled 4K clip (75fddcd8, p5 14.9 -> 13.6), enough to undo a small hold. Accurate rounding and
  *  full chroma make the round trip match a plain re-encode (p5 14.9). They must sit in the filter (scale=flags=):
  *  a global -sws_flags before -i does not reach the decoder's conversion. */
-export const EXACT_SWS = "bicubic+accurate_rnd+full_chroma_int+full_chroma_inp";
+export const EXACT_SWS = VIDEO_FINISH.exact_sws;
 
 /** Cinema OLPF anti-alias roll-off first (attenuates 1-px Nyquist boiling so edge jitter stays inside atadenoise's
  *  safe motion-gated window), followed by 5-frame adaptive temporal de-shimmer, 16-bit deband and micro-grain. */
-export const CINEMA_CLEAN_FILTER = "gblur=sigma=0.42,atadenoise=0a=0.025:0b=0.06:1a=0.015:1b=0.04:2a=0.015:2b=0.04:s=5,deband=1thr=0.012:2thr=0.012:3thr=0.012:blur=true,noise=c0s=1:c0f=t:c0_seed=42";
+export const CINEMA_CLEAN_FILTER = VIDEO_FINISH.cinema_clean;
 
 let nvencCache: {path: string; ok: Promise<boolean>} | undefined;
 /** Cached probe for NVIDIA NVENC H.264 hardware encoding (256x256 minimum frame dimension for NVENC). */
@@ -154,8 +159,8 @@ export function hasNvenc(): Promise<boolean> {
   return ok;
 }
 
-const LIBX264_ARGS = ["-c:v", "libx264", "-crf", "14", "-preset", "fast"];
-const NVENC_ARGS = ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "15", "-b:v", "0"];
+const LIBX264_ARGS = VIDEO_FINISH.encode.libx264;
+const NVENC_ARGS = VIDEO_FINISH.encode.nvenc;
 async function finishEncoderArgs(info: VideoStream, cinemaClean?: boolean): Promise<string[]> {
   if (!cinemaClean) return LIBX264_ARGS;
   const fitsNvenc = info.width >= 256 && info.height >= 256 && info.width <= 4096 && info.height <= 4096;

@@ -1,4 +1,5 @@
 import type {CapabilityBundle} from "../src/capabilities/types";
+import {offersTiers} from "../src/capabilities/video-tiers";
 
 /** The last step of a video result: one upscale pass on the pack the workspace already has, chained
  *  into the same request. The run's final output becomes the upscaled file and the file the tool
@@ -12,6 +13,11 @@ export const UPSCALE_MODE="ULTRA";
  * would override the user's Normal / Upscale / HD Upscale choice. */
 export function hasOwnVideoFinish(capabilityId:string):boolean {
   return ["h3-effects-hyperflow", "hyperflow-h3-flash-i2v", "hyperflow-h3-flash-t2v", "hyperflow-h3-flash-t2v-deno", "hyperflow-h3-flash-flf2v", "hyperflow-h3-flash-flf2v-deno"].includes(capabilityId);
+}
+/** A pack whose Draft / 2K / 4K tier is the person's choice (video-tiers.ts) keeps its result as chosen: a Draft
+ *  stays a draft ( step 6, pi-H3 picture to video). */
+export function keepsOwnFinish(manifest:CapabilityBundle["manifest"]):boolean {
+  return hasOwnVideoFinish(manifest.id) || offersTiers(manifest);
 }
 /** The size a result must reach, in pixels of height. */
 export const UPSCALE_FLOOR=720,UPSCALE_PREFERRED=1080;

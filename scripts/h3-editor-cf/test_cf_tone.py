@@ -22,6 +22,27 @@ def test_never_twice():
     assert not cf_tone.wanted({"quality": "draft", "cf_hold_toned": True})   # a notes render holding an opened take
 
 
+def test_a_crushed_take_is_opened_then_finished():
+    """The curve first (Film Studio takes are crushed from frame 0), then the app's toe hold and Cinema Clean (cf_finish)."""
+    import asyncio, shutil, subprocess, tempfile
+    if not shutil.which("ffmpeg"):
+        return
+    folder = tempfile.mkdtemp()
+    try:
+        path = os.path.join(folder, "take.mp4")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x256:d=2:r=24",
+                        "-f", "lavfi", "-i", "sine=f=440:d=2", "-vf", "curves=all='0/0 0.12/0.02 1/1',format=yuv420p",
+                        "-c:v", "libx264", "-c:a", "aac", "-shortest", path], check=True)
+        before = asyncio.run(cf_tone.black_share(path))
+        done = asyncio.run(cf_tone.tone_take(path, {"quality": "draft"}))
+        after = asyncio.run(cf_tone.black_share(path))
+        assert done["black"] and done["black"] >= cf_tone.CRUSHED_BLACK_SHARE and done["finish"]["frames"] >= 40, done
+        assert after < before * 0.8, (before, after)      # crushed shadows came back (the curve lifts 0 to 9/255)
+        assert asyncio.run(cf_tone.tone_take(path, {"quality": "upscale"})) is None
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 if __name__ == "__main__":
     for name, test in sorted(globals().items()):
         if name.startswith("test_"):

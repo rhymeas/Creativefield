@@ -8,6 +8,8 @@ const REFERENCE_SOCKETS:Record<string,RegExp>={
   MiniMaxH3ReferenceToVideo:/^ref_images\.ref_image_[0-9]$/,
   // ComfyUI 0.45.1 nodes_minimax_h3.py: skips empty slots and labels the rest <Picture n> in slot order.
   MiniMaxH3ImageConditioning:/^images\.image_([1-9]|1[0-6])$/,
+  // ComfyUI core nodes_minimax_h3.py: first_frame and last_frame are optional; without last_frame the clip ends freely.
+  MiniMaxH3ImageToVideo:/^last_frame$/,
 };
 
 const AUDIO_REFERENCE_SOCKETS:Record<string,RegExp>={

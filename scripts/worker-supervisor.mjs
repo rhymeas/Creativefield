@@ -18,6 +18,7 @@ import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {initial, step} from "./supervisor-machine.mjs";
 import {HOLD_DAYS, HOLD_PRUNE_MS, outputFolder, pruneHolds} from "./hold-prune.mjs";
+import {lockFile, takeLock} from "./supervisor-lock.mjs";
 
 const HEARTBEAT_MS = Number(process.env.SUPERVISOR_HEARTBEAT_MS ?? 30_000);
 const PROBE_MS = Number(process.env.SUPERVISOR_PROBE_MS ?? 5_000);
@@ -33,6 +34,7 @@ export function parseArgs(argv) {
   // Where the app on this computer writes it (worker-heartbeat.ts tokenFolder): the app's folder, not wherever this was started.
   const home = process.env.COMFYFIELD_HOME?.trim() || path.join(path.dirname(fileURLToPath(import.meta.url)), "..", ".comfyfield");
   options.tokenFile ??= path.resolve(home, "worker-tokens", `${options.worker}.token`);
+  options.lock = lockFile(path.resolve(home), options.worker);
   return options;
 }
 
@@ -128,7 +130,16 @@ export function runSupervisor(options, deps = {}) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const supervisor = runSupervisor(parseArgs(process.argv.slice(2)));
+    const options = parseArgs(process.argv.slice(2));
+    /* One supervisor per worker (supervisor-lock.mjs,): a second one would fail to start ComfyUI on the taken
+       port, give up, and report "given_up" for a worker that runs fine. */
+    const lock = takeLock(options.lock);
+    if (!lock.held) {
+      console.log(`[supervisor] worker ${options.worker} already has a supervisor${Number.isFinite(lock.pid) ? ` (pid ${lock.pid})` : ""}; this one exits and starts nothing`);
+      process.exit(0);
+    }
+    process.on("exit", lock.release);
+    const supervisor = runSupervisor(options);
     const quit = () => void supervisor.close().then(() => process.exit(0));
     process.on("SIGINT", quit); process.on("SIGTERM", quit);
   } catch (error) {

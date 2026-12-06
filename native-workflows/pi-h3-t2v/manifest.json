@@ -201,5 +201,5 @@
   "audioPolicies": ["replace", "mute"],
   "generatesAudio": true,
   "promptCamera": true,
-  "imageSibling": "hyperflow-h3-flash-i2v"
+  "imageSibling": "pi-h3-i2v"
 }

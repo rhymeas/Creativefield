@@ -2,10 +2,10 @@ import {isOpenJutsuAdvanced,isOpenJutsuFlash,openJutsuReferenceIssue,openJutsuSc
 import {SourceCredit,WorkflowDescription} from "./workflow-info";
 import {InstallNotice,type InstallJob} from "./InstallNotice";
 import {TeamMediaInput} from "./TeamMediaInput";
-import {nearestFormat,nearestSize} from "./picture-format";
+import {pictureShapeControls} from "./picture-format";
 import {imageReaderName,promptStep} from "./prompt-steps";
 import {aboutTime} from "./RunDevelop";
-import {describeEndFrameMention,insertReferenceMention,promptPicturesToSlots,promptSlotsToPictures} from "./prompt-reference";
+import {describeEndFrameMention,insertReferenceMention,promptPicturesToSlots,promptSlotsToPictures,usesH3Prompt} from "./prompt-reference";
 import {addKnownAssetDragType} from "./asset-drag";
 import {TrimToFit} from "./TrimToFit";
 import {OpenJutsuSourceSettings} from "./OpenJutsuSourceSettings";
@@ -58,6 +58,8 @@ type Intent={projectId:string;workerId:string;idempotencyKey:string;capabilityId
 /** What a tool built on the composer (Enhance video) puts in place of the model picker, and the run it asks for. */
 export type ComposerFinish={title:string;subtitle:string;params:ReactNode;request:()=>{capabilityId:string;version:string;controls:Draft["controls"];audioPolicy:Draft["audioPolicy"];finish?:FinishStepRequest[]}|undefined};
 function readDraft(key:string,m:CapabilityManifestV2):Draft {try{const draft=restoreDraft(m,JSON.parse(localStorage.getItem(key)??"null"));if(draft.cameraMove&&!CAMERA_MOVES.some(move=>move.id===draft.cameraMove))delete draft.cameraMove;return draft;}catch{return defaultDraft(m);}}
+/** A picture's width over height, once it has loaded; undefined when it does not load. */
+function pictureShape(url:string):Promise<number|undefined>{return new Promise(resolve=>{const picture=new Image();picture.onload=()=>resolve(picture.naturalHeight?picture.naturalWidth/picture.naturalHeight:undefined);picture.onerror=()=>resolve(undefined);picture.src=url;});}
 function readIntent(key:string):Intent|null {try{return JSON.parse(sessionStorage.getItem(`${key}:intent`)??"null");}catch{return null;}}
 const mediaLabels:Record<string,string>={start_image:"Start image",end_image:"End image",motion_video:"Motion video",source_video:"Source clip",edit_mask:"Mask"};
 const audioLabels:Record<string,string>={preserve:"Preserve source",mute:"Mute",replace:"Replace",mix:"Mix"};
@@ -281,13 +283,16 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
     try{
       const form=new FormData();form.append("file",file);
       const asset=await call<Asset>(workspacePath(workspace.id,`assets?projectId=${encodeURIComponent(project.id)}`),"POST",form);
-      startWithAsset(target,port,asset.id);
+      await startWithAsset(target,port,asset.id);
     }catch(e){setError((e as Error).message);}finally{setBusy("");}
   }
-  function startWithAsset(target:CapabilityManifestV2,port:string,assetId:string){
+  async function startWithAsset(target:CapabilityManifestV2,port:string,assetId:string){
     if(locked)return;
     const nextKey=draftKey(user.id,workspace.id,project.id,target.id),next=hyperflowImageHandoff(manifest,target,draft,readDraft(nextKey,target));
     next.inputs[port]=assetId;
+    // The video takes the start picture's shape, as when a picture is set on picture to video itself (followPicture).
+    const shape=port==="start_image"?await pictureShape(assetUrl(workspace.id,assetId)):undefined,patch=shape?pictureShapeControls(target,next.controls,shape):undefined;
+    if(patch)Object.assign(next.controls,patch);
     if(supportsH3PromptCamera(manifest)&&supportsH3PromptCamera(target)){next.cameraMove=draft.cameraMove;next.cameraPose=draft.cameraPose;}
     if(target.controls.some(control=>control.id==="prompt"))next.controls.prompt=draftPromptForHandoff(manifest,draft,promptOn);
     localStorage.setItem(nextKey,JSON.stringify(next));onCapability(target.id);
@@ -353,7 +358,7 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
   /* A newly chosen start picture sets the format once; a format picked afterwards, or restored by Recreate, stays. */
   /* The output takes the start picture's shape: an aspect control picks the nearest format; named sizes (HyperFlow) pick
      the nearest size of the current tier, so a 16:9 still is not rendered portrait by the default size. */
-  function followPicture(role:string,id:string){const sizes=manifest.resolutions;if(role!=="start_image"||!id||(!aspect?.options&&!sizes))return;const picture=new Image();picture.onload=()=>{if(!picture.naturalHeight)return;const shape=picture.naturalWidth/picture.naturalHeight;if(aspect?.options){const format=nearestFormat(shape,aspect.options);if(format!==undefined)setDraft(d=>d.inputs[role]===id?{...d,controls:{...d.controls,[aspect.id]:format as string|number}}:d);return;}setDraft(d=>{if(d.inputs[role]!==id)return d;const named=nearestSize(shape,sizes!,d.controls);if(!named)return d;const {width,height}=sizes![named];return {...d,controls:{...d.controls,width,height}};});};picture.src=assetUrl(workspace.id,id);}
+  function followPicture(role:string,id:string){if(role!=="start_image"||!id)return;void pictureShape(assetUrl(workspace.id,id)).then(shape=>{if(shape)setDraft(d=>{if(d.inputs[role]!==id)return d;const patch=pictureShapeControls(manifest,d.controls,shape);return patch?{...d,controls:{...d.controls,...patch}}:d;});});}
   function setInput(role:string,id:string){followPicture(role,id);if(contract&&role===contract.sourceInput)invalidateOperation(uploadGate.current);setDraft(d=>{let inputs={...d.inputs},elementInputs={...d.elementInputs};if(contract&&role===contract.sourceInput)inputs=clearMaskForSource(inputs,manifest);if(id){inputs[role]=id;delete elementInputs[role];}else delete inputs[role];return {...d,inputs,elementInputs};});if(contract&&role===contract.sourceInput){setFiles(f=>({...f,[contract.maskInput]:null}));setBusy("");}}
   async function dropReferenceAsset(port:(typeof manifest.inputs)[number],id:string){
     const turn=beginReferenceDrop(referenceDropEpoch);setError("");
@@ -496,7 +501,7 @@ const advanced=advancedControls(manifest,motionRoute).filter(c=>c.id!==meshDetai
   </div>}>
     <div className="cf-form"><TeamChoice variant="model" label="Model" display={threeD?(text3d?"Text to 3D":"Make 3D"):finish?.title??modelChoice?.title??manifest.title.split(" (")[0]} subtitle={threeD?manifest.title.split(" (")[0]:finish?.subtitle??modelChoice?.subtitle??manifest.title.split(" (")[1]?.replace(")","")??"Local ComfyUI"} video={reelForManifest(manifest.id)??reelForSection("video")} value={manifest.id} options={modelChoice?.options??workflowOptions} onChange={changeModel} disabled={locked||!!finish}/>{top}{memoryTight&&<Notice inline title="Low free memory, a run may wait to start"/>}
       <fieldset disabled={locked} className="cf-fieldset">
-        {imageTarget&&<TeamMediaInput projectId={project.id} onLoadMore={assetCursor?()=>void moreAssets():undefined} loadingMore={loadingAssets} loadMoreError={assetPageError} workspace={workspace.id} label="Start image" type="image" accept="image/png,image/jpeg,image/webp" file={null} selected={undefined} options={assets.filter(asset=>asset.media_type==="image")} disabled={locked} canUpload={workspace.role!=="viewer"} onSelect={id=>{if(id)startWithAsset(imageTarget,"start_image",id);}} onFile={file=>{if(file)void startWith(imageTarget,"start_image",file);}} onUpload={()=>{}}/>}
+        {imageTarget&&<TeamMediaInput projectId={project.id} onLoadMore={assetCursor?()=>void moreAssets():undefined} loadingMore={loadingAssets} loadMoreError={assetPageError} workspace={workspace.id} label="Start image" type="image" accept="image/png,image/jpeg,image/webp" file={null} selected={undefined} options={assets.filter(asset=>asset.media_type==="image")} disabled={locked} canUpload={workspace.role!=="viewer"} onSelect={id=>{if(id)void startWithAsset(imageTarget,"start_image",id);}} onFile={file=>{if(file)void startWith(imageTarget,"start_image",file);}} onUpload={()=>{}}/>}
         {framePorts.length===2&&<UploadPair>{framePorts.map(port=>mediaZone(port))}</UploadPair>}
         {manifest.inputs.filter(port=>port!==sceneGuide&&!referencePorts.includes(port)&&!(framePorts.length===2&&framePorts.includes(port))).map(port=>mediaZone(port))}
         {referencePorts.length>0&&<div onDragStart={event=>addKnownAssetDragType(event.dataTransfer,assets)}><ReferenceTray label={referencePorts.length===1?referencePorts[0].label:"References"} max={referencePorts.length} disabled={locked||!emptyReference} onAssetDrop={emptyReference?id=>void dropReferenceAsset(emptyReference,id):undefined} onExampleDrop={emptyReference?path=>dropReferenceExample(emptyReference,path):undefined} onFilesDrop={openReferencePorts.length?files=>dropReferenceFiles(openReferencePorts,files):undefined} addSlot={emptyReference?mediaZone(emptyReference,true):undefined}>{referencePorts.map(port=>{const asset=assets.find(a=>a.id===draft.inputs[port.id]),element=draft.elementInputs[port.id],assetId=asset?.id??element?.assetId;return assetId?<Thumb key={port.id} label={port.label} src={assetUrl(workspace.id,assetId)} onActivate={!locked&&manifest.controls.some(c=>c.id==="prompt")?()=>mentionImage(port.id):undefined} onRemove={!locked?()=>{invalidateReferenceDrop(referenceDropEpoch);setInput(port.id,"");setElementInput(port.id,"");}:undefined} dragData={{type:"application/x-comfyfield-asset",value:assetId}}/>:null;})}</ReferenceTray></div>}
@@ -510,7 +515,7 @@ const advanced=advancedControls(manifest,motionRoute).filter(c=>c.id!==meshDetai
         {masked&&source&&<ParamButton disabled={locked} title="Edit ideas" icon={<WandSparkles size={16}/>} label="Edit ideas" value={MASK_EDIT_IDEAS.find(idea=>idea.prompt===draft.controls.prompt)?.value??"custom"} options={MASK_EDIT_IDEAS.map(idea=>({value:idea.value as string,label:idea.label}))} onChange={value=>{const idea=MASK_EDIT_IDEAS.find(idea=>idea.value===value);if(idea)changeControl("prompt",idea.prompt);}}/>}
         {promptControl&&optionalPrompt&&<ToggleRow label="Prompt" checked={promptOn} onChange={setPromptOn} disabled={locked}/>}
         {promptControl&&(!optionalPrompt||promptOn)&&controlField(promptControl)}
-        {createSurface&&manifest.id==="hyperflow-h3-flash-i2v"&&draft.inputs.start_image&&<><Button variant="secondary" disabled={locked} onClick={()=>void writeVideoPrompt()}>{busy==="video-prompt"&&promptLabel?<ShimmerText>{promptLabel.text}</ShimmerText>:promptLabel?.done?promptLabel.text:"Write prompt from images"}</Button>{promptUndo&&String(draft.controls.prompt??"")===promptUndo.after&&!busy&&<Button variant="ghost" onClick={()=>{const before=promptUndo.before;setDraft(d=>({...d,controls:{...d.controls,prompt:before}}));setPromptUndo(undefined);}}>Undo</Button>}<Meta>Sends your reference images to ChatGPT or your own text API.</Meta></>}
+        {createSurface&&usesH3Prompt(manifest)&&draft.inputs.start_image&&<><Button variant="secondary" disabled={locked} onClick={()=>void writeVideoPrompt()}>{busy==="video-prompt"&&promptLabel?<ShimmerText>{promptLabel.text}</ShimmerText>:promptLabel?.done?promptLabel.text:"Write prompt from images"}</Button>{promptUndo&&String(draft.controls.prompt??"")===promptUndo.after&&!busy&&<Button variant="ghost" onClick={()=>{const before=promptUndo.before;setDraft(d=>({...d,controls:{...d.controls,prompt:before}}));setPromptUndo(undefined);}}>Undo</Button>}<Meta>Sends your reference images to ChatGPT or your own text API.</Meta></>}
         {isOpenJutsuAdvanced(manifest.id)&&manifest.controls.filter(c=>c.id==="roles").map(c=><div key={c.id}>{controlField(c)}</div>)}
         {manifest.controls.filter(c=>c.id==="motion_prompt"&&!motionRoute).map(c=><div key={c.id}>{controlField(c)}</div>)}
         {(size||qualityOptions.length>0||lengthControl||aspect||count||openJutsuClip)&&<Params>

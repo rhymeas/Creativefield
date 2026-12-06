@@ -55,7 +55,7 @@ import {linkThread} from "./threads";
 import {isCloudRoute,prepareCloudInvocation,CLOUD_WORKER_REASON} from "./cloud-readiness";
 import {productionDirectRegistry,type DirectRegistry} from "./providers/registry";
 import {loadWorkspaceCatalogue} from "./workflow-imports";
-import {hasOwnVideoFinish,planUpscale,upscaleBundle,upscaleControls} from "./chain-upscale";
+import {keepsOwnFinish,planUpscale,upscaleBundle,upscaleControls} from "./chain-upscale";
 import {firstFinishAfter,nextFinishStep} from "./finish-chain";
 import {attachGenerationFacts} from "./resources";
 import {isOutOfMemory} from "../src/capabilities/memory-rescue";
@@ -991,7 +991,7 @@ export class ExecutionService {
   private async chainUpscale(run:any,manifest:CapabilityBundle["manifest"],output:{id:string;metadata?:unknown}):Promise<void>{
     try{
       // An upscaled result is not upscaled again, and an Enhance chain is the finish the person chose.
-      if(run.invocation?.upscaleChain || run.invocation?.finishChain || run.invocation?.finishAfter?.length || hasOwnVideoFinish(manifest.id))return;
+      if(run.invocation?.upscaleChain || run.invocation?.finishChain || run.invocation?.finishAfter?.length || keepsOwnFinish(manifest))return;
       const facts=output.metadata as {width?:unknown;height?:unknown}|undefined;
       const plan=planUpscale({width:Number(facts?.width??0),height:Number(facts?.height??0)});
       if(!plan)return;

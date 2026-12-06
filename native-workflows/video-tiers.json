@@ -4,7 +4,10 @@
   "grid": 32,
   "draft": {
     "_comment": "A draft's pixels in every shape: 832x480 landscape, 480x832 portrait, 640x640 square, 736x544 / 544x736 for 4:3 and 3:4. Each side on `grid`. Workflows that set \"videoLadder\": true get these sizes as their '<shape>-preview' resolutions.",
-    "pixels": 399360
+    "pixels": 399360,
+    "_steps": "How a HyperFlow draft samples, in the app (hyperflow-h3-flash-* templates: node 6 steps, node 7 the sampler of both passes) and the Film Studio (cf_ladder.adopt, the hyperflow profile). Plain euler on 6 steps won the blind A/Bs of 2026-12-06 (, output/experiments/video-ladder): against the app's euler 2 + LCM re-noise 0.95 it kept a cap logo intact where re-noise garbled it (2 of 2), against 8 steps it avoided a ghost horse (2 of 2) and ran 25-45 % faster; on the app's own model both changes were ties (mirror_ab.py).",
+    "steps": 6,
+    "sampler": "euler"
   },
   "finish": {
     "_comment": "The 'upscale' Finish (not a tier): the tested 1.44x, and at least long_side on the long side.",
@@ -14,7 +17,13 @@
   "redraw": {
     "_comment": "2K: the draft enlarged in latent space to long_side on the long side and redrawn over these sigmas. 0.6/0.3 won 8 of 8 blind judgements against 0.26 (, 2026-12-05): small faces sharp instead of smeared, at +5-30 s per 3 s clip.",
     "long_side": 2048,
-    "sigmas": "0.6, 0.3, 0.0"
+    "sigmas": "0.6, 0.3, 0.0",
+    "engines": {
+      "pi-h3": {
+        "_comment": "pi-H3 redraws its whole frame in one pass with its 4-step model; at 0.6 it invented texture the prompt names (raindrops painted onto a face behind a rainy tram window, absent in the draft). 0.3/0.15 kept the draft clean and still drew real 2K detail on both test motifs ( step 5, 2026-12-06).",
+        "sigmas": "0.3, 0.15, 0.0"
+      }
+    }
   },
   "text_encoder": {
     "_comment": "The text encoder every ladder video is drawn with: the 4B Qwen3-VL through the ClipProj celeb projection. It won 5 of 6 blind judgements against the 32B int4hybrid (, 2026-12-05): it keeps the cast as described (outfit, hair, gaze). The app's ladder templates carry it (test/video-ladder.test.ts checks they match); the Film Studio puts it first (cf_ladder.adopt_encoder). A machine without it falls back to the 32B order in h3-text-encoders.json.",

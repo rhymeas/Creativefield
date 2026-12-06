@@ -32,6 +32,8 @@ def _load():
 LADDER = _load()
 GRID = int(LADDER["grid"])
 DRAFT_PIXELS = int(LADDER["draft"]["pixels"])
+DRAFT_STEPS = int(LADDER["draft"]["steps"])        # how a HyperFlow draft samples, the app's too
+DRAFT_SAMPLER = LADDER["draft"]["sampler"]
 REDRAW_LONG_SIDE = int(LADDER["redraw"]["long_side"])
 REDRAW_SIGMAS = str(LADDER["redraw"]["sigmas"])
 TIERS = {tier["id"]: tier for tier in LADDER["tiers"]}
@@ -73,7 +75,8 @@ def first_sigma():
 def adopt(formats, size_choices, profiles, qualities, draft_name):
     """Puts the ladder into the editor's own tables (one hook in project.py, after its profiles):
     a final comes out at the 2K size, every family redraws over the ladder's sigmas, the realism LoRA joins only in
-    the redraw (so a fresh final's first pass is its draft's), and the size menus offer the ladder alone. Older
+    the redraw (so a fresh final's first pass is its draft's), HyperFlow samples the ladder's draft steps and sampler
+    (the ladder's draft takes the final's steps, project.py hook), and the size menus offer the ladder alone. Older
     projects that chose another size fall back to these (project.size_name). The draft size of old takes without a
     recorded size (formats[...]["draft"], ["final"]) is left as it was, so they still measure right."""
     for shape in formats:
@@ -82,6 +85,9 @@ def adopt(formats, size_choices, profiles, qualities, draft_name):
     size_choices["final"] = ("full",)
     for profile in profiles.values():
         profile["refine_sigmas"] = REDRAW_SIGMAS
+    if "hyperflow" in profiles:
+        profiles["hyperflow"]["steps"]["final"] = DRAFT_STEPS
+        profiles["hyperflow"]["sampler"] = DRAFT_SAMPLER
     if qualities.get("final", {}).get("lora"):
         qualities["final"]["lora_start_sigma"] = first_sigma()
 

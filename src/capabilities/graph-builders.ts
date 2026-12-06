@@ -6,6 +6,7 @@ import type {ApiGraph} from "../workflow/build";
 import type {CapabilityManifestV2, Invocation} from "./types";
 import {buildHyperflowFirstLastFinish, buildHyperflowQuality, selectHyperflowTextFinish, type HyperflowQuality} from "./hyperflow-quality";
 import {h3Frames} from "./timing";
+import {buildPiQuality, fitPiStart, type PiQuality} from "./pi-quality";
 
 export type GraphBuilderContext = {
   manifest: Pick<CapabilityManifestV2, "inputs">;
@@ -63,6 +64,9 @@ export const GRAPH_BUILDERS = {
   hyperflow_text_finish_v1: (graph, {values}) => selectHyperflowTextFinish(h3FrameGrid(graph), values.quality === "hd-upscale" ? "hd-upscale" : "upscale"),
   hyperflow_first_last_v1: graph => h3FrameGrid(graph),
   hyperflow_first_last_finish_v1: (graph, {values}) => buildHyperflowFirstLastFinish(h3FrameGrid(graph), String(values.quality ?? "hd-upscale") as "upscale" | "hd-upscale"),
+  /** pi-H3 picture to video on the ladder: the start picture cut to the shape, then the draft, or the draft drawn again
+   *  at 2K by pi itself (pi-quality.ts). */
+  pi_picture_v1: (graph, {values}) => buildPiQuality(fitPiStart(graph), String(values.quality ?? "normal") as PiQuality),
 } satisfies Record<string, GraphBuilder>;
 
 export type GraphBuilderId = keyof typeof GRAPH_BUILDERS;

@@ -692,6 +692,9 @@ def apply(editor):
     # CreativeField: the one H3 sound clean-up (app and Film Studio), read by cf_audio.py
     shutil.copyfile(os.path.join(HERE, "..", "..", "native-workflows", "h3-audio-polish.json"),
                     os.path.join(editor, "editor", "cf-workflows", "h3-audio-polish.json"))
+    # CreativeField: the one picture finish per clip, toe hold and Cinema Clean (app and Film Studio), read by cf_finish.py
+    shutil.copyfile(os.path.join(HERE, "..", "..", "native-workflows", "video-finish.json"),
+                    os.path.join(editor, "editor", "cf-workflows", "video-finish.json"))
     # CreativeField: the one video ladder (app and Film Studio), read by cf_ladder.py
     shutil.copyfile(os.path.join(HERE, "..", "..", "native-workflows", "video-tiers.json"),
                     os.path.join(editor, "editor", "cf-workflows", "video-tiers.json"))

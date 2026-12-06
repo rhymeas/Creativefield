@@ -31,10 +31,11 @@ const expected: Record<string,string> = {
 };
 
 /** Node 7 may be plain Euler or the EasyFix re-noise sampler. The flash create workflows sample natively in two passes
- * (IDEA-2466): node 10a runs euler ancestral on the first two sigmas, node 10 (SamplerCustom) runs SamplerLCM on the
- * rest; 7s splits the sigmas, 7n is the empty negative, 7l the LCM sampler. Every reader of node 10 is unchanged.
- * Image to video runs plain euler on both passes over the 8-step schedule instead (2026-11-22, DOC-2495): sharper faces,
- * no teal flash in the first frames, about 3 s more; 7l stays in its template unused. */
+ * (IDEA-2466): node 10a runs the first two sigmas, node 10 (SamplerCustom) the rest; 7s splits the sigmas, 7n is the
+ * empty negative. Every reader of node 10 is unchanged. Both passes sample node 7, plain euler, over the ladder's 6
+ * steps (native-workflows/video-tiers.json draft.steps/sampler, which the Film Studio reads too): it won the blind A/Bs
+ * of 2026-12-06 against SamplerLCM re-noise 0.95 on passes 3+ and against 8 steps. 7l (SamplerLCM) stays in
+ * the templates unused. */
 const SAMPLER_CLASSES = new Set(["KSamplerSelect", "H3ImageSampler"]);
 const PASS_CLASSES = new Set(["SamplerCustomAdvanced", "SamplerCustom"]);
 const NATIVE_PASS: Record<string,string> = {"7s":"SplitSigmas", "7n":"ConditioningZeroOut", "7l":"SamplerLCM", "10a":"SamplerCustomAdvanced"};

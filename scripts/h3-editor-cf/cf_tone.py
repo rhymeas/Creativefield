@@ -6,11 +6,22 @@ pure black against 1.1 % for app renders. Each finished take is measured on a fe
 re-encoded with the same toe-only curve in 16-bit RGB: black stays dark, shadow detail and dark colours come back,
 mid-tones and highlights stay as made. Sound is copied. A take that is already open is left alone, and so are
 upscales and notes renders of a take that was opened, so the curve is never applied twice.
+
+Then every take gets the app's per-clip finish (cf_finish.py,): the toe hold keeps later frames from sinking
+below the opening, and Cinema Clean takes out shimmer. The curve has to come first: Film Studio takes are crushed from
+their first frame (16-31 % pure black on 2026-12-06, output/experiments/video-ladder/finishq), and the hold alone only
+lifts frames that sink below the opening, so it left them at 16-30 %; the app opens its start picture before the video
+for the same reason (server/still-tone.ts).
 """
 import asyncio
 import os
 
 import numpy as np
+
+try:
+    from . import cf_finish
+except ImportError:
+    import cf_finish
 
 CURVE = "format=gbrp16le,curves=master='0/0.035 0.08/0.11 0.25/0.265 0.5/0.5 0.75/0.75 1/1'"   # = STILL_TONE_FILTER
 BLACK_LUMA = 15
@@ -41,24 +52,44 @@ def wanted(job):
     return job.get("quality") != "upscale" and not job.get("upscaled") and not job.get("cf_hold_toned")
 
 
+async def open_take(path):
+    """The shadow curve on a crushed take, in place. Returns the black share it had, else None."""
+    share = await black_share(path)
+    if share < CRUSHED_BLACK_SHARE:
+        return None
+    temporary = os.path.splitext(path)[0] + ".tone.mp4"
+    try:
+        await _run(["ffmpeg", "-y", "-v", "error", "-i", path, "-map", "0:v:0", "-map", "0:a?", "-vf", CURVE + ",format=yuv420p",
+                    "-c:v", "libx264", "-crf", "12", "-preset", "medium", "-color_range", "tv", "-c:a", "copy",
+                    "-movflags", "+faststart", temporary])
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.remove(temporary)
+    return round(share, 4)
+
+
+async def finish_take(path):
+    """The app's toe hold and Cinema Clean, in place. Returns {"lift": 1/255, "held": bool, "frames": n}."""
+    temporary = os.path.splitext(path)[0] + ".finish.mp4"
+    try:
+        result = await asyncio.to_thread(cf_finish.finish_file, path, temporary)
+        os.replace(temporary, path)
+        return result
+    finally:
+        if os.path.exists(temporary):
+            os.remove(temporary)
+
+
 async def tone_take(path, job):
-    """Open a crushed take in place. Returns the black share it had when it was opened, else None."""
+    """Opens a crushed take, then finishes it the app's way. Returns what was done ({"black": share or None,
+    "finish": {...}}), else None. A failed step keeps the take as it was after the step before."""
     if not wanted(job):
         return None
-    try:
-        share = await black_share(path)
-        if share < CRUSHED_BLACK_SHARE:
-            return None
-        temporary = os.path.splitext(path)[0] + ".tone.mp4"
+    done = {}
+    for key, step in (("black", open_take), ("finish", finish_take)):
         try:
-            await _run(["ffmpeg", "-y", "-v", "error", "-i", path, "-map", "0:v:0", "-map", "0:a?", "-vf", CURVE + ",format=yuv420p",
-                        "-c:v", "libx264", "-crf", "12", "-preset", "medium", "-color_range", "tv", "-c:a", "copy",
-                        "-movflags", "+faststart", temporary])
-            os.replace(temporary, path)
-        finally:
-            if os.path.exists(temporary):
-                os.remove(temporary)
-        return round(share, 4)
-    except Exception as error:   # a failed tone pass keeps the take as made
-        print("[CreativeField] tone pass skipped for %s: %s" % (os.path.basename(path), error))
-        return None
+            done[key] = await step(path)
+        except Exception as error:   # a failed pass keeps the take as made
+            print("[CreativeField] %s pass skipped for %s: %s" % (key, os.path.basename(path), error))
+    return done if done.get("black") or done.get("finish") else None
