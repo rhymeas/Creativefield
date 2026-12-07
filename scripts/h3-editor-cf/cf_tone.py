@@ -23,9 +23,10 @@ try:
 except ImportError:
     import cf_finish
 
-CURVE = "format=gbrp16le,curves=master='0/0.035 0.08/0.11 0.25/0.265 0.5/0.5 0.75/0.75 1/1'"   # = STILL_TONE_FILTER
-BLACK_LUMA = 15
-CRUSHED_BLACK_SHARE = 0.015
+_OPEN = cf_finish.config()["open"]   # native-workflows/video-finish.json, shared with the app (server/video-toe-hold.ts)
+CURVE = cf_finish.open_filter()      # the points of the approved still curve (server/still-tone.ts)
+BLACK_LUMA = _OPEN["black_luma"]
+CRUSHED_BLACK_SHARE = _OPEN["crushed_share"]
 
 
 async def _run(args, capture=False):
@@ -38,8 +39,9 @@ async def _run(args, capture=False):
 
 
 async def black_share(path):
-    """Share of pure-black pixels over one frame a second, from 512 px wide grey copies."""
-    out = await _run(["ffmpeg", "-v", "error", "-i", path, "-vf", "select='not(mod(n\\,24))',scale=512:-2,format=gray",
+    """Share of pure-black pixels over one frame a second, from small grey copies (server/video-toe-hold.ts blackShare)."""
+    view = "select='not(mod(n\\,%d))',scale=%d:-2,format=gray" % (_OPEN["every_frames"], _OPEN["measure_width"])
+    out = await _run(["ffmpeg", "-v", "error", "-i", path, "-vf", view,
                       "-fps_mode", "passthrough", "-f", "rawvideo", "-"], capture=True)
     gray = np.frombuffer(out, np.uint8)
     return float((gray <= BLACK_LUMA).mean()) if gray.size else 0.0

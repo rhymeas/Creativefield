@@ -21,7 +21,8 @@ import {ffmpegPath, probeMedia, runTool, streamsOfType} from "./audio-processing
  *  A clip whose toe never sinks is left untouched (no re-encode). */
 
 /** Every number below comes from native-workflows/video-finish.json, which the Film Studio reads too (cf_tone.py). */
-type VideoFinish = {toe: {quantiles: number[]; reference_frames: number; smooth_radius: number; min_lift_255: number; measure_width: number; still_cap: Array<[number, number]>};
+type VideoFinish = {open: {curve: Array<[number, number]>; black_luma: number; crushed_share: number; measure_width: number; every_frames: number};
+  toe: {quantiles: number[]; reference_frames: number; smooth_radius: number; min_lift_255: number; measure_width: number; still_cap: Array<[number, number]>};
   cinema_clean: string; exact_sws: string; encode: {nvenc: string[]; libx264: string[]}};
 export const VIDEO_FINISH: VideoFinish = JSON.parse(readFileSync(path.resolve("native-workflows", "video-finish.json"), "utf8"));
 export const TOE_QUANTILES: readonly number[] = VIDEO_FINISH.toe.quantiles;
@@ -31,6 +32,28 @@ export const REFERENCE_FRAMES = VIDEO_FINISH.toe.reference_frames;
 export const SMOOTH_RADIUS = VIDEO_FINISH.toe.smooth_radius;
 /** A clip is re-encoded only when some frame is lifted by at least this much (1.5 of 255). */
 export const MIN_LIFT = VIDEO_FINISH.toe.min_lift_255 / 255;
+/** The shadow curve a crushed H3 clip gets before the hold (user 2026-12-06: "as long the end result is natural"): H3
+ *  renders start crushed (2-21 % pure black), and the hold only lifts frames that sink below the opening. The points of
+ *  the approved still curve (server/still-tone.ts), as an ffmpeg filter on 16-bit RGB; cf_tone.py opens Film Studio
+ *  takes with the same filter (cf_finish.open_filter). */
+export const OPEN_FILTER = `format=gbrp16le,curves=master='${VIDEO_FINISH.open.curve.map(([x, y]) => `${x}/${y}`).join(" ")}'`;
+/** A clip is opened when at least this share of its pixels is pure black (luma <= black_luma of 255). */
+export const CRUSHED_SHARE = VIDEO_FINISH.open.crushed_share;
+
+/** Share of pure-black pixels over one frame in every_frames, from small grey copies (cf_tone.py black_share). */
+export async function blackShare(source: string): Promise<number> {
+  const o = VIDEO_FINISH.open;
+  const raw = await new Promise<Buffer>((resolve, reject) => {
+    const ff = spawn(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-nostdin", "-i", source, "-map", "0:v:0",
+      "-vf", `select='not(mod(n\\,${o.every_frames}))',scale=${o.measure_width}:-2,format=gray`, "-fps_mode", "passthrough", "-f", "rawvideo", "-"], {windowsHide: true});
+    const chunks: Buffer[] = []; (ff.stdout as NodeJS.EventEmitter).on("data", (chunk: Buffer) => chunks.push(chunk));
+    ff.on("error", reject); ff.on("close", code => code === 0 ? resolve(Buffer.concat(chunks)) : reject(new Error(`ffmpeg black share exited ${code}`)));
+  });
+  let black = 0;
+  for (const value of raw) if (value <= o.black_luma) black++;
+  return raw.length ? black / raw.length : 0;
+}
+
 /** The approved still and Film Studio curve (server/still-tone.ts): the most the hold lifts. */
 const STILL_CAP = VIDEO_FINISH.toe.still_cap;
 
@@ -118,11 +141,12 @@ export async function measureClipToes(source: string): Promise<number[][]> {
   return measureToes(source, await videoStream(source));
 }
 
-async function measureToes(source: string, info: VideoStream): Promise<number[][]> {
+/** `opened`: measure the picture after the open curve, as the pass will see it. */
+async function measureToes(source: string, info: VideoStream, opened = false): Promise<number[][]> {
   const width = VIDEO_FINISH.toe.measure_width;
   const height = 2 * Math.round(info.height * width / info.width / 2);
   const raw = await new Promise<Buffer>((resolve, reject) => {
-    const ff = spawn(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-nostdin", "-i", source, "-map", "0:v:0", "-vf", `scale=${width}:${height}:flags=area,format=rgb24`, "-f", "rawvideo", "-"], {windowsHide: true});
+    const ff = spawn(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-nostdin", "-i", source, "-map", "0:v:0", "-vf", `${opened ? `scale=flags=${EXACT_SWS},${OPEN_FILTER},` : ""}scale=${width}:${height}:flags=area,format=rgb24`, "-f", "rawvideo", "-"], {windowsHide: true});
     const chunks: Buffer[] = []; (ff.stdout as NodeJS.EventEmitter).on("data", (chunk: Buffer) => chunks.push(chunk));
     ff.on("error", reject); ff.on("close", code => code === 0 ? resolve(Buffer.concat(chunks)) : reject(new Error(`ffmpeg measure exited ${code}`)));
   });
@@ -168,12 +192,12 @@ async function finishEncoderArgs(info: VideoStream, cinemaClean?: boolean): Prom
 }
 
 /** Re-encode directly with Cinema Clean in one FFmpeg process when no per-frame RGB LUT or eye step is needed. */
-async function applyCinemaCleanDirect(source: string, output: string, info: VideoStream) {
+async function applyCinemaCleanDirect(source: string, output: string, info: VideoStream, opened = false) {
   const codec = await finishEncoderArgs(info, true);
   await runTool(ffmpegPath(), [
     "-hide_banner", "-loglevel", "error", "-y", "-nostdin", "-i", source,
     "-map", "0:v:0", "-map", "0:a?", ...codec,
-    "-vf", `${CINEMA_CLEAN_FILTER},scale=flags=${EXACT_SWS},format=yuv420p`,
+    "-vf", `${opened ? `scale=flags=${EXACT_SWS},${OPEN_FILTER},` : ""}${CINEMA_CLEAN_FILTER},scale=flags=${EXACT_SWS},format=yuv420p`,
     "-pix_fmt", "yuv420p", "-color_range", "tv", "-c:a", "copy", "-movflags", "+faststart", output,
   ], undefined, 120000);
 }
@@ -183,12 +207,12 @@ export type FrameStep = (pixels: Uint16Array, width: number, height: number, ind
 
 /** Re-encode with one curve per frame (none: the picture keeps its tone) and an optional step per frame: decode to
  *  16-bit RGB, map, step, encode; every sound stream copied. */
-async function applyCurves(source: string, output: string, info: VideoStream, curves: Array<Array<[number, number]>> | undefined, step?: FrameStep, cinemaClean?: boolean) {
+async function applyCurves(source: string, output: string, info: VideoStream, curves: Array<Array<[number, number]>> | undefined, step?: FrameStep, cinemaClean?: boolean, opened = false) {
   const rate = typeof info.frameRate === "string" && /^\d+(\/\d+)?$/.test(info.frameRate) ? info.frameRate
     : String(typeof info.frameRate === "number" && Number.isFinite(info.frameRate) && info.frameRate > 0 ? info.frameRate : 24);
   const codec = await finishEncoderArgs(info, cinemaClean);
   const vf = cinemaClean ? `${CINEMA_CLEAN_FILTER},scale=flags=${EXACT_SWS},format=yuv420p` : `scale=flags=${EXACT_SWS},format=yuv420p`;
-  const decode = spawn(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-nostdin", "-i", source, "-map", "0:v:0", "-vf", `scale=flags=${EXACT_SWS},format=rgb48le`, "-f", "rawvideo", "-"], {windowsHide: true});
+  const decode = spawn(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-nostdin", "-i", source, "-map", "0:v:0", "-vf", `scale=flags=${EXACT_SWS},${opened ? `${OPEN_FILTER},` : ""}format=rgb48le`, "-f", "rawvideo", "-"], {windowsHide: true});
   const encode = spawn(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb48le", "-s", `${info.width}x${info.height}`, "-r", rate, "-i", "-",
     "-i", source, "-map", "0:v:0", "-map", "1:a?", ...codec, "-vf", vf, "-pix_fmt", "yuv420p", "-color_range", "tv", "-c:a", "copy", "-movflags", "+faststart", output], {windowsHide: true});
   const frameBytes = info.width * info.height * 6;
@@ -221,29 +245,35 @@ async function applyCurves(source: string, output: string, info: VideoStream, cu
   await done;
 }
 
-export type ToeHold = {applied: boolean; cinemaClean?: boolean; largestLift: number; frames: number};
+/** `opened`: the clip's pure-black share before the open curve, when it was opened. */
+export type ToeHold = {applied: boolean; cinemaClean?: boolean; largestLift: number; frames: number; opened?: number};
 
 /** Writes a held copy of a clip whose toe sinks and hands it to `use`; a clip that holds its toe is left alone.
  *  `holdToe: false` skips the hold; `step` changes every frame in the same pass (and makes the pass run);
  *  `cinemaClean: true` adds temporal de-shimmer, subtle Cinema OLPF softness, deband and hardware NVENC encoding.
+ *  `open: true` first lays the open curve over a crushed clip (blackShare >= CRUSHED_SHARE), in the same pass; the toe
+ *  is then measured on the opened picture, so toes measured earlier on the clip as made are not used.
  *  A step still being found (a promise) is found while the toe is measured. `info` (the caller's probe of this clip)
  *  and `toes` (measured earlier on the same frames; undefined means measure here) save a probe and a decode. */
 export async function withToeHeldVideo<T>(source: string, use: (file: string) => Promise<T>,
-  o: {holdToe?: boolean; cinemaClean?: boolean; step?: FrameStep | Promise<FrameStep | undefined>; info?: VideoStream; toes?: Promise<number[][] | undefined>} = {}): Promise<{hold: ToeHold; result?: T}> {
+  o: {holdToe?: boolean; cinemaClean?: boolean; open?: boolean; step?: FrameStep | Promise<FrameStep | undefined>; info?: VideoStream; toes?: Promise<number[][] | undefined>} = {}): Promise<{hold: ToeHold; result?: T}> {
   const info = o.info ?? await videoStream(source);
-  const measured = o.holdToe === false ? [] : Promise.resolve(o.toes).catch(() => undefined).then(toes => toes ?? measureToes(source, info));
+  const share = o.open ? await blackShare(source) : 0, opened = o.open === true && share >= CRUSHED_SHARE;
+  const measured = o.holdToe === false ? [] : opened ? measureToes(source, info, true)
+    : Promise.resolve(o.toes).catch(() => undefined).then(toes => toes ?? measureToes(source, info));
   const [toes, step] = await Promise.all([measured, o.step]);
   const curves = toes.length > REFERENCE_FRAMES ? toeCurves(toes) : undefined, lift = curves ? largestLift(curves) : 0;
   const cinemaClean = !!o.cinemaClean;
-  const hold: ToeHold = {applied: lift >= MIN_LIFT, ...(cinemaClean ? {cinemaClean: true} : {}), largestLift: Math.round(lift * 2550) / 10, frames: toes.length};
-  if (!hold.applied && !step && !cinemaClean) return {hold};
+  const hold: ToeHold = {applied: lift >= MIN_LIFT, ...(cinemaClean ? {cinemaClean: true} : {}), largestLift: Math.round(lift * 2550) / 10, frames: toes.length,
+    ...(opened ? {opened: Math.round(share * 10000) / 10000} : {})};
+  if (!hold.applied && !step && !cinemaClean && !opened) return {hold};
   const folder = await mkdtemp(join(dirname(source), ".toe-hold-"));
   const output = join(folder, "held.mp4");
   try {
     if (!hold.applied && !step && cinemaClean) {
-      await applyCinemaCleanDirect(source, output, info);
+      await applyCinemaCleanDirect(source, output, info, opened);
     } else {
-      await applyCurves(source, output, info, hold.applied ? curves : undefined, step, cinemaClean);
+      await applyCurves(source, output, info, hold.applied ? curves : undefined, step, cinemaClean, opened);
     }
     await runTool(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-nostdin", "-i", output, "-f", "null", "-"], undefined, 60000);
     return {hold, result: await use(output)};

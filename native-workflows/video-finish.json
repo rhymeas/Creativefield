@@ -1,5 +1,12 @@
 {
-  "_comment": "One picture finish for every H3 clip (CONVE-2707,,): the app's per-clip finish (server/video-toe-hold.ts through server/video-finish.ts) and every Film Studio take (scripts/h3-editor-cf/cf_tone.py, copied beside the editor by apply.py). toe: the hold that keeps the opening's soft shadows when later frames sink into crushed black (the reference is the median toe of the first reference_frames, each frame's curve is smoothed over +-smooth_radius frames, never lifted above still_cap, applied only when some frame rises by min_lift_255 of 255). cinema_clean: Cinema OLPF roll-off, 5-frame adaptive de-shimmer, 16-bit deband and micro-grain. exact_sws: the rounding that keeps a YUV/RGB round trip from deepening the toe. test/video-finish-shared.test.ts fails when either side keeps its own copy.",
+  "_comment": "One picture finish for every H3 clip (CONVE-2707,,): the app's per-clip finish (server/video-toe-hold.ts through server/video-finish.ts) and every Film Studio take (scripts/h3-editor-cf/cf_tone.py, copied beside the editor by apply.py). open: the shadow curve a crushed clip gets first (H3 renders start crushed: 2-21 % pure black on 2026-12-06), applied when at least crushed_share of the pixels are at or below black_luma of 255, measured on one frame in every_frames at measure_width px; the same points as the approved still curve (server/still-tone.ts); never on an upscale of a finished clip, which was opened already. toe: the hold that keeps the opening's soft shadows when later frames sink into crushed black (the reference is the median toe of the first reference_frames, each frame's curve is smoothed over +-smooth_radius frames, never lifted above still_cap, applied only when some frame rises by min_lift_255 of 255). cinema_clean: Cinema OLPF roll-off, 5-frame adaptive de-shimmer, 16-bit deband and micro-grain. exact_sws: the rounding that keeps a YUV/RGB round trip from deepening the toe. test/video-finish-shared.test.ts fails when either side keeps its own copy.",
+  "open": {
+    "curve": [[0, 0.035], [0.08, 0.11], [0.25, 0.265], [0.5, 0.5], [0.75, 0.75], [1, 1]],
+    "black_luma": 15,
+    "crushed_share": 0.015,
+    "measure_width": 512,
+    "every_frames": 24
+  },
   "toe": {
     "quantiles": [0.0025, 0.005, 0.01, 0.02, 0.04, 0.08, 0.12],
     "reference_frames": 12,

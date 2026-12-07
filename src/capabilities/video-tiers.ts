@@ -47,10 +47,10 @@ export function tierSize(manifest:TierManifest,shape:Size,tier:VideoTier):Size{
 }
 /** A workflow with "videoLadder": true gets the ladder's draft size of each of its shapes as '<shape>-preview', so
  *  the draft sizes live only in native-workflows/video-tiers.json. Applied where packs are loaded (server/catalogue.ts). */
-export function withLadderSizes<M extends {videoLadder?:true;resolutions?:Record<string,Size>}>(manifest:M):M{
+export function withLadderSizes<M extends {videoLadder?:true;engine?:string;resolutions?:Record<string,Size>}>(manifest:M):M{
   if(!manifest.videoLadder||!manifest.resolutions)return manifest;
   const resolutions={...manifest.resolutions};
-  for(const [key,size] of Object.entries(manifest.resolutions))if(!isPreview(key))resolutions[`${key}-preview`]=draftSize(size);
+  for(const [key,size] of Object.entries(manifest.resolutions))if(!isPreview(key))resolutions[`${key}-preview`]=draftSize(size,manifest.engine);
   return {...manifest,resolutions};
 }
 

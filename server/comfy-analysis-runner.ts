@@ -18,6 +18,15 @@ export const DEFAULT_COMFY_ORIGIN = "http://127.0.0.1:8188";
 /** How long a batch may wait for all of its prompts. */
 export const DEFAULT_BATCH_TIMEOUT_MS = 180_000;
 export const DEFAULT_POLL_INTERVAL_MS = 250;
+/** How often a waiting batch looks whether its prompts still wait behind other work (waitAll). */
+export const QUEUE_READ_MS = 5_000;
+/** The longest a batch waits in all, queue included: the run watch's 3-hour limit (AGENTS.md, nothing stays stuck). */
+export const QUEUE_WAIT_LIMIT_MS = 3 * 60 * 60_000;
+
+/** True while none of our prompts runs, someone else's does, and ours are all still in the queue. */
+export function waitsBehindOthers(queue: QueueState, ours: readonly string[]): boolean {
+  return queue.running.length > 0 && !queue.running.some((id) => ours.includes(id)) && ours.every((id) => queue.pending.includes(id));
+}
 
 export function comfyOrigin(env: NodeJS.ProcessEnv = process.env): string {
   const raw = env.COMFYFIELD_ANALYSIS_COMFY_ORIGIN || env.COMFY_ORIGIN || DEFAULT_COMFY_ORIGIN;
@@ -263,9 +272,13 @@ export class ComfyAnalysisClient {
    * Poll until every prompt has a history entry (or the timeout/cancel fires).
    * Returns the executions in the input order; failed prompts carry a message.
    */
-  async waitAll(promptIds: string[], options: {timeoutMs?: number; signal?: AbortSignal} = {}): Promise<ComfyPromptExecution[]> {
-    const timeoutMs = options.timeoutMs ?? this.defaultTimeoutMs;
-    const deadline = Date.now() + timeoutMs;
+  async waitAll(promptIds: string[], options: {timeoutMs?: number; signal?: AbortSignal; queueLimitMs?: number} = {}): Promise<ComfyPromptExecution[]> {
+    const timeoutMs = options.timeoutMs ?? this.defaultTimeoutMs, queueLimitMs = options.queueLimitMs ?? QUEUE_WAIT_LIMIT_MS;
+    /* The clock runs from the last moment our prompts still waited behind someone else's work: a GPU busy with other
+       renders is not a stall. A Keep face pass queued behind three video renders timed out after 10 minutes without
+       having started ( step 7, 2026-12-06). The whole wait still ends after queueLimitMs, so nothing stays stuck. */
+    const begun = Date.now();
+    let clockFrom = begun, nextQueueRead = begun + QUEUE_READ_MS;
     const results = new Map<string, ComfyPromptExecution>();
     let remaining = promptIds.filter((id) => !results.has(id));
     while (remaining.length) {
@@ -279,7 +292,13 @@ export class ComfyAnalysisClient {
       }
       remaining = promptIds.filter((id) => !results.has(id));
       if (!remaining.length) break;
-      if (Date.now() >= deadline) {
+      const now = Date.now();
+      if (now >= nextQueueRead || now - clockFrom >= timeoutMs) {
+        nextQueueRead = now + QUEUE_READ_MS;
+        const queue = await this.queueState().catch(() => undefined);
+        if (queue && waitsBehindOthers(queue, remaining)) clockFrom = now;
+      }
+      if (now - clockFrom >= timeoutMs || now - begun >= queueLimitMs) {
         await this.cancel(remaining);
         throw new Error(`ComfyUI batch timed out after ${Math.round(timeoutMs / 1000)} s; ${remaining.length} prompt(s) still pending`);
       }
@@ -288,7 +307,9 @@ export class ComfyAnalysisClient {
     return promptIds.map((id) => results.get(id)!);
   }
 
-  /** Cancel pending prompts (and interrupt the running one so the GPU frees for the next batch). */
+  /** Cancel our pending prompts and interrupt ours if it is the one running. Only ever our own: a bare /interrupt stops
+   *  whatever runs, and a Keep face pass that gave up killed another person's video render that way ( step 7,
+   *  2026-12-06). ComfyUI's /interrupt with a prompt_id stops that prompt only, and only while it runs. */
   async cancel(promptIds: string[]): Promise<void> {
     if (!promptIds.length) return;
     await this.json("/queue", {
@@ -296,7 +317,9 @@ export class ComfyAnalysisClient {
       headers: {"content-type": "application/json"},
       body: JSON.stringify({delete: promptIds}),
     }).catch(() => undefined);
-    await this.json("/interrupt", {method: "POST", headers: {"content-type": "application/json"}, body: "{}"}).catch(() => undefined);
+    for (const promptId of promptIds) {
+      await this.json("/interrupt", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({prompt_id: promptId})}).catch(() => undefined);
+    }
   }
 
   /** Download one saved file from /view. */

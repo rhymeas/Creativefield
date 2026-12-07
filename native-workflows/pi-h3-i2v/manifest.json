@@ -206,28 +206,11 @@
           "instructions": "Add the pi-H3 1.5 four-step DWD adapter (INT8 ConvRot) to the LoRA folder."
         },
         {
-          "id": "model:encoder-4b",
+          "id": "model:encoder-32b-int4hybrid",
           "kind": "model",
-          "name": "qwen3vl_4b_int8_convrot.safetensors",
+          "name": "qwen3vl_32b_minimax_h3_int4hybrid_convrot.safetensors",
           "location": "text_encoders",
-          "version": "sha256:32de113cbf8282b02cbff0794b637b9d6676da09314a1db5a30bcea9bf4ee01c",
-          "source": "https://huggingface.co/Comfy-Org/Krea-2/blob/main/text_encoders/qwen3vl_4b_int8_convrot.safetensors",
-          "instructions": "Add the Qwen3-VL-4B text encoder (4.9 GB, Apache-2.0). It must be the VL model. It is the ladder's encoder (video-tiers.json); on pi it drew the same pictures as the 32B int4hybrid (A/B 2026-12-06, step 5)."
-        },
-        {
-          "id": "model:clipproj-4b",
-          "kind": "model",
-          "name": "mmh3-4b-ClipProj-celeb-mlp.safetensors",
-          "location": "clip_projections",
-          "version": "sha256:275b389991276532d969dbb32f91ce67e170549873e61819cfec52a770660699",
-          "source": "https://huggingface.co/NicoLab28/ClipProj-MiniMax-H3/blob/main/mmh3-4b-ClipProj-celeb-mlp.safetensors",
-          "instructions": "Add the 4B ClipProj projection (304 MB, MIT; the author calls it a research proof of concept)."
-        },
-        {
-          "id": "node:ClipProjLoader",
-          "kind": "node",
-          "name": "ClipProjLoader",
-          "instructions": "Install ComfyUI-ClipProj (github.com/nicolab28/ComfyUI-ClipProj, MIT; reviewed at commit c01ba8f, version 0.1.13). No Python packages needed."
+          "instructions": "Add the Qwen3-VL-32B MiniMax H3 text encoder in INT4 hybrid (15 GB); without it the worker takes the next file in h3-text-encoders.json. pi-H3 draws with it as first set up: the user picked that over the 4B ClipProj on the café A/B (2026-12-06,)."
         },
         {
           "id": "model:latent-upscaler",

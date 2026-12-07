@@ -15,6 +15,11 @@ export const isH3VideoResult = (manifest: Pick<CapabilityManifestV2, "id" | "gen
  *  the video upscalers: a source clip that sinks into black keeps sinking through the upscale, user 2026-12-04). */
 export const holdsVideoToe = (manifest: Pick<CapabilityManifestV2, "id" | "generatesAudio" | "videoTone">) => isH3VideoResult(manifest) || manifest.videoTone === "hold_toe";
 
+/** A pack whose crushed clips get the open curve first (video-finish.json open): H3 renders, which start crushed. Not the
+ *  video upscalers: their source is a finished clip that was opened already, and opening twice turned a take milky
+ *  (Film Studio, 2026-11-27: 23.6 -> 3.4 % pure black). */
+export const opensShadows = (manifest: Pick<CapabilityManifestV2, "id" | "generatesAudio">) => isH3VideoResult(manifest);
+
 /** A pack whose clips get Cinema Clean motion de-shimmer, subtle OLPF softness and 16-bit deband in finishVideo. */
 export const cleansVideoMotion = (manifest: Pick<CapabilityManifestV2, "id" | "generatesAudio" | "videoTone">) => holdsVideoToe(manifest);
 
@@ -52,6 +57,7 @@ export const toesFit = (toes: number[][] | undefined, clip: unknown): toes is nu
 
 /** The finishing steps of a finished clip made on this computer, in order; returns the file the asset is made from.
  *  1. Toe hold (video-toe-hold.ts), H3 packs and videoTone "hold_toe": shadows that sink back into black over the clip are held at the opening's.
+ *     An H3 clip that starts crushed is opened first by the approved shadow curve, in the same pass (opensShadows).
  *     Eye detail (video-eye-detail.ts), videoEyes "detail": in the same pass, searched by a ComfyUI on this computer (`comfyOrigins`).
  *  2. Sound polish (h3-audio-polish.ts), H3 packs only: a cleaned track first, the original kept as track 2.
  *  A clip stitched from a far-face crop skips both: it carries its source clip's picture tone and sound.
@@ -80,7 +86,7 @@ export async function finishVideo(store: DiskStore, workspaceId: string, manifes
   const clip = last.metadata as Clip | undefined;
   const info = clip?.width && clip.height ? {width: clip.width, height: clip.height, frameRate: clip.frameRate} : undefined;
   const toes = o.early?.toes?.then(found => toesFit(found, clip) ? found : undefined);
-  const held = await withToeHeldVideo(filename, put, {holdToe, cinemaClean, step, info, toes}).catch(error => { console.warn(`[toe-hold] kept the clip as made: ${(error as Error).message}`); return undefined; });
+  const held = await withToeHeldVideo(filename, put, {holdToe, cinemaClean, open: opensShadows(manifest), step, info, toes}).catch(error => { console.warn(`[toe-hold] kept the clip as made: ${(error as Error).message}`); return undefined; });
   if (held) await swap(held.result, {...(holdToe ? {toeHold: held.hold} : {}), ...(cinemaClean ? {cinemaClean: true} : {}), ...(outlines ? {eyeDetail: {eyes: eyeCount, frames: outlines.frames, searchSeconds: search}} : {})});
   if (o.polishAudio && isH3VideoResult(manifest)) {
     const polished = await withPolishedH3Audio(filename, put).catch(() => undefined);

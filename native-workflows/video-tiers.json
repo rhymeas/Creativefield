@@ -7,7 +7,13 @@
     "pixels": 399360,
     "_steps": "How a HyperFlow draft samples, in the app (hyperflow-h3-flash-* templates: node 6 steps, node 7 the sampler of both passes) and the Film Studio (cf_ladder.adopt, the hyperflow profile). Plain euler on 6 steps won the blind A/Bs of 2026-12-06 (, output/experiments/video-ladder): against the app's euler 2 + LCM re-noise 0.95 it kept a cap logo intact where re-noise garbled it (2 of 2), against 8 steps it avoided a ghost horse (2 of 2) and ran 25-45 % faster; on the app's own model both changes were ties (mirror_ab.py).",
     "steps": 6,
-    "sampler": "euler"
+    "sampler": "euler",
+    "engines": {
+      "pi-h3": {
+        "_comment": "pi-H3 draws at the size it was first set up with, about 0.59 MP (1024x576, 768x768, 672x896), in one pass. The user picked exactly that (32B text model, 1024x576) over every ladder variant and over HyperFlow 2K on the café picture, same prompt and seed (output/cafe-pi-ab.mp4, cafe-pi-ab2.mp4; 2026-12-06,). At the shared 0.4 MP it smeared moving edges (lighthouse run 4e2b420b,); the official ~1 MP with the 4B text model lost the café pick.",
+        "pixels": 589824
+      }
+    }
   },
   "finish": {
     "_comment": "The 'upscale' Finish (not a tier): the tested 1.44x, and at least long_side on the long side.",
@@ -28,10 +34,18 @@
   "text_encoder": {
     "_comment": "The text encoder every ladder video is drawn with: the 4B Qwen3-VL through the ClipProj celeb projection. It won 5 of 6 blind judgements against the 32B int4hybrid (, 2026-12-05): it keeps the cast as described (outfit, hair, gaze). The app's ladder templates carry it (test/video-ladder.test.ts checks they match); the Film Studio puts it first (cf_ladder.adopt_encoder). A machine without it falls back to the 32B order in h3-text-encoders.json.",
     "clip_name": "qwen3vl_4b_int8_convrot.safetensors",
-    "projection": "mmh3-4b-ClipProj-celeb-mlp.safetensors"
+    "projection": "mmh3-4b-ClipProj-celeb-mlp.safetensors",
+    "engines": {
+      "pi-h3": {
+        "_comment": "pi-H3 draws with the 32B text model it was first set up with (CLIPLoader, type minimax; a machine without the hybrid takes the next file in h3-text-encoders.json). On the café A/B the 4B at the same size (F) lost to it (A), user 2026-12-06,.",
+        "class_type": "CLIPLoader",
+        "clip_name": "qwen3vl_32b_minimax_h3_int4hybrid_convrot.safetensors",
+        "type": "minimax"
+      }
+    }
   },
   "tiers": [
-    {"id": "draft", "label": "Draft 480p", "note": "Fast, to try the idea", "size": "preview", "finish": "normal"},
+    {"id": "draft", "label": "Draft", "note": "Fast, to try the idea (480p; pi-H3 draws at its own 576p)", "size": "preview", "finish": "normal"},
     {"id": "2k", "label": "2K", "note": "The draft drawn again at 2K", "size": "preview", "finish": "hd-upscale"},
     {"id": "4k", "label": "4K", "note": "The 2K drawing, upscaled", "size": "preview", "finish": "hd-upscale", "upscale": {"option": "fast", "scale": 2}}
   ]

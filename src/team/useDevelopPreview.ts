@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { request, workspacePath, type Run } from "./api";
 import { DEVELOP_LIVE_STATES } from "./develop-state";
+import { takePreviewStream } from "./preview-streams";
 
 export type DevelopPreview = {
   active: boolean;
@@ -54,7 +55,14 @@ export function useDevelopPreview(workspaceId: string, run: Pick<Run, "id" | "st
       void poll();
     };
 
-    if (live && typeof EventSource !== "undefined") {
+    /* A stream only while a slot is free (preview-streams.ts): the rest poll, so requests never run out of connections. */
+    const release = live && typeof EventSource !== "undefined" ? takePreviewStream() : undefined;
+    const closeSource = () => {
+      source?.close();
+      source = null;
+      release?.();
+    };
+    if (release) {
       try {
         source = new EventSource(`/api/v1${workspacePath(workspaceId, `runs/${encodeURIComponent(runId)}/develop/stream`)}`, {
           withCredentials: true,
@@ -64,24 +72,18 @@ export function useDevelopPreview(workspaceId: string, run: Pick<Run, "id" | "st
           try {
             const next = JSON.parse((event as MessageEvent<string>).data) as DevelopPreview;
             setState({ workspaceId, runId, frame: next });
-            if (!next.active) {
-              source?.close();
-              source = null;
-            }
+            if (!next.active) closeSource();
           } catch {
             // ignore malformed frame and keep stream alive
           }
         });
-        source.addEventListener("access-denied", () => {
-          source?.close();
-          source = null;
-        });
+        source.addEventListener("access-denied", closeSource);
         source.onerror = () => {
-          source?.close();
-          source = null;
+          closeSource();
           if (!canceled && !timer) startPolling();
         };
       } catch {
+        closeSource();
         startPolling();
       }
     } else {
@@ -92,10 +94,7 @@ export function useDevelopPreview(workspaceId: string, run: Pick<Run, "id" | "st
       canceled = true;
       abort.abort();
       if (timer) clearTimeout(timer);
-      if (source) {
-        source.close();
-        source = null;
-      }
+      closeSource();
     };
   }, [workspaceId, runId, live, visible]);
 

@@ -21,8 +21,10 @@ export const redrawSigmasFor = (engine: string) => ENGINE_REDRAW[engine]?.sigmas
 export const scaleFor = (quality:string, width:number, height:number) => quality === "hd-upscale" ? hdFinishScale(width, height) : finishScale(width, height);
 /** Output size of a finish, on the grid. */
 export const finishSize = (width:number, height:number, scale:number) => ({width:GRID*Math.round(width*scale/GRID), height:GRID*Math.round(height*scale/GRID)});
-/** A draft's size for a shape: the ladder's draft pixels at that shape, each side on the grid (832x480 for 16:9). */
-export function draftSize(shape:{width:number;height:number}) {
-  const ratio = shape.width / shape.height, pixels = LADDER.draft.pixels;
+const ENGINE_DRAFT: Record<string, {pixels: number}> = LADDER.draft.engines;
+/** A draft's size for a shape: the ladder's draft pixels at that shape, each side on the grid (832x480 for 16:9); an
+ *  engine the ladder names drafts at its own pixels (pi-H3: 1024x576). */
+export function draftSize(shape:{width:number;height:number}, engine?:string) {
+  const ratio = shape.width / shape.height, pixels = (engine && ENGINE_DRAFT[engine]?.pixels) || LADDER.draft.pixels;
   return {width:GRID*Math.round(Math.sqrt(pixels*ratio)/GRID), height:GRID*Math.round(Math.sqrt(pixels/ratio)/GRID)};
 }

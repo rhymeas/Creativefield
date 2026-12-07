@@ -42,6 +42,12 @@ def _lerp(points, x):
     return points[-1][1]
 
 
+def open_filter(cfg=None):
+    """The shadow curve a crushed clip gets first, as an ffmpeg filter (server/video-toe-hold.ts openFilter)."""
+    points = " ".join("%s/%s" % (x, y) for x, y in (cfg or config())["open"]["curve"])
+    return "format=gbrp16le,curves=master='%s'" % points
+
+
 def still_cap(x, cfg):
     return max(x, _lerp(cfg["toe"]["still_cap"], x))
 
