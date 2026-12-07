@@ -10,6 +10,10 @@ fallback for tests. Nothing here may write a size or a sigma of its own.
                  Render final does it from the draft's kept latent (cf_fromdraft), a fresh final samples the draft's
                  size with the same steps first
     4K           the 2K final through the ladder's upscale step (the app's fast upscale pack)
+
+The ladder also has 1080p (that 2K redraw scaled down) and draws 2K natively on engines that proved it (pi-H3,
+video-tiers.json native). The Film Studio's engines have no native 2K yet, so its 2K is the ladder's fallback, the
+redraw above; it keeps that 2K as the master and its export makes the delivery size.
 """
 import json
 import math

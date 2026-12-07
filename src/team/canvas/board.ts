@@ -13,6 +13,7 @@ type Box={id:string;x:number;y:number;w:number;h:number;name?:string};
 export type MediaItem=Box&{kind:MediaKind;assetId:string;/** The run that made it, when a block made it. */runId?:string;prompt?:string;
   /** Runs sent from this picture itself (quick actions, Smart Dropper): their results land right of it. */runs?:string[];labels?:Record<string,string>;
   /** A 3D card's camera, projection, lens, zoom & lighting as last turned on the card: a picture block or pass export uses this view. */camera?:{azimuth:number;elevation:number;projection?:"perspective"|"orthographic";lens?:number;zoom?:number;lightAzimuth?:number;lightElevation?:number;lightPreset?:string};
+  /** A clip's position where it was last stopped (seconds, user 2026-12-07): a picture block it is wired into takes that frame. */at?:number;
   /** Material drops made on this picture, by run id: enough to send one again at another texture scale. */drops?:Record<string,DropRecord>};
 /** One material drop: the picture it changed (the picture or an earlier drop's result), the part, the material. */
 export type DropRecord={source:string;part:string;mask:string;/** Sent, its stitched result not landed yet: a board opened now finishes it (drop-resume.ts,). */stitching?:boolean;/** Crisp part mask at the patch size for client-side seamless stitching. */partMask?:string;object?:string;material:string;scale:number;light?:string;
@@ -115,6 +116,13 @@ export function removeItems(board:Board,ids:readonly string[]):Board{
     return {...item,runs:item.runs.filter(r=>!removedRuns.has(r))};
   });
   return {...board,items,edges:board.edges.filter(edge=>!gone.has(edge.from)&&!gone.has(edge.to))};
+}
+
+/** A text the person left empty when they stopped editing it is removed: an empty one shows only its "Text" placeholder
+ *  and is never meant to stay on the board. Notes are kept; an empty coloured note can be a placeholder on purpose. */
+export function dropEmptyText(board:Board,id:string):Board{
+  const item=itemById(board,id);
+  return item?.kind==="text"&&!item.text.trim()?removeItems(board,[id]):board;
 }
 
 /** The media wired into a block, in wire order: the order of @1, @2… in its prompt. */
@@ -250,6 +258,12 @@ export function wrapSection(board:Board,ids:readonly string[],name="Section"):{b
   const section:SectionItem={id,kind:"section",name,x:box.x-pad,y:box.y-pad*2,w:box.w+pad*2,h:box.h+pad*3};
   /* Sections sit under their contents. */
   return {board:{...board,items:[section,...board.items]},id};
+}
+/** The order things are drawn in: sections always under everything else, each group in its saved order. Paste,
+ *  Duplicate and Bring to front add at the top, so a section could land over its own contents and catch every press
+ *  meant for them (user 2026-12-07: "sections seem to be locked"); drawing follows this, whatever the saved order. */
+export function drawOrder<T extends {kind:string}>(items:readonly T[]):T[]{
+  return [...items.filter(item=>item.kind==="section"),...items.filter(item=>item.kind!=="section")];
 }
 /** Groups the items (Ctrl+G): a section marked as a group, named "Group" until the person names it. */
 export function groupItems(board:Board,ids:readonly string[],name="Group"):{board:Board;id:string}{

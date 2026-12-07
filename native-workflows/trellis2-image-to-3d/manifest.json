@@ -55,10 +55,10 @@
       "id": "face_count",
       "label": "Mesh detail (faces)",
       "type": "integer",
-      "min": 10000,
+      "min": 2000,
       "max": 300000,
-      "step": 5000,
-      "default": 40000,
+      "step": 1000,
+      "default": 15000,
       "binding": {
         "node": "186",
         "field": "target_face_count"

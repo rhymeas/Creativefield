@@ -48,22 +48,46 @@
 .ds-wb-frame--media, .ds-wb-frame--note, .ds-wb-frame--swatch, .ds-wb-frame--section { border-radius: var(--radius-canvas-item); }
 .ds-wb-frame--media > *, .ds-wb-frame--note > .ds-wb-note, .ds-wb-frame--swatch > .ds-wb-swatch { border-radius: inherit; overflow: hidden; }
 .ds-wb-media { display: block; width: 100%; height: 100%; object-fit: cover; overflow: hidden; border-radius: inherit; pointer-events: none; background: var(--surface-control); }
-.ds-wb-media--video { position: relative; pointer-events: auto; container-type: size; }
-.ds-wb-media__play {
-  position: absolute; left: 50%; top: 50%; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-full);
-  /* 56 px on screen, but never more than 40 % of a small clip, so the clip stays selectable when zoomed out. */
-  width: min(calc(56px * var(--wb-unscale)), 40cqmin); height: min(calc(56px * var(--wb-unscale)), 40cqmin);
-  background: rgba(0, 0, 0, 0.55); color: var(--text-primary); transform: translate(-50%, -50%); cursor: pointer;
-  transition: opacity var(--dur-fast) var(--ease);
+img.ds-wb-media { opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+img.ds-wb-media[data-loaded] { opacity: 1; }
+.ds-wb-media--model { position: relative; }
+.ds-wb-media--video { position: relative; pointer-events: auto; container-type: size; cursor: pointer; }
+.ds-wb-media--video img, .ds-wb-media video { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* A small grey tag in the clip's corner says it is a video. It keeps its screen size while the clip is large, and shrinks
+   with the clip when the board is zoomed far out (min with the clip's own size), so it always sits inside the corner. */
+.ds-wb-media__kind {
+  position: absolute; left: min(calc(8px * var(--wb-unscale)), 4cqmin); top: min(calc(8px * var(--wb-unscale)), 4cqmin);
+  font-size: min(calc(var(--text-2xs) * var(--wb-unscale)), 11cqmin); line-height: 1; padding: 0.45em 0.7em; border-radius: 0.6em;
+  background: var(--surface-tool-control); color: var(--text-secondary); pointer-events: none; white-space: nowrap;
 }
-.ds-wb-media__play svg { width: 40%; height: 40%; }
-.ds-wb-media__play:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
-.ds-wb-media--video[data-playing] .ds-wb-media__play { opacity: 0; }
-.ds-wb-media--video[data-playing]:hover .ds-wb-media__play { opacity: 1; }
+/* The play button: a small quiet circle in the bottom-left corner, shown while the pointer is on the clip (or the clip is
+   picked); it brightens on hover. Screen size at every zoom, shrinking with a clip drawn very small (like the kind tag). */
+.ds-wb-media__play {
+  position: absolute; left: min(calc(8px * var(--wb-unscale)), 4cqmin); bottom: min(calc(8px * var(--wb-unscale)), 4cqmin);
+  width: min(calc(28px * var(--wb-unscale)), 20cqmin); height: min(calc(28px * var(--wb-unscale)), 20cqmin); padding: 0; border: 0; border-radius: 50%;
+  display: grid; place-items: center; background: var(--surface-tool-control); color: var(--text-secondary); cursor: pointer;
+  opacity: 0; transition: opacity var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+.ds-wb-media__play svg { width: 50%; height: 50%; }
+.ds-wb-media__play:hover { background: var(--surface-tool-control-hover); color: var(--text-primary); }
+.ds-wb-media--video:hover .ds-wb-media__play, .ds-wb-frame[data-selected] .ds-wb-media__play, .ds-wb-media--video[data-playing] .ds-wb-media__play, .ds-wb-media__play:focus-visible { opacity: 1; }
+/* The timeline: a thin accent track along the clip's foot right of the play button, under the pointer only; drag it to stop on any frame. */
+.ds-wb-media__scrub {
+  position: absolute; left: calc(min(calc(8px * var(--wb-unscale)), 4cqmin) * 2 + min(calc(28px * var(--wb-unscale)), 20cqmin)); right: 4%;
+  width: calc(96% - min(calc(8px * var(--wb-unscale)), 4cqmin) * 2 - min(calc(28px * var(--wb-unscale)), 20cqmin));
+  bottom: calc(min(calc(8px * var(--wb-unscale)), 4cqmin) + (min(calc(28px * var(--wb-unscale)), 20cqmin) - 16px * var(--wb-unscale)) / 2);
+  height: calc(16px * var(--wb-unscale)); margin: 0;
+  accent-color: var(--accent); cursor: pointer; opacity: 0; transition: opacity var(--dur-fast) var(--ease);
+}
+.ds-wb-media--video:hover .ds-wb-media__scrub, .ds-wb-media__scrub:focus-visible { opacity: 1; }
+/* No focus frame around the timeline: the moving thumb already shows where it is. */
+.ds-wb-media__scrub:focus, .ds-wb-media__scrub:focus-visible { outline: none; }
 /* A selected 3D card takes the pointer: dragging on the model orbits it. */
 .ds-wb-frame[data-selected] .ds-wb-media--model { pointer-events: auto; }
 .ds-wb-frame--media > .ds-slot, .ds-wb-frame--media > .cf-run-develop, .ds-wb-frame--media > .cf-run-develop > .ds-resulttile { width: 100%; height: 100%; box-sizing: border-box; }
-.ds-wb-media video { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* On the board the frame is the size: a list's minimum height made a wide clip's placeholder taller than its frame,
+   so its bottom was cut off and its mark sat low (user 2026-12-07). */
+.ds-wb-frame--media > .ds-slot, .ds-wb-frame--media > .cf-run-develop > .ds-resulttile[data-develop] { min-height: 0; aspect-ratio: auto; }
 .ds-wb-frame[data-selected]::after, .ds-wb-frame[data-hovered]::after {
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
   box-shadow: 0 0 0 calc(2px / var(--wb-zoom, 1)) var(--accent);
@@ -166,17 +190,19 @@
 .ds-wb-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: calc(32px * var(--ui-scale)); }
 .ds-wb-row__label { flex: none; font-size: var(--text-xs); color: var(--text-secondary); white-space: nowrap; }
 .ds-wb-row__value { display: flex; justify-content: flex-end; min-width: 0; }
+/* A short choice ("3 s") hugs the right edge of its select's minimum width, so every row's choice ends on one line (user 2026-12-07). */
+.ds-wb-row__value > .ds-inline--select { justify-content: flex-end; }
 .ds-wb-block__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-width: 0; }
 .ds-wb-block__foot > .ds-wb-block__go:only-child { margin-left: auto; }
-/* Every block ends in its one action: hugs its word (rule 21), solid accent, no glow and no outline-only state;
-   grey while the block still misses something (the hint above says what). */
+/* Every block ends in its one action: hugs its word (rule 21), solid logo yellow with dark ink (rule 67), no glow and
+   no outline-only state; grey while the block still misses something (the hint above says what). */
 .ds-wb-block__go {
   flex: none; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); max-width: var(--button-max-w);
   min-height: calc(36px * var(--ui-scale)); padding: 0 var(--space-5); border: 0; border-radius: var(--radius-full);
-  background: var(--accent); color: var(--text-on-accent); font: inherit; font-size: var(--text-sm); font-weight: var(--weight-semibold);
+  background: var(--brand); color: var(--text-on-brand); font: inherit; font-size: var(--text-sm); font-weight: var(--weight-semibold);
   cursor: pointer; transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
-.ds-wb-block__go:hover { filter: brightness(1.08); }
+.ds-wb-block__go:hover { background: var(--brand-hover); }
 .ds-wb-block__go:active { transform: scale(0.97); }
 .ds-wb-block__go:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
 .ds-wb-block__go[aria-disabled="true"] { background: var(--surface-tool-control-hover); color: var(--text-tertiary); filter: none; cursor: default; }
@@ -184,10 +210,10 @@
 /* The send arrow in the box (and the + menu's). */
 .ds-wb-block__send {
   flex: none; display: inline-grid; place-items: center; width: calc(28px * var(--ui-scale)); height: calc(28px * var(--ui-scale));
-  border: 0; border-radius: var(--radius-full); background: var(--accent); color: var(--text-on-accent); cursor: pointer;
+  border: 0; border-radius: var(--radius-full); background: var(--brand); color: var(--text-on-brand); cursor: pointer;
   transition: box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
-.ds-wb-block__send:hover { box-shadow: var(--accent-glow); }
+.ds-wb-block__send:hover { background: var(--brand-hover); box-shadow: var(--brand-glow); }
 .ds-wb-block__send:active { transform: scale(0.97); }
 .ds-wb-block__send:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
 .ds-wb-block__send[aria-disabled="true"] { background: var(--surface-tool-control-hover); color: var(--text-tertiary); cursor: default; }
@@ -375,6 +401,12 @@
 @keyframes ds-wb-maskpulse { from { opacity: 0.12; } to { opacity: 0.42; } }
 @media (prefers-reduced-motion: reduce) { .ds-wb-maskhi__fill { animation: none !important; } }
 .ds-wb-frame[data-carrying] { opacity: 0.3; transition: opacity var(--dur-fast) var(--ease); pointer-events: none; }
+/* Carrying a picture onto a block (rule 81): the picture shrinks to a reference thumbnail at the pointer and the block's
+   input box lights up where it will land. */
+.ds-wb-frame--media { transition: transform var(--dur-fast) var(--ease); }
+.ds-wb-frame[data-docking] { z-index: 20; pointer-events: none; box-shadow: var(--shadow-pop); }
+.ds-wb-frame[data-docking] .ds-wb-frame__name, .ds-wb-frame[data-docking] .ds-wb-frame__meta { display: none; }
+.ds-wb-frame[data-accepting] .ds-wb-block__box { background: var(--accent-soft); box-shadow: 0 0 0 calc(2px / var(--wb-zoom, 1)) var(--accent); }
 /* A block's corner (i): coloured by state, with an upward popover and arrow holding messages, errors and description. */
 .ds-wb-block__info { position: relative; flex: none; display: inline-flex; align-items: center; }
 .ds-wb-block__about-btn {
@@ -452,7 +484,7 @@
 .ds-wb-block__body { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 /* The material library (MaterialTray): small square tiles to drag onto a part, on a quiet panel. */
 .ds-mtray { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); border-radius: var(--radius-lg); background: var(--surface-panel); pointer-events: auto; max-width: 100%; overflow-x: auto; }
-.ds-mtray__tile { flex: none; width: 44px; height: 44px; border-radius: var(--radius-xs); overflow: hidden; cursor: grab; }
+.ds-mtray__tile { position: relative; flex: none; width: 44px; height: 44px; border-radius: var(--radius-xs); overflow: hidden; cursor: grab; }
 .ds-mtray { transition: box-shadow var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease); }
 /* A picture is being carried, or dragged in from the Library or desktop: the tray is a drop place. */
 .ds-mtray[data-receiving] { box-shadow: 0 0 0 1px var(--accent); background: var(--surface-tool); }
@@ -466,6 +498,9 @@
 .ds-mtray__tile[data-fresh] { animation: ds-wb-pop 560ms var(--ease-spring) both; }
 @media (prefers-reduced-motion: reduce) { .ds-mtray__stack > span, .ds-mtray__tile[data-fresh] { animation: none; } }
 .ds-mtray__tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ds-mtray__remove { position: absolute; top: 2px; right: 2px; z-index: 2; display: none; place-items: center; width: calc(16px * var(--ui-scale)); height: calc(16px * var(--ui-scale)); padding: 0; border: 0; border-radius: var(--radius-full); background: var(--scrim-focus); color: var(--text-primary); cursor: pointer; }
+.ds-mtray__tile:hover .ds-mtray__remove, .ds-mtray__tile:focus-within .ds-mtray__remove { display: grid; }
+.ds-mtray__remove:hover { background: var(--surface-control-hover); }
 /* Folders, picks and swatches being made (2026-12-02). */
 /* A folder: a small stack of up to three of its pictures, the front one on top, each behind it a little up and turned. */
 .ds-mtray__folder { position: relative; padding: 0; border: 0; background: transparent; cursor: pointer; overflow: visible; }

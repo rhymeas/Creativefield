@@ -653,6 +653,9 @@ HOOKS += SPEED_HOOKS
 # The right panel: Rewrite in place, the plus tile in In this shot, the embedded editor's worker paths (user 2026-12-05).
 from hooks_panel import HOOKS as PANEL_HOOKS  # noqa: E402
 HOOKS += PANEL_HOOKS
+# Clip-to-SFX right-click action in the Film Studio (Phase 1 audio integration).
+from hooks_sfx import HOOKS as SFX_HOOKS  # noqa: E402
+HOOKS += SFX_HOOKS
 
 
 def signs():
@@ -698,6 +701,9 @@ def apply(editor):
     # CreativeField: the one video ladder (app and Film Studio), read by cf_ladder.py
     shutil.copyfile(os.path.join(HERE, "..", "..", "native-workflows", "video-tiers.json"),
                     os.path.join(editor, "editor", "cf-workflows", "video-tiers.json"))
+    # CreativeField: the one Clip-to-SFX workflow (app and Film Studio), read by cf_sfx.py
+    shutil.copyfile(os.path.join(HERE, "..", "..", "native-workflows", "clip-sfx-hunyuan-foley", "template.api.json"),
+                    os.path.join(editor, "editor", "cf-workflows", "clip-sfx-hunyuan-foley.json"))
     # CreativeField: the app's upscale packs, so the Film Studio's 4K is the ladder's own step (cf_ladder.upscale_step)
     native = os.path.join(HERE, "..", "..", "native-workflows")
     for workflow in sorted(os.listdir(native)):

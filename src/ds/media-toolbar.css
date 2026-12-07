@@ -1,0 +1,4 @@
+/* The full view's action row (MediaToolbar, rule 67): every button keeps its size, and a narrow info column wraps the
+   row instead of squeezing the icons (user 2026-12-07). Layout only. */
+.ds-viewer .ds-viewer__tools { flex-wrap: wrap; }
+.ds-viewer__tools > * { flex: none; }

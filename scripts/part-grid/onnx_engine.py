@@ -322,8 +322,8 @@ class OnnxPartEngine:
         self._dec_sess = None
         gc.collect()
 
-    def encode(self, rgb_uint8: np.ndarray) -> dict:
-        """Encode one RGB uint8 image into compact float16 multi-scale SAM 2.1 feature embeddings."""
+    def encode_with_f32(self, rgb_uint8: np.ndarray) -> tuple[dict, dict[str, np.ndarray]]:
+        """Encode one RGB uint8 image once and return `(fp16_cache_entry, float32_features)`."""
         self.ensure_loaded()
         img = cv2.resize(rgb_uint8, (SIZE, SIZE), interpolation=cv2.INTER_LINEAR)
         arr = img.astype(np.float32)
@@ -332,8 +332,13 @@ class OnnxPartEngine:
         arr *= _INV_STD
         pixel_values = np.ascontiguousarray(arr.transpose(2, 0, 1)[None])
         outs = self._enc_sess.run(None, {self._enc_in: pixel_values})
-        feats_fp16 = {name: np.ascontiguousarray(val.astype(np.float16)) for name, val in zip(self._enc_outs, outs)}
-        return {"feats_fp16": feats_fp16, "out_names": self._enc_outs}
+        feats_f32 = {name: val.astype(np.float32, copy=False) for name, val in zip(self._enc_outs, outs)}
+        feats_fp16 = {name: np.ascontiguousarray(val.astype(np.float16)) for name, val in feats_f32.items()}
+        return {"feats_fp16": feats_fp16, "out_names": self._enc_outs}, feats_f32
+
+    def encode(self, rgb_uint8: np.ndarray) -> dict:
+        """Encode one RGB uint8 image into compact float16 multi-scale SAM 2.1 feature embeddings."""
+        return self.encode_with_f32(rgb_uint8)[0]
 
     def _feats_f32(self, enc: dict) -> dict[str, np.ndarray]:
         return {k: v.astype(np.float32) for k, v in enc["feats_fp16"].items()}
@@ -356,11 +361,15 @@ class OnnxPartEngine:
         obj_logit = float(outs["object_score_logits"].reshape(-1)[0]) if "object_score_logits" in outs else 10.0
         return masks, iou_prob, obj_logit
 
-    def part_grid_rgb(self, rgb_uint8: np.ndarray, max_evals: int = 28, pred_iou_thresh: float = 0.62,
-                      stability_thresh: float = 0.78) -> tuple[np.ndarray, dict, int]:
-        """Encode + semantic-seeded adaptive set-cover decode -> `(packed_512x512x3_uint8, enc, eval_count)`."""
-        enc = self.encode(rgb_uint8)
-        feats_f32 = self._feats_f32(enc)
+    def part_grid_rgb(self, rgb_uint8: np.ndarray, max_evals: int = 24, pred_iou_thresh: float = 0.62,
+                      stability_thresh: float = 0.78, enc: dict | None = None,
+                      feats_f32: dict[str, np.ndarray] | None = None,
+                      should_yield=None) -> tuple[np.ndarray, dict, int]:
+        """Encode (unless `enc` is already cached) + semantic-seeded adaptive set-cover decode -> `(packed_512x512x3_uint8, enc, eval_count)`."""
+        if enc is None:
+            enc, feats_f32 = self.encode_with_f32(rgb_uint8)
+        elif feats_f32 is None:
+            feats_f32 = self._feats_f32(enc)
         # Lowest-resolution 64x64 semantic embedding (typically image_embeddings.2)
         feat_64 = next((v for v in feats_f32.values() if v.ndim == 4 and v.shape[-1] <= 72), feats_f32[enc["out_names"][-1]])
         seeds, detail_mask = discover_semantic_seeds(feat_64, rgb_uint8)
@@ -389,6 +398,8 @@ class OnnxPartEngine:
                 if any_covered[gy, gx] and not detail_mask[gy, gx]:
                     continue
 
+            if should_yield is not None:
+                should_yield()
             evals += 1
             masks_256, ious, obj_logit = self._decode_one(feats_f32, u, v)
             if obj_logit <= 0.0:
@@ -445,10 +456,12 @@ class OnnxPartEngine:
         cleaned = cleaned[np.argsort(areas)]
         return pack_bits_numpy(cleaned, OUT, OUT), enc, evals
 
-    def point_parts_rgb(self, enc: dict, u: float, v: float, size: int = 1024) -> np.ndarray:
+    def point_parts_rgb(self, enc: dict, u: float, v: float, size: int = 1024,
+                        feats_f32: dict[str, np.ndarray] | None = None) -> np.ndarray:
         """Decode one precise single-point stack (detail, part, whole) at `size` x `size` in ~40 ms."""
         self.ensure_loaded()
-        feats_f32 = self._feats_f32(enc)
+        if feats_f32 is None:
+            feats_f32 = self._feats_f32(enc)
         masks_256, ious, obj_logit = self._decode_one(feats_f32, u, v)
         if obj_logit <= 0.0:
             return np.zeros((size, size, 3), dtype=np.uint8)

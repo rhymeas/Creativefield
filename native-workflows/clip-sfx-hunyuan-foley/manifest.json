@@ -1,0 +1,111 @@
+{
+  "schemaVersion": 2,
+  "id": "clip-sfx-hunyuan-foley",
+  "version": "0.1.0",
+  "title": "Clip sound effects",
+  "category": "audio",
+  "description": "Generates 48 kHz synchronized sound effects (Foley) directly from a video clip's frames and an optional sound prompt using Tencent HunyuanVideo-Foley (FP8).",
+  "inputs": [
+    {
+      "id": "source_video",
+      "label": "Clip",
+      "type": "video",
+      "required": true,
+      "binding": { "node": "1", "field": "file" }
+    }
+  ],
+  "outputs": [
+    { "id": "sfx", "label": "Sound effects (FLAC)", "type": "audio", "required": true }
+  ],
+  "controls": [
+    {
+      "id": "prompt",
+      "label": "Sound effects",
+      "type": "string",
+      "default": "",
+      "meaning": "prompt_hint",
+      "binding": { "node": "7", "field": "prompt" }
+    },
+    {
+      "id": "negative_prompt",
+      "label": "Avoid",
+      "type": "string",
+      "default": "noisy, harsh, distorted",
+      "binding": { "node": "7", "field": "negative_prompt" }
+    },
+    {
+      "id": "steps",
+      "label": "Steps",
+      "type": "integer",
+      "min": 10,
+      "max": 50,
+      "default": 25,
+      "binding": { "node": "7", "field": "steps" }
+    },
+    {
+      "id": "guidance_scale",
+      "label": "Guidance",
+      "type": "number",
+      "min": 1,
+      "max": 10,
+      "step": 0.5,
+      "default": 4.5,
+      "binding": { "node": "7", "field": "cfg_scale" }
+    },
+    {
+      "id": "seed",
+      "label": "Seed",
+      "type": "integer",
+      "min": 0,
+      "max": 2147483647,
+      "default": 42,
+      "binding": { "node": "7", "field": "seed" }
+    }
+  ],
+  "presets": [],
+  "routes": [
+    {
+      "id": "local",
+      "execution": "local_comfy",
+      "provider": "comfy-local",
+      "upstreamProviders": [],
+      "implementation": "implemented",
+      "workflowId": "clip-sfx-hunyuan-foley",
+      "requirements": [
+        { "id": "node:LoadVideo", "kind": "node", "name": "LoadVideo", "instructions": "Install a ComfyUI version providing LoadVideo." },
+        { "id": "node:GetVideoComponents", "kind": "node", "name": "GetVideoComponents", "instructions": "Install a ComfyUI version providing GetVideoComponents." },
+        { "id": "node:GetImageSize", "kind": "node", "name": "GetImageSize", "instructions": "Install a ComfyUI version providing GetImageSize." },
+        { "id": "node:ComfyMathExpression", "kind": "node", "name": "ComfyMathExpression", "instructions": "Install a ComfyUI version providing ComfyMathExpression." },
+        { "id": "node:HunyuanModelLoader", "kind": "node", "name": "HunyuanModelLoader", "instructions": "Install phazei/ComfyUI-HunyuanVideo-Foley into custom_nodes." },
+        { "id": "node:HunyuanDependenciesLoader", "kind": "node", "name": "HunyuanDependenciesLoader", "instructions": "Install phazei/ComfyUI-HunyuanVideo-Foley into custom_nodes." },
+        { "id": "node:HunyuanFoleySampler", "kind": "node", "name": "HunyuanFoleySampler", "instructions": "Install phazei/ComfyUI-HunyuanVideo-Foley into custom_nodes." },
+        { "id": "node:SaveAudio", "kind": "node", "name": "SaveAudio", "instructions": "Install a ComfyUI version providing SaveAudio." },
+        { "id": "model:foley-main", "kind": "model", "name": "hunyuanvideo_foley_fp8_e5m2.safetensors", "location": "foley", "source": "https://huggingface.co/phazei/HunyuanVideo-Foley", "instructions": "Place hunyuanvideo_foley_fp8_e5m2.safetensors in ComfyUI/models/foley/." },
+        { "id": "model:foley-vae", "kind": "model", "name": "vae_128d_48k_fp16.safetensors", "location": "foley", "source": "https://huggingface.co/phazei/HunyuanVideo-Foley", "instructions": "Place vae_128d_48k_fp16.safetensors in ComfyUI/models/foley/." },
+        { "id": "model:foley-sync", "kind": "model", "name": "synchformer_state_dict_fp16.safetensors", "location": "foley", "source": "https://huggingface.co/phazei/HunyuanVideo-Foley", "instructions": "Place synchformer_state_dict_fp16.safetensors in ComfyUI/models/foley/." }
+      ],
+      "evidence": [
+        "2026-12-07: verified node signatures and model inventory against local ComfyUI 0.45.1 (:8309, RTX 4090)."
+      ]
+    }
+  ],
+  "coverage": { "local": "implemented", "hosted": "planned" },
+  "licenses": {
+    "software": "ComfyUI core: GPL-3.0. phazei/ComfyUI-HunyuanVideo-Foley (commit afd2960b): Tencent Hunyuan Community License. Integration license follows this repository.",
+    "weights": [
+      { "name": "Tencent HunyuanVideo-Foley (phazei FP8 conversion)", "license": "Tencent Hunyuan Community License", "source": "https://huggingface.co/phazei/HunyuanVideo-Foley" }
+    ]
+  },
+  "sources": [
+    { "url": "https://github.com/phazei/ComfyUI-HunyuanVideo-Foley", "observedAt": "2026-12-07", "kind": "implementation" },
+    { "url": "https://huggingface.co/phazei/HunyuanVideo-Foley", "observedAt": "2026-12-07", "kind": "implementation" }
+  ],
+  "credit": {
+    "name": "HunyuanVideo-Foley (phazei ComfyUI nodes)",
+    "url": "https://github.com/phazei/ComfyUI-HunyuanVideo-Foley",
+    "license": "Tencent Hunyuan Community License",
+    "what": "48 kHz video-to-audio Foley and sound effects generation"
+  },
+  "tickets": [],
+  "audioPolicies": ["mute"]
+}

@@ -7,6 +7,8 @@ import type {CapabilityManifestV2, Invocation} from "./types";
 import {buildHyperflowFirstLastFinish, buildHyperflowQuality, selectHyperflowTextFinish, type HyperflowQuality} from "./hyperflow-quality";
 import {h3Frames} from "./timing";
 import {buildPiQuality, fitPiStart, type PiQuality} from "./pi-quality";
+import {deliverAt} from "./video-deliver";
+import {DELIVER_FINISH} from "./finish-size";
 
 export type GraphBuilderContext = {
   manifest: Pick<CapabilityManifestV2, "inputs">;
@@ -72,6 +74,11 @@ export const GRAPH_BUILDERS = {
 export type GraphBuilderId = keyof typeof GRAPH_BUILDERS;
 export const isGraphBuilderId = (id: unknown): id is GraphBuilderId => typeof id === "string" && Object.hasOwn(GRAPH_BUILDERS, id);
 
+/** 1080p (video-tiers.json deliver) is the engine's own 2K redraw ("hd-upscale"), then scaled down (video-deliver.ts):
+ *  the builders only ever see the redraw. */
 export function applyGraphBuilder(graph: ApiGraph, manifest: Pick<CapabilityManifestV2, "inputs" | "graphBuilder">, invocation: Pick<Invocation, "inputs">, values: Record<string, unknown>): ApiGraph {
-  return manifest.graphBuilder ? GRAPH_BUILDERS[manifest.graphBuilder](graph, {manifest, invocation, values}) : graph;
+  if (!manifest.graphBuilder) return graph;
+  const deliver = values.quality === DELIVER_FINISH;
+  const built = GRAPH_BUILDERS[manifest.graphBuilder](graph, {manifest, invocation, values: deliver ? {...values, quality: "hd-upscale"} : values});
+  return deliver ? deliverAt(built, {width: Number(values.width), height: Number(values.height)}) : built;
 }

@@ -30,12 +30,12 @@ if errorlevel 1 (
 )
 
 echo Starting CreativeField. Your browser opens when it is ready. Keep this window open while you work.
-call npm start
+node scripts/start-local.mjs
 if errorlevel 1 (
   echo.
   echo CreativeField stopped with an error. The lines above say why.
+  pause
 )
-pause
 exit /b
 
 :node_ok

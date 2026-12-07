@@ -12,13 +12,132 @@
   "class_type": "SaveGLB",
   "inputs": {
    "mesh": [
-    "19:9",
+    "26",
     0
    ],
    "filename_prefix": "3d/comfyfield"
   },
   "_meta": {
    "title": "SaveGLB"
+  }
+ },
+ "20": {
+  "class_type": "DecimateMesh",
+  "inputs": {
+   "mesh": [
+    "19:9",
+    0
+   ],
+   "target_face_count": 12000,
+   "placement_mode": "midpoint"
+  },
+  "_meta": {
+   "title": "DecimateMesh (Low-Poly)"
+  }
+ },
+ "21": {
+  "class_type": "UnwrapMesh",
+  "inputs": {
+   "mesh": [
+    "20",
+    0
+   ],
+   "segmenter": "pec",
+   "resolution": 2048,
+   "padding": 12,
+   "weld_distance": 0
+  },
+  "_meta": {
+   "title": "UnwrapMesh"
+  }
+ },
+ "22": {
+  "class_type": "MeshSmoothNormals",
+  "inputs": {
+   "mesh": [
+    "21",
+    0
+   ],
+   "crease_angle": 45
+  },
+  "_meta": {
+   "title": "MeshSmoothNormals"
+  }
+ },
+ "23": {
+  "class_type": "BakeNormalMapFromMesh",
+  "inputs": {
+   "low_poly": [
+    "22",
+    0
+   ],
+   "high_poly": [
+    "19:9",
+    0
+   ],
+   "resolution": 2048,
+   "cage_distance": 0.025,
+   "ignore_backfaces": true
+  },
+  "_meta": {
+   "title": "BakeNormalMapFromMesh"
+  }
+ },
+ "24": {
+  "class_type": "BakeAmbientOcclusion",
+  "inputs": {
+   "low_poly": [
+    "22",
+    0
+   ],
+   "high_poly": [
+    "19:9",
+    0
+   ],
+   "resolution": 1024,
+   "samples": 32,
+   "max_distance": 0.5,
+   "strength": 1,
+   "bias": 0.01
+  },
+  "_meta": {
+   "title": "BakeAmbientOcclusion"
+  }
+ },
+ "25": {
+  "class_type": "EmptyImage",
+  "inputs": {
+   "width": 64,
+   "height": 64,
+   "batch_size": 1,
+   "color": 13422036
+  },
+  "_meta": {
+   "title": "Neutral Studio Base Color"
+  }
+ },
+ "26": {
+  "class_type": "ApplyTextureToMesh",
+  "inputs": {
+   "mesh": [
+    "22",
+    0
+   ],
+   "base_color": [
+    "25",
+    0
+   ],
+   "occlusion": [
+    "24",
+    0
+   ],
+   "normal_map": [
+    "23",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "ApplyTextureToMesh"
   }
  },
  "19:1": {

@@ -43,6 +43,7 @@
   --text-tertiary: rgba(255, 255, 255, 0.5);
   --text-muted: rgba(255, 255, 255, 0.3);       /* inactive top-nav items */
   --text-placeholder: rgba(255, 255, 255, 0.3);
+  --text-modal: rgba(247, 247, 248, 0.82);        /* softer reading text in expanded prompt modal */
   --text-meta: rgba(255, 255, 255, 0.42);        /* level 3: quiet but readable facts */
   --text-tab-inactive: rgba(255, 255, 255, 0.6);
   --text-on-accent: #0b1520;
@@ -52,7 +53,7 @@
      No gradients anywhere. */
   --accent: #2fa8ff;
   --brand-soft: rgba(253, 209, 0, 0.14);
-  --brand: #fdd100; /* the CreativeField logo yellow: the app name and the Recreate call to action (rule 67) */
+  --brand: #fdd100; /* the CreativeField logo yellow: the app name, Recreate and every filled main action (rule 67) */
   --brand-hover: #ffe04d;
   --brand-dim: rgba(253, 209, 0, 0.22);
   --brand-light: #fff6c2;
@@ -103,6 +104,7 @@
   --text-caption: calc(13px * var(--ui-scale)); --lh-caption: calc(18px * var(--ui-scale)); /* tab and mode-switch captions */
   --text-sm: calc(14px * var(--ui-scale));   --lh-sm: calc(20px * var(--ui-scale));
   --text-md: calc(16px * var(--ui-scale));   --lh-md: calc(24px * var(--ui-scale));
+  --text-modal-size: calc(17px * var(--ui-scale)); --lh-modal: calc(26px * var(--ui-scale));
   --display-xs: calc(20px * var(--ui-scale)); --lh-display-xs: calc(28px * var(--ui-scale));   /* model card title */
   --display-md: calc(32px * var(--ui-scale)); --lh-display-md: calc(36px * var(--ui-scale));   /* hero title over a results pane */
   --display-lg: calc(40px * var(--ui-scale)); --lh-display-lg: calc(44px * var(--ui-scale));   /* empty-state headline */

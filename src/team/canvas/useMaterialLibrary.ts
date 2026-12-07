@@ -3,7 +3,7 @@
  *  refuses. One hook so the canvas, and later other screens, keep materials the same way. */
 import {useCallback,useEffect,useState} from "react";
 import {assetUrl,postRun,type Call,type Worker} from "../api";
-import {listMaterials,materialTile,orderMaterials,saveMaterial,settleSwatches,updateMaterial,type SavedMaterial} from "../materials";
+import {deleteMaterial,listMaterials,materialTile,orderMaterials,saveMaterial,settleSwatches,updateMaterial,type SavedMaterial} from "../materials";
 import type {CapabilityManifestV2 as Manifest} from "../../capabilities/types";
 import {swatchRunBody} from "./material-swatch";
 import {pictureSrc} from "./viewport";
@@ -48,6 +48,12 @@ export function useMaterialLibrary({call,workspaceId,projectId,boardId,ready,cat
     void Promise.all(moved.map(({id,order})=>updateMaterial(call,workspaceId,id,{order}))).catch(e=>{setMaterials(before);onError((e as Error).message);});
   },[materials,call,workspaceId,onError]);
 
-  const tiles=materials.map(m=>materialTile(m,id=>pictureSrc(assetUrl(workspaceId,id),88)));
-  return {materials,tiles,saving,fresh,save,reorder,rename:(id:string,name:string)=>change([id],{name}),move:(ids:string[],folder:string|null)=>change(ids,{folder})};
+  const remove=useCallback((id:string)=>{
+    const before=materials;
+    setMaterials(list=>list.filter(m=>m.id!==id));
+    void deleteMaterial(call,workspaceId,id).catch(e=>{setMaterials(before);onError((e as Error).message);});
+  },[materials,call,workspaceId,onError]);
+
+  const tiles=materials.map(m=>materialTile(m,id=>pictureSrc(assetUrl(workspaceId,id),88),id=>assetUrl(workspaceId,id)));
+  return {materials,tiles,saving,fresh,save,reorder,remove,rename:(id:string,name:string)=>change([id],{name}),move:(ids:string[],folder:string|null)=>change(ids,{folder})};
 }

@@ -288,7 +288,7 @@
 .ds-prompt.ds-prompt--compact textarea { min-height: calc(var(--lh-sm) * 2 + var(--pad-prompt)); max-height: calc(var(--lh-sm) * 4 + var(--pad-prompt)); }
 .ds-prompt:hover { background: var(--surface-control-hover); }
 .ds-prompt:focus-within { border-color: var(--accent-ring); background: var(--surface-control); }
-.ds-prompt__head { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-inline); padding: var(--pad-prompt) var(--pad-prompt) var(--space-2); }
+.ds-prompt__head { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-inline); padding: var(--pad-prompt) var(--space-2) var(--space-2) var(--pad-prompt); }
 .ds-prompt__label { margin: 0; font-size: var(--text-xs); line-height: var(--lh-xs); font-weight: var(--weight-medium); color: var(--text-secondary); }
 .ds-prompt textarea {
   flex: none; min-height: calc(var(--lh-sm) * 3 + var(--pad-prompt)); max-height: calc(var(--lh-sm) * var(--prompt-max-lines) + var(--pad-prompt)); resize: none; overflow-y: auto; field-sizing: content;
@@ -309,7 +309,7 @@
 .ds-prompt__editor--tokens textarea { color: transparent; caret-color: var(--text-primary); }
 .ds-prompt__editor--tokens textarea::selection { background: var(--accent-ring); }
 .ds-prompt__editor--tokens .ds-prompt__highlight { visibility: visible; }
-.ds-prompt .ds-iconbtn { width: calc(24px * var(--ui-scale)); height: calc(24px * var(--ui-scale)); margin-top: calc(-4px * var(--ui-scale)); }
+.ds-prompt .ds-iconbtn { width: calc(24px * var(--ui-scale)); height: calc(24px * var(--ui-scale)); margin-top: calc(-4px * var(--ui-scale)); margin-left: auto; }
 .ds-prompt--label-outside,
 .ds-prompt--label-outside:hover,
 .ds-prompt--label-outside:focus-within { gap: var(--space-2); background: transparent; border-color: transparent; border-radius: 0; }
@@ -326,7 +326,7 @@
 .ds-prompt--label-outside.ds-prompt--compact textarea { min-height: calc(var(--lh-sm) * 2 + 2 * var(--pad-prompt)); max-height: calc(var(--lh-sm) * 4 + 2 * var(--pad-prompt)); }
 .ds-prompt--label-outside textarea:hover { background: var(--surface-control-hover); }
 .ds-prompt--label-outside textarea:focus { border-color: var(--accent-ring); background: var(--surface-control); }
-.ds-prompt__modal { width: 100%; box-sizing: border-box; min-height: calc(var(--panel-w) * 1.45); resize: vertical; padding: var(--pad-modal-field); border-radius: var(--radius-xl); background: var(--surface-control); border: 1px solid var(--line-hairline); font-size: var(--text-md); line-height: var(--lh-md); color: var(--text-primary); outline: 0; }
+.ds-prompt__modal { width: 100%; box-sizing: border-box; min-height: calc(var(--panel-w) * 1.45); resize: vertical; padding: var(--pad-modal-field); border-radius: var(--radius-xl); background: var(--surface-control); border: 1px solid var(--line-hairline); font-size: var(--text-modal-size); line-height: var(--lh-modal); color: var(--text-modal); outline: 0; }
 .ds-prompt__modal:focus { border-color: var(--accent-ring); }
 .ds-clamp { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .ds-clamp__more { align-self: flex-start; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--text-secondary); transition: color var(--dur-fast) var(--ease); }
@@ -430,21 +430,21 @@
   height: 32px; display: inline-flex; align-items: center; justify-content: center; gap: var(--gap-inline);
   padding: var(--pad-control); border-radius: var(--radius-full);
   font-size: var(--text-xs); line-height: var(--lh-xs); font-weight: var(--weight-regular);
-  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
 .ds-btn { text-decoration: none; }
 .ds-btn:active { transform: scale(0.97); }
 .ds-btn--primary { background: var(--button-primary-bg); color: var(--button-primary-text); font-weight: var(--weight-semibold); border: 1px solid var(--glow-border); box-shadow: var(--accent-glow); }
-/* The yellow call to action: Recreate only (rule 67). */
+/* The yellow call to action: Recreate (rule 67). Filled main actions (accent, Canvas block actions) share the logo yellow. */
 .ds-btn--brand { background: var(--brand); color: var(--text-on-brand); font-weight: var(--weight-semibold); border: 1px solid var(--brand); box-shadow: var(--brand-glow); }
 .ds-btn--brand:hover { background: var(--brand-hover); border-color: var(--brand-hover); }
 .ds-btn--brand:disabled { opacity: .5; }
 .ds-btn--primary:hover { background: var(--button-primary-bg-hover); border-color: var(--glow-border); box-shadow: var(--accent-glow-strong); }
 .ds-btn--secondary { background: var(--surface-subtle); color: var(--text-secondary); }
 .ds-btn--surface { background: var(--surface-control); color: var(--text-primary); border: 1px solid var(--line-soft); }
-.ds-btn--surface:hover { background: var(--surface-control-hover); color: var(--text-primary); }
-.ds-btn--accent { background: var(--accent); color: var(--text-on-accent); border: 1px solid var(--accent); font-weight: var(--weight-semibold); }
-.ds-btn--accent:hover { background: var(--accent); color: var(--text-on-accent); filter: brightness(1.08); }
+.ds-btn--surface:hover:not(:disabled) { background: var(--surface-control-hover); color: var(--text-primary); border-color: var(--line-hover); }
+.ds-btn--accent { background: var(--brand); color: var(--text-on-brand); border: 1px solid var(--brand); font-weight: var(--weight-semibold); }
+.ds-btn--accent:hover { background: var(--brand-hover); color: var(--text-on-brand); border-color: var(--brand-hover); }
 .ds-btn--secondary:hover { background: var(--surface-hover); color: var(--text-primary); }
 .ds-btn--ghost { color: var(--text-muted); }
 .ds-btn--ghost:hover { color: var(--text-secondary); background: var(--surface-subtle); }
@@ -532,6 +532,7 @@
 .ds-media:hover { box-shadow: inset 0 0 0 1px var(--line-hover), var(--shadow-lift); }
 .ds-media video, .ds-media img { max-width: 100%; max-height: 100%; height: 100%; object-fit: contain; display: block; transition: transform var(--dur-slow) var(--ease); }
 .ds-media:hover video, .ds-media:hover img { transform: scale(1.015); }
+.ds-media:hover img[data-model-thumb] { transform: none; }
 .ds-hitem .ds-media { max-height: 56vh; min-height: calc(160px * var(--ui-scale)); }
 .ds-media--portrait { aspect-ratio: auto; height: calc(270px * var(--ui-scale)); }
 /* The Details button sits on the media. It fades in on hover or focus and stays while the panel is open. */
@@ -2121,17 +2122,6 @@ button.ds-castcard__main { cursor: pointer; }
 .ds-sweep__thumb[data-far] { opacity: 0.35; }
 .ds-sweep__thumb[data-far]:hover, .ds-sweep__thumb[data-far][aria-selected="true"] { opacity: 0.8; }
 
-/* Camera path preview: the start frame moves along the chosen trajectory; scaled up so edges never show. */
-.ds-campath { margin: 0; display: flex; flex-direction: column; gap: var(--space-2); }
-.ds-campath__frame { aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius-lg); background: var(--surface-page); }
-.ds-campath__frame img { width: 100%; height: 100%; object-fit: cover; display: block; transform: scale(var(--cam-base, 1.25)); animation: ds-campath var(--cam-duration, 1.2s) var(--ease) infinite alternate; }
-@keyframes ds-campath { from { transform: scale(var(--cam-base, 1.25)) translate(0, 0) rotate(0deg); } to { transform: scale(var(--cam-scale, 1.25)) translate(var(--cam-x, 0), var(--cam-y, 0)) rotate(var(--cam-rotate, 0deg)); } }
-.ds-campath__rail { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-1); }
-.ds-campath__rail span { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius-sm); background: var(--surface-page); }
-.ds-campath__rail img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.ds-orbit-preview { display: block; width: 100%; max-width: 480px; aspect-ratio: 1 / 1; height: auto; border-radius: var(--radius-md); background: var(--surface-page); cursor: grab; touch-action: none; }
-.ds-orbit-preview:active { cursor: grabbing; }
-@media (prefers-reduced-motion: reduce) { .ds-campath__frame img { animation: none; } }
 
 
 /* HowItWorks, compact: inside a panel, beside the controls it explains. */
@@ -2158,7 +2148,7 @@ button.ds-castcard__main { cursor: pointer; }
 /* A tile whose shape is known keeps it before the picture arrives: the mosaic never reflows under the eye. */
 .ds-resultgrid[data-masonry] .ds-media[data-shaped] { aspect-ratio: var(--media-shape); }
 .ds-resultgrid[data-masonry] .ds-media[data-shaped] > video, .ds-resultgrid[data-masonry] .ds-media[data-shaped] > img { height: 100%; object-fit: cover; }
-.ds-resultgrid[data-masonry] .ds-media:not(:has(> video, > img)) { aspect-ratio: 16 / 9; }
+.ds-resultgrid[data-masonry] .ds-media:not([data-shaped]):not(:has(> video, > img)) { aspect-ratio: 16 / 9; }
 
 /* Hero */
 .ds-hero { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-section); padding: var(--space-4) 0 var(--space-6); overflow-x: clip; } /* the glow behind the media may bleed up and down, never sideways out of the page */

@@ -2,8 +2,12 @@
  *  it names a task of the shared router (`TASKS` / `routeTask`), and its runs come from the same request builders as
  *  the Studio panels (`imageRunBodies`, `videoRunBody`). A model added to a task later appears on the canvas by itself. */
 import {characterSheetControls,characterSheetPrompt} from "../../capabilities/character-sheet";
+import {framePicture} from "../../capabilities/prompt-subject";
 import {keyframeModels} from "../keyframe-run";
 import {frameControls} from "../../capabilities/frame-controls";
+import {formatControls,formatShape} from "./video-format";
+import {viewChoices,viewPresets} from "./view-set";
+import {runShape} from "../run-shape";
 import {roleCandidates,roleOf} from "../../capabilities/roles";
 import {routeTask,taskPacks,type TaskId} from "../../capabilities/tasks";
 import type {CapabilityManifestV2,Control} from "../../capabilities/types";
@@ -19,7 +23,7 @@ type Manifest=CapabilityManifestV2;
 export type ExtractTab="color"|"material";
 /** What a block runs: a router task, or a tool the app already chooses by its manifests (Make 3D like the 3D tool,
  *  Restyle like Change › New look), or Extract's colours read in the browser. */
-export type BlockTask=TaskId|"model.from-image"|"video.restyle"|"image.style"|"model.views"|"video.replace"|"video.keyframes";
+export type BlockTask=TaskId|"model.from-image"|"video.restyle"|"image.style"|"model.views"|"video.views"|"video.replace"|"video.keyframes";
 
 /** A Workbench block, as the + handle menu and Insert (+) list it. */
 export type BlockDef={type:BlockType;label:string;/** One line in the menu. */line:string;/** What may be wired in. */accepts:MediaKind[];max:number;prompt:"required"|"optional"|"none";placeholder:string};
@@ -27,7 +31,7 @@ export const BLOCKS:readonly BlockDef[]=[
   {type:"create",label:"Create",line:"A new picture from words",accepts:[],max:0,prompt:"required",placeholder:"Describe the picture"},
   {type:"modify",label:"Modify",line:"Change a picture with words; more pictures guide it",accepts:["image","model"],max:4,prompt:"required",placeholder:"Describe your changes. Use @1 to @4 for the pictures"},
   {type:"style",label:"Style",line:"Learns the style of 2 to 4 wired pictures or a saved style of up to 30 (a small LoRA) and makes a new picture in it",accepts:["image"],max:4,prompt:"required",placeholder:"What to make in this style"},
-  {type:"view",label:"New view",line:"The same thing from another angle; from a 3D card, its views (with its picture: a turnaround clip and one picture per view)",accepts:["image","model"],max:2,prompt:"none",placeholder:""},
+  {type:"view",label:"New view",line:"The same thing from other angles, four at once or one chosen: from a picture (more pictures of it help with the sides it does not show), a clip (four moments, redrawn sharp) or a 3D card (with its picture: repainted like it)",accepts:["image","model","video"],max:4,prompt:"none",placeholder:""},
   {type:"variate",label:"Variate",line:"Colourways or new forms of a design",accepts:["image","model"],max:1,prompt:"none",placeholder:""},
   {type:"swap",label:"Material swap",line:"Puts the material of the second picture on a part of the first",accepts:["image"],max:2,prompt:"optional",placeholder:"Which part (e.g. the seat cushion)"},
   {type:"render",label:"Render drawing",line:"Turns a sketch or drawing into a realistic render that follows its lines",accepts:["image"],max:1,prompt:"optional",placeholder:"What it is and what it is made of"},
@@ -36,7 +40,7 @@ export const BLOCKS:readonly BlockDef[]=[
   {type:"make3d",label:"Make 3D",line:"A 3D model of the subject of a picture",accepts:["image"],max:1,prompt:"none",placeholder:""},
   {type:"animate",label:"Animate",line:"A clip from words, one picture, key frames (2 to 4 pictures, joined), a turntable of a person from a 3D card, or a clip with its subject replaced by a picture",accepts:["image","model","video"],max:4,prompt:"optional",placeholder:"Describe the motion"},
   {type:"keyframes",label:"Keyframes",line:"Studio's Keyframes panel: 2 to 4 pictures on a timeline, a transition between each, one seamless clip with sound",accepts:["image"],max:4,prompt:"none",placeholder:""},
-  {type:"extend",label:"Continue video",line:"More of a clip: picks up at its last frame, joined",accepts:["video"],max:1,prompt:"optional",placeholder:"Describe what happens next"},
+  {type:"extend",label:"Extend video",line:"Adds the next seconds, starting where the clip ends",accepts:["video"],max:1,prompt:"optional",placeholder:"Describe what happens next"},
   {type:"iterate",label:"Restyle video",line:"The same motion in the look of a picture",accepts:["video","image"],max:2,prompt:"optional",placeholder:"Describe the new look"},
 ];
 export const blockDef=(type:BlockType)=>BLOCKS.find(def=>def.type===type)!;
@@ -50,8 +54,20 @@ export const CAMERA_MOVES=[{id:"",label:"Auto",words:""},{id:"zoom-in",label:"Zo
   {id:"pan-left",label:"Pan left",words:"The camera pans slowly to the left."},{id:"pan-right",label:"Pan right",words:"The camera pans slowly to the right."}] as const;
 export const cameraMove=(block:Pick<BlockItem,"params">)=>CAMERA_MOVES.find(move=>move.id===block.params.camera)?.words??"";
 /** A 3D card wired into a picture block (Modify, Variate, Animate) stands for the picture of its current camera view:
- *  it counts as a picture here and is rendered from its saved angle when the block runs. New view keeps it a model. */
-export const pictureInputs=(block:Pick<BlockItem,"block">,inputs:readonly MediaItem[]):MediaItem[]=>block.block==="view"?[...inputs]:inputs.map(item=>item.kind==="model"?({...item,kind:"image" as const,fromModel:true} as MediaItem):item);
+ *  it counts as a picture here and is rendered from its saved angle when the block runs. New view keeps it a model.
+ *  A clip wired into a block that takes no clips (Modify, Style, Make 3D…) stands for the frame where it is stopped, the
+ *  same way (user 2026-12-07: "use this paused frame of the video as the new input"); the frame is taken when it runs. */
+export const pictureInputs=(block:Pick<BlockItem,"block">,inputs:readonly MediaItem[]):MediaItem[]=>{
+  const takesClips=takesKind(block.block,"video");
+  return inputs.map(item=>item.kind==="model"&&block.block!=="view"?({...item,kind:"image" as const,fromModel:true} as MediaItem)
+    :item.kind==="video"&&!takesClips?({...item,kind:"image" as const,fromClip:true} as MediaItem):item);
+};
+/** Whether a block takes this kind of card as it is. */
+export const takesKind=(type:BlockType,kind:MediaKind)=>!!BLOCKS.find(def=>def.type===type)?.accepts.includes(kind);
+/** Whether a block can be fed this card: as it is, or a clip as its stopped frame where the block takes pictures. */
+export const canFeed=(type:BlockType,kind:MediaKind)=>takesKind(type,kind)||(kind==="video"&&takesKind(type,"image"));
+/** A picture that stands for a clip's stopped frame (pictureInputs). */
+export const isClipFrame=(item:MediaItem)=>!!(item as MediaItem&{fromClip?:boolean}).fromClip;
 
 /** Describe a 3D card's saved camera orbit in plain photography terms so image editors lock its exact perspective. */
 export function describe3DCamera(camera?:MediaItem["camera"]):string{
@@ -88,8 +104,9 @@ export function blockTask(block:Pick<BlockItem,"block"|"params">,inputs:readonly
   const images=inputs.filter(item=>item.kind==="image").length,videos=inputs.filter(item=>item.kind==="video").length;
   switch(block.block){
     case "create":return "image.create";
-    case "modify":return images?"image.edit":"image.create";
-    case "view":return inputs.some(item=>item.kind==="model")?"model.views":images?"image.angles":undefined;
+    /* Two or more pictures: one picture's look or parts onto another (A/B 2026-12-07, image.combine). */
+    case "modify":return images>=2?"image.combine":images?"image.edit":"image.create";
+    case "view":return inputs.some(item=>item.kind==="model")?"model.views":inputs.some(item=>item.kind==="video")?"video.views":images?"image.views":undefined;
     case "variate":return images?"image.edit":undefined;
     case "swap":return images>=2?"image.edit":undefined;
     case "render":return images?"image.edit":undefined;
@@ -120,7 +137,7 @@ export function blockModels(task:BlockTask,ready:readonly Manifest[],inputs:read
        name), then the person swap by role: in two canvas runs the person swap rebuilt the source person. */
     .sort((a,b)=>swapRank(a)-swapRank(b)||Number(roleOf(b)?.task==="replace-person")-Number(roleOf(a)?.task==="replace-person")||imagePorts(a).length-imagePorts(b).length);
   /* New view of a 3D card: the image editor that repaints each render against the picture (as Studio's True angles). */
-  if(task==="model.views")return blockModels("image.edit",ready,[{id:"r",kind:"image",assetId:"",x:0,y:0,w:1,h:1},{id:"p",kind:"image",assetId:"",x:0,y:0,w:1,h:1}]);
+  if(task==="model.views"||task==="video.views")return blockModels("image.edit",ready,[{id:"r",kind:"image",assetId:"",x:0,y:0,w:1,h:1},{id:"p",kind:"image",assetId:"",x:0,y:0,w:1,h:1}]);
   /* Style: a workflow that trains on the pictures it is given (its manifest has a training-steps control). */
   if(task==="image.style")return ready.filter(m=>m.controls.some(c=>c.id==="train_steps")&&imagePorts(m).length>=2);
   /* Key frames send one clip per pair of pictures, so a first-and-last model needs only two picture inputs. */
@@ -150,6 +167,11 @@ export function blockControls(manifest:Manifest|undefined):Control[]{
 /** Mesh detail per 3D model control: Low poly, Balanced, Highest. */
 export const MESH_DETAIL:Record<string,number[]>={octree_resolution:[192,256,384],face_count:[15000,40000,120000]};
 export const MESH_DETAIL_NAMES=["Low poly","Balanced","Highest"];
+/** A block's value for a quick control when the person has not picked one: the model's default, except New view, which
+ *  makes four views at 4 MP (MiniMax H3 Image defaults to 12 MP, three times slower; the A/B ran at 4 MP). */
+export function controlDefault(block:Pick<BlockItem,"block">,control:Control){
+  return block.block==="view"&&control.id==="megapixels"&&(control.options??[]).map(Number).includes(4)?4:control.default;
+}
 /** The values a quick control offers: its options, or a few whole numbers inside its range. */
 export function controlChoices(control:Control):Array<string|number>{
   if(control.options?.length)return [...control.options];
@@ -161,8 +183,8 @@ export function controlChoices(control:Control):Array<string|number>{
   return picks.length?picks:[min];
 }
 
-/** New view: the angles the chosen model was made for (its presets). */
-export const blockViews=(manifest:Manifest|undefined)=>manifest?.presets.map(preset=>({id:preset.id,label:preset.title}))??[];
+/** New view: the views the chosen model offers (an angles pack's presets, or the camera moves for an image editor). */
+export const blockViews=(manifest:Manifest|undefined)=>viewChoices(manifest).map(view=>({id:view.id,label:view.title}));
 
 /** Extract, Material tab: one flat swatch per named material, each its own run on the image editor. */
 export const materialParts=(text:string)=>text.split(/[,;\n]/).map(part=>part.trim()).filter(Boolean).slice(0,6);
@@ -330,20 +352,20 @@ export function blockInputs(manifest:Manifest,inputs:readonly MediaItem[]){
 /** A `/runs` body as the blocks send it. */
 export type RunBody={projectId:string;workerId:string;idempotencyKey:string;capabilityId:string;threadId:string;inputs:Record<string,string>;controls:Record<string,unknown>;[key:string]:unknown};
 export function blockRunBodies(block:BlockItem,inputs:readonly MediaItem[],manifest:Manifest,catalogue:Manifest[],scope:RunScope):RunBody[]{
-  const task=blockTask(block,inputs),quick=Object.fromEntries(blockControls(manifest).filter(c=>block.params[c.id]!==undefined).map(c=>[c.id,block.params[c.id]]));
+  const task=blockTask(block,inputs),quick=Object.fromEntries(blockControls(manifest).map(c=>[c.id,block.params[c.id]??(block.block==="view"?controlDefault(block,c):undefined)]).filter(entry=>entry[1]!==undefined));
   const wired=blockInputs(manifest,inputs),seedOf=(index:number)=>(scope.seed+index)%2147483647;
   const key=(index:number,count:number)=>count>1?`${scope.idempotencyKey}-${index+1}`:scope.idempotencyKey;
   const withThread=<T extends object>(body:T)=>({...body,threadId:scope.threadId});
   if(manifest.outputs.some(output=>output.type==="image")){
     const prompts=block.block==="extract"?(materialParts(block.prompt).length?materialParts(block.prompt):[""]).map(materialPrompt)
-      :block.block==="view"?[""]:block.block==="variate"?variationPrompts(block):block.block==="swap"?[swapPrompt(block.prompt)]:block.block==="tryon"?[tryOnPrompt(block.prompt,inputs.filter(item=>item.kind==="image").length)]:block.block==="render"?[renderPrompt(block)]:[promptMentions(block.prompt,inputs)];
+      :block.block==="view"?viewPresets(block,manifest,inputs).map(()=>""):block.block==="variate"?variationPrompts(block):block.block==="swap"?[swapPrompt(block.prompt)]:block.block==="tryon"?[tryOnPrompt(block.prompt,inputs.filter(item=>item.kind==="image").length)]:block.block==="render"?[renderPrompt(block)]:[promptMentions(block.prompt,inputs)];
     return prompts.flatMap((prompt,index)=>{
-      const base=defaultImageDraft(manifest),preset=block.block==="view"?manifest.presets.find(p=>p.id===block.params.view)??manifest.presets[0]:undefined;
+      const base=defaultImageDraft(manifest),preset=block.block==="view"?viewPresets(block,manifest,inputs)[index]:undefined;
       const values=Object.fromEntries(Object.entries(preset?.values??{}).filter((entry):entry is [string,string|number|boolean]=>["string","number","boolean"].includes(typeof entry[1])));
       const geo=block.block==="render"?drawingInfluenceControls(manifest,block.params.influence):{};
       const rawControls={...base.controls,...geo,...quick,...values,...(prompt?{prompt}:{}),...(manifest.controls.some(c=>c.id==="seed")?{seed:seedOf(index)}:{}),...(scope.styleKey&&manifest.controls.some(c=>c.id==="style_key")?{style_key:scope.styleKey}:{})};
       const controls=sharedPrefixControls(manifest,rawControls,prompts.length,quick);
-      return imageRunBodies({projectId:scope.projectId,workerId:scope.workerId,routeId:"local",idempotencyKey:key(index,prompts.length)},manifest,{...base,controls,inputs:wired,...(preset?{presetId:preset.id}:{})}).map(withThread);
+      return imageRunBodies({projectId:scope.projectId,workerId:scope.workerId,routeId:"local",idempotencyKey:key(index,prompts.length)},manifest,{...base,controls,inputs:wired,...(preset&&manifest.presets.some(p=>p.id===preset.id)?{presetId:preset.id}:{})}).map(withThread);
     });
   }
   /* Key frames with 3 or 4 pictures: one first-and-last clip per pair of neighbours; the board joins them. */
@@ -358,7 +380,9 @@ export function blockRunBodies(block:BlockItem,inputs:readonly MediaItem[],manif
      block's words, or the person. A person swap's own instruction stays when nothing is typed. */
   const target=task==="video.replace"&&roleOf(manifest)?.task!=="replace-person"?(block.prompt.trim()||REPLACE_TARGET):"";
   const words=target||[task==="video.first-last"&&pictures.length===2?segmentPrompt(block,0):block.prompt,motion].filter(part=>part.trim()).join(" ");
-  const draft={...base,inputs:wired,controls:{...base.controls,...quick,...(words.trim()?{prompt:promptMentions(words,inputs)}:{})}};
+  /* A clip takes its Format: the first picture's shape by default (video-format.ts). */
+  const shaped=block.block==="animate"&&(task==="video.from-image"||task==="video.first-last"||task==="video.create")?formatControls(manifest,{...base.controls,...quick},block.params,pictures[0]):{};
+  const draft={...base,inputs:wired,controls:{...base.controls,...shaped,...quick,...(words.trim()?{prompt:promptMentions(words,inputs)}:{})}};
   const body=videoRunBody({chosen:manifest,catalogue,draft,projectId:scope.projectId,workerId:scope.workerId,promptOn:!!words.trim()||task==="video.restyle",seed:scope.seed});
   return [withThread(submissionIntent(body,scope.idempotencyKey))];
 }
@@ -383,15 +407,22 @@ export function upscaleSizes(manifest:Manifest|undefined,picture?:{width:number;
   return [];
 }
 /** Expected width / height ratio for a pending result placeholder, from its block ratio, owner picture or default. */
-export function pendingAspect(board:Board,owner:BlockItem|MediaItem,run?:{invocation?:{controls?:Record<string,unknown>}}):number{
+export function pendingAspect(board:Board,owner:BlockItem|MediaItem,run?:{invocation?:{capabilityId?:string;controls?:Record<string,unknown>}}):number{
   if(isMedia(owner))return owner.w>0&&owner.h>0?owner.w/owner.h:1;
   if(isBlock(owner)){
+    /* The run's own size or ratio, then the block's Format. */
+    const video=owner.block==="animate"||owner.block==="keyframes"||owner.block==="extend";
+    const asked=video?runShape(run?.invocation?.controls)??(owner.block==="animate"?formatShape(owner.params.format):undefined):undefined;
+    if(asked)return asked;
     const ratioSpec=run?.invocation?.controls?.aspect_ratio??owner.params.aspect_ratio;
     if(typeof ratioSpec==="string"){
       const match=/(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)/.exec(ratioSpec);
       if(match){const ratio=Number(match[1])/Number(match[2]);if(Number.isFinite(ratio)&&ratio>0)return ratio;}
     }
-    const first=inputsOf(board,owner.id)[0];
+    /* Modify on FLUX 3 Klein draws in the shape of the picture its words change (prompt-subject.ts); the router's
+       choice for two or more pictures, so before its run is known the placeholder assumes it. */
+    const wiredIn=inputsOf(board,owner.id),model=run?.invocation?.capabilityId??(owner.block==="modify"&&wiredIn.length>1?"flux2-klein-edit":undefined);
+    const first=owner.block==="modify"&&wiredIn.every(item=>item.kind==="image")?wiredIn[framePicture(model,owner.prompt,wiredIn.length)]:wiredIn[0];
     if(first&&first.w>0&&first.h>0)return first.w/first.h;
     if(owner.block==="animate"||owner.block==="keyframes"||owner.block==="extend")return 16/9;
   }

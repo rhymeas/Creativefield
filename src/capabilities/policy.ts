@@ -73,11 +73,6 @@ export const APPROVED_LOCAL_CLASSES = new Set([
   "FrameInterpolationModelLoader", "FrameInterpolate",
   // NVIDIA VFX RTX local packs (native-workflows/nvidia-vfx-upscale, nvidia-vfx-frame-gen).
   "RTXVideoSuperResolution", "RTXVideoFrameGeneration",
-  // ReCaVSR one-step video upscale local pack only (native-workflows/recavsr-video-upscale).
-  // ComfyUI-ReCaVSR at 8317694 (GPL-3.0): loader reads its files through ComfyUI's model loader,
-  // the video through LoadVideo; attention/decoder code is torch and triton only. No network,
-  // subprocess or eval access in the reviewed files (nodes.py, recavsr/{loader,session,video_io,attention,flashdecoder,dit,cache}.py).
-  "ReCaVSRLoader", "ReCaVSRUpscale",
   // RelayVSR one-step video upscale local pack only (native-workflows/relayvsr-video-upscale, Apache-2.0 weights):
   // ComfyUI core comfy_extras/nodes_wan.py tensor-only conditioning & Flash VAE decoder.
   "RelayVSRConditioning", "VSRDecode",
@@ -212,7 +207,21 @@ const LORA_PREFIX = new RegExp(`^loras/creativefield(?:/style|-style-${STYLE_KEY
 /** Lakonik/ComfyUI-piFlow (Apache-2.0, Hansheng Chen) at f259c78, all 30 Python files searched 2026-12-03: torch and
  *  ComfyUI only, adapters read through folder_paths, no network, process, eval or pickle loading. pi-H3 text to video only. */
 const PI_H3_CLASSES = new Set(["Load LakonLab Adapter", "pi-Flow Scheduler", "DWD Decode", "MiniMaxH3SigmaShift"]);
-const AUTHORED_WORKFLOW_CLASSES: Readonly<Record<string, ReadonlySet<string>>> = { "style-lora-z-image": TRAINING_CLASSES, "part-grid-sam3": PART_GRID_CLASSES, "pi-h3-t2v": PI_H3_CLASSES, "pi-h3-i2v": PI_H3_CLASSES };
+/** phazei/ComfyUI-HunyuanVideo-Foley (commit afd2960b, Tencent Hunyuan Community License, reviewed 2026-12-07):
+ *  PyTorch/Diffusers audio foley nodes; local_files_only HuggingFace cache first, no subprocess/eval in nodes.py. */
+const HUNYUAN_FOLEY_CLASSES = new Set(["HunyuanModelLoader", "HunyuanDependenciesLoader", "HunyuanFoleySampler"]);
+const AUTHORED_WORKFLOW_CLASSES: Readonly<Record<string, ReadonlySet<string>>> = {
+  "style-lora-z-image": TRAINING_CLASSES,
+  "part-grid-sam3": PART_GRID_CLASSES,
+  "pi-h3-t2v": PI_H3_CLASSES,
+  "pi-h3-i2v": PI_H3_CLASSES,
+  "clip-sfx-hunyuan-foley": HUNYUAN_FOLEY_CLASSES,
+  "hyperflow-video-reframe": HYPERFLOW_REFRAME_CLASSES,
+  "openjutsu-h3-advanced-hyperflow": OPENJUTSU_ADVANCED_FLASH_CLASSES,
+  "previs-to-video-hyperflow": HYPERFLOW_CORE_CLASSES,
+  "h3-object-swap-hyperflow": HYPERFLOW_CORE_CLASSES,
+  "h3-object-swap-hyperflow-area": HYPERFLOW_CORE_CLASSES,
+};
 
 /** Packs this computer adds from its own local workflow folder (CREATIVEFIELD_LOCAL_WORKFLOWS, server/catalogue.ts): the
  *  person who put a pack there reviewed it, so exactly the node classes its own requirements name are allowed, for that pack only. */
@@ -222,10 +231,7 @@ export function allowLocalPackClasses(workflowId: string, classes: Iterable<stri
 const OPENJUTSU_FLASH_WORKFLOWS = new Set(["openjutsu-h3-swap-hyperflow", "openjutsu-h3-chroma-dummy-swap"]);
 
 export function localWorkflowClasses(workflowId: string): ReadonlySet<string> | undefined {
-  if (workflowId === "hyperflow-video-reframe") return HYPERFLOW_REFRAME_CLASSES;
-  if (workflowId === "openjutsu-h3-advanced-hyperflow") return OPENJUTSU_ADVANCED_FLASH_CLASSES;
   if (OPENJUTSU_FLASH_WORKFLOWS.has(workflowId)) return OPENJUTSU_FLASH_CLASSES;
-  if (workflowId === "previs-to-video-hyperflow" || workflowId === "h3-object-swap-hyperflow" || workflowId === "h3-object-swap-hyperflow-area") return HYPERFLOW_CORE_CLASSES;
   if (HYPERFLOW_WORKFLOWS.has(workflowId)) return HYPERFLOW_QUALITY_CLASSES;
   return AUTHORED_WORKFLOW_CLASSES[workflowId] ?? LOCAL_PACK_CLASSES.get(workflowId);
 }

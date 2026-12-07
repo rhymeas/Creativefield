@@ -12,10 +12,12 @@
 /* A turn is headed by a few words (its title from the text model); the words asked follow once, quiet, three lines
    then Show all, with a subtle Copy after them (user direction 2026-12-04: no prompt repeated as title). */
 .ds-thread-turn__heading { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
-.ds-thread-turn__prompt { display: flex; align-items: flex-start; gap: var(--space-2); min-width: 0; max-width: calc(720px * var(--ui-scale)); }
+/* The words asked sit in a very quiet box with a little room, so they read as the prompt, not as a description (user 2026-12-07). */
+.ds-thread-turn__prompt { display: flex; align-items: flex-start; gap: var(--space-2); min-width: 0; max-width: calc(720px * var(--ui-scale)); padding: var(--space-3) var(--space-2) var(--space-3) var(--space-4); border-radius: var(--radius-lg); background: var(--surface-subtle); }
 .ds-thread-turn__words { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); }
 .ds-thread-turn__words > .ds-clamp { font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--text-secondary); }
-/* An iteration's mark: top right of the card, over nothing (the card's padding keeps the corner free). */
+/* The card's mark, top right, over nothing (the card's padding keeps the corner free): the step still rendering (accent),
+   else which iteration it is. */
 .ds-thread-turn__tag { position: absolute; top: var(--space-4); right: var(--space-4); z-index: 1; }
 /* Copy prompt: meta-sized and meta-quiet, brightening on hover like every secondary control. */
 .ds-thread-turn__copy.ds-iconbtn { flex: none; width: var(--pill-h); height: var(--pill-h); min-width: 0; color: var(--text-meta); }
@@ -53,6 +55,8 @@
 .ds-thread-turn:has(.ds-mosaic__cell:only-child) > .ds-thread-turn__head { flex-direction: column-reverse; align-items: flex-start; }
 .ds-thread-turn:has(.ds-mosaic__cell:only-child) > .ds-toolbar { margin-top: 0; }
 .ds-thread-turn:has(.ds-mosaic__cell:only-child) .ds-thread-turn__refs { justify-content: flex-start; }
+/* The one picture ends where the card's padding starts: no grid row gap or tile margin under it (user 2026-12-07). */
+.ds-thread-turn:has(.ds-mosaic__cell:only-child) :is(.ds-mosaic__inner, .ds-hitem) { padding-bottom: 0; margin-bottom: 0; }
 
 /* A new chat: three examples fanned above the question, like a hand of prints. */
 .ds-thread__examples { display: flex; justify-content: center; align-items: center; margin-bottom: calc(-1 * var(--space-4)); }

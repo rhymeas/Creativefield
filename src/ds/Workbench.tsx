@@ -4,7 +4,7 @@
    their pictures; results land to the right. These parts draw it; the screen keeps the board and the runs. */
 import "./workbench.css";
 import {Children,useEffect,useLayoutEffect,useRef,useState,type DragEvent,type PointerEvent as ReactPointerEvent,type ReactNode} from "react";
-import {Folder,Info,Minus,Play,Plus,Send,X} from "lucide-react";
+import {Folder,Info,Minus,Pause,Play,Plus,Send,X} from "lucide-react";
 import {Badge,Button,IconButton,Meta,ShimmerText,SparkleLoader,Tooltip,emitGlitter} from "./components";
 import {toWorld,wheelIntent,zoomAt,type WorkbenchView} from "./workbench-view";
 import {WrapDots} from "./WrapDots";
@@ -112,7 +112,7 @@ export const WorkbenchDivider=()=><span className="ds-wb-bar__divider" aria-hidd
 
 /** One thing on the board at its world box. Selected: the accent outline, its name above, its size below, its
  *  toolbar over it; the + handle on the right edge starts a wire. Labels keep their size at every zoom. */
-export function WorkbenchFrame({far,x,y,w,h,name,meta,selected,hovered,toolbar,plus,kind="media",onPointerDown,onDoubleClick,onPointerEnter,onPointerLeave,carrying,onHeight,onResizeStart,renaming,onRename,onRenameStart,arriving,group,children,label}:{
+export function WorkbenchFrame({far,x,y,w,h,name,meta,selected,hovered,toolbar,plus,kind="media",onPointerDown,onDoubleClick,onPointerEnter,onPointerLeave,carrying,accepting,docking,onHeight,onResizeStart,renaming,onRename,onRenameStart,arriving,group,children,label}:{
   /** A section that is a group (Ctrl+G): a grey outline and a folder in its name chip; folded, a small folder (WorkbenchFolder). */group?:"open"|"folded";
   /** Just landed on the board: it pops in once. */arriving?:boolean;
   /** Renaming: double-click the name (or a section) to edit it in place; Enter or a click away keeps it, Escape keeps the old name. */
@@ -122,6 +122,9 @@ export function WorkbenchFrame({far,x,y,w,h,name,meta,selected,hovered,toolbar,p
   /** Seen from far (rule 81): no + handle and no measuring; a block keeps its last height and shows WorkbenchFar. */far?:boolean;
   x:number;y:number;w:number;h:number;name?:string;meta?:ReactNode;selected?:boolean;/** A wire is being dragged over it and may land here. */hovered?:boolean;
   /** Carried onto another picture as a material (rule 81): it fades so the part it will land on shows. */carrying?:boolean;
+  /** A block that would take what is carried over it (rule 81): its input box lights up as the place to drop. */accepting?:boolean;
+  /** Carried over a block that takes it: shrinks around the pointer (x, y inside the frame) to a reference-sized thumbnail. */
+  docking?:{x:number;y:number;scale:number};
   toolbar?:ReactNode;plus?:{label:string;onPointerDown:(event:ReactPointerEvent<HTMLButtonElement>)=>void};
   kind?:"media"|"block"|"note"|"text"|"section"|"swatch";label:string;
   onPointerDown?:(event:ReactPointerEvent<HTMLDivElement>)=>void;onDoubleClick?:()=>void;onPointerEnter?:()=>void;onPointerLeave?:()=>void;children:ReactNode;
@@ -132,8 +135,8 @@ export function WorkbenchFrame({far,x,y,w,h,name,meta,selected,hovered,toolbar,p
     /* A hidden or detached frame measures 0: never tell that (the board then refused to save, items.N.h must be > 0). */
     const watch=new ResizeObserver(()=>{if(el.offsetHeight>0)onHeight(el.offsetHeight);});watch.observe(el);return()=>watch.disconnect();
   },[onHeight,far]);
-  return <div ref={own} className={cx("ds-wb-frame",`ds-wb-frame--${kind}`)} data-far={far||undefined} data-selected={selected||undefined} data-hovered={hovered||undefined} data-carrying={carrying||undefined} data-arriving={arriving||undefined} data-group={group} aria-label={label} role="group"
-    style={kind==="block"&&!far?{left:x,top:y,width:w}:{left:x,top:y,width:w,height:h}} onPointerDown={onPointerDown} onDoubleClick={onDoubleClick} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}>
+  return <div ref={own} className={cx("ds-wb-frame",`ds-wb-frame--${kind}`)} data-far={far||undefined} data-selected={selected||undefined} data-hovered={hovered||undefined} data-carrying={carrying||undefined} data-accepting={accepting||undefined} data-docking={docking?true:undefined} data-arriving={arriving||undefined} data-group={group} aria-label={label} role="group"
+    style={{...(kind==="block"&&!far?{left:x,top:y,width:w}:{left:x,top:y,width:w,height:h}),...(docking?{transform:`scale(${docking.scale})`,transformOrigin:`${docking.x}px ${docking.y}px`}:{})}} onPointerDown={onPointerDown} onDoubleClick={onDoubleClick} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}>
     {name!==undefined&&(selected||kind==="section"||renaming)&&(renaming&&onRename
       ?<input className="ds-wb-frame__name ds-wb-frame__name--edit ds-wb-fixed" aria-label="Name" autoFocus defaultValue={name} maxLength={120}
         onPointerDown={event=>event.stopPropagation()} onFocus={event=>event.currentTarget.select()}
@@ -167,41 +170,69 @@ export function WorkbenchFolder({count}:{count:number}){
   return <div className="ds-wb-folder"><Folder size={28} aria-hidden/><Meta>{count===1?"1 item":`${count} items`}</Meta></div>;
 }
 /** What a media item shows: the picture, the clip (muted, looping) or a 3D view. */
-export function WorkbenchMedia({kind,src,label,children,onSize}:{kind:"image"|"video"|"model";src:string;label:string;/** The 3D view, for a model. */children?:ReactNode;/** The loaded file's pixel size and src (a smaller copy has its own size). */onSize?:(width:number,height:number,src:string)=>void}){
+export function WorkbenchMedia({kind,src,poster,label,children,onSize,at,onStop}:{kind:"image"|"video"|"model";src:string;/** Cached poster image for clips at rest. */poster?:string;label:string;
+  /** A clip: where it was last stopped (seconds), and the call told where it stops now. */at?:number;onStop?:(seconds:number)=>void;/** The 3D view, for a model. */children?:ReactNode;/** The loaded file's pixel size and src (a smaller copy has its own size). */onSize?:(width:number,height:number,src:string)=>void}){
   /* Decoded off the main thread; the board asks for the copy that fits the size it is shown at. */
   if(kind==="image")return <WorkbenchPicture src={src} label={label} onSize={onSize}/>;
-  /* Not LazyVideo: its visibility observer does not follow the canvas's transformed world, so the clip never loaded.
-     A board holds few clips; each loads its metadata and loops muted. */
-  /* A clip rests on its first frame with a play mark and plays while the pointer is over it. */
-  if(kind==="video")return <WorkbenchClip src={src} label={label}/>;
+  /* A clip rests on its cached poster image so opening a board needs zero video decoders or MP4 fetches until Play. */
+  if(kind==="video")return <WorkbenchClip src={src} poster={poster} label={label} at={at} onStop={onStop}/>;
   return <div className="ds-wb-media ds-wb-media--model">{children}</div>;
 }
+function copyWidth(url:string){const m=/[?&]w=(\d+)/.exec(url);return m?Number(m[1]):Infinity;}
 /** A picture that changes copy (zooming in asks for a larger one) keeps showing the copy it has until the new one is
- *  decoded, so it sharpens in place instead of going blank. */
+ *  decoded, never downgrades back to a smaller cached copy, and fades in only when not already decoded. */
 function WorkbenchPicture({src,label,onSize}:{src:string;label:string;onSize?:(width:number,height:number,src:string)=>void}){
-  const [shown,setShown]=useState(src);
+  const [shown,setShown]=useState(src),[loaded,setLoaded]=useState(false),imgRef=useRef<HTMLImageElement>(null);
   useEffect(()=>{
-    if(src===shown)return;
+    if(src===shown||copyWidth(src)<copyWidth(shown))return;
     let alive=true;const next=new Image();next.decoding="async";
     const commit=()=>{if(alive&&next.naturalWidth>0)setShown(src);};
     if(typeof next.decode==="function"){
       next.src=src;
       void next.decode().then(commit,()=>{if(next.complete&&next.naturalWidth>0)commit();});
-    }else{
-      next.onload=commit;next.src=src;
-    }
+    }else{next.onload=commit;next.src=src;}
     return()=>{alive=false;};
   },[src,shown]);
-  return <img className="ds-wb-media" src={shown} alt={label} draggable={false} decoding="async" loading="lazy" onLoad={event=>onSize?.(event.currentTarget.naturalWidth,event.currentTarget.naturalHeight,shown)}/>;
+  useEffect(()=>{if(imgRef.current?.complete&&imgRef.current.naturalWidth>0)setLoaded(true);},[shown]);
+  return <img ref={imgRef} className="ds-wb-media" data-loaded={loaded||undefined} src={shown} alt={label} draggable={false} decoding="async" loading="lazy"
+    onLoad={event=>{setLoaded(true);onSize?.(event.currentTarget.naturalWidth,event.currentTarget.naturalHeight,shown);}}/>;
 }
-/** A clip on the board: it rests on its first frame; the round play mark plays it once, inline and muted,
- *  and comes back when it ends or is clicked again. */
-function WorkbenchClip({src,label}:{src:string;label:string}){
-  const clip=useRef<HTMLVideoElement>(null),[playing,setPlaying]=useState(false);
-  const toggle=()=>{const el=clip.current;if(!el)return;if(el.paused){el.currentTime=el.ended?0:el.currentTime;void el.play().then(()=>setPlaying(true)).catch(()=>undefined);}else{el.pause();setPlaying(false);}};
-  return <div className="ds-wb-media ds-wb-media--video" data-playing={playing||undefined}>
-    <video ref={clip} src={`${src}#t=0.1`} aria-label={label} muted playsInline preload="metadata" onEnded={()=>setPlaying(false)}/>
-    <button type="button" className="ds-wb-media__play ds-wb-fixed" aria-label={playing?`Pause ${label}`:`Play ${label}`} onPointerDown={event=>event.stopPropagation()} onClick={toggle}><Play size={22}/></button>
+/** A clip on the board: rests on a lightweight poster image; only mounts and streams `<video>` once Play is pressed (or if poster fails).
+ *  A small play button sits in its bottom-left corner while the pointer is on it (user 2026-12-07: "a little play button in the
+ *  bottom left corner on hover"), so one press plays it; a click on a selected clip plays or pauses it too. Once it has played,
+ *  a thin timeline beside the button stops it on any frame. Where it stops is reported (onStop) and given back (at): the board
+ *  keeps it, a picture block wired to the clip takes that frame, and the clip opens on that frame again. */
+function WorkbenchClip({src,poster,label,at,onStop}:{src:string;poster?:string;label:string;at?:number;onStop?:(seconds:number)=>void}){
+  const [start]=useState(at&&at>0.05?at:0);
+  const clip=useRef<HTMLVideoElement>(null),[playing,setPlaying]=useState(false),[live,setLive]=useState(start>0),[posterFailed,setPosterFailed]=useState(false);
+  const [time,setTime]=useState(start),[duration,setDuration]=useState(0);
+  const usePoster=!!poster&&!posterFailed&&!live;
+  const toggle=()=>{
+    if(usePoster){setLive(true);setPlaying(true);return;}
+    const el=clip.current;if(!el)return;
+    if(el.paused){el.currentTime=el.ended?0:el.currentTime;void el.play().then(()=>{setPlaying(true);setLive(true);}).catch(()=>undefined);}
+    else{el.pause();setPlaying(false);}
+  };
+  const seek=(seconds:number)=>{const el=clip.current;if(!el)return;el.pause();setPlaying(false);el.currentTime=seconds;setTime(seconds);};
+  const stop=(event:{stopPropagation:()=>void})=>event.stopPropagation();
+  /* A click on a selected clip plays or pauses it; the first click only selects it, and a drag that moves the clip is not
+     a click. The click still reaches the board as before. */
+  const press=useRef<{x:number;y:number}|null>(null);
+  const clickToggle=(event:{detail:number;clientX:number;clientY:number})=>{const at=press.current;press.current=null;if(event.detail>1||!at||Math.hypot(event.clientX-at.x,event.clientY-at.y)>4)return;toggle();};
+  /* A clip that was stopped part-way opens on that frame (a media fragment), not on its poster. */
+  const videoSrc=start>0?`${src}#t=${start}`:poster&&!posterFailed?src:`${src}#t=0.1`;
+  return <div className="ds-wb-media ds-wb-media--video" data-playing={playing||undefined} data-live={live||undefined}
+    onPointerDown={event=>{press.current=event.currentTarget.closest("[data-selected]")?{x:event.clientX,y:event.clientY}:null;}} onClick={clickToggle}>
+    {usePoster
+      ?<img src={poster} alt={label} draggable={false} decoding="async" loading="lazy" onError={()=>setPosterFailed(true)}/>
+      :<video ref={clip} src={videoSrc} poster={start===0&&poster&&!posterFailed?poster:undefined} autoPlay={playing} aria-label={label} muted playsInline preload={playing?"auto":"metadata"}
+        /* The app's hover preview would play it under the pointer and stop it elsewhere; the board's clip has its own button. */
+        data-no-hover-preview onEnded={()=>setPlaying(false)} onPause={event=>onStop?.(event.currentTarget.currentTime)} onTimeUpdate={event=>setTime(event.currentTarget.currentTime)} onLoadedMetadata={event=>setDuration(event.currentTarget.duration||0)}/>}
+    <span className="ds-wb-media__kind ds-wb-fixed" aria-hidden>Video</span>
+    <button type="button" className="ds-wb-media__play ds-wb-fixed" aria-label={playing?`Pause ${label}`:`Play ${label}`} onPointerDown={stop} onClick={event=>{event.stopPropagation();toggle();}}>{playing?<Pause/>:<Play/>}</button>
+    {live&&duration>0&&<input type="range" className="ds-wb-media__scrub ds-wb-fixed" aria-label={`Position in ${label}`} min={0} max={duration} step={1/24} value={time}
+      onPointerDown={stop} onClick={stop} onKeyDown={stop} onChange={event=>seek(Number(event.currentTarget.value))}
+      onPointerUp={event=>onStop?.(Number(event.currentTarget.value))} onKeyUp={event=>onStop?.(Number(event.currentTarget.value))}/>}
   </div>;
 }
 /** The quiet row of actions over a selected picture (Edit, Download, Quick actions, Details…). */
@@ -286,7 +317,7 @@ export function WorkbenchBlock({icon,title,meta,about,facts,inputs,prompt,body,c
       <button type="button" className="ds-wb-block__ref" title={input.mention?`${input.name} · insert ${input.mention.label}`:input.name}
         aria-label={input.mention?`Insert ${input.mention.label} (${input.name})`:`Select ${input.name}`}
         onClick={input.mention?input.mention.onInsert:input.onActivate} onDoubleClick={input.mention?input.onActivate:undefined}>
-        {input.kind==="model"||!input.src?<span className="ds-wb-block__ref-tile">3D</span>:input.kind==="video"?<video src={`${input.src}#t=0.1`} muted playsInline preload="metadata"/>:<img src={input.src} alt="" draggable={false} decoding="async"/>}
+        {input.kind==="model"||!input.src?<span className="ds-wb-block__ref-tile">3D</span>:input.kind==="video"&&!/[?&]w=/.test(input.src)?<video src={`${input.src}#t=0.1`} muted playsInline preload="metadata"/>:<img src={input.src} alt="" draggable={false} decoding="async"/>}
       </button>
       {input.mention&&<span className="ds-wb-block__ref-badge" aria-hidden><Badge>{input.mention.label.replace(/^@/,"")}</Badge></span>}
       {input.onRemove&&<IconButton className="ds-corner-x" label={`Disconnect ${input.name}`} onPointerDown={event=>event.stopPropagation()} onClick={input.onRemove}><X size={12}/></IconButton>}
@@ -324,7 +355,8 @@ export function WorkbenchBlock({icon,title,meta,about,facts,inputs,prompt,body,c
         {open&&<div className="ds-wb-block__pop" role="dialog" aria-label={`${title} settings`} onPointerDown={event=>event.stopPropagation()}>{children}</div>}
       </div>}
       {send&&<button type="button" className="ds-wb-block__go" aria-label={send.label} {...aria} disabled={send.busy} onClick={event=>go(event.currentTarget)}>
-        {send.busy?<SparkleLoader size="sm" label="Generating"/>:send.text??send.label}</button>}
+        {/* The loader takes the button's own ink: in the accent it vanished on the accent fill (user 2026-12-07). */}
+        {send.busy?<SparkleLoader size="sm" color="currentColor" label="Generating"/>:send.text??send.label}</button>}
     </div>}
   </div>;
 }
@@ -437,15 +469,20 @@ export function WorkbenchMarquee({x,y,w,h}:{x:number;y:number;w:number;h:number}
 /** Material drop (rule 81): one part of a picture lit in the accent, from its mask picture (white on black), with its
  *  name in a chip at the pointer. `pending` pulses a part waiting for its drop; without a mask the whole picture
  *  pulses (it is being read). Sits inside a picture's frame and never takes the pointer. */
-export function WorkbenchMaskOverlay({mask,label,at,pending,fill=true,actions,dim,photo,stage}:{mask?:string;label?:string;/** Where the chip sits, 0..1 of the frame. */at?:{x:number;y:number};
+export function WorkbenchMaskOverlay({mask,label,at,pending,fill=true,actions,dim,photo,stage,viewport}:{mask?:string;label?:string;/** Where the chip sits, 0..1 of the frame. */at?:{x:number;y:number};
   /** Working on the part: a dot glitter wrapped around the part (WrapDots) and a light rise over it, bottom to top. */pending?:boolean;
   /** The picture under the part: its shading bends the wrapped glitter over rims and creases. */photo?:string;/** False: only the chip (nothing to light here). */fill?:boolean;
   /** The rest of the picture darkens a little (a part waiting for Apply). */dim?:boolean;
   /** Buttons in the middle of the picture (a dropped material's Apply and Cancel); they take clicks, the rest does not. */actions?:ReactNode;
-  /** While it works: what it is doing now, in words, at the bottom of the picture; Cancel shows on hover. */stage?:{text:string;onCancel?:()=>void}}){
+  /** While it works: what it is doing now, in words, at the bottom of the picture; Cancel shows on hover. */stage?:{text:string;onCancel?:()=>void};
+  /** Optional viewport rect (in stage CSS pixels) when sitting inside an editor stage rather than filling a frame. */viewport?:{x:number;y:number;w:number;h:number}}){
   const className=`ds-wb-maskhi${mask?"":" ds-wb-maskhi--whole"}${pending?" ds-wb-maskhi--pending":""}`;
+  const overlayStyle={
+    ...(mask?{["--ds-mask" as string]:`url("${mask}")`}:{}),
+    ...(viewport?{left:viewport.x,top:viewport.y,width:viewport.w,height:viewport.h,right:"auto",bottom:"auto",zIndex:4}:{}),
+  };
   /* With actions the label names the button group instead of a second chip beside it (they overlapped). */
-  return <div className={className} aria-hidden={actions||stage?undefined:true} style={mask?{["--ds-mask" as string]:`url("${mask}")`}:undefined}>
+  return <div className={className} aria-hidden={actions||stage?undefined:true} style={Object.keys(overlayStyle).length?overlayStyle:undefined}>
     {dim&&mask&&<div className="ds-wb-maskhi__dim" aria-hidden/>}
     {fill&&<div className="ds-wb-maskhi__fill" aria-hidden>{pending&&<>{mask?<WrapDots mask={mask} photo={photo}/>:<span className="ds-wb-maskhi__glitter"/>}<span className="ds-wb-maskhi__rise"/></>}</div>}
     {label&&!actions&&<span className="ds-wb-maskhi__label" style={{left:`${(at?.x??0.5)*100}%`,top:`${(at?.y??0.5)*100}%`}}>{label}</span>}

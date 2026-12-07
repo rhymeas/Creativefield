@@ -1,0 +1,46 @@
+/* Camera path preview (the start frame moves along the chosen trajectory; scaled up so edges never show) and the 3D
+   orbit stage with its loader. Split out of components.css (line limit, 2026-12-07); imported right after it in
+   main.tsx so the cascade is unchanged. */
+.ds-campath { margin: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.ds-campath__frame { aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius-lg); background: var(--surface-page); }
+.ds-campath__frame img { width: 100%; height: 100%; object-fit: cover; display: block; transform: scale(var(--cam-base, 1.25)); animation: ds-campath var(--cam-duration, 1.2s) var(--ease) infinite alternate; }
+@keyframes ds-campath { from { transform: scale(var(--cam-base, 1.25)) translate(0, 0) rotate(0deg); } to { transform: scale(var(--cam-scale, 1.25)) translate(var(--cam-x, 0), var(--cam-y, 0)) rotate(var(--cam-rotate, 0deg)); } }
+.ds-campath__rail { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-1); }
+.ds-campath__rail span { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius-sm); background: var(--surface-page); }
+.ds-campath__rail img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ds-orbit-stage { position: relative; width: 100%; max-width: 480px; aspect-ratio: 1 / 1; border-radius: var(--radius-md); background: var(--surface-page); overflow: hidden; }
+.ds-orbit-stage[data-thumb], .ds-orbit-stage[data-compact] { max-width: none; height: 100%; aspect-ratio: auto; background: transparent; border-radius: inherit; }
+.ds-orbit-stage[data-thumb][role="button"] { cursor: pointer; }
+.ds-orbit-preview { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border-radius: inherit; cursor: grab; touch-action: none; opacity: 0; transition: opacity var(--dur-med) var(--ease); }
+.ds-orbit-stage[data-thumb] .ds-orbit-preview { object-fit: contain; cursor: inherit; }
+.ds-orbit-stage[data-compact] canvas.ds-orbit-preview { cursor: grab; }
+.ds-orbit-stage[data-compact] canvas.ds-orbit-preview:active { cursor: grabbing; }
+.ds-orbit-preview[data-ready] { opacity: 1; }
+.ds-orbit-preview:active { cursor: grabbing; }
+.ds-orbit-loader {
+  position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none;
+  border-radius: inherit; background: var(--surface-page); perspective: 260px;
+  transition: opacity var(--dur-med) var(--ease);
+}
+.ds-orbit-stage[data-thumb] .ds-orbit-loader, .ds-orbit-stage[data-compact] .ds-orbit-loader { background: transparent; }
+.ds-orbit-loader[data-ready] { opacity: 0; }
+.ds-orbit-loader__ring {
+  position: absolute; width: 42%; height: 42%; max-width: 72px; max-height: 72px;
+  border-radius: 50%; border: 1.5px solid var(--line-hairline); border-top-color: var(--accent);
+  will-change: transform; animation: ds-orbit-a 1.9s linear infinite;
+}
+.ds-orbit-loader__ring--b {
+  width: 30%; height: 30%; max-width: 52px; max-height: 52px;
+  border-top-color: var(--line-hairline); border-right-color: var(--accent-ring);
+  animation: ds-orbit-b 2.5s linear infinite;
+}
+.ds-orbit-loader__dot {
+  width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
+  box-shadow: var(--accent-glow); animation: ds-orbit-pulse 1.6s var(--ease) infinite;
+}
+@keyframes ds-orbit-a { from { transform: rotateX(62deg) rotateZ(0deg); } to { transform: rotateX(62deg) rotateZ(360deg); } }
+@keyframes ds-orbit-b { from { transform: rotateY(58deg) rotateZ(360deg); } to { transform: rotateY(58deg) rotateZ(0deg); } }
+@keyframes ds-orbit-pulse { 0%, 100% { transform: scale(0.85); opacity: 0.55; } 50% { transform: scale(1.15); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .ds-campath__frame img, .ds-orbit-loader__ring, .ds-orbit-loader__dot { animation: none; }
+}

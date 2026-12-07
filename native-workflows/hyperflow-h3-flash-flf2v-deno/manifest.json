@@ -124,7 +124,8 @@
       "type": "select",
       "options": [
         "upscale",
-        "hd-upscale"
+        "hd-upscale",
+        "hd-1080"
       ],
       "default": "hd-upscale",
       "binding": {

@@ -1,5 +1,13 @@
-/* QuadHandles (TransformHandles.tsx): four free corner pins and the outline between them, for mockups. */
+/* TransformHandles side handles, QuadHandles (four free corner pins) and MeshHandles (warp grid), all in TransformHandles.tsx. */
 .ds-transformhandle[data-handle="pin"] { cursor:grab; }
 .ds-transformhandle[data-handle="pin"]:active { cursor:grabbing; }
 .ds-quadsvg { position:absolute; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none; }
 .ds-quadpoly { fill:none; stroke:var(--accent); stroke-width:1.5; vector-effect:non-scaling-stroke; }
+.ds-transformhandle[data-handle="n"] { left:50%; top:0; cursor:ns-resize; }
+.ds-transformhandle[data-handle="s"] { left:50%; top:100%; cursor:ns-resize; }
+.ds-transformhandle[data-handle="e"] { left:100%; top:50%; cursor:ew-resize; }
+.ds-transformhandle[data-handle="w"] { left:0; top:50%; cursor:ew-resize; }
+/* The rotate knob sits just inside the top edge; the top stretch handle sits on it, so the knob moves down a step. */
+.ds-transformbox:has([data-handle="n"]) .ds-transformrotate { top:var(--space-8); }
+/* Handles sit on any picture: a dark ring (border + 1px) keeps the white square visible on white areas too. */
+.ds-transformhandle::after { box-shadow:0 0 0 1px var(--surface-page); }

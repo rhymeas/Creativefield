@@ -9,13 +9,10 @@ import speechVisemeFixture from "./fixtures/speech-visemes.json";
 import speechPlaybackFixture from "./fixtures/speech-playback.json";
 import type {SpeechPlayback} from "../capabilities/speech-playback";
 import { DockStack } from "./DockStack";
+import {ModelStage} from "./ModelStage";
 import {JobQueueMenu} from "./JobQueueMenu";
 import {CropHandles} from "./CropHandles";
-import {AngleSweepViewer,type SweepFrame} from "./AngleSweepViewer";
-import {CameraPathPreview} from "./CameraPathPreview";
-import {CompareStrip} from "./CompareStrip";
-import {QuadDemo,TransformDemo} from "./showcase-transform";
-import {CompareWipe,MaskOverlay,DriftOverlay} from "./PrecisionCompare";
+import {MeshDemo,QuadDemo,TransformDemo} from "./showcase-transform";
 import {KeyframeOptions,KeyframeSegment,KeyframeStrip,PanelCrumb} from "./KeyframeStrip";
 import {ShotFrame} from "./ShotFrame";
 import {MosaicGrid,MosaicTile,mosaicAccent} from "./MosaicGrid";
@@ -78,6 +75,7 @@ import {
   ShimmerText,
   Skeleton,
   Socket,
+  OrbitLoader,
   socketY,
   SparkleLoader,
   Widget,
@@ -179,7 +177,7 @@ import {
   ChoiceDialog,
 } from "./index";
 import {ToastDemo} from "./showcase-demos";
-import {FirstVisitDemos} from "./showcase-first-visit";import {SimpleModeDemos} from "./showcase-simple";import {WorkbenchDemos} from "./showcase-workbench";import {HoverPreviewDemos} from "./showcase-hover-preview";
+import {FirstVisitDemos} from "./showcase-first-visit";import {SimpleModeDemos} from "./showcase-simple";import {WorkbenchDemos} from "./showcase-workbench";import {HoverPreviewDemos} from "./showcase-hover-preview";import {CompareDemos} from "./showcase-compare";
 
 // Living reference for the design system. Open the app at #ds.
 
@@ -282,8 +280,6 @@ function KeyframeStripDemo(){
   </div>;
 }
 
-/** Demo views for the sweep viewer: a near and a far shape shifting at different speeds, like parallax. */
-const sweepDemoFrames:SweepFrame[]=Array.from({length:9},(_,i)=>{const t=i-4;const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320"><rect width="320" height="320" fill="#16181b"/><circle cx="${210-t*6}" cy="120" r="46" fill="#2a2f36"/><rect x="${96-t*16}" y="140" width="110" height="140" rx="16" fill="#3a414b"/></svg>`;return {src:`data:image/svg+xml,${encodeURIComponent(svg)}`,label:t===0?"Original":t<0?`Left ${-t}`:`Right ${t}`};});
 
 export default function Showcase() {
   const [dockOrder, setDockOrder] = useState(["layers", "color"]);
@@ -291,7 +287,6 @@ export default function Showcase() {
   const [utab, setUtab] = useState("a");
   const [utabNarrow, setUtabNarrow] = useState("a");
   const [seg, setSeg] = useState("history");
-  const [sweepIndex, setSweepIndex] = useState(4);
   /* A showcase control must still do something: picking a row selects it, which is the behaviour
      the real screens use. A button that ignores the click teaches the wrong thing. */
   const [picked, setPicked] = useState("wan-14b");
@@ -341,7 +336,7 @@ export default function Showcase() {
         <div className="ds-crophandle-demo"><CropHandles box={{x:0,y:0,w:100,h:100}} viewport={{x:40,y:40,w:160,h:100}} width={100} height={100} onStart={()=>{}} onMove={()=>{}} onEnd={()=>{}} onCancel={()=>{}} onNudge={()=>{}}/><Meta>Crop handles · outside the image · drag or arrow keys</Meta></div>
         <div className="ds-crophandle-demo"><CropHandles compact box={{x:30,y:35,w:40,h:20}} viewport={{x:40,y:40,w:160,h:100}} width={100} height={100} onStart={()=>{}} onMove={()=>{}} onEnd={()=>{}} onCancel={()=>{}} onNudge={()=>{}}/><Meta>Crop handles · compact: a frame marking an area on a picture (Keep text)</Meta></div>
         <TransformDemo/>
-        <QuadDemo/>
+        <QuadDemo/><MeshDemo/>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 8 }}>
           {SWATCHES.map(([v, name]) => (
             <div key={v} style={{ borderRadius: 12, overflow: "hidden", border: "1px solid var(--line-hairline)" }}>
@@ -687,7 +682,7 @@ export default function Showcase() {
       <Section title="Editor parts: layers, sliders, swatches, stage">
         <LayerList label="Layers">
           <LayerRow name="Background" visible selected onSelect={() => {}} onToggle={() => {}} />
-          <LayerRow name="Brush layer" visible={false} onSelect={() => {}} onToggle={() => {}} />
+          <LayerRow name="Background colour" swatch="#f5c451" visible={false} onSelect={() => {}} onToggle={() => {}} />
         </LayerList>
         <SliderField label="Opacity" value={80} min={0} max={100} unit="%" onChange={() => {}} />
         <Swatches label="Brush color" colors={["#ffffff", "#2fa8ff", "#f5c451", "#202020"]} value="#2fa8ff" onChange={() => {}} />
@@ -738,14 +733,6 @@ export default function Showcase() {
         />
       </Section>
 
-      <Section title="Precision compare and mask overlays">
-        <Meta>Illustrative overlay fixtures; protected-region metrics appear only after a measured run.</Meta>
-        <CompareWipe before="/reels/wan22-i2v-5b.png" after="/reels/wan22-i2v-14b.png"
-          overlay={<MaskOverlay src={'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="832" height="480"><rect width="832" height="480" fill="black"/><rect x="200" y="140" width="300" height="200" fill="white"/></svg>')}/>}/>
-        <CompareWipe before="/reels/wan22-i2v-5b.png" after="/reels/wan22-i2v-5b.png"
-          overlay={<DriftOverlay src={'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="832" height="480"><rect width="832" height="480" fill="black"/><circle cx="620" cy="200" r="30" fill="white"/></svg>')}/>}/>
-      </Section>
-
       <Section title="Camera gesture stage">
         <GestureStage
           src="/reels/wan22-i2v-5b.png"
@@ -763,23 +750,7 @@ export default function Showcase() {
         />
       </Section>
 
-      <Section title="Compare strip (swap check)">
-        <div style={{ maxWidth: 520 }}>
-          <CompareStrip label="Swap check" items={[{ src: "/reels/wan22-i2v-5b.png", label: "Scene" }, { src: "/reels/wan22-i2v-14b.png", label: "Reference 1" }, { src: "/reels/wan22-i2v-5b.png", label: "Result" }]} />
-        </div>
-      </Section>
-
-      <Section title="Camera path preview (before rendering)">
-        <div style={{ maxWidth: 360 }}>
-          <CameraPathPreview src="/reels/wan22-i2v-5b.png" alt="Demo start frame" pose="Pan Right" speed={1.2} />
-        </div>
-      </Section>
-
-      <Section title="Angle sweep (scrub camera views)">
-        <div style={{ maxWidth: 360 }}>
-          <AngleSweepViewer frames={sweepDemoFrames} originalIndex={4} index={sweepIndex} onIndex={setSweepIndex} onSave={() => {}} reliableSteps={2} />
-        </div>
-      </Section>
+      <CompareDemos Section={Section} />
 
       <Section title="Kontaktbogen (batch export)">
         <CameraAngleSheet compact source={{src:"/reels/wan22-i2v-5b.png"}} items={[{id:"high-left",label:"High left"},{id:"high",label:"High"},{id:"high-right",label:"High right"},{id:"left-45",label:"Left 45"},{id:"right-45",label:"Right 45"},{id:"low-left",label:"Low left"},{id:"low",label:"Low"},{id:"low-right",label:"Low right"}]} selected={selectedAngles} onChange={setSelectedAngles}/>
@@ -971,7 +942,7 @@ export default function Showcase() {
       <Section title="Buttons">
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <Button variant="primary">Primary</Button>
-          <Button variant="brand"><Repeat size={14} />Recreate</Button>
+          <Button variant="brand"><Repeat size={14} />Recreate</Button><Button variant="accent">Apply</Button>
           <Button>Secondary</Button>
           <Button variant="ghost">Ghost</Button>
           <LinkButton variant="ghost" href="#ds">Link</LinkButton>
@@ -1126,12 +1097,30 @@ export default function Showcase() {
           <SparkleLoader size="sm" />
           <SparkleLoader />
           <SparkleLoader size="lg" />
+          <div style={{ position: "relative", width: 72, height: 72, borderRadius: 12 }}>
+            <OrbitLoader />
+          </div>
           <ShimmerText>Rendering frame 42 of 81</ShimmerText>
           <div style={{ width: 220, display: "grid", gap: 8 }}>
             <Skeleton width="80%" />
             <Skeleton />
             <Skeleton width="55%" />
           </div>
+        </div>
+      </Section>
+
+      <Section title="3D Studio Stage (ModelStage)">
+        <div style={{ maxWidth: 680 }}>
+          <ModelStage
+            size="stage"
+            loading={false}
+            topLeft={<Meta>42.1k tris</Meta>}
+            dock={<><Button variant="ghost">Textured</Button><Button variant="ghost">Clay</Button><Button variant="ghost">Wireframe</Button></>}
+          >
+            <div style={{ width: "100%", height: "100%", display: "grid", placeItems: "center", color: "var(--text-tertiary)", fontSize: 12 }}>
+              Interactive 3D studio viewport
+            </div>
+          </ModelStage>
         </div>
       </Section>
 

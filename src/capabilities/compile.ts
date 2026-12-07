@@ -10,6 +10,7 @@ import {applyContinuationSize} from "./video-continuation";
 import {omitMissingReferences} from "./optional-image-references";
 import {applyH3PictureMentions,applyH3LargeCanvas,applyH3SourceSize,applyH3HiresFinish} from "./h3-image-mentions";
 import {applyFluxEditCanvas} from "./flux-edit-size";
+import {subjectIndex} from "./prompt-subject";
 import {applyEditCanvas} from "./edit-size";
 import {applySourceSizeBlend} from "./size-blend";
 import {applyH3VideoPrompt} from "./h3-video-prompt";
@@ -142,6 +143,13 @@ export function compileLocal(bundle: CapabilityBundle, invocation: Invocation,op
     // packed after the source, so keep explicit mentions aligned to that order.
     const imageNumbers=new Map<number,number>([[1,1]]);
     for(let i=0;i<refs.length;i++) imageNumbers.set(Number(refs[i].id.slice(-1))+1,i+2);
+    /* The empty canvas takes the size of the picture the words change, scaled like picture 1 (prompt-subject.ts). */
+    const subject=subjectIndex(String(graph["28"].inputs.value),4),frameRef=subject>0&&refs.find(ref=>ref.id===`cf-ref-${subject}`);
+    if(frameRef){
+      graph["cf-frame-scale"]={...graph["145:138"],inputs:{...graph["145:138"].inputs,image:[frameRef.id,0]}};
+      graph["cf-frame-size"]={class_type:"GetImageSize",inputs:{image:["cf-frame-scale",0]}};
+      graph["145:143"].inputs.on_true=["cf-frame-size",0];graph["145:144"].inputs.on_true=["cf-frame-size",1];
+    }
     graph["28"].inputs.value=String(graph["28"].inputs.value).replace(/(?<![A-Za-z0-9_])(?:@Image\s*|@)(\d{1,2})\b/gi,(match,number:string)=>{
       const position=imageNumbers.get(Number(number));
       return position===undefined?match:`image ${position}`;

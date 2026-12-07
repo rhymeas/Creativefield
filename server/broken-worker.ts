@@ -108,6 +108,22 @@ export class BrokenWorkers {
 }
 export const brokenWorkers = new BrokenWorkers();
 
+/** A job its worker no longer has (not queued, running or in history: ComfyUI restarted, for example the supervisor
+ *  ending a job on a dead card, supervisor-machine.mjs) runs once more by itself instead of failing; a second loss
+ *  fails it. Never on a cloud worker: a second paid render needs the person's go. */
+export async function retryLostJob(pool: Pool, run: Run, kind: string): Promise<boolean> {
+  if (kind === "cloud") return false;
+  const tried = Number((await pool.query("SELECT count(*)::int AS n FROM run_events WHERE workspace_id=$1 AND run_id=$2 AND state='retry_scheduled' AND detail->>'reason'='lost_job'",
+    [run.workspace_id, run.id])).rows[0]?.n ?? 0);
+  if (tried >= 1) return false;
+  const moved = await pool.query("UPDATE runs SET state='pending',remote_id=NULL,error=$3,updated_at=now() WHERE workspace_id=$1 AND id=$2 AND state IN ('queued','running') RETURNING id",
+    [run.workspace_id, run.id, "The worker restarted and lost this job; it starts again by itself."]);
+  if (!moved.rowCount) return false;
+  await pool.query("INSERT INTO run_events(workspace_id,run_id,state,detail) VALUES($1,$2,'retry_scheduled',$3)", [run.workspace_id, run.id, JSON.stringify({reason: "lost_job"})]);
+  console.log(`[runs] ${run.id} (${run.capability_id}): its worker lost the job (restarted); it runs once more`);
+  return true;
+}
+
 /** Every error of a run on a worker: a memory failure first (unload and retry, commit-need.ts), then a broken worker
  *  (restart and retry, above); anything else, or a second time, fails the run with the error returned. */
 export async function afterWorkerError(pool: Pool, run: Run, worker: Worker, failure: string | undefined, here: boolean, free: () => Promise<unknown>) {

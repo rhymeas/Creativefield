@@ -8,13 +8,11 @@ import {useFitTextarea} from "./useFitTextarea";
 import {useNearScreen} from "./use-near-screen";
 import { adjacentMedia,MediaSequence,MediaSequenceContext,type MediaDirection } from "./MediaSequence";
 import {useDragDismiss,useSwipeClose} from "./gestures";
-import {MediaQuickTools,MediaToolbar,MediaToolChooser,type MediaQuickStart} from "./MediaToolbar";
+import {MediaPlaceButton,MediaQuickTools,MediaToolbar,MediaToolChooser,type MediaQuickStart} from "./MediaToolbar";
 import {linkMediaPlayback} from "./linked-playback";
 import {useMasonry} from "./masonry";
 import {VIEWER_FIT,panViewer,wheelZoomFactor,zoomViewer,type ViewerTransform} from "./viewer-zoom";
 import {CROP_RATIOS,dragCrop,fitCrop,ratioOf,type CropRatio} from "./crop-ratio";
-import {SAFE_ZONES,safeZoneLabel,type SafeZoneId} from "./safe-zones";
-import {SafeZoneOverlay} from "./SafeZoneOverlay";
 import "./media-input-paste.css";
 import {
   Children,
@@ -48,6 +46,8 @@ import { AlertCircle, MessageSquarePlus, Trash2, ArrowLeftRight, Repeat, Downloa
 import { ItemList, ListItem } from "./ItemList";
 import { RenameText } from "./Rename";
 import { ProblemDetails } from "./problem-details";
+import { InfoDot } from "./InfoDot";
+import { FloatingRail } from "./floating-rail";
 const cx = (...c: Array<string | false | null | undefined>) => c.filter(Boolean).join(" ");
 
 /* ── TopBar ─────────────────────────────────────────────────── */
@@ -1338,7 +1338,7 @@ export function LinkButton({ variant = "secondary", ...rest }: AnchorHTMLAttribu
 }
 
 /* MediaCard: one stored file in a grid (shared assets). Preview, name, facts, actions. */
-export function MediaCard({ media, title, meta, actions, tag, info, quiet, onView, viewLabel = "View media", dragAsset, onRemove, removeLabel = "Remove", onRecreate, onRename }: { /** Double-click the title to rename it in place (rule 84). */ onRename?: (title: string) => void; /** Opens the tool this was made in with the same inputs and settings: the hover button bottom right. */ onRecreate?: () => void; /** A small round X on the card's top-right corner (rule 65). */ onRemove?: () => void; removeLabel?: string; /** Makes the card draggable onto any upload slot or reference tray. */ dragAsset?: { id: string; url: string; contentType?: string }; media: ReactNode; title?: ReactNode; meta?: ReactNode; actions?: ReactNode; /** Small quiet tag top left, the same as a result tile's mode label. */ tag?: ReactNode; info?: ReactNode; quiet?: boolean; onView?: () => void; viewLabel?: string }) {
+export function MediaCard({ media, title, meta, actions, tag, info, details, detailsTitle, quiet, onView, viewLabel = "View media", dragAsset, onRemove, removeLabel = "Remove", onRecreate, onRename }: { /** Double-click the title to rename it in place (rule 84). */ onRename?: (title: string) => void; /** Opens the tool this was made in with the same inputs and settings: the hover button bottom right. */ onRecreate?: () => void; /** A small round X on the card's top-right corner (rule 65). */ onRemove?: () => void; removeLabel?: string; /** Makes the card draggable onto any upload slot or reference tray. */ dragAsset?: { id: string; url: string; contentType?: string }; media: ReactNode; title?: ReactNode; meta?: ReactNode; actions?: ReactNode; /** Small quiet tag top left, the same as a result tile's mode label. */ tag?: ReactNode; info?: ReactNode; /** What the (i) opens: the full details (default: info), titled `detailsTitle`. */ details?: ReactNode; detailsTitle?: string; quiet?: boolean; onView?: () => void; viewLabel?: string }) {
   const preview=useSurfacePreview({onRecreate});
   const mediaKind=isValidElement(media)&&typeof media.type==="string"?(media.type==="img"?"image":media.type):undefined;
   return (
@@ -1346,7 +1346,7 @@ export function MediaCard({ media, title, meta, actions, tag, info, quiet, onVie
       <div className="ds-mediacard__media" ref={preview.ref}>
         {isValidElement(media)&&media.type==="audio"?media:<button type="button" className="ds-mediacard__view" aria-label={viewLabel} onClick={onView??preview.open}>{media}</button>}
         {tag&&<span className="ds-media__mode">{tag}</span>}
-        {info && <InfoDot>{info}</InfoDot>}
+        {info && <InfoDot details={details} title={detailsTitle}>{info}</InfoDot>}
         {quiet && (actions||hasMediaNode(media)) && <div className="ds-mediacard__overlay">{actions??preview.actions}</div>}
         {onRecreate && <Button variant="brand" className="ds-media__recreate" onClick={onRecreate}><Repeat size={14} />Recreate</Button>}
       </div>
@@ -1844,13 +1844,6 @@ export function ThumbGrid({ children, label, compact }: { children: ReactNode; l
   return <div className={cx("ds-thumbgrid", compact && "ds-thumbgrid--compact")} role="group" aria-label={label} style={{ ["--cols" as string]: densityColumns(density, gridItemCount(children)) }}><MediaSequence>{children}</MediaSequence></div>;
 }
 
-/* InfoDot: a small "i" on an image. Hover or click shows what the image is (name, source, ids) over the image,
-   so the grid itself stays quiet. The parent must be position: relative. */
-function InfoDot({ children }: { children: ReactNode }) {
-  const [open,setOpen]=useState(false);
-  return <><Tooltip className="ds-media-info" content={children}><IconButton label="Details" onClick={()=>setOpen(true)}><Info size={14}/></IconButton></Tooltip><Dialog open={open} title="Media details" onClose={()=>setOpen(false)} footer={<Button onClick={()=>setOpen(false)}>Close</Button>}>{children}</Dialog></>;
-}
-
 /* Tooltip lives with the hover name tags (one placement, one arrow): ./hover-tag.tsx. */
 export {Tooltip};
 
@@ -2008,10 +2001,12 @@ export function SliderField({ label, value, min, max, step = 1, unit = "", onCha
 export {Swatches} from "./Swatches";
 
 /* LayerRow: one layer in a stack. Select it, show or hide it, reorder it. */
-export function LayerRow({ name, thumb, mask, maskOff, maskActive, onMask, onMaskMenu, visible, selected, depth, linked, onSelect, onOpen, onRename, onToggle, dragging, dropTarget, onDragStart, onDragOver, onDrop, onDragEnd }: {
+export function LayerRow({ name, thumb, swatch, mask, maskOff, maskActive, onMask, onMaskMenu, visible, selected, depth, linked, onSelect, onOpen, onRename, onToggle, dragging, dropTarget, onDragStart, onDragOver, onDrop, onDragEnd }: {
   name: string;
   depth?: number;
   thumb?: ReactNode;
+  /** A solid colour layer (the background): the thumbnail is filled with this colour. */
+  swatch?: string;
   /** The layer mask, shown as a second thumbnail. Click edits it, Shift-click switches it off, right-click opens its menu. */
   mask?: ReactNode;
   maskOff?: boolean;
@@ -2063,7 +2058,7 @@ export function LayerRow({ name, thumb, mask, maskOff, maskActive, onMask, onMas
         {visible ? <Eye size={14} /> : <EyeOff size={14} />}
       </button>
       {editingName ? <div className="ds-layerrow__main"><span className="ds-layerrow__thumb">{thumb}</span><input autoFocus aria-label="Layer name" className="ds-layerrow__name cf-layer-rename" value={draftName} onChange={e=>setDraftName(e.target.value)} onFocus={e=>e.currentTarget.select()} onBlur={finishName} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();e.currentTarget.blur();}else if(e.key==="Escape"){cancelName.current=true;e.currentTarget.blur();}}}/></div> : <button type="button" className="ds-layerrow__main" aria-pressed={selected} onClick={onSelect} onDoubleClick={onRename?()=>{setDraftName(name);setEditingName(true);}:onOpen}>
-        <span className="ds-layerrow__thumb">{thumb}</span>
+        <span className="ds-layerrow__thumb" style={swatch ? { background: swatch } : undefined}>{thumb}</span>
         <span className="ds-layerrow__name">{name}</span>
         {linked && <Link2 size={14} className="ds-layerrow__link" aria-label="Linked" />}
       </button>}
@@ -2106,51 +2101,6 @@ export function ToolRail<T extends string>({ label, value, onChange, items }: { 
 
 /* Stage: the work surface of an editor. Checkerboard behind transparent pixels, picture centered and never stretched.
    An optional rail of tools sits to its left. */
-/* The tool rail floats over the whole window: a grip at its top drags it, it remembers where it was
-   left, and only the viewport limits it. It is portalled out of the canvas so its side panel can
-   never cover or clip it. */
-const RAIL_KEY = "cf-floating-rail-v2";
-function FloatingRail({ children }: { children: ReactNode }) {
-  const anchor = useRef<HTMLSpanElement>(null);
-  const box = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ dx: number; dy: number } | null>(null);
-  const [pos, setPos] = useState<{ x: number; y: number } | null>(() => {
-    try { const saved = JSON.parse(localStorage.getItem(RAIL_KEY) ?? "null"); if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) return saved; } catch { /* no saved place */ }
-    return null;
-  });
-  useLayoutEffect(() => {
-    if (pos) return;
-    const rect = anchor.current?.getBoundingClientRect();
-    setPos(rect ? { x: rect.left + 16, y: rect.top + 16 } : { x: 16, y: 16 });
-  }, [pos]);
-  const clamp = (x: number, y: number) => {
-    const self = box.current?.getBoundingClientRect(), edge = 8;
-    if (!self) return { x, y };
-    return {
-      x: Math.min(Math.max(edge, x), Math.max(edge, window.innerWidth - self.width - edge)),
-      y: Math.min(Math.max(edge, y), Math.max(edge, window.innerHeight - self.height - edge)),
-    };
-  };
-  if (!pos) return <span ref={anchor} className="ds-floatrail__anchor" aria-hidden />;
-  return <>
-    <span ref={anchor} className="ds-floatrail__anchor" aria-hidden />
-    {createPortal(
-      <div ref={box} className="ds-floatrail ds-floatrail--fixed" style={{ left: pos.x, top: pos.y }}>
-        <div
-          className="ds-floatrail__grip"
-          role="separator"
-          aria-label="Move the toolbar"
-          title="Drag to move the toolbar"
-          onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); drag.current = { dx: e.clientX - pos.x, dy: e.clientY - pos.y }; }}
-          onPointerMove={(e) => { if (!drag.current) return; setPos(clamp(e.clientX - drag.current.dx, e.clientY - drag.current.dy)); }}
-          onPointerUp={() => { drag.current = null; try { localStorage.setItem(RAIL_KEY, JSON.stringify(pos)); } catch { /* not saved */ } }}
-        />
-        {children}
-      </div>,
-      document.body,
-    )}
-  </>;
-}
 
 export const Stage = forwardRef<HTMLDivElement, { children: ReactNode; rail?: ReactNode; /** A chip at the bottom of the surface (what the AI is doing). */ status?: ReactNode } & React.HTMLAttributes<HTMLDivElement>>(function Stage({ children, rail, status, ...surfaceProps }, ref) {
   return (
@@ -3402,7 +3352,7 @@ type SaveCrop=(file:File)=>Promise<CropResult|void>|CropResult|void;
 export type MediaToolChoice={id:string;label:string;note?:string;icon?:ReactNode;run:()=>Promise<void>|void};
 /** What the app can do with one picture or clip. A button is drawn only for what is present (rule 26). */
 export type MediaGenerationInfo={/** Absent for a file no run made: its origin is the mode. */model?:string;prompt?:string;facts?:Array<{label:string;value:string}>;inputs?:Array<{src:string;label:string;video?:boolean}>;date?:string;mode?:string;recreate?:()=>Promise<void>|void};
-export type MediaToolSet={animate?:()=>Promise<void>|void;openIn?:MediaToolChoice[];reference?:MediaToolChoice[];upscale?:()=>Promise<void>|void;downloadHref?:string;generation?:()=>Promise<MediaGenerationInfo|undefined>};
+export type MediaToolSet={animate?:()=>Promise<void>|void;openIn?:MediaToolChoice[];reference?:MediaToolChoice[];upscale?:()=>Promise<void>|void;downloadHref?:string;generation?:()=>Promise<MediaGenerationInfo|undefined>;/** Where the piece sits (its board or chat), to jump there. */place?:()=>Promise<{kind:"board"|"chat";label:string;run:()=>void}|undefined>};
 type MediaToolMedia={src:string;name:string;mediaType:"image"|"video";/** The chat the media sits in: runs started from it are filed there. */threadId?:string};
 const mediaEditContext=createContext<{onEdit?:(source:MediaEditSource)=>Promise<void>|void;saveCrop?:SaveCrop;canAnnotate?:boolean;tools?:(media:MediaToolMedia)=>MediaToolSet|undefined}>({});
 export function MediaEditProvider({children,onEdit,saveCrop,canAnnotate=false,tools}:{children:ReactNode;onEdit?:(source:MediaEditSource)=>Promise<void>|void;saveCrop?:SaveCrop;canAnnotate?:boolean;tools?:(media:MediaToolMedia)=>MediaToolSet|undefined}){
@@ -3449,7 +3399,7 @@ export function MediaViewerInfo({mode,inputs,prompt="",model,facts,date}:{mode?:
   </>;
 }
 function mediaAt(root:HTMLElement|null){
-  const media=root?.querySelector<HTMLImageElement|HTMLVideoElement>("img,video");
+  const media=root?.querySelector<HTMLImageElement|HTMLVideoElement>("img:not([data-model-thumb]),video");
   const src=media?.getAttribute("data-preview-src")??media?.getAttribute("src");
   return media&&src?{src,name:media.getAttribute("alt")||media.getAttribute("aria-label")||"Preview",mediaType:media.tagName==="VIDEO"?"video" as const:"image" as const}:null;
 }
@@ -3490,9 +3440,6 @@ export function MediaViewer({ open, src, name, onClose, actions, onActivate, med
   const pairWrap=useRef<HTMLDivElement>(null),pairFit=useRef<{width:number;height:number}|null>(null);
   const [view,setView]=useState<ViewerTransform>(VIEWER_FIT);
   const [annotationOpen,setAnnotationOpen]=useState(false),[chooser,setChooser]=useState<"openIn"|"reference"|null>(null),[pairStacked,setPairStacked]=useState(false),[removing,setRemoving]=useState(false),[deleting,setDeleting]=useState(false);
-  const [guide,setGuide]=useState<SafeZoneId>("off"),[mediaAspect,setMediaAspect]=useState<number>(mediaType==="video"?16/9:1);
-  useEffect(()=>{if(!open)setGuide("off");},[open]);
-  useEffect(()=>{setMediaAspect(mediaType==="video"?16/9:1);},[src,mediaType]);
   /* On a phone the details are a sheet that rises from the bottom only when asked for; the media keeps the screen. */
   const [detailsOpen,setDetailsOpen]=useState(false);
   useEffect(()=>{setDetailsOpen(false);},[open,src]);
@@ -3587,7 +3534,7 @@ export function MediaViewer({ open, src, name, onClose, actions, onActivate, med
       event.preventDefault();event.stopPropagation();onNavigate(event.key==="ArrowLeft"?-1:1);
     }}>
       <div className="ds-viewer__frame" ref={swipeFrame} onMouseDown={event=>{if(event.target===event.currentTarget)onClose();}}>
-        {mediaType === "video" ? compare&&showCompare?<div className="ds-viewer__video-pair" data-stacked={pairStacked||undefined}><figure><figcaption>{compare.name}</figcaption><video ref={reference} src={compare.src} aria-label={compare.name} controls muted playsInline preload="metadata" onLoadedMetadata={event=>{if(event.currentTarget.videoWidth>event.currentTarget.videoHeight)setPairStacked(true);}}/></figure><figure><figcaption>Result</figcaption><video ref={primary} src={current.src} aria-label="Comparison result" controls playsInline preload="metadata" onLoadedMetadata={event=>{if(event.currentTarget.videoWidth>event.currentTarget.videoHeight)setPairStacked(true);}}/></figure></div>:<div className="ds-viewer__videowrap"><video ref={primary} src={current.src} aria-label={current.name} controls autoPlay playsInline onDoubleClick={onActivate} onLoadedMetadata={event=>{const v=event.currentTarget;if(v.videoWidth&&v.videoHeight)setMediaAspect(v.videoWidth/v.videoHeight);}}/>{guide!=="off"&&<SafeZoneOverlay mediaAspect={mediaAspect} guide={guide}/>}</div> : compare&&showCompare&&!crop?<div key="pair" className="ds-viewer__video-pair" ref={pairWrap} data-stacked={pairStacked||undefined} title="Scroll to zoom both · drag to pan">{[{src:compare.src,label:compare.name},{src:current.src,label:"Result"}].map(item=>{
+        {mediaType === "video" ? compare&&showCompare?<div className="ds-viewer__video-pair" data-stacked={pairStacked||undefined}><figure><figcaption>{compare.name}</figcaption><video ref={reference} src={compare.src} aria-label={compare.name} controls muted playsInline preload="metadata" onLoadedMetadata={event=>{if(event.currentTarget.videoWidth>event.currentTarget.videoHeight)setPairStacked(true);}}/></figure><figure><figcaption>Result</figcaption><video ref={primary} src={current.src} aria-label="Comparison result" controls playsInline preload="metadata" onLoadedMetadata={event=>{if(event.currentTarget.videoWidth>event.currentTarget.videoHeight)setPairStacked(true);}}/></figure></div>:<div className="ds-viewer__videowrap"><video ref={primary} src={current.src} aria-label={current.name} controls autoPlay playsInline onDoubleClick={onActivate}/></div> : compare&&showCompare&&!crop?<div key="pair" className="ds-viewer__video-pair" ref={pairWrap} data-stacked={pairStacked||undefined} title="Scroll to zoom both · drag to pan">{[{src:compare.src,label:compare.name},{src:current.src,label:"Result"}].map(item=>{
           const zoomed=view.scale>1&&pairFit.current;
           return <figure key={item.label}><figcaption>{item.label}</figcaption><div className="ds-viewer__pairimg" data-zoomed={zoomed||undefined} style={zoomed?{width:`${pairFit.current!.width}px`,height:`${pairFit.current!.height}px`}:undefined}
             onPointerDown={event=>{if(view.scale<=1)return;event.preventDefault();pan.current={x:event.clientX,y:event.clientY,from:view.x,fromY:view.y};event.currentTarget.setPointerCapture(event.pointerId);}}
@@ -3609,14 +3556,14 @@ export function MediaViewer({ open, src, name, onClose, actions, onActivate, med
             setView(panViewer({scale:view.scale,x:pan.current.from,y:pan.current.fromY},event.clientX-pan.current.x,event.clientY-pan.current.y,bounds));
           }}
           onPointerUp={()=>{start.current=null;pan.current=null;}} onPointerCancel={()=>{start.current=null;pan.current=null;}}>
-          <img ref={image} src={current.src} alt={current.name} draggable={false} onDoubleClick={onActivate} onLoad={event=>{const img=event.currentTarget;if(img.naturalWidth&&img.naturalHeight)setMediaAspect(img.naturalWidth/img.naturalHeight);}} style={view.scale>1&&fit.current?{width:`${fit.current.width*view.scale}px`,height:`${fit.current.height*view.scale}px`,maxWidth:"none",maxHeight:"none",transform:`translate(${view.x}px, ${view.y}px)`}:undefined}/>
-          {!crop&&view.scale<=1&&guide!=="off"&&<SafeZoneOverlay mediaAspect={mediaAspect} guide={guide}/>}
+          <img ref={image} src={current.src} alt={current.name} draggable={false} onDoubleClick={onActivate} style={view.scale>1&&fit.current?{width:`${fit.current.width*view.scale}px`,height:`${fit.current.height*view.scale}px`,maxWidth:"none",maxHeight:"none",transform:`translate(${view.x}px, ${view.y}px)`}:undefined}/>
           {crop&&<span className="ds-viewer__crop" style={{left:`${crop.x*100}%`,top:`${crop.y*100}%`,width:`${crop.w*100}%`,height:`${crop.h*100}%`}}/>}
         </div>}
         <div className="ds-viewer__actions">
           {crop?<><SegmentedTabs quiet label="Crop shape" value={ratio} items={CROP_RATIOS.map(id=>({id,label:id}))} onChange={shapeCrop}/><Button variant="primary" disabled={busy||!crop.w||!crop.h} onClick={()=>void applyCrop()}>Apply crop</Button><Button disabled={busy} onClick={()=>setCrop(null)}>Cancel crop</Button></>:<>
           {mediaType==="image"&&<MediaQuickTools busy={busy} canAnnotate={!!editor.onEdit&&!!editor.canAnnotate} onStart={quick} onModify={editor.onEdit?()=>void edit("modify"):undefined}/>}
-          {!(compare&&showCompare)&&<PillMenu name="Safe-zone guide" label={guide==="off"?"Guides":safeZoneLabel(guide)} value={guide} items={SAFE_ZONES.map(z=>({id:z.id,label:z.label}))} onPick={id=>setGuide(id as SafeZoneId)}/>}
+          {/* Where the piece sits ("Open in Canvas · Board"), up here beside Close (user 2026-12-07; it replaced the safe-zone Guides). */}
+          <MediaPlaceButton tools={tools} src={current.src} onRun={run=>void go(run)}/>
           {compare&&<Button aria-pressed={showCompare} onClick={()=>setShowCompare(value=>!value)}><ArrowLeftRight size={14}/>Compare</Button>}
           {mediaType==="video"&&compare&&showCompare&&<Tooltip content={playbackHint||"Playback is linked by elapsed time over the shared duration. Unlink to inspect each clip independently."}><Button aria-pressed={linked} onClick={()=>setLinked(value=>!value)}><Link2 size={14}/>{linked?"Unlink playback":"Link playback"}</Button></Tooltip>}
           {result&&<LinkButton href={result.src} download={result.name}>Download crop</LinkButton>}
@@ -3634,7 +3581,7 @@ export function MediaViewer({ open, src, name, onClose, actions, onActivate, med
         <div className="ds-viewer__info" onMouseDown={event=>{if(event.target===event.currentTarget)onClose();}}>{info??(generationInfo?<MediaViewerInfo {...generationInfo}/>:<MediaViewerInfo facts={[{label:"Name",value:current.name}]}/>)}</div>
         <div className="ds-viewer__tools">
           <MediaToolbar tools={tools} mediaType={mediaType} src={current.src} name={current.name} busy={busy||deleting} recreate={generationInfo?.recreate??onRecreate}
-            onEdit={editor.onEdit?()=>void edit("edit"):undefined} onRun={run=>void go(run)} onChoose={setChooser} onDelete={onDelete?()=>setRemoving(true):undefined}/>
+            placeElsewhere onEdit={editor.onEdit?()=>void edit("edit"):undefined} onRun={run=>void go(run)} onChoose={setChooser} onDelete={onDelete?()=>setRemoving(true):undefined}/>
         </div>
       </aside>
       <MediaToolChooser tools={tools} which={chooser} onRun={run=>void go(run)} onClose={()=>setChooser(null)}/>
@@ -4388,6 +4335,17 @@ export function ShimmerText({ children, as: Tag = "span" }: { children: ReactNod
 
 export function Skeleton({ width = "100%", height = 12 }: { width?: number | string; height?: number }) {
   return <span className="ds-skeleton" style={{ display: "block", width, height }} aria-hidden />;
+}
+
+/** Smooth compositor-driven orbital loader for 3D previews: never drops frames while a GLB parses on the main thread. */
+export function OrbitLoader({ label = "Loading 3D preview", ready }: { label?: string; ready?: boolean }) {
+  return (
+    <div className="ds-orbit-loader" data-ready={ready || undefined} role="status" aria-label={label}>
+      <span className="ds-orbit-loader__ring" aria-hidden />
+      <span className="ds-orbit-loader__ring ds-orbit-loader__ring--b" aria-hidden />
+      <span className="ds-orbit-loader__dot" aria-hidden />
+    </div>
+  );
 }
 
 /* ── Progress and notices ───────────────────────────────────── */

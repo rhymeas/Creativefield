@@ -6,6 +6,8 @@ import { member, HttpError } from "./auth";
 import { transaction } from "./db";
 import { newId, hashToken } from "./crypto";
 import type { DiskStore } from "./storage";
+import {execFile} from "node:child_process";
+import {promisify} from "node:util";
 import {createReadStream} from "node:fs";
 import {mkdir,readFile,rename,stat} from "node:fs/promises";
 import nodePath from "node:path";
@@ -36,48 +38,77 @@ type GenerationRow={asset_id:string;run_id:string;capability_id:string;capabilit
  * chained HD finish the parent run and the source file. Videos did not carry this in their metadata
  * before, so the producer is read from the runs that list the file as an output (old files included).
  */
-const smallCopies=new Map<string,Promise<string>>();
-let smallCopyJobs=0;const smallCopyWaiting:Array<()=>void>=[];
-/** At most two pictures are decoded at once, so a burst of tiles cannot exhaust memory. */
+type CachedCopy={path:string;size:number};
+const executeFile=promisify(execFile);
+const smallCopies=new Map<string,Promise<CachedCopy>>();
+let smallCopyJobs=0,sharpLoader:Promise<(typeof import("sharp"))["default"]>|undefined;
+const smallCopyWaiting:Array<()=>void>=[];
+const getSharp=()=>(sharpLoader??=import("sharp").then(m=>m.default));
+/** At most four pictures are decoded at once, so bursts stay fast without exhausting memory. */
 async function smallCopySlot<T>(work:()=>Promise<T>):Promise<T>{
-  if(smallCopyJobs>=2)await new Promise<void>(resolve=>smallCopyWaiting.push(resolve));
+  if(smallCopyJobs>=4)await new Promise<void>(resolve=>smallCopyWaiting.push(resolve));
   smallCopyJobs++;
   try{return await work();}finally{smallCopyJobs--;smallCopyWaiting.shift()?.();}
 }
 /** The widths a picture is served at besides its original (the board's picture pyramid,). */
 export const COPY_WIDTHS=["64","160","320","640","1280","2560"] as const;
+const copyKey=(storageKey:string,info:{size:number;mtimeMs:number})=>createHash("sha256").update(`${storageKey}|${info.size}|${info.mtimeMs}`).digest("hex").slice(0,32);
 /** A WebP copy of a picture at most `width` wide, written once. Copies under 640 are made from the 640 copy, so a
-    zoomed-out board of thousands of pictures decodes each original once, not once per size. The copy is named by the workspace, the stored file
-    and that file's size and time, so it can never stand in for another workspace's or a replaced file's picture.
-    Only real PNG, JPEG and WebP data of a sane size is decoded. */
-function smallCopy(file:string,workspaceId:string,storageKey:string,width:number):Promise<string>{
+    zoomed-out board of thousands of pictures decodes each original once, not once per size. */
+function cachedWebp(target:string,dir:string,make:(sharp:(typeof import("sharp"))["default"],part:string)=>Promise<number>):Promise<CachedCopy>{
+  let pending=smallCopies.get(target);
+  if(!pending){
+    pending=(async()=>{
+      const hit=await stat(target).catch(()=>null);
+      if(hit)return {path:target,size:hit.size};
+      return smallCopySlot(async()=>{
+        const again=await stat(target).catch(()=>null);
+        if(again)return {path:target,size:again.size};
+        await mkdir(dir,{recursive:true});
+        const sharp=await getSharp(),part=`${target}.${process.pid}.part`;
+        const size=await make(sharp,part);
+        await rename(part,target);
+        noteWritten(size);
+        return {path:target,size};
+      });
+    })();
+    smallCopies.set(target,pending);
+    void pending.catch(()=>{}).finally(()=>smallCopies.delete(target));
+  }
+  return pending;
+}
+function smallCopy(file:string,workspaceId:string,storageKey:string,width:number,prefix="",baseSource?:()=>Promise<string>):Promise<CachedCopy>{
   return (async()=>{
-    const info=await stat(file);
-    const name=createHash("sha256").update(`${storageKey}|${info.size}|${info.mtimeMs}`).digest("hex").slice(0,32);
-    const dir=nodePath.join(thumbsRoot(),workspaceId),target=nodePath.join(dir,`${name}-${width}.webp`);
-    let pending=smallCopies.get(target);
-    if(!pending){
-      pending=(async()=>{
-        if(await stat(target).then(()=>true,()=>false))return target;
-        /* Asked for before taking a decode slot: the 640 copy needs one of its own. */
-        const source=width<640?await smallCopy(file,workspaceId,storageKey,640):file;
-        return smallCopySlot(async()=>{
-          await mkdir(dir,{recursive:true});
-          const {default:sharp}=await import("sharp"),options={limitInputPixels:120_000_000,failOn:"error" as const,sequentialRead:true};
-          const format=(await sharp(source,options).metadata()).format;
-          if(format!=="png"&&format!=="jpeg"&&format!=="webp")throw new Error("not a supported picture");
-          const part=`${target}.${process.pid}.part`;
-          /* Large copies stand in for the original up close, so they keep more detail. */
-          await sharp(source,options).rotate().resize({width,withoutEnlargement:true}).webp({quality:width>=1280?90:80}).toFile(part);
-          await rename(part,target);
-          noteWritten((await stat(target)).size);
-          return target;
-        });
-      })();
-      smallCopies.set(target,pending);
-      void pending.catch(()=>{}).finally(()=>smallCopies.delete(target));
-    }
-    return pending;
+    const info=await stat(file),name=copyKey(storageKey,info),dir=nodePath.join(thumbsRoot(),workspaceId);
+    const target=nodePath.join(dir,`${prefix}${name}-${width}.webp`);
+    const hit=await stat(target).catch(()=>null);
+    if(hit)return {path:target,size:hit.size};
+    const source=width<640?(baseSource?await baseSource():(await smallCopy(file,workspaceId,storageKey,640,prefix)).path):file;
+    return cachedWebp(target,dir,async(sharp,part)=>{
+      const options={limitInputPixels:120_000_000,failOn:"error" as const,sequentialRead:true};
+      const image=sharp(source,options);
+      const format=(await image.metadata()).format;
+      if(format!=="png"&&format!=="jpeg"&&format!=="webp")throw new Error("not a supported picture");
+      return (await image.rotate().resize({width,withoutEnlargement:true}).webp({quality:width>=1280?90:80}).toFile(part)).size;
+    });
+  })();
+}
+/** Cached single-frame WebP poster for a video asset so canvases never decode video streams just for thumbnails.
+ *  `seconds` takes the frame at that time (a canvas block's input from a clip stopped part-way, user 2026-12-07). */
+function videoPoster(file:string,workspaceId:string,storageKey:string,width:number,seconds?:number):Promise<CachedCopy>{
+  return (async()=>{
+    const info=await stat(file),name=copyKey(storageKey,info),dir=nodePath.join(thumbsRoot(),workspaceId);
+    const tenths=seconds?Math.round(seconds*10):0,prefix=tenths?`v${tenths}-`:"v-";
+    const make640=()=>cachedWebp(nodePath.join(dir,`${prefix}${name}-640.webp`),dir,async(sharp,part)=>{
+      const extract=async(at:string)=>(await executeFile(process.env.FFMPEG_PATH??"ffmpeg",["-hide_banner","-loglevel","error","-nostdin","-ss",at,"-i",file,"-frames:v","1","-f","image2pipe","-vcodec","png","pipe:1"],{encoding:"buffer",timeout:15000,maxBuffer:16*1024*1024,windowsHide:true})).stdout as Buffer;
+      let frame=await extract(tenths?(tenths/10).toFixed(1):"0.1").catch(()=>Buffer.alloc(0));
+      if(!frame.length)frame=await extract("0").catch(()=>Buffer.alloc(0));
+      if(!frame.length)throw new Error("empty video poster");
+      return (await sharp(frame,{limitInputPixels:120_000_000}).resize({width:640,withoutEnlargement:true}).webp({quality:80}).toFile(part)).size;
+    });
+    const capped=Math.min(640,width);
+    if(capped===640)return make640();
+    return smallCopy(file,workspaceId,storageKey,capped,prefix,async()=>(await make640()).path);
   })();
 }
 export async function attachGenerationFacts(pool:Pool,workspaceId:string,items:Array<{id:string;created_at?:Date;metadata?:Record<string,unknown>}>){
@@ -302,22 +333,30 @@ export async function resourceRoutes(app: FastifyInstance, pool: Pool, store: Di
   });
   app.get(`${base}/assets/:id/content`, async (request,reply) => {
     const { workspaceId,id } = item.parse(request.params); await member(pool,request,workspaceId);
-    const asset = (await pool.query(`SELECT a.storage_key,a.name,a.content_type,a.bytes,a.created_at,p.name AS project_name,
-      (SELECT COALESCE(v.manifest->>'title',r.capability_id) FROM runs r LEFT JOIN workflow_revisions v ON v.workspace_id=r.workspace_id AND v.id=r.workflow_revision_id
-        WHERE r.workspace_id=a.workspace_id AND r.output_ids @> jsonb_build_array(a.id::text) ORDER BY r.created_at DESC LIMIT 1) AS made_by
-      FROM assets a LEFT JOIN projects p ON p.workspace_id=a.workspace_id AND p.id=a.project_id WHERE a.workspace_id=$1 AND a.id=$2`,[workspaceId,id])).rows[0];
+    const query=z.object({download:z.enum(["1"]).optional(),w:z.enum(COPY_WIDTHS).optional(),t:z.coerce.number().min(0).max(36000).optional()}).strict().parse(request.query);
+    /* Small copies (?w=) skip the name lookup (board loads ask for hundreds); the full file, inline or downloaded, is named
+       after its project, workflow and minute. */
+    const asset = query.download==="1"||!query.w
+      ? (await pool.query(`SELECT a.storage_key,a.name,a.content_type,a.bytes,a.created_at,p.name AS project_name,
+        (SELECT COALESCE(v.manifest->>'title',r.capability_id) FROM runs r LEFT JOIN workflow_revisions v ON v.workspace_id=r.workspace_id AND v.id=r.workflow_revision_id
+          WHERE r.workspace_id=a.workspace_id AND r.output_ids @> jsonb_build_array(a.id::text) ORDER BY r.created_at DESC LIMIT 1) AS made_by
+        FROM assets a LEFT JOIN projects p ON p.workspace_id=a.workspace_id AND p.id=a.project_id WHERE a.workspace_id=$1 AND a.id=$2`,[workspaceId,id])).rows[0]
+      : (await pool.query("SELECT storage_key,name,content_type,bytes,created_at FROM assets WHERE workspace_id=$1 AND id=$2",[workspaceId,id])).rows[0];
     if (!asset) throw new HttpError(404,"Asset not found");
     /* A released file lives in the guest's browser only; its row stays until the workspace goes. */
     const file=await store.file(workspaceId,asset.storage_key).catch(()=>null);
     if(!file)throw new HttpError(404,"This file is kept in your browser.");
-    const query=z.object({download:z.enum(["1"]).optional(),w:z.enum(COPY_WIDTHS).optional()}).strict().parse(request.query);
-    /* Tiles ask for a small copy (?w=640; the board any of COPY_WIDTHS): a feed of full-size originals costs the browser about a gigabyte of
-       decoded pictures. Made once per file, kept on disk, and the original is the fallback for anything sharp
-       cannot read. A file never changes under its id, so the browser may keep the small copy for good. */
-    if(query.w&&!query.download&&/^image\/(png|jpeg|webp)$/.test(asset.content_type)){
-      const small=await smallCopy(file,workspaceId,asset.storage_key,Number(query.w)).catch(()=>undefined);
-      if(small)markUsed(small);
-      if(small)return reply.header("Content-Type","image/webp").header("Cache-Control","private, max-age=31536000, immutable").header("Content-Length",(await stat(small)).size).send(createReadStream(small));
+    /* Tiles ask for a small copy (?w=640; the board any of COPY_WIDTHS) or video poster frame. */
+    if(query.w&&!query.download){
+      if(/^image\/(png|jpeg|webp)$/.test(asset.content_type)){
+        const small=await smallCopy(file,workspaceId,asset.storage_key,Number(query.w)).catch(()=>undefined);
+        if(small){markUsed(small.path);return reply.header("Content-Type","image/webp").header("Cache-Control","private, max-age=31536000, immutable").header("Content-Length",small.size).send(createReadStream(small.path));}
+      }else if(asset.content_type.startsWith("video/")){
+        const poster=await videoPoster(file,workspaceId,asset.storage_key,Number(query.w),query.t).catch(()=>undefined);
+        if(!poster)return reply.code(404).send();
+        markUsed(poster.path);
+        return reply.header("Content-Type","image/webp").header("Cache-Control","private, max-age=31536000, immutable").header("Content-Length",poster.size).send(createReadStream(poster.path));
+      }
     }
     const size=(await stat(file)).size;
     const range=byteRange(request.headers.range,size);
@@ -405,6 +444,18 @@ export async function resourceRoutes(app: FastifyInstance, pool: Pool, store: Di
     /* Its place in the tray (0 first; dragged into place, 2026-12-02). */
     if(body.order!==undefined)settings.order=body.order;
     return (await pool.query("UPDATE elements SET name=COALESCE($3,name),settings=settings||$4::jsonb WHERE workspace_id=$1 AND id=$2 RETURNING id,name,kind,settings",[workspaceId,id,body.name??null,JSON.stringify(settings)])).rows[0];
+  });
+  app.delete(`${base}/elements/:id`, async (request, reply) => {
+    const { workspaceId, id } = item.parse(request.params); await member(pool, request, workspaceId, "creator");
+    const removed = await transaction(pool, async client => {
+      const row = (await client.query("SELECT kind FROM elements WHERE workspace_id=$1 AND id=$2", [workspaceId, id])).rows[0];
+      if (!row) return 0;
+      if (row.kind !== "material") throw new HttpError(400, "Only saved materials can be removed here.");
+      await client.query("DELETE FROM element_assets WHERE workspace_id=$1 AND element_id=$2", [workspaceId, id]);
+      return (await client.query("DELETE FROM elements WHERE workspace_id=$1 AND id=$2", [workspaceId, id])).rowCount ?? 0;
+    });
+    if (!removed) throw new HttpError(404, "Element not found");
+    return reply.code(204).send();
   });
   /* A saved style that trained its LoRA once: the run that trained it must have succeeded, used the style
      key, and belong to this workspace, so a later use loads that LoRA instead of training again. */

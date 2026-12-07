@@ -10,6 +10,8 @@ export const createBoard=(call:Call,workspace:string,projectId:string,title:stri
 export const renameBoard=(call:Call,workspace:string,id:string,title:string)=>call<BoardRecord>(workspacePath(workspace,`threads/${id}`),"PATCH",{title});
 export const archiveBoard=(call:Call,workspace:string,id:string)=>call<BoardRecord>(workspacePath(workspace,`threads/${id}`),"PATCH",{archived:true});
 export const loadBoard=(call:Call,workspace:string,id:string)=>call<SavedBoard>(workspacePath(workspace,`threads/${id}/board`));
+/** The board only when another tab or person saved since `revision`; otherwise just that it is unchanged. */
+export const boardSince=(call:Call,workspace:string,id:string,revision:number)=>call<SavedBoard|{revision:number;unchanged:true}>(workspacePath(workspace,`threads/${id}/board?since=${revision}`));
 export const saveBoard=(call:Call,workspace:string,id:string,revision:number,document:Board)=>call<{revision:number}>(workspacePath(workspace,`threads/${id}/board`),"PUT",{revision,document});
 /** The runs blocks of this board sent: the same list the Simple chat reads. */
 export const boardRuns=(call:Call,workspace:string,id:string)=>call<Run[]>(workspacePath(workspace,`threads/${id}/runs`));

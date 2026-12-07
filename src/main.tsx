@@ -5,6 +5,7 @@ import {useHoverVideoPreview} from "./ds/components";
 import {useHoverTags} from "./ds/hover-tag";
 import "./ds/base.css";
 import "./ds/components.css";
+import "./ds/camera-orbit.css";
 import "./ds/running-result.css";
 import "./ds/advanced-settings.css";
 import "./ds/mobile.css";

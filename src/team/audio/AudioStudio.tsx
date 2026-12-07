@@ -1,10 +1,12 @@
 import {lazy,Suspense,useEffect,useMemo,useRef,useState} from "react";
-import {Block,Button,Collapsible,GenerateButton,LinkButton,MediaCard,Meta,Notice,Panel,PanelSection,Params,ResultSlot,StatusText,TextField,Toolbar} from "../../ds";
+import {Block,Button,Collapsible,GenerateButton,LinkButton,MediaCard,Meta,Notice,Panel,PanelSection,Params,ResultSlot,SegmentedTabs,StatusText,TextField,Toolbar} from "../../ds";
+import type {CapabilityManifestV2} from "../../capabilities/types";
 import {MicrophonePanel} from "./MicrophonePanel";
+import {ClipSfxPanel,resolveClipSfxTarget} from "./ClipSfxPanel";
 import {TeamChoice} from "../TeamChoice";
 import {TeamMediaInput} from "../TeamMediaInput";
 import {TrimToFit} from "../TrimToFit";
-import {assetUrl,mergeAssets,workspacePath,type Asset,type AssetPage,type Call,type Project,type Workspace} from "../api";
+import {assetUrl,mergeAssets,workspacePath,type Asset,type AssetPage,type Call,type Project,type Worker,type Workspace} from "../api";
 import {audioDraftIssues,audioOperationActive,audioOperationLabels,buildAudioRequest,defaultAudioDraft,needsDurationPolicy,needsExternalAudio,needsSourceAudio,type AudioDraft,type AudioOperation,type AudioOperationKind,type AudioRequirements} from "./state";
 import {ToolHero} from "../heroes";
 import {ProductionContent} from "../ProductionWorkspace";
@@ -19,6 +21,8 @@ const choice=(value:string,label:string)=>({value,label});
 export function AudioStudio({workspace,project,userId,call,requirements,onChanged}:{userId:string;workspace:Workspace;project:Project;call:Call;requirements:AudioRequirements;onChanged:()=>void}){
   const [assets,setAssets]=useState<Asset[]>([]),[draft,setDraft]=useState<AudioDraft>(defaultAudioDraft),[operation,setOperation]=useState<AudioOperation|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false),[uploading,setUploading]=useState(""),[intentKey,setIntentKey]=useState("");
   const [trimming,setTrimming]=useState(false);
+  const [mode,setMode]=useState<"mix"|"sfx">("mix");
+  const [sfxTarget,setSfxTarget]=useState<{pack:CapabilityManifestV2;worker:Worker}|null>(null);
   const [assetCursor,setAssetCursor]=useState<string|null>(null),[loadingAssets,setLoadingAssets]=useState(false),[assetPageError,setAssetPageError]=useState("");
   const referenceRequest=useRef(0),voiceRequest=useRef(0);
   const loadEpoch=useRef(0),loadingAssetsRef=useRef(false),selection=useRef({project:project.id,video:"",voice:"",assets:[] as Asset[]});
@@ -51,6 +55,17 @@ export function AudioStudio({workspace,project,userId,call,requirements,onChange
     finally{loadingAssetsRef.current=false;setLoadingAssets(false);}
   }
   useEffect(()=>{let current=true;void load().catch(e=>{if(current)setError((e as Error).message);});return()=>{current=false;loadEpoch.current++;referenceRequest.current++;voiceRequest.current++;};},[workspace.id,project.id]);
+  useEffect(()=>{
+    let current=true;
+    void Promise.all([
+      call<CapabilityManifestV2[]>(workspacePath(workspace.id,"catalogue")),
+      call<Worker[]>(workspacePath(workspace.id,"workers")),
+    ]).then(([catalogue,workers])=>{
+      if(!current)return;
+      setSfxTarget(resolveClipSfxTarget(catalogue,workers));
+    }).catch(()=>{if(current)setSfxTarget(null);});
+    return()=>{current=false;};
+  },[workspace.id,call]);
   useEffect(()=>{if(!operation||!audioOperationActive(operation.state))return;let current=true,timer:ReturnType<typeof setTimeout>;const poll=async()=>{try{const next=await call<AudioOperation>(workspacePath(workspace.id,`audio-operations/${operation.id}`));if(!current)return;setOperation(next);if(audioOperationActive(next.state))timer=setTimeout(poll,1500);else if(next.state==="succeeded"){await load();onChanged();}}catch(e){if(current)setError((e as Error).message);}};timer=setTimeout(poll,700);return()=>{current=false;clearTimeout(timer);};},[operation?.id,operation?.state,workspace.id,project.id]);
   async function submit(){if(!canSubmit)return;const key=intentKey||crypto.randomUUID();setIntentKey(key);setBusy(true);setError("");try{const created=await call<AudioOperation>(workspacePath(workspace.id,"audio-operations"),"POST",buildAudioRequest(draft,assets,project.id,key));setOperation(created);setIntentKey("");}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
   async function upload(file:File,role:"reference"|"audio"){
@@ -91,8 +106,14 @@ export function AudioStudio({workspace,project,userId,call,requirements,onChange
       update("audioAssetId",id);
     }catch(e){if(request===voiceRequest.current)setError((e as Error).message);}
   }
-  return <><WorkflowDescription title="Audio"><Meta>Record, create or choose a voice take. Pair it with a video to process its sound.</Meta><Meta>Advanced settings contain stream selection, timeline fitting and gain. Preserve keeps the source sound; replace, mix and extract reveal only the inputs they need.</Meta><Meta>Chatterbox uses its built-in local voice; other choices are installed Windows speech voices. Delivery changes expression or speed. No voice is cloned and no paid speech service is used.</Meta><Meta parts={["Microphone takes stay local until you save them", "The video timeline stays fixed",requirements.versions.ffmpeg?.split(/\s+/).slice(0,3).join(" ")]}/></WorkflowDescription><div className="cf-production">
+  const modeSwitch=sfxTarget?<PanelSection label="Tool"><SegmentedTabs quiet label="Audio tool" value={mode} onChange={v=>setMode(v as "mix"|"sfx")} items={[{id:"mix",label:"Mix & Voice"},{id:"sfx",label:"Clip SFX"}]}/></PanelSection>:null;
+  const description=<WorkflowDescription title="Audio"><Meta>Record, create or choose a voice take, or generate synchronized sound effects for any video clip.</Meta><Meta>Advanced settings contain stream selection, timeline fitting and gain. Preserve keeps the source sound; replace, mix and extract reveal only the inputs they need.</Meta><Meta>Chatterbox uses its built-in local voice; Clip SFX uses HunyuanVideo-Foley locally at 48 kHz. No voice is cloned and no paid speech service is used.</Meta><Meta parts={["Microphone takes stay local until you save them", "The video timeline stays fixed",requirements.versions.ffmpeg?.split(/\s+/).slice(0,3).join(" ")]}/></WorkflowDescription>;
+  if(mode==="sfx"&&sfxTarget){
+    return <>{description}<ClipSfxPanel workspace={workspace} project={project} call={call} pack={sfxTarget.pack} worker={sfxTarget.worker} videos={videos} assetCursor={assetCursor} loadingAssets={loadingAssets} assetPageError={assetPageError} onMoreAssets={()=>void moreAssets()} onAssetCreated={asset=>setAssets(old=>[asset,...old.filter(item=>item.id!==asset.id)])} onChanged={onChanged} modeSwitch={modeSwitch}/></>;
+  }
+  return <>{description}<div className="cf-production">
     <Panel footer={<><GenerateButton busy={working} aria-disabled={!canSubmit} onClick={()=>void submit()} label={working?"Generating":"Process audio"}/>{issues[0]&&<Meta>{issues[0]}</Meta>}</>}>
+      {modeSwitch}
       <MicrophonePanel workspace={workspace} project={project} call={call} secondaryAction={<Suspense fallback={null}><SystemVoicePanel key={`${userId}:${workspace.id}:${project.id}`} workspace={workspace} project={project} userId={userId} call={call} onSaved={id=>{voiceRequest.current++;void load().then(()=>setDraft(old=>({...old,audioAssetId:id,operation:"replace"}))).catch(e=>setError((e as Error).message));onChanged();}}/></Suspense>} onSaved={id=>{voiceRequest.current++;void load().then(()=>setDraft(old=>({...old,audioAssetId:id,operation:"replace"}))).catch(e=>setError((e as Error).message));onChanged();}}/>
       <PanelSection label="Reference"><TeamMediaInput projectId={project.id} onLoadMore={assetCursor?()=>void moreAssets():undefined} loadingMore={loadingAssets} loadMoreError={assetPageError} workspace={workspace.id} label="Video reference" type="video" representation="video" accept="video/mp4,video/webm,video/quicktime" hint="Drop a video here" file={null} selected={selectedVideo} options={videos} uploading={uploading==="reference"?"Uploading…":undefined} disabled={working||!!uploading} canUpload={workspace.role!=="viewer"} onFile={file=>{if(file)void upload(file,"reference");else chooseReference("");}} onSelect={chooseReference} onUpload={()=>{}} onTrim={selectedVideo&&draft.videoStreamIndex==="0"&&draft.sourceAudioStreamIndex==="0"?()=>setTrimming(true):undefined}/>{selectedVideo&&<TrimToFit workspace={workspace} project={project} call={call} assetId={selectedVideo.id} open={trimming} onClose={()=>setTrimming(false)} onTrimmed={id=>{setUploading("reference");void call<Asset>(workspacePath(workspace.id,`assets/${encodeURIComponent(id)}`)).then(asset=>{setAssets(old=>[asset,...old.filter(item=>item.id!==asset.id)]);update("videoAssetId",asset.id);onChanged();}).catch(e=>setError((e as Error).message)).finally(()=>setUploading(""));}}/>}</PanelSection>
       <PanelSection label="Voice"><TeamMediaInput projectId={project.id} onLoadMore={assetCursor?()=>void moreAssets():undefined} loadingMore={loadingAssets} loadMoreError={assetPageError} workspace={workspace.id} label="Voice or audio" type="audio" accept="audio/wav,audio/x-wav,audio/mpeg" hint="Drop audio here or record a voice above" file={null} selected={selectedAudio} options={audios} uploading={uploading==="audio"?"Uploading…":undefined} disabled={working} canUpload={workspace.role!=="viewer"} onFile={file=>{if(file)void upload(file,"audio");else void chooseVoice("");}} onSelect={id=>void chooseVoice(id)} onUpload={()=>{}}/></PanelSection>

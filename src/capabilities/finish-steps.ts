@@ -76,7 +76,7 @@ export function planFinish<T extends FinishManifest>(choice:FinishChoice,ready:r
   return steps;
 }
 
-/** The chain line under the options, e.g. "FILM 2x, then ReCaVSR 2x". */
+/** The chain line under the options, e.g. "RelayVSR 2x, then FILM 2x". */
 export const chainLine=(steps:readonly Pick<PlannedStep,"label">[])=>steps.map(step=>step.label).join(", then ");
 
 /** What a finished chain did, in plain words for a result card ("Upscaled ×2", "Smooth"), one per row

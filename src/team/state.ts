@@ -96,7 +96,13 @@ function carrySettings(source:CapabilityManifestV2,target:CapabilityManifestV2,c
 }
 /** These H3 creation graphs decode generated audio; replace retains that output. */
 export function h3GeneratedAudio(m:CapabilityManifestV2){return (m.generatesAudio===true||["h3-t2v","h3-i2v","h3-flf2v","h3-effects","h3-effects-hyperflow","hyperflow-h3-flash-i2v","hyperflow-h3-flash-t2v","hyperflow-h3-flash-flf2v","previs-to-video-hyperflow"].includes(m.id))&&m.audioPolicies.includes("replace");}
+/** A workflow's fresh draft, the one every surface starts from (Create Video, chat, Canvas, keyframes, storyboard,
+ *  influencer): its control defaults, and on the video ladder the ladder's default tier (Draft, user 2026-12-07), so no
+ *  surface renders a pack's own Finish default instead. */
 export function defaultDraft(m:CapabilityManifestV2):Draft {
+  return onTier(m,rawDraft(m),false);
+}
+function rawDraft(m:CapabilityManifestV2):Draft {
   return {controls:Object.fromEntries(m.controls.filter(c=>!c.disabledReason&&c.default!==undefined).map(c=>[c.id,c.default])) as Draft["controls"],inputs:{},elementInputs:{},audioPolicy:h3GeneratedAudio(m)?"replace":m.audioPolicies.includes("preserve")?"preserve":"mute"};
 }
 /** Restore only fields that still belong to this workflow before replacing an input. */
@@ -109,7 +115,7 @@ function onTier(m:CapabilityManifestV2,draft:Draft,chosen:boolean):Draft {
   return {...draft,tier:tier.id,controls:tierControls(m,draft.controls,tier)};
 }
 export function restoreDraft(m:CapabilityManifestV2,saved:unknown):Draft {
-  const draft=defaultDraft(m);
+  const draft=rawDraft(m);
   if(!saved||typeof saved!=="object")return onTier(m,draft,false);
   const data=saved as Partial<Draft>;
   if(data.controls&&typeof data.controls==="object")for(const c of m.controls){const value=data.controls[c.id];if(!c.disabledReason&&value!==undefined&&["string","number","boolean"].includes(typeof value))draft.controls[c.id]=value;}

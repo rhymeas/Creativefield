@@ -1,0 +1,92 @@
+{
+  "1": {
+    "class_type": "LoadVideo",
+    "inputs": {
+      "file": "input.mp4"
+    },
+    "_meta": {
+      "title": "Load video"
+    }
+  },
+  "2": {
+    "class_type": "GetVideoComponents",
+    "inputs": {
+      "video": ["1", 0]
+    },
+    "_meta": {
+      "title": "Video frames and FPS"
+    }
+  },
+  "3": {
+    "class_type": "GetImageSize",
+    "inputs": {
+      "image": ["2", 0]
+    },
+    "_meta": {
+      "title": "Frame count"
+    }
+  },
+  "4": {
+    "class_type": "ComfyMathExpression",
+    "inputs": {
+      "expression": "max(1.0, min(60.0, a / max(1.0, b)))",
+      "values.a": ["3", 2],
+      "values.b": ["2", 2]
+    },
+    "_meta": {
+      "title": "Clip duration (s)"
+    }
+  },
+  "5": {
+    "class_type": "HunyuanModelLoader",
+    "inputs": {
+      "model_name": "hunyuanvideo_foley_fp8_e5m2.safetensors",
+      "precision": "bf16",
+      "quantization": "auto"
+    },
+    "_meta": {
+      "title": "Hunyuan-Foley model (FP8)"
+    }
+  },
+  "6": {
+    "class_type": "HunyuanDependenciesLoader",
+    "inputs": {
+      "vae_name": "vae_128d_48k_fp16.safetensors",
+      "synchformer_name": "synchformer_state_dict_fp16.safetensors"
+    },
+    "_meta": {
+      "title": "Hunyuan-Foley dependencies"
+    }
+  },
+  "7": {
+    "class_type": "HunyuanFoleySampler",
+    "inputs": {
+      "hunyuan_model": ["5", 0],
+      "hunyuan_deps": ["6", 0],
+      "image": ["2", 0],
+      "frame_rate": ["2", 2],
+      "duration": ["4", 0],
+      "prompt": "",
+      "negative_prompt": "noisy, harsh, distorted",
+      "cfg_scale": 4.5,
+      "steps": 25,
+      "sampler": "euler",
+      "batch_size": 1,
+      "seed": 42,
+      "force_offload": true
+    },
+    "_meta": {
+      "title": "Generate clip SFX"
+    }
+  },
+  "8": {
+    "class_type": "SaveAudio",
+    "inputs": {
+      "audio": ["7", 0],
+      "filename_prefix": "audio/comfyfield-clip-sfx"
+    },
+    "_meta": {
+      "title": "Save SFX audio"
+    }
+  }
+}

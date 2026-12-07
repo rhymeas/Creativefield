@@ -8,6 +8,7 @@ import type {CapabilityManifestV2} from "../../capabilities/types";
 import {modelName} from "../../capabilities/model-names";
 import {assetThumbUrl,assetUrl,type Call,type Run,type Worker} from "../api";
 import {renderTime} from "../RunDevelop";
+import {activeRun} from "../state";
 import {ContinueClip,ViewsFrom3D,pipelineActions} from "../canvas/PipelineActions";
 import {MaterialDropTarget} from "./MaterialDropTarget";
 import {shortTitle,turnOf,turnTitle} from "./threads";
@@ -64,8 +65,11 @@ export function ChatStack({stack,turns,context}:{stack:Stack;turns:readonly Run[
     return <Thumb key={version[0].id} mini src={src?assetThumbUrl(workspaceId,src,160):undefined} badge={n+1} selected={n===shown}
       label={`Version ${n+1}${version[0].turn_title||words?`: ${version[0].turn_title||shortTitle(words)}`:""}`} onActivate={()=>setPicked({index:n,of:count})}/>;
   })}</ThumbGrid>:undefined;
-  return <ThreadTurn title={title} prompt={turn.prompt} versions={versions} tag={shown>0?<Badge tone="soft">Iteration {shown+1}</Badge>:undefined}
-    meta={[title===model?undefined:model,renderTime(first)]}
+  /* While it renders, the step running is the card's accent tag (top right), not a quiet fact under the title (user 2026-12-07). */
+  const running=group.some(run=>activeRun(run.state))&&!!model;
+  return <ThreadTurn title={title} prompt={turn.prompt} versions={versions}
+    tag={running?<Badge tone="accent">{model}</Badge>:shown>0?<Badge tone="soft">Iteration {shown+1}</Badge>:undefined}
+    meta={[title===model||running?undefined:model,renderTime(first)]}
     references={turn.references.length?turn.references.map(id=>{const video=turn.videos.includes(id);return <Thumb key={id} mini video={video} src={video?assetUrl(workspaceId,id):assetThumbUrl(workspaceId,id,160)} label={video?"Clip given":"Picture given"}/>;}):undefined}
     actions={canEdit&&picture?<TurnTools src={assetUrl(workspaceId,picture)} name={`${turnTitle(turn.prompt)||"picture"}.png`} threadId={threadId} more={[
       {id:"reference",label:"Use as reference",icon:<ImagePlus size={14}/>,onSelect:()=>context.useAsReference(picture)},

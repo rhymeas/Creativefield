@@ -130,15 +130,31 @@ export const POINT_RETRY_MS=500;
 export function askAgainLater(asked:{current:PointerSpot|null},spot:PointerSpot){setTimeout(()=>{if(asked.current===spot)asked.current=null;},POINT_RETRY_MS);}
 export const restingAt=(asked:PointerSpot|null,now:PointerSpot)=>!!asked&&asked.target===now.target&&Math.hypot(asked.u-now.u,asked.v-now.v)<=REST_RADIUS;
 
-export async function readPoint(context:DropContext,assetId:string,u:number,v:number):Promise<PartMap|undefined>{
+async function fetchPointResponse(context:DropContext,assetId:string,u:number,v:number,cacheOk:boolean,fetcher:typeof fetch=fetch):Promise<{map:PartMap;kind:"grid"|"point"}|undefined>{
   const route=dropRoute("parts",context.ready,context.workers);
   if(!route)return undefined;
-  const url=assetUrl(context.workspaceId,assetId),guide=guideFromUrl(url,1024);
-  const response=await fetch(`/api/v1${workspacePath(context.workspaceId,"part-grid/point")}`,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({projectId:context.projectId,assetId,workerId:route.workerId,u,v})}).catch(()=>undefined);
-  const map=response?.ok?await workMapFromBlob(await response.blob()).catch(()=>undefined):undefined;
-  if(map){map.guide=map.size===1024?await guide:await guideFromUrl(url,map.size);map.guideKey=guideKeyOf(url,map.size);}
-  return map;
+  const url=assetUrl(context.workspaceId,assetId),guide=cacheOk?undefined:guideFromUrl(url,1024);
+  const pu=Math.min(0.9999,Math.max(0,u)),pv=Math.min(0.9999,Math.max(0,v));
+  const response=await fetcher(`/api/v1${workspacePath(context.workspaceId,"part-grid/point")}`,{
+    method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify(cacheOk?{projectId:context.projectId,assetId,workerId:route.workerId,u:pu,v:pv,cacheOk:true}:{projectId:context.projectId,assetId,workerId:route.workerId,u:pu,v:pv}),
+  }).catch(()=>undefined);
+  if(!response?.ok)return undefined;
+  const kind:"grid"|"point"=response.headers.get("x-part-kind")==="grid"?"grid":"point";
+  const map=await workMapFromBlob(await response.blob()).catch(()=>undefined);
+  if(!map)return undefined;
+  map.guide=guide&&map.size===1024?await guide:await guideFromUrl(url,map.size);
+  map.guideKey=guideKeyOf(url,map.size);
+  return {map,kind};
+}
+
+export async function readPoint(context:DropContext,assetId:string,u:number,v:number,fetcher:typeof fetch=fetch):Promise<PartMap|undefined>{
+  return (await fetchPointResponse(context,assetId,u,v,false,fetcher))?.map;
+}
+
+/** Cold-start point-first reader: returns an instant server-cached part map (`kind: "grid"`) or single-point mask (`kind: "point"`). */
+export async function readPointFast(context:DropContext,assetId:string,u:number,v:number,fetcher:typeof fetch=fetch):Promise<{map:PartMap;kind:"grid"|"point"}|undefined>{
+  return fetchPointResponse(context,assetId,u,v,true,fetcher);
 }
 
 /** How far the lit part reaches past the part, in pixels of a 1024 map. Its edge is the drawn path's own anti-aliasing,

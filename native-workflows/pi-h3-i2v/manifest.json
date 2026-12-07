@@ -54,7 +54,7 @@
       "label": "Width",
       "type": "integer",
       "min": 256,
-      "max": 1344,
+      "max": 2048,
       "default": 1024,
       "binding": {
         "node": "6",
@@ -66,7 +66,7 @@
       "label": "Height",
       "type": "integer",
       "min": 256,
-      "max": 1344,
+      "max": 2048,
       "default": 576,
       "binding": {
         "node": "6",
@@ -92,7 +92,8 @@
       "type": "select",
       "options": [
         "normal",
-        "hd-upscale"
+        "hd-upscale",
+        "hd-1080"
       ],
       "default": "normal",
       "binding": {

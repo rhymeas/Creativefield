@@ -33,6 +33,8 @@ import {inspectNormalizedVideo,VideoExtensionMediaError,VideoExtensionToolUnavai
 import {VIDEO_REFRAME_ID} from "../src/capabilities/video-reframe";
 import {inspectReframeSource} from "./video-reframe";
 import {keptDraftFor} from "./kept-draft";
+import {framePicture} from "../src/capabilities/prompt-subject";
+const EDIT_PORTS=["source_image","reference_image","reference_image_2","reference_image_3"] as const;
 
 export const scalarControls=z.record(z.string(),z.union([z.string().max(20000),z.number().finite(),z.boolean()]));
 export const consentSchema=z.object({webcam:z.boolean().optional(),voice:z.boolean().optional(),cloudCredits:z.boolean().optional()}).strict();
@@ -195,7 +197,9 @@ export async function prepareInvocation(client:PoolClient,catalogue:CapabilityBu
      becomes the canvas, so the server measures the source once and lets the compiler size it. A workflow with a
      source-size blend (the Z-Image 2K upscale) is measured the same way. */
   if(store&&(["minimax-h3-image-edit","flux2-klein-edit","flux2-klein-angles","flux2-klein-relight","qwen-image-21-edit","qwen-image-21-angles","qwen-image-21-masked-edit","fibo2-edit"].includes(bundle.manifest.id)||!!bundle.manifest.sourceSizeBlend||bundle.manifest.controls.some(c=>c.id==="megapixels"&&c.sizeChoice))){
-    const source=assets.source_image;
+    /* FLUX 3 Klein edit: the picture the words change sets the frame ("render @2 in the style of @1", prompt-subject.ts). */
+    const framed=EDIT_PORTS[framePicture(bundle.manifest.id,String(controls.prompt??""),EDIT_PORTS.length)];
+    const source=(framed&&assets[framed]?.storage_key?assets[framed]:undefined)??assets.source_image;
     if(source?.storage_key){
       try{
         const metadata=await probeImage(await store.file(workspaceId,source.storage_key));

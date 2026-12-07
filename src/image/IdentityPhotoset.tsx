@@ -4,6 +4,8 @@ import type {CapabilityManifestV2} from "../capabilities/types";
 import {type Call,postRun} from "../team/api";
 import {characterSheetControls,characterSheetPrompt} from "../capabilities/character-sheet";
 import {imageRunBodies,type ImageDraft} from "./image-state";
+import {photoSheetFile,useSheetSource} from "./useSheetSource";
+import {uploadAsset} from "../team/canvas/boards-api";
 import {hasUnresolvedLegacyPhotoset,identityPhotosetCanResume,identityPhotosetDrafts,identityPhotosetStorageKey,readIdentityPhotoset,submitIdentityPhotoset,type IdentityPhotosetRecipe as Recipe} from "./identity-photoset";
 
 type Props={variant?:"character"|"remix"|"ad";manifest:CapabilityManifestV2;draft:ImageDraft;workspaceId:string;projectId:string;userId:string;workerId:string;allowed:boolean;disabled:boolean;call:Call;onChanged:()=>void;onBusy:(busy:boolean)=>void};
@@ -26,11 +28,17 @@ export function IdentityPhotoset({variant="character",manifest,draft,workspaceId
     }catch(e){if(mounted.current)setError(`${(e as Error).message} The same request can be retried without creating duplicate runs.`);}
     finally{submitting.current=false;if(mounted.current){setBusy(false);onBusy(false);}}
   }
+  const sheetSource=useSheetSource({call,workspaceId});
   async function generateSheet(){
     if(submitting.current||disabled||!allowed||!workerId)return;
+    /* A photo the app did not make: the person chooses to redraw it or keep it as it is (, sheet-source.ts). */
+    const pictures=Object.values(draft.inputs??{}).filter((v):v is string=>typeof v==="string"&&!!v);
+    const source=pictures.length?await sheetSource.decide(pictures):"redraw";
+    if(!source||submitting.current)return;
     submitting.current=true;setBusy(true);onBusy(true);setError("");
     try{
-      const hasRef=Object.values(draft.inputs??{}).some(v=>typeof v==="string"&&!!v);
+      if(source==="keep"){await uploadAsset(call,workspaceId,projectId,await photoSheetFile(workspaceId,pictures));onChanged();return;}
+      const hasRef=pictures.length>0;
       const next:ImageDraft={...structuredClone(draft),presetId:undefined,controls:{...draft.controls,...characterSheetControls(manifest),prompt:characterSheetPrompt({subject:String(draft.controls.prompt??""),hasReference:hasRef})}};
       const bodies=imageRunBodies({projectId,workerId,routeId:"local",idempotencyKey:crypto.randomUUID()},manifest,next);
       for(const body of bodies)await postRun(call,workspaceId,body);
@@ -41,7 +49,7 @@ export function IdentityPhotoset({variant="character",manifest,draft,workspaceId
   const count=recipe?Object.keys(recipe.accepted).length:0,complete=!!recipe&&count===recipe.drafts.length;
   const needsOriginal=!!recipe&&!complete&&!identityPhotosetCanResume(recipe,workerId,manifest.version);
   const variations=variant!=="character";
-  return <Collapsible title={variant==="ad"?"Product variations":variations?"Image variations":"Character photoset"}><Meta>Enter two to eight variations, one per line. Each uses the same source and references with the prompt above. Results appear in the gallery.</Meta>
+  return <Collapsible title={variant==="ad"?"Product variations":variations?"Image variations":"Character photoset"}>{sheetSource.dialog}<Meta>Enter two to eight variations, one per line. Each uses the same source and references with the prompt above. Results appear in the gallery.</Meta>
     {legacyPending&&!recipe&&<Notice inline title="Previous submission needs attention">Open the Character photoset in Image and resolve its uncertain submission before starting new variations.</Notice>}
     {storageProblem&&<Notice inline title="Saved batch could not be read" actions={storageProblem==="invalid"?<Button variant="secondary" onClick={()=>{try{sessionStorage.removeItem(key);setStorageProblem(null);}catch{setStorageProblem("unavailable");}}}>Forget saved batch</Button>:undefined}>Check Jobs for any existing runs before starting again. {storageProblem==="unavailable"?"Browser storage is unavailable.":"Forgetting this record does not cancel runs."}</Notice>}
     {needsOriginal&&<Notice inline title="Return to the original setup">Switch back to the ComfyUI installation and workflow version used for this photoset to continue it safely.</Notice>}

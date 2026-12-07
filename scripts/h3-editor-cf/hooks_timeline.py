@@ -250,6 +250,14 @@ HOOKS = [
     ("editor/editor.css", "viewer zoom styles",
      '.block.on { border-color: var(--tungsten); }\n',
      '.block.on { border-color: var(--tungsten); }\n.screen.cf-zoomed .cf-view-layer { transform: translate(var(--cf-px), var(--cf-py)) scale(var(--cf-z)); }  /* CreativeField: viewer zoom */\n.screen.cf-zoomed { cursor: grab; }\n.screen.cf-panning { cursor: grabbing; }\n.cf-view-chip { position: absolute; right: 10px; bottom: 10px; z-index: 6; padding: 0 8px; border-radius: 4px; background: rgba(20, 24, 28, 0.78); color: var(--muted); font-size: 11px; line-height: 20px; }\n.cf-view-chip:hover, .cf-view-chip:focus-visible { color: var(--text); }\n.cf-view-menu { position: absolute; right: 10px; bottom: 36px; z-index: 7; display: grid; gap: 8px; min-width: 190px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }\n.cf-view-menu[hidden] { display: none; }\n.cf-view-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 12px; }\n'),
+    # The viewer full screen (user 2026-12-06): a small icon right of the Fit chip, cf-view.js.
+    ("editor/editor.css", "viewer full screen",
+     '.block.on { border-color: var(--tungsten); }\n',
+     '.block.on { border-color: var(--tungsten); }\n#cfViewChip { right: 36px; }  /* CreativeField: viewer full screen, the icon sits right of the Fit chip */\n'
+     '.cf-full-chip { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; }\n'
+     '.cf-full-chip svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }\n'
+     '.screen:fullscreen, .screen.cf-fullwin { margin: 0; border: 0; border-radius: 0; }\n'
+     '.screen.cf-fullwin { position: fixed; inset: 0; z-index: 900; }\n'),
     # Eyes on the picture lines, and clip tags that never overlap (user 2026-11-30).
     ("editor/editor.js", "VFX preview over a hidden Picture",
      '  if (cfCover) return createImageBitmap(cfCover, { resizeWidth: w, resizeHeight: h, resizeQuality: "medium" }).catch(() => null);\n',

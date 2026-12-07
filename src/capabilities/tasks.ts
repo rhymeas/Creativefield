@@ -5,9 +5,10 @@
    a computer that does not have the first one installed. */
 
 export type TaskId =
-  | "image.create" | "image.edit" | "image.tryon" | "image.material" | "image.cutout" | "image.angles" | "image.relight" | "image.upscale" | "image.sheet"
+  | "image.create" | "image.edit" | "image.combine" | "image.tryon" | "image.material" | "image.cutout" | "image.angles" | "image.views" | "image.relight" | "image.upscale" | "image.sheet"
   | "video.create" | "video.from-image" | "video.first-last" | "video.upscale"
-  | "video.swap-person" | "video.swap-thing" | "video.previs";
+  | "video.swap-person" | "video.swap-thing" | "video.previs"
+  | "audio.clip-sfx";
 
 export type Task = { label: string; candidates: readonly string[]; reason: string };
 
@@ -16,20 +17,23 @@ const FLUX_FIRST_EDITS = ["flux2-klein-edit", "fibo2-edit", "qwen-image-21-edit"
 export const TASKS: Readonly<Record<TaskId, Task>> = {
   "image.create": { label: "Create image", candidates: ["fibo2-t2i", "ming-image-t2i", "flux2-klein-t2i", "qwen-image-21-t2i", "minimax-h3-image-t2i"], reason: "Fibo 2.0 creates an image in 4 steps and keeps Create and Modify on one local model; Ming-Image 0.2 Design is the choice for lettering, posters and layouts (A/B 2026-12-04: closer to the prompt, 5 s against 3 s warm)" },
   "image.edit": { label: "Edit image", candidates: ["fibo2-edit", "flux2-klein-edit", "qwen-image-21-edit"], reason: "Fibo 2.0 Edit Turbo: most consistent image editor for materials, relighting and scene edits" },
+  "image.combine": { label: "Combine pictures", candidates: FLUX_FIRST_EDITS, reason: "FLUX 3 Klein takes one picture's look onto another's subject (\"render @2 in the style of @1\"): Fibo 2.0 Edit kept the subject unchanged and its prompt helper sees only picture 1 (A/B 2026-12-07, car and lamp in a vacuum's style)" },
   "image.tryon": { label: "Try on", candidates: FLUX_FIRST_EDITS, reason: "FLUX 3 Klein keeps the person, pose and multi-panel framing intact while fitting garments" },
   "image.material": { label: "Material swatch", candidates: FLUX_FIRST_EDITS.slice(0, 2), reason: "FLUX 3 Klein edit turns a part of a picture into a flat, seamless swatch of its material (A/B 2026-12-01: Fibo keeps the object's seams and pockets)" },
   "image.cutout": { label: "Remove background", candidates: ["bg-remove-birefnet"], reason: "BiRefNet cuts the subject out on this computer" },
-  "image.angles": { label: "Camera angles", candidates: ["flux2-klein-angles", "qwen-image-21-angles"], reason: "FLUX 3 Klein angles" },
+  "image.angles": { label: "Camera angles", candidates: ["qwen-image-21-angles", "flux2-klein-angles"], reason: "Qwen Image 2.1 with the Multiple-Angles LoRA really moves the camera (front-left, back, side, high) in about 10 s a view; FLUX 3 Klein angles barely changed the view (A/B 2026-12-07)" },
+  "image.views": { label: "New views", candidates: ["minimax-h3-image-edit", "fibo2-edit"], reason: "MiniMax H3 Image really turns the camera round a subject (front, side, back, back three-quarter) on a clean background at 4 MP in about 25 s a view; Fibo 2.0 Edit mirrored it and Qwen 2.1 angles bent it and greyed the background (A/B 2026-12-07)" },
   "image.relight": { label: "Relight", candidates: ["flux2-klein-relight"], reason: "FLUX 3 Klein relight" },
   "image.sheet": { label: "Character sheet", candidates: ["minimax-h3-image-edit"], reason: "MiniMax H3 Image draws the Film Studio sheet from a picture of any shape: always 16:9, 6 MP (cf-refgen characterSheet)" },
   "image.upscale": { label: "Upscale image", candidates: ["minimax-h3-refine-upscale", "z-image-2k-upscale", "upscale-image-esrgan"], reason: "MiniMax H3 Refine + ChromaLock: enlarges to 2K, 4K, 8, 12 or 20 MP while locking colours onto the picture" },
   "video.create": { label: "Create video", candidates: ["pi-h3-t2v", "hyperflow-h3-flash-t2v"], reason: "pi-H3 creates video with sound from a description in four steps: about twice as fast as HyperFlow H3 Flash, closer to the prompt and with clearer sound (,)" },
   "video.from-image": { label: "Picture to video", candidates: ["pi-h3-i2v", "hyperflow-h3-flash-i2v"], reason: "pi-H3 animates a picture in four steps with clean sound and mouth movement, colour hold and an end picture, drawn as it was first set up (32B text model, about 1024x576): the user picked it over HyperFlow 2K on the same café picture, prompt and seed (2026-12-06,); HyperFlow H3 Flash takes over for reference pictures and Keep face" },
   "video.first-last": { label: "First and last frame", candidates: ["pi-h3-i2v", "hyperflow-h3-flash-flf2v"], reason: "pi-H3 takes the end picture natively (last_frame) and ends on it, drawn like Picture to video ( steps 4 and 6,); HyperFlow H3 Flash is the fallback" },
-  "video.upscale": { label: "Upscale video", candidates: ["relayvsr-video-upscale", "recavsr-video-upscale", "seedvr2-video-upscale", "nvidia-vfx-upscale"], reason: "RelayVSR 2x (detail 0.3): calm 2K motion without AI shimmer, twice as fast at high resolution" },
+  "video.upscale": { label: "Upscale video", candidates: ["relayvsr-video-upscale", "seedvr2-video-upscale", "nvidia-vfx-upscale"], reason: "RelayVSR 2x (detail 0.3): calm 2K motion without AI shimmer, twice as fast at high resolution" },
   "video.swap-person": { label: "Replace character", candidates: ["openjutsu-h3-swap"], reason: "MiniMax H3 character swap" },
   "video.swap-thing": { label: "Swap a thing", candidates: ["h3-object-swap-hyperflow-area", "h3-object-swap-hyperflow"], reason: "HyperFlow H3 Flash swaps only the tracked area; the rest stays the source" },
   "video.previs": { label: "Grey-block to video", candidates: ["previs-to-video-hyperflow"], reason: "HyperFlow H3 Flash turns grey shapes into your character, vehicle and place" },
+  "audio.clip-sfx": { label: "Clip sound effects", candidates: ["clip-sfx-hunyuan-foley"], reason: "HunyuanVideo-Foley (FP8) reads the clip's frames and generates 48 kHz synchronized sound effects locally." },
 };
 
 export type Routed<T> = { task: TaskId; pack: T; reason: string; fallback: boolean };

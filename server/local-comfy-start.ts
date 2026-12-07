@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { access } from "node:fs/promises";
 import path from "node:path";
+import { markWorkerStartedByApp } from "./app-shutdown";
 
 export type LocalComfyStartResult = { state: "launch_requested" | "already_starting" };
 export type LocalComfyStarter = (origin: string) => Promise<LocalComfyStartResult>;
@@ -33,12 +34,14 @@ export function createLocalComfyStarter(options: {
   now?: () => number;
   launch?: (command: string, args: string[], options: Parameters<typeof spawn>[2]) => ChildProcess;
   env?: NodeJS.ProcessEnv;
+  onStarted?: (origin: string) => void;
 } = {}): LocalComfyStarter {
   const root = options.root ?? process.cwd();
   const platform = options.platform ?? process.platform;
   const now = options.now ?? Date.now;
   const launch = options.launch ?? spawn;
   const env = options.env ?? process.env;
+  const onStarted = options.onStarted ?? (options.launch ? undefined : (origin: string) => markWorkerStartedByApp(origin, env.COMFYFIELD_HOME));
   const lastLaunch = new Map<string, number>();
 
   return async origin => {
@@ -66,7 +69,7 @@ export function createLocalComfyStarter(options: {
           windowsHide: true,
         });
         child.once("error", reject);
-        child.once("spawn", () => { child.unref(); resolve(); });
+        child.once("spawn", () => { child.unref(); onStarted?.(origin); resolve(); });
       });
     } catch (error) {
       lastLaunch.delete(family);

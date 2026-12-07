@@ -1,18 +1,20 @@
 import { BLEND_OPERATION, filterOf, isVisible, groupAncestors, isGroupDescendant, type Doc, type Layer } from "./doc";
 import { blankCanvas, getBitmap, sizeOf, type Bitmap } from "./bitmaps";
 import {defringeOnePixel} from "./matting";
+import {backgroundFill} from "./background-layer";
 import {effectiveLayerMask} from "./layer-mask";
 import {quadBounds,warpMockupPixels} from "../mockup-warp";
 
 export type Channels = { r: boolean; g: boolean; b: boolean; a: boolean };
 
 /** Draw the whole document, bottom layer first. Missing bitmaps (still loading) are skipped. */
-export function renderDoc(ctx: CanvasRenderingContext2D, doc: Doc, options: { background?: boolean;backdrop?:HTMLCanvasElement;clipContext?:Doc } = {}) {
+export function renderDoc(ctx: CanvasRenderingContext2D, doc: Doc, options: { background?: boolean|"layer";backdrop?:HTMLCanvasElement;clipContext?:Doc } = {}) {
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, doc.width, doc.height);
-  if (options.background) {
-    ctx.fillStyle = "#fff";
+  const fill = backgroundFill(doc, options.background);
+  if (fill) {
+    ctx.fillStyle = fill;
     ctx.fillRect(0, 0, doc.width, doc.height);
   }
   if(options.backdrop)ctx.drawImage(options.backdrop,0,0);
@@ -26,7 +28,7 @@ export function renderDoc(ctx: CanvasRenderingContext2D, doc: Doc, options: { ba
       if(index!==last||!groupAncestors(doc,groupId).every(id=>doc.groups?.[id]?.visible!==false)||(group.opacity??1)===0)return;
       const descendants=doc.layers.filter(l=>isGroupDescendant(doc,groupId,l.group));
       const childGroups=Object.fromEntries(Object.entries(doc.groups??{}).filter(([id])=>id!==groupId&&isGroupDescendant(doc,groupId,doc.groups?.[id]?.parent)).map(([id,g])=>[id,{...g,parent:g.parent===groupId?undefined:g.parent}]));
-      const children={...doc,layers:descendants.map(l=>l.group===groupId?{...l,group:undefined}:l),groups:childGroups};
+      const children={...doc,background:undefined,layers:descendants.map(l=>l.group===groupId?{...l,group:undefined}:l),groups:childGroups};
       const result=blankCanvas(doc.width,doc.height),opacity=group.opacity??1;
       if((group.blend??"pass-through")==="pass-through"){
         const before=blankCanvas(doc.width,doc.height);before.getContext("2d")!.drawImage(ctx.canvas,0,0);

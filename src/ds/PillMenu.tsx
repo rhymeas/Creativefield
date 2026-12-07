@@ -54,7 +54,7 @@ export function Dropdown({ anchor, align, items, value, onPick, onDismiss }: {
 
 /* PillMenu: a small chip that shows a choice (the project, the free input's mode) and opens a short list under it,
    or above it near the bottom of the screen. `name` says what is chosen ("Mode") for its accessible name. */
-export function PillMenu({ icon, label, name, caption, items, value, footer, align = "right", onPick }: { icon?: ReactNode; label: string; name?: string; /** A small L3 word above the pill ("Projects:"), for the project picker (rule 83). */ caption?: string; items: Array<{ id: string; label: string; icon?: ReactNode }>; value?: string; footer?: { id: string; label: string }; align?: "left" | "right"; onPick: (id: string) => void }) {
+export function PillMenu({ icon, label, name, caption, items, value, footer, align = "right", onPick }: { icon?: ReactNode; label: string; name?: string; /** A small L3 word in front of the pill ("Projects:"), for the project picker (rule 83). */ caption?: string; items: Array<{ id: string; label: string; icon?: ReactNode }>; value?: string; footer?: { id: string; label: string }; align?: "left" | "right"; onPick: (id: string) => void }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   const all = footer ? [...items, footer] : items;

@@ -16,6 +16,7 @@ const layer=z.object({
 const shape=z.object({width:n.int().min(1).max(32768),height:n.int().min(1).max(32768),layers:z.array(layer).max(128),selectedId:z.string().max(128).nullable(),selection:ref.nullable(),
   groups:z.record(z.string().max(128),z.object({name:z.string().max(240),visible:z.boolean(),parent:z.string().max(128).optional(),opacity:n.min(0).max(1).optional(),blend:z.union([z.enum(BLENDS as [typeof BLENDS[number],...typeof BLENDS[number][]]),z.literal("pass-through")]).optional()}).strict()).optional(),
   saved:z.array(z.object({id:z.string().max(128),name:z.string().max(240),key:ref}).strict()).max(128).optional(),
+  background:z.object({color:z.string().regex(/^#[0-9a-f]{6}$/i),visible:z.boolean()}).strict().optional(),
 }).strict();
 export {DOCUMENT_FORMAT,documentKeys,mapDocumentKeys} from "./document-keys";
 /** Shared, bounded parser: stored documents never carry URLs, paths, scripts or inline bitmaps. */

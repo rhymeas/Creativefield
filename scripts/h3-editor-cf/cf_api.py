@@ -20,6 +20,7 @@ from . import cf_nle
 from . import cf_packs
 from . import cf_region
 from . import cf_scorecache
+from . import cf_sfx
 from . import cf_studio
 from . import cf_v2
 
@@ -40,10 +41,11 @@ ROUTES = (
     ("GET", "/h3take/api/gpu", "gpu"),
     ("POST", "/h3take/api/gpu", "gpu_change"),
     ("POST", "/h3take/api/project/{name}/interpret", "interpret"),
+    ("POST", "/h3take/api/project/{name}/clip_sfx", "clip_sfx"),
     ("GET", "/h3take/api/thumb", "thumb"),
 )
 HANDLERS = ("upload_lut", "match_grade", "house_look", "finish", "export_nle", "grade_preview", "open_exports",
-            "ref_packs", "save_ref_pack", "remove_ref_pack", "render_notes", "gpu", "gpu_change", "interpret", "thumb")
+            "ref_packs", "save_ref_pack", "remove_ref_pack", "render_notes", "gpu", "gpu_change", "interpret", "clip_sfx", "thumb")
 SAMPLES = (0.2, 0.5, 0.8)    # where in each clip's part on the timeline its colours are measured
 SAMPLE_WIDTH = 96
 
@@ -656,6 +658,20 @@ async def interpret(request):
             live["cf_says"] = says
             api.commit(folder, work, "prompt interpreter", body.get("client"))
     return web.json_response({"lines": says["lines"], "fresh": False})
+
+
+async def clip_sfx(request):
+    """{clip, item?, prompt?, steps?, cfg_scale?, seed?, client?}: generate 48 kHz SFX for a clip on a free lane."""
+    api, store = _api(), _api().store
+    folder = store.slug(request.match_info["name"])
+    body = await request.json()
+    try:
+        result = await cf_sfx.generate_clip_sfx(api, store, folder, body)
+    except (ValueError, KeyError, FileNotFoundError) as error:
+        return api.refused(api.plain(error))
+    except api.Refused as error:
+        return api.refused(api.plain(error), 502)
+    return web.json_response(result)
 
 
 async def thumb(request):

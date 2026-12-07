@@ -1,8 +1,8 @@
 /* Showcase demos (/#ds) for the layer transform handles: TransformHandles (proportional box, rotation) and
-   QuadHandles (four free corner pins for mockups). */
+   QuadHandles (four free corner pins), MeshHandles (warp grid). */
 import {useRef,useState} from "react";
 import {Meta} from "./components";
-import {QuadHandles,TransformHandles,type QuadCornerIndex} from "./TransformHandles";
+import {MeshHandles,QuadHandles,TransformHandles,type QuadCornerIndex} from "./TransformHandles";
 
 export function TransformDemo(){
   const initial={x:70,y:50,w:60,h:34,rotation:12};
@@ -27,5 +27,20 @@ export function QuadDemo(){
     onEnd={()=>{drag.current=null;}} onCancel={()=>{drag.current=null;}}
     onNudge={(idx,dx,dy)=>setQuad(q=>{const next=[...q] as typeof initial;next[idx]={x:q[idx].x+dx,y:q[idx].y+dy};return next;})}
     onApply={()=>{drag.current=null;setStatus("Applied mockup");}} onDiscard={()=>{drag.current=null;setQuad(initial);setStatus("Reset");}}/>
+    <Meta>{status}</Meta></div>;
+}
+
+/** Warp grid demo: 16 pins on a 4 x 4 grid; the lines here join neighbouring pins (FotoField draws the bent picture's lines). */
+export function MeshDemo(){
+  const initial=Array.from({length:16},(_,k)=>({x:30+(k%4)*27,y:22+Math.floor(k/4)*19}));
+  const [points,setPoints]=useState(initial),[status,setStatus]=useState("Warp grid · drag a point or use arrow keys");
+  const drag=useRef<{idx:number;x:number;y:number;points:typeof initial}|null>(null);
+  const lines=[0,1,2,3].flatMap(r=>[[0,1,2,3].map(c=>points[r*4+c]),[0,1,2,3].map(c=>points[c*4+r])]);
+  const move=(pts:typeof initial,idx:number,dx:number,dy:number)=>pts.map((p,k)=>k===idx?{x:p.x+dx,y:p.y+dy}:p);
+  return <div className="ds-crophandle-demo"><MeshHandles autoFocus={false} points={points} lines={lines} viewport={{x:0,y:0,w:280,h:200}} width={140} height={100}
+    onStart={(idx,event)=>{drag.current={idx,x:event.clientX,y:event.clientY,points};event.currentTarget.setPointerCapture(event.pointerId);}}
+    onMove={event=>{const d=drag.current;if(d)setPoints(move(d.points,d.idx,(event.clientX-d.x)/2,(event.clientY-d.y)/2));}}
+    onEnd={()=>{drag.current=null;}} onCancel={()=>{drag.current=null;}} onNudge={(idx,dx,dy)=>setPoints(p=>move(p,idx,dx,dy))}
+    onApply={()=>{drag.current=null;setStatus("Applied warp");}} onDiscard={()=>{drag.current=null;setPoints(initial);setStatus("Reset");}}/>
     <Meta>{status}</Meta></div>;
 }

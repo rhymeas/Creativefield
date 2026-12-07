@@ -7,6 +7,7 @@
 // opens the browser. Ctrl+C stops server and database cleanly.
 
 import {createPersistentPostgres} from "./postgres-lifecycle.mjs";
+import {runShutdownCleanup} from "./shutdown-cleanup.mjs";
 import { existsSync } from "node:fs";
 import { readFile, rename } from "node:fs/promises";
 import { spawn } from "node:child_process";
@@ -84,6 +85,8 @@ function run(command, args) {
 
 export const SERVER_RESTART_LIMIT = 3;
 export const SERVER_RESTART_WINDOW_MS = 10 * 60_000;
+/** Deliberate Quit exits with 0 and never triggers auto-restart; unexpected crashes and agent kills do. */
+export const shouldAutoRestartServer = (code, healthyOnce, stopping) => !stopping && healthyOnce && code !== 0;
 /** Returns updated restart timestamps if an unexpected server exit should restart, or null once the window cap is reached. */
 export function nextServerRestarts(history, now, limit = SERVER_RESTART_LIMIT, windowMs = SERVER_RESTART_WINDOW_MS) {
   const recent = history.filter((t) => now - t < windowMs);
@@ -213,16 +216,41 @@ async function main() {
   }
   const databaseMonitor = setInterval(() => void keepDatabaseRunning(), 3000);
 
-  async function shutdown(code = 0) {
+  async function shutdown(code = 0, { detachCleanup = false, unloadWorkers = false } = {}) {
     if (stopping) return;
     stopping = true;
     clearInterval(databaseMonitor);
+    if (detachCleanup) {
+      const cleanupArgs = [
+        path.join(projectRoot, "scripts", "shutdown-cleanup.mjs"),
+        "--home", homeDir,
+        "--pg-dir", pgDataDir,
+        "--pg-port", String(dbPort),
+        ...(server?.pid ? ["--server-pid", String(server.pid)] : []),
+      ];
+      try {
+        spawn(process.execPath, cleanupArgs, {
+          cwd: projectRoot,
+          detached: true,
+          windowsHide: true,
+          stdio: "ignore",
+          env: { ...process.env, ...envValues },
+        }).unref();
+      } catch { /* fallback below still kills child */ }
+      server?.kill();
+      process.exit(code);
+    }
     server?.kill();
+    if (unloadWorkers) {
+      await runShutdownCleanup({ homeDir, env: { ...process.env, ...envValues }, log: console.log }).catch(() => undefined);
+    }
     try { await pg.stop(); } catch (error) { console.error("[start] Database shutdown needs attention:",error.message); code=1; }
     process.exit(code);
   }
-  process.on("SIGINT", () => void shutdown(0));
-  process.on("SIGTERM", () => void shutdown(0));
+  process.on("SIGINT", () => void shutdown(0, { unloadWorkers: true }));
+  process.on("SIGTERM", () => void shutdown(0, { unloadWorkers: true }));
+  process.on("SIGHUP", () => void shutdown(0, { detachCleanup: true }));
+  process.on("SIGBREAK", () => void shutdown(0, { detachCleanup: true }));
 
   function spawnServer() {
     const child = spawn(process.execPath, ["--env-file", envPath, "--import", "tsx", "server/main.ts"], {
@@ -237,7 +265,7 @@ async function main() {
     });
     child.on("close", (code) => {
       if (stopping) return;
-      if (code === 0 || !healthyOnce) { void shutdown(code ?? 0); return; }
+      if (!shouldAutoRestartServer(code, healthyOnce, stopping)) { void shutdown(code ?? 0); return; }
       const next = nextServerRestarts(serverRestarts, Date.now());
       if (!next) {
         console.error("[start] CreativeField stopped unexpectedly several times in a row. Inspect the lines above, then start again.");

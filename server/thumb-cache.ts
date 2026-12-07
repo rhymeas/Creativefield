@@ -37,7 +37,7 @@ export function sweepThumbs(root=thumbsRoot(),maxBytes=thumbCacheBytes(),now=Dat
       for(const name of await readdir(folder).catch(()=>[] as string[])){
         const path=nodePath.join(folder,name),info=await stat(path).catch(()=>null);if(!info?.isFile())continue;
         if(name.endsWith(".part")){if(now-info.mtimeMs>PART_AGE_MS)gone.push(path);continue;}
-        if(name.endsWith(".webp"))files.push({path,bytes:info.size,used:info.mtimeMs});
+        if(name.endsWith(".webp")||name.endsWith(".png"))files.push({path,bytes:info.size,used:info.mtimeMs});
       }
     }
     const evict=evictionList(files,maxBytes),evicted=new Set(evict);

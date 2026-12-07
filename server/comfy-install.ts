@@ -8,6 +8,7 @@ import {mkdir, writeFile} from "node:fs/promises";
 import path from "node:path";
 // @ts-expect-error plain ESM helper shared with the start scripts
 import {findComfyInstalls, portableAt} from "../scripts/find-comfy.mjs";
+import {markWorkerStartedByApp} from "./app-shutdown";
 
 export type ComfyInstall = {kind: "portable"; home: string; python: string; main: string} | {kind: "desktop"; home: string; exe: string};
 type Saved = {origin: string; install: ComfyInstall};
@@ -74,6 +75,7 @@ export function launchInstall(install: ComfyInstall, origin: string) {
       : spawn(install.exe, [], {cwd: install.home, detached: true, stdio: "ignore", windowsHide: true});
     child.on("error", () => { /* the caller's wait for an answer reports it */ });
     child.unref();
+    markWorkerStartedByApp(origin);
   } finally {
     if (typeof logFd === "number") { try { closeSync(logFd); } catch { /* ignore */ } }
   }

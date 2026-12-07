@@ -8,11 +8,11 @@
  *  them on it (2026-12-02); the tray's own tiles are never saved again as new materials.
  *  Shown only when there are materials, one is being saved, or a picture is being carried (rule 26). */
 import {useState,type DragEvent,type MouseEvent} from "react";
-import {ChevronLeft,Folder} from "lucide-react";
-import {ContextMenu,Meta,Tooltip} from "./components";
+import {ChevronLeft,Folder,X} from "lucide-react";
+import {ContextMenu,MediaViewer,Meta,Tooltip} from "./components";
 import {RenameInput} from "./Rename";
 
-export type MaterialTile={id:string;name:string;src:string;/** What a drop target reads (a Library picture's drag data). */dragData:string;
+export type MaterialTile={id:string;name:string;src:string;/** Full-resolution image URL for the full-view modal. */fullSrc?:string;/** What a drop target reads (a Library picture's drag data). */dragData:string;
   /** The folder it is kept in. */folder?:string|null;/** Its extracted swatch is still being made. */extracting?:boolean};
 
 /** What the tray shows: inside a folder its tiles; otherwise the folders (a stack of up to three of their pictures and
@@ -36,7 +36,7 @@ type Menu={x:number;y:number;ids:string[]};
 type Landing={tile:string;after:boolean}|{folder:string};
 type Naming={kind:"material";id:string}|{kind:"folder";ids:string[]}|{kind:"rename-folder";folder:string};
 
-export function MaterialTray({items,label="Materials",saving=0,receiving=false,fresh,onDropAsset,onDropFiles,onRename,onMove,onReorder}:{
+export function MaterialTray({items,label="Materials",saving=0,receiving=false,fresh,onDropAsset,onDropFiles,onRename,onMove,onReorder,onRemove}:{
   items:readonly MaterialTile[];label?:string;
   /** Materials being saved right now: one moving stack each. */saving?:number;
   /** A picture is being carried on the board: the tray shows itself as a place to drop it. */receiving?:boolean;
@@ -45,9 +45,10 @@ export function MaterialTray({items,label="Materials",saving=0,receiving=false,f
   /** Rename a material (rule 84). */onRename?:(id:string,name:string)=>void;
   /** Put materials in a folder, or take them out (null). */onMove?:(ids:string[],folder:string|null)=>void;
   /** The tiles shown, in the order they were dragged into. */onReorder?:(ids:string[])=>void;
+  /** Remove a saved material from the tray. */onRemove?:(id:string)=>void;
 }){
   const [over,setOver]=useState(false),[open,setOpen]=useState<string|null>(null),[picked,setPicked]=useState<string[]>([]);
-  const [menu,setMenu]=useState<Menu|null>(null),[naming,setNaming]=useState<Naming|null>(null);
+  const [menu,setMenu]=useState<Menu|null>(null),[naming,setNaming]=useState<Naming|null>(null),[viewing,setViewing]=useState<MaterialTile|null>(null);
   /* A tile of this tray being carried, and where it would land. */
   const [carried,setCarried]=useState<string|null>(null),[landing,setLanding]=useState<Landing|null>(null);
   const accepts=!!(onDropAsset||onDropFiles);
@@ -67,7 +68,7 @@ export function MaterialTray({items,label="Materials",saving=0,receiving=false,f
     try{const data=JSON.parse(event.dataTransfer.getData("application/json")||"null");if(data?.type==="asset"&&typeof data.value==="string")onDropAsset?.(data.value);}catch{/* not a picture */}
   };
   const editable=!!(onRename||onMove);
-  const pick=(event:MouseEvent,id:string)=>{if(event.shiftKey&&editable){event.preventDefault();setPicked(list=>list.includes(id)?list.filter(x=>x!==id):[...list,id]);}else setPicked([]);};
+  const pick=(event:MouseEvent,item:MaterialTile)=>{if(event.shiftKey&&editable){event.preventDefault();setPicked(list=>list.includes(item.id)?list.filter(x=>x!==item.id):[...list,item.id]);return;}setPicked([]);setViewing(item);};
   const openMenu=(event:MouseEvent,id:string)=>{if(!editable)return;event.preventDefault();const ids=picked.includes(id)?picked:[id];setPicked(ids);setMenu({x:event.clientX,y:event.clientY,ids});};
   const menuItems=(ids:string[])=>{
     const one=ids.length===1?items.find(item=>item.id===ids[0]):undefined,foldered=ids.some(id=>items.find(item=>item.id===id)?.folder);
@@ -104,11 +105,13 @@ export function MaterialTray({items,label="Materials",saving=0,receiving=false,f
       onClick={()=>{setOpen(folder.name);setPicked([]);}}>{folder.srcs.map((src,index)=><img key={index} src={src} alt="" draggable={false} decoding="async"/>)}<span className="ds-mtray__badge"><Folder size={10} aria-hidden/>{folder.count}</span></button></Tooltip>)}
     {view.tiles.map(item=><Tooltip key={item.id} above content={item.extracting?`${item.name} · making its swatch`:item.name}><div role="listitem" className="ds-mtray__tile" data-fresh={item.id===fresh||undefined} data-picked={picked.includes(item.id)||undefined} data-extracting={item.extracting||undefined}
       data-carried={carried===item.id||undefined} data-landing={landing&&"tile" in landing&&landing.tile===item.id?(landing.after?"after":"before"):undefined}
-      aria-label={`${item.name}: drag onto a part, or along the tray to move it`} draggable
-      onClick={event=>pick(event,item.id)} onContextMenu={event=>openMenu(event,item.id)}
+      aria-label={`${item.name}: click to preview, drag onto a part, or along the tray to move it`} draggable
+      onClick={event=>pick(event,item)} onContextMenu={event=>openMenu(event,item.id)}
       onDragStart={event=>{event.dataTransfer.setData("application/json",item.dragData);event.dataTransfer.effectAllowed="copyMove";setCarried(item.id);}}
       onDragEnd={()=>{setCarried(null);setLanding(null);}} onDragOver={event=>landOn(event,{tile:item.id,after:half(event)})}>
-      <img src={item.src} alt="" draggable={false} decoding="async"/></div></Tooltip>)}
+      <img src={item.src} alt="" draggable={false} decoding="async"/>
+      {onRemove&&<button type="button" className="ds-mtray__remove" draggable={false} aria-label={`Remove ${item.name}`} title={`Remove ${item.name}`} onMouseDown={event=>event.stopPropagation()} onClick={event=>{event.stopPropagation();onRemove(item.id);}}><X size={10} aria-hidden/></button>}</div></Tooltip>)}
     {menu&&<ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.ids)} onClose={()=>setMenu(null)}/>}
+    {viewing&&<MediaViewer open src={viewing.fullSrc??viewing.src} name={viewing.name} mediaType="image" onClose={()=>setViewing(null)}/>}
   </div>;
 }

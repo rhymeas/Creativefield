@@ -1,10 +1,11 @@
-import {useEffect,useRef,useState} from "react";
-import {Button,CameraAngleSheet,ContactSheet,Dialog,InfoButton,Meta,Notice,SegmentedTabs,StatusText,Toolbar} from "../ds";
+import {lazy,Suspense,useEffect,useRef,useState} from "react";
+import {Button,CameraAngleSheet,ContactSheet,Dialog,InfoButton,Meta,Notice,OrbitLoader,SegmentedTabs,StatusText,Toolbar} from "../ds";
 import {assetUrl,workspacePath,type Asset,type Call,type Project,type Run,type Workspace} from "../team/api";
 import {activeRun} from "../team/state";
 import {freezeTrueAngles,meshCapability,meshRunRequest,paintRunRequest,pendingPaints,recoverTrueAngles,retryPaint,trueAnglesStorageKey,MESH_CAPABILITIES,TRUE_VIEWS,type MeshCapabilityId,type TrueAngles,type TrueViewId} from "./true-angles";
 import {renderOrbitViews} from "./orbit-render";
-import {OrbitPreview} from "./OrbitPreview";
+
+const Studio3DViewer=lazy(()=>import("./Studio3DViewer").then(m=>({default:m.Studio3DViewer})));
 
 const FAILED=["failed","canceled","cancelled"];
 
@@ -97,7 +98,7 @@ export function TrueAnglesPanel({workspace,project,userId,workerId,call,sourceAs
       {busy==="render"&&<StatusText tone="active">Rendering views</StatusText>}
     </Toolbar>
     {!sourceAssetId?<Meta>Choose a source image to build its 3D model.</Meta>:disabled&&!state&&<Meta>The local worker is not ready yet.</Meta>}
-    {rendered&&meshAsset&&<OrbitPreview url={assetUrl(workspace.id,meshAsset)}/>}
+    {rendered&&meshAsset&&<Suspense fallback={<OrbitLoader/>}><Studio3DViewer url={assetUrl(workspace.id,meshAsset)} size="stage"/></Suspense>}
     {rendered&&<CameraAngleSheet items={items} source={{src:source}} selected={selected} disabled={anyWorking} onChange={next=>setSelected(next as TrueViewId[])} label="True camera angles"/>}
     {rendered&&toPaint.length===0&&!anyWorking&&<Meta>Select views that are not painted yet to paint them.</Meta>}
     {(error||meshFailed)&&<Notice priority={60} title="The 3D model didn't finish" actions={<Button variant="secondary" disabled={!sourceAssetId||busy==="mesh"} onClick={()=>void buildModel()}>Try again</Button>} details={error||mesh?.error||undefined}>{error||"Building the 3D model stopped before it produced anything. Trying again uses this picture; a picture with one clear subject works best."}</Notice>}

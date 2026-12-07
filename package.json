@@ -1,6 +1,6 @@
 {
   "name": "creativefield",
-  "version": "0.4.8",
+  "version": "0.4.9",
   "private": true,
   "license": "GPL-3.0-only",
   "type": "module",
@@ -55,6 +55,8 @@
     "@fastify/static": "^8.3.0",
     "@fontsource/inter": "^5.1.0",
     "@fontsource/space-grotesk": "^5.1.0",
+    "@react-three/drei": "^9.122.0",
+    "@react-three/fiber": "^8.18.0",
     "ag-psd": "^34.1.0",
     "embedded-postgres": "^18.4.0-beta.17",
     "fastify": "^5.12.7",

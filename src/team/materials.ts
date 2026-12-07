@@ -29,6 +29,8 @@ export async function saveMaterial(call:Call,workspaceId:string,projectId:string
 /** Rename, file into a folder (null takes it out), place it in the tray, or record its swatch run or swatch. */
 export const updateMaterial=(call:Call,workspaceId:string,id:string,patch:{name?:string;folder?:string|null;swatch?:string|null;swatchRun?:string|null;order?:number|null})=>
   call(workspacePath(workspaceId,`elements/${id}`),"PATCH",patch);
+export const deleteMaterial=(call:Call,workspaceId:string,id:string)=>
+  call<void>(workspacePath(workspaceId,`elements/${id}`),"DELETE");
 /** The picture a material stands for: its swatch once made, the saved picture until then. */
 export const materialAsset=(material:Pick<SavedMaterial,"assetId"|"swatchAssetId">)=>material.swatchAssetId??material.assetId;
 /** A tile's drag data: a Library picture's ({type:"asset"}), so the canvas, FotoField and the Simple chat read it as is;
@@ -36,8 +38,8 @@ export const materialAsset=(material:Pick<SavedMaterial,"assetId"|"swatchAssetId
 export const materialDragData=(material:Pick<SavedMaterial,"id"|"assetId"|"swatchAssetId">)=>JSON.stringify({type:"asset",value:materialAsset(material),material:material.id});
 
 /** A tray tile for a material: its swatch (or picture) at `src`, its folder, and whether its swatch is being made. */
-export const materialTile=(material:SavedMaterial,src:(assetId:string)=>string)=>({id:material.id,name:material.name,src:src(materialAsset(material)),
-  dragData:materialDragData(material),folder:material.folder,extracting:!!material.swatchRun&&!material.swatchAssetId});
+export const materialTile=(material:SavedMaterial,src:(assetId:string)=>string,fullSrc?:(assetId:string)=>string)=>({id:material.id,name:material.name,src:src(materialAsset(material)),
+  fullSrc:(fullSrc??src)(materialAsset(material)),dragData:materialDragData(material),folder:material.folder,extracting:!!material.swatchRun&&!material.swatchAssetId});
 
 /** Finishes swatches whose runs are done: a succeeded run's picture becomes the swatch; a failed or cancelled one
  *  clears the run and the saved picture stays. Returns the list with what changed. */

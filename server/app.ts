@@ -98,7 +98,7 @@ const name = z.string().trim().min(1).max(120);
 const role = z.enum(["admin", "creator", "viewer"]);
 const base = "/api/v1/workspaces/:workspaceId";
 
-export async function buildServer(config: ServerConfig, pool: Pool, dependencies:ProviderDependencies&{catalogue?:CapabilityBundle[];/** Tests of server mechanics that predate the HyperFlow-only decision keep the retired video workflows; the product never sets this. */keepRetiredVideoModels?:boolean;systemVoice?:SystemVoiceEngine;chatgptNative?:ChatgptNative;dreaminaNative?:DreaminaNative;localComfyStarter?:LocalComfyStarter}={}) {
+export async function buildServer(config: ServerConfig, pool: Pool, dependencies:ProviderDependencies&{catalogue?:CapabilityBundle[];/** Tests of server mechanics that predate the HyperFlow-only decision keep the retired video workflows; the product never sets this. */keepRetiredVideoModels?:boolean;systemVoice?:SystemVoiceEngine;chatgptNative?:ChatgptNative;dreaminaNative?:DreaminaNative;localComfyStarter?:LocalComfyStarter;onQuit?:()=>Promise<void>|void}={}) {
   guardPool(pool);
   const app = Fastify({ logger: false, bodyLimit: 1024 * 1024 });
   const store = new DiskStore(config.storageRoot, config.maxUploadBytes);
@@ -534,6 +534,14 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   await keepTextRoutes(app,pool,store,config);
   await h3EditorRoutes(app,pool,store);
   await h3EditorProxyRoutes(app,pool,config.publicOrigin);
+  app.post(`${base}/quit`, async request => {
+    const { workspaceId } = workspaceParam.parse(request.params);
+    await member(pool, request, workspaceId, "admin");
+    if (!config.localSingleUser) throw new HttpError(403, "Quit is only available on this computer's local workspace.");
+    if (!dependencies.onQuit) throw new HttpError(503, "Quit is not available in this server mode.");
+    setTimeout(() => void dependencies.onQuit?.(), 50);
+    return { state: "stopping" };
+  });
   app.get(`${base}/node-editor`,async request=>{
     const {workspaceId}=workspaceParam.parse(request.params);await member(pool,request,workspaceId,"creator");
     if(!config.nodeEditorOrigin)throw new HttpError(503,"The isolated node-editor origin is not configured");

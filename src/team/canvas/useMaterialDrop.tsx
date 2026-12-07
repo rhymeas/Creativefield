@@ -14,10 +14,10 @@ import type {CapabilityManifestV2} from "../../capabilities/types";
 import {assetThumbUrl,assetUrl,workspacePath,type Call,type Run,type Worker} from "../api";
 import {firstLevel,firstLevelNow} from "../../image/part-edges";
 import {bakedPartIndexAt,hasSubPartAt,wordAt} from "../../image/part-bake";
-import {savePartMap} from "../../image/part-cache";
+import {loadPartMap,savePartMap} from "../../image/part-cache";
 import {forgetRun,isMedia,itemById,placeResults,sideBySideSpot,updateItem,type Board,type DropRecord,type MediaItem} from "./board";
 import {uploadAsset} from "./boards-api";
-import {applySwatchToPart,askAgainLater,bakeParts,bakedPartsOf,dropRoute,partMaskReady,partMaskUrl,partsAt,prepareDrop,readParts,readPoint,restingAt,sendDrop,warmParts,type DropContext,type PartMap,type PointerSpot,type PreparedDrop} from "./material-drop";
+import {applySwatchToPart,askAgainLater,bakeParts,bakedPartsOf,dropRoute,partMaskReady,partMaskUrl,partsAt,prepareDrop,readParts,readPoint,readPointFast,restingAt,sendDrop,warmParts,type DropContext,type PartMap,type PointerSpot,type PreparedDrop} from "./material-drop";
 import {markedDrops,preparedOf,stitchRun,unmarkDrop} from "./drop-resume";
 import {waitForRun} from "./subject";
 import {dropStageText,stageOfRun,type DropStage} from "./drop-stage";
@@ -47,7 +47,7 @@ const preDecodeImage=(src:string,maxMs=1500)=>typeof Image==="undefined"?Promise
 /** A material let go on a part, waiting for Apply (user 2026-12-02: drops happened by accident). `list` holds SAM's levels
  *  under the point, smallest first; `level` is the one lit, and the Apply bar or Tab widens it to the whole object (a
  *  tray tile is a native drag, which gets no Tab or wheel while it is carried). */
-type Proposal={target:string;map:PartMap;list:number[];level:number;key:string;kind?:"material"|"swatch";apply:(part:number,mask:string,whole:boolean)=>void};
+type Proposal={target:string;map:PartMap;list:number[];level:number;key:string;kind?:"material"|"swatch";apply:(part:number,initialMask:string|undefined,maskReady:Promise<string>,whole:boolean)=>void};
 /** A level's name in the Apply bar: SAM sends detail, part and whole; a part map can have more or fewer. */
 export const levelNames=(count:number):string[]=>{
   return Array.from({length:count},(_,i)=>i===count-1?"Whole":i===0&&count>2?"Detail":count>3?`Part ${i}`:"Part");
@@ -55,7 +55,7 @@ export const levelNames=(count:number):string[]=>{
 /** Levels offered while dragging a material over a picture: parts only (excludes the top Whole level whenever smaller parts exist). */
 export const hoverLevels=(list:readonly number[])=>list.length>1?list.slice(0,-1):[...list];
 /** Minimum time the quiet "Analyzing image" hint stays visible on a fresh read so fast bakes never flicker. */
-export const MIN_ANALYZE_HINT_MS=2200;
+export const MIN_ANALYZE_HINT_MS=250;
 /** Remaining milliseconds to hold the "Analyzing image" hint after work finishes (0 once minimum elapsed). */
 export const analyzeHintRemaining=(startedAt:number,now:number,minMs=MIN_ANALYZE_HINT_MS)=>Math.max(0,minMs-Math.max(0,now-startedAt));
 /** The top level is the whole object, even when it is the only one (then it is lit and named as the whole thing:
@@ -100,6 +100,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     analyzeTimers.current.set(assetId,setTimeout(()=>{analyzeTimers.current.delete(assetId);clear();},delay));
   }
   const reading=useRef(new Map<string,Promise<PartMap|undefined>>()),chains=useRef(new Map<string,Promise<string>>());
+  const coldProbing=useRef(new Set<string>()),coldProbed=useRef(new Set<string>());
   const [proposal,setProposal]=useState<Proposal|null>(null);
   /* Drops the person stopped (Cancel on the placeholder), and the run each sent drop became. */
   const stopped=useRef(new Set<string>()),sent=useRef(new Map<string,string>());
@@ -216,11 +217,50 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     return firstLevelNow(assetThumbUrl(workspaceId,target.assetId),now.map,list,()=>setEdgesRead(n=>n+1))??0;
   };
 
+  const warm=()=>{if(canParts)warmParts(context);};
+  const prime=(items:readonly MediaItem[])=>{if(!canParts)return;warmParts(context);if(items.length)prefetch(items.slice(0,1));};
+  function coldProbe(target:MediaItem,pu:number,pv:number){
+    coldProbing.current.add(target.assetId);
+    const startedAt=startHint(target.assetId);
+    void (async()=>{
+      try{
+        const cached=await loadPartMap(target.assetId);
+        if(cached){await read(target.assetId,false);return;}
+        const fast=await readPointFast(context,target.assetId,pu,pv);
+        if(fast?.kind==="grid"&&fast.map.count){
+          const resolved=Promise.resolve(fast.map);
+          reading.current.set(target.assetId,resolved);
+          setReads(r=>({...r,[target.assetId]:{state:"ready",map:fast.map}}));
+          void savePartMap(target.assetId,fast.map);
+          void bakeParts(workspaceId,target.assetId,fast.map).then(()=>setEdgesRead(n=>n+1)).finally(()=>finishHint(target.assetId,startedAt));
+          return;
+        }
+        if(fast?.kind==="point"&&fast.map.count){
+          setPoint({target:target.id,u:pu,v:pv,map:fast.map});
+          finishHint(target.assetId,startedAt,true);
+          void read(target.assetId,true);
+          return;
+        }
+        finishHint(target.assetId,startedAt,true);
+        await read(target.assetId,false);
+      }catch{
+        finishHint(target.assetId,startedAt,true);
+        await read(target.assetId,false);
+      }finally{
+        coldProbing.current.delete(target.assetId);
+        coldProbed.current.add(target.assetId);
+      }
+    })();
+  }
   /** The pointer (world) is over `target` while a material is carried; undefined when it is over no picture. */
   function over(target:MediaItem|undefined,world:{x:number;y:number}){
     if(!canParts||!target||target.kind!=="image"){clearHoverRaf();hoverSnap.current=null;hoverRef.current=null;setHover(h=>h?null:h);return;}
-    void read(target.assetId);
     const u=(world.x-target.x)/target.w,v=(world.y-target.y)/target.h;
+    const pu=Math.min(0.9999,Math.max(0,u)),pv=Math.min(0.9999,Math.max(0,v));
+    if(reads[target.assetId]?.state!=="ready"&&!reading.current.has(target.assetId)&&!coldProbing.current.has(target.assetId)){
+      if(coldProbed.current.has(target.assetId))void read(target.assetId);
+      else coldProbe(target,pu,pv);
+    }
     const readyMap=reads[target.assetId]?.map;
     const word=readyMap?wordAt(readyMap,u,v):-1;
     const prev=hoverSnap.current,prevHover=hoverRef.current;
@@ -250,7 +290,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     /* Fast pure-memory path: wait for the picture's part grid to arrive first, then once the grid covers a genuine
        sub-part at `(u, v)`, baked lookup answers in < 0.1 ms with zero network calls. Query `/part-grid/point` only
        when the ready grid has no part or only a coarse whole mask at `(u, v)`. */
-    if(!readyMap||hasSubPartAt(readyMap,u,v))return;
+    if(readyMap?hasSubPartAt(readyMap,u,v):!coldProbed.current.has(target.assetId))return;
     if(point&&point.target===target.id&&hover?.target===target.id&&preciseHolds(point.map,preciseLit({...hover,u,v},point),u,v))return;
     if(restingAt(asked.current,{target:target.id,u,v}))return;
     clearTimeout(pointTimer.current);
@@ -329,18 +369,19 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     return sideBySideSpot(virtualBoard,ownerId,size);
   };
   /** Send one drop on a picture after the drops already waiting there, and file its result under the picture. */
-  function queue(target:MediaItem,mask:string|undefined,prepare:(source:string)=>Promise<PreparedDrop>,material:string,scale:number,owner:MediaItem=target){
+  function queue(target:MediaItem,initialMask:string|undefined,prepare:(source:string)=>Promise<{prepared:PreparedDrop;mask:string;material:string}>,scale:number,owner:MediaItem=target){
     const id=crypto.randomUUID(),behind=chains.current.has(owner.id);
     const lockedSpot=nextDropSpot(owner.id,{w:owner.w,h:owner.h});
     const stage=(next:DropStage|((old:DropStage)=>DropStage))=>setPending(list=>list.map(p=>p.id===id?{...p,stage:typeof next==="function"?next(p.stage):next}:p));
-    setPending(list=>[...list,{id,target:owner.id,mask,ghost:true,spot:lockedSpot,stage:{kind:behind?"waiting":"reading"}}]);
+    setPending(list=>[...list,{id,target:owner.id,mask:initialMask,ghost:true,spot:lockedSpot,stage:{kind:behind?"waiting":"reading"}}]);
     const previous=chains.current.get(owner.id)??Promise.resolve(target.assetId);
     const next=previous.then(async source=>{
       /* Cancelled while it waited its turn: nothing is sent. */
       if(stopped.current.has(id))return source;
       stage({kind:"reading"});
-      const prepared=await prepare(source);
+      const {prepared,mask,material}=await prepare(source);
       if(stopped.current.has(id))return source;
+      setPending(list=>list.map(p=>p.id===id?{...p,mask}:p));
       const willStitch=!!(prepared.crop||prepared.partMask);
       const run=await sendDrop(context,{sourceAssetId:source,prepared,materialAssetId:material,scale});
       sent.current.set(id,run.id);
@@ -410,12 +451,12 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     const {target,map,list:fullList,level,key}=resolved;
     /* The part stays lit (the key it was lit with: part numbers repeat across precise maps) with Apply, Cancel and its
        size in the middle of the picture; nothing is sent (or uploaded) before Apply. */
-    setProposal({target:target.id,map,list:fullList,level,key,apply:(part:number,mask:string,whole:boolean)=>void (async()=>{
-      try{
-        const asset=typeof material==="string"?material:typeof material==="function"?await material():(await uploadAsset(call,workspaceId,projectId,material)).id;
-        queue(target,mask,source=>prepareDrop(context,source,map,part,asset,{whole}),asset,1);
-      }catch(e){onError((e as Error).message);}
-    })()});
+    setProposal({target:target.id,map,list:fullList,level,key,apply:(part:number,initialMask:string|undefined,maskReady:Promise<string>,whole:boolean)=>{
+      queue(target,initialMask,async source=>{
+        const [mask,asset]=await Promise.all([maskReady,typeof material==="string"?material:typeof material==="function"?material():uploadAsset(call,workspaceId,projectId,material,{intermediate:true}).then(uploaded=>uploaded.id)]);
+        return {prepared:await prepareDrop(context,source,map,part,asset,{whole}),mask,material:asset};
+      },1);
+    }});
     return true;
   }
 
@@ -429,10 +470,11 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
       return true;
     }
     const {target,map,list:fullList,level,key}=resolved;
-    setProposal({target:target.id,map,list:fullList,level,key,kind:"swatch",apply:(part:number)=>void (async()=>{
+    setProposal({target:target.id,map,list:fullList,level,key,kind:"swatch",apply:(part:number,initialMask:string|undefined,maskReady:Promise<string>)=>void (async()=>{
       const id=crypto.randomUUID(),lockedSpot=nextDropSpot(target.id,{w:target.w,h:target.h});
-      setPending(prev=>[...prev,{id,target:target.id,ghost:true,spot:lockedSpot,stage:{kind:"applying",since:Date.now()}}]);
+      setPending(prev=>[...prev,{id,target:target.id,mask:initialMask,ghost:true,spot:lockedSpot,stage:{kind:"applying",since:Date.now()}}]);
       try{
+        await maskReady;
         const assetId=await applySwatchToPart(context,target.assetId,map,part,colorHex);
         inherit(assetId,target.assetId);
         const runId=`swatch-${assetId}`;
@@ -460,8 +502,10 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
   useEffect(()=>{if(!hover&&!proposal)lastLit.current=null;},[hover,proposal]);
   const shownMask=(target:string,url:string|undefined)=>{if(url){lastLit.current={target,url};return url;}return lastLit.current?.target===target?lastLit.current.url:undefined;};
   const proposalMask=(p:Proposal)=>shownMask(p.target,partMaskUrl(p.key,p.map,p.list[p.level],()=>setEdgesRead(n=>n+1)));
-  const apply=()=>{if(!proposal)return;setProposal(null);const p=proposal,part=p.list[p.level];
-    void partMaskReady(p.key,p.map,part).then(mask=>p.apply(part,mask,isWholeLevel(p.list.length,p.level))).catch(e=>onError((e as Error).message));};
+  const apply=()=>{if(!proposal)return;const p=proposal,part=p.list[p.level],initialMask=proposalMask(p);
+    if(p.kind!=="swatch"&&!dropRoute("edit",ready,workers)){setProposal(null);onError("No material edit workflow is ready on a worker.");return;}
+    setProposal(null);
+    p.apply(part,initialMask,partMaskReady(p.key,p.map,part),isWholeLevel(p.list.length,p.level));};
   const widen=(level:number)=>setProposal(p=>p&&{...p,level:Math.max(0,Math.min(level,p.list.length-1))});
   useEffect(()=>{
     if(!proposal)return;
@@ -496,10 +540,12 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
       return <>{waiting}<WorkbenchMaskOverlay key="lit" mask={shownMask(item.id,bakedMask)} at={at} label="Drop on this part"/></>;
     }
     const now=active(hover),list=hoverLevels(now?.list??[]),part=list.length?list[levelOf(hover,now)]:undefined;
-    const lit=now&&part!==undefined?<WorkbenchMaskOverlay key="lit" mask={shownMask(item.id,partMaskUrl(now.key,now.map,part,()=>setEdgesRead(n=>n+1)))} at={at} label="Drop on this part"/>
-      :read?.state==="ready"?<WorkbenchMaskOverlay key="lit" at={at} label="No part here" fill={false}/>
+    const rawMask=now&&part!==undefined?partMaskUrl(now.key,now.map,part,()=>setEdgesRead(n=>n+1)):undefined;
+    const readyMask=shownMask(item.id,rawMask);
+    const lit=now&&part!==undefined&&readyMask?<WorkbenchMaskOverlay key="lit" mask={readyMask} at={at} label="Drop on this part"/>
+      :read?.state==="ready"&&!(now&&part!==undefined)?<WorkbenchMaskOverlay key="lit" at={at} label="No part here" fill={false}/>
       :<WorkbenchMaskOverlay key="analyzing" pending stage={{text:"Analyzing image"}}/>;
     return <>{waiting}{lit}</>;
   }
-  return {can,canColor,hovering:!!hover,isHovering:()=>!!hoverRef.current,waiting:pending.filter(p=>p.ghost),stop,prefetch,over,release,releaseColor,cancel:()=>{clearHoverRaf();hoverRef.current=null;hoverSnap.current=null;setHover(null);clearTimeout(pointTimer.current);pointAsk.current++;asked.current=null;},overlayFor,dropOf};
+  return {can,canParts,canColor,hovering:!!hover,isHovering:()=>!!hoverRef.current,waiting:pending.filter(p=>p.ghost),stop,warm,prime,prefetch,over,release,releaseColor,cancel:()=>{clearHoverRaf();hoverRef.current=null;hoverSnap.current=null;setHover(null);clearTimeout(pointTimer.current);pointAsk.current++;asked.current=null;},overlayFor,dropOf};
 }

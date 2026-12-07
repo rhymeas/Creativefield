@@ -52,10 +52,35 @@ logging.basicConfig(level=logging.INFO, format="[part-grid sidecar] %(message)s"
 
 ONNX_SUB_DIR = onnx_engine.find_onnx_model_dir(cli.comfy, cli.onnx_dir or os.environ.get("CF_PART_GRID_ONNX_DIR", ""))
 IDLE_S = cli.idle if cli.idle is not None else (180.0 if ONNX_SUB_DIR else 90.0)
-RELEASE_S = cli.release if cli.release is not None else (600.0 if ONNX_SUB_DIR else 240.0)
+RELEASE_S = cli.release if cli.release is not None else (1800.0 if ONNX_SUB_DIR else 240.0)
 
 encodings = OrderedDict()
 lock = threading.Lock()
+_waiters_lock = threading.Lock()
+_point_waiters = 0
+
+
+def _enter_point_wait():
+    global _point_waiters
+    with _waiters_lock:
+        _point_waiters += 1
+
+
+def _leave_point_wait():
+    global _point_waiters
+    with _waiters_lock:
+        _point_waiters = max(0, _point_waiters - 1)
+
+
+def _yield_for_point():
+    with _waiters_lock:
+        waiting = _point_waiters > 0
+    if waiting:
+        lock.release()
+        try:
+            time.sleep(0.002)
+        finally:
+            lock.acquire()
 
 
 class BusyOrMemoryError(Exception):
@@ -102,25 +127,66 @@ if ONNX_SUB_DIR:
             rgb = np.asarray(Image.open(io.BytesIO(data)).convert("RGB"), dtype=np.uint8)
         except (UnidentifiedImageError, OSError, ValueError) as error:
             raise UnreadablePictureError("unreadable picture") from error
+        key = hashlib.sha1(data).hexdigest()
         with lock:
             state["used"] = time.time()
-            packed, enc, evals = engine.part_grid_rgb(rgb)
-            key = hashlib.sha1(data).hexdigest()
+            cached_enc = encodings.get(key)
+            reused = cached_enc is not None
+            feats_f32 = None
+            if cached_enc is None:
+                cached_enc, feats_f32 = engine.encode_with_f32(rgb)
+                encodings[key] = cached_enc
+            encodings.move_to_end(key)
+            while len(encodings) > KEEP:
+                encodings.popitem(last=False)
+            packed, enc, evals = engine.part_grid_rgb(rgb, enc=cached_enc, feats_f32=feats_f32, should_yield=_yield_for_point)
             encodings[key] = enc
             encodings.move_to_end(key)
             while len(encodings) > KEEP:
                 encodings.popitem(last=False)
-            logging.debug("onnx part-grid key=%s evals=%d kept=%d", key[:8], evals, len(encodings))
+            logging.debug("onnx part-grid key=%s evals=%d kept=%d reused=%s", key[:8], evals, len(encodings), reused)
             return png_of_rgb(packed), key
 
     def read_point(key, x, y):
-        with lock:
+        _enter_point_wait()
+        try:
+            lock.acquire()
+        finally:
+            _leave_point_wait()
+        try:
             enc = encodings.get(key)
             if enc is None:
                 return None
             state["used"] = time.time()
             encodings.move_to_end(key)
             return png_of_rgb(engine.point_parts_rgb(enc, x, y))
+        finally:
+            lock.release()
+
+    def read_point_image(data, x, y):
+        key = hashlib.sha1(data).hexdigest()
+        _enter_point_wait()
+        try:
+            lock.acquire()
+        finally:
+            _leave_point_wait()
+        try:
+            state["used"] = time.time()
+            enc = encodings.get(key)
+            feats_f32 = None
+            if enc is None:
+                try:
+                    rgb = np.asarray(Image.open(io.BytesIO(data)).convert("RGB"), dtype=np.uint8)
+                except (UnidentifiedImageError, OSError, ValueError) as error:
+                    raise UnreadablePictureError("unreadable picture") from error
+                enc, feats_f32 = engine.encode_with_f32(rgb)
+                encodings[key] = enc
+            encodings.move_to_end(key)
+            while len(encodings) > KEEP:
+                encodings.popitem(last=False)
+            return png_of_rgb(engine.point_parts_rgb(enc, x, y, feats_f32=feats_f32)), key
+        finally:
+            lock.release()
 
     def warm():
         with lock:
@@ -279,6 +345,17 @@ else:
                 return out
             return _run_with_oom_retry(_work)
 
+    def read_point_image(data, x, y):
+        key = hashlib.sha1(data).hexdigest()
+        png = read_point(key, x, y)
+        if png is not None:
+            return png, key
+        _grid, key = read_parts(data, 16, 64)
+        png = read_point(key, x, y)
+        if png is None:
+            raise RuntimeError("point decoding failed after encoding")
+        return png, key
+
     def warm():
         with lock:
             loaded = state["model"] is not None and state["model"] in comfy.model_management.loaded_models()
@@ -372,6 +449,21 @@ async def point(request):
     return web.Response(body=png, content_type="image/png")
 
 
+async def point_image(request):
+    try:
+        x = float(request.query.get("x", -1))
+        y = float(request.query.get("y", -1))
+    except (TypeError, ValueError):
+        return web.json_response({"error": "bad point"}, status=400)
+    if not (0 <= x < 1 and 0 <= y < 1):
+        return web.json_response({"error": "bad point"}, status=400)
+    data = await request.read()
+    if not data or len(data) > 40 * 1024 * 1024:
+        return web.json_response({"error": "picture missing or too large"}, status=400)
+    png, key = await run_in_worker(read_point_image, data, x, y)
+    return web.Response(body=png, content_type="image/png", headers={"X-Part-Key": key})
+
+
 async def warm_route(_request):
     staged = await run_in_worker(warm)
     return web.json_response({"warm": staged}, status=200 if staged else 202)
@@ -416,12 +508,12 @@ async def failures(request, handler):
 
 if __name__ == "__main__":
     from concurrent.futures import ThreadPoolExecutor
-    executor = ThreadPoolExecutor(max_workers=1)  # one thread for all model work
+    executor = ThreadPoolExecutor(max_workers=2)  # point requests preempt background grid passes via _yield_for_point
     analysis_pool = ThreadPoolExecutor(max_workers=1)  # analysis has its own lane: a clip never holds up a hover
     threading.Thread(target=rest, daemon=True).start()
     threading.Thread(target=analysis.rest_forever, daemon=True).start()
     app = web.Application(middlewares=[failures], client_max_size=400 * 1024 * 1024)
-    app.add_routes([web.post("/part-grid", part_grid), web.post("/point", point), web.post("/warm", warm_route), web.get("/health", health),
+    app.add_routes([web.post("/part-grid", part_grid), web.post("/point", point), web.post("/point-image", point_image), web.post("/warm", warm_route), web.get("/health", health),
                     web.post("/analyze", analyze), web.get("/analyze", analyze_status)])
     try:
         web.run_app(app, host="127.0.0.1", port=cli.port, print=None)

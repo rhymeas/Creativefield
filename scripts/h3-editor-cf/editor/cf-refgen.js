@@ -3,36 +3,17 @@
 // reference opens a bubble: a name, what it looks like, its kind and a model. The picture joins the project's
 // references like a dropped picture: selected in every shot not rendered yet, and packed into the project's RefPack.
 //
-// A person is drawn as a character sheet and a place as a location plate, the standard of "The Last Crossing"
-// (user 2026-11-27, from the character-sheets and location-plates methods): one 16:9 sheet with a 3/4 headshot, a
-// 3/4 full body and a back view on grey paper in flat light; an empty plate from the camera's position with a named
-// light over the action, colour 60-30-10 and three planes. Both at 6 MP; no text anywhere.
+// A person is drawn as a character sheet and a place as a location plate: the one template of every surface
+// (cf-templates.js, the user's character-sheets and location-plates methods, standard since "The Last Crossing"):
+// one 16:9 sheet with a 3/4 headshot, a 3/4 full body and a back view on grey paper in flat light; an empty plate from
+// the camera's position with a named light over the action, colour 60-30-10 and three planes. Both at 6 MP; no text.
+// After drawing, a person or a place is checked against the method's list by the local vision model; a failed check
+// draws it once more from the same words (never an edit of the failed picture), and the toast says what is still off.
 import { refPicker, acceptPictures } from "./cf-imagebox.js";  // CreativeField: paste, drop and choose references
+import { characterSheet, locationPlate, checkPrompt, readCheck, CHECKS } from "./cf-templates.js";
+import { askPicture } from "./cf-vision.js";
 
-export function characterSheet(looks) {
-  return "Character reference sheet, one 16:9 photograph made of three panels side by side on one continuous mid-grey seamless paper backdrop, no borders, no gutters, no labels.\n\n"
-    + "THE PERSON: " + looks + "\n"
-    + "LEFT PANEL: 3/4 headshot of this person, head turned about 35 degrees to camera, head and shoulders filling the panel from just above the hair to mid-chest, neutral expression, mouth closed.\n"
-    + "CENTRE PANEL: the same person, full body head to toe at the same 3/4 turn, standing relaxed, arms at the sides, hands visible, both feet flat on the floor with a soft contact shadow.\n"
-    + "RIGHT PANEL: the same person, full body from directly behind at the same scale, showing the back of the head, hair and the back of the wardrobe.\n\n"
-    + "SKIN AND DETAIL: age-true skin with visible pores and one or two specific small imperfections, real fabric creases at elbows and knees; hoods, collars and straps lie as stiff real material.\n"
-    + "LIGHT: flat, soft, even frontal light with fill, identical in all three panels, no directional key, no rim light, no coloured light.\n"
-    + "CAMERA: real full-frame photograph, 85mm for the headshot and 50mm for the full-body panels, chest height, sharp focus, natural colour. Photographed, not generated: real camera, real materials, no CGI, no AI smoothness.\n\n"
-    + "Avoid: text, logos, name tags, labels or numbers anywhere; panel borders; smiling or posed expressions; beauty retouching or poreless skin; props other than those described; dramatic or coloured lighting; cropped feet; different scale between the centre and right panels.";
-}
-
-export function locationPlate(looks) {
-  return "Empty location, photographed as a real film set from the exact camera position of the shot, eye level, 32mm, looking across the place to where the action happens: " + looks + "\n\n"
-    + "ACTION ZONE: clear floor space where the characters will stand, lit directly by a named practical light source above or in front of it.\n"
-    + "LIGHT: every source is physical and in or just outside the frame; corners and the background fall to real darkness; no unmotivated glow or haze.\n"
-    + "COLOUR (60-30-10): a dominant colour from the walls, floor and shadows, a secondary colour from furniture and materials, and only a small accent near the action, left free for the characters' wardrobe; every colour comes from an object or a light.\n"
-    + "PLANES: a soft dark framing element in the foreground, the lit action zone in the midground, the room's details in the background, slightly softer and less saturated.\n"
-    + "WEAR: specific signs of use where hands and feet go.\n"
-    // User 2026-11-27: a calm fjord plate under a storm script made the storm shot calm; the plate wins over the words.
-    + "WEATHER: the weather of the place shows physically in the picture: in a storm breaking waves, foam streaks, spray and rain squalls; in rain wet surfaces and drops on glass; never calm, glassy water under a stormy sky.\n"
-    + "CAMERA: real cinema camera, natural exposure, subtle film grain. Photographed, not generated: real camera, real materials, no CGI, no AI smoothness.\n\n"
-    + "Avoid: people, hands or silhouettes; readable text, signs, logos or brand names; fine repeating patterns across large areas; lifted shadows or even, flat exposure; unexplained coloured light or glow; a dark action zone; mirrors reflecting a camera or crew.";
-}
+export { characterSheet, locationPlate };
 
 // A prop or vehicle is drawn as a three-view sheet (user 2026-11-27, "the boat changes": with no picture of the ferry
 // from outside, every wide shot invented its own ship). One view is not enough for a thing seen from several sides.
@@ -46,6 +27,24 @@ export function propSheet(looks) {
     + "LIGHT: flat, soft, even overcast light, identical in all three panels, no coloured light; its own lamps and windows are off.\n"
     + "CAMERA: real photograph, sharp focus over the whole object, natural colour. Photographed, not generated: real materials, no CGI, no toy or model look.\n\n"
     + "Avoid: text, names, logos or numbers anywhere; people; other objects or vehicles; a different design between the panels.";
+}
+
+/** Draws a reference and, for a person or a place, checks it against the method's list with the local vision model
+ *  (cf-templates CHECKS). A failed check draws once more from the same words with a new seed, never an edit of the
+ *  failed picture; a check that cannot run (no vision model, no answer in time) keeps the picture. At most two draws
+ *  and two questions, each bounded, so nothing waits forever. Returns { blob, title, asset, check }. */
+export async function drawChecked(kind, words, model, refs, w, h, t, say = () => {}, ask = askPicture) {
+  let made = null, asset = null, check = { checked: false, ok: true, problems: [] };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    made = await t.frame.picture(words, model, refs, w, h, t, say);
+    asset = await t.upload(new File([made.blob], "reference.png", { type: "image/png" }));
+    if (!CHECKS[kind]) break;
+    say(attempt ? "Checking the new picture" : "Checking it against the template");
+    check = readCheck(kind, await Promise.resolve(ask(asset, CHECKS[kind].system, checkPrompt(kind), 80, 3 * 60 * 1000)).catch(() => null));
+    if (check.ok) break;
+    if (!attempt) say("Drawing again: " + check.problems.join(", "));
+  }
+  return { ...made, asset, check };
 }
 
 // [id, title, what the words ask for, how the words become the picture's prompt]
@@ -146,11 +145,11 @@ export function open(anchor, t) {
     lock(true);
     try {
       const started = Date.now();
-      const { blob, title } = await t.frame.picture(words(looks), model, picker.selected(), w, h, t, say);
-      const asset = await t.upload(new File([blob], "reference.png", { type: "image/png" }));
+      const { title, asset, check } = await drawChecked(kind, words(looks), model, picker.selected(), w, h, t, say);
       const member = t.refs.addReference(asset, { name: name.value.trim(), kind, description: looks }, t);
       close();
-      t.toast(member.name + " is a reference now (" + Math.round((Date.now() - started) / 1000) + " s, " + title + ").", false, t.undoAction);
+      const off = check.ok ? "" : " Still off after a second try: " + check.problems.join(", ") + ".";
+      t.toast(member.name + " is a reference now (" + Math.round((Date.now() - started) / 1000) + " s, " + title + ")." + off, !check.ok, t.undoAction);
     } catch (error) {
       delete bubble?.dataset.busy;
       if (bubble) { lock(false); bubble.classList.remove("working"); status.lastChild.textContent = ""; }

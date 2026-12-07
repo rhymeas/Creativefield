@@ -45,22 +45,26 @@ export async function localQueueState(call:()=>Promise<Response>):Promise<'busy'
 }
 
 /** Whether a pending run on `workerId` may start now, and which other workers on this computer must unload first.
- *  Ids are ComfyUI addresses; `busyWorkerIds` have a run in a GPU_BUSY_STATES state, `lastOwner` used the card last. */
-export function laneDecision(workerId: string, localWorkerIds: string[], busyWorkerIds: string[], lastOwner: string | null): LaneDecision {
+ *  Ids are ComfyUI addresses; `busyWorkerIds` have a run in a GPU_BUSY_STATES state, `lastOwner` used the card last.
+ *  When switching model/engine family (`sameFamily=false`), wait for `workerId` itself to drain so `/free` unloads
+ *  the previous engine cleanly instead of keeping both engines resident in RAM across back-to-back runs. */
+export function laneDecision(workerId: string, localWorkerIds: string[], busyWorkerIds: string[], lastOwner: string | null, sameFamily = true): LaneDecision {
   if (busyWorkerIds.some((id) => id !== workerId)) return { go: false };
+  if (!sameFamily && busyWorkerIds.includes(workerId)) return { go: false };
   const free = lastOwner === workerId ? [] : localWorkerIds.filter((id) => id !== workerId);
   return { go: true, free };
 }
 
-/** Model files that stay resident in VRAM: diffusion model, text encoder and CLIP projection. */
-const RESIDENT_LOCATIONS = new Set(["diffusion_models", "text_encoders", "clip_projections"]);
+/** Model files that stay resident in RAM/VRAM: diffusion checkpoints (safetensors & GGUF), LoRA adapters, text encoders and CLIP projections. */
+const RESIDENT_LOCATIONS = new Set(["diffusion_models", "unet_gguf", "loras", "text_encoders", "clip_projections", "foley"]);
 
-/** The loader set a pack needs resident: its diffusion model, text encoder and projection files, or its id when it names none.
- *  Packs that load the same set (h3-t2v and h3-i2v) share weights, so switching between them needs no unload. A new encoder
- *  or projection beside the same diffusion model is a different set: the old encoder would otherwise stay in VRAM. */
-export function modelFamily(manifest: { id: string; routes: Array<{ requirements: Array<{ kind: string; name: string; location?: string }> }> }): string {
+/** The engine + loader set a pack needs resident: its diffusion model, adapter, text encoder and projection files, or its id
+ *  when it names none. Packs that declare the same engine and load the same set (e.g. pi-h3-t2v and pi-h3-i2v) share weights,
+ *  so switching between them needs no unload. Switching engine (hyperflow-h3 <-> pi-h3) or changing encoders unloads first. */
+export function modelFamily(manifest: { id: string; engine?: string; routes: Array<{ requirements: Array<{ kind: string; name: string; location?: string }> }> }): string {
   const files = new Set(manifest.routes.flatMap((r) => r.requirements).filter((r) => r.kind === "model" && r.location && RESIDENT_LOCATIONS.has(r.location)).map((r) => r.name));
-  return files.size ? [...files].sort().join("+") : manifest.id;
+  const weights = files.size ? [...files].sort().join("+") : manifest.id;
+  return manifest.engine ? `${manifest.engine}:${weights}` : weights;
 }
 
 /** Whether a ComfyUI should unload before this job. It does when it last ran a different loader set, and also when

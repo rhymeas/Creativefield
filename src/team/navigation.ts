@@ -47,7 +47,7 @@ type ImageMenuAction=
   | {kind:"router";tab:"angles"|"relight"|"upscale"|"cutout"}
   | {kind:"workflow";workflowId:string};
 type ImageMenuEntry={id:string;title:string;text:string;action:ImageMenuAction};
-export type AccountAction="guide"|"settings"|"connect-comfy"|"sign-out-comfy"|"sign-out";
+export type AccountAction="history"|"guide"|"settings"|"connect-comfy"|"sign-out-comfy"|"sign-out"|"quit";
 export type AccountNavigation=
   | {kind:"sign-in"}
   | {kind:"menu";items:AccountAction[];showKeyPrivacy:boolean};
@@ -266,7 +266,8 @@ function resolveImageMenu(hosted:boolean,models:Models,router:RouterAvailability
     }
     return entries;
   }
-  const angles=taskPacks("image.angles")[0],relight=taskPacks("image.relight")[0];
+  const installed=(task:"image.angles"|"image.relight")=>taskPacks(task).find(id=>models.image.some(model=>model.id===id));
+  const angles=installed("image.angles"),relight=installed("image.relight");
   for(const {id} of models.image){
     if(id!==angles&&id!==relight)continue;
     entries.push({id,title:id===angles?"Camera angles":"Relight",
@@ -331,11 +332,14 @@ function resolveMenu(input:NavigationInput,models:Models,router:RouterAvailabili
     .map(task=>hosted&&task.id==="sharpen"
       ? cloudJobs?{...task,href:"#video/create",workflow:upscale?.id}:{...task,href:"#video/transform/upscale",workflow:undefined}
       : task);
+  const jobs=signedIn||!hosted&&!!(input.hasWorkers||input.cloud.connected);
+  /* History: every run, in the account menu; the top bar shows Jobs only while one runs or waits (user 2026-12-07). */
+  const history=jobs?["history"] as const:[];
   const account:AccountNavigation=input.hostedAccount?{
-    kind:"menu",items:["guide",...(signedIn?["sign-out-comfy"] as const:["connect-comfy"] as const),"sign-out"],showKeyPrivacy:signedIn,
+    kind:"menu",items:[...history,"guide",...(signedIn?["sign-out-comfy"] as const:["connect-comfy"] as const),"sign-out"],showKeyPrivacy:signedIn,
   }:input.audience==="guest"?{kind:"sign-in"}:{
     kind:"menu",
-    items:["guide","settings",...(signedIn?["sign-out-comfy"] as const:input.localSingleUser?[]:["sign-out"] as const)],
+    items:[...history,"guide","settings",...(signedIn?["sign-out-comfy"] as const:input.localSingleUser?[]:["sign-out"] as const),...(input.localSingleUser?["quit"] as const:[])],
     showKeyPrivacy:signedIn,
   };
   const workerSetup=!hosted&&!!input.workspaceAdmin;
@@ -351,7 +355,6 @@ function resolveMenu(input:NavigationInput,models:Models,router:RouterAvailabili
   const settings:SettingsNavigation={
     tabs:settingsTabs,workerSetup,canSignOut:account.kind==="menu"&&account.items.includes("sign-out"),
   };
-  const jobs=signedIn||!hosted&&!!(input.hasWorkers||input.cloud.connected);
   /* No free input in the top bar: Simple and Canvas are the free-input workspaces (user 2026-12-01). */
   const topBar={jobs,workspacePicker:(input.workspaceCount??0)>1,addProject:input.canCreate};
   return {sections,video,image,threeD,tools,account,settings,topBar,

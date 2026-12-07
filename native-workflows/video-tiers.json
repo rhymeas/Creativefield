@@ -1,6 +1,6 @@
 {
-  "_comment": "The one video quality ladder (user 2026-12-05: 'holistisch, dass ist alles das gleiche, damit wir es nicht wieder an mehreren orten anpassen muessen'). Read by every surface that makes a video: Create Video, the Simple chat and free input, Canvas (src/capabilities/video-tiers.ts, src/capabilities/finish-size.ts, src/capabilities/hyperflow-quality.ts) and the Film Studio (scripts/h3-editor-cf/cf_ladder.py, copied beside the editor by apply.py). No surface keeps its own copy of a number below; test/video-ladder.test.ts fails when one does. Draft 480p to try the idea; 2K draws that same draft again at `redraw.long_side` (the 'hd-upscale' finish: the draft's size, seed and prompt, then a light redraw, not an upscale); 4K is that 2K drawing upscaled at once (user: '2k neu zeichnen ist gut, und 4k hochskaliert')..",
-  "default": "2k",
+  "_comment": "The one video quality ladder (user 2026-12-05: 'holistisch, dass ist alles das gleiche, damit wir es nicht wieder an mehreren orten anpassen muessen'). Read by every surface that makes a video: Create Video, the Simple chat and free input, Canvas (src/capabilities/video-tiers.ts, src/capabilities/finish-size.ts, src/capabilities/hyperflow-quality.ts) and the Film Studio (scripts/h3-editor-cf/cf_ladder.py, copied beside the editor by apply.py). No surface keeps its own copy of a number below; test/video-ladder.test.ts fails when one does. Four rungs (user 2026-12-07: 'draft, medium 1080, native 2K'): Draft to try the idea; 1080p draws that same draft again at `redraw.long_side` (the draft's size, seed and prompt, then a light redraw, not an upscale) and scales the video down to `deliver.short_side`; 2K is drawn natively at `redraw.long_side` where an engine has proven it (`native.engines`), else it is the draft drawn again at 2K; 4K upscales the 2K video at once..",
+  "default": "draft",
   "grid": 32,
   "draft": {
     "_comment": "A draft's pixels in every shape: 832x480 landscape, 480x832 portrait, 640x640 square, 736x544 / 544x736 for 4:3 and 3:4. Each side on `grid`. Workflows that set \"videoLadder\": true get these sizes as their '<shape>-preview' resolutions.",
@@ -44,9 +44,21 @@
       }
     }
   },
+  "deliver": {
+    "_comment": "1080p, the medium rung (user 2026-12-07): the 2K redraw of the draft scaled down as a video, every frame, to this short side (1920x1080 at 16:9) right before it is written. It keeps the approved draft's moment exactly; the scale-down adds about a second (2K->1080 of 124 frames: nvenc 1 s, x264 3 s). The 'hd-1080' finish; src/capabilities/video-deliver.ts.",
+    "short_side": 1080,
+    "finish": "hd-1080"
+  },
+  "native": {
+    "_comment": "Native 2K (user 2026-12-07, 'native 2k is amazing'): drawn at the redraw's long side from the start, no draft step, same start picture, prompt and seed. On the heist bench (, 4 story moments) it was visibly sharper than the 2K redraw (CF logo readable), same scene, slightly different action timing, about 1.4-1.6x the time (cheek 388 s vs 264 s). Only engines listed here had that proof; any other draws its 2K and 4K rungs as `fallback` says.",
+    "engines": ["pi-h3"]
+  },
   "tiers": [
     {"id": "draft", "label": "Draft", "note": "Fast, to try the idea (480p; pi-H3 draws at its own 576p)", "size": "preview", "finish": "normal"},
-    {"id": "2k", "label": "2K", "note": "The draft drawn again at 2K", "size": "preview", "finish": "hd-upscale"},
-    {"id": "4k", "label": "4K", "note": "The 2K drawing, upscaled", "size": "preview", "finish": "hd-upscale", "upscale": {"option": "fast", "scale": 2}}
+    {"id": "1080", "label": "1080p", "note": "The draft drawn again at 2K, delivered at 1080p", "size": "preview", "finish": "hd-1080"},
+    {"id": "2k", "label": "2K", "note": "Drawn natively at 2K: the sharpest, a new take of the draft's idea", "size": "native", "finish": "normal",
+     "fallback": {"size": "preview", "finish": "hd-upscale", "note": "The draft drawn again at 2K"}},
+    {"id": "4k", "label": "4K", "note": "The native 2K video, upscaled", "size": "native", "finish": "normal", "upscale": {"option": "fast", "scale": 2},
+     "fallback": {"size": "preview", "finish": "hd-upscale", "note": "The 2K drawing, upscaled"}}
   ]
 }

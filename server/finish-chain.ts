@@ -24,7 +24,7 @@ function chainScale(steps:Array<Record<string,unknown>>):number|undefined{
 
 /** Where each later step runs. `readyOn` names a local worker that has the pack ready (step 1's own
  *  worker first), or nothing. The requested pack wins on any worker; only when no worker has it does
- *  the step go to the best-ranked pack of the same option (ReCaVSR missing → RTX upscale for "Fast"),
+ *  the step go to the best-ranked pack of the same option (RelayVSR missing → RTX upscale for "Fast"),
  *  with that pack's own controls. A step no pack can take refuses the request before anything runs. */
 export function routeFinishSteps(rest:FinishStepRequest[],catalogue:CapabilityBundle[],readyOn:(bundle:CapabilityBundle)=>string|undefined):FinishStepRequest[]{
   return rest.map(step=>{

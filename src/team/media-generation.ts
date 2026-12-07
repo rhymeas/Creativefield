@@ -37,15 +37,27 @@ export function fileFacts(asset:Pick<Asset,"metadata"|"bytes"|"created_at"|"medi
   return facts;
 }
 
+/** The run that made a file, or the run that made the file it was copied from (a crop, an editor save, a resized copy;
+ *  up to three steps back). User 2026-12-07: a New view result opened in the full view showed only "Made from another
+ *  file", not even its model, because the copy has no run of its own. */
+async function producerRun(asset:AssetWithRun,workspaceId:string,call:Call,depth=0):Promise<{run:Run;from:string}|undefined>{
+  const generated=(asset.metadata?.generatedBy??asset.metadata?.generation) as {producerRunId?:unknown;runId?:unknown}|undefined;
+  const runId=asset.producer_run_id??generated?.producerRunId??generated?.runId;
+  const run=typeof runId==="string"?await call<Run>(workspacePath(workspaceId,`runs/${encodeURIComponent(runId)}`)).catch(()=>undefined):undefined;
+  if(run&&run.output_ids.includes(asset.id))return {run,from:asset.id};
+  if(!asset.parent_id||depth>=3)return undefined;
+  const parent=await call<AssetWithRun>(workspacePath(workspaceId,`assets/${encodeURIComponent(asset.parent_id)}`)).catch(()=>undefined);
+  return parent?producerRun(parent,workspaceId,call,depth+1):undefined;
+}
+
 export function mediaGeneration({workspaceId,assetId,call,catalogue,workers,recreate}:{workspaceId:string;assetId:string;call:Call;catalogue:Catalogue;workers:Worker[];
   recreate?:(run:Run)=>(()=>Promise<void>|void)|undefined}):()=>Promise<MediaGenerationInfo>{
   return async()=>{
     const asset=await call<AssetWithRun>(workspacePath(workspaceId,`assets/${encodeURIComponent(assetId)}`));
     const own=fileFacts(asset),date=new Date(asset.created_at).toLocaleString();
-    const generated=(asset.metadata?.generatedBy??asset.metadata?.generation) as {producerRunId?:unknown;runId?:unknown}|undefined;
-    const runId=asset.producer_run_id??generated?.producerRunId??generated?.runId;
-    const run=typeof runId==="string"?await call<Run>(workspacePath(workspaceId,`runs/${encodeURIComponent(runId)}`)).catch(()=>undefined):undefined;
-    if(!run||!run.output_ids.includes(assetId))return {mode:fileOrigin(asset),facts:own,date};
+    const found=await producerRun(asset,workspaceId,call);
+    if(!found)return {mode:fileOrigin(asset),facts:own,date};
+    const {run}=found;
     // Native routes (Dreamina) have no catalogue entry; their run detail names the model.
     const manifest=catalogue.find(item=>item.id===run.capability_id),modelTitle=(run as {modelTitle?:unknown}).modelTitle;
     const model=manifest?.title??(typeof modelTitle==="string"?modelTitle:run.capability_id);
@@ -55,7 +67,7 @@ export function mediaGeneration({workspaceId,assetId,call,catalogue,workers,recr
     const known=new Set(facts.map(fact=>fact.label));
     const inputs=Object.entries(run.invocation?.inputs??{}).filter((entry):entry is [string,string]=>typeof entry[1]==="string"&&!!entry[1])
       .map(([port,id])=>({src:assetUrl(workspaceId,id),label:port.replaceAll("_"," "),video:/video|clip/i.test(port)}));
-    return {model,mode:manifest?feedMode(manifest):undefined,prompt:typeof controls.prompt==="string"?controls.prompt:undefined,
+    return {model,mode:found.from===assetId?manifest?feedMode(manifest):undefined:fileOrigin(asset),prompt:typeof controls.prompt==="string"?controls.prompt:undefined,
       facts:[...facts,...own.filter(fact=>!known.has(fact.label))],inputs,date:new Date(run.created_at).toLocaleString(),recreate:recreate?.(run)};
   };
 }

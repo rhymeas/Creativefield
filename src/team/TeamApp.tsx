@@ -14,6 +14,7 @@ import {beginReferenceEdit} from "./reference-return";
 import {dropRoute} from "./canvas/material-drop";
 import {usePhone,IconButton,IconLink,PillMenu,type NavItem,Panel,Reveal,AmbientReelProvider,MediaEditProvider,type MediaEditSource,type MediaToolSet,ScrollFades,useDensity,Button,EmptyState,Page,ProblemBar,Dialog,Notice,TopBar,WorkspaceBar,LinkButton,HoverPreview} from "../ds";
 import {storeCloudKey,assetUrl,composerAssets,composerResultAssets,mergeAssets,postRun,workspacePath,type Asset,type Call,type Run,type User,type Workspace,type Project,type Worker,type Catalogue,type CharacterRecord} from "./api";
+import {mediaPlace} from "./media-place";
 import {TeamComposer} from "./TeamComposer";
 import {VIDEO_REFRAME_HASH,VIDEO_REFRAME_ID} from "../capabilities/video-reframe";
 import {TeamLibrary,TeamRuns} from "./TeamLibrary";
@@ -598,7 +599,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
       ...(openIn.length?{openIn}:{}),
       ...(image&&toMotion?{reference:[{id:"motion",label:"Motion transfer",note:"As the character picture",icon:<Footprints size={16}/>,run:toMotion}]}:{}),
       ...(upscale?{upscale}:{}),
-      ...(known?{downloadHref:assetUrl(workspace.id,known,true)}:{}),
+      ...(known?{downloadHref:assetUrl(workspace.id,known,true),place:mediaPlace({call,workspaceId:workspace.id,assetId:known,here:media.threadId,onProject:setProjectId})}:{}),
       ...(known?{generation:mediaGeneration({workspaceId:workspace.id,assetId:known,call,catalogue,workers,recreate:canCreate?run=>recreate(run):undefined})}:{}),  // details always show (media-generation.ts)
     };
   };

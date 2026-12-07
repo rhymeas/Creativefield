@@ -3,9 +3,11 @@
    blue and names that part and the object, and names the dropped material in a few words, for the masked edit's
    instruction. The geometry (which part is under the pointer) never waits on this: it comes from the part grid.
    Each answer is read once per picture and cached. Nothing is generated here. */
-import {readFile} from "node:fs/promises";
+import {mkdir, readFile, rename, unlink, writeFile} from "node:fs/promises";
 import {createHash} from "node:crypto";
+import nodePath from "node:path";
 import sharp from "sharp";
+import {markUsed, noteWritten, thumbsRoot} from "./thumb-cache";
 import type {FastifyInstance} from "fastify";
 import type {Pool} from "pg";
 import {z} from "zod";
@@ -111,6 +113,31 @@ function cacheAssetSha1(workspaceId: string, assetId: string, storageKey: string
   assetSha1.set(cacheKey, {sha1, storageKey});
   while (assetSha1.size > SHA1_CACHE) assetSha1.delete(assetSha1.keys().next().value!);
 }
+export function partGridDiskPath(sha256: string, root = thumbsRoot()): string | undefined {
+  if (!/^[a-f0-9]{64}$/i.test(sha256)) return undefined;
+  return nodePath.join(root, "part-grids", `v2-${sha256.toLowerCase()}.png`);
+}
+export async function readCachedPartGrid(sha256: string, root = thumbsRoot()): Promise<Buffer | undefined> {
+  const filePath = partGridDiskPath(sha256, root);
+  if (!filePath) return undefined;
+  const png = await readFile(filePath).catch(() => undefined);
+  if (png) markUsed(filePath);
+  return png;
+}
+export async function writeCachedPartGrid(sha256: string, png: Buffer, root = thumbsRoot()): Promise<void> {
+  const filePath = partGridDiskPath(sha256, root);
+  if (!filePath) return;
+  const part = `${filePath}.${process.pid}.${Date.now()}.part`;
+  await mkdir(nodePath.dirname(filePath), {recursive: true});
+  try {
+    await writeFile(part, png);
+    await rename(part, filePath);
+    noteWritten(png.length);
+  } catch (error) {
+    await unlink(part).catch(() => {});
+    throw error;
+  }
+}
 type GridFetchResult = {ok: true; png: Buffer} | {ok: false; status: number; message: string};
 const inFlightGrids = new Map<string, Promise<GridFetchResult>>();
 
@@ -120,11 +147,20 @@ async function fetchPartGrid(
   worker: {origin: string; api_prefix: string},
   cacheKey: string,
   loadPicture: () => Promise<Buffer>,
-  options: {forceRefresh?: boolean; onLoaded?: (picture: Buffer) => void} = {},
+  options: {forceRefresh?: boolean; sha256?: string; onLoaded?: (picture: Buffer) => void} = {},
 ): Promise<GridFetchResult> {
   if (!options.forceRefresh) {
     const cached = grids.get(cacheKey);
     if (cached) { grids.delete(cacheKey); grids.set(cacheKey, cached); return {ok: true, png: cached}; }
+    if (options.sha256) {
+      const disk = await readCachedPartGrid(options.sha256);
+      if (disk) {
+        grids.delete(cacheKey);
+        grids.set(cacheKey, disk);
+        while (grids.size > GRID_CACHE) grids.delete(grids.keys().next().value!);
+        return {ok: true, png: disk};
+      }
+    }
   }
   const existing = inFlightGrids.get(cacheKey);
   if (existing) return existing;
@@ -147,6 +183,7 @@ async function fetchPartGrid(
     grids.delete(cacheKey);
     grids.set(cacheKey, png);
     while (grids.size > GRID_CACHE) grids.delete(grids.keys().next().value!);
+    if (options.sha256) void writeCachedPartGrid(options.sha256, png).catch(() => {});
     return {ok: true, png};
   })().finally(() => {
     inFlightGrids.delete(cacheKey);
@@ -217,7 +254,7 @@ export async function picturePartsRoutes(app: FastifyInstance, pool: Pool, store
   });
   /* The parts at one point (the pointer rests on a picture): the worker decodes SAM's three levels there from the
      picture's kept encoding (~0.1 s). A worker that no longer keeps it reads the picture again first. */
-  const pointSchema = z.object({projectId: z.uuid(), assetId: z.uuid(), workerId: z.uuid(), u: z.number().min(0).lt(1), v: z.number().min(0).lt(1)}).strict();
+  const pointSchema = z.object({projectId: z.uuid(), assetId: z.uuid(), workerId: z.uuid(), u: z.number().min(0).lt(1), v: z.number().min(0).lt(1), cacheOk: z.boolean().optional()}).strict();
   app.post("/api/v1/workspaces/:workspaceId/part-grid/point", async (request, reply) => {
     const {workspaceId} = z.object({workspaceId: z.uuid()}).parse(request.params);
     await member(pool, request, workspaceId, "creator");
@@ -226,6 +263,19 @@ export async function picturePartsRoutes(app: FastifyInstance, pool: Pool, store
     if (!worker) throw new HttpError(404, "No worker here can find a picture's parts");
     const asset = (await pool.query("SELECT storage_key,sha256,content_type FROM assets WHERE workspace_id=$1 AND project_id=$2 AND id=$3", [workspaceId, body.projectId, body.assetId])).rows[0];
     if (!asset || !["image/png", "image/jpeg", "image/webp"].includes(asset.content_type)) throw new HttpError(404, "Picture not found");
+    const gridKey = `v2|${worker.origin}|${asset.sha256}`;
+    if (body.cacheOk) {
+      let cached = grids.get(gridKey);
+      if (!cached && typeof asset.sha256 === "string") {
+        cached = await readCachedPartGrid(asset.sha256);
+        if (cached) {
+          grids.delete(gridKey);
+          grids.set(gridKey, cached);
+          while (grids.size > GRID_CACHE) grids.delete(grids.keys().next().value!);
+        }
+      }
+      if (cached) return reply.type("image/png").header("X-Part-Kind", "grid").send(cached);
+    }
     const side = await sidecarOf(worker);
     if (!side) throw new HttpError(404, "This worker has no part grid sidecar");
     let bytes: Buffer | undefined;
@@ -239,14 +289,21 @@ export async function picturePartsRoutes(app: FastifyInstance, pool: Pool, store
     const ask = () => askSidecar(worker, "/point", () => ({method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({key, x: body.u, y: body.v}), signal: AbortSignal.timeout(10_000), redirect: "error"}));
     let response = await ask();
     if (response?.status === 404) {
-      const gridResult = await fetchPartGrid(worker, `v2|${worker.origin}|${asset.sha256}`, loadBytes, {forceRefresh: true});
-      if (!gridResult.ok) throw new HttpError(gridResult.status, gridResult.message);
-      response = await ask();
+      const picture = await loadBytes();
+      response = await askSidecar(worker, `/point-image?x=${encodeURIComponent(String(body.u))}&y=${encodeURIComponent(String(body.v))}`, () => ({
+        method: "POST", body: picture,
+        headers: {"Content-Type": "application/octet-stream"}, signal: AbortSignal.timeout(30_000), redirect: "error",
+      }));
+      if (response?.status === 404) {
+        const gridResult = await fetchPartGrid(worker, gridKey, loadBytes, {forceRefresh: true, sha256: asset.sha256});
+        if (!gridResult.ok) throw new HttpError(gridResult.status, gridResult.message);
+        response = await ask();
+      }
     }
     if (response?.status === 409) throw new HttpError(409, "The worker is busy");
     if (response?.status === 503) throw new HttpError(503, "The part finder is busy freeing memory");
     if (!response?.ok || response.headers.get("content-type") !== "image/png") throw new HttpError(502, "The worker could not find the part");
-    return reply.type("image/png").send(Buffer.from(await response.arrayBuffer()));
+    return reply.type("image/png").header("X-Part-Kind", "point").send(Buffer.from(await response.arrayBuffer()));
   });
   app.post("/api/v1/workspaces/:workspaceId/part-grid", async (request, reply) => {
     const {workspaceId} = z.object({workspaceId: z.uuid()}).parse(request.params);
@@ -258,6 +315,7 @@ export async function picturePartsRoutes(app: FastifyInstance, pool: Pool, store
     if (!asset || !["image/png", "image/jpeg", "image/webp"].includes(asset.content_type)) throw new HttpError(404, "Picture not found");
     const key = `v2|${worker.origin}|${asset.sha256}`;
     const result = await fetchPartGrid(worker, key, async () => readFile(await store.file(workspaceId, asset.storage_key)), {
+      sha256: asset.sha256,
       onLoaded: picture => cacheAssetSha1(workspaceId, body.assetId, asset.storage_key, createHash("sha1").update(picture).digest("hex")),
     });
     if (!result.ok) throw new HttpError(result.status, result.message);

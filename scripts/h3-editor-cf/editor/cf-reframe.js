@@ -276,7 +276,10 @@ export function setShape(name) {
   wakeShow();
 }
 
-let fitWidthCache = 0;
+/** `right` that puts a chip 6 px left of the Fit chip, wherever that sits (the full-screen icon is right of it). */
+function besideFit(screen, fit) {
+  return fit.offsetWidth ? screen.clientWidth - fit.offsetLeft + 6 + "px" : "";
+}
 
 /** The shape chip beside the viewer's Fit chip: it says the cut's shape and steps through them. */
 function chip() {
@@ -296,18 +299,17 @@ function chip() {
     });
     screen.append(button);
     if (typeof ResizeObserver !== "undefined") {
-      new ResizeObserver((entries) => {
-        fitWidthCache = entries[0]?.contentRect?.width ?? fit.offsetWidth;
-        button.style.right = fitWidthCache + 16 + "px";
+      new ResizeObserver(() => {
+        const right = besideFit(screen, fit);
+        if (right) button.style.right = right;
       }).observe(fit);
     }
   }
   const name = t().state.project.cf_shape;
   const text = SHAPES[name] ? SHAPES[name][2] : "Project shape";
   if (button.textContent !== text) button.textContent = text;
-  if (!fitWidthCache && fit.offsetWidth) fitWidthCache = fit.offsetWidth;
-  const right = fitWidthCache + 16 + "px";
-  if (button.style.right !== right) button.style.right = right;
+  const right = besideFit(screen, fit);
+  if (right && button.style.right !== right) button.style.right = right;
   button.hidden = !screen.classList.contains("cut");
 }
 

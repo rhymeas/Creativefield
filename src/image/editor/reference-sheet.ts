@@ -38,3 +38,33 @@ export async function referenceSheetCanvas(urls: string[]) {
   }
   return canvas;
 }
+
+/** A character sheet that keeps the photos as they are (user 2026-12-07,): each photographed view in its own
+ *  panel, side by side on the sheet's mid-grey backdrop, 16:9, nothing redrawn. Used when the person chooses to keep
+ *  a photo instead of having the AI redraw it (src/image/sheet-source.ts). */
+export async function photoSheetCanvas(urls: string[], { width = 2560, height = 1440, background = "#808080" } = {}) {
+  if (!urls.length) throw new Error("A photo sheet needs at least one photo.");
+  const images = await Promise.all(urls.map(load));
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("The photo sheet could not be created.");
+  context.fillStyle = background;
+  context.fillRect(0, 0, width, height);
+  for (const box of photoSheetLayout(images.map(image => ({ width: image.naturalWidth, height: image.naturalHeight })), width, height)) {
+    context.drawImage(images[box.index], box.x, box.y, box.width, box.height);
+  }
+  return canvas;
+}
+
+/** Where each photo sits on the sheet: equal panels side by side, each photo fitted whole inside its panel with a
+ *  margin, centred. Pure. */
+export function photoSheetLayout(sizes: Array<{ width: number; height: number }>, width: number, height: number) {
+  const panel = width / Math.max(1, sizes.length), margin = Math.round(height * 0.04);
+  return sizes.map((size, index) => {
+    const scale = Math.min((panel - 2 * margin) / Math.max(1, size.width), (height - 2 * margin) / Math.max(1, size.height));
+    const w = Math.max(1, Math.round(size.width * scale)), h = Math.max(1, Math.round(size.height * scale));
+    return { index, x: Math.round(index * panel + (panel - w) / 2), y: Math.round((height - h) / 2), width: w, height: h };
+  });
+}

@@ -49,6 +49,28 @@ const replaceBody = z.object({
 }).strict();
 
 const PICTURE_EXTENSIONS: Record<string, string> = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"};
+const AUDIO_EXTENSIONS: Record<string, string> = {
+  "audio/flac": ".flac",
+  "audio/x-flac": ".flac",
+  "audio/wav": ".wav",
+  "audio/x-wav": ".wav",
+  "audio/wave": ".wav",
+  "audio/mpeg": ".mp3",
+  "audio/mp3": ".mp3",
+  "audio/ogg": ".ogg",
+  "audio/mp4": ".m4a",
+  "audio/aac": ".aac",
+};
+
+const importSoundBody = z.object({
+  assetId: z.uuid(),
+  projectId: z.uuid(),
+  name: z.string().trim().min(1).max(80),
+  start: z.number().int().min(0).max(1_000_000).optional(),
+  clipId: z.string().trim().min(1).max(200).optional(),
+  lane: z.number().int().min(0).max(3).optional(),
+  gain: z.number().finite().min(0).max(2).optional(),
+}).strict();
 
 type TimelineItem = {id?: unknown; clip?: unknown; start?: unknown; in?: unknown; out?: unknown; speed?: unknown};
 
@@ -124,6 +146,57 @@ export function frameAfter(project: {timeline?: unknown}, clipId: string | undef
   if (!placed) return undefined;
   const speed = Number(placed.speed) > 0 ? Number(placed.speed) : 1;
   return Number(placed.start) + Math.max(1, Math.round((Number(placed.out) - Number(placed.in)) / speed));
+}
+
+/** The earliest timeline frame where `clipId` starts, or undefined when the clip is not on the timeline. Pure. */
+export function frameOfClip(project: {timeline?: unknown}, clipId: string | undefined): number | undefined {
+  if (!clipId || !Array.isArray(project.timeline)) return undefined;
+  const placed = (project.timeline as TimelineItem[])
+    .filter(item => item?.clip === clipId && Number.isFinite(Number(item.start)) && Number(item.out) > Number(item.in))
+    .sort((left, right) => Number(left.start) - Number(right.start))[0];
+  return placed ? Number(placed.start) : undefined;
+}
+
+type TimelineSound = {start?: unknown; frames?: unknown; lane?: unknown; seconds?: unknown};
+
+/** Pick the lowest sound lane (0..3) that does not overlap `[start, start + frames)`, falling back to 0. Pure. */
+export function freeSoundLane(project: {sounds?: unknown}, start: number, frames: number, maxLanes = 4): number {
+  const sounds = Array.isArray(project.sounds) ? (project.sounds as TimelineSound[]) : [];
+  const end = start + Math.max(1, frames);
+  for (let lane = 0; lane < maxLanes; lane++) {
+    const busy = sounds.some(sound => {
+      const sLane = Number(sound?.lane ?? 0);
+      if (sLane !== lane) return false;
+      const sStart = Number(sound?.start ?? 0);
+      const sFrames = Number(sound?.frames ?? Math.round(Number(sound?.seconds ?? 0) * 24));
+      if (!Number.isFinite(sStart) || !Number.isFinite(sFrames) || sFrames <= 0) return false;
+      return sStart < end && sStart + sFrames > start;
+    });
+    if (!busy) return lane;
+  }
+  return 0;
+}
+
+/** Pure op builder for placing an uploaded sound onto the Film Studio timeline. */
+export function buildAddSoundOp(
+  uploaded: {file: string; subfolder?: string; peaks?: string; seconds: number},
+  options: {name: string; start: number; lane?: number; gain?: number},
+) {
+  return {
+    op: "add_sound" as const,
+    asset: {
+      file: uploaded.file,
+      subfolder: uploaded.subfolder ?? "",
+      ...(uploaded.peaks ? {peaks: uploaded.peaks} : {}),
+    },
+    seconds: uploaded.seconds,
+    fields: {
+      name: options.name,
+      start: options.start,
+      lane: options.lane ?? 0,
+      gain: options.gain ?? 1,
+    },
+  };
 }
 
 /**
@@ -256,6 +329,41 @@ export async function h3EditorRoutes(app: FastifyInstance, pool: Pool, store: Di
     return {clip: imported.clip, item: done.results?.[1]?.item ?? null, start: plan.start, frames: plan.length, short: plan.short};
   });
 
+  /* Bring a project audio asset (generated SFX, voice line or mix) onto a Film Studio sound lane. */
+  app.post("/api/v1/workspaces/:workspaceId/h3-editor/project/:name/import-sound", async request => {
+    const {workspaceId, name} = projectParams.parse(request.params);
+    await member(pool, request, workspaceId, "creator");
+    const body = importSoundBody.parse(request.body);
+    const asset = await loadAudioAsset(workspaceId, body.projectId, body.assetId);
+    const origin = await workerFor(workspaceId);
+    const project = await openProject(origin, name) as {timeline?: unknown; sounds?: unknown};
+    const start = body.start ?? frameOfClip(project, body.clipId) ?? 0;
+    const bytes = await readFile(await store.file(workspaceId, asset.storage_key));
+    const type = AUDIO_EXTENSIONS[asset.content_type ?? ""] ? asset.content_type! : "audio/flac";
+    const extension = AUDIO_EXTENSIONS[type] ?? ".flac";
+    const form = new FormData();
+    form.append("file", new Blob([bytes], {type}), `sound${extension}`);
+    const response = await fetch(`${origin}/h3take/api/project/${encodeURIComponent(name)}/asset?sound=1`, {
+      method: "POST", body: form, signal: AbortSignal.timeout(60_000),
+    });
+    const text = await response.text();
+    if (!response.ok) throw new HttpError(response.status === 404 ? 404 : 502, text.trim().slice(0, 500) || `H3 Editor answered ${response.status}`);
+    const uploaded = JSON.parse(text) as {file?: string; subfolder?: string; peaks?: string; seconds?: number};
+    const seconds = Number(uploaded.seconds);
+    if (!uploaded.file || !Number.isFinite(seconds) || seconds <= 0) {
+      throw new HttpError(502, "The H3 Editor did not accept the sound file");
+    }
+    const lane = body.lane ?? freeSoundLane(project, start, stillFrames(seconds));
+    const op = buildAddSoundOp(
+      {file: uploaded.file, subfolder: uploaded.subfolder, peaks: uploaded.peaks, seconds},
+      {name: body.name, start, lane, gain: body.gain},
+    );
+    const done = await workerJson(origin, `/h3take/api/project/${encodeURIComponent(name)}/ops`, {
+      method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({ops: [op]}),
+    }) as {results?: Array<{sound?: string}>};
+    return {sound: done.results?.[0]?.sound ?? null, start, seconds, lane};
+  });
+
   /* The project's Film Studio may not exist yet (a new project, or the first clip sent to it): create it, named
      as the Film Studio opens it, instead of refusing the clip. Only this name is created; nothing else changes. */
   async function openProject(origin: string, name: string) {
@@ -274,6 +382,14 @@ export async function h3EditorRoutes(app: FastifyInstance, pool: Pool, store: Di
     if (!asset) throw new HttpError(404, "That clip is not in this project");
     if (asset.media_type !== "video" && (videoOnly || asset.media_type !== "image"))
       throw new HttpError(400, videoOnly ? "Only a video can replace a shot" : "Only a video or a picture can become an H3 clip");
+    return asset;
+  }
+
+  async function loadAudioAsset(workspaceId: string, projectId: string, assetId: string) {
+    const asset = (await pool.query("SELECT storage_key,media_type,content_type FROM assets WHERE workspace_id=$1 AND project_id=$2 AND id=$3",
+      [workspaceId, projectId, assetId])).rows[0] as StoredAsset | undefined;
+    if (!asset) throw new HttpError(404, "That sound is not in this project");
+    if (asset.media_type !== "audio") throw new HttpError(400, "Only an audio file can be added as a Film Studio sound");
     return asset;
   }
 

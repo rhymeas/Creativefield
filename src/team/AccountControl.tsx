@@ -1,7 +1,7 @@
 import {useState,type ReactNode} from "react";
-import {CircleHelp,LayoutGrid,LogOut,MessageSquare,Settings,Sparkles,Workflow} from "lucide-react";
-import {Button,LinkButton,Meta,SegmentedTabs,ToggleRow,UserMenu,type UserMenuItem} from "../ds";
-import {type Call,type User,type Workspace,type WorkspaceMode} from "./api";
+import {CircleHelp,History,LayoutGrid,LogOut,MessageSquare,Power,Settings,Sparkles,Workflow} from "lucide-react";
+import {Button,ConfirmDialog,Dialog,LinkButton,Meta,Notice,SegmentedTabs,ToggleRow,UserMenu,type UserMenuItem} from "../ds";
+import {workspacePath,type Call,type User,type Workspace,type WorkspaceMode} from "./api";
 import {audienceOf,settingsLabel,workspaceFacts} from "./audience";
 import {CLOUD_PLAN_LINE} from "./CloudRunDialog";
 import type {CloudAccountFacts} from "./CloudSignIn";
@@ -35,18 +35,36 @@ export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMe
   onSignIn:()=>void;onGuide:()=>void;onSettings:()=>void;onComfyKey:()=>void;onSignOutComfy:()=>void;onSignOut:()=>void;
 }){
   const [performance,setPerformance]=usePerformanceSetting(user.id);
+  const [confirmQuit,setConfirmQuit]=useState(false),[quitting,setQuitting]=useState(false),[stopped,setStopped]=useState(false),[quitError,setQuitError]=useState("");
   if(menu.kind==="sign-in")return <Button variant="primary" onClick={onSignIn}>Sign in</Button>;
   const name=account?.name??user.email,audience=audienceOf(user);
+  async function quitApp(){
+    if(quitting)return;
+    setQuitting(true);setQuitError("");
+    try{
+      const res=await fetch(`/api/v1${workspacePath(workspace.id,"quit")}`,{method:"POST",credentials:"same-origin"});
+      if(!res.ok){
+        const body=await res.json().catch(()=>null) as {error?:string}|null;
+        throw new Error(body?.error||"CreativeField could not stop cleanly.");
+      }
+      setConfirmQuit(false);setStopped(true);
+    }catch(cause){
+      setConfirmQuit(false);
+      setQuitError(cause instanceof Error?cause.message:"CreativeField could not stop cleanly.");
+    }finally{setQuitting(false);}
+  }
   const actions:Record<AccountAction,UserMenuItem>={
+    history:{id:"history",label:"History",icon:<History size={14}/>,onSelect:()=>{location.hash="library/runs";}},
     guide:{id:"guide",label:"How it works",icon:<CircleHelp size={14}/>,onSelect:onGuide},
     settings:{id:"settings",label:settingsLabel(audience),icon:<Settings size={14}/>,onSelect:onSettings},
     "connect-comfy":{id:"connect-comfy",label:"Add Comfy key",icon:<Sparkles size={14}/>,onSelect:onComfyKey},
     "sign-out-comfy":{id:"cloud-out",label:"Sign out of Comfy",icon:<LogOut size={14}/>,onSelect:onSignOutComfy},
     "sign-out":{id:"out",label:"Sign out",icon:<LogOut size={14}/>,onSelect:onSignOut},
+    quit:{id:"quit",label:"Quit CreativeField",icon:<Power size={14}/>,onSelect:()=>{setQuitError("");setConfirmQuit(true);}},
   };
   /* The opt-in performance meter (DS rule 85) places itself at the bottom right (performance.tsx). */
   /* The restart warning (restart-notice.tsx) goes to the problem bar on every screen, the meter on or off. */
-  return <><PerformanceMeter workspaceId={workspace.id} userId={user.id}/><RestartNotice workspaceId={workspace.id}/><UserMenu
+  return <><PerformanceMeter workspaceId={workspace.id} userId={user.id}/><RestartNotice workspaceId={workspace.id}/>{quitError&&<Notice priority={60} title="CreativeField did not stop" actions={<Button variant="secondary" onClick={()=>{setQuitError("");setConfirmQuit(true);}}>Try again</Button>}>{quitError}</Notice>}<UserMenu
     initials={name.slice(0,1).toUpperCase()}
     name={name}
     meta={account?.connected
@@ -68,5 +86,5 @@ export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMe
       </>}
     </>}
     items={menu.items.map(action=>actions[action])}
-  /></>;
+  /><ConfirmDialog open={confirmQuit} title="Quit CreativeField?" text="Unloads local models, stops any ComfyUI started by CreativeField, and closes the local server and database." confirmLabel={quitting?"Stopping…":"Quit CreativeField"} busy={quitting} onCancel={()=>{if(!quitting)setConfirmQuit(false);}} onConfirm={()=>void quitApp()}/><Dialog open={stopped} title="CreativeField stopped" className="ds-dialog--message" onClose={()=>setStopped(false)} footer={<Button variant="primary" onClick={()=>setStopped(false)}>Close</Button>}><p className="ds-dialog__text">Local workers, server, and database have stopped. You can close this browser tab.</p></Dialog></>;
 }

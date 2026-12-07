@@ -38,11 +38,36 @@ export function validateBoard(document:unknown):{document:BoardDocument;assets:s
   return {document:parsed.data,assets};
 }
 
+/** Where a picture or clip sits, for "Open in Canvas" / "Open in chat" in the full view: the boards that hold it (with
+ *  the board item, so the board opens on it), newest first, then the chat or board whose run made it. Archived boards
+ *  and chats are left out. A piece placed nowhere has no places. */
+export type AssetPlace={kind:"board"|"chat";id:string;title:string;project_id:string;item_id?:string};
+export async function assetPlaces(pool:Pool,workspaceId:string,assetId:string):Promise<AssetPlace[]>{
+  const boards=(await pool.query(`SELECT 'board' AS kind,t.id,t.title,t.project_id,(SELECT i->>'id' FROM jsonb_array_elements(t.board->'items') i WHERE i->>'assetId'=$2 LIMIT 1) AS item_id
+    FROM threads t WHERE t.workspace_id=$1 AND t.kind='board' AND t.archived_at IS NULL AND jsonb_typeof(t.board->'items')='array'
+    AND t.board->'items' @> jsonb_build_array(jsonb_build_object('assetId',$2::text)) ORDER BY t.updated_at DESC,t.id LIMIT 5`,[workspaceId,assetId])).rows as AssetPlace[];
+  const made=(await pool.query(`SELECT t.kind,t.id,t.title,t.project_id FROM runs r JOIN threads t ON t.workspace_id=r.workspace_id AND t.id=r.thread_id
+    WHERE r.workspace_id=$1 AND r.deleted_at IS NULL AND r.output_ids @> jsonb_build_array($2::text) AND t.archived_at IS NULL ORDER BY r.created_at DESC LIMIT 1`,[workspaceId,assetId])).rows[0] as AssetPlace|undefined;
+  return made&&!boards.some(board=>board.id===made.id)?[...boards,made]:boards;
+}
+
 export async function boardRoutes(app:FastifyInstance,pool:Pool){
   app.get(base,async request=>{
     const {workspaceId,id}=params.parse(request.params);await member(pool,request,workspaceId);
+    /* ?since=<revision>: an open tab asking every few seconds whether another tab saved; unchanged costs no document. */
+    const since=z.object({since:z.coerce.number().int().min(0).optional()}).parse(request.query??{}).since;
+    if(since!==undefined){
+      const head=(await pool.query("SELECT board_revision AS revision FROM threads WHERE workspace_id=$1 AND id=$2 AND kind='board'",[workspaceId,id])).rows[0];
+      if(!head)throw new HttpError(404,"Board not found");
+      if(head.revision===since)return {revision:head.revision,unchanged:true};
+    }
     const row=(await pool.query("SELECT id,title,project_id,board_revision AS revision,board AS document FROM threads WHERE workspace_id=$1 AND id=$2 AND kind='board'",[workspaceId,id])).rows[0];
     if(!row)throw new HttpError(404,"Board not found");return row;
+  });
+  app.get("/api/v1/workspaces/:workspaceId/assets/:id/places",async request=>{
+    const {workspaceId,id}=params.parse(request.params);await member(pool,request,workspaceId);
+    if(!(await pool.query("SELECT 1 FROM assets WHERE workspace_id=$1 AND id=$2",[workspaceId,id])).rowCount)throw new HttpError(404,"Asset not found");
+    return assetPlaces(pool,workspaceId,id);
   });
   app.put(base,{bodyLimit:2*1024*1024},async (request,reply)=>{
     const {workspaceId,id}=params.parse(request.params);await member(pool,request,workspaceId,"creator");

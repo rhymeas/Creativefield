@@ -37,6 +37,9 @@ export function JobQueueIndicator({workspace,call,authorized,titles,onOpenRun,ve
       picture:run.picture?assetUrl(workspace.id,run.picture):undefined,cancellable:run.state!=="cancel_requested"})),
     ...preparations.map(preparation=>({id:`pose-${preparation.id}`,title:preparationTitle(preparation.state),status:`${preparationState(preparation.state)} · ${since(preparation.created_at)}`,detail:preparation.source_name?`from ${preparation.source_name}`:undefined,selectable:false})),
   ];
+  /* Nothing running or waiting: no Jobs button (user 2026-12-07); the account menu's History opens every run. The
+     monitor above keeps listening, so the button comes back with the next job. */
+  if(!items.length&&!state.error)return null;
   return <JobQueueMenu total={state.total} items={items} loading={state.loading} error={state.error} onRefresh={()=>void monitor.current?.refresh()} onSelect={id=>{const run=state.runs.find(item=>item.id===id);if(run)onOpenRun(run);}} onAll={()=>{location.hash="library/runs";}}
     onCancel={async id=>{await call(workspacePath(workspace.id,`runs/${encodeURIComponent(id)}/cancel`),"POST",{});await monitor.current?.refresh();}}/>;
 }

@@ -126,6 +126,7 @@
         "normal",
         "upscale",
         "hd-upscale",
+        "hd-1080",
         "detail"
       ],
       "default": "upscale",

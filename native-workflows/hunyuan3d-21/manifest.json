@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "title": "Hunyuan3D 2.1 image to 3D",
   "category": "3d",
-  "description": "Local image-to-mesh workflow from the official ComfyUI template. Produces an untextured GLB mesh of the main subject; used by Camera angles to render true viewpoints from real geometry. A product fixture produced a 10.6 MB GLB in 76 s on RTX 4090 / 64 GB RAM.",
+  "description": "Local image-to-mesh workflow from the official ComfyUI template with automatic low-poly re-decimation (default 12k faces), clean UV unwrapping, and baked 2K high-to-low normal + AO maps so models stay light while keeping crisp surface detail.",
   "inputs": [
     { "id": "start_image", "label": "Subject image", "type": "image", "required": true, "binding": { "node": "2", "field": "image" } }
   ],
@@ -14,7 +14,8 @@
   "controls": [
     { "id": "seed", "label": "Seed", "type": "integer", "min": 0, "max": 2147483647, "default": 528, "binding": { "node": "19:7", "field": "seed" } },
     { "id": "steps", "label": "Steps", "type": "integer", "min": 10, "max": 50, "default": 30, "binding": { "node": "19:7", "field": "steps" } },
-    { "id": "octree_resolution", "label": "Mesh detail", "type": "integer", "min": 128, "max": 512, "step": 64, "default": 256, "binding": { "node": "19:8", "field": "octree_resolution" } }
+    { "id": "octree_resolution", "label": "Mesh detail", "type": "integer", "min": 128, "max": 512, "step": 64, "default": 256, "binding": { "node": "19:8", "field": "octree_resolution" } },
+    { "id": "target_face_count", "label": "Target polygons (low-poly)", "type": "integer", "min": 2000, "max": 100000, "step": 2000, "default": 12000, "binding": { "node": "20", "field": "target_face_count" } }
   ],
   "presets": [],
   "routes": [
@@ -35,6 +36,13 @@
         { "id": "node:KSampler", "kind": "node", "name": "KSampler", "instructions": "Install a ComfyUI version providing KSampler." },
         { "id": "node:VAEDecodeHunyuan3D", "kind": "node", "name": "VAEDecodeHunyuan3D", "instructions": "Install ComfyUI 0.37.0 or another version with native Hunyuan3D v2 nodes." },
         { "id": "node:VoxelToMesh", "kind": "node", "name": "VoxelToMesh", "instructions": "Install a ComfyUI version providing VoxelToMesh." },
+        { "id": "node:DecimateMesh", "kind": "node", "name": "DecimateMesh", "instructions": "Install a ComfyUI version providing native DecimateMesh." },
+        { "id": "node:UnwrapMesh", "kind": "node", "name": "UnwrapMesh", "instructions": "Install a ComfyUI version providing native UnwrapMesh." },
+        { "id": "node:MeshSmoothNormals", "kind": "node", "name": "MeshSmoothNormals", "instructions": "Install a ComfyUI version providing native MeshSmoothNormals." },
+        { "id": "node:BakeNormalMapFromMesh", "kind": "node", "name": "BakeNormalMapFromMesh", "instructions": "Install a ComfyUI version providing native BakeNormalMapFromMesh." },
+        { "id": "node:BakeAmbientOcclusion", "kind": "node", "name": "BakeAmbientOcclusion", "instructions": "Install a ComfyUI version providing native BakeAmbientOcclusion." },
+        { "id": "node:EmptyImage", "kind": "node", "name": "EmptyImage", "instructions": "Install a ComfyUI version providing EmptyImage." },
+        { "id": "node:ApplyTextureToMesh", "kind": "node", "name": "ApplyTextureToMesh", "instructions": "Install a ComfyUI version providing native ApplyTextureToMesh." },
         { "id": "node:SaveGLB", "kind": "node", "name": "SaveGLB", "instructions": "Install a ComfyUI version providing SaveGLB." },
         { "id": "model:hunyuan3d-21", "kind": "model", "name": "hunyuan_3d_v2.1.safetensors", "location": "checkpoints", "version": "sha256:5f21e98a6cb99b13b5e224abaee33929570fff7af2b6a0060001559a04ba9d72", "source": "https://huggingface.co/Comfy-Org/hunyuan3D_2.1_repackaged", "instructions": "Install the pinned 7,365,943,290-byte Hunyuan3D 2.1 checkpoint on G: and verify its SHA-256. Its license does not apply in the EU, UK or South Korea." }
       ],

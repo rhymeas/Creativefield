@@ -1,4 +1,5 @@
-/* A picker with a caption (the project picker, rule 83): a small "Projects:" above a roomier pill. */
-.ds-popbtn--caption { display: inline-grid; gap: var(--space-1); }
-.ds-pillmenu__caption { padding-inline: var(--space-3); font-size: var(--text-2xs); line-height: var(--lh-2xs); color: var(--text-meta); }
+/* A picker with a caption (the project picker, rule 83): a small "Projects:" in front of a roomier pill, centred on it. */
+.ds-popbtn--caption { display: inline-flex; align-items: center; gap: var(--space-2); }
+/* The top bar's "Choose a mode:" lead-in (SegmentedTabs caption) shares this look (user 2026-12-07). */
+.ds-pillmenu__caption, .ds-navlink__suffix.ds-seg__caption { font-size: var(--text-2xs); line-height: var(--lh-2xs); color: var(--text-meta); white-space: nowrap; }
 .ds-popbtn--caption .ds-picker { padding-inline: var(--space-4); }

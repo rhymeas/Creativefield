@@ -374,7 +374,7 @@
     "241",
     0
    ],
-   "target_face_count": 40000,
+   "target_face_count": 15000,
    "placement_mode": "midpoint"
   },
   "_meta": {
@@ -520,7 +520,7 @@
     0
    ],
    "resolution": 2048,
-   "cage_distance": 0.012,
+   "cage_distance": 0.025,
    "ignore_backfaces": true
   },
   "_meta": {

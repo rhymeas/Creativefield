@@ -9,10 +9,10 @@ import { readFile } from "node:fs/promises";
 import { Readable } from "node:stream";
 import type { WebSocket } from "ws";
 import {FrozenJobs,StallWatch,stopStalled,watchDevelopSocket,type DevelopFrame} from "./run-watch";
-import {restartFrozenWorker} from "./worker-restart";import {afterWorkerError,brokenWorkers} from "./broken-worker";import {workerBreaker} from "./worker-breaker";
+import {restartFrozenWorker} from "./worker-restart";import {afterWorkerError,brokenWorkers,retryLostJob} from "./broken-worker";import {workerBreaker} from "./worker-breaker";
 import {jobFeedRoutes} from "./job-feed";
 import {developRoutes} from "./develop-routes";
-import {onThisComputer,usesGraphicsCard,laneDecision,localQueueState,gpuLaneEnabled,modelFamily,familyChanged,GPU_BUSY_STATES,GPU_BUSY_STALE_MINUTES} from "./gpu-lane";
+import {onThisComputer,usesGraphicsCard,gpuLaneEnabled} from "./gpu-lane";import {gpuLaneOpen,type GpuLaneState} from "./gpu-lane-open";
 import sharp from "sharp";
 import type { CapabilityBundle,Invocation } from "../src/capabilities/types";
 import type { ApiGraph } from "../src/workflow/build";
@@ -412,23 +412,24 @@ export class ExecutionService {
           if(!acquired)continue;
           try {
             const runs=(await this.pool.query("SELECT * FROM runs WHERE workspace_id=$1 AND worker_id=$2 AND state IN ('pending','submitting','submission_unknown','queued','running','cancel_requested') ORDER BY created_at",[worker.workspace_id,worker.id])).rows;
+            let gpuBlocked=false;
             for(const run of runs) {
               try {
                 this.watchDevelop(run,worker);
-                if(run.state==="pending"){if(await workerBreaker.stopsPending(this.pool,run,worker,path=>this.fetch(worker,path)))continue;  // a broken or silent worker gets no run (worker-breaker.ts)
+                if(run.state==="pending"){if(gpuBlocked)continue;if(await workerBreaker.stopsPending(this.pool,run,worker,path=>this.fetch(worker,path)))continue;  // a broken or silent worker gets no run (worker-breaker.ts)
                   const call=(path:string,init?:RequestInit)=>this.fetch(worker,path,init);
                   let room=usesGraphicsCard(worker)?await hasRoomToStart(call,undefined,workerKind(worker),onThisComputer(worker)?commitState:undefined)&&(!onThisComputer(worker)||await commitBook.room(this.pool,run,worker.id,commitState)):true;  // a worker without a graphics card loads no models; one here also waits for its workflow's memory need (commit-need.ts)
                   if(!room&&!this.memoryReliefAttempted.has(worker.id)){
                     const result=await freeIdleWorkerForMemory(call,workerKind(worker));
                     if(result!=="busy")this.memoryReliefAttempted.add(worker.id);
-                    if(result==="freed"){commitBook.unloaded(worker.id);room=await hasRoomToStart(call,undefined,workerKind(worker),onThisComputer(worker)?commitState:undefined)&&(!onThisComputer(worker)||await commitBook.room(this.pool,run,worker.id,commitState));}
+                    if(result==="freed"){commitBook.unloaded(worker.id);this.gpuFamily.delete(worker.origin);room=await hasRoomToStart(call,undefined,workerKind(worker),onThisComputer(worker)?commitState:undefined)&&(!onThisComputer(worker)||await commitBook.room(this.pool,run,worker.id,commitState));}
                   }
                   if(!room){
                     const note=commitBook.note(run.id)??await ramNote(call,workerKind(worker),undefined,onThisComputer(worker)?commitState:undefined);if(note)this.memoryNotes.set(run.id,note);
                     if(!this.memoryWaiting.has(run.id)){this.memoryWaiting.add(run.id);await this.event(run.workspace_id,run.id,"pending",{waiting:"memory",detail:`Waiting for free memory (below ${Math.round(MIN_FREE_RAM_SHARE*100)} %)`}).catch(()=>{});}
                     continue;
                   }
-                  if(brokenWorkers.holding(worker.id)||(gpuLaneEnabled()&&onThisComputer(worker)&&usesGraphicsCard(worker)&&!(await this.gpuLaneOpen(run,worker))))continue;  // a worker restarting after it broke gets no run (broken-worker.ts)
+                  if(brokenWorkers.holding(worker.id)||(gpuLaneEnabled()&&onThisComputer(worker)&&usesGraphicsCard(worker)&&!(await this.gpuLaneOpen(run,worker)))){gpuBlocked=true;continue;}  // keep FIFO order across engine switches; a restarting worker also holds (broken-worker.ts)
                   this.memoryWaiting.delete(run.id);this.memoryNotes.delete(run.id);
                   this.memoryReliefAttempted.delete(worker.id);
                   await this.submit(run,worker);
@@ -447,37 +448,10 @@ export class ExecutionService {
   private gpuWaiting=new Set<string>();
   /** Model family each local ComfyUI ran last (see modelFamily in gpu-lane.ts). */
   private gpuFamily=new Map<string,string>();
-  /** One run at a time on this computer's graphics card; the other local ComfyUIs unload before a new one takes it. */
+  /** One run at a time on this computer's graphics card (gpu-lane-open.ts). */
   private async gpuLaneOpen(run:any,worker:any):Promise<boolean>{
-    const local=(await this.pool.query("SELECT * FROM workers WHERE enabled=true")).rows.filter(onThisComputer).filter(usesGraphicsCard);
-    // Keyed by ComfyUI address: one ComfyUI can be a worker in several workspaces.
-    const origins=[...new Set(local.map((w:any)=>w.origin as string))];
-    const busyIds=new Set((await this.pool.query("SELECT DISTINCT worker_id FROM runs WHERE state = ANY($1) AND updated_at > now() - make_interval(mins => $2)",[[...GPU_BUSY_STATES],GPU_BUSY_STALE_MINUTES])).rows.map((r:any)=>r.worker_id as string));
-    const busy=[...new Set(local.filter((w:any)=>busyIds.has(w.id)).map((w:any)=>w.origin as string))];
-    const decision=laneDecision(worker.origin,origins,busy,this.gpuOwner);
-    // Other local clients may submit straight to ComfyUI without creating a run
-    // in our database. Do not unload or compete with those queued/running jobs.
-    const otherWorkers=origins.filter(origin=>origin!==worker.origin).map(origin=>local.find((w:any)=>w.origin===origin));
-    const externalQueues=decision.go?await Promise.all(otherWorkers.map(other=>localQueueState(()=>this.fetch(other,"/queue")))):[];
-    if(!decision.go||externalQueues.includes('busy')){
-      if(!this.gpuWaiting.has(run.id)){this.gpuWaiting.add(run.id);await this.event(run.workspace_id,run.id,"pending",{waiting:"gpu",detail:"Waiting for the graphics card: another job is running on this computer"}).catch(()=>{});}
-      return false;
-    }
-    for(const origin of decision.free){
-      const other=local.find((w:any)=>w.origin===origin);
-      try{await this.fetch(other,"/free",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({unload_models:true,free_memory:true})});}catch{/* offline: holds nothing */}
-    }
-    // Model-family loader: a different family on the same ComfyUI unloads the last one first.
-    const bundle=this.catalogue.find(b=>b.manifest.id===run.capability_id);
-    if(bundle){
-      const family=modelFamily(bundle.manifest);
-      if(familyChanged(this.gpuFamily.get(worker.origin),family)&&!decision.free.includes(worker.origin)){
-        try{await this.fetch(worker,"/free",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({unload_models:true,free_memory:true})});}catch{/* offline: holds nothing */}
-      }
-      this.gpuFamily.set(worker.origin,family);
-    }
-    this.gpuWaiting.delete(run.id);this.gpuOwner=worker.origin;
-    return true;
+    const lane:GpuLaneState={pool:this.pool,catalogue:this.catalogue,fetch:(w,path,init)=>this.fetch(w,path,init),event:(ws,id,state,detail)=>this.event(ws,id,state,detail),gpuFamily:this.gpuFamily,gpuWaiting:this.gpuWaiting,gpuOwner:this.gpuOwner};
+    try{return await gpuLaneOpen(lane,run,worker);}finally{this.gpuOwner=lane.gpuOwner;}
   }
   private lastIdleCheck=0;
   /** Every 30 s: workers with an empty queue for 5 minutes get their models unloaded through ComfyUI's /free. */
@@ -486,7 +460,7 @@ export class ExecutionService {
     this.lastIdleCheck=Date.now();
     const all=(await this.pool.query("SELECT w.*, EXISTS(SELECT 1 FROM runs r WHERE r.workspace_id=w.workspace_id AND r.worker_id=w.id AND r.state IN ('pending','submitting','submission_unknown','queued','running','cancel_requested')) AS has_runs FROM workers w WHERE w.enabled=true OR w.kind='local'")).rows.filter((w:any)=>w.enabled||onThisComputer(w));  // a disabled (retired) ComfyUI on this computer unloads too
     for(const worker of all){
-      try{await this.idle.check(worker.id,(path,init)=>this.fetch(worker,path,init),worker.has_runs,workerKind(worker),onThisComputer(worker)&&(commitLow(await commitState())||commitBook.waiting()));}catch{/* offline worker: nothing to unload */}  // commit nearly used up, or a run waits for its memory need: idle workers here unload at once (,)
+      try{if(await this.idle.check(worker.id,(path,init)=>this.fetch(worker,path,init),worker.has_runs,workerKind(worker),onThisComputer(worker)&&(commitLow(await commitState())||commitBook.waiting()))==="unloaded")this.gpuFamily.delete(worker.origin);}catch{/* offline worker: nothing to unload */}  // commit nearly used up, or a run waits for its memory need: idle workers here unload at once (,)
       /* A job this ComfyUI still runs although its CreativeField run has ended (stopped, cancelled) is frozen: it holds the card. */
       if(onThisComputer(worker))try{
         const queue=await (await this.fetch(worker,"/queue")).json() as {queue_running?:any[][]};
@@ -956,7 +930,7 @@ export class ExecutionService {
       // job, so it can never produce output. Wait for one more check to rule out a job finishing between the two reads.
       if(!this.missingOnWorker.has(run.id)){this.missingOnWorker.add(run.id);return;}
       this.missingOnWorker.delete(run.id);
-      await this.finish(run,"failed","ComfyUI no longer has this job, most likely because it restarted. Run it again.");return;
+      if(!(await retryLostJob(this.pool,run,workerKind(worker))))await this.finish(run,"failed","ComfyUI no longer has this job, most likely because it restarted. Run it again.");return;
     }
     this.missingOnWorker.delete(run.id);
     if(pending||running) {

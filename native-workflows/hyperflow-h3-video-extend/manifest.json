@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "id": "hyperflow-h3-video-extend",
   "version": "0.1.0",
-  "title": "Continue video with sound (HyperFlow H3 Motion Context)",
+  "title": "Extend video with sound (HyperFlow H3 Motion Context)",
   "category": "video",
   "engine": "hyperflow-h3",
   "description": "Continues any video at 24 fps using 22 frames of latent motion context and 18 frames of synchronized audio context on HyperFlow H3 Flash. Server post-processing aligns the visual seam (early frame shift and exposure leveling) and applies continuous audio gain matching.",

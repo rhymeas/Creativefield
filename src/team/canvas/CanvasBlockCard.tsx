@@ -7,7 +7,9 @@ import {IconButton,InlineSelect,WorkbenchAspectGrid,PromptField,SegmentedTabs,Wo
 import {KeyframeSegment} from "../../ds/KeyframeStrip";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {KeyframesBody} from "./KeyframesCard";
-import {CAMERA_MOVES,DRAWING_INFLUENCE,RENDER_FINISH,FORMS,MESH_DETAIL,MESH_DETAIL_NAMES,sizeLabel,blockControls,blockDef,blockViews,controlChoices,segmentPrompt,variateCount,type ExtractTab} from "./blocks";
+import {ORIGINAL_FORMAT,videoFormats} from "./video-format";
+import {ViewsBody} from "./ViewsBody";
+import {CAMERA_MOVES,DRAWING_INFLUENCE,RENDER_FINISH,FORMS,MESH_DETAIL,MESH_DETAIL_NAMES,sizeLabel,blockControls,blockDef,blockViews,controlDefault,controlChoices,segmentPrompt,variateCount,type ExtractTab} from "./blocks";
 import type {SavedStyle} from "./styles";
 import type {BlockItem,BlockType,MediaItem} from "./board";
 import {modelSelect} from "../model-option";
@@ -52,8 +54,10 @@ export const CanvasBlockCard=memo(function CanvasBlockCard({block,inputs,thumb,m
   /* The settings line holds only the settings (the model is named beside the title): the model's quick choices and the block's own. */
   /* A saved style that trained once says so where its steps stood: it loads that LoRA instead of training (styles.ts). */
   const trained=block.block==="style"&&!!styles.find(style=>style.id===block.params.style)?.trained;
-  const facts=blockControls(model).map(control=>{const value=block.params[control.id]??control.default;return value===undefined?undefined:control.id==="length"?`${value} s`:control.id==="megapixels"?`${Math.round(Math.sqrt(Number(value))*10)/10}K`:control.id==="strength"?`${Math.round(Number(value)*100)} %`:control.id==="train_steps"?(trained?"Trained":`${value} steps`):label(value as string|number);})
-    .concat(block.block==="animate"&&block.params.camera?[CAMERA_MOVES.find(m=>m.id===block.params.camera)?.label]:[]).filter(Boolean).join(" · ");
+  const facts=blockControls(model).map(control=>{const value=block.params[control.id]??controlDefault(block,control);return value===undefined?undefined:control.id==="length"?`${value} s`:control.id==="megapixels"?`${Math.round(Math.sqrt(Number(value))*10)/10}K`:control.id==="strength"?`${Math.round(Number(value)*100)} %`:control.id==="train_steps"?(trained?"Trained":`${value} steps`):label(value as string|number);})
+    .concat(block.block==="animate"&&block.params.camera?[CAMERA_MOVES.find(m=>m.id===block.params.camera)?.label]:[])
+    .concat(block.block==="animate"&&block.params.format&&block.params.format!==ORIGINAL_FORMAT?[String(block.params.format)]:[]).filter(Boolean).join(" · ");
+  const formats=block.block==="animate"?videoFormats(model):[];
   return <WorkbenchBlock icon={blockIcons[block.block]} title={def.label} about={def.line} facts={usesModel&&block.block!=="keyframes"?facts:undefined} onPorts={onPorts}
     meta={usesModel&&model?modelName(model.title):undefined} message={message}
     inputs={inputs.map((item,index)=>({key:item.id,kind:item.kind==="model"?"model":item.kind==="video"?"video":"image",src:item.kind==="model"?undefined:thumb(item),
@@ -62,8 +66,8 @@ export const CanvasBlockCard=memo(function CanvasBlockCard({block,inputs,thumb,m
       mention:promptShown?{label:`@${index+1}`,onInsert:()=>mention(index)}:undefined}))}
     prompt={promptShown?<PromptField compact textareaRef={area} label={def.label} placeholder={def.placeholder} value={block.prompt}
       tokens={inputs.map((_,index)=>`@${index+1}`)} onChange={prompt=>onChange({prompt})}/>:undefined}
-    body={block.block==="keyframes"?<KeyframesBody block={block} inputs={inputs} model={model} thumb={thumb} onParams={params=>onChange({params})} onReorder={(from,to)=>onReorderInputs?.(from,to)} models={models}/>:undefined}
-    send={{label:block.block==="extract"&&tab==="color"?"Extract colours":"Generate",text:block.block==="animate"||block.block==="keyframes"?"Animate":block.block==="make3d"?"Make 3D":block.block==="extract"&&tab==="color"?"Extract colours":"Generate",onSend,busy,missing,missingTone}}>
+    body={block.block==="view"&&inputs.length?<ViewsBody block={block} inputs={inputs} views={views} onParam={setParam}/>:block.block==="keyframes"?<KeyframesBody block={block} inputs={inputs} model={model} thumb={thumb} onParams={params=>onChange({params})} onReorder={(from,to)=>onReorderInputs?.(from,to)} models={models}/>:undefined}
+    send={{label:block.block==="animate"||block.block==="keyframes"?"Animate":block.block==="make3d"?"Make 3D":block.block==="extract"&&tab==="color"?"Extract colours":"Generate",onSend,busy,missing,missingTone}}>
     {block.block==="extract"&&<SegmentedTabs label="Extract" quiet block value={tab} onChange={value=>setParam("tab",value)}
       items={[{id:"color",label:"Color"},{id:"material",label:"Material"}]}/>}
     {block.block==="variate"&&<>
@@ -72,7 +76,6 @@ export const CanvasBlockCard=memo(function CanvasBlockCard({block,inputs,thumb,m
       {block.params.tab==="form"&&<WorkbenchRow label="Direction"><InlineSelect label="Direction" value={String(block.params.form??"organic")} onChange={value=>setParam("form",value)} options={FORMS.map(form=>({value:form.id,label:form.label}))}/></WorkbenchRow>}
       <WorkbenchRow label={block.params.tab==="form"?"Variations":"Colourways"}><InlineSelect label="Count" value={String(variateCount(block))} onChange={value=>setParam("count",Number(value))} options={[1,2,4].map(n=>({value:String(n),label:String(n)}))}/></WorkbenchRow>
     </>}
-    {block.block==="view"&&inputs.some(item=>item.kind==="model")&&<WorkbenchRow label="Views"><InlineSelect label="Views" value={String(block.params.views??"four")} onChange={value=>setParam("views",value)} options={[{value:"four",label:"Four"},{value:"eight",label:"Eight"}]}/></WorkbenchRow>}
     {block.block==="view"&&inputs.some(item=>item.kind==="model")&&inputs.some(item=>item.kind==="image")&&<WorkbenchRow label="Subject"><InlineSelect label="Subject" value={String(block.params.subject??"object")} onChange={value=>setParam("subject",value)} options={[{value:"object",label:"Object"},{value:"person",label:"Person"}]}/></WorkbenchRow>}
     {block.block==="style"&&(styles.length>0||inputs.length>=2)&&<WorkbenchRow label="Style"><span className="cf-canvas__style">
       {styles.length>0&&<InlineSelect label="Style" value={String(block.params.style??"")} onChange={value=>setParam("style",value)} options={[{value:"",label:"These pictures"},...styles.map(style=>({value:style.id,label:style.name}))]}/>}
@@ -83,17 +86,17 @@ export const CanvasBlockCard=memo(function CanvasBlockCard({block,inputs,thumb,m
     {block.block==="animate"&&inputs.some(item=>item.kind==="model")&&inputs.some(item=>item.kind==="image")&&<WorkbenchRow label="Mode"><InlineSelect label="Mode" value={String(block.params.mode??"clip")} onChange={value=>setParam("mode",value)} options={[{value:"clip",label:"Clip"},{value:"turntable",label:"Turntable"}]}/></WorkbenchRow>}
     {block.block==="animate"&&inputs.some(item=>item.kind==="video")&&inputs.some(item=>item.kind==="image")&&<WorkbenchRow label="Mode"><InlineSelect label="Mode" value={block.params.mode==="clip"?"clip":"replace"} onChange={value=>setParam("mode",value)} options={[{value:"replace",label:"Replace subject"},{value:"clip",label:"Clip from the picture"}]}/></WorkbenchRow>}
     {block.block==="animate"&&inputs.length===1&&<WorkbenchRow label="Camera"><InlineSelect label="Camera" value={String(block.params.camera??"")} onChange={value=>setParam("camera",value)} options={CAMERA_MOVES.map(move=>({value:move.id,label:move.label}))}/></WorkbenchRow>}
+    {formats.length>0&&<WorkbenchRow label="Format"><WorkbenchAspectGrid label="Format" value={String(block.params.format??ORIGINAL_FORMAT)} options={formats} onChange={value=>setParam("format",value)}/></WorkbenchRow>}
     {block.block==="animate"&&keyframes&&inputs.length===2&&onSwap&&<WorkbenchRow label="Frames"><IconButton label="Swap start and end" onClick={onSwap}><ArrowLeftRight size={14}/></IconButton></WorkbenchRow>}
     {block.block==="animate"&&keyframes&&inputs.length>=2&&<div>{inputs.slice(1).map((_,index)=><KeyframeSegment key={index} time={`${index*segmentLength}–${(index+1)*segmentLength}s`} title={`Segment ${index+1}`}
       summary={segmentPrompt(block,index)} open={open===index} onToggle={()=>setOpen(open===index?-1:index)}>
       <PromptField compact label={`Transition ${index+1}`} placeholder={block.prompt||"Describe this segment"} value={String(block.params[`segment_${index+1}`]??"")} onChange={value=>setParam(`segment_${index+1}`,value)}/>
     </KeyframeSegment>)}</div>}
-    {views.length>0&&<WorkbenchRow label="View"><InlineSelect label="View" value={String(block.params.view??views[0].id)} onChange={value=>setParam("view",value)} options={views.map(view=>({value:view.id,label:view.label}))}/></WorkbenchRow>}
     {/* Which ready model runs this block (the router's choice first); only when there is a choice. Key frames has its own. */}
     {usesModel&&block.block!=="keyframes"&&models.length>1&&<WorkbenchRow label="Model"><InlineSelect label="Model" value={model?.id??""} onChange={value=>onChange({model:value})} options={models.map(modelSelect)}/></WorkbenchRow>}
     {usesModel&&block.block!=="keyframes"&&blockControls(model).map(control=>{
       const choices=controlChoices(control);if(choices.length<2)return null;
-      const value=block.params[control.id]??control.default??choices[0];
+      const value=block.params[control.id]??controlDefault(block,control)??choices[0];
       /* Rows say what they set in plain words, whatever a model's manifest calls the control. */
       const detail=control.id in MESH_DETAIL,name=detail?"Mesh detail":control.id==="aspect_ratio"?"Aspect ratio":control.id==="megapixels"?"Resolution":control.label;
       /* Aspect ratio as tiles of their shape. */

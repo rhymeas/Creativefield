@@ -96,7 +96,7 @@ export function lassoShape(doc: Doc, points: Array<{ x: number; y: number }>): H
 export function wandShape(doc: Doc, at: { x: number; y: number }, tolerance: number, options: { contiguous?: boolean; onlyLayer?: string | null } = {}): HTMLCanvasElement {
   const { contiguous = true, onlyLayer = null } = options;
   const flat = blankCanvas(doc.width, doc.height);
-  const source = onlyLayer ? { ...doc, layers: doc.layers.filter((l) => l.id === onlyLayer).map((l) => ({ ...l, visible: true })) } : doc;
+  const source = onlyLayer ? { ...doc, background: undefined, layers: doc.layers.filter((l) => l.id === onlyLayer).map((l) => ({ ...l, visible: true })) } : doc;
   renderDoc(flat.getContext("2d")!, source);
   const { width: w, height: h } = flat;
   const data = flat.getContext("2d")!.getImageData(0, 0, w, h).data;

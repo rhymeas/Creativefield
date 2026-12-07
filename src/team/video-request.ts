@@ -2,6 +2,7 @@
  *  Create Video (`TeamComposer`) and the Simple chat call the same functions, so a prompt sent from either
  *  produces the same `/runs` body and therefore the same graph. Everything here is pure: no storage, no
  *  network, no random numbers (the caller passes the new seed). */
+import {motionWords} from "../capabilities/motion-words";
 import type {CapabilityManifestV2,FinishStepRequest} from "../capabilities/types";
 import {isOpenJutsuAdvanced,isOpenJutsuFlash,OPENJUTSU_SCENE_GUIDE} from "../capabilities/openjutsu-advanced";
 import {endFrameControls,endFrameFinishPair,endFramePair,endFrameRoute,withOptionalEndImage} from "./end-frame";
@@ -30,7 +31,7 @@ export function videoManifest(chosen:Manifest,catalogue:Manifest[]){
 export function videoRoute(manifest:Manifest,catalogue:Manifest[],endPair:Manifest|undefined,textDeno:Manifest|undefined,draft:Draft){
   const combinedVideoReferences=manifest.id==="hyperflow-h3-flash-i2v"&&!!draft.inputs.end_image&&["reference_image","reference_image_2","reference_image_3"].some(id=>draft.inputs[id]||draft.elementInputs[id]);
   const renderEndPair=combinedVideoReferences?undefined:endFrameFinishPair(manifest,endPair,catalogue,draft.controls.quality??"upscale");
-  const usesTextFinish=manifest.id==="hyperflow-h3-flash-t2v"&&["upscale","hd-upscale"].includes(String(draft.controls.quality));
+  const usesTextFinish=manifest.id==="hyperflow-h3-flash-t2v"&&["upscale","hd-upscale","hd-1080"].includes(String(draft.controls.quality));
   const textFinish=usesTextFinish?textDeno:undefined;
   const executionManifest=manifest.id==="hyperflow-h3-flash-i2v"&&draft.inputs.end_image&&renderEndPair?renderEndPair:textFinish??manifest;
   return {combinedVideoReferences,renderEndPair,usesTextFinish,textFinish,executionManifest};
@@ -76,7 +77,9 @@ export function videoRunBody(request:VideoRunRequest){
   const {cameraInstruction}=videoCamera(manifest,draft);
   const {imagePorts}=videoImagePorts(manifest);
   /* A switched-off prompt is not sent: an empty text is a run without words, not an example prompt. */
-  const rawControls:Controls=promptOptional(manifest)&&!promptOn?{...draft.controls,prompt:""}:draft.controls;
+  /* A bare motion word ("rotate") is written out as one shot sentence the model follows (motion-words.ts). */
+  const spelled:Controls=typeof draft.controls.prompt==="string"?{...draft.controls,prompt:motionWords(draft.controls.prompt)}:draft.controls;
+  const rawControls:Controls=promptOptional(manifest)&&!promptOn?{...spelled,prompt:""}:spelled;
   const endSlot=imagePorts.findIndex(port=>port.id==="end_image")+1;
   const writtenControls=manifest.id==="hyperflow-h3-flash-i2v"&&typeof rawControls.prompt==="string"?{...rawControls,prompt:describeEndFrameMention(rawControls.prompt,endSlot,!!draft.inputs.end_image)}:rawControls;
   const availableImages=imagePorts.flatMap((port,index)=>draft.inputs[port.id]||draft.elementInputs?.[port.id]?[index+1]:[]);

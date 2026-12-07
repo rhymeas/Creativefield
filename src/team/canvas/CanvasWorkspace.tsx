@@ -34,8 +34,8 @@ export function CanvasWorkspace({workspace,call,canEdit,authorized,projects,proj
   const [unfolded,setUnfolded]=useState<Record<string,boolean>>({}),[q,setQ]=useState("");
   useEffect(()=>{if(project)setUnfolded(old=>project.id in old?old:{...old,[project.id]:true});},[project]);
   const load=useCallback(()=>listBoards(call,workspace.id).then(list=>{setBoards(list);setListed(true);}).catch(e=>setError((e as Error).message)),[call,workspace.id]);
-  useEffect(()=>{if(authorized)void load();},[load,authorized,boardId]);
   const open=boards.find(item=>item.id===boardId);
+  useEffect(()=>{if(authorized&&(!boardId||!open))void load();},[load,authorized,boardId,!!open]);
   /* Opening a board of another project makes that project current. Projects without boards stay folded, except the current one. */
   useEffect(()=>{if(open&&open.project_id!==project?.id)onProject(open.project_id);},[open,project?.id,onProject]);
 

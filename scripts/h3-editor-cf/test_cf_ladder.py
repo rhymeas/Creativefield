@@ -13,7 +13,9 @@ REPO = json.load(open(os.path.join(HERE, "..", "..", "native-workflows", "video-
 def test_reads_the_one_file():
     assert cf_ladder.LADDER == REPO or os.path.exists(cf_ladder.PLACES[0])
     assert cf_ladder.REDRAW_SIGMAS == REPO["redraw"]["sigmas"]
-    assert set(cf_ladder.TIERS) == {"draft", "2k", "4k"}
+    assert list(cf_ladder.TIERS) == ["draft", "1080", "2k", "4k"]
+    # The Film Studio draws with engines that have no proven native 2K: its 2K is the ladder's fallback, the redraw
+    assert "pi-h3" in REPO["native"]["engines"] and cf_ladder.TIERS["2k"]["fallback"]["finish"] == "hd-upscale"
 
 
 def test_sizes_match_create_video():

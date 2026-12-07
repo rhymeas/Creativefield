@@ -83,6 +83,16 @@ MiniMax H3 text to video, image to video and first and last frame (native-workfl
 Upscale to 2K creative (native-workflows/z-image-2k-upscale) and Upscale video quality (native-workflows/seedvr2-video-upscale)
 use official Comfy-Org workflow templates (MIT). Their model weights are installed in the local ComfyUI and are not included here.
 
+Fast video upscale (native-workflows/relayvsr-video-upscale, also the 4K step of Film Studio's Export in 4K) runs
+RelayVSR by Comfy Org (https://huggingface.co/Comfy-Org/RelayVSR, Apache-2.0 weights: the x2 int8 ConvRot model and
+its Flash VAE) through ComfyUI core's RelayVSRConditioning and VSRDecode nodes (comfy_extras/nodes_wan.py, GPL-3.0).
+The weights are installed in the local ComfyUI and are not included here.
+
+Clip sound effects use HunyuanVideo-Foley by Tencent Hunyuan (https://github.com/Tencent-Hunyuan/HunyuanVideo-Foley,
+Tencent Hunyuan Community License) through phazei's ComfyUI-HunyuanVideo-Foley nodes (commit afd2960b) and FP8
+weights (https://huggingface.co/phazei/HunyuanVideo-Foley). The weights are installed in the local ComfyUI and are not
+included here.
+
 Grey-block to video (native-workflows/previs-to-video) uses the local MiniMax H3 core of the Comfy hub workflow
 "Minimax H3 Video Restyling" by Comfy Org; its paid API nodes are not used.
 

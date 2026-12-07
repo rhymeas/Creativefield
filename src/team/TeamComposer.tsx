@@ -346,7 +346,7 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
   const lengthLabel=(value:number)=>manifest.id==="h3-effects"?`${Number((value/24).toFixed(1))}s`:`${value}s`;
   const lengthOptions=lengthControl?.options?.length?lengthControl.options.map(value=>({value:Number(value),label:lengthLabel(Number(value))})):Array.from({length:Math.floor((lengthControl?.max??10)-(lengthControl?.min??1))+1},(_,i)=>{const value=(lengthControl?.min??1)+i;return {value,label:`${value} ${value===1?"second":"seconds"}`};});
   const size=frame.size;
-  const finishLabels={normal:"Normal",upscale:"Upscale","hd-upscale":"HD upscale",detail:"Detail upscale"};
+  const finishLabels={normal:"Normal",upscale:"Upscale","hd-upscale":"HD upscale","hd-1080":"1080p",detail:"Detail upscale"};
   const finishOptions=Object.entries(finishLabels).filter(([value])=>{
     if(value==="normal")return true;
     /* Detail upscale (sharp faces and logos, about 100 s more) only where the manifest offers it, and not with an end picture. */

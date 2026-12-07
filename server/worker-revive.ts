@@ -19,6 +19,7 @@ import path from "node:path";
 import { launchInstall, savedInstall } from "./comfy-install";
 import { managedLocalComfyFamily, startLocalComfy } from "./local-comfy-start";
 import { launchFolder, launchOutsideServer, splitCommandLine, workerProcess } from "./worker-restart";
+import { clearWorkerStoppedOnPurpose, isWorkerStoppedOnPurpose, markWorkerStartedByApp } from "./app-shutdown";
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 export const REVIVE_GAP_MS = 15 * 60_000;
@@ -32,14 +33,15 @@ function commands(): Record<string, Remembered> { try { return JSON.parse(readFi
 export const rememberedCommand = (origin: string): Remembered | undefined => commands()[key(origin)];
 
 export type ReviveWorker = { origin: string; kind?: string; enabled?: boolean; inventory?: { online?: boolean; probeFailures?: number; lastOnlineAt?: string } };
-export type ReviveInput = { worker: ReviveWorker; env: NodeJS.ProcessEnv; platform: NodeJS.Platform; now: number; lastStart?: number; starts: number; startable: boolean };
+export type ReviveInput = { worker: ReviveWorker; env: NodeJS.ProcessEnv; platform: NodeJS.Platform; now: number; lastStart?: number; starts: number; startable: boolean; stoppedOnPurpose?: boolean };
 
 /** Why this worker is not started again now, or undefined when it should be. */
-export function reviveRefusal({ worker, env, platform, now, lastStart, starts, startable }: ReviveInput): string | undefined {
+export function reviveRefusal({ worker, env, platform, now, lastStart, starts, startable, stoppedOnPurpose }: ReviveInput): string | undefined {
   let url: URL;
   try { url = new URL(worker.origin); } catch { return "invalid address"; }
   if (env.LOCAL_SINGLE_USER !== "1" || worker.kind !== "local" || !LOOPBACK.has(url.hostname)) return "only a ComfyUI on this computer is started";
   if (worker.enabled === false) return "disabled";
+  if (stoppedOnPurpose) return "stopped on purpose";
   if (platform !== "win32") return "start it by hand on this system";
   const inventory = worker.inventory ?? {};
   if (inventory.online) return "online";
@@ -72,13 +74,17 @@ export function startMethod(origin: string, env: NodeJS.ProcessEnv = process.env
 export class WorkerReviver {
   private starts = new Map<string, { at: number; count: number }>();
   private noted = new Set<string>();
-  constructor(private deps: { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform; now?: () => number; listening?: (port: string) => Promise<boolean>; method?: typeof startMethod; note?: (origin: string) => Promise<void>; log?: (line: string) => void } = {}) {}
+  constructor(private deps: { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform; now?: () => number; listening?: (port: string) => Promise<boolean>; method?: typeof startMethod; note?: (origin: string) => Promise<void>; log?: (line: string) => void; isStopped?: (origin: string) => boolean; clearStopped?: (origin: string) => void; markStarted?: (origin: string) => void } = {}) {}
 
   /** After each probe. Resolves with what was done, for the log and the tests. */
   async afterProbe(worker: ReviveWorker): Promise<string | undefined> {
     const env = this.deps.env ?? process.env, origin = key(worker.origin);
+    const isStopped = this.deps.isStopped ?? (target => isWorkerStoppedOnPurpose(target, env.COMFYFIELD_HOME));
+    const clearStopped = this.deps.clearStopped ?? (target => clearWorkerStoppedOnPurpose(target, env.COMFYFIELD_HOME));
+    const markStarted = this.deps.markStarted ?? (target => markWorkerStartedByApp(target, env.COMFYFIELD_HOME));
     if (worker.inventory?.online) {
       this.starts.delete(origin);
+      clearStopped(worker.origin);
       if (!this.noted.has(origin) && env.LOCAL_SINGLE_USER === "1" && worker.kind === "local" && managedLocalComfyFamily(worker.origin, env) !== "hyperflow") {
         this.noted.add(origin);
         await (this.deps.note ?? noteRunning)(worker.origin).catch(() => undefined);
@@ -88,7 +94,7 @@ export class WorkerReviver {
     /* A worker with a supervisor of its own (worker-supervised.ts) is started again by it, never twice. */
     if (supervisedOrigin(worker.origin)) return undefined;
     const method = (this.deps.method ?? startMethod)(worker.origin, env), now = (this.deps.now ?? Date.now)(), last = this.starts.get(origin);
-    const refusal = reviveRefusal({ worker, env, platform: this.deps.platform ?? process.platform, now, lastStart: last?.at, starts: last?.count ?? 0, startable: !!method });
+    const refusal = reviveRefusal({ worker, env, platform: this.deps.platform ?? process.platform, now, lastStart: last?.at, starts: last?.count ?? 0, startable: !!method, stoppedOnPurpose: isStopped(worker.origin) });
     if (refusal) return undefined;
     const port = new URL(worker.origin).port || "80";
     /* Something still listens: a frozen worker, which run-watch's restart handles; two copies would fight over the GPU. */
@@ -97,6 +103,7 @@ export class WorkerReviver {
     const log = this.deps.log ?? console.warn;
     try {
       await method!.start();
+      markStarted(worker.origin);
       const line = `Unblocker: ${worker.origin} stopped answering and nothing listened on its port; started it again ${method!.says}.`;
       log(line);return line;
     } catch (error) {

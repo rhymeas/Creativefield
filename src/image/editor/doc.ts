@@ -72,6 +72,8 @@ export type Doc = {
   groups?: Record<string, { name: string; visible: boolean; parent?: string;opacity?:number;blend?:GroupBlend }>;
   /** Saved selections, so a hard-won selection can be loaded again later. */
   saved?: Array<{ id: string; name: string; key: string }>;
+  /** Solid background layer under everything (background-layer.ts); missing or hidden = transparent. */
+  background?: { color: string; visible: boolean };
 };
 
 export const MAX_SIDE = 2048;

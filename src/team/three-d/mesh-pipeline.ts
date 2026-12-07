@@ -18,7 +18,7 @@ import {
   type MeshMetrics,
 } from "../../image/mesh-clean";
 
-export type CleanMeshPreset = "none" | "clean-40k" | "low-15k" | "uv-only";
+export type CleanMeshPreset = "none" | "clean-40k" | "low-15k" | "low-5k" | "uv-only";
 
 export interface CleanMeshOptions {
   preset?: CleanMeshPreset;
@@ -53,6 +53,7 @@ function linearToSrgbByte(lin: number): number {
 
 function resolveTargetFaces(preset: CleanMeshPreset, override?: number): number | undefined {
   if (override && override > 0) return override;
+  if (preset === "low-5k") return 5_000;
   if (preset === "low-15k") return 15_000;
   if (preset === "clean-40k") return 40_000;
   return undefined;

@@ -28,3 +28,14 @@ export function draftSize(shape:{width:number;height:number}, engine?:string) {
   const ratio = shape.width / shape.height, pixels = (engine && ENGINE_DRAFT[engine]?.pixels) || LADDER.draft.pixels;
   return {width:GRID*Math.round(Math.sqrt(pixels*ratio)/GRID), height:GRID*Math.round(Math.sqrt(pixels/ratio)/GRID)};
 }
+/** Native 2K for a shape: drawn at the redraw's long side from the start (video-tiers.json native), on the grid. */
+export const nativeSize = (shape:{width:number;height:number}) => finishSize(shape.width, shape.height, HD_LONG_SIDE / Math.max(shape.width, shape.height));
+/** 1080p: the 2K redraw scaled down so its short side is the ladder's deliver.short_side (2048x1152 -> 1920x1080),
+ *  each side even for the video encoder. */
+export const DELIVER_SHORT_SIDE = LADDER.deliver.short_side;
+/** The Finish that is the 2K redraw scaled down to 1080p (video-deliver.ts). */
+export const DELIVER_FINISH = LADDER.deliver.finish;
+export function deliverSize(width:number, height:number) {
+  const scale = Math.min(1, DELIVER_SHORT_SIDE / Math.min(width, height));
+  return {width:2*Math.round(width*scale/2), height:2*Math.round(height*scale/2)};
+}

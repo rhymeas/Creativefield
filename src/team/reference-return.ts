@@ -98,6 +98,11 @@ export function takeCanvasEdit(
 }
 
 /** Remembered Canvas item to zoom back into when returning from FotoField (whether saved or cancelled). */
+/** Open a board on one of its items ("Open in Canvas" from a full view, media-place.ts): the board takes it when it opens. */
+export function focusCanvasItem(boardId: string, itemId: string, s: Store | undefined = store(), now = Date.now()): void {
+  s?.setItem(FOCUS, JSON.stringify({ boardId, itemId, createdAt: now }));
+}
+
 export function takeCanvasFocus(boardId: string, s: Store | undefined = store(), now = Date.now()): string | undefined {
   const focus = read<{ boardId: string; itemId: string; createdAt: number }>(s, FOCUS);
   if (!focus || focus.boardId !== boardId) return undefined;

@@ -14,7 +14,7 @@ import { CUT_TO_VFX } from "./editor/cf-vfx-cuts.js";
 import { toggled, marked } from "./editor/cf-mentions.js";
 import { pack as packClip, adopt as adoptClip } from "./editor/cf-clipboard.js";
 import { arrangement } from "./editor/cf-dock.js";
-import { zoomAt, previewWidth } from "./editor/cf-view.js";
+import { zoomAt, previewWidth, toggleFull, fullState } from "./editor/cf-view.js";
 
 // BUG-4.1 & 4.2: SoundLock round-trip restores muted flags strictly only on items it locked
 forall("BUG-4.1/4.2 lock -> unlock round-trip preserves pre-muted & variable-speed clips", arb.array(arb.record({
@@ -119,6 +119,34 @@ forall("BUG-1.9 cf-view zoomAt keeps focus fixed and clamped", arb.tuple(arb.flo
   if (out.zoom === 1) { assert.equal(out.x, 0); assert.equal(out.y, 0); }
   assert.ok(previewWidth(1920, true, { paused: "full", playing: "quarter" }) >= 320);
 });
+{
+  // The viewer's full-screen icon: page -> screen (browser grants), screen -> page, and the window fill where the
+  // browser refuses or never answers (the Claude app's pane), left again by the icon.
+  const box = (grant) => {
+    const classes = new Set();
+    return { classList: { contains: (c) => classes.has(c), add: (c) => classes.add(c), remove: (c) => classes.delete(c) }, requestFullscreen: grant };
+  };
+  const doc = { fullscreenElement: null, exitFullscreen: () => { doc.fullscreenElement = null; } };
+  const granted = box(async () => { doc.fullscreenElement = granted; });
+  await toggleFull(granted, () => {}, doc, 50);
+  assert.equal(fullState(granted, doc), "screen");
+  toggleFull(granted, () => {}, doc, 50);
+  assert.equal(fullState(granted, doc), "page");
+
+  let changes = 0;
+  const refused = box(() => Promise.reject(new Error("Permissions check failed")));
+  await toggleFull(refused, () => changes++, doc, 50);
+  assert.equal(fullState(refused, doc), "window");
+  toggleFull(refused, () => changes++, doc, 50);
+  assert.equal(fullState(refused, doc), "page");
+  assert.equal(changes, 2);
+
+  const silent = box(() => new Promise(() => {}));  // the request is never answered
+  toggleFull(silent, () => {}, doc, 30);
+  assert.equal(fullState(silent, doc), "page");
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(fullState(silent, doc), "window");
+}
 {
   const fakeLane = { getBoundingClientRect: () => ({ left: 20 }) };
   assert.equal(frameAt(fakeLane, 120, 2), 50);

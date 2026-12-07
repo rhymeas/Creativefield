@@ -4,7 +4,7 @@
  *  when its model is ready here (rule 26). */
 import {useState,type ReactNode} from "react";
 import {Box,FastForward,Palette,RefreshCcw,Rotate3d,Shuffle} from "lucide-react";
-import {Button,type MediaAction} from "../../ds";
+import {Button,Tooltip,type MediaAction} from "../../ds";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {assetUrl,postRun,type Call,type Worker} from "../api";
 import {composerReadyWorker} from "../state";
@@ -18,7 +18,7 @@ import type {BlockItem,BlockType,MediaItem} from "./board";
 
 type Manifest=CapabilityManifestV2;
 const STEPS:Array<{type:BlockType;label:string;note:string;icon:ReactNode;params?:BlockItem["params"]}>=[
-  {type:"view",label:"New view",note:"The same thing from another angle",icon:<Rotate3d size={14}/>},
+  {type:"view",label:"New view",note:"Four views from around it",icon:<Rotate3d size={14}/>},
   {type:"extract",label:"Material",note:"A flat swatch of its main material",icon:<Palette size={14}/>,params:{tab:"material"}},
   {type:"variate",label:"Colourways",note:"Two new colourways",icon:<Shuffle size={14}/>,params:{tab:"color",count:2}},
   {type:"make3d",label:"Make 3D",note:"A textured 3D model",icon:<Box size={14}/>},
@@ -52,7 +52,8 @@ export function pipelineActions({assetId,onSent,onError,...context}:PipelineCont
     onSelect:()=>void runPipelineStep(step,assetId,context).then(onSent,(e:Error)=>onError(e.message))}));
 }
 
-/** The Simple chat's Continue under a clip (the canvas's Continue video block): the clip's last frame starts the
+/** The Simple chat's Extend video under a clip (the canvas's Extend video block; "Continue" alone left people asking
+ *  "continue what?", user 2026-12-07): the clip's last frame starts the
  *  ready picture-to-video model with the turn's words, and when that clip is made the two are joined into one. Both
  *  runs are filed under the chat; if the chat is left before the join, the continuation clip is still there. */
 export function ContinueClip({assetId,prompt,onSent,onError,...context}:PipelineContext&{assetId:string;prompt:string;onSent:()=>void;onError:(message:string)=>void}){
@@ -85,7 +86,7 @@ export function ContinueClip({assetId,prompt,onSent,onError,...context}:Pipeline
       await postRun(context.call,context.workspaceId,joinRunBody(join!,context.catalogue,assetId,done.output_ids[0],size,{...scope,workerId:joinWorker,idempotencyKey:`join-${clip.id}`}));onSent();
     }catch(e){onError((e as Error).message);}finally{setBusy(false);}
   }
-  return <Button variant="ghost" disabled={busy} onClick={()=>void run()}><FastForward size={14}/>{busy?"Continuing":"Continue"}</Button>;
+  return <Tooltip content="Adds the next few seconds, starting where this clip ends"><Button variant="ghost" disabled={busy} onClick={()=>void run()}><FastForward size={14}/>{busy?"Extending video":"Extend video"}</Button></Tooltip>;
 }
 
 /** Angles of a 3D element (one place for the canvas's New view of a 3D card and the Simple chat's New views).

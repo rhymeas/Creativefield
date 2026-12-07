@@ -1,7 +1,8 @@
 import "./quad-handles.css";
 import {useEffect,useRef,type CSSProperties,type PointerEventHandler} from "react";
 import {RotateCw} from "lucide-react";
-type Handle="move"|"rotate"|"nw"|"ne"|"se"|"sw";
+type Handle="move"|"rotate"|"nw"|"ne"|"se"|"sw"|"n"|"e"|"s"|"w";
+const SIDES={n:"Stretch top",e:"Stretch right",s:"Stretch bottom",w:"Stretch left"} as const;
 /** Screen-sized targets follow the existing proportional layer geometry. */
 export function TransformHandles({box,viewport,width,height,onStart,onMove,onEnd,onCancel,onNudge,onApply,onDiscard,autoFocus=true}:{
   box:{x:number;y:number;w:number;h:number;rotation:number};viewport:{x:number;y:number;w:number;h:number};width:number;height:number;
@@ -20,6 +21,7 @@ export function TransformHandles({box,viewport,width,height,onStart,onMove,onEnd
     <div className="ds-transformbox" style={{left:viewport.x+box.x/width*viewport.w,top:viewport.y+box.y/height*viewport.h,width:box.w/width*viewport.w,height:box.h/height*viewport.h,transform:`translate(-50%, -50%) rotate(${box.rotation}deg)`} as CSSProperties}>
       <button type="button" className="ds-transformmove" {...button("move","Move transformed layer")}/>
       {(["nw","ne","se","sw"] as const).map(handle=><button key={handle} type="button" className="ds-transformhandle" data-handle={handle} {...button(handle,`Scale ${handle}`)}/>)}
+      {(["n","e","s","w"] as const).map(handle=><button key={handle} type="button" className="ds-transformhandle" data-handle={handle} {...button(handle,SIDES[handle])}/>)}
       <button type="button" className="ds-transformrotate" {...button("rotate","Rotate transformed layer")}><RotateCw size={14}/></button>
     </div>
   </div>;
@@ -96,6 +98,37 @@ export function QuadHandles({ quad, viewport, width, height, onStart, onMove, on
           }}
         />
       ))}
+    </div>
+  );
+}
+
+/** Warp grid: every point drags on its own; `lines` are the bent grid lines between them, in document pixels. */
+export function MeshHandles({ points, lines, viewport, width, height, onStart, onMove, onEnd, onCancel, onNudge, onApply, onDiscard, autoFocus = true }: {
+  points: { x: number; y: number }[]; lines: { x: number; y: number }[][];
+  viewport: { x: number; y: number; w: number; h: number }; width: number; height: number;
+  onStart: (index: number, event: React.PointerEvent<HTMLButtonElement>) => void; onMove: PointerEventHandler<HTMLButtonElement>; onEnd: PointerEventHandler<HTMLButtonElement>;
+  onCancel: () => void; onNudge: (index: number, dx: number, dy: number) => void; onApply: () => void; onDiscard: () => void; autoFocus?: boolean;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (autoFocus) root.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true }); }, [autoFocus]);
+  const screen = (p: { x: number; y: number }) => ({ x: viewport.x + (p.x / width) * viewport.w, y: viewport.y + (p.y / height) * viewport.h });
+  return (
+    <div className="ds-transformhandles" role="group" aria-label="Warp grid" ref={root}>
+      <svg className="ds-quadsvg" aria-hidden="true">
+        {lines.map((line, k) => <polyline key={k} className="ds-quadpoly" points={line.map(p => { const q = screen(p); return `${q.x},${q.y}`; }).join(" ")} />)}
+      </svg>
+      {points.map((p, idx) => { const q = screen(p); return (
+        <button key={idx} type="button" className="ds-transformhandle" data-handle="pin" aria-label={`Warp point ${idx + 1}`} style={{ left: q.x, top: q.y } as CSSProperties}
+          onPointerDown={event => { event.preventDefault(); event.stopPropagation(); event.currentTarget.focus({ preventScroll: true }); onStart(idx, event); }}
+          onPointerMove={onMove} onPointerUp={onEnd} onPointerCancel={onCancel} onLostPointerCapture={onCancel}
+          onKeyDown={event => {
+            if (event.key === "Escape" || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z")) { event.preventDefault(); event.stopPropagation(); onDiscard(); return; }
+            if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); onApply(); return; }
+            if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+            event.preventDefault(); event.stopPropagation(); const d = event.shiftKey ? 10 : 1;
+            onNudge(idx, event.key === "ArrowLeft" ? -d : event.key === "ArrowRight" ? d : 0, event.key === "ArrowUp" ? -d : event.key === "ArrowDown" ? d : 0);
+          }} />
+      ); })}
     </div>
   );
 }

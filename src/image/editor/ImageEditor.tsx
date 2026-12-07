@@ -1,13 +1,14 @@
 import type {ImageEditEntry} from "../../team/navigation";
-import {alphaBounds,dragLayerTransform,applyLayerTransform,transformCorner,trimLayerToContent,type TransformHandle,type TransformPoint} from "./free-transform";
+import {alphaBounds} from "./free-transform";
+import {useLayerTransforms} from "./use-layer-transforms";
 import "../../ds/modify-controls.css";
 import {cloneLayerMask,effectiveLayerMaskKey} from "./layer-mask";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowUpRight, Brush, Paintbrush, Crop, Eraser, FlipHorizontal2, Hand, ImagePlus, Lasso, Maximize2, Move, Pipette, Pencil, Plus, Redo2, Square, Folder, FolderOpen, Contrast, Grid3x3, Lock, SlidersHorizontal, ScanSearch, Link, SquarePlus, Menu as MenuIcon, SquareDashed, Trash2, Undo2, WandSparkles, ZoomIn , X} from "lucide-react";
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowUpRight, Brush, Crop, FlipHorizontal2, ImagePlus, Maximize2, Move, Pencil, Plus, Redo2, Square, Folder, FolderOpen, Contrast, Grid3x3, Lock, SlidersHorizontal, Link, SquarePlus, Menu as MenuIcon, Trash2, Undo2, X} from "lucide-react";
 import { MediaPickerDialog, DropTarget, chooseDeviceFiles,
   AnnotationEditor, ActionBar, CommandBar, ContextMenu, Working, clipboardFile, DockStack, DockPanel, DockTabs, FloatingPanel, FxIcon, InlineSelect, InlineSlider, LabeledRow, MenuButton, Block, Button, ColorPicker, ForegroundBackground, Canvas, Checkbox, InfoButton, ShortcutSheet, OptionsBar, StatusBar, TextField, Dialog, EmptyState, IconButton, LayerList, LayerRow, Meta, Page, PanelSection, PromptField,
   ContactSheet,
-  Notice, Badge, CropHandles, TransformHandles, QuadHandles, ParamButton, Row, SegmentedTabs, SliderField, Split, Stage, Swatches, Thumb, ThumbGrid, ToolRail, Toolbar, UploadSlot, useToast, Progress,
+  Notice, Badge, CropHandles, QuadHandles, ParamButton, Row, SegmentedTabs, SliderField, Split, Stage, Swatches, Thumb, ThumbGrid, ToolRail, Toolbar, UploadSlot, WorkbenchMaskOverlay, useToast, Progress,
   useMediaEditor,
 } from "../../ds";
 import { defaultMockupQuad } from "../mockup-warp";
@@ -42,7 +43,7 @@ import {createBrushStroke,compositeBrushStroke,brushEdgeBlur,paintSuperSoftRound
 import {useDocuments} from "./use-documents";
 import {RecentDocuments} from "./RecentDocuments";
 import {mergeLayerIds,smartObjectIds,createSmartObject,applySmartContents,type MergeMode} from "./layer-actions";
-import {drawSelectionShimmer,OUTLINE_FRAME_MS,OUTLINE_PHASES} from "./mask-outline";
+import {drawSelectionShimmer,OUTLINE_PHASES} from "./mask-outline";
 import {cropViewport,exposedBorder,hasExposedBorder,normalizeViewport,scaleViewport} from "./crop-extend";
 import {hitObject,imageSignature,type ObjectRegion} from "./region-tools";
 import {analyseRegions,assetFile,clickRegionIndex,draggedAssetId,isUuid,namedMaterialPrompt,pointRegions,tintedRegion} from "./part-select";import {MaterialShelf} from "./MaterialShelf";
@@ -60,20 +61,7 @@ import {drawAnnotationFrames,prepareOverlay} from "./stage-overlay";
 import type {PreservationRecord} from "../../capabilities/edit-preservation";
 import {PrecisionReview,type PrecisionResult} from "./PrecisionReview";
 import {cancelReferenceEdit,finishReferenceEdit,openIterationStack,referenceEditFor} from "./canvas-return";
-import {BLANKS,BRUSH_STYLES,COLORS,SHORTCUT_GROUPS,type BrushStyle} from "./editor-presets";
-
-type Tool = "hand" | "move" | "brush" | "maskBrush" | "eraser" | "magicEraser" | "rect" | "lasso" | "wand" | "subject" | "crop" | "eyedropper" | "zoom";
-const SELECT_TOOLS: Tool[] = ["rect", "lasso", "wand", "subject"];
-/** Native controls and overlays own their keyboard input, including range arrows and Space. */
-/** Who gets this key: text fields, sliders and open dialogs or menus keep every key; a focused button, link,
- * radio or row keeps only the keys that operate it (Space, Enter, arrows, Tab), so tool letters and Ctrl shortcuts
- * still reach the editor after a click on a layer, a button or a menu (Photoshop). Without a key: everything. */
-function ownsKeyboard(target: EventTarget | null, key?: string): boolean {
-  const element = target instanceof HTMLElement ? target : null;
-  if (element?.isContentEditable || element?.closest('input,textarea,select,[role="slider"],[role="dialog"],[role="menu"],[data-comfy-menu]') || document.querySelector('[role="dialog"][aria-modal="true"],[data-comfy-menu]')) return true;
-  if (!element?.closest('button,a[href],[role="radio"],[role="tab"],[role="option"],[tabindex]:not(canvas)')) return false;
-  return key === undefined || key === " " || key === "Enter" || key === "Tab" || key.startsWith("Arrow");
-}
+import {BLANKS,BRUSH_STYLES,COLORS,SHORTCUT_GROUPS,type BrushStyle} from "./editor-presets";import {BackgroundRow,ChannelRows} from "./LayerPanelRows";import {bucketFill} from "./fill-bucket";import {ownsKeyboard,railTools,toolKeys,SELECT_TOOLS,type Tool} from "./editor-tools";
 /** A document as the crop geometry sees it. */
 const dims = (d: Doc) => ({ w: d.width, h: d.height });
 
@@ -88,6 +76,35 @@ const shortEditModelName=(title:string)=>title
   .replace(/^MiniMax H3 Image$/i,"MiniMax H3")
   .replace(/\s+with references$/i,"")
   .replace(/\s+guided edit$/i,"");
+
+function hasMaskPixels(canvas: HTMLCanvasElement): boolean {
+  const data = canvas.getContext("2d", { willReadFrequently: true })?.getImageData(0, 0, canvas.width, canvas.height).data;
+  if (!data) return false;
+  for (let i = 3; i < data.length; i += 4) if (data[i] > 0) return true;
+  return false;
+}
+
+function selectionOverlayMedia(doc: Doc): { mask?: string; photo?: string } {
+  const scale = Math.min(1, 512 / Math.max(1, doc.width, doc.height));
+  const w = Math.max(1, Math.round(doc.width * scale)), h = Math.max(1, Math.round(doc.height * scale));
+  const flat = blankCanvas(doc.width, doc.height);
+  renderDoc(flat.getContext("2d")!, { ...doc, selection: null }, { background: true });
+  const photoCanvas = blankCanvas(w, h);
+  photoCanvas.getContext("2d")!.drawImage(flat, 0, 0, w, h);
+  const photo = photoCanvas.toDataURL("image/png");
+  const src = doc.selection ? getBitmap(doc.selection) : undefined;
+  if (!src) return { photo };
+  const white = blankCanvas(w, h), wc = white.getContext("2d")!;
+  wc.drawImage(src, 0, 0, w, h);
+  wc.globalCompositeOperation = "source-in";
+  wc.fillStyle = "#fff";
+  wc.fillRect(0, 0, w, h);
+  const maskCanvas = blankCanvas(w, h), mc = maskCanvas.getContext("2d")!;
+  mc.fillStyle = "#000";
+  mc.fillRect(0, 0, w, h);
+  mc.drawImage(white, 0, 0);
+  return { mask: maskCanvas.toDataURL("image/png"), photo };
+}
 
 
 
@@ -110,10 +127,8 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
   const [tool, setTool] = useState<Tool>("move");
   const toolRef = useRef(tool);
   toolRef.current = tool;
-  const [quickMask,setQuickMask]=useState(false),[transforming,setTransforming]=useState(false);
+  const [quickMask,setQuickMask]=useState(false);
   const quickMaskPreviousTool=useRef<Tool>("move");
-  const transformSession=useRef<{history:History;tool:Tool}|null>(null);
-  const transformDrag=useRef<{doc:Doc;layer:Layer;handle:TransformHandle;point:TransformPoint}|null>(null);
   const quickMaskPreview=useRef<{key:string;revision:number;color:string;canvas:HTMLCanvasElement}|null>(null);
   useEffect(() => { cropBox.current = null; cropDrag.current = null; setCropPreview(null); }, [tool, hist?.present.width, hist?.present.height]);
   function setCropBox(rect: CropRect | null) {
@@ -150,6 +165,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
   const [annotations,setAnnotations]=useState<ImageAnnotation[]>([]),[annotationSrc,setAnnotationSrc]=useState("");
   const annotationHandoff=useRef("");
   const [aiBusy, setAiBusy] = useState<AiMode | null>(null);
+  const [modifyOverlay, setModifyOverlay] = useState<{ mask?: string; photo?: string; label: string } | null>(null);
   const [upscaling,setUpscaling]=useState(false);
   /** A Modify, Harmonize or Fill run that ended without a result: said in the panel until the next run. */
   const [aiStop,setAiStop]=useState<{mode:AiMode;cancelled:boolean;error:string}|null>(null);
@@ -271,6 +287,10 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
   const gesture = useRef<null | { kind: "move"; start: Doc; px: number; py: number; lx: number; ly: number } | { kind: "move-selection"; start: Doc; px:number; py:number } | { kind:"wand"; start:Doc; at:{x:number;y:number}; clientX:number; tolerance:number; mode:SelectMode } | { kind: "select"; start: Doc; mode: SelectMode; crop?: boolean } | { kind: "paint"; start: Doc; canvas: HTMLCanvasElement; surface:BrushStroke; layer: Layer; last: { x: number; y: number }; lastDoc: { x: number; y: number } }>(null);
   const brushTrail = useRef({ x: 0, y: 0, started: false, stamp: 0 });
   const pickCanvas = useRef<HTMLCanvasElement | null>(null);
+  /* Free transform, Perspective and Warp: one session (use-layer-transforms.tsx). */
+  const xf=useLayerTransforms<Tool>({hist,setHist,liveDoc,point:event=>point(event),tool,setTool,moveTool:"move",onPixels:()=>thumbs.current.clear(),onStart:()=>setMaskEdit(null),toast,
+    blocked:()=>!canEdit||!authorized||quickMask||!!aiBusy||documents.busy||!!gesture.current||!!cropDrag.current||mockup.active()});
+  const transforming=xf.active,transformSession=xf.session;
 
   const doc = hist?.present ?? null;
   useEffect(()=>{
@@ -332,7 +352,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
   useEffect(() => {
     if (!doc || panelTab !== "channels" || dock.collapsed.layers) return;
     const composite = blankCanvas(doc.width, doc.height);
-    renderDoc(composite.getContext("2d")!, doc);
+    renderDoc(composite.getContext("2d")!, doc, { background: "layer" });
     const width = Math.max(1, Math.round(64 * Math.min(1, doc.width / doc.height)));
     const height = Math.max(1, Math.round(64 * Math.min(1, doc.height / doc.width)));
     const small = blankCanvas(width, height);
@@ -356,7 +376,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     if (canvas.width !== d.width) canvas.width = d.width;
     if (canvas.height !== d.height) canvas.height = d.height;
     const ctx = canvas.getContext("2d")!;
-    renderDoc(ctx, d);
+    renderDoc(ctx, d, { background: "layer" });
     const outline=outlineCanvasRef.current,stage=stageRef.current;
     let outlineCtx:CanvasRenderingContext2D|null=null;
     if(outline&&stage){
@@ -429,7 +449,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     if(!doc?.selection||quickMask||(typeof matchMedia==="function"&&matchMedia("(prefers-reduced-motion: reduce)").matches))return;
     let frame=0,last=0;
     const animate=(time:number)=>{
-      if(time-last>=OUTLINE_FRAME_MS){outlinePhase.current=(outlinePhase.current+1)%OUTLINE_PHASES;const current=liveDoc.current;if(current)paint(current);last=time;}
+      if(time-last>=33){outlinePhase.current=(outlinePhase.current+1)%OUTLINE_PHASES;const current=liveDoc.current;if(current)paint(current);last=time;}
       frame=requestAnimationFrame(animate);
     };
     frame=requestAnimationFrame(animate);
@@ -579,10 +599,10 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     form.append("file", new File([await toPng(canvas)], name, { type: "image/png" }));
     return call<Asset>(workspacePath(workspace.id, `assets?projectId=${project.id}&kind=${kind}${parentId?`&parentId=${encodeURIComponent(parentId)}`:""}${intermediate?"&purpose=intermediate":""}`), "POST", form);
   }
-  async function addReference(file:File|null,slot=referenceSlot){
+  async function addReference(file:File|null,slot=referenceSlot,intermediate=false){
     if(!file||!canEdit||!authorized||referenceBusy)return;setReferencePicker(false);setReferenceBusy(true);
     const url=URL.createObjectURL(file);
-    try{const {bitmap,w,h}=await loadBitmap(url);if(w*h>67108864)throw new Error("The reference image is too large.");const c=blankCanvas(w,h);c.getContext("2d")!.drawImage(bitmap,0,0);const asset=await uploadPng(c,"image",`${file.name.replace(/\.[^.]+$/,"")}.png`);if(alive.current){chooseReference(asset,slot);}}
+    try{const {bitmap,w,h}=await loadBitmap(url);if(w*h>67108864)throw new Error("The reference image is too large.");const c=blankCanvas(w,h);c.getContext("2d")!.drawImage(bitmap,0,0);const asset=await uploadPng(c,"image",`${file.name.replace(/\.[^.]+$/,"")}.png`,undefined,intermediate);if(alive.current){chooseReference(asset,slot);}}
     catch(error){if(alive.current)toast((error as Error).message);}
     finally{URL.revokeObjectURL(url);if(alive.current)setReferenceBusy(false);}
   }
@@ -789,15 +809,16 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
   useEffect(()=>{if(dropTick)void runAi("modify");},[dropTick]); // eslint-disable-line react-hooks/exhaustive-deps
   async function runAi(mode: AiMode, only?: ImageAnnotation[]) {
     const boxes=only??annotations,live=liveDoc.current??doc;
-    if (!live || !edit || aiBusy || !canEdit || !authorized || (mode !== "harmonize" && !aiPrompt.trim()&&!boxes.length)) return false;
+    if (!live || !edit || aiBusy || !canEdit || !authorized || (mode !== "harmonize" && !aiPrompt.trim()&&!boxes.length)) { if (mode === "modify") setModifyOverlay(null); return false; }
     const annotated=boxes.length>0;
     setAiStop(null);
     const wholeImage=annotated||(!characterPlacement&&mode!=="harmonize"&&resolveEditScope(editScope,aiPrompt,!!live.selection)==="image");
     const sel = wholeImage?null:live.selection;
     const runEdit=edit;
-    if (mode === "fill" && !sel) return false;
+    if (mode === "fill" && !sel) { return false; }
     const snapshot = wholeImage?{...live,selection:null}:live;
     setAiBusy(mode);
+    if (mode === "modify") setModifyOverlay(old => old ?? { ...selectionOverlayMedia(snapshot), label: AI_BUSY[mode] });
     try {
       // One box is edited on its own crop by any model; several boxes share one crop and a guide picture.
       const singleBox=boxes.length===1;
@@ -902,7 +923,8 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       if(!liveDoc.current||imageSignature(liveDoc.current)!==imageSignature(snapshot))throw new Error("The image changed. The generated result remains in Library; this canvas was kept unchanged.");
       setHist((h0) => {
         if (!h0||imageSignature(h0.present)!==imageSignature(snapshot)) return h0;
-        return commit(h0,addAiResultLayer(h0.present,key,layerName,layerBounds));
+        if (h0.present.selection) lastSelection.current = h0.present.selection;
+        return commit(h0,{...addAiResultLayer(h0.present,key,layerName,layerBounds),selection:null});
       });
       thumbs.current.clear();
       refreshBitmaps();
@@ -912,7 +934,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       toast((e as Error).message);
       return false;
     } finally {
-      if (alive.current) setAiBusy(null);
+      if (alive.current) { setAiBusy(null); setModifyOverlay(null); }
     }
   }
 
@@ -1080,8 +1102,11 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
         }
         const hovered=objectRegions.current?.signature===imageSignature(doc)?objectRegions.current.regions[hoveredObject.current]:undefined;
         if(hovered){
-          ctx.save();ctx.translate(left,top);ctx.scale(scale,scale);ctx.globalAlpha=.42;
-          ctx.drawImage(tintedRegion(hovered,getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()||"#2fa8ff"),0,0);
+          const accent=getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()||"#2fa8ff";
+          ctx.save();ctx.translate(left,top);ctx.scale(scale,scale);
+          ctx.globalAlpha=materialDragging?.2:.42;
+          ctx.drawImage(tintedRegion(hovered,accent),0,0);
+          if(materialDragging)drawSelectionShimmer(ctx,hovered.canvas,0,doc.width/Math.max(1,canvasRect.width),accent);
           ctx.restore();
         }
       }
@@ -1197,8 +1222,9 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
   }
   /* A material picture dropped on the picture (the canvas's material drop): finds parts automatically when not yet scanned,
      selects the part under the drop point, sets the material as @Image 1, and starts Modify (dropTick). */
-  async function dropMaterial(file:File,x:number,y:number){
+  async function dropMaterial(file:File,x:number,y:number,existingAssetId?:string){
     materialDropPending.current=true;
+    let startedModify=false;
     try{
       const current=liveDoc.current;if(!current)return;
       const signature=imageSignature(current);
@@ -1211,8 +1237,21 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       if(!docNow||readyRegions?.signature!==imageSignature(docNow)||!readyRegions.regions.length){toast("Could not find parts in this picture.");return;}
       const index=hitObject(readyRegions.regions,x*docNow.width,y*docNow.height,docNow.width,docNow.height);if(index<0){toast("Drop the material on a part of the picture.");return;}
       setEditScope("auto");
-      apply({...docNow,selection:combine(docNow,readyRegions.regions[index].canvas,"replace")});await addReference(file,0);toast("Reading the part and the material");setAiPrompt(await namedMaterialPrompt({workspaceId:workspace.id,projectId:project.id,doc:docNow,region:readyRegions.regions[index],material:file,uploadPng}));setEditIntent("modify");setDropTick(tick=>tick+1);
-    }finally{materialDropPending.current=false;}
+      const selectedDoc={...docNow,selection:combine(docNow,readyRegions.regions[index].canvas,"replace")};
+      apply(selectedDoc);
+      setModifyOverlay({...selectionOverlayMedia(selectedDoc),label:"Reading part and material…"});
+      if(existingAssetId){
+        const existing=assets.find(a=>a.id===existingAssetId)??{id:existingAssetId,project_id:project.id,name:file.name,media_type:"image",content_type:file.type||"image/png",bytes:String(file.size),created_at:new Date().toISOString(),parent_id:null};
+        chooseReference(existing,0);
+      }else{
+        await addReference(file,0,true);
+      }
+      const prompt=await namedMaterialPrompt({workspaceId:workspace.id,projectId:project.id,doc:docNow,region:readyRegions.regions[index],material:file,uploadPng});
+      setAiPrompt(prompt);setEditIntent("modify");
+      setModifyOverlay(old=>old?{...old,label:AI_BUSY.modify}:old);
+      startedModify=true;
+      setDropTick(tick=>tick+1);
+    }finally{materialDropPending.current=false;if(!startedModify)setModifyOverlay(null);}
   }
   /** Select subject: SAM 3.1 finds the named parts in the visible picture; the mask becomes the selection. */
   function saveSelection() {
@@ -1334,7 +1373,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     } catch (e) {
       toast((e as Error).message);
     } finally {
-      if (alive.current) setAiBusy(null);
+      if (alive.current) { setAiBusy(null); setModifyOverlay(null); }
     }
   }
 
@@ -1540,7 +1579,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     } catch (error) {
       toast((error as Error).message);
     } finally {
-      if (alive.current) setAiBusy(null);
+      if (alive.current) { setAiBusy(null); setModifyOverlay(null); }
     }
   }
 
@@ -1575,33 +1614,6 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     thumbs.current.clear();
     setMaskEdit(layer.id);
     apply({ ...updateLayer(doc, layer.id, { mask: key }), selection: null });
-  }
-
-  function beginTransform(){
-    if(!hist||!layer||!canEdit||!authorized||layer.kind==="adjust"||layer.locks?.position||quickMask||maskEdit||aiBusy||documents.busy||gesture.current||cropDrag.current||transformSession.current)return false;
-    // The box sits on the visible pixels, not the layer's whole canvas; Cancel returns to the untrimmed history.
-    const trimmed=trimLayerToContent(hist.present,layer.id);
-    transformSession.current={history:hist,tool};if(trimmed){setHist(current=>current?{...current,present:trimmed}:current);thumbs.current.clear();}setTransforming(true);setTool("move");return true;
-  }
-  function finishTransform(accept:boolean){
-    const session=transformSession.current;if(!session)return;transformDrag.current=null;transformSession.current=null;setTransforming(false);
-    setHist(current=>accept&&current?commit(session.history,current.present):session.history);setTool(session.tool);thumbs.current.clear();
-  }
-  function startTransformDrag(handle:TransformHandle,event:React.PointerEvent<HTMLButtonElement>){
-    if(event.button!==0||!transformSession.current)return;const current=liveDoc.current,target=current&&selectedLayer(current);if(!current||!target)return;
-    transformDrag.current={doc:current,layer:target,handle,point:point(event)};event.currentTarget.setPointerCapture(event.pointerId);
-  }
-  function moveTransformDrag(event:React.PointerEvent<HTMLButtonElement>){
-    const drag=transformDrag.current;if(!drag||!transformSession.current)return;
-    const next=applyLayerTransform(drag.doc,drag.layer.id,dragLayerTransform(drag.layer,drag.handle,drag.point,point(event),{center:event.altKey,snap:event.shiftKey}));
-    setHist(current=>current?replace(current,next):current);
-  }
-  function cancelTransformDrag(){const drag=transformDrag.current;transformDrag.current=null;if(drag&&transformSession.current)setHist(current=>current?replace(current,drag.doc):current);}
-  function nudgeTransform(handle:TransformHandle,dx:number,dy:number){
-    const current=liveDoc.current,target=current&&selectedLayer(current);if(!current||!target||!transformSession.current)return;
-    const p=handle==="move"?{x:target.x,y:target.y}:transformCorner(target,handle);
-    const next=handle==="rotate"?{...target,rotation:target.rotation+dx+dy}:dragLayerTransform(target,handle,p,{x:p.x+dx,y:p.y+dy});
-    setHist(h=>h?replace(h,applyLayerTransform(current,target.id,next)):h);
   }
 
   const mockup=useMockupSession<Tool>({setHist,liveDoc,toDoc:event=>point(event)});
@@ -1721,7 +1733,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       if(stepQuickSelectLevel(e.shiftKey?-1:1)){e.preventDefault();return;}
     }
     if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==="g"&&target?.closest('.ds-layerrow__main')&&!document.querySelector('[role="dialog"][aria-modal="true"],[data-comfy-menu],[role="menu"]')){if(canEdit&&doc){e.preventDefault();groupSelected(true);}return;}
-    if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==="t"&&!target?.isContentEditable&&!target?.closest('input,textarea,select')&&!document.querySelector('[role="dialog"][aria-modal="true"],[data-comfy-menu],[role="menu"]')){if(beginTransform())e.preventDefault();return;}
+    if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==="t"&&!target?.isContentEditable&&!target?.closest('input,textarea,select')&&!document.querySelector('[role="dialog"][aria-modal="true"],[data-comfy-menu],[role="menu"]')){if(xf.begin())e.preventDefault();return;}
     if(ownsKeyboard(e.target, e.key))return;
     if (!hist || !doc) return;
     const mod = e.ctrlKey || e.metaKey;
@@ -1732,9 +1744,9 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     const fromControl=!!target?.closest('button,a[href],[role="radio"],[role="tab"],[role="option"],[tabindex]:not(canvas)');
     if(fromControl&&!(mod?/^[zycad]$/.test(key):/^(?:[vhbemlwcisz]|escape)$/.test(key)))return;
     if(mod&&key==="t"&&(e.shiftKey||e.altKey))return;
-    if(transformSession.current){e.preventDefault();if(key==="escape"||(mod&&key==="z"))finishTransform(false);else if(key==="enter")finishTransform(true);else if(e.key.startsWith("Arrow")){const d=e.shiftKey?10:1;nudgeTransform("move",e.key==="ArrowLeft"?-d:e.key==="ArrowRight"?d:0,e.key==="ArrowUp"?-d:e.key==="ArrowDown"?d:0);}return;}
+    if(transformSession.current){e.preventDefault();xf.key(e);return;}
     if(mockup.active()){e.preventDefault();if(key==="escape"||(mod&&key==="z"))finishMockup(false);else if(key==="enter")finishMockup(true);return;}
-    if(mod&&key==="t"){e.preventDefault();beginTransform();return;}
+    if(mod&&key==="t"){e.preventDefault();xf.begin();return;}
     const done = () => e.preventDefault();
     if (key === "escape" && (gesture.current || panning.current)) { done(); cancelGesture(); return; }
     if (key === "escape" && cropPreview) { done(); cancelCropPreview(); return; }
@@ -1774,7 +1786,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     if (e.altKey) return;
     if (key === "delete" || key === "backspace") { done(); if (doc.selection) selectionAction("delete"); else deleteSelected(); return; }
     if(key==="q"&&!e.shiftKey){done();toggleQuickMask();return;}
-    const letters: Record<string, Tool> = { ...(segment ? { s: "subject" as Tool } : {}), v: "move", h: "hand", b: "brush", e: "eraser", m: "rect", l: "lasso", w: "wand", c: "crop", i: "eyedropper", z: "zoom" };
+    const letters = toolKeys(!!segment);
     if (key === "x" && !e.shiftKey) { done(); setColors((c) => ({ ...c, fg: c.bg, bg: c.fg })); return; }
     if (key === "d" && !e.shiftKey) { done(); setColors((c) => ({ ...c, fg: "#000000", bg: "#ffffff" })); return; }
     if (key === "r" && layer) { done(); apply(updateLayer(doc, layer.id, { rotation: ((layer.rotation + (e.shiftKey ? -90 : 90)) % 360 + 360) % 360 })); return; }
@@ -1945,6 +1957,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       }
       pointerDown.current=false;return;
     }
+    if(tool==="bucket"){const key=bucketFill(doc,layer,p,colors.fg,tolerance,contiguous);if(key){thumbs.current.clear();apply(updateLayer(doc,layer.id,{src:key}));}else toast("This layer cannot be filled. Pick a pixel layer.");pointerDown.current=false;return;}
     if (tool === "move") {
       const hit = event.ctrlKey || event.metaKey ? layerAt(doc, p) : null;
       if (hit && hit !== layer.id) {
@@ -2195,9 +2208,14 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       }
       if (shape && (shape.pts.length > 2 || (shape.kind === "rect" && shape.rect))) {
         const canvas = shape.kind === "rect" ? rectShape(g.start, shape.rect!) : lassoShape(g.start, shape.pts);
-        apply({ ...g.start, selection: combine(g.start, canvas, g.mode) });
-      } else if (shape && shape.kind === "rect" && g.start.selection) apply({ ...g.start, selection: null });
-      else if (hist) paint(hist.present);
+        if (g.mode === "replace" && !hasMaskPixels(canvas)) {
+          if (g.start.selection) lastSelection.current = g.start.selection;
+          apply({ ...g.start, selection: null });
+        } else apply({ ...g.start, selection: combine(g.start, canvas, g.mode) });
+      } else if (g.mode === "replace" && g.start.selection) {
+        lastSelection.current = g.start.selection;
+        apply({ ...g.start, selection: null });
+      } else if (hist) paint(hist.present);
       return;
     }
     if (g.kind === "paint") lastStroke.current = { layerId: g.layer.id, p: g.lastDoc };
@@ -2214,7 +2232,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     setSaving(true);
     try {
       const out = blankCanvas(doc.width, doc.height);
-      renderDoc(out.getContext("2d")!, doc);
+      renderDoc(out.getContext("2d")!, doc, { background: "layer" });
       const blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, "image/png"));
       if (!blob) throw new Error("The image could not be exported.");
       const form = new FormData();
@@ -2275,7 +2293,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     setDownloading(true);
     try {
       const out = blankCanvas(doc.width, doc.height);
-      renderDoc(out.getContext("2d")!, doc);
+      renderDoc(out.getContext("2d")!, doc, { background: "layer" });
       const url = URL.createObjectURL(await toPng(out));
       const link = document.createElement("a");
       link.href = url;
@@ -2365,6 +2383,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
             {id:"merge-visible",label:"Merge visible",onSelect:()=>merge("visible")},
             {id:"merge-all",label:"Merge all",onSelect:()=>merge("all")},
             {id:"duplicate",label:"Duplicate layer",onSelect:duplicate},
+            ...(!l.locks?.position&&l.kind!=="adjust"&&canEdit&&authorized&&!aiBusy?[{id:"free-transform",label:"Free transform",onSelect:()=>void xf.begin("scale")},{id:"perspective",label:"Perspective",onSelect:()=>void xf.begin("perspective")},{id:"warp",label:"Warp",onSelect:()=>void xf.begin("warp")}]:[]),
             {id:"group",label:"Group selected",onSelect:()=>groupSelected(true)},
             {id:"delete",label:`Delete “${l.name}”`,danger:true,onSelect:deleteSelected},
           ]});
@@ -2498,7 +2517,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
                 : canEdit && authorized && <Button variant="primary" disabled={documents.busy} onClick={() => void documents.save().then(()=>toast("Layered document saved")).catch(()=>{})}>{documents.busy ? "Saving…" : "Save"}</Button>}
             </>)}
         >
-          {transforming?<><Meta>Transforming layer: {layer?.name??"Layer"} · Alt scales from center · Shift snaps 15°</Meta><Button variant="secondary" onClick={()=>finishTransform(false)}>Cancel transform</Button><Button variant="primary" onClick={()=>finishTransform(true)}>Apply transform</Button></>
+          {transforming?xf.bar
           :mockup.editing&&layer?.mockup?<>
             <InlineSlider label="Displacement" unit="px" min={0} max={40} value={Math.round(layer.mockup.displacement)} onChange={v=>mockup.patch(layer.id,{displacement:v})}/>
             <InlineSlider label="Surface light" min={0} max={100} value={Math.round(layer.mockup.shade*100)} onChange={v=>mockup.patch(layer.id,{shade:v/100})}/>
@@ -2520,8 +2539,6 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
               ]:[]),
             ]}/>}
           <Button variant="secondary" disabled={!canEdit} onClick={() => setPicker(true)}><ImagePlus size={16} />Import image</Button>
-          {layer&&layer.kind!=="adjust"&&!layer.locks?.position&&!quickMask&&!maskEdit&&canEdit&&authorized&&!aiBusy&&<Button variant="secondary" title={`Free transform ${layer.name} (Ctrl+T)`} onClick={beginTransform}>Transform layer</Button>}
-          {canEdit&&authorized&&<Button variant="secondary" aria-pressed={quickMask} onClick={toggleQuickMask} title="Quick mask (Q)">{quickMask?"Exit quick mask":"Quick mask"}</Button>}
           {/* Selection modes and Quick upscale live in the options bar (Photoshop), never on the picture: there they
               swallowed selection drags that started near the top of the image. */}
           {tool==="subject"&&segment&&<>
@@ -2575,31 +2592,15 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
             <Stage ref={stageRef}
               onDragOver={event=>{if(!subjectRelight&&edit&&canEdit&&authorized&&!aiBusy&&(event.dataTransfer.types.includes(CHARACTER_DRAG_TYPE)||event.dataTransfer.types.includes("text/plain")||event.dataTransfer.types.includes("Files")||event.dataTransfer.types.includes("application/json"))){event.preventDefault();if(event.dataTransfer.types.includes("Files")||event.dataTransfer.types.includes("application/json")){event.dataTransfer.dropEffect="copy";setMaterialDragging(true);const box=canvasRef.current?.getBoundingClientRect(),cached=objectRegions.current;if(doc&&box&&box.width>0&&box.height>0&&cached?.signature===imageSignature(doc)&&cached.regions.length){const px=((event.clientX-box.left)/box.width)*doc.width,py=((event.clientY-box.top)/box.height)*doc.height;hoveredObject.current=hitObject(cached.regions,px,py,doc.width,doc.height);}}}}}
               onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null)){setMaterialDragging(false);hoveredObject.current=-1;}}}
-              onDrop={event=>{hoveredObject.current=-1;const file=[...event.dataTransfer.files].find(f=>f.type.startsWith("image/")),box=canvasRef.current?.getBoundingClientRect(),dragged=draggedAssetId(event.dataTransfer);/* a saved material or Library picture: the same material drop as a file */if(dragged&&!file&&box&&box.width>0){event.preventDefault();event.stopPropagation();materialDropPending.current=true;setMaterialDragging(false);const at={x:(event.clientX-box.left)/box.width,y:(event.clientY-box.top)/box.height};void assetFile(workspace.id,dragged).then(f=>f?dropMaterial(f,at.x,at.y):(materialDropPending.current=false,toast("That picture could not be read.")),()=>{materialDropPending.current=false;toast("That picture could not be read.");});return;}if(file&&box&&box.width>0){event.preventDefault();event.stopPropagation();materialDropPending.current=true;setMaterialDragging(false);void dropMaterial(file,(event.clientX-box.left)/box.width,(event.clientY-box.top)/box.height);return;}setMaterialDragging(false);const id=characterDropId(event.dataTransfer.getData(CHARACTER_DRAG_TYPE),event.dataTransfer.getData("text/plain"));if(!id)return;event.preventDefault();event.stopPropagation();const canvas=canvasRef.current;if(!canvas)return;const bounds=canvas.getBoundingClientRect();if(bounds.width<=0||bounds.height<=0||event.clientX<bounds.left||event.clientX>bounds.right||event.clientY<bounds.top||event.clientY>bounds.bottom){toast("Drop the character inside the image.");return;}void placeCharacter(id,{x:(event.clientX-bounds.left)/bounds.width,y:(event.clientY-bounds.top)/bounds.height});}}
+              onDrop={event=>{hoveredObject.current=-1;const file=[...event.dataTransfer.files].find(f=>f.type.startsWith("image/")),box=canvasRef.current?.getBoundingClientRect(),dragged=draggedAssetId(event.dataTransfer);/* a saved material or Library picture: the same material drop as a file */if(dragged&&!file&&box&&box.width>0){event.preventDefault();event.stopPropagation();materialDropPending.current=true;setMaterialDragging(false);const at={x:(event.clientX-box.left)/box.width,y:(event.clientY-box.top)/box.height};void assetFile(workspace.id,dragged).then(f=>f?dropMaterial(f,at.x,at.y,dragged):(materialDropPending.current=false,toast("That picture could not be read.")),()=>{materialDropPending.current=false;toast("That picture could not be read.");});return;}if(file&&box&&box.width>0){event.preventDefault();event.stopPropagation();materialDropPending.current=true;setMaterialDragging(false);void dropMaterial(file,(event.clientX-box.left)/box.width,(event.clientY-box.top)/box.height);return;}setMaterialDragging(false);const id=characterDropId(event.dataTransfer.getData(CHARACTER_DRAG_TYPE),event.dataTransfer.getData("text/plain"));if(!id)return;event.preventDefault();event.stopPropagation();const canvas=canvasRef.current;if(!canvas)return;const bounds=canvas.getBoundingClientRect();if(bounds.width<=0||bounds.height<=0||event.clientX<bounds.left||event.clientX>bounds.right||event.clientY<bounds.top||event.clientY>bounds.bottom){toast("Drop the character inside the image.");return;}void placeCharacter(id,{x:(event.clientX-bounds.left)/bounds.width,y:(event.clientY-bounds.top)/bounds.height});}}
               /* Rectangle and lasso selections may start beside the picture (Photoshop); a click there with another tool
                  still clears the selection. While such a drag runs the work area forwards the pointer to the canvas logic. */
               onPointerDown={event=>{if(event.target!==event.currentTarget||transformSession.current||event.button!==0)return;if((tool==="rect"||tool==="lasso")&&canEdit){down(event);return;}if(doc.selection)lastSelection.current=doc.selection;if(doc.selection||doc.selectedId)apply({...doc,selection:null,selectedId:null});setMulti([]);}}
               onPointerMove={event=>{if(event.target===event.currentTarget&&gesture.current)moveEvent(event);}}
               onPointerUp={event=>{if(event.target===event.currentTarget&&gesture.current)up(event);}}
-              status={quickProgress?undefined:aiBusy ? <Working label={upscaling?"Upscaling…":AI_BUSY[aiBusy]} /> : selecting ? <Working label="Selecting…" /> : undefined} rail={transforming?undefined:(
+              status={quickProgress||modifyOverlay?undefined:aiBusy ? <Working label={upscaling?"Upscaling…":AI_BUSY[aiBusy]} /> : selecting ? <Working label="Selecting…" /> : undefined} rail={(
               <div className="cf-editor-rail">
-                <ToolRail label="Tool" value={tool} onChange={next=>{setTool(next);if(next==="maskBrush")setMaskEdit(null);}} items={[
-                  { id: "crop", label: "Crop (C)", icon: <Crop size={18} /> },
-                  { id: "move", label: "Move (V)", icon: <Move size={18} /> },
-                  { id: "rect", label: "Rectangle select (M)", icon: <SquareDashed size={18} /> },
-                  { id: "lasso", label: "Lasso select (L)", icon: <Lasso size={18} /> },
-                  { id: "wand", label: "Magic wand (W)", icon: <WandSparkles size={18} /> },
-                  ...(segment ? [{ id: "subject" as Tool, label: "Quick select (S)", icon: <ScanSearch size={18} /> }] : []),
-                  "separator",
-                  { id: "brush", label: "Brush (B)", icon: <Brush size={18} /> },
-                  {id:"maskBrush",label:"Paint mask",icon:<Paintbrush size={18}/>},
-                  { id: "eraser", label: "Eraser (E)", icon: <Eraser size={18} /> },
-                  {id:"magicEraser",label:"Magic eraser",icon:<WandSparkles size={18}/>},
-                  { id: "eyedropper", label: "Eyedropper (I)", icon: <Pipette size={18} /> },
-                  "separator",
-                  { id: "hand", label: "Pan (H, or hold Space)", icon: <Hand size={18} /> },
-                  { id: "zoom", label: "Zoom (Z, Alt zooms out)", icon: <ZoomIn size={18} /> },
-                ]} />
+                <ToolRail label="Tool" value={transforming?"transform":tool} onChange={next=>{if(xf.pickTool(next==="transform"))return;setTool(next);if(next==="maskBrush")setMaskEdit(null);}} items={railTools(!!segment)} />
                 <div ref={colorRef}>
                   <ForegroundBackground fg={colors.fg} bg={colors.bg} editing={colors.editing} onEdit={(which) => { setColors((c) => ({ ...c, editing: which })); setColorOpen(true); }} onSwap={() => setColors((c) => ({ ...c, fg: c.bg, bg: c.fg }))} />
                 </div>
@@ -2608,10 +2609,10 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
               <canvas ref={canvasRef} tabIndex={0} aria-label="Image" data-tool={tool === "brush" && altHeld && !quickMask ? "eyedropper" : tool} className="cf-editor-canvas" onPointerDown={down} onPointerMove={moveEvent} onPointerUp={up} onPointerCancel={cancelGesture} onLostPointerCapture={() => { if (!preview.current?.poly) cancelGesture(); }} onPointerLeave={() => { if (ringRef.current) ringRef.current.style.display = "none";/* a precise answer still on its way must not light the last spot again */clearTimeout(pointTimer.current);pointAsk.current++;hoverAt.current={x:-1,y:-1};if(hoveredObject.current>=0){hoveredObject.current=-1;paint(doc);} }} />
               <canvas ref={outlineCanvasRef} className="cf-editor-outline" aria-hidden="true" />
               <div className="cf-editor-quicklayer"><canvas ref={quickOverlayRef} className="cf-editor-quickoverlay" aria-hidden="true" /></div>
+              {modifyOverlay&&cropScreen.w>0&&<WorkbenchMaskOverlay viewport={cropScreen} mask={modifyOverlay.mask} photo={modifyOverlay.photo} pending stage={{text:modifyOverlay.label}}/>}
               {(upscale||detailUpscale)&&doc&&canEdit&&authorized&&<QuickUpscaleLaunch busy={!!aiBusy||!!quickProgress} detail={!!detailUpscale} onRun={mode=>void quickUpscaleVisible(mode)}/>}
               {quickProgress&&<div className="cf-editor-quickhud"><Progress floating label={`Quick upscale ${quickScale}×`} value={Math.round(100*quickProgress.done/quickProgress.total)} detail={`Tile ${quickProgress.done} of ${quickProgress.total}${quickSkipped.length?` · ${quickSkipped.length} flat, only enlarged`:""}`} action={<IconButton label="Cancel quick upscale" onClick={()=>void cancelQuickUpscale()}><X size={14}/></IconButton>} /></div>}
-              {transforming&&layer&&cropScreen.w>0&&<TransformHandles box={{x:layer.x,y:layer.y,w:layer.w*layer.scale,h:layer.h*layer.scale,rotation:layer.rotation}} viewport={cropScreen} width={doc.width} height={doc.height}
-                onStart={startTransformDrag} onMove={moveTransformDrag} onEnd={()=>{transformDrag.current=null;}} onCancel={cancelTransformDrag} onNudge={nudgeTransform} onApply={()=>finishTransform(true)} onDiscard={()=>finishTransform(false)}/>}
+              {transforming&&xf.handles(cropScreen,doc.width,doc.height)}
               {mockup.editing&&layer?.mockup&&cropScreen.w>0&&<QuadHandles quad={layer.mockup.quad} viewport={cropScreen} width={doc.width} height={doc.height}
                 onStart={mockup.startDrag} onMove={mockup.moveDrag} onEnd={mockup.endDrag} onCancel={mockup.endDrag} onNudge={mockup.nudge} onApply={()=>finishMockup(true)} onDiscard={()=>finishMockup(false)}/>}
               {tool==="crop"&&cropScreen.w>0&&<CropHandles box={cropPreview??fullCrop(dims(doc))} viewport={cropScreen} width={doc.width} height={doc.height}
@@ -2652,7 +2653,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
                   ...(layer?.group?[{id:"group-settings",label:"Group settings…",onSelect:()=>setGroupSettingsId(layer.group!)}]:[]),
                   ...(layer&&!layer.smartObject?[{id:"smart-object",label:"Convert to smart object",onSelect:makeSmartObject}]:[]),
                   ...(layer?.smartObject?[{id:"edit-smart",label:"Edit smart object contents",onSelect:editSmartContents},{id:"raster-smart",label:"Rasterize smart object",onSelect:()=>apply(updateLayer(doc,layer.id,{smartObject:undefined}))}]:[]),
-                  ...(layer&&!layer.locks?.position&&layer.kind!=="adjust"&&canEdit&&authorized&&!aiBusy?[{id:"mockup-warp",label:"Mockup warp (perspective & surface)",onSelect:()=>void beginMockup()}]:[]),
+                  ...(layer&&!layer.locks?.position&&layer.kind!=="adjust"&&canEdit&&authorized&&!aiBusy?[{id:"free-transform",label:"Free transform (Ctrl+T)",onSelect:()=>void xf.begin("scale")},{id:"perspective",label:"Perspective",onSelect:()=>void xf.begin("perspective")},{id:"warp",label:"Warp",onSelect:()=>void xf.begin("warp")},{id:"mockup-warp",label:"Mockup warp (perspective & surface)",onSelect:()=>void beginMockup()}]:[]),
                   ...(layer?.mockup&&canEdit&&authorized&&!aiBusy?[{id:"clear-mockup",label:"Clear mockup warp",onSelect:()=>apply(updateLayer(doc,layer.id,{mockup:undefined}))}]:[]),
                   ...(layer?.mask ? [{ id: "apply-mask", label: "Apply mask to layer", onSelect: () => { const bm = getBitmap(layer.src); const k = bm && applyMaskToLayer(doc, layer, bm); if (k) { thumbs.current.clear(); setMaskEdit((m) => (m === layer.id ? null : m)); apply(updateLayer(doc, layer.id, { src: k, mask: undefined, maskOff: undefined })); } } }] : []),
                   { id: "visible", label: "Merge visible", onSelect: () => merge(true) },
@@ -2691,16 +2692,10 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
                     ))}
                     <IconButton label="Lock all" disabled={!layer} aria-pressed={!!layer?.locks?.transparent && !!layer?.locks?.paint && !!layer?.locks?.position} onClick={() => { if (!layer) return; const on = !(layer.locks?.transparent && layer.locks?.paint && layer.locks?.position); apply(updateLayer(doc, layer.id, { locks: { transparent: on, paint: on, position: on } })); }}><Lock size={12} /></IconButton>
                   </LabeledRow>
-                  <LayerList label="Layers" alt={altHeld}>{layerRows()}</LayerList>
+                  <LayerList label="Layers" alt={altHeld}>{layerRows()}<BackgroundRow doc={doc} apply={apply} applyLive={applyLive} /></LayerList>
                 </>
               ) : (
-                <LayerList label="Channels">
-                  <LayerRow name="RGB" thumb={channelThumbs.rgb ? <img src={channelThumbs.rgb} alt="" /> : undefined} visible={channels.r && channels.g && channels.b} selected={false} onSelect={() => {}} onToggle={() => setChannels((c) => { const on = !(c.r && c.g && c.b); return { ...c, r: on, g: on, b: on }; })} />
-                  <LayerRow name="Red" thumb={channelThumbs.r ? <img src={channelThumbs.r} alt="" /> : undefined} visible={channels.r} selected={false} onSelect={() => {}} onToggle={() => setChannels((c) => ({ ...c, r: !c.r }))} />
-                  <LayerRow name="Green" thumb={channelThumbs.g ? <img src={channelThumbs.g} alt="" /> : undefined} visible={channels.g} selected={false} onSelect={() => {}} onToggle={() => setChannels((c) => ({ ...c, g: !c.g }))} />
-                  <LayerRow name="Blue" thumb={channelThumbs.b ? <img src={channelThumbs.b} alt="" /> : undefined} visible={channels.b} selected={false} onSelect={() => {}} onToggle={() => setChannels((c) => ({ ...c, b: !c.b }))} />
-                  <LayerRow name="Alpha" thumb={channelThumbs.a ? <img src={channelThumbs.a} alt="" /> : undefined} visible={channels.a} selected={false} onSelect={() => {}} onToggle={() => setChannels((c) => ({ ...c, a: !c.a }))} />
-                </LayerList>
+                <LayerList label="Channels"><ChannelRows channels={channels} thumbs={channelThumbs} setChannels={setChannels} /></LayerList>
               )}
                 </DockPanel>
               );

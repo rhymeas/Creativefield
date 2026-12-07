@@ -6,22 +6,25 @@
         --comfy http://127.0.0.1:8188 [--token-file <path> | token in CREATIVEFIELD_WORKER_TOKEN]
         [--cwd <folder>] [--out <stdout log>] [--err <stderr log>] [--log <supervisor log>] -- <ComfyUI command ...>
 
-   - Starts the command and owns that process; restarts it when it exits, stops answering, or the app asks
+   - Starts the command and owns that process; restarts it when it exits, stops answering, holds a job that shows no
+     sign of life for 4 minutes (idle card and processor, silent log: a dead GPU job, machine-load.mjs), or the app asks
      (backoff 10 s / 30 s / 90 s, at most 3 restarts in 15 minutes, then it stops trying and says so).
    - Every HEARTBEAT_MS it reports to the app, outbound only (no open port needed at home). The token file is read
      again each time, so a token the app renews is picked up without a restart. On this computer the app writes
      .comfyfield/worker-tokens/<worker id>.token by itself.
    - Never matches error text: the app decides when a worker is broken and says so in the heartbeat answer. */
 import {spawn, execFile} from "node:child_process";
-import {readFileSync, existsSync, appendFileSync, mkdirSync, openSync, closeSync} from "node:fs";
+import {readFileSync, existsSync, appendFileSync, mkdirSync, openSync, closeSync, statSync} from "node:fs";
+import {machineLoad} from "./machine-load.mjs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
-import {initial, step} from "./supervisor-machine.mjs";
+import {JOB_HUNG_MS, initial, step} from "./supervisor-machine.mjs";
 import {HOLD_DAYS, HOLD_PRUNE_MS, outputFolder, pruneHolds} from "./hold-prune.mjs";
 import {lockFile, takeLock} from "./supervisor-lock.mjs";
 
 const HEARTBEAT_MS = Number(process.env.SUPERVISOR_HEARTBEAT_MS ?? 30_000);
 const PROBE_MS = Number(process.env.SUPERVISOR_PROBE_MS ?? 5_000);
+const WORK_MS = Number(process.env.SUPERVISOR_WORK_MS ?? 15_000);
 const VERSION = "1";
 
 export function parseArgs(argv) {
@@ -95,6 +98,22 @@ export function runSupervisor(options, deps = {}) {
     apply({type: "tick", now: now()});
   }
 
+  /* A job's sign of life (supervisor-machine.mjs "work"): the computer's load, or a new line in the worker's log. */
+  const load = deps.load ?? machineLoad(options.comfy), logSize = () => [options.out, options.err].reduce((sum, file) => {
+    try { return sum + (file ? statSync(file).size : 0); } catch { return sum; }
+  }, 0);
+  let lastLog = logSize();
+  async function work() {
+    if (state.phase !== "running") return;
+    let running = false;
+    try { running = ((await (await fetch(`${options.comfy}/queue`, {signal: AbortSignal.timeout(5_000)})).json()).queue_running ?? []).length > 0; } catch { return; }
+    const busy = await load(), size = logSize(), wrote = size !== lastLog, quiet = state.idleSince;
+    lastLog = size;
+    apply({type: "work", running, alive: busy === null ? null : busy || wrote, now: now()});
+    if (!quiet && state.idleSince) log(`[supervisor] the running job shows no sign of life (worker idle, log silent); restart in ${Math.round(JOB_HUNG_MS / 60_000)} minutes unless it moves`);
+    if (quiet && !state.idleSince && state.phase === "running") log(`[supervisor] the job moves again (${busy === null ? "load unknown" : busy ? "worker busy" : wrote ? "log output" : "nothing running"})`);
+  }
+
   async function beat() {
     const token = readToken(options);
     if (!token) { log(`[supervisor] no token at ${options.tokenFile}; heartbeat skipped`); return; }
@@ -120,7 +139,8 @@ export function runSupervisor(options, deps = {}) {
 
   start();
   prune();
-  timers.push(setInterval(() => void probe(), PROBE_MS), setInterval(() => void beat(), HEARTBEAT_MS), setInterval(prune, HOLD_PRUNE_MS));
+  timers.push(setInterval(() => void probe(), PROBE_MS), setInterval(() => void beat(), HEARTBEAT_MS), setInterval(prune, HOLD_PRUNE_MS),
+    setInterval(() => void work(), WORK_MS));
   void beat();
   return {
     state: () => state,

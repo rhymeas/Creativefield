@@ -14,6 +14,13 @@ export function MaterialShelf({workspaceId}:{workspaceId:string}){
     load();
     window.addEventListener("hashchange",onHash);
     return()=>{current=false;window.removeEventListener("hashchange",onHash);};},[workspaceId]);
+  const remove=(id:string)=>{
+    const before=materials;
+    setMaterials(list=>list.filter(m=>m.id!==id));
+    void fetch(`/api/v1${workspacePath(workspaceId,`elements/${id}`)}`,{method:"DELETE",credentials:"same-origin"})
+      .then(r=>{if(!r.ok&&r.status!==404)throw new Error("Could not remove material");})
+      .catch(()=>{setMaterials(before);});
+  };
   if(!materials.length)return null;
-  return <div className="cf-editor-materials"><MaterialTray items={materials.map(m=>materialTile(m,id=>assetUrl(workspaceId,id)))}/></div>;
+  return <div className="cf-editor-materials"><MaterialTray items={materials.map(m=>materialTile(m,id=>assetUrl(workspaceId,id)))} onRemove={remove}/></div>;
 }
