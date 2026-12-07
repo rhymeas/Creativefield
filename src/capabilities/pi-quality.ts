@@ -7,7 +7,7 @@
    looked like the draft enlarged, because only pi's own sampling run can feed its DWD decoder; a straight 2K pi draw
    changed the framing and Kip, so it was not the draft drawn again. pi redraws over its own, lighter sigmas from the
    ladder (redraw.engines["pi-h3"]): the shared ones painted raindrops onto a face on the tram motif.
-
+*/
 import type {ApiGraph} from "../workflow/build";
 import {finishSize, hdFinishScale, redrawSigmasFor} from "./finish-size";
 
