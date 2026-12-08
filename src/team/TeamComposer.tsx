@@ -14,9 +14,9 @@ import {isEffectClips,isObjectSwapWorkflow,isFlashVideoCreate,routeImageToVideoD
 import {endFrameFinishPair,isEndFrameVariant} from "./end-frame";
 import {videoCamera,videoImagePorts,videoManifest,videoRoute,videoRunBody} from "./video-request";
 import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from "react";
-import { acceptsFile, Button, DropStack, SegmentedTabs, UploadPair, useToast, Checkbox, TextField, Collapsible, GenerateButton, Meta, Notice, Panel, PromptField, Params, ParamButton, ReferenceTray, Row, Rule, Thumb, ToggleRow, Dialog, ShimmerText, LinkButton, PresetGrid, PresetCard, HowItWorks, useMediaEditor } from "../ds";
+import { ModelSelect, DurationPicker, acceptsFile, Button, DropStack, SegmentedTabs, UploadPair, useToast, Checkbox, TextField, Collapsible, GenerateButton, Meta, Notice, Panel, PromptField, Params, ParamButton, ReferenceTray, Row, Rule, Thumb, ToggleRow, Dialog, ShimmerText, LinkButton, PresetGrid, PresetCard, HowItWorks, useMediaEditor } from "../ds";
 import {readSweepFrames} from "../image/sweep-frames";
-import {Clock,Gauge,Images,RectangleHorizontal,Sparkles,Volume2,WandSparkles, Maximize2} from "lucide-react";
+import {Gauge,Images,RectangleHorizontal,Sparkles,Volume2,WandSparkles, Maximize2} from "lucide-react";
 import {countOptions,frameControls} from "../capabilities/frame-controls";
 import {VIDEO_REFRAME_ID} from "../capabilities/video-reframe";
 import {catalogueTitles} from "./job-queue";
@@ -30,7 +30,7 @@ import {plainProblem,plainReasons,workerBlocker} from "./problems";
 import {audienceOf,settingsLabel} from "./audience";
 import {TeamRuns} from "./TeamLibrary";
 import {effectGuide,effectPromptCopy} from "./effect-guides";
-import {TeamChoice,type TeamChoiceOption} from "./TeamChoice";
+import {TeamChoice,modelCardText,type TeamChoiceOption} from "./TeamChoice";
 import {assetMatchesPort} from "../capabilities/assets";
 import {readExampleFile} from "../ds/example-media";
 import {clearMaskForSource,isMaskedEdit,matchingMask} from "./masked-state";
@@ -45,7 +45,7 @@ import {finishRows,offersFinishChoice,planFinish} from "../capabilities/finish-s
 import {VIDEO_TIERS,currentTier,offersTiers,shapeLabel,shapeOf,shapes,tierById,tierControls,tierNote} from "../capabilities/video-tiers";
 import {FinishParams,useFinishChoice} from "./finish-params";
 import {WAN_ANIMATE_MAX_DESIRED_FRAMES} from "../capabilities/motion";
-import {reelForManifest,reelForSection} from "./reels";
+import {reelForManifest,reelForSection,cardLoop} from "./reels";
 import {CAMERA_MOVES,cameraMovePose,cameraPoseMove,supportsH3PromptCamera} from "./camera-route";
 import {CameraPoseField} from "../ds/CameraMovePicker";
 import {feedKind,feedScope} from "./media-feed";
@@ -261,6 +261,8 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
   const openJutsuFlash=isOpenJutsuFlash(manifest.id);
   const openJutsuClip=isOpenJutsuAdvanced(manifest.id)?assets.find(asset=>asset.id===draft.inputs.source_video):undefined;
   const referencePorts=manifest.inputs.filter(port=>port.type==="image"&&/reference/i.test(port.id));
+  const referenceTarget=!referencePorts.length&&manifest.referenceSibling?catalogue.find(m=>m.id===manifest.referenceSibling&&m.coverage.local==="implemented"):undefined;
+  const referenceTargetCount=referenceTarget?.inputs.filter(port=>port.type==="image"&&/reference/i.test(port.id)).length??0;
   const openReferencePorts=referencePorts.filter(port=>!draft.inputs[port.id]&&!draft.elementInputs[port.id]),emptyReference=openReferencePorts[0];
   const {sceneGuide,imagePorts}=videoImagePorts(manifest);
   const sceneGuideSelected=!!sceneGuide&&!!(draft.inputs[sceneGuide.id]||draft.elementInputs[sceneGuide.id]);
@@ -289,6 +291,8 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
   async function startWithAsset(target:CapabilityManifestV2,port:string,assetId:string){
     if(locked)return;
     const nextKey=draftKey(user.id,workspace.id,project.id,target.id),next=hyperflowImageHandoff(manifest,target,draft,readDraft(nextKey,target));
+    /* Pictures already chosen (start, end) come along when the target has the same slot (reference hand-off). */
+    for(const input of target.inputs)if(draft.inputs[input.id]&&!next.inputs[input.id])next.inputs[input.id]=draft.inputs[input.id];
     next.inputs[port]=assetId;
     // The video takes the start picture's shape, as when a picture is set on picture to video itself (followPicture).
     const shape=port==="start_image"?await pictureShape(assetUrl(workspace.id,assetId)):undefined,patch=shape?pictureShapeControls(target,next.controls,shape):undefined;
@@ -391,8 +395,8 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
   /* The steps on the made clip (Upscale, Smooth) add their own time; a video is at least a minute per second here. */
   const afterIds=afterSteps.map(step=>step.capabilityId).join(",");
   const usualKey=`${manifest.id}|${String(draft.controls.quality??"")}|${String(draft.controls.length??"")}|${afterIds}`;
-  useEffect(()=>{let current=true;setUsual(undefined);const q=new URLSearchParams({capabilityId:manifest.id,...(draft.controls.quality!=null?{quality:String(draft.controls.quality)}:{}),...(draft.controls.length!=null?{length:String(draft.controls.length)}:{}),...(afterIds?{after:afterIds}:{})});
-    void call<{estimate:{seconds:number}|null}>(workspacePath(workspace.id,`run-estimate?${q}`)).then(b=>{if(current&&b.estimate)setUsual(aboutTime(b.estimate.seconds));},()=>{});return()=>{current=false;};},[usualKey,workspace.id]);
+  useEffect(()=>{let current=true;const q=new URLSearchParams({capabilityId:manifest.id,...(draft.controls.quality!=null?{quality:String(draft.controls.quality)}:{}),...(draft.controls.length!=null?{length:String(draft.controls.length)}:{}),...(afterIds?{after:afterIds}:{})});
+    /* The last time stays until the new one is in (no blink), and the slider settles before we ask. */const wait=setTimeout(()=>void call<{estimate:{seconds:number}|null}>(workspacePath(workspace.id,`run-estimate?${q}`)).then(b=>{if(current)setUsual(b.estimate?aboutTime(b.estimate.seconds):undefined);},()=>{}),250);return()=>{current=false;clearTimeout(wait);};},[usualKey,workspace.id]);
   async function writeVideoPrompt(){
     const start=draft.inputs.start_image,end=draft.inputs.end_image,original=String(draft.controls.prompt??"");
     const referenceEntries=["reference_image","reference_image_2","reference_image_3"].flatMap((id,slot)=>{const assetId=draft.inputs[id]||draft.elementInputs[id]?.assetId;return assetId?[{slot,assetId}]:[];});
@@ -499,11 +503,13 @@ const advanced=advancedControls(manifest,motionRoute).filter(c=>c.id!==meshDetai
     {<GenerateButton disabled={!!busy} aria-disabled={!busy&&(!canQueue||(!pending&&(!ready||!valid)))} disabledReason={pending?undefined:[missing.length?`Add ${missing.map(p=>p.label.toLowerCase()).join(" and ")}.`:"",...errors].filter(Boolean).join(" ")||undefined} onClick={()=>{if(busy||!canQueue||(!pending&&(!ready||!valid))){if(!pending&&!ready)toast(blocker?.text??"This workflow cannot run here yet.");else if(!pending&&!valid)toast(missing[0]?`${missing[0].label}: select available shared ${missing[0].type} media.`:errors[0]??motionNotice??"This request is not ready yet.");return;}void queue();}} label={busy==="queue"?"Sending…":pending?"Check":make3d?"Generate Mesh":"Generate"} estimate={pending?undefined:usual}/>}
     {promptProblem&&<Notice priority={60} title="The prompt was not written" actions={<>{promptProblem.settings&&onWorkerSettings?<Button variant="secondary" onClick={onWorkerSettings}>Open Settings</Button>:<Button variant="secondary" disabled={locked} onClick={()=>void writeVideoPrompt()}>Try again</Button>}</>}>{promptProblem.text}</Notice>}
   </div>}>
-    <div className="cf-form"><TeamChoice variant="model" label="Model" display={threeD?(text3d?"Text to 3D":"Make 3D"):finish?.title??modelChoice?.title??manifest.title.split(" (")[0]} subtitle={threeD?manifest.title.split(" (")[0]:finish?.subtitle??modelChoice?.subtitle??manifest.title.split(" (")[1]?.replace(")","")??"Local ComfyUI"} video={reelForManifest(manifest.id)??reelForSection("video")} value={manifest.id} options={modelChoice?.options??workflowOptions} onChange={changeModel} disabled={locked||!!finish}/>{top}{memoryTight&&<Notice inline title="Low free memory, a run may wait to start"/>}
+    <div className="cf-form"><ModelSelect {...modelCardText(threeD?(text3d?"Text to 3D":"Make 3D"):finish?.title??modelChoice?.title??manifest.title.split(" (")[0],threeD?manifest.title.split(" (")[0]:finish?.subtitle??modelChoice?.subtitle??manifest.title.split(" (")[1]?.replace(")","")??"Local ComfyUI")} video={cardLoop(manifest.id,manifest.title)??reelForManifest(manifest.id)??reelForSection("video")} value={manifest.id} options={(modelChoice?.options??workflowOptions).map(o=>o.note?{...o,label:o.note,note:o.label}:o)} onChange={changeModel} disabled={locked||!!finish}/>{top}{memoryTight&&<Notice inline title="Low free memory, a run may wait to start"/>}
       <fieldset disabled={locked} className="cf-fieldset">
         {imageTarget&&<TeamMediaInput projectId={project.id} onLoadMore={assetCursor?()=>void moreAssets():undefined} loadingMore={loadingAssets} loadMoreError={assetPageError} workspace={workspace.id} label="Start image" type="image" accept="image/png,image/jpeg,image/webp" file={null} selected={undefined} options={assets.filter(asset=>asset.media_type==="image")} disabled={locked} canUpload={workspace.role!=="viewer"} onSelect={id=>{if(id)void startWithAsset(imageTarget,"start_image",id);}} onFile={file=>{if(file)void startWith(imageTarget,"start_image",file);}} onUpload={()=>{}}/>}
         {framePorts.length===2&&<UploadPair>{framePorts.map(port=>mediaZone(port))}</UploadPair>}
         {manifest.inputs.filter(port=>port!==sceneGuide&&!referencePorts.includes(port)&&!(framePorts.length===2&&framePorts.includes(port))).map(port=>mediaZone(port))}
+        {referenceTarget&&referenceTargetCount>0&&<ReferenceTray label="References" max={referenceTargetCount} disabled={locked} onAssetDrop={id=>void startWithAsset(referenceTarget,"reference_image",id)} onFilesDrop={files=>{if(files[0])void startWith(referenceTarget,"reference_image",files[0]);}}
+          addSlot={<TeamMediaInput tile projectId={project.id} workspace={workspace.id} label="Add" type="image" accept="image/png,image/jpeg,image/webp" hint={`Switches to ${referenceTarget.title}`} file={null} selected={undefined} options={assets.filter(asset=>asset.media_type==="image")} onLoadMore={assetCursor?()=>void moreAssets():undefined} loadingMore={loadingAssets} loadMoreError={assetPageError} disabled={locked} canUpload={workspace.role!=="viewer"} onSelect={id=>{if(id)void startWithAsset(referenceTarget,"reference_image",id);}} onFile={file=>{if(file)void startWith(referenceTarget,"reference_image",file);}} onUpload={()=>{}}/>}>{null}</ReferenceTray>}
         {referencePorts.length>0&&<div onDragStart={event=>addKnownAssetDragType(event.dataTransfer,assets)}><ReferenceTray label={referencePorts.length===1?referencePorts[0].label:"References"} max={referencePorts.length} disabled={locked||!emptyReference} onAssetDrop={emptyReference?id=>void dropReferenceAsset(emptyReference,id):undefined} onExampleDrop={emptyReference?path=>dropReferenceExample(emptyReference,path):undefined} onFilesDrop={openReferencePorts.length?files=>dropReferenceFiles(openReferencePorts,files):undefined} addSlot={emptyReference?mediaZone(emptyReference,true):undefined}>{referencePorts.map(port=>{const asset=assets.find(a=>a.id===draft.inputs[port.id]),element=draft.elementInputs[port.id],assetId=asset?.id??element?.assetId;return assetId?<Thumb key={port.id} label={port.label} src={assetUrl(workspace.id,assetId)} onActivate={!locked&&manifest.controls.some(c=>c.id==="prompt")?()=>mentionImage(port.id):undefined} onRemove={!locked?()=>{invalidateReferenceDrop(referenceDropEpoch);setInput(port.id,"");setElementInput(port.id,"");}:undefined} dragData={{type:"application/x-comfyfield-asset",value:assetId}}/>:null;})}</ReferenceTray></div>}
         {referenceIssue&&<Notice inline title="Check character references">{referenceIssue}</Notice>}
         {sceneGuide&&<Collapsible title={sceneGuideSelected?"Scene guide added":"Scene guide (optional)"} open={sceneGuideSelected||undefined}>
@@ -520,7 +526,7 @@ const advanced=advancedControls(manifest,motionRoute).filter(c=>c.id!==meshDetai
         {manifest.controls.filter(c=>c.id==="motion_prompt"&&!motionRoute).map(c=><div key={c.id}>{controlField(c)}</div>)}
         {(size||qualityOptions.length>0||lengthControl||aspect||count||openJutsuClip)&&<Params>
           {size?<ParamButton disabled={locked} title={openJutsuFlash?"Resolution":"Size"} icon={<Maximize2 size={16}/>} label={sizeLabel(size.id,draft.controls[size.id]??size.default)} value={String(draft.controls[size.id]??size.default)} onChange={v=>changeControl(size.id,size.options?.find(o=>String(o)===v)??v)} options={(size.options??[]).map(o=>({value:String(o),label:sizeLabel(size.id,o)}))}/>:tiered?<ParamButton disabled={locked} title="Size" icon={<Maximize2 size={16}/>} label={shapeNow?shapeLabel(shapeNow[1]):"Choose size"} value={shapeNow?.[0]??""} options={shapes(manifest).map(([key,shape])=>({value:key,label:shapeLabel(shape)}))} onChange={pickShape}/>:qualityOptions.length>0?<ParamButton disabled={locked} title="Size" icon={<Maximize2 size={16}/>} label={quality?.label??"Choose size"} value={selectedResolution} options={qualityOptions} onChange={id=>{if(locked)return;const selected=manifest.resolutions![id];setDraft(d=>({...d,controls:{...d.controls,width:selected.width,height:selected.height}}));}}/>:null}
-          {lengthControl&&<ParamButton disabled={locked} title="Duration" icon={<Clock size={16}/>} label={lengthLabel(Number(draft.controls[lengthControl.id]??lengthControl.default))} value={Number(draft.controls[lengthControl.id]??lengthControl.default)} onChange={v=>changeControl(lengthControl.id,Number(v))} options={lengthOptions}/>}
+          {lengthControl&&<DurationPicker disabled={locked} value={Number(draft.controls[lengthControl.id]??lengthControl.default)} min={lengthControl.min??1} max={lengthControl.max??10} step={lengthControl.step??1} stops={lengthControl.options?.length?lengthOptions.map(o=>o.value):undefined} format={lengthLabel} onChange={v=>changeControl(lengthControl.id,v)}/>}
           {aspect&&<ParamButton<string|number> disabled={locked} title="Aspect ratio" icon={<RectangleHorizontal size={16}/>} label={String(draft.controls[aspect.id]??aspect.default??aspect.options![0])} value={(draft.controls[aspect.id]??aspect.default??aspect.options![0]) as string|number} onChange={v=>changeControl(aspect.id,v)} options={aspect.options!.map(o=>({value:o as string|number,label:String(o)}))}/>}
           {count&&<ParamButton<number> disabled={locked} title="Images" icon={<Images size={16}/>} label={`${Number(draft.controls[count.id]??count.default??count.min)} ${Number(draft.controls[count.id]??count.default??count.min)===1?"image":"images"}`} value={Number(draft.controls[count.id]??count.default??count.min)} onChange={v=>changeControl(count.id,Number(v))} options={countOptions(count).map(n=>({value:n,label:String(n)}))}/>}
           {openJutsuClip&&<OpenJutsuSourceSettings key={openJutsuClip.id} asset={openJutsuClip} workspace={workspace} project={project} call={call} disabled={locked||!!files.source_video}

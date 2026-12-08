@@ -34,3 +34,5 @@ export {MaterialTray,type MaterialTile} from "./MaterialTray";
 export {HoverPreview,HOVER_PREVIEW_DELAY_MS,type HoverPreviewItem} from "./HoverPreview";
 export {placeTag,useHoverTags,HOVER_TAG_DELAY_MS,type TagPlace} from "./hover-tag";
 export {ModelStage,type ModelStageSize} from "./ModelStage";
+export {ModelSelect,type ModelSelectOption} from "./model-select";
+export {DurationPicker,durationTicks} from "./duration-picker";

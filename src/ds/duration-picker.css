@@ -1,0 +1,46 @@
+/* DurationPicker (duration-picker.tsx): the duration button and its slider card above it. */
+.ds-duration { position: relative; }
+.ds-duration > .ds-param { width: 100%; }
+.ds-duration[data-open] > .ds-param { background: var(--surface-control-hover); border-color: var(--line-hairline); }
+.ds-duration__card {
+  /* Placed by the component (fixed, in a portal) above its button, up to 320px and inside the panel it sits in. */
+  z-index: 100; width: calc(300px * var(--ui-scale)); box-sizing: border-box;
+  display: flex; flex-direction: column; gap: var(--space-1);
+  padding: var(--space-4); border-radius: var(--radius-xl);
+  background: var(--surface-control); border: 1px solid var(--line-hairline); box-shadow: var(--shadow-pop);
+  transform-origin: bottom left;
+  animation: ds-pop var(--dur-med) var(--ease-spring);
+}
+.ds-duration__label { font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--text-secondary); }
+.ds-duration__value { font-size: var(--text-md); line-height: var(--lh-md); font-weight: var(--weight-medium); color: var(--text-primary); font-variant-numeric: tabular-nums; }
+/* The slider block: a quiet frame that lights in the accent while it has focus. */
+.ds-duration__field {
+  margin-top: var(--space-2); padding: var(--space-2) var(--space-2) var(--space-1);
+  border-radius: var(--radius-md); border: 1px solid transparent;
+  transition: border-color var(--dur-fast) var(--ease);
+}
+.ds-duration__field:focus-within { border-color: var(--accent); }
+.ds-duration__track {
+  position: relative; height: calc(36px * var(--ui-scale)); border-radius: var(--radius-xs);
+  background: var(--surface-tool-control); cursor: ew-resize; touch-action: none; overflow: hidden; outline: none;
+}
+.ds-duration__fill {
+  position: absolute; inset: 0 auto 0 0; background: var(--line-hover);
+  transition: width var(--dur-med) var(--ease-spring);
+}
+.ds-duration__thumb {
+  position: absolute; top: 25%; bottom: 25%; width: 3px; margin-left: -1.5px; border-radius: var(--radius-full);
+  background: var(--accent); transition: left var(--dur-med) var(--ease-spring), transform var(--dur-fast) var(--ease);
+}
+/* Dragging: the fill and thumb follow the pointer 1:1 (no lag); the thumb grows a little while held. */
+.ds-duration__track[data-dragging] .ds-duration__fill, .ds-duration__track[data-dragging] .ds-duration__thumb { transition: none; }
+.ds-duration__track[data-dragging] .ds-duration__thumb { transform: scaleY(1.25); }
+.ds-duration__fill, .ds-duration__thumb { will-change: width, left; }
+.ds-duration__ticks { position: relative; height: var(--lh-xs); margin-top: var(--space-2); font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.ds-duration__ticks span { position: absolute; transform: translateX(-50%); }
+.ds-duration__ticks span:first-child { transform: none; }
+.ds-duration__ticks span:last-child { transform: translateX(-100%); }
+@media (prefers-reduced-motion: reduce) {
+  .ds-duration__card { animation: none; }
+  .ds-duration__fill, .ds-duration__thumb, .ds-duration__field { transition: none; }
+}

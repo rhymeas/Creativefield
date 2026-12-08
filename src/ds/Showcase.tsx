@@ -12,7 +12,7 @@ import { DockStack } from "./DockStack";
 import {ModelStage} from "./ModelStage";
 import {JobQueueMenu} from "./JobQueueMenu";
 import {CropHandles} from "./CropHandles";
-import {MeshDemo,QuadDemo,TransformDemo} from "./showcase-transform";
+import {MeshDemo,QuadDemo,TransformDemo} from "./showcase-transform"; import {DurationDemo,ModelSelectDemo} from "./showcase-studio";
 import {KeyframeOptions,KeyframeSegment,KeyframeStrip,PanelCrumb} from "./KeyframeStrip";
 import {ShotFrame} from "./ShotFrame";
 import {MosaicGrid,MosaicTile,mosaicAccent} from "./MosaicGrid";
@@ -66,10 +66,10 @@ import {
   GlassButton,
   Graph,
   HistoryItem,
-  ModelCard,
   FrameStrip,
   DayRail,
   Hero,
+  ModelCard,
   ModelOption,
   Node,
   ShimmerText,
@@ -298,7 +298,6 @@ export default function Showcase() {
       <IconButton label="Full view"><Maximize2 size={14} /></IconButton>
     </>
   );
-  const [dur, setDur] = useState(5);
   const [prompt, setPrompt] = useState("");
   const [referencePrompt,setReferencePrompt]=useState("Replace the person with @Image 1.");
   const [dialog, setDialog] = useState(false);
@@ -1037,6 +1036,7 @@ export default function Showcase() {
             </AmbientReelProvider>
           </Block>
           <ModelCard title="Wan 2.1" subtitle="Image to video · 14B · 480p" video="/reels/wan22-flf-14b.mp4" onChange={() => {}} />
+          <ModelSelectDemo />
           <UploadSlot label="Upload media" hint="Image, video or audio" accept="image/*" kinds={["image", "video", "audio"]} onFile={() => {}} />
           <UploadSlot label="Audio take preview" hint="Demonstration tone" accept="audio/wav" kinds={["audio"]} previewKind="audio" preview="/reels/ds-audio-demo.wav" compact onFile={()=>{}}/>
           <ThumbGrid label="Audio asset example"><Thumb audio label="Audio take" onSelect={()=>{}}/></ThumbGrid>
@@ -1047,7 +1047,7 @@ export default function Showcase() {
           <Params>
             {/* Rule 37: Size and Length, side by side above the Advanced row on every video and image tool. */}
             <ParamButton title="Size" icon={<Maximize2 size={16} />} label="720p" value="b" onChange={() => {}} options={[{ value: "a", label: "480p" }, { value: "b", label: "720p" }, { value: "c", label: "900p" }]} />
-            <ParamButton title="Duration" icon={<Clock size={16} />} label={`${dur}s`} value={dur} onChange={setDur} options={[3, 4, 5].map((v) => ({ value: v, label: `${v} seconds` }))} />
+            <DurationDemo />
           </Params>
           <Row subtle label="Seed" icon={<Dices size={16} color="var(--text-secondary)" />} trailing={<Tag>Random</Tag>} options={[{ value: "r", label: "Random" }]} value="r" onChange={() => {}} />
         </div>

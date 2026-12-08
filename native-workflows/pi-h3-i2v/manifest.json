@@ -6,6 +6,7 @@
   "category": "i2v",
   "engine": "pi-h3",
   "graphBuilder": "pi_picture_v1",
+  "referenceSibling": "hyperflow-h3-flash-i2v",
   "description": "Bring a picture to life as a video with sound in four steps. pi-H3 starts on your picture exactly, keeps faces and skin as they are, and creates your take locally on your computer.",
   "inputs": [
     {

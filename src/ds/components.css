@@ -1657,7 +1657,7 @@ button.ds-thumb__art:disabled { opacity: 0.45; cursor: not-allowed; }
 .ds-resulttile[data-hover-open] { cursor: zoom-in; }
 .ds-resulttile > video { object-fit: contain; background: #000; }
 .ds-resulttile[data-develop] { min-height: calc(180px * var(--ui-scale)); width: 100%; } /* with only overlay content it would shrink to 0 wide in its centred parent, hiding the progress */
-.ds-generate__estimate { margin-left: var(--space-1); font-size: var(--text-2xs); font-weight: inherit; opacity: .6; font-variant-numeric: tabular-nums; }
+.ds-generate__word { position: relative; } .ds-generate__estimate { position: absolute; left: 100%; top: 50%; transform: translateY(-50%); margin-left: var(--space-2); font-size: var(--text-2xs); font-weight: inherit; opacity: .6; font-variant-numeric: tabular-nums; animation: ds-generate-time var(--dur-med) var(--ease); } @keyframes ds-generate-time { from { opacity: 0; } to { opacity: .6; } } /* The word stays put; only the time beside it changes, with a soft fade. */
 .ds-contactsheet__status { display: flex; flex-direction: column; gap: 4px; }
 
 /* â”€â”€ Trim timeline â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */

@@ -1306,8 +1306,7 @@ export function GenerateButton({
   const button=(
     <button type="button" className={cx("ds-generate", inline && "ds-generate--inline", className)} {...rest} onClick={(event)=>{if(glitter&&!off&&!busy)emitGlitter(event.currentTarget,glitter);onClick?.(event);}}>
       {busy ? <SparkleLoader size="sm" /> : <Sparkles size={14} />}
-      {busy ? <ShimmerText>{label ?? "Generating"}</ShimmerText> : (label ?? "Generate")}
-      {!busy && estimate && <span className="ds-generate__estimate">{estimate}</span>}
+      {busy ? <ShimmerText>{label ?? "Generating"}</ShimmerText> : <span className="ds-generate__word">{label ?? "Generate"}{estimate && <span key={String(estimate)} className="ds-generate__estimate">{estimate}</span>}</span>}
     </button>
   );
   return off&&disabledReason&&!busy?<span className="ds-generate-wrap">{button}<span className="ds-generate__reason">{disabledReason}</span></span>:button;
@@ -1839,9 +1838,8 @@ export function MediaPickerDialog({ open, title, onClose, items, selected, onPic
   );
 }
 
-export function ThumbGrid({ children, label, compact }: { children: ReactNode; label: string; /** Small tiles in one scrolling row (a quick pick under a field). */ compact?: boolean }) {
-  const [density] = useDensity();
-  return <div className={cx("ds-thumbgrid", compact && "ds-thumbgrid--compact")} role="group" aria-label={label} style={{ ["--cols" as string]: densityColumns(density, gridItemCount(children)) }}><MediaSequence>{children}</MediaSequence></div>;
+export function ThumbGrid({ children, label, compact, columns = 3 }: { children: ReactNode; label: string; /** Small tiles in one scrolling row (a quick pick under a field). */ compact?: boolean; /** Pictures per row (fewer when there are fewer). A pick grid keeps its own count; the page's density setting is for result grids only. */ columns?: number }) {
+  return <div className={cx("ds-thumbgrid", compact && "ds-thumbgrid--compact")} role="group" aria-label={label} style={{ ["--cols" as string]: Math.min(columns, Math.max(1, gridItemCount(children))) }}><MediaSequence>{children}</MediaSequence></div>;
 }
 
 /* Tooltip lives with the hover name tags (one placement, one arrow): ./hover-tag.tsx. */

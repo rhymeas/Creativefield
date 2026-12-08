@@ -1,0 +1,52 @@
+/* ModelSelect (model-select.tsx): the studio card, the model row under it and its dropdown. */
+.ds-modelselect { position: relative; display: flex; flex-direction: column; gap: var(--space-2); }
+.ds-modelrow {
+  width: 100%; display: flex; align-items: center; gap: var(--space-3);
+  padding: var(--space-3); border-radius: var(--radius-2xl); text-align: left;
+  background: var(--surface-control); border: 1px solid transparent;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.ds-modelrow:not(:disabled):hover, .ds-modelselect[data-open] .ds-modelrow { background: var(--surface-control-hover); border-color: var(--line-hairline); }
+.ds-modelrow:not(:disabled):active { transform: scale(0.99); }
+.ds-modelrow:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+.ds-modelrow:disabled { cursor: default; }
+.ds-modelrow__logo {
+  flex: none; width: var(--control-h); height: var(--control-h); display: grid; place-items: center;
+  border-radius: var(--radius-md); background: var(--surface-tool-control);
+}
+.ds-modelrow__logo--sm { width: calc(var(--control-h) * 0.8); height: calc(var(--control-h) * 0.8); border-radius: var(--radius-xs); }
+/* The model's mark fills its square as the logo: readable letters, not the tiny chip mark. */
+.ds-modelrow__logo .ds-modelmark > i { min-width: 0; height: auto; padding: 0; background: none; color: var(--text-primary); font-size: var(--text-sm); letter-spacing: 0.04em; }
+.ds-modelrow__logo--sm .ds-modelmark > i { font-size: var(--text-2xs); color: var(--text-secondary); }
+.ds-modelmenu__item[aria-selected="true"] .ds-modelmark > i { color: var(--accent); }
+.ds-modelrow__copy { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.ds-modelrow__label { font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-modelrow__name { font-size: var(--text-md); line-height: var(--lh-md); font-weight: var(--weight-medium); color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-modelrow__chev { flex: none; color: var(--text-secondary); transition: transform var(--dur-med) var(--ease), color var(--dur-fast) var(--ease); }
+.ds-modelrow:hover .ds-modelrow__chev { color: var(--text-primary); }
+.ds-modelselect[data-open] .ds-modelrow__chev { transform: rotate(90deg); }
+
+/* The dropdown opens under the row, over the panel, and grows out of the row. */
+.ds-modelmenu {
+  position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + var(--space-1));
+  max-height: min(60vh, calc(420px * var(--ui-scale))); overflow-y: auto;
+  display: flex; flex-direction: column; gap: 2px;
+  padding: calc(6px * var(--ui-scale)); border-radius: var(--radius-lg);
+  background: var(--surface-control); border: 1px solid var(--line-hairline); box-shadow: var(--shadow-pop);
+  transform-origin: top center;
+  animation: ds-pop var(--dur-med) var(--ease-spring);
+}
+.ds-modelmenu__item {
+  width: 100%; display: flex; align-items: center; gap: var(--space-3);
+  padding: var(--space-2); border-radius: var(--radius-sm); text-align: left;
+  transition: background var(--dur-fast) var(--ease);
+}
+.ds-modelmenu__item:hover, .ds-modelmenu__item:focus-visible { background: var(--surface-control-hover); outline: none; }
+.ds-modelmenu__item:disabled { opacity: 0.55; cursor: not-allowed; }
+.ds-modelmenu__name { font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: var(--weight-medium); color: var(--text-primary); }
+.ds-modelmenu__item[aria-selected="true"] .ds-modelmenu__name { color: var(--accent); }
+.ds-modelmenu__footer { display: flex; justify-content: center; padding-top: var(--space-1); }
+@media (prefers-reduced-motion: reduce) {
+  .ds-modelmenu { animation: none; }
+  .ds-modelrow, .ds-modelrow__chev { transition: none; }
+}

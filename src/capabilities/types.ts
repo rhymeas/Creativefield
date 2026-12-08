@@ -231,6 +231,9 @@ export type CapabilityManifestV2 = {
   /** The picture-to-video workflow that takes over when a start picture is added to this text-to-video one
    *  (Create Video hand-off, storyboard stills). */
   imageSibling?: string;
+  /** The workflow that takes over when reference pictures are added to this one, which has none of its own
+   *  (Create Video shows its References tray here and hands the draft over on the first reference). */
+  referenceSibling?: string;
   /** Draft sizes come from the one video ladder (native-workflows/video-tiers.json, video-tiers.ts withLadderSizes). */
   videoLadder?: true;
   /** A draft keeps its sampled latents on the worker and a 2K from it redraws them instead of sampling again

@@ -198,6 +198,7 @@ Live reference: run `npm run dev` and open `http://localhost:5173/#ds`.
 | `UnderlineTabs` | Modes at the top of the control panel |
 | `SegmentedTabs` | Canvas views (History / How it works, List / Grid) |
 | `Panel` | Left control column; `footer` holds the generate button |
+| `ModelSelect` | A studio's card plus its Model row (logo, name, chevron); the model list drops down under the row, never a centred dialog |
 | `ModelCard`, `GlassButton` | Current model with artwork; buttons over media |
 | `AmbientReel`, `AmbientReelProvider` | Decorative muted video behind model cards, panels, empty stages and the rail; reduced-motion safe |
 | `ContactSheet` | Clean canvas contact sheet for a batch with optional human-readable shot labels and PNG download |
@@ -226,7 +227,8 @@ Live reference: run `npm run dev` and open `http://localhost:5173/#ds`.
 | `Rule` | The one hairline between two zones of a screen or panel; screens never draw their own divider |
 | `PromptField` (`compact`), `ToolChip` | Text fields with inline tools |
 | `Row` (default and `subtle`) | Full-width selects (model, seed) |
-| `Params` + `ParamButton` | Three compact selects in a row (duration, ratio, resolution) |
+| `Params` + `ParamButton` | Three compact selects in a row (ratio, resolution) |
+| `DurationPicker` | The duration button in `Params`: a card above it with the total and a slider (drag, arrows, ticks) |
 | `GenerateButton` | The one primary action; `cost` says what the run makes (`81 fr`, `1 img`, `4 s`), `disabledReason` says what is missing, and `busy` swaps the sparkle for the loader |
 | `Button`, `IconButton` | Secondary actions |
 | `Canvas`, `Slider` | Right workspace and its toolbar |
@@ -261,3 +263,6 @@ The Keyframes options show the active model's available quality levels and a sou
 Full View browses the current collection with Left and Right. Keep the visible collection's order and stop at its edges. Crop, annotation, text input and any dialog above Full View retain their keyboard controls.
 
 Storyboard: a scene-cut creator. The shot strip is the film; the side panel shows only the selected shot (workflow, picture, prompt, size and duration) and Render film. A text-only shot gets its picture through `ShotFrame` in place of a picture input. Film-wide output (worker, size, FPS, audio, cuts or fades) is one Film settings dialog. No bulk title lists, idea planners, contact sheets or explainer sections in the panel.
+
+90. **Pick a model in place, set time on a slider.** A studio names its model in the `ModelSelect` row under its card: the model's logo, a quiet "Model" label, the name and a chevron. A click drops the list open right under the row (logo, name, what it does, status); it never opens a centred dialog. Duration is a `DurationPicker`: one button whose card shows the total in large type and a slider with its ticks. Menus and cards fade and slide in over `--dur-med` with `--ease` and stay still under reduced motion.
+91. **Density is for result grids, pickers keep three.** The title line's density setting (items per row) changes only page result grids (Library, runs, history). A `ThumbGrid` (pickers such as Library, reference and character lists) shows three per row on every page, so a one-per-row page never turns a picker into a stack of huge pictures; pass `columns` only where a different count is designed.

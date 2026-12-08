@@ -67,7 +67,7 @@ export function draftPromptForHandoff(manifest:CapabilityManifestV2,draft:Draft,
 }
 /** Keep compatible settings when adding a start image changes the HyperFlow graph. */
 export function hyperflowImageHandoff(source:CapabilityManifestV2,target:CapabilityManifestV2,current:Draft,next:Draft):Draft {
-  const sibling=source.imageSibling===target.id||source.id==="hyperflow-h3-flash-t2v"&&target.id==="hyperflow-h3-flash-i2v";
+  const sibling=source.imageSibling===target.id||source.referenceSibling===target.id||source.id==="hyperflow-h3-flash-t2v"&&target.id==="hyperflow-h3-flash-i2v";
   return sibling?carrySettings(source,target,current,next):next;
 }
 /** Picking another model keeps what the person chose: the prompt, length, seed, quality tier (Draft 480p stays Draft 480p),
