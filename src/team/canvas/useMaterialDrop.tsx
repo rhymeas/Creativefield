@@ -146,8 +146,8 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
       });
       reading.current.set(assetId,made);
       if(!quiet){
-        const activeRead=made;
-        foregroundRead.current=activeRead.finally(()=>{if(foregroundRead.current===activeRead)foregroundRead.current=null;});
+        const held:Promise<unknown>=made.finally(()=>{if(foregroundRead.current===held)foregroundRead.current=null;});
+        foregroundRead.current=held;
       }
     }else if(!quiet&&reads[assetId]?.state!=="ready"&&!analyzing[assetId]){
       const startedAt=startHint(assetId);
@@ -218,10 +218,18 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
   };
 
   const warm=()=>{if(canParts)warmParts(context);};
-  const prime=(items:readonly MediaItem[])=>{if(!canParts)return;warmParts(context);if(items.length)prefetch(items.slice(0,1));};
+  /** Stage the part model and read these pictures in the background, in the order given (nearest first): called when a
+   *  board opens (the pictures in view), when a picture is selected, and when the material tray is reached. */
+  const prime=(items:readonly MediaItem[])=>{if(!canParts)return;warmParts(context);if(items.length)prefetch(items);};
   function coldProbe(target:MediaItem,pu:number,pv:number){
     coldProbing.current.add(target.assetId);
     const startedAt=startHint(target.assetId);
+    /* The picture under the pointer goes first: background reads wait for it (the part finder is one lane; a read of
+       another picture beside it made the lit part take 2.6 s instead of about 1 s, 2026-12-07). */
+    let probeDone:()=>void=()=>undefined;
+    const probe=new Promise<void>(resolve=>{probeDone=resolve;});
+    const held:Promise<unknown>=probe.finally(()=>{if(foregroundRead.current===held)foregroundRead.current=null;});
+    foregroundRead.current=held;
     void (async()=>{
       try{
         const cached=await loadPartMap(target.assetId);
@@ -249,6 +257,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
       }finally{
         coldProbing.current.delete(target.assetId);
         coldProbed.current.add(target.assetId);
+        probeDone();
       }
     })();
   }

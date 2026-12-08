@@ -7,6 +7,7 @@ import {Children,useEffect,useLayoutEffect,useRef,useState,type DragEvent,type P
 import {Folder,Info,Minus,Pause,Play,Plus,Send,X} from "lucide-react";
 import {Badge,Button,IconButton,Meta,ShimmerText,SparkleLoader,Tooltip,emitGlitter} from "./components";
 import {toWorld,wheelIntent,zoomAt,type WorkbenchView} from "./workbench-view";
+import {handleStageDrop} from "./workbench-drop";
 import {WrapDots} from "./WrapDots";
 
 const cx=(...names:(string|false|null|undefined)[])=>names.filter(Boolean).join(" ");
@@ -89,9 +90,7 @@ export function WorkbenchStage({view,onView,children,overlay,label,onBackgroundP
     onPointerDown={event=>{if(event.target===event.currentTarget||(event.target as HTMLElement).dataset.wbBackground!==undefined)onBackgroundPointerDown?.(event,toWorld(latest.current,local(event)));}}
     onContextMenu={event=>{event.preventDefault();if(!panMoved.current)onContextMenuAt?.(event);}}
     onDragOver={event=>{if(onDropFiles||onDropAsset){event.preventDefault();setOver(true);onDragAt?.(dropPoint(event));}}} onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null)){setOver(false);onDragAt?.(null);}}}
-    onDrop={event=>{event.preventDefault();setOver(false);onDragAt?.(null);const files=[...event.dataTransfer.files];
-      if(files.length)onDropFiles?.(files,dropPoint(event));
-      else{try{const data=JSON.parse(event.dataTransfer.getData("application/json")||"null");if(data?.type==="asset"&&typeof data.value==="string")onDropAsset?.(data.value,dropPoint(event),{material:typeof data.material==="string"?data.material:undefined});}catch{/* not ours */}}}}>
+    onDrop={event=>{event.preventDefault();setOver(false);handleStageDrop(event.dataTransfer,dropPoint(event),{onDropFiles,onDropAsset,onDragAt});}}>
     <div ref={worldRef} className="ds-wb__world" data-wb-background="" style={{transform:`translate(${shown.x}px,${shown.y}px) scale(${shown.zoom})`,["--wb-zoom" as string]:shown.zoom}}>{children}</div>
     {overlay}
   </div>;
@@ -472,7 +471,7 @@ export function WorkbenchMarquee({x,y,w,h}:{x:number;y:number;w:number;h:number}
 export function WorkbenchMaskOverlay({mask,label,at,pending,fill=true,actions,dim,photo,stage,viewport}:{mask?:string;label?:string;/** Where the chip sits, 0..1 of the frame. */at?:{x:number;y:number};
   /** Working on the part: a dot glitter wrapped around the part (WrapDots) and a light rise over it, bottom to top. */pending?:boolean;
   /** The picture under the part: its shading bends the wrapped glitter over rims and creases. */photo?:string;/** False: only the chip (nothing to light here). */fill?:boolean;
-  /** The rest of the picture darkens a little (a part waiting for Apply). */dim?:boolean;
+  /** The rest of the picture darkens (a part waiting for Apply; a drop's placeholder, so it never reads as a copy of the picture). */dim?:boolean;
   /** Buttons in the middle of the picture (a dropped material's Apply and Cancel); they take clicks, the rest does not. */actions?:ReactNode;
   /** While it works: what it is doing now, in words, at the bottom of the picture; Cancel shows on hover. */stage?:{text:string;onCancel?:()=>void};
   /** Optional viewport rect (in stage CSS pixels) when sitting inside an editor stage rather than filling a frame. */viewport?:{x:number;y:number;w:number;h:number}}){

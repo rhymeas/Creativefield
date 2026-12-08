@@ -104,7 +104,8 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
   /* Material drop: carry a picture or a file onto a part of another picture (useMaterialDrop.tsx). */
   const drop=useMaterialDrop({board,change,ready,workers,call,workspaceId:workspace.id,projectId:project.id,boardId,onError:message=>setError(message)});
   activeDropRunsRef.current=useMemo(()=>new Set(drop.waiting.map(w=>w.runId).filter((id):id is string=>!!id)),[drop.waiting]);
-  useEffect(()=>{if(!drop.canParts)return;const t=setTimeout(()=>drop.warm(),400);return()=>clearTimeout(t);},[drop.canParts,boardId]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* A board that opens has the pictures in view read (nearest the middle first, up to 8), so a material carried later lights its part at once. */
+  useEffect(()=>{if(!drop.canParts||!board)return;const t=setTimeout(()=>drop.prime(picturesInView(centre()).slice(0,8)),400);return()=>clearTimeout(t);},[drop.canParts,boardId,!!board]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Copy (Ctrl+C): kept for this tab; Paste (Ctrl+V) puts it at the pointer on a board of the same project. */
   const copySelection=(ids:readonly string[])=>{if(board)clipboard={projectId:project.id,clip:copyItems(board,ids)};};
   const pointerAt=useRef<{x:number;y:number}|null>(null);
@@ -115,6 +116,7 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
   const pictureAt=(at:{x:number;y:number})=>board?[...board.items].reverse().find((i):i is MediaItem=>isMedia(i)&&i.kind==="image"&&!hidden.has(i.id)&&at.x>=i.x&&at.x<=i.x+i.w&&at.y>=i.y&&at.y<=i.y+i.h):undefined;
   const stage=useRef<HTMLDivElement>(null);
   const [view,setView]=useState<WorkbenchView>({x:120,y:120,zoom:1}),[selected,setSelected]=useState<string[]>([]),[drag,setDrag]=useState<Drag|null>(null);
+  useEffect(()=>{const one=selected.length===1&&board?itemById(board,selected[0]):undefined;if(isMedia(one)&&one.kind==="image")drop.prime([one]);},[selected]); // eslint-disable-line react-hooks/exhaustive-deps -- a selected picture is read ahead of a material drop
   /* The … menu of a selection: where it opens and for which items. */
   const [more,setMore]=useState<{x:number;y:number;ids:string[]}|null>(null);
   const [tipOpen,setTipOpen]=useState(()=>{try{return !localStorage.getItem(TIP_KEY);}catch{return false;}});
@@ -814,7 +816,7 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
         onPointerDown={canEdit&&ghost.runId&&!ghost.runId.startsWith("drop:")&&!isStarting(ghost.runId)?event=>{if(event.button!==0||(event.target as HTMLElement).closest("button,a"))return;event.stopPropagation();const id=ghostId(ghost.runId!);setSelected(old=>event.shiftKey?old.includes(id)?old.filter(x=>x!==id):[...old,id]:[id]);setMenu(null);
           /* A placeholder moves like a picture; the result lands where it was put. */
           if(!event.shiftKey){captureRects();const p=world(event);checkpoint();setDrag({kind:"spot",runId:ghost.runId!,grab:{x:p.x-ghost.x,y:p.y-ghost.y}});}}:undefined}>{(()=>{const made=ghost.runId?dropGhosts.get(ghost.runId):undefined,liveRun=ghost.runId&&!made?runsById.get(ghost.runId):undefined;
-            return made?<><WorkbenchMedia kind="image" src={pictureSrc(url(made.owner),ghost.w*view.zoom,window.devicePixelRatio||1)} label="Generating"/><WorkbenchMaskOverlay mask={made.mask} photo={url(made.owner)} pending stage={{text:dropStageText(made.stage),onCancel:()=>drop.stop(made.id)}}/></>
+            return made?<><WorkbenchMedia kind="image" src={pictureSrc(url(made.owner),ghost.w*view.zoom,window.devicePixelRatio||1)} label="Generating"/><WorkbenchMaskOverlay mask={made.mask} photo={url(made.owner)} pending dim stage={{text:dropStageText(made.stage),onCancel:()=>drop.stop(made.id)}}/></>
               :liveRun?<RunDevelop workspaceId={workspace.id} run={liveRun} onCancel={canEdit?()=>removeSelection([ghostId(liveRun.id)]):undefined}/>
               :<ResultSlot status={<SparkleLoader size="sm" label="Generating"/>}><ShimmerText>Generating</ShimmerText></ResultSlot>;})()}</WorkbenchFrame>)}
       {visible.map(item=>{
