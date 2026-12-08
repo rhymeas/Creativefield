@@ -1730,7 +1730,7 @@ button.ds-thumb__art:disabled { opacity: 0.45; cursor: not-allowed; }
 .ds-toolbar > .ds-search { flex: 0 1 calc(var(--panel-w) * 1.3); margin-right: var(--space-4); }
 
 /* â”€â”€ Density control and viewer â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
-.ds-viewer { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: var(--pad-page); background: var(--surface-overlay); backdrop-filter: blur(8px); animation: ds-fade var(--dur-med) var(--ease); }
+.ds-viewer { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: var(--pad-page); background: var(--surface-overlay); backdrop-filter: blur(8px); animation: ds-generate-time var(--dur-med) var(--ease); } @keyframes ds-generate-time { from { opacity: 0; } to { opacity: .6; } }
 .ds-viewer { gap: var(--gap-block); flex-direction: column; }
 .ds-viewer__panel { flex: none; max-width: 100%; align-self: center; display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-2); border-radius: var(--radius-xl); background: var(--surface-panel); }
 .ds-viewer__title { font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: var(--weight-medium); color: var(--text-primary); overflow-wrap: anywhere; }
