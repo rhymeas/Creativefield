@@ -1,6 +1,7 @@
 import type {CapabilityManifestV2,Readiness,ReadinessState} from "../capabilities/types";
 import {isEffectClips,isObjectSwapWorkflow,isOpenJutsuSingleSwap} from "../capabilities/tasks";
 import {capabilityReadiness} from "../capabilities/readiness";
+import {inventoryWhileRestarting} from "../capabilities/worker-restart-wait";
 import {capabilitySurface as surfaceOf} from "../capabilities/surfaces";
 import {VIDEO_TIERS,currentTier,offersTiers,tierById,tierControls} from "../capabilities/video-tiers";
 import type {Worker} from "./api";
@@ -15,7 +16,9 @@ export function workerReadiness(manifest:CapabilityManifestV2,worker:Worker,now=
   // The server stopped sending runs to it (server/worker-breaker.ts): offline, with the reason and what to do.
   if(worker.breaker&&(worker.breaker.state==="broken"||worker.breaker.state==="unreachable"))return {state:"offline" as const,reasons:[worker.breaker.reason??"This worker is not taking runs right now."],missing:[]};
   if(blocked.canSubmit===false)return {state:"credentials_required" as const,reasons:[/free tier/i.test(blocked.submitBlockedReason??"")?"Your Comfy plan can't run jobs from CreativeField: Comfy allows API keys on paid plans only. Upgrade your Comfy plan to render here.":blocked.submitBlockedReason??"This Comfy Cloud plan does not allow runs from other apps."],missing:[]};
-  return capabilityReadiness(manifest,route,{...inventory,online:worker.enabled&&fresh&&inventory.online},presetId);
+  // Being started again (worker-restart-wait.ts): judged on its last probe; a run for it waits instead of being refused.
+  const restarting=fresh?inventoryWhileRestarting(worker as Parameters<typeof inventoryWhileRestarting>[0],now):undefined;
+  return capabilityReadiness(manifest,route,restarting??{...inventory,online:worker.enabled&&fresh&&inventory.online},presetId);
 }
 /** A worker's health beyond online and offline: the server's breaker and the worker's supervisor
  *  (server/worker-breaker.ts, server/worker-heartbeat.ts). Undefined while there is nothing more to say. */
@@ -57,6 +60,8 @@ export async function refreshWorkerInventory(
 }
 /** What a job is doing, in one or two calm words (user 2026-12-05: "softer… like Checking"). The one list for every
  *  job status: the feed, the Jobs menu, the image screen and the running tile (develop-state.ts). */
+/** A pending run that waits, and why (develop-state.ts, JobQueueIndicator.tsx). */
+export const runWaitLabel={memory:"Making room",worker:"Starting up"} as const;
 export const runLabel:Record<string,string>={pending:"Getting ready",submitting:"Sending",submission_unknown:"Checking",queued:"Waiting",running:"Working",succeeded:"Done",failed:"Failed",cancel_requested:"Stopping",canceled:"Cancelled"};
 export function activeRun(state:string){return ["pending","submitting","submission_unknown","queued","running","cancel_requested"].includes(state);}
 export type ElementInputBinding={elementId:string;assetId:string};

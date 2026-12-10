@@ -37,7 +37,11 @@ async function creativeFieldAt(port) {
     return response.ok && (await response.json()).status === "ready";
   } catch { return false; }
 }
+/* The desktop shell (desktop/main.mjs) runs this script as a child with a message channel: it gets the address
+   instead of a browser tab, and asks for a clean stop with {type: "quit"}. */
+const tellShell = (message) => { if (process.send) process.send(message); };
 function openBrowser(target) {
+  tellShell({ type: "ready", url: target });
   if (process.env.COMFYFIELD_NO_BROWSER) return;
   if (process.platform === "win32") {
     const command = process.env.ComSpec ?? "cmd.exe";
@@ -50,7 +54,8 @@ function openBrowser(target) {
 /** The app and its node editor need two ports side by side. Returns false when CreativeField already runs there. */
 async function choosePort() {
   if (await portFree(serverPort) && await portFree(serverPort + 1)) return true;
-  if (await creativeFieldAt(serverPort)) return false;
+  // The desktop shell always runs its own copy: another CreativeField on that port belongs to a different folder.
+  if (!process.send && await creativeFieldAt(serverPort)) return false;
   for (let candidate = serverPort + 2; candidate < serverPort + 40; candidate += 2) {
     if (await portFree(candidate) && await portFree(candidate + 1)) {
       console.log(`[start] Port ${serverPort} is used by another program, so CreativeField uses ${candidate} this time.`);
@@ -81,6 +86,23 @@ function run(command, args) {
     child.on("error", reject);
     child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`${command} exited with ${code}`))));
   });
+}
+
+/* Force-closing the desktop app (End task) makes Windows end every process the app started, this script and
+   its clean-up helper included; only the database survives, because it is started outside that group. The
+   watchdog is started outside the group the same way, waits for this script to disappear and then stops the
+   database and unloads the workers. Other systems have no such group: a detached helper is enough there. */
+function startWatchdog(dbPort) {
+  const script = path.join(projectRoot, "scripts", "shutdown-cleanup.mjs");
+  const args = [script, "--home", homeDir, "--pg-dir", pgDataDir, "--pg-port", String(dbPort), "--watch-pid", String(process.pid)];
+  try {
+    if (process.platform !== "win32") { spawn(process.execPath, args, { cwd: projectRoot, detached: true, stdio: "ignore" }).unref(); return; }
+    const quoted = [process.execPath, ...args].map((part) => `"${part}"`).join(" ");
+    const commandLine = `cmd.exe /d /c "set ELECTRON_RUN_AS_NODE=1&& ${quoted}"`;
+    spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+      "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=$env:CF_WATCHDOG; CurrentDirectory=$env:CF_WATCHDOG_CWD} | Out-Null"],
+      { stdio: "ignore", windowsHide: true, env: { ...process.env, CF_WATCHDOG: commandLine, CF_WATCHDOG_CWD: projectRoot } }).unref();
+  } catch { /* without a watchdog a force-close leaves the database running; the next start takes it over */ }
 }
 
 export const SERVER_RESTART_LIMIT = 3;
@@ -251,6 +273,11 @@ async function main() {
   process.on("SIGTERM", () => void shutdown(0, { unloadWorkers: true }));
   process.on("SIGHUP", () => void shutdown(0, { detachCleanup: true }));
   process.on("SIGBREAK", () => void shutdown(0, { detachCleanup: true }));
+  // The shell asks for a clean stop; a shell that vanished (crash, End task) must not leave the database and
+  // the workers running, so a lost channel cleans up from a detached helper.
+  process.on("message", (message) => { if (message?.type === "quit") void shutdown(0, { unloadWorkers: true }); });
+  if (process.send) startWatchdog(dbPort);
+  if (process.send) process.on("disconnect", () => void shutdown(0, { detachCleanup: true }));
 
   function spawnServer() {
     const child = spawn(process.execPath, ["--env-file", envPath, "--import", "tsx", "server/main.ts"], {
@@ -302,6 +329,7 @@ async function main() {
     console.log(`[start] CreativeField is ready at ${appUrl()}`);
     openBrowser(appUrl());
   } else {
+    tellShell({ type: "failed", reason: "CreativeField did not answer within a minute. Start it again; if it keeps happening, restart the computer." });
     console.error("[start] Server did not become healthy within 60 seconds.");
     await shutdown(1);
   }
@@ -310,6 +338,7 @@ async function main() {
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   try { await main(); }
   catch (error) {
+    tellShell({ type: "failed", reason: error.message });
     console.error(`
 [start] CreativeField could not start: ${error.message}`);
     console.error("[start] Still stuck? Open an issue at https://github.com/rhymeas/Creativefield/issues and paste the lines above.");

@@ -1,0 +1,503 @@
+{
+  "1": {
+    "inputs": {
+      "unet_name": "ideogram_4.6_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "UNETLoader"
+    }
+  },
+  "2": {
+    "inputs": {
+      "clip_name": "qwen3vl_8b_int8_convrot.safetensors",
+      "type": "ideogram4",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "CLIPLoader"
+    }
+  },
+  "3": {
+    "inputs": {
+      "vae_name": "flux2-vae.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "VAELoader"
+    }
+  },
+  "4": {
+    "inputs": {
+      "lora_name": "qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors",
+      "strength_model": 0,
+      "strength_clip": 1,
+      "model": [
+        "1",
+        0
+      ],
+      "clip": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "LoraLoader",
+    "_meta": {
+      "title": "Magic prompt LoRA (text encoder only)"
+    }
+  },
+  "5": {
+    "inputs": {
+      "value": ""
+    },
+    "class_type": "PrimitiveStringMultiline",
+    "_meta": {
+      "title": "String (User Prompt)"
+    }
+  },
+  "6": {
+    "inputs": {
+      "value": false
+    },
+    "class_type": "PrimitiveBoolean",
+    "_meta": {
+      "title": "Improve prompt (magic prompt on/off)"
+    }
+  },
+  "7": {
+    "inputs": {
+      "prompt": [
+        "5",
+        0
+      ],
+      "seed": 42,
+      "max_length": 8192,
+      "temperature": 0.7,
+      "top_k": 20,
+      "top_p": 0.8,
+      "clip": [
+        "4",
+        1
+      ],
+      "images.image1": [
+        "54",
+        0
+      ],
+      "width": [
+        "60",
+        0
+      ],
+      "height": [
+        "60",
+        1
+      ],
+      "images.image2": [
+        "72",
+        0
+      ],
+      "images.image3": [
+        "74",
+        0
+      ],
+      "images.image4": [
+        "76",
+        0
+      ]
+    },
+    "class_type": "Ideogram46MagicPrompt",
+    "_meta": {
+      "title": "Ideogram 4.6 Magic Prompt"
+    }
+  },
+  "8": {
+    "inputs": {
+      "switch": [
+        "6",
+        0
+      ],
+      "on_false": [
+        "5",
+        0
+      ],
+      "on_true": [
+        "7",
+        0
+      ]
+    },
+    "class_type": "ComfySwitchNode",
+    "_meta": {
+      "title": "If/Else Switch (magic prompt on/off)"
+    }
+  },
+  "9": {
+    "inputs": {
+      "text": [
+        "52",
+        0
+      ],
+      "clip": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "CLIP Text Encode (no LoRA)"
+    }
+  },
+  "10": {
+    "inputs": {
+      "sampler_name": "euler"
+    },
+    "class_type": "KSamplerSelect",
+    "_meta": {
+      "title": "KSamplerSelect"
+    }
+  },
+  "11": {
+    "inputs": {
+      "noise_seed": 42
+    },
+    "class_type": "RandomNoise",
+    "_meta": {
+      "title": "RandomNoise"
+    }
+  },
+  "12": {
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "conditioning": [
+        "59",
+        0
+      ]
+    },
+    "class_type": "BasicGuider",
+    "_meta": {
+      "title": "BasicGuider"
+    }
+  },
+  "13": {
+    "inputs": {
+      "noise": [
+        "11",
+        0
+      ],
+      "guider": [
+        "12",
+        0
+      ],
+      "sampler": [
+        "10",
+        0
+      ],
+      "sigmas": [
+        "15",
+        0
+      ],
+      "latent_image": [
+        "59",
+        2
+      ]
+    },
+    "class_type": "SamplerCustomAdvanced",
+    "_meta": {
+      "title": "SamplerCustomAdvanced"
+    }
+  },
+  "14": {
+    "inputs": {
+      "samples": [
+        "13",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAEDecode"
+    }
+  },
+  "15": {
+    "inputs": {
+      "steps": 12,
+      "width": [
+        "60",
+        0
+      ],
+      "height": [
+        "60",
+        1
+      ],
+      "mu": 1.25,
+      "std": 2.25,
+      "alpha": 0.25
+    },
+    "class_type": "Ideogram4Scheduler",
+    "_meta": {
+      "title": "Ideogram4Scheduler"
+    }
+  },
+  "18": {
+    "inputs": {
+      "filename_prefix": "ComfyField/ideogram46-edit",
+      "images": [
+        "61",
+        0
+      ]
+    },
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "SaveImage"
+    }
+  },
+  "52": {
+    "inputs": {
+      "source": [
+        "8",
+        0
+      ]
+    },
+    "class_type": "PreviewAny",
+    "_meta": {
+      "title": "Preview as Text (caption)"
+    }
+  },
+  "54": {
+    "inputs": {
+      "resize_type": "scale total pixels",
+      "resize_type.megapixels": 2,
+      "scale_method": "lanczos",
+      "input": [
+        "55",
+        0
+      ]
+    },
+    "class_type": "ResizeImageMaskNode",
+    "_meta": {
+      "title": "Resize source (Size)"
+    }
+  },
+  "55": {
+    "inputs": {
+      "image": "source.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "Load Image (source)"
+    }
+  },
+  "56": {
+    "inputs": {
+      "resize_type": "stretch to multiple",
+      "resize_type.multiple": 32,
+      "scale_method": "lanczos",
+      "input": [
+        "54",
+        0
+      ]
+    },
+    "class_type": "ResizeImageMaskNode",
+    "_meta": {
+      "title": "ResizeImageMaskNode"
+    }
+  },
+  "59": {
+    "inputs": {
+      "resolution": "keep resolution",
+      "positive": [
+        "9",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ],
+      "images.image0": [
+        "56",
+        0
+      ],
+      "images.image1": [
+        "72",
+        0
+      ],
+      "images.image2": [
+        "74",
+        0
+      ],
+      "images.image3": [
+        "76",
+        0
+      ]
+    },
+    "class_type": "ReferenceMultiLatent",
+    "_meta": {
+      "title": "ReferenceMultiLatent"
+    }
+  },
+  "60": {
+    "inputs": {
+      "image": [
+        "56",
+        0
+      ]
+    },
+    "class_type": "GetImageSize",
+    "_meta": {
+      "title": "GetImageSize"
+    }
+  },
+  "61": {
+    "inputs": {
+      "change_threshold": 15,
+      "blur": 8,
+      "feather": 60,
+      "shade_match": true,
+      "image": [
+        "14",
+        0
+      ],
+      "reference": [
+        "54",
+        0
+      ]
+    },
+    "class_type": "Ideogram46Snapback",
+    "_meta": {
+      "title": "Ideogram46Snapback"
+    }
+  },
+  "71": {
+    "inputs": {
+      "image": "reference.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "Load Image (reference 1)"
+    }
+  },
+  "77": {
+    "inputs": {
+      "resize_type": "scale total pixels",
+      "resize_type.megapixels": 1,
+      "scale_method": "lanczos",
+      "input": [
+        "71",
+        0
+      ]
+    },
+    "class_type": "ResizeImageMaskNode",
+    "_meta": {
+      "title": "Resize reference 1 (1 MP)"
+    }
+  },
+  "72": {
+    "inputs": {
+      "resize_type": "stretch to multiple",
+      "resize_type.multiple": 32,
+      "scale_method": "lanczos",
+      "input": [
+        "77",
+        0
+      ]
+    },
+    "class_type": "ResizeImageMaskNode",
+    "_meta": {
+      "title": "Resize reference 1 (multiple of 32)"
+    }
+  },
+  "73": {
+    "inputs": {
+      "image": "reference.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "Load Image (reference 2)"
+    }
+  },
+  "78": {
+    "inputs": {
+      "resize_type": "scale total pixels",
+      "resize_type.megapixels": 1,
+      "scale_method": "lanczos",
+      "input": [
+        "73",
+        0
+      ]
+    },
+    "class_type": "ResizeImageMaskNode",
+    "_meta": {
+      "title": "Resize reference 2 (1 MP)"
+    }
+  },
+  "74": {
+    "inputs": {
+      "resize_type": "stretch to multiple",
+      "resize_type.multiple": 32,
+      "scale_method": "lanczos",
+      "input": [
+        "78",
+        0
+      ]
+    },
+    "class_type": "ResizeImageMaskNode",
+    "_meta": {
+      "title": "Resize reference 2 (multiple of 32)"
+    }
+  },
+  "75": {
+    "inputs": {
+      "image": "reference.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "Load Image (reference 3)"
+    }
+  },
+  "79": {
+    "inputs": {
+      "resize_type": "scale total pixels",
+      "resize_type.megapixels": 1,
+      "scale_method": "lanczos",
+      "input": [
+        "75",
+        0
+      ]
+    },
+    "class_type": "ResizeImageMaskNode",
+    "_meta": {
+      "title": "Resize reference 3 (1 MP)"
+    }
+  },
+  "76": {
+    "inputs": {
+      "resize_type": "stretch to multiple",
+      "resize_type.multiple": 32,
+      "scale_method": "lanczos",
+      "input": [
+        "79",
+        0
+      ]
+    },
+    "class_type": "ResizeImageMaskNode",
+    "_meta": {
+      "title": "Resize reference 3 (multiple of 32)"
+    }
+  },
+  "90": {
+    "class_type": "PrimitiveBoolean",
+    "inputs": {
+      "value": true
+    },
+    "_meta": {
+      "title": "Sharpen small faces (read by the app server after the run, server/face-refine-later.ts)"
+    }
+  }
+}

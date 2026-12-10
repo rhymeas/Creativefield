@@ -190,10 +190,18 @@ function parseArgs(argv) {
     else if (flag === "--pg-dir") out.pgDir = argv[++i];
     else if (flag === "--pg-port") out.pgPort = Number(argv[++i]);
     else if (flag === "--server-pid") out.serverPid = Number(argv[++i]);
+    else if (flag === "--watch-pid") out.watchPid = Number(argv[++i]);
   }
   return out;
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  await runShutdownCleanup(parseArgs(process.argv.slice(2))).catch(() => process.exit(1));
+  const options = parseArgs(process.argv.slice(2));
+  // Watchdog mode (desktop shell): wait until the starter is gone, then clean up whatever it left behind.
+  // A clean stop leaves nothing, so this then finds no database to stop.
+  if (Number.isInteger(options.watchPid) && options.watchPid > 0) {
+    while (defaultAlive(options.watchPid)) await new Promise((resolve) => setTimeout(resolve, 2000));
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+  }
+  await runShutdownCleanup(options).catch(() => process.exit(1));
 }

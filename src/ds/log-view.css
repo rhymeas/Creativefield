@@ -1,0 +1,10 @@
+/* LogView (LogView.tsx): a log's lines in the mono face at L3 size, on the page surface with a hairline, like
+   CodeLine; it scrolls inside its own box and wraps long lines. Kept out of components.css (line limit). */
+.ds-logview {
+  margin: 0; min-height: 160px; max-height: min(60vh, 520px); overflow: auto;
+  padding: var(--space-3) var(--space-4); border-radius: var(--radius-lg);
+  background: var(--surface-page); border: 1px solid var(--line-hairline);
+  font-family: var(--font-mono); font-size: var(--text-2xs); line-height: var(--lh-2xs); color: var(--text-secondary);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.ds-logview:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }

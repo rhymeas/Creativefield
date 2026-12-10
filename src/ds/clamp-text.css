@@ -1,0 +1,4 @@
+/* ClampText quiet (components.tsx): a description or a reason at L3 size and colour; in a dialog's full text it reads
+   as body text again. Kept out of components.css, which is over the line limit. */
+.ds-clamp--quiet { font-size: var(--text-2xs); line-height: var(--lh-2xs); color: var(--text-meta); }
+.ds-dialog__body .ds-clamp--quiet { font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--text-secondary); }

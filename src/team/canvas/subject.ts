@@ -5,6 +5,7 @@
  *  picture. Without a ready cut-out model the picture is used as it is. */
 import {assetUrl,postRun,workspacePath,type Call,type Run} from "../api";
 import {composerReadyWorker} from "../state";
+import {RUN_POLL_MS} from "../run-poll";
 import {blockModel,pictureRunBodies} from "./blocks";
 import {uploadAsset} from "./boards-api";
 import type {MediaItem} from "./board";
@@ -52,7 +53,7 @@ export async function subjectForMesh(assetId:string,context:Pick<PipelineContext
   if(!model||!workerId)return assetId;
   /* Filed in the Library only, so the chat or board does not show the in-between cut-out as a result of its own. */
   const [body]=pictureRunBodies("cutout",[input],model,{projectId:context.projectId,workerId,idempotencyKey:crypto.randomUUID(),threadId:"",seed:0});
-  const done=await waitForRun(context.call,context.workspaceId,await postRun(context.call,context.workspaceId,{...body,threadId:undefined}),2000);
+  const done=await waitForRun(context.call,context.workspaceId,await postRun(context.call,context.workspaceId,{...body,threadId:undefined}),RUN_POLL_MS);
   if(done.state!=="succeeded"||!done.output_ids[0])throw new Error("The subject could not be cut out of the picture, so no 3D model was started.");
   const file=await flatten(assetUrl(context.workspaceId,done.output_ids[0]));
   if(!file)throw new Error("No subject was found in the picture, so no 3D model was started.");

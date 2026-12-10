@@ -1,6 +1,7 @@
 import {isOpenJutsuAdvanced,isOpenJutsuFlash,openJutsuReferenceIssue,openJutsuSceneGuideIssue} from "../capabilities/openjutsu-advanced";
 import {SourceCredit,WorkflowDescription} from "./workflow-info";
 import {InstallNotice,type InstallJob} from "./InstallNotice";
+import {useInstallJob} from "./InstallProgress";
 import {TeamMediaInput} from "./TeamMediaInput";
 import {pictureShapeControls} from "./picture-format";
 import {imageReaderName,promptStep} from "./prompt-steps";
@@ -154,7 +155,8 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
      (server/model-install.ts). The plan gives the size for the button; the job is followed while it runs. */
   const installWorker=user.localSingleUser&&!user.guest&&workspace.role==="admin"?(worker??workers.find(w=>w.enabled&&w.inventory?.online&&/^http:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(w.origin))):undefined;
   const [installPlan,setInstallPlan]=useState<{bytes:number;files:number;manual:string[]}>();
-  const [installJob,setInstallJob]=useState<InstallJob>();
+  /* The job is followed by the shared hook (InstallProgress.tsx); finished, the ComfyUI that got the files is checked again. */
+  const {job:installJob,setJob:setInstallJob,stop:stopInstall}=useInstallJob(call,workspace.id,!!installWorker,()=>onQueued());
   const needsFiles=!!readiness.missing?.length&&readiness.state!=="ready";
   useEffect(()=>{
     setInstallPlan(undefined);
@@ -164,21 +166,6 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
     return()=>{live=false;};
   },[installWorker?.id,executionManifest.id,needsFiles,readiness.missing?.length]);
   const installing=installJob&&installJob.capabilityId===executionManifest.id?installJob:undefined;
-  useEffect(()=>{
-    if(!installWorker)return;
-    let live=true,timer:ReturnType<typeof setTimeout>|undefined;
-    const poll=async()=>{
-      const next=await call<InstallJob|{state:"idle"}>(workspacePath(workspace.id,"install"),"GET").catch(()=>undefined);
-      if(!live)return;
-      if(next&&next.state!=="idle"){
-        setInstallJob(next as InstallJob);
-        if(next.state==="done"){await call(workspacePath(workspace.id,`workers/${installWorker.id}/probe`),"POST").catch(()=>{});onQueued();}
-        if(next.state==="installing"||next.state==="restarting")timer=setTimeout(()=>void poll(),2000);
-      }
-    };
-    void poll();
-    return()=>{live=false;if(timer)clearTimeout(timer);};
-  },[installWorker?.id,installJob?.state]);
   async function startInstall(){
     if(!installWorker)return;
     setError("");
@@ -489,7 +476,7 @@ const advanced=advancedControls(manifest,motionRoute).filter(c=>c.id!==meshDetai
       {make3d&&port.type==="image"&&!referenceSlot&&!!draft.inputs[port.id]&&<Meta>Front</Meta>}{make3d&&filesOver&&port.type==="image"&&!referenceSlot&&<span className="cf-make3d-stack"><DropStack label="Front"/></span>}{trimInput?.role===port.id&&<TrimToFit workspace={workspace} project={project} call={call} assetId={trimInput.assetId} maxSeconds={port.id==="motion_video"&&motionRoute?MOTION_MAX_CLIP_SECONDS:undefined} open onClose={()=>setTrimInput(null)} onTrimmed={id=>{setFiles(old=>({...old,[port.id]:null}));setInput(port.id,id);onQueued();}}/>}</div>;
   }
   return <div className="cf-production"><WorkflowDescription title={finish?.title??manifest.title}>{workflowInfo??<><Meta>{manifest.description}</Meta>{masked&&<MaskHowItWorks/>}{guide&&<HowItWorks compact title={guide.summary} lead="" steps={guide.steps.map(step=>({icon:<WandSparkles size={16}/>,...step}))}/>}<SourceCredit credit={manifest.credit}/></>}</WorkflowDescription><div className="cf-make3d-drop" onDragEnter={make3d?fileDragEnter:undefined} onDragLeave={make3d?fileDragLeave:undefined} onDrop={make3d?fileDrop:undefined}><Panel card={threeD} footer={<div className="cf-form">
-    {installing&&installing.state!=="done"?<InstallNotice job={installing} onStop={()=>void call(workspacePath(workspace.id,"install/stop"),"POST").then(()=>setInstallJob(j=>j&&{...j,state:"stopped"}))} onRetry={()=>void startInstall()} onCheck={()=>{if(installWorker)void call(workspacePath(workspace.id,`workers/${installWorker.id}/probe`),"POST").finally(onQueued);}}/>
+    {installing&&installing.state!=="done"?<InstallNotice job={installing} onStop={stopInstall} onRetry={()=>void startInstall()} onCheck={()=>void call(workspacePath(workspace.id,`workers/${installing.workerId}/probe`),"POST").finally(onQueued)}/>
       :blocker&&<Notice consequence priority={35} title={blocker.title} actions={blockerAction()} details={blocker.details}>{blocker.text}</Notice>}
     {masked&&requirements&&requirements.state!=="ready"&&<Notice priority={40} title="Installation required" actions={<Button variant="secondary" disabled={locked} onClick={()=>{if(onModels)onModels();else onQueued();}}>Open Models</Button>} details={requirements.missing.join("\n")}>{requirements.missing.join(", ")}. Models shows which files are missing and how to add them{requirements.instructions?`; ${requirements.instructions}`:""}</Notice>}
     {!canQueue&&(workspace.role==="viewer"

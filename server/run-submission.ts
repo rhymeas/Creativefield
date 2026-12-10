@@ -8,6 +8,8 @@ import type {CapabilityBundle,Invocation,WorkerInventory} from "../src/capabilit
 import {compileLocal} from "../src/capabilities/compile";
 import {readShot,SUBMIT_WAIT_MS} from "./prompt-interpreter";
 import {capabilityReadiness} from "../src/capabilities/readiness";
+import {inventoryWhileRestarting} from "../src/capabilities/worker-restart-wait";
+import {isWorkerStoppedOnPurpose} from "./app-shutdown";
 import {HttpError} from "./auth";
 import {admitFinishChain,finishesAfter,firstStepControls,routeFinishSteps} from "./finish-chain";
 import {probeVideo} from "./media";
@@ -92,6 +94,8 @@ export async function prepareInvocation(client:PoolClient,catalogue:CapabilityBu
   }else if(body.tracking)throw new HttpError(400,"Tracking input is not supported by this workflow");
   const inventory:WorkerInventory=structuredClone(worker.inventory??{online:false,nodes:[],models:[],credentials:[]});
   if(!worker.checked_at||Date.now()-new Date(worker.checked_at).getTime()>5*60*1000)inventory.online=false;
+  const restarting=isWorkerStoppedOnPurpose(worker.origin)?undefined:inventoryWhileRestarting({...worker,inventory},Date.now());
+  if(restarting)Object.assign(inventory,restarting);  // being started again: checked against its last probe, the run waits (worker-restart-wait.ts)
   const readiness=capabilityReadiness(bundle.manifest,body.routeId,inventory,body.presetId);
   if(readiness.state!=="ready")throw new HttpError(422,readiness.reasons.join(" "));
   const resolved=await resolveRunInputs(client,bundle.manifest,workspaceId,body.projectId,body.inputs,body.elementInputs);
@@ -188,6 +192,8 @@ export async function prepareInvocation(client:PoolClient,catalogue:CapabilityBu
   /* A HyperFlow draft keeps its latents on the worker; a 2K asked from a draft (fromDraftRun) redraws them when they fit. */
   const keptDraft=await keptDraftFor({client,workspaceId,manifest:bundle.manifest,request:{fromDraftRun:body.fromDraftRun,workerId:body.workerId},invocation,inventory,workerBase:`${worker.origin}${worker.api_prefix??""}`});
   if(keptDraft)invocation.keptDraft=keptDraft;
+  /* A model without a mask input gets a crop and is pasted back by the app (src/image/crop-edit.ts); the stitch route reads this. */
+  if(bundle.manifest.mask==="crop")invocation.cropEdit=true;
   if(fpsPrepare)invocation.fpsPrepare=fpsPrepare.snapshot;
   if(cleanSource)invocation.cleanSource=cleanSource.snapshot;
   if(bundle.manifest.posePreviewContract){if(!store)throw new HttpError(422,"Pose preview requires stored driving frames");invocation.posePreviewSnapshot=await admitPosePreview(client,bundle.manifest,assets,workspaceId,body.projectId,store);}

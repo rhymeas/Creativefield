@@ -22,6 +22,7 @@ import {z} from "zod";
 import {HttpError, member} from "./auth";
 import {workerBreaker} from "./worker-breaker";
 import {noteHeartbeat, pendingRestart} from "./worker-supervised";
+import {homePath} from "./paths";
 
 export const WRITE_EVERY_MS = 10_000;
 export const STALE_MS = 2 * 60_000;
@@ -39,7 +40,7 @@ export async function issueHeartbeatToken(pool: Pool, workspaceId: string, worke
 }
 
 /** On this computer, every local worker gets a token file the supervisor reads by itself (no copying of secrets). */
-export const tokenFolder = () => path.resolve(process.env.COMFYFIELD_HOME?.trim() || ".comfyfield", "worker-tokens");
+export const tokenFolder = () => homePath("worker-tokens");
 export async function writeLocalTokens(pool: Pool, folder = tokenFolder()): Promise<number> {
   const workers = (await pool.query("SELECT id,workspace_id FROM workers WHERE kind='local' AND enabled=true AND origin ~ '^https?://(127\\.0\\.0\\.1|localhost|\\[::1\\])(:|/|$)'")).rows;
   await mkdir(folder, {recursive: true});

@@ -19,6 +19,7 @@ import type {Pool} from "pg";
 import {z} from "zod";
 import {HttpError, member} from "./auth";
 import {probeVideo} from "./media";
+import {tmpRoot} from "./paths";
 
 const execute = promisify(execFile);
 const CUT_THRESHOLD = 8;
@@ -51,7 +52,7 @@ export async function referenceShotsRoutes(app: FastifyInstance, pool: Pool) {
     const type = file.mimetype || "";
     const looksLikeVideo = type.startsWith("video/") || /\.(mp4|webm|mov|m4v|mkv)$/i.test(file.filename ?? "");
     if (!looksLikeVideo) throw new HttpError(400, "The reference must be a video file.");
-    const directory = join(process.cwd(), ".comfyfield", "tmp");
+    const directory = tmpRoot();
     await mkdir(directory, {recursive: true});
     const suffix = (file.filename ?? "").toLowerCase().match(/\.(mp4|webm|mov|m4v|mkv)$/)?.[0] ?? ".mp4";
     const path = join(directory, `reference-shots-${randomUUID()}${suffix}`);

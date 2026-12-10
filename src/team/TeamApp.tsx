@@ -3,6 +3,7 @@ import {annotationStorageKey,imageAnnotationsSchema} from "../image/annotations"
 import {StartScreen} from "./StartScreen";
 import {GettingStarted} from "./GettingStarted";
 import {Welcome} from "./Welcome";
+import {InstallProgress} from "./InstallProgress";
 import {CloudSignIn,reopenCloudSignIn,type CloudAccountFacts} from "./CloudSignIn";
 import {AccountDialog} from "./AccountDialog";
 import {CloudRunDialog,type CloudRunDialogKind} from "./CloudRunDialog";
@@ -37,6 +38,7 @@ import {KeptScreens,keptScreenKey} from "./kept-screens";
 import {reelForSection} from "./reels";
 import {capabilityFunction,capabilityPurpose,capabilitySurface,isCreateVideoWorkflow,isVideoWorkflow} from "../capabilities/surfaces";
 import {identityPhotosetWorkerAllowed} from "../image/identity-photoset";
+import {fotoFieldRoutes} from "../image/editor/edit-routes";
 import {addCharacterReferences,defaultImageDraft,imageDraftWithReferences,imageRunBodies,restoreImageRetakeDraft,type ImageDraft} from "../image/image-state";
 import {isEffectClips,isFlashVideoCreate,isOpenJutsuSingleSwap,routeImageToVideo,routeImageToVideoDraft,routeTask} from "../capabilities/tasks";
 import {roleCandidates,roleOf} from "../capabilities/roles";
@@ -47,7 +49,7 @@ import {AudioStudio,CapabilityCatalogue,CharacterWorkspace,ChatgptImageStudio,Cl
 import {useIntentReference} from "./intent/useIntentReference";
 import {prefillComposer} from "./intent/prefill";
 import {ChatgptUnavailable,ModeScreen,pipelineChoices} from "./ModeScreen";
-import {AccountControl,ModeSwitch,useWorkspaceMode} from "./AccountControl";
+import {AccountControl,ModeSwitch,useDeveloperMode,useWorkspaceMode} from "./AccountControl";
 import {chooseIntent,intentDraft,intentModelsReady,type IntentModels} from "./intent/plan";
 import type {IntentTarget} from "./intent/router";
 import {nativeWorkflowHash,videoWorkflowMode,type VideoWorkspaceMode} from "./workflow-navigation";
@@ -134,6 +136,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   },[addressWorkflow,catalogue,route]);
   /* The Comfy account behind the cloud key, shown in the user menu. */
   const [workspaceMode,setWorkspaceMode]=useWorkspaceMode(user,call);
+  const [developerMode,setDeveloperMode]=useDeveloperMode(user,call);
   const [account,setAccount]=useState<CloudAccountFacts|null>(null),[cloudSignIn,setCloudSignIn]=useState(reopenCloudSignIn),[accountOpen,setAccountOpen]=useState(false),[guide,setGuide]=useState(false);
   useEffect(()=>{if(!authorized)return;let live=true;void call<NonNullable<typeof account>>(workspacePath(workspace.id,"cloud-account")).then(a=>{if(live)setAccount(a);}).catch(()=>{});return()=>{live=false;};},[authorized,workspace.id,call]);
   const cloudWorker=workers.find(isCloudWorker),runWorkers=targetWorkers(workers,runOn==="router"?"local":runOn),cloudConsentKey=`comfyfield.cloud-consent:v1:${user.id}:${workspace.id}`;
@@ -180,7 +183,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
       trim:videoEditRequirements?(trimReady?"ready":"unavailable"):"checking",
       editArea:false,changeSwap:!!objectSwapLocal,
     },
-    openJutsuExperiment:replaceRoute?.manifest.id,filmStudioInstalled,workspaceMode,
+    openJutsuExperiment:replaceRoute?.manifest.id,filmStudioInstalled,workspaceMode,developerMode,
     models:{open:modelsRequested,returnHash:modelsReturnHash.current},
     selection:{videoMode,workflowId:capabilityId,imageTab:routerImageTab},
   };
@@ -328,8 +331,6 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     if(!manifest)return;
     await queueImage(manifest,draft);
   }
-  const inpaintManifest=catalogue.find(m=>m.id==="image-edit-sd21-inpaint"&&m.coverage.local==="implemented"),inpaintWorker=inpaintManifest?runWorkers.filter(worker=>workerReadiness(inpaintManifest,worker).state==="ready").sort((a,b)=>a.id.localeCompare(b.id))[0]:undefined,inpaintRouteId=inpaintManifest?.routes.find(r=>r.execution==="local_comfy"&&r.implementation==="implemented")?.id;
-  const inpaintRoute=inpaintManifest&&inpaintWorker&&inpaintRouteId&&canCreate?{manifest:inpaintManifest,workerId:inpaintWorker.id,routeId:inpaintRouteId}:undefined;
   const openJutsuNav=route==="openjutsu"?navigation:undefined;
   const openJutsuScreen=resolved?.kind==="openjutsu"?resolved:undefined;
   const openjutsuCanRunLocal=!!openJutsuNav?.runTargets.choices.some(option=>option.target==="local");
@@ -347,11 +348,9 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   const trimExtension=trim?videoExtensionRoute(catalogue,id=>routeFor(id)):undefined;
   useEffect(()=>setExtensionWorker(trimExtension?.workerId),[trimExtension?.workerId]);
   const composerManifest=makeReal??effects??motion?.manifest??(video&&catalogue.find(m=>m.id===video.workflowId));
-  // FotoField Modify models, best first (user ranking 2026-11-15): MiniMax H3 Image, Fibo, Qwen. The first
-  // one is the default; readiness decides the fallback. FLUX 3 Klein stays for text-to-image, not edits.
-  const editRoutes=["minimax-h3-image-edit","fibo2-edit","qwen-image-21-edit"].map(id=>routeFor(id)).filter((route): route is NonNullable<typeof route> => !!route);
+  // FotoField's models come from the task router and manifest `provides` (src/image/editor/edit-routes.ts).
+  const fotoField=fotoFieldRoutes(catalogue,id=>routeFor(id)),editRoute=fotoField.edit;
   const editScreen=resolved?.kind==="imageedit"||resolved?.kind==="fotofield"?resolved:undefined;
-  const editRoute=editRoutes[0];
   const readyManifests=catalogue.filter(m=>statuses[m.id]?.state==="ready"),readyImages=(studio?catalogue.filter(m=>localReady.has(m.id)):readyManifests).filter(isImageCapability),shownImages=catalogue.filter(m=>m.coverage.local==="implemented"&&isImageCapability(m)),readyEdit=readyManifests.some(isMaskedEdit);
   const chatgpt=resolved?.kind==="chatgpt"?resolved:undefined;
   const routerScreen=resolved.kind==="router"?resolved:undefined;
@@ -742,9 +741,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   const renderEdit=inProject(project=>editScreen&&page(<ImageEditor key={`${user.id}:${workspace.id}:${project.id}:${editScreen.assetId??""}`}
     openAssetId={editScreen.assetId} openEntry={editScreen.entry} userId={user.id} freeInput={false}
     {...screenAccess} project={project} authorized={authorized}
-    inpaint={inpaintRoute} edit={editRoute} editOptions={editRoutes} segment={routeFor("sam3-image-segment")} partGridWorkerId={dropRoute("parts",readyManifests,workers)?.workerId}
-    precision={routeFor("flux2-klein-preserve-edit")} maskedEdit={routeFor("qwen-image-21-masked-edit")}
-    upscale={routeFor("upscale-image-esrgan")} detailUpscale={routeFor("fibo2-edit")??routeFor("z-image-2k-upscale")} onOpenModels={openModels}
+    {...fotoField} partGridWorkerId={dropRoute("parts",readyManifests,workers)?.workerId} onOpenModels={openModels}
     onExitSubjectRelight={()=>{location.hash=`imageedit/${editScreen.kind==="fotofield"?"layers/":""}${editScreen.assetId??""}/modify`;}}/>,"workspace"));
   const renderImage=inProject(project=>page(manifest&&isImageCapability(manifest)?<ImageStudio
     sharedFeed={<TeamRuns {...studioAccess} project={project} version={version}
@@ -771,7 +768,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     key={`${project.id}:${manifest.id}`} workspace={workspace} project={project} manifest={manifest}
     readiness={canCreate?(imageReadiness??{state:"offline",reasons:["Image readiness has not been checked."],missing:[]})
       :{state:"unsupported",reasons:[workspace.role==="viewer"?"Viewer access is read-only.":"Sign in to generate images."],missing:[]}}
-    workerName={imageWorker?.name} onUseInVideo={canCreate?assetId=>void useImageInVideo(assetId):undefined}
+    workerName={imageWorker?.name} install={onLine=><InstallProgress call={call} workspaceId={workspace.id} capabilityId={manifest.id} onDone={refresh} onLine={onLine}/>} onUseInVideo={canCreate?assetId=>void useImageInVideo(assetId):undefined}
     onUseInStoryboard={canCreate&&studio?.kind==="marketing"?assetId=>useImageInStoryboard(project,assetId):undefined}
     batchContext={{userId:user.id,workerId:imageWorker?.id??"",call,onChanged:refresh,photosetAllowed:identityPhotosetWorkerAllowed(user.localSingleUser,imageWorker?.origin)}}
     assets={imageAssets} runs={imageRuns} sharedCreate={!studio&&imageTab==="create"}
@@ -871,10 +868,12 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
 
   const runControls=<>{runOnControl}{workspaceControl}</>;const accountMenu=workspaceMenu.account;
   const signIn=()=>user.accounts?setAccountOpen(true):setCloudSignIn(true);
-  const accountControl=<AccountControl user={user} account={account} menu={accountMenu} workspace={workspace} mode={workspaceMode} onMode={setWorkspaceMode} modeInMenu={phone} runOn={phone?undefined:runControls}
+  const accountControl=<AccountControl user={user} account={account} menu={accountMenu} workspace={workspace} mode={workspaceMode} onMode={setWorkspaceMode} modeInMenu={phone} developer={user.localSingleUser?{on:developerMode,onChange:setDeveloperMode}:undefined} runOn={phone?undefined:runControls}
     onSignIn={signIn} onGuide={()=>setGuide(true)} onSettings={()=>setSettings("account")}
     onComfyKey={()=>setCloudSignIn(true)} onSignOutComfy={()=>void signOutCloud()} onSignOut={()=>void onSignOut()}/>;
   return <div className="cf-team">
+    {/* Outside the workspace bar: Canvas mode has none, and the first start must still offer the setup. */}
+    <OnboardingGate open={onboardingOpen} workspaceId={workspace.id} call={call} onClose={()=>{setOnboardingOpen(false);refresh();}}/>
     <Welcome tools={workspaceMenu.tools} onOpen={openStartTask} onCloud={accountMenu.kind==="sign-in"?signIn:undefined} cloudLabel={user.accounts?"Create free account":undefined}/>
     {accountOpen&&<AccountDialog onClose={()=>setAccountOpen(false)} onSignedIn={onAccount} onComfyKey={()=>setCloudSignIn(true)}/>}
     {guide&&<Guide
@@ -895,9 +894,8 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
         {label:"3D",href:"#3d",menu:threeDMenu},
         ...(workspaceMenu.sections.includes("audio")?[{label:"Audio",href:"#audio"}]:[]),
       ]),{label:"All tools",href:"#make",icon:<LayoutGrid size={20}/>},
-        ...(workspaceMenu.sections.includes("nodes")?[
-          {label:"Models",href:"#catalogue",onSelect:openModels},{label:"Nodes",href:"#nodes"},
-        ]:[]),
+        ...(workspaceMenu.sections.includes("catalogue")?[{label:"Models",href:"#catalogue",onSelect:openModels}]:[]),
+        ...(workspaceMenu.sections.includes("nodes")?[{label:"Nodes",href:"#nodes"}]:[]),
       ]}
       secondary={[
         {label:"Library",href:"#library",icon:<LibraryIcon size={20}/>},
@@ -939,7 +937,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
         }}
         :undefined}
       end={<><ProblemBar/>{projects.length>0&&<PillMenu name="Project" caption="Projects:" align="right" label={project?.name??"Projects"} value={projectId} items={projects.map(p=>({id:p.id,label:p.name}))}
-        footer={workspaceMenu.topBar.addProject?{id:"add",label:"Add project"}:undefined} onPick={id=>id==="add"?setCreatingProject(true):setProjectId(id)}/>}{navigation.section==="make"&&!hosted&&<GettingStarted admin={workspace.role==="admin"} audience={audienceOf(user)} workers={workers} onModels={openModels} onSettings={()=>setSettings("workers")}/>}<OnboardingGate open={onboardingOpen} workspaceId={workspace.id} call={call} onClose={()=>{setOnboardingOpen(false);refresh();}}/></>}
+        footer={workspaceMenu.topBar.addProject?{id:"add",label:"Add project"}:undefined} onPick={id=>id==="add"?setCreatingProject(true):setProjectId(id)}/>}{navigation.section==="make"&&!hosted&&<GettingStarted admin={workspace.role==="admin"} audience={audienceOf(user)} workers={workers} onModels={openModels} onSettings={()=>setSettings("workers")}/>}</>}
       info={<WorkflowInfoButton/>}
       />}
     {cloudDialog&&<CloudRunDialog kind={cloudDialog} onUse={useCloud} onKeep={keepRunTarget}

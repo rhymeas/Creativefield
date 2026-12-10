@@ -4,6 +4,9 @@
 import type { CapabilityManifestV2 } from "../capabilities/types";
 
 export const DECOMPOSE_MIN_COVERAGE = 0.0015;
+/** A find covering more than this share of the picture is the scene, not an object: a shop front read as one
+ *  "vehicle" left a flat grey plate (2026-12-10). A person in a tight portrait covers about 0.6 and stays. */
+export const DECOMPOSE_MAX_COVERAGE = 0.85;
 export const DECOMPOSE_FG_PROMPT = "main subject, foreground object, person";
 export const DECOMPOSE_TEXT_PROMPT = "text, letters, logo, sign, title";
 
@@ -14,6 +17,63 @@ export function cleanPlatePrompt(subject?: string): string {
     "Match the surrounding textures, lighting, colours, shadows and perspective seamlessly. Do not keep any ghost silhouette or halo."
   );
 }
+
+/** The clean plate asked for on the picture itself: an edit model removes what it can see far more reliably than it
+ *  fills a blank shape, which it tends to complete into a new figure. */
+export function emptyScenePrompt(withText = false): string {
+  const what = withText ? "every person, every foreground object and every poster, sign, text or logo" : "every person and every foreground object";
+  return (
+    `Remove ${what} from this picture and show only the empty background that was behind them. ` +
+    "Do not add any person, animal or object. Keep the rest of the picture, its framing, lighting and colours exactly as they are."
+  );
+}
+/** The plate asked for on a picture whose removed area is already a soft wash of its surroundings (hole-fill.ts): the
+ *  model only has to turn the blur into the background it continues. */
+export function refinePatchPrompt(): string {
+  return (
+    "This picture shows an empty scene with one soft, blurred patch. Redraw only the blurred patch as the sharp background it continues: " +
+    "the same surfaces, lines, textures, lighting and perspective as around it. Do not add any person, animal or object; keep everything else exactly as it is."
+  );
+}
+/** The completion asked for on one layer shown on plain grey, its covered part painted magenta (layer-complete.ts). */
+export function completeHiddenPrompt(): string {
+  return (
+    "This picture shows one object on a plain grey background. Part of it is hidden under a flat magenta patch. " +
+    "Redraw only the magenta patch: where the object continues under it, draw the object as it continues, with the same print, letters, " +
+    "texture, colours and light; where it does not, plain grey like the background. No magenta may remain. Keep everything else exactly as it is."
+  );
+}
+/** The colour a removed area is painted in for the marked try: a flat, unnatural patch an edit model reads as a hole
+ *  to fill, where it may keep a soft wash as part of the picture. */
+export const PLATE_MARK_RGB = [255, 0, 255] as const;
+/** The plate asked for on a picture whose removed area is painted flat magenta (PLATE_MARK_RGB). */
+export function markedPatchPrompt(): string {
+  return (
+    "The flat magenta area in this picture is a hole. Fill it completely with the background that continues around it: " +
+    "the same surfaces, lines, textures, lighting and perspective. No magenta may remain. Do not add any person, animal or object; keep everything else exactly as it is."
+  );
+}
+/** What the plate check looks for: the figures an edit model invents in a removed area. Background it rightly
+ *  restores there (a window frame, a pole behind a person) is not a leftover. */
+/** Kinds asked for one by one to name the object layers, until every object has one. */
+export const LAYER_KINDS: readonly { label: string; prompt: string }[] = [
+  { label: "Person", prompt: "person" }, { label: "Animal", prompt: "animal" }, { label: "Vehicle", prompt: "car, vehicle, bicycle" },
+];
+export const PLATE_CHECK_PROMPT = "person, people, animal";
+/** How sure the plate check must be: a figure an edit model invents is a clear hit; a reflection, poster or soft
+ *  patch read as a person is a weak one (seen on the poster picture at the model's default 0.35). Objects kept in
+ *  place are caught apart from this, by comparing with the original. */
+export const PLATE_CHECK_THRESHOLD = 0.6;
+/** A plate is clean when what is found in it covers less than this share of the removed area. */
+export const PLATE_LEFTOVER_MAX = 0.2;
+/** A plate drawn from the soft wash is finished when its removed area changed by at least this much (mean, 0..255);
+ *  less means the model handed the wash back. */
+export const PLATE_REDRAW_MIN = 8;
+/** The fast remover's fill alone is the plate while the deepest point of the removed area lies at most this share of
+ *  the picture's short side from what is kept (lettering, stickers, a pole, a small far figure). Measured 2026-12-10 on
+ *  LaMa's own fills: a shop sign and sticker at 0.043 and a board at 0.052 came back clean; two people at 0.057 left a
+ *  ghost bicycle and a smeared facade, a woman at 0.27 a smeared column. Deeper holes go on to the edit model. */
+export const LAMA_ALONE_DEPTH = 0.05;
 
 /** Discover segmentation and image-edit capabilities purely from manifest shape (zero app-id checks). */
 export function findDecomposeWorkflows<T extends { manifest: CapabilityManifestV2 }>(

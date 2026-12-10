@@ -9,10 +9,11 @@ import {h3Frames} from "./timing";
 import {buildPiQuality, fitPiStart, type PiQuality} from "./pi-quality";
 import {deliverAt} from "./video-deliver";
 import {DELIVER_FINISH} from "./finish-size";
+import {IMAGE_GRAPH_BUILDERS} from "./image-graph-builders";
 
 export type GraphBuilderContext = {
-  manifest: Pick<CapabilityManifestV2, "inputs">;
-  invocation: Pick<Invocation, "inputs">;
+  manifest: Pick<CapabilityManifestV2, "inputs"> & Partial<Pick<CapabilityManifestV2, "controls">>;
+  invocation: Pick<Invocation, "inputs"> & Partial<Pick<Invocation, "sourceSize">>;
   values: Record<string, unknown>;
 };
 type GraphBuilder = (graph: ApiGraph, context: GraphBuilderContext) => ApiGraph;
@@ -69,6 +70,8 @@ export const GRAPH_BUILDERS = {
   /** pi-H3 picture to video on the ladder: the start picture cut to the shape, then the draft, or the draft drawn again
    *  at 2K by pi itself (pi-quality.ts). */
   pi_picture_v1: (graph, {values}) => buildPiQuality(fitPiStart(graph), String(values.quality ?? "normal") as PiQuality),
+  /** Image models ( step 1b): reference packing, mention style and finish per model (image-graph-builders.ts). */
+  ...IMAGE_GRAPH_BUILDERS,
 } satisfies Record<string, GraphBuilder>;
 
 export type GraphBuilderId = keyof typeof GRAPH_BUILDERS;
@@ -76,8 +79,9 @@ export const isGraphBuilderId = (id: unknown): id is GraphBuilderId => typeof id
 
 /** 1080p (video-tiers.json deliver) is the engine's own 2K redraw ("hd-upscale"), then scaled down (video-deliver.ts):
  *  the builders only ever see the redraw. */
-export function applyGraphBuilder(graph: ApiGraph, manifest: Pick<CapabilityManifestV2, "inputs" | "graphBuilder">, invocation: Pick<Invocation, "inputs">, values: Record<string, unknown>): ApiGraph {
+export function applyGraphBuilder(graph: ApiGraph, manifest: GraphBuilderContext["manifest"] & Pick<CapabilityManifestV2, "graphBuilder">, invocation: GraphBuilderContext["invocation"], values: Record<string, unknown>): ApiGraph {
   if (!manifest.graphBuilder) return graph;
+  if (!isGraphBuilderId(manifest.graphBuilder)) throw new Error(`Unknown graph builder: ${String(manifest.graphBuilder)}`);
   const deliver = values.quality === DELIVER_FINISH;
   const built = GRAPH_BUILDERS[manifest.graphBuilder](graph, {manifest, invocation, values: deliver ? {...values, quality: "hd-upscale"} : values});
   return deliver ? deliverAt(built, {width: Number(values.width), height: Number(values.height)}) : built;

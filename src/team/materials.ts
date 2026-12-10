@@ -10,7 +10,8 @@ import {workspacePath,type Call,type Run} from "./api";
 export type SavedMaterial={id:string;name:string;assetId:string;projectId:string|null;folder:string|null;
   /** The extracted flat material, once made. */swatchAssetId:string|null;/** The run making it. */swatchRun:string|null;
   /** Its place in the tray (dragged there); null for one not placed yet, which comes first. */order:number|null};
-export type ElementRow={id:string;name:string;kind:string;settings?:{folder?:string|null;swatch?:string|null;swatchRun?:string|null;order?:number|null}|null;assets:Array<{id:string;project_id:string|null}>};
+export type ElementRow={id:string;name:string;kind:string;created_at?:string;settings?:{folder?:string|null;swatch?:string|null;swatchRun?:string|null;order?:number|null}|null;
+  assets:Array<{id:string;project_id:string|null;name?:string;media_type?:string}>};
 
 export async function listMaterials(call:Call,workspaceId:string):Promise<SavedMaterial[]>{
   return materialsFromRows(await call<ElementRow[]>(workspacePath(workspaceId,"elements")));

@@ -18,6 +18,7 @@ import {HttpError, member} from "./auth";
 import {newId} from "./crypto";
 import {probeVideo} from "./media";
 import type {DiskStore} from "./storage";
+import {tmpRoot} from "./paths";
 
 const execute = promisify(execFile);
 const MAX_FRAMES = 480;
@@ -38,7 +39,7 @@ export async function blockoutClipRoutes(app: FastifyInstance, pool: Pool, store
     const {workspaceId} = z.object({workspaceId: z.uuid()}).parse(request.params);
     const user = await member(pool, request, workspaceId, "creator");
     const input = body.parse(request.body ?? {});
-    const directory = join(process.cwd(), ".comfyfield", "tmp", `blockout-${randomUUID()}`);
+    const directory = join(tmpRoot(), `blockout-${randomUUID()}`);
     const output = join(directory, "shot.mp4");
     await mkdir(directory, {recursive: true});
     try {

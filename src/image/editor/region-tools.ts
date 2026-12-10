@@ -6,10 +6,11 @@ export const QUICK_SELECT_FIRST=["background","person"] as const;
 export const QUICK_SELECT_PERSON_PARTS=["hair","face","clothing","trousers","shoes"] as const;
 export const QUICK_SELECT_SCENE_PARTS=["sky","building","tree","car","animal"] as const;
 export function quickSelectPlan(personFound:boolean):string[]{return [...(personFound?QUICK_SELECT_PERSON_PARTS:QUICK_SELECT_SCENE_PARTS)];}
-/** Two masks that cover nearly the same pixels are one region for a click (intersection over union). */
-export function sameRegion(a:Pick<ObjectRegion,"alpha"|"area">,b:Pick<ObjectRegion,"alpha"|"area">):boolean{
-  let both=0;for(let i=3;i<a.alpha.length;i+=4)if(a.alpha[i]>127&&b.alpha[i]>127)both++;
-  return both/Math.max(1,a.area+b.area-both)>.9;
+/** Two masks that cover nearly the same pixels are one region for a click (intersection over union above `over`).
+ *  `channel` is where the mask's value sits in each RGBA pixel: alpha for regions, 0 for masks with the value in red. */
+export function sameRegion(a:Pick<ObjectRegion,"alpha"|"area">,b:Pick<ObjectRegion,"alpha"|"area">,over=.9,channel=3):boolean{
+  let both=0;for(let i=channel;i<a.alpha.length;i+=4)if(a.alpha[i]>127&&b.alpha[i]>127)both++;
+  return both/Math.max(1,a.area+b.area-both)>over;
 }
 /** Smallest overlapping instance wins, so a foreground object remains reachable. */
 export function hitObject(regions:Pick<ObjectRegion,"alpha"|"area">[],x:number,y:number,w:number,h:number):number{

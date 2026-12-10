@@ -47,13 +47,16 @@ def test_adopt_puts_the_ladder_into_the_editor_tables():
 
 
 def test_clips_draw_with_the_ladders_text_encoder():
-    #: the 4B + ClipProj celeb that Create Video uses goes first; the 32B order stays behind it as fallback.
-    choices = {"clip": ["qwen3vl_32b_minimax_h3_int4hybrid_convrot.safetensors", "qwen3vl_4b_int8_convrot.safetensors"],
+    #: the one H3 text model (the 32B the app uses everywhere) goes first; the rest of the order stays behind it
+    # as fallback, and the projection order is the editor's own (it only serves a small encoder a project names).
+    assert cf_ladder.TEXT_ENCODER["clip_name"] == "qwen3vl_32b_minimax_h3_int4hybrid_convrot.safetensors"
+    assert "projection" not in cf_ladder.TEXT_ENCODER
+    choices = {"clip": ["qwen3vl_32b_minimax_h3_int8_convrot.safetensors", "qwen3vl_32b_minimax_h3_int4hybrid_convrot.safetensors"],
                "vae": ["v.safetensors"]}
     order = ["mmh3-{size}-ClipProj-v3.1.safetensors", "mmh3-{size}-*"]
     cf_ladder.adopt_encoder(choices, order)
-    assert choices["clip"] == [cf_ladder.TEXT_ENCODER["clip_name"], "qwen3vl_32b_minimax_h3_int4hybrid_convrot.safetensors"]
-    assert order[0] == cf_ladder.TEXT_ENCODER["projection"] and order[1:] == ["mmh3-{size}-ClipProj-v3.1.safetensors", "mmh3-{size}-*"]
+    assert choices["clip"] == ["qwen3vl_32b_minimax_h3_int4hybrid_convrot.safetensors", "qwen3vl_32b_minimax_h3_int8_convrot.safetensors"]
+    assert order == ["mmh3-{size}-ClipProj-v3.1.safetensors", "mmh3-{size}-*"]
     assert choices["vae"] == ["v.safetensors"]
 
 

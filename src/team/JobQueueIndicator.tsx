@@ -1,8 +1,10 @@
 import {useEffect,useRef,useState} from "react";
 import {JobQueueMenu} from "../ds";
-import {assetUrl,workspacePath,type Call,type Workspace} from "./api";
+import {assetUrl,SESSION_RENEWED,workspacePath,type Call,type Workspace} from "./api";
 import {modelName} from "../capabilities/model-names";
-import {runLabel} from "./state";
+import {runLabel,runWaitLabel} from "./state";
+import type {InstallJob} from "./InstallNotice";
+import {installStatus} from "./install-words";
 import {emptyJobQueue,monitorJobQueue,jobQueueTitle,type JobQueueSnapshot,type JobQueueRun} from "./job-queue";
 
 /** "started 3 min ago", short and calm. */
@@ -10,6 +12,27 @@ function since(iso:string){
   const minutes=Math.max(0,Math.round((Date.now()-new Date(iso).getTime())/60000));
   return minutes<1?"just started":minutes<60?`${minutes} min`:minutes<1440?`${Math.round(minutes/60)} h`:`${Math.round(minutes/1440)} d`;
 }
+const INSTALL_ROW="install";
+
+/** The install job while it runs: checked every 10 s, every 2 s during a download, paused while the tab is hidden. */
+function useRunningInstall(call:Call,workspaceId:string,authorized:boolean){
+  const [job,setJob]=useState<InstallJob>();
+  useEffect(()=>{
+    if(!authorized)return;
+    let live=true,timer:ReturnType<typeof setTimeout>|undefined;
+    const poll=async()=>{
+      const next=document.visibilityState==="hidden"?undefined:await call<InstallJob|{state:"idle"}>(workspacePath(workspaceId,"install"),"GET").catch(()=>undefined);
+      if(!live)return;
+      const running=next&&next.state==="installing"?next as InstallJob:undefined;
+      if(next)setJob(running);
+      timer=setTimeout(()=>void poll(),running?2000:10_000);
+    };
+    void poll();
+    return()=>{live=false;if(timer)clearTimeout(timer);};
+  },[call,workspaceId,authorized]);
+  return job;
+}
+
 const preparationState=(state:string)=>state==="pending"||state==="preparing"?runLabel.pending:state==="cancel_requested"?runLabel.cancel_requested:runLabel.queued;
 const preparationTitle=(state:string)=>state==="pending"||state==="preparing"?"Preparing pose preview":"Pose preview queued";
 
@@ -22,24 +45,29 @@ export function JobQueueIndicator({workspace,call,authorized,titles,onOpenRun,ve
     monitor.current=next;
     const visibility=()=>next.setVisible(document.visibilityState!=="hidden");
     const focus=()=>{if(document.visibilityState!=="hidden")void next.refresh();};
-    document.addEventListener("visibilitychange",visibility);window.addEventListener("focus",focus);
+    /* A renewed session: the open stream still runs on the old one and would be turned away, so it starts over. */
+    const renewed=()=>{next.setVisible(false);visibility();};
+    document.addEventListener("visibilitychange",visibility);window.addEventListener("focus",focus);window.addEventListener(SESSION_RENEWED,renewed);
     visibility();
-    return()=>{next.dispose();monitor.current=undefined;document.removeEventListener("visibilitychange",visibility);window.removeEventListener("focus",focus);};
+    return()=>{next.dispose();monitor.current=undefined;document.removeEventListener("visibilitychange",visibility);window.removeEventListener("focus",focus);window.removeEventListener(SESSION_RENEWED,renewed);};
   },[workspace.id,authorized,call]);
   useEffect(()=>{void monitor.current?.refresh();},[version]);
+  const download=useRunningInstall(call,workspace.id,authorized);
+  const downloading=installStatus(download);
   const state=authorized&&snapshot?.workspace===workspace.id?snapshot.data:emptyJobQueue;
   const newest=[...state.runs].sort((a,b)=>b.created_at.localeCompare(a.created_at)).slice(0,8);
   const preparations=[...state.preparations].sort((a,b)=>b.created_at.localeCompare(a.created_at)).slice(0,4);
   const items=[
+    /* The one tool download (server/model-install.ts): a running job with its words and Stop, never a problem. */
+    ...(download&&downloading?[{id:INSTALL_ROW,title:download.title,status:downloading.line,progress:downloading.progress,selectable:false,cancellable:true}]:[]),
     /* "TRELLIS.2 · Take 5" over "Running · 1 min": the short model name (model-names.ts), the job's picture beside it. */
     ...newest.map(run=>({id:run.id,title:[modelName(jobQueueTitle(run.capability_id,titles)),run.take?`Take ${run.take}`:null].filter(Boolean).join(" · "),
-      status:`${runLabel[run.state]??runLabel.running} · ${since(run.created_at)}`,detail:run.subject?`“${run.subject}”`:undefined,progress:state.progress[run.id],
+      status:`${run.waiting?runWaitLabel[run.waiting]:runLabel[run.state]??runLabel.running} · ${since(run.created_at)}`,detail:run.subject?`“${run.subject}”`:undefined,progress:state.progress[run.id],
       picture:run.picture?assetUrl(workspace.id,run.picture):undefined,cancellable:run.state!=="cancel_requested"})),
     ...preparations.map(preparation=>({id:`pose-${preparation.id}`,title:preparationTitle(preparation.state),status:`${preparationState(preparation.state)} · ${since(preparation.created_at)}`,detail:preparation.source_name?`from ${preparation.source_name}`:undefined,selectable:false})),
   ];
-  /* Nothing running or waiting: no Jobs button (user 2026-12-07); the account menu's History opens every run. The
-     monitor above keeps listening, so the button comes back with the next job. */
-  if(!items.length&&!state.error)return null;
-  return <JobQueueMenu total={state.total} items={items} loading={state.loading} error={state.error} onRefresh={()=>void monitor.current?.refresh()} onSelect={id=>{const run=state.runs.find(item=>item.id===id);if(run)onOpenRun(run);}} onAll={()=>{location.hash="library/runs";}}
-    onCancel={async id=>{await call(workspacePath(workspace.id,`runs/${encodeURIComponent(id)}/cancel`),"POST",{});await monitor.current?.refresh();}}/>;
+  /* Nothing running, waiting or wrong: no Jobs button (user 2026-12-07; quietWhenEmpty). It stays mounted, because it
+     also holds the screen's problems (user 2026-12-09), and comes back with the next job or problem. */
+  return <JobQueueMenu quietWhenEmpty total={state.total+(downloading?1:0)} items={items} loading={state.loading} error={state.error} onRefresh={()=>void monitor.current?.refresh()} onSelect={id=>{const run=state.runs.find(item=>item.id===id);if(run)onOpenRun(run);}} onAll={()=>{location.hash="library/runs";}}
+    onCancel={async id=>{if(id===INSTALL_ROW){await call(workspacePath(workspace.id,"install/stop"),"POST");return;}await call(workspacePath(workspace.id,`runs/${encodeURIComponent(id)}/cancel`),"POST",{});await monitor.current?.refresh();}}/>;
 }

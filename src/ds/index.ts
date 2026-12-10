@@ -1,5 +1,6 @@
 // Design system entry point. Import styles once (main.tsx) and components from here.
 export * from "./components";
+import "./clamp-text.css";
 export {ShortcutSheet,type ShortcutGroup,type ShortcutItem} from "./ShortcutSheet";
 export {RenameInput,RenameText} from "./Rename";
 export {useNearScreen} from "./use-near-screen";
@@ -18,6 +19,7 @@ export {TransformHandles,QuadHandles,MeshHandles,type QuadCornerIndex} from "./T
 export { DockStack } from "./DockStack";
 export {CompareWipe,MaskOverlay,DriftOverlay} from "./PrecisionCompare";
 export {WelcomeDialog} from "./WelcomeDialog";
+export {WindowControls} from "./WindowControls";
 export {MosaicGrid,MosaicTile,mosaicAccent,mosaicSpan} from "./MosaicGrid";
 export {DropStack} from "./DropStack";
 export {usePhone,useDragDismiss,useSwipeClose,PHONE_QUERY,pullFinishes} from "./gestures";
@@ -30,9 +32,10 @@ export {fitView,toScreen,toWorld,zoomAt,clampZoom,type WorkbenchView} from "./wo
 export {QrCode} from "./QrCode";
 export {ProblemScope} from "./problem-scope";
 export {PhoneLink,type PhoneLinkState} from "./PhoneLink";
-export {MaterialTray,type MaterialTile} from "./MaterialTray";
+export {MaterialTray,TrayShelf,type MaterialTile} from "./MaterialTray";
 export {HoverPreview,HOVER_PREVIEW_DELAY_MS,type HoverPreviewItem} from "./HoverPreview";
 export {placeTag,useHoverTags,HOVER_TAG_DELAY_MS,type TagPlace} from "./hover-tag";
 export {ModelStage,type ModelStageSize} from "./ModelStage";
 export {ModelSelect,type ModelSelectOption} from "./model-select";
 export {DurationPicker,durationTicks} from "./duration-picker";
+export {LogView,atLogBottom} from "./LogView";

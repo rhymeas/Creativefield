@@ -35,6 +35,9 @@ export async function serveTeamUi(app:FastifyInstance,root:string,nodeEditorOrig
   };
   /* The worker that keeps a hosted guest's files in their browser. It must sit at the root to reach /api. */
   app.get("/sw.js",async(_request,reply)=>reply.header("Cache-Control","no-cache").type("text/javascript; charset=utf-8").send(await readFile(path.join(root,"sw.js"))));
+  // Home-screen install: the manifest and its icons sit at the root of the build (public/). No caching worker: pages stay fresh.
+  app.get("/manifest.webmanifest",async(_request,reply)=>reply.header("Cache-Control","no-cache").type("application/manifest+json; charset=utf-8").send(await readFile(path.join(root,"manifest.webmanifest"))));
+  await app.register(fastifyStatic,{root:path.join(root,"icons"),prefix:"/icons/",decorateReply:false,redirect:false,index:false,maxAge:86400000});
   app.get("/favicon.svg",favicon);
   app.get("/favicon.ico",favicon);
   app.get("/",async(_request,reply)=>{

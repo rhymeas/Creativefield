@@ -13,7 +13,7 @@ import { MediaPickerDialog, DropTarget, chooseDeviceFiles,
 } from "../../ds";
 import { defaultMockupQuad } from "../mockup-warp";
 import { useMockupSession } from "./use-mockup-session";
-import { assetUrl, workspacePath, type Asset, type AssetPage, type Call, type Project, type Run, type Workspace, type CharacterRecord } from "../../team/api";
+import { assetUrl, workspacePath, type Asset, type AssetPage, type Call, type Project, type Run, type Workspace, type CharacterRecord } from "../../team/api";import { RUN_POLL_MS, waitForRun } from "../../team/run-poll";import { AiWorking, noteRunWait } from "./run-wait-hint";import { withRefinedOutput } from "./refined-output";import { detailPatch } from "./quick-detail-transfer";import { detailUpscaleCanvas } from "./detail-upscale-run";import { runMaskedRemove } from "./remove-run";import { directEditPrompt } from "../../capabilities/edit-prompt";import {quickUpscaleSelection} from "./selection-sharpen";
 import {QuickUpscaleLaunch} from "./QuickUpscaleLaunch";
 import {characterEditBindings,identityReferenceInstruction,identityReferenceSheetInstruction,type CharacterEditBindings} from "./character-references";
 import {referenceSheetCanvas} from "./reference-sheet";
@@ -36,9 +36,10 @@ import {plainProblem} from "../../team/problems";import {inHiddenScreen} from ".
 import {readSubjectRelight,subjectRelightKey} from "../subject-relight";
 import {annotationMatte} from "./annotation-matte";
 import {prefillRemoval} from "./remove-prefill";
+import {cropEditLayer,modifyCrop} from "./crop-edit-layer";
 import {addAiResultLayer,cutoutModifiedResult,drawModifiedResult,freezeModifyMatte,harmonizePatch,resizePatchMatte,seamlessModifiedResult,type ModifyMatte} from "./ai-layer";
-import {decomposeDoc,recolorLayer,seamlessTileLayer} from "./layer-pixel-ops";
-import {assetIdFromUrl,hitObjectStack,pickInStack} from "../part-cache";
+import {recolorLayer,seamlessTileLayer} from "./layer-pixel-ops";import {layerSplitActions} from "./layer-split";
+import {hitObjectStack,pickInStack} from "../part-cache";
 import {createBrushStroke,compositeBrushStroke,brushEdgeBlur,paintSuperSoftRound,type BrushStroke} from "./brush-stroke";
 import {useDocuments} from "./use-documents";
 import {RecentDocuments} from "./RecentDocuments";
@@ -46,7 +47,7 @@ import {mergeLayerIds,smartObjectIds,createSmartObject,applySmartContents,type M
 import {drawSelectionShimmer,OUTLINE_PHASES} from "./mask-outline";
 import {cropViewport,exposedBorder,hasExposedBorder,normalizeViewport,scaleViewport} from "./crop-extend";
 import {hitObject,imageSignature,type ObjectRegion} from "./region-tools";
-import {analyseRegions,assetFile,clickRegionIndex,draggedAssetId,isUuid,namedMaterialPrompt,pointRegions,tintedRegion} from "./part-select";import {MaterialShelf} from "./MaterialShelf";
+import {analyseRegions,scanScope,scanSignature,assetFile,clickRegionIndex,draggedAssetId,isUuid,namedMaterialPrompt,pointRegions,tintedRegion} from "./part-select";import {MaterialShelf} from "./MaterialShelf";
 import { cropHandleAt, dragCrop, fullCrop, isFullCrop, type CropHandle, type CropRect } from "./crop";
 import { ADJUSTMENTS, addAdjustLayer, aiCropRect, type AdjustKind, groupLayers, groupSelectionState, groupAncestors, isGroupDescendant, moveWithLinks, reorderLayer, isVisible, ratioOf, resetAdjustment, toggleGroup, ungroupGroup, ungroupLayer, type Locks } from "./doc";
 import { groupMergeSource } from "./layer-actions";
@@ -55,7 +56,7 @@ import "./editor.css";
 import { channelPixels, type PreviewChannel } from "./channel-preview";
 import { reorderVisible } from "../../ds/dock-layout";
 import { useEditorDock } from "./editor-dock";
-import {DETAIL_TILE_PX, detailShare, featherTile, guardedPatch, MIN_DETAIL_SHARE, planQuickTiles, quickUpscaleSummary, tileDetail, visibleDocumentRect, type QuickTile} from "./quick-upscale";
+import {DETAIL_TILE_PX, detailShare, featherTile, MIN_DETAIL_SHARE, planQuickTiles, quickUpscaleSummary, tileDetail, visibleDocumentRect, type QuickTile} from "./quick-upscale";
 import {quickTileControls,tilePatch} from "./quick-upscale-tile";
 import {drawAnnotationFrames,prepareOverlay} from "./stage-overlay";
 import type {PreservationRecord} from "../../capabilities/edit-preservation";
@@ -108,7 +109,7 @@ function selectionOverlayMedia(doc: Doc): { mask?: string; photo?: string } {
 
 
 
-export function ImageEditor({ workspace, project, userId, call, canEdit, authorized, inpaint, edit: defaultEdit, editOptions = [], segment, partGridWorkerId, precision, maskedEdit: _maskedEdit, upscale, detailUpscale, openAssetId, openEntry, freeInput = false, onOpenModels, onExitSubjectRelight }: { workspace: Workspace; project: Project; userId:string; call: Call; canEdit: boolean; authorized: boolean; inpaint?: InpaintRoute; edit?: InpaintRoute; editOptions?: InpaintRoute[]; /** SAM 3.1: select parts by name. */ segment?: InpaintRoute; /** Worker running the part-grid sidecar when different from `segment`. */ partGridWorkerId?: string; precision?: InpaintRoute; maskedEdit?: InpaintRoute; upscale?: InpaintRoute; /** A prompt-capable detail upscaler; falls back to the plain upscaler. */ detailUpscale?: InpaintRoute; /** An image from the Library to open right away (from Create Image). */ openAssetId?: string; openEntry?: ImageEditEntry; freeInput?: boolean; onOpenModels?:()=>void; onExitSubjectRelight?:()=>void }) {
+export function ImageEditor({ workspace, project, userId, call, canEdit, authorized, inpaint, edit: defaultEdit, editOptions = [], segment, partGridWorkerId, precision, remove, maskedEdit: _maskedEdit, matte, upscale, detailUpscale, openAssetId, openEntry, freeInput = false, onOpenModels, onExitSubjectRelight }: { workspace: Workspace; project: Project; userId:string; call: Call; canEdit: boolean; authorized: boolean; inpaint?: InpaintRoute; edit?: InpaintRoute; editOptions?: InpaintRoute[]; /** SAM 3.1: select parts by name. */ segment?: InpaintRoute; /** Worker running the part-grid sidecar when different from `segment`. */ partGridWorkerId?: string; precision?: InpaintRoute; /** Fills a masked area with no prompt (provides "remove"). */ remove?: InpaintRoute; maskedEdit?: InpaintRoute; /** Cuts a subject out with soft alpha (task image.cutout). */ matte?: InpaintRoute; upscale?: InpaintRoute; /** A prompt-capable detail upscaler; falls back to the plain upscaler. */ detailUpscale?: InpaintRoute; /** An image from the Library to open right away (from Create Image). */ openAssetId?: string; openEntry?: ImageEditEntry; freeInput?: boolean; onOpenModels?:()=>void; onExitSubjectRelight?:()=>void }) {
   const [editModelId,setEditModelId]=useState(defaultEdit?.manifest.id ?? editOptions[0]?.manifest.id ?? "");
   const editModelChosen=useRef(false);
   useEffect(()=>{if(!editModelChosen.current&&defaultEdit)setEditModelId(defaultEdit.manifest.id);},[defaultEdit?.manifest.id]);
@@ -176,7 +177,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
   const [quickPreviews,setQuickPreviews]=useState<Array<HTMLCanvasElement|null>>([]);
   const quickAbort=useRef(false);
   const quickRun=useRef<string|null>(null);
-  const [quickScale,setQuickScale]=useState<2|4>(2);
+  const [quickScale,setQuickScale]=useState<1|2|4>(2);
   const [editIntent,setEditIntent]=useState<EditIntent>("auto");
   const [preserveOriginal,setPreserveOriginal]=useState(false);
   const [editScope,setEditScope]=useState<EditScope>("auto");
@@ -628,14 +629,8 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       version: route.manifest.version, routeId: route.routeId, inputs, ...(Object.keys(elementInputs).length?{elementInputs}:{}), controls, audioPolicy: "mute",
     });
     onRun?.(run);
-    while (alive.current) {
-      await new Promise((r) => setTimeout(r, 2000));
-      const runs = await call<Run[]>(workspacePath(workspace.id, `runs?projectId=${project.id}`));
-      const found = runs.find((r) => r.id === run.id);
-      if(found)onRun?.(found);
-      if (found && ["succeeded", "failed", "canceled"].includes(found.state)) return found;
-    }
-    return null;
+    // one run, not the project's list; a failed poll is asked again (run-poll.ts)
+    return withRefinedOutput(await waitForRun(()=>call<Run>(workspacePath(workspace.id, `runs/${run.id}`)),()=>alive.current,seen=>{noteRunWait(seen);onRun?.(seen);}),()=>call<Run>(workspacePath(workspace.id, `runs/${run.id}`)),id=>call<Asset>(workspacePath(workspace.id,`assets/${id}`)),()=>alive.current);
   }
 
   async function runPrecision(mode:AiMode){
@@ -717,15 +712,11 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       const cc=crop.getContext("2d",{willReadFrequently:true})!,pixels=cc.getImageData(0,0,w,h);
       prefillRemoval(pixels,mc.getImageData(0,0,w,h));cc.putImageData(pixels,0,0);
       const source=await uploadPng(crop,"image",`remove-source-${Date.now()}.png`),painted=await uploadPng(mask,"mask",`remove-mask-${Date.now()}.png`);
-      const done=await runAndWait(precision,{source_image:source.id,edit_mask:painted.id},{prompt:selectionInstruction(aiPrompt,true)+" Fill the blank masked region with the surrounding background. Do not add any object there; match the nearby textures, lighting and perspective.",mask_mode:"replace",context_pixels:32,feather_pct:.5});
-      if(!done||!alive.current)return;
-      if(done.state!=="succeeded"||!done.output_ids[0])throw new Error(done.error||"Removing the selection did not finish.");
-      const final=await call<Asset>(workspacePath(workspace.id,`assets/${done.output_ids[0]}`));
-      const receipt=final.metadata?.preservation as PreservationRecord|undefined;
-      if(!receipt||receipt.kind!=="klein_still_v1"||receipt.sourceAssetId!==source.id||!done.output_ids.includes(receipt.candidateAssetId))throw new Error("The masked workflow did not return its aligned candidate image.");
+      const candidate=await runMaskedRemove({precision,workspaceId:workspace.id,call,runAndWait},source.id,painted.id,selectionInstruction(aiPrompt,true));
+      if(!candidate||!alive.current)return;
       // KleinEditComposite may warp its final image with optical flow. The stitch
       // candidate is already aligned to the input crop; blend it here instead.
-      const {bitmap}=await loadBitmap(assetUrl(workspace.id,receipt.candidateAssetId));
+      const {bitmap}=await loadBitmap(assetUrl(workspace.id,candidate));
       if(!liveDoc.current||imageSignature(liveDoc.current)!==signature)throw new Error("The image changed. The result remains in Library; this canvas was kept unchanged.");
       const result=blankCanvas(snapshot.width,snapshot.height),ctx=result.getContext("2d")!;ctx.drawImage(bitmap,0,0,w,h,region.x,region.y,region.w,region.h);
       const soft=featheredMaskOutside(snapshot,selection,Math.max(3,Math.round(Math.min(region.w,region.h)*.035)));
@@ -834,8 +825,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       const useSeamless=Boolean(matte&&sel&&bounds&&!annotated&&!resizeSelection);
       const flat = blankCanvas(snapshot.width, snapshot.height);
       renderDoc(flat.getContext("2d")!, { ...snapshot, selection: null }, { background: true });
-      const crop = blankCanvas(region.w, region.h);
-      crop.getContext("2d")!.drawImage(flat, region.x, region.y, region.w, region.h, 0, 0, region.w, region.h);
+      const {crop,cropPlan}=modifyCrop(flat,region,sel?getBitmap(sel):undefined,useSeamless&&!!sel&&runEdit.manifest.mask==="crop"); // no mask input: crop around the selection, pasted back through it
       const source = await uploadPng(crop, "image", `${mode}-source-${Date.now()}.png`);
       let reference=source;
       // The boxes as they sit in the crop: one box needs no guide, several get one drawn on the crop.
@@ -875,7 +865,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       const instruction=annotated?(singleBox?annotationCropInstruction(mappedAnnotations[0],mapped.prompt):annotationInstruction(mappedAnnotations,mapped.prompt)):[aiInstruction(mode,characterPlacement&&aiCharacter?characterPlacementInstruction(aiCharacter.name,aiPrompt):selectionInstruction(mapped.prompt,!!sel)),selectionGuide?selectionGuideFor(mentionStyle):"",referenceInstruction].filter(Boolean).join(" ");
       // Modify must follow the user's actual instruction, including replacement details.
       // Fibo's optional prompt enhancer can rewrite those details before the edit model sees them.
-      const directPrompt=(mode==="modify"||annotated||explicitReferences.some(Boolean))&&edit.manifest.controls.some(control=>control.id==="improve_prompt");
+      const directPrompt=(mode==="modify"||annotated||explicitReferences.some(Boolean))&&directEditPrompt(edit.manifest);
       // The model works at the size the picture needs, not its fixed default: FLUX 3 Klein, Qwen and Fibo default
       // to 1 MP (a 2048x1157 picture came back soft), MiniMax H3 Image to 12 MP (400 s for a 0.1 MP crop). The
       // smallest option that covers the section; an annotation crop asks for four times its pixels.
@@ -883,7 +873,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       // MiniMax H3 Image renders at least 8 MP in Modify (user, 2026-11-15): its detail at 4 MP stays behind.
       // Fibo at 2 MP (and 8 steps, its manifest default) keeps the original's saturation and gains detail; Qwen
       // stays at 1 MP, where it is sharpest (face test 2026-11-15, rated by the user).
-      const fiboCrop=runEdit.manifest.id==="fibo2-edit";
+      const fiboCrop=runEdit.manifest.editFrame==="crop";
       const minMegapixels=usesH3Prompt(runEdit.manifest)?8:fiboCrop?2:1;
       const cropMegapixels=sizeOptions.length?sizeOptions.find(option=>option>=Math.max(minMegapixels,region.w*region.h*(annotated?4:1)/1e6))??sizeOptions[sizeOptions.length-1]:undefined;
       // Fibo and Qwen come out a little waxy with plain euler; an ancestral sampler adds fresh noise at every
@@ -902,9 +892,9 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       const { bitmap } = await loadBitmap(assetUrl(workspace.id, out));
       // Qwen scales each source dimension to its latent grid without cropping; MiniMax H3 Image keeps
       // Picture 1's proportions by default. Map the complete generated frame back to the source crop.
-      const sourceAligned=edit.manifest.id==="qwen-image-21-edit"||usesH3Prompt(runEdit.manifest);
+      const sourceAligned=edit.manifest.editFrame==="source"||usesH3Prompt(runEdit.manifest);
       const selBitmap=useSeamless&&sel?getBitmap(sel):undefined;
-      const seamless=useSeamless&&selBitmap?seamlessModifiedResult(bitmap,region,selBitmap,snapshot,flat,sourceAligned,fiboCrop):null;
+      const seamless=cropPlan?await cropEditLayer(bitmap,flat,cropPlan):useSeamless&&selBitmap?seamlessModifiedResult(bitmap,region,selBitmap,snapshot,flat,sourceAligned,fiboCrop):null;
       const layerBounds=seamless?seamless.bounds:matte?.bounds;
       const result = seamless?seamless.canvas:(matte?cutoutModifiedResult(bitmap,region,matte,sourceAligned,fiboCrop,sel&&!annotated?flat:undefined):blankCanvas(snapshot.width, snapshot.height));
       const rc = result.getContext("2d")!;
@@ -939,7 +929,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
   }
 
   async function upscaleEditor(scope:"image"|"layer"){
-    if(!doc||!upscale||aiBusy||!canEdit||!authorized)return;
+    if(!doc||!(detailUpscale??upscale)||aiBusy||!canEdit||!authorized)return;
     const snapshot=doc,signature=imageSignature(doc),selected=selectedLayer(doc);
     if(scope==="layer"&&(!selected||selected.kind==="adjust")){toast("Choose an image layer first.");return;}
     if(scope==="image"&&(doc.width*2>8192||doc.height*2>8192||doc.width*doc.height*4>67108864)){toast("A 2× canvas must be no larger than 8192 px per side.");return;}
@@ -948,11 +938,11 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       const flat=scope==="layer"&&selected?layerCanvas(snapshot,selected):blankCanvas(snapshot.width,snapshot.height);
       if(!flat)throw new Error("The selected layer is not loaded yet.");
       if(scope==="image")renderDoc(flat.getContext("2d")!,{...snapshot,selection:null},{background:true});
-      const source=await uploadPng(flat,"image",`upscale-source-${Date.now()}.png`);
-      const done=await runAndWait(upscale,{source_image:source.id},{scale_by:0.5});
-      if(!done||!alive.current)return;
-      if(done.state!=="succeeded"||!done.output_ids[0])throw new Error(done.error||"Upscaling did not finish.");
-      const {bitmap,w,h}=await loadBitmap(assetUrl(workspace.id,done.output_ids[0]));
+      const detailed=detailUpscale?await detailUpscaleCanvas(flat,{manifest:detailUpscale.manifest,upload:async(tile,i)=>(await uploadPng(tile,"image",`upscale-tile-${Date.now()}-${i}.png`,undefined,true)).id,redraw:(id,controls)=>runAndWait(detailUpscale,{source_image:id},controls),load:async id=>(await loadBitmap(assetUrl(workspace.id,id))).bitmap,alive:()=>alive.current}):null;if(detailUpscale&&!detailed)return;
+      const done=detailed||!upscale?null:await runAndWait(upscale,{source_image:(await uploadPng(flat,"image",`upscale-source-${Date.now()}.png`)).id},{scale_by:0.5});
+      if(!detailed&&(!done||!alive.current))return;
+      if(done&&(done.state!=="succeeded"||!done.output_ids[0]))throw new Error(done.error||"Upscaling did not finish.");
+      const {bitmap,w,h}=detailed?{bitmap:detailed,w:detailed.width,h:detailed.height}:await loadBitmap(assetUrl(workspace.id,done!.output_ids[0]));
       const output=blankCanvas(w,h),ctx=output.getContext("2d")!;ctx.drawImage(bitmap,0,0,w,h);
       if(scope==="layer"){ctx.globalCompositeOperation="destination-in";ctx.drawImage(flat,0,0,w,h);}
       if(!liveDoc.current||imageSignature(liveDoc.current)!==signature)throw new Error("The image changed. The result remains in Library; this canvas was kept unchanged.");
@@ -974,7 +964,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
 
   async function quickUpscaleVisible(mode:"fast"|"detail"="fast"){
     const engine=mode==="detail"?(detailUpscale??upscale):upscale;
-    if(!doc||!engine||aiBusy||!canEdit||!authorized)return;
+    if(!doc||!engine||aiBusy||!canEdit||!authorized)return;if(doc.selection&&detailUpscale&&getBitmap(doc.selection)){/* A selection: only its areas, sharpened at the picture's size (selection-sharpen.ts). */const signature=imageSignature(doc),flat=blankCanvas(doc.width,doc.height),mask=blankCanvas(doc.width,doc.height),softMask=featheredMask(doc,doc.selection,Math.max(4,Math.round(Math.min(doc.width,doc.height)*.004)));renderDoc(flat.getContext("2d")!,{...doc,selection:null},{background:true});mask.getContext("2d")!.drawImage(getBitmap(doc.selection)!,0,0);quickAbort.current=false;quickRun.current=null;setQuickScale(1);setQuickSkipped([]);setUpscaling(true);setAiBusy("modify");try{await quickUpscaleSelection({manifest:detailUpscale.manifest,flat,mask,softMask:softMask??mask,upload:async(tile,i)=>(await uploadPng(tile,"image",`quick-upscale-area-${Date.now()}-${i}.png`,undefined,true)).id,redraw:(id,controls)=>runAndWait(detailUpscale,{source_image:id},controls,run=>{quickRun.current=run.id;}),load:async id=>(await loadBitmap(assetUrl(workspace.id,id))).bitmap,alive:()=>alive.current&&!quickAbort.current,progress:(tiles,done,preview)=>{if(!done){setQuickTiles(tiles);setQuickPreviews(new Array(tiles.length).fill(null));}if(preview?.patch){const patch=preview.patch;setQuickPreviews(current=>{const next=[...current];next[preview.index]=patch;return next;});}setQuickProgress({done,total:tiles.length});},land:(canvas,kept,total)=>{if(!liveDoc.current||imageSignature(liveDoc.current)!==signature)throw new Error("The image changed. The quick upscale was not applied.");if(!kept){toast("The redraw did not match the picture, so nothing was changed.");return;}const key=`bmp:quick-upscale:${crypto.randomUUID()}`;setBitmap(key,canvas);setHist(old=>!old||imageSignature(old.present)!==signature?old:commit(old,addAiResultLayer(old.present,key,"Quick upscale selection")));thumbs.current.clear();refreshBitmaps();toast(kept===total?"The selected areas are sharper.":`${kept} of ${total} areas are sharper; the others did not match and stayed as they were.`);}});}catch(error){toast((error as Error).message);}finally{quickRun.current=null;if(alive.current){setUpscaling(false);setAiBusy(null);setQuickProgress(null);setQuickTiles([]);setQuickPreviews([]);}}return;}
     const canvas=canvasRef.current,stage=stageRef.current;
     if(!canvas||!stage)return;
     const snapshot=doc,signature=imageSignature(doc);
@@ -1033,7 +1023,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
         const {bitmap}=await loadBitmap(assetUrl(workspace.id,done.output_ids[0]));
         const patch=tilePatch(bitmap,tile,factor,doc,mode==="detail"&&!!contextId),patchContext=patch.getContext("2d")!;
         // Keep the rebuilt detail only where the original has texture and the answer still matches it.
-        if(detail){const guarded=guardedPatch(source,patch,detail);patchContext.clearRect(0,0,patch.width,patch.height);patchContext.drawImage(guarded,0,0);}
+        if(detail){const guarded=detailPatch(source,patch,detail);patchContext.clearRect(0,0,patch.width,patch.height);patchContext.drawImage(guarded,0,0);}
         featherTile(patch,tile.feather*factor);
         resultContext.drawImage(patch,tile.source.x*factor,tile.source.y*factor);
         setQuickPreviews(current=>{const next=[...current];next[index]=patch;return next;});
@@ -1066,7 +1056,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
   },[annotations,quickProgress,subjectRelight,doc,tool]);
 
   /* Quick select starts its analysis by itself: when the tool is chosen, a material is dragged over, or the picture changes. */
-  const pictureSignature=doc?imageSignature(doc):"";
+  const pictureSignature=doc?scanSignature(doc):"";
   useEffect(()=>{
     if(tool!=="subject"&&!materialDragging){if(objectScan?.status==="analysing"&&!materialDropPending.current){scanToken.current++;setObjectScan(null);}return;}
     if(!pictureSignature||!segment||!canEdit||!authorized||aiBusy)return;
@@ -1093,14 +1083,14 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       const stage=stageRef.current,canvas=canvasRef.current,overlay=quickOverlayRef.current;
       if(stage&&canvas&&overlay&&doc){
         const {ctx,canvasRect,left,top}=prepareOverlay(overlay,stage,canvas),scale=canvasRect.width/Math.max(1,doc.width);
-        const analysing=objectScan.status==="analysing"&&objectScan.signature===imageSignature(doc);
+        const analysing=objectScan.status==="analysing"&&objectScan.signature===scanSignature(doc);
         if(analysing){
           const sweep=left-120+((now/1400)%1)*(canvasRect.width+240);
           const sheen=ctx.createLinearGradient(sweep-110,0,sweep+110,0);
           sheen.addColorStop(0,"rgba(255,255,255,0)");sheen.addColorStop(.5,"rgba(255,255,255,.22)");sheen.addColorStop(1,"rgba(255,255,255,0)");
           ctx.fillStyle=sheen;ctx.fillRect(left,top,canvasRect.width,canvasRect.height);
         }
-        const hovered=objectRegions.current?.signature===imageSignature(doc)?objectRegions.current.regions[hoveredObject.current]:undefined;
+        const hovered=objectRegions.current?.signature===scanSignature(doc)?objectRegions.current.regions[hoveredObject.current]:undefined;
         if(hovered){
           const accent=getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()||"#2fa8ff";
           ctx.save();ctx.translate(left,top);ctx.scale(scale,scale);
@@ -1197,18 +1187,18 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
 
   async function analyseObjects():Promise<ObjectRegion[]|undefined>{
     if(!doc||!segment||!canEdit||!authorized)return;
-    const snapshot=doc,signature=imageSignature(doc);
+    const scope=scanScope(doc),snapshot=scope.doc,signature=scanSignature(doc);
     if(objectScan?.signature===signature&&objectScan.status==="analysing"&&scanPromise.current)return scanPromise.current;
     const token=++scanToken.current;
-    const current=()=>token===scanToken.current&&alive.current&&!!liveDoc.current&&imageSignature(liveDoc.current)===signature;
+    const current=()=>token===scanToken.current&&alive.current&&!!liveDoc.current&&scanSignature(liveDoc.current)===signature;
     const holder:{signature:string;regions:ObjectRegion[];sourceId?:string}={signature,regions:[]};
     hoveredObject.current=-1;objectRegions.current=holder;setObjectScan({signature,status:"analysing",done:0,total:1});
     const run=(async()=>{
       try{
-        const layerAsset=snapshot.layers.length===1?assetIdFromUrl(snapshot.layers[0].src):undefined;
-        const cacheKeys=[...new Set([openAssetId,layerAsset,signature].filter((v):v is string=>Boolean(v)))];
+        const layerAsset=scope.layerAsset;
+        const cacheKeys=[...new Set([scope.scoped?undefined:openAssetId,layerAsset,signature].filter((v):v is string=>Boolean(v)))];
         /* The part grid when the worker has it (every part in about half a second, or 0 ms via Canvas IndexedDB handoff), otherwise SAM 3 concept by concept. */
-        const found=await analyseRegions({doc:snapshot,current,workspaceId:workspace.id,projectId:project.id,segment,partGridWorkerId,uploadPng,runAndWait,regions:holder.regions,cacheKeys,sourceAssetId:openAssetId??layerAsset,onProgress:(done,total)=>setObjectScan({signature,status:"analysing",done,total})});
+        const found=await analyseRegions({doc:snapshot,current,workspaceId:workspace.id,projectId:project.id,segment,partGridWorkerId,uploadPng,runAndWait,regions:holder.regions,cacheKeys,sourceAssetId:scope.scoped?layerAsset:openAssetId??layerAsset,onProgress:(done,total)=>setObjectScan({signature,status:"analysing",done,total})});
         if(!found||!current())return;
         holder.sourceId=found.sourceId;setObjectScan({signature,status:"ready",done:1,total:1});return found.regions;
       }catch(error){
@@ -1342,9 +1332,9 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       });
       let finished: Run | undefined;
       while (alive.current && !finished) {
-        await new Promise((r) => setTimeout(r, 2000));
-        const runs = await call<Run[]>(workspacePath(workspace.id, `runs?projectId=${project.id}`));
-        const found = runs.find((r) => r.id === run.id);
+        await new Promise((r) => setTimeout(r, RUN_POLL_MS));
+        const found = await call<Run>(workspacePath(workspace.id, `runs/${run.id}`));
+        // one run, not the project's list (run-poll.ts)
         if (found && ["succeeded", "failed", "canceled"].includes(found.state)) finished = found;
       }
       if (!finished || !alive.current) return;
@@ -1535,53 +1525,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
   const recolorLayerOklab = () => { if (doc && layer) replaceLayerPixels(recolorLayer(doc, layer, colors.fg), "oklab", "Recoloured with OKLab (highlights preserved)"); };
   const makeLayerSeamlessTile = () => { if (doc && layer) replaceLayerPixels(seamlessTileLayer(doc, layer), "tile", "Converted layer into a seamless tile"); };
 
-  /** Split the current flat image into Clean plate, Foreground cutout, and optional Text layers in one undoable step. */
-  async function decomposeLayers() {
-    if (!doc || !segment || !edit || aiBusy || !canEdit || !authorized) return;
-    const snapshot = doc, signature = imageSignature(snapshot);
-    setAiBusy("modify");
-    try {
-      const out = await decomposeDoc(snapshot, (assetId) => assetUrl(workspace.id, assetId), {
-        uploadPng: (c, kind, name) => uploadPng(c, kind, name),
-        runSegment: async (sourceId, prompt) => {
-          const done = await runAndWait(segment, { source_image: sourceId }, { prompt });
-          if (!done || !alive.current || done.state !== "succeeded") return null;
-          return done.output_ids[0] ?? null;
-        },
-        runCleanPlate: async (prefillId, prompt) => {
-          const needsRef = edit.manifest.inputs.some(i => i.id === "reference_image" && i.required);
-          const ctrls: Record<string, unknown> = { prompt, ...(edit.manifest.controls.some(c => c.id === "improve_prompt") ? { improve_prompt: false } : {}) };
-          const done = await runAndWait(edit, { source_image: prefillId, ...(needsRef ? { reference_image: prefillId } : {}) }, ctrls);
-          if (!done || !alive.current || done.state !== "succeeded") return null;
-          return done.output_ids[0] ?? null;
-        },
-      });
-      if (!alive.current || !liveDoc.current || imageSignature(liveDoc.current) !== signature) {
-        toast("The image changed while decomposing. Please run again.");
-        return;
-      }
-      const plateKey = `bmp:decomp-plate-${crypto.randomUUID()}`, fgKey = `bmp:decomp-fg-${crypto.randomUUID()}`;
-      setBitmap(plateKey, out.cleanPlate);
-      setBitmap(fgKey, out.foreground);
-      let next = addAiResultLayer(liveDoc.current, plateKey, "Clean plate");
-      next = addAiResultLayer(next, fgKey, "Foreground cutout");
-      const fgId = next.selectedId;
-      if (fgId) next = updateLayer(next, fgId, { defringe: 1 });
-      if (out.text) {
-        const txtKey = `bmp:decomp-text-${crypto.randomUUID()}`;
-        setBitmap(txtKey, out.text);
-        next = addAiResultLayer(next, txtKey, "Text / graphics");
-      }
-      thumbs.current.clear();
-      setHist(h => (h && imageSignature(h.present) === signature ? commit(h, next) : h));
-      refreshBitmaps();
-      toast(out.text ? "Decomposed into Clean plate, Foreground, and Text layers" : "Decomposed into Clean plate and Foreground cutout");
-    } catch (error) {
-      toast((error as Error).message);
-    } finally {
-      if (alive.current) { setAiBusy(null); setModifyOverlay(null); }
-    }
-  }
+  const {cutOutSubject,decomposeLayers}=layerSplitActions({doc,layer,liveDoc,alive,workspaceId:workspace.id,segment,edit,matte,precision,remove,call,locked:!!aiBusy||!canEdit||!authorized,uploadPng,runAndWait,setAiBusy,clearOverlay:()=>setModifyOverlay(null),setHist,clearThumbs:()=>thumbs.current.clear(),refreshBitmaps,toast});
 
   /** Zoom as Photoshop shows it: 100% means one picture pixel per screen pixel. */
   const fitScale = () => {
@@ -1905,8 +1849,8 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     if(tool==="subject"&&doc&&event.button===0&&!spaceDown.current){
       if(!canEdit||!segment){pointerDown.current=false;if(canEdit&&!segment)setSelectionUnavailable(true);return;}
       const cached=objectRegions.current,p=point(event);
-      const mode=event.altKey?"subtract":event.shiftKey?"add":selMode, signature=imageSignature(doc);
-      const select=(regions:ObjectRegion[])=>{const current=liveDoc.current;if(!current||imageSignature(current)!==signature)return;const index=clickRegionIndex(regions,p.x,p.y,current.width,current.height,hoveredObject.current,hoverLevel.current);if(index>=0){apply({...current,selection:combine(current,regions[index].canvas,mode)});const label=regions[index].label;if(label)toast(`Selected ${label}`);}else toast("No region found at this point.");};
+      const mode=event.altKey?"subtract":event.shiftKey?"add":selMode, signature=scanSignature(doc);
+      const select=(regions:ObjectRegion[])=>{const current=liveDoc.current;if(!current||scanSignature(current)!==signature)return;const index=clickRegionIndex(regions,p.x,p.y,current.width,current.height,hoveredObject.current,hoverLevel.current);if(index>=0){apply({...current,selection:combine(current,regions[index].canvas,mode)});const label=regions[index].label;if(label)toast(`Selected ${label}`);}else toast("No region found at this point.");};
       if(cached?.signature===signature&&(cached.regions.length||objectScan?.status!=="analysing"))select(cached.regions);
       else if(objectScan?.signature===signature&&objectScan.status==="analysing")toast("Still analysing the picture.");
       else void analyseObjects().then(regions=>{if(regions)select(regions);});
@@ -1930,7 +1874,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       paint(doc);
       return;
     }
-    if (tool === "hand" || event.button === 1 || spaceDown.current) {
+    if (tool === "hand" || event.button === 1 || spaceDown.current || aiBusy) { // while an AI action runs a drag moves the view: an edit would discard its result
       capture(event);
       panning.current = { px: event.clientX, py: event.clientY, vx: view.current.x, vy: view.current.y };
       return;
@@ -2078,7 +2022,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     if(tool==="subject"&&doc&&!pointerDown.current){
       const cached=objectRegions.current,p=point(event);
       hoverAt.current=p;
-      if(cached?.signature===imageSignature(doc)){
+      if(cached?.signature===scanSignature(doc)){
         const stack=hitObjectStack(cached.regions,p.x,p.y,doc.width,doc.height);
         const pick=quickSelectScopeRef.current==="whole"
           ?pickInStack(stack,Math.max(0,stack.length-1))
@@ -2542,12 +2486,12 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
           {/* Selection modes and Quick upscale live in the options bar (Photoshop), never on the picture: there they
               swallowed selection drags that started near the top of the image. */}
           {tool==="subject"&&segment&&<>
-            {objectScan?.signature===imageSignature(doc)&&objectScan.status==="analysing"
+            {objectScan?.signature===scanSignature(doc)&&objectScan.status==="analysing"
               ?<Meta><span className="ds-shimmer">Analysing picture</span> · {objectScan.done} of {objectScan.total}</Meta>
-              :objectScan?.signature===imageSignature(doc)&&objectScan.status==="failed"
+              :objectScan?.signature===scanSignature(doc)&&objectScan.status==="failed"
                 ?<Button variant="secondary" onClick={()=>void analyseObjects()}>Analyse again</Button>
                 :<SegmentedTabs quiet label="Quick select scope" value={quickSelectScope}
-                  onChange={value=>{const scope=value as "part"|"whole";setQuickSelectScope(scope);quickSelectScopeRef.current=scope;const current=liveDoc.current,cached=objectRegions.current;if(current&&cached?.signature===imageSignature(current)&&hoverAt.current.x>=0){const stack=hitObjectStack(cached.regions,hoverAt.current.x,hoverAt.current.y,current.width,current.height);const pick=pickInStack(stack,scope==="whole"?Math.max(0,stack.length-1):0);hoverLevel.current=pick.level;hoveredObject.current=pick.index;paint(current);}else{hoverLevel.current=scope==="whole"?99:0;}}}
+                  onChange={value=>{const scope=value as "part"|"whole";setQuickSelectScope(scope);quickSelectScopeRef.current=scope;const current=liveDoc.current,cached=objectRegions.current;if(current&&cached?.signature===scanSignature(current)&&hoverAt.current.x>=0){const stack=hitObjectStack(cached.regions,hoverAt.current.x,hoverAt.current.y,current.width,current.height);const pick=pickInStack(stack,scope==="whole"?Math.max(0,stack.length-1):0);hoverLevel.current=pick.level;hoveredObject.current=pick.index;paint(current);}else{hoverLevel.current=scope==="whole"?99:0;}}}
                   items={[{id:"part",label:"Part"},{id:"whole",label:"Whole"}]}/>}
           </>}
           {/* Everything about the selection sits together while a selection tool is on; Ctrl+A / Ctrl+D work everywhere. */}
@@ -2610,8 +2554,8 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
               <canvas ref={outlineCanvasRef} className="cf-editor-outline" aria-hidden="true" />
               <div className="cf-editor-quicklayer"><canvas ref={quickOverlayRef} className="cf-editor-quickoverlay" aria-hidden="true" /></div>
               {modifyOverlay&&cropScreen.w>0&&<WorkbenchMaskOverlay viewport={cropScreen} mask={modifyOverlay.mask} photo={modifyOverlay.photo} pending stage={{text:modifyOverlay.label}}/>}
-              {(upscale||detailUpscale)&&doc&&canEdit&&authorized&&<QuickUpscaleLaunch busy={!!aiBusy||!!quickProgress} detail={!!detailUpscale} onRun={mode=>void quickUpscaleVisible(mode)}/>}
-              {quickProgress&&<div className="cf-editor-quickhud"><Progress floating label={`Quick upscale ${quickScale}×`} value={Math.round(100*quickProgress.done/quickProgress.total)} detail={`Tile ${quickProgress.done} of ${quickProgress.total}${quickSkipped.length?` · ${quickSkipped.length} flat, only enlarged`:""}`} action={<IconButton label="Cancel quick upscale" onClick={()=>void cancelQuickUpscale()}><X size={14}/></IconButton>} /></div>}
+              {(upscale||detailUpscale)&&doc&&canEdit&&authorized&&<QuickUpscaleLaunch busy={!!aiBusy||!!quickProgress} detail={!!detailUpscale} selection={!!doc.selection&&!!detailUpscale} onRun={mode=>void quickUpscaleVisible(mode)}/>}
+              {quickProgress&&<div className="cf-editor-quickhud"><Progress floating label={quickScale===1?"Quick upscale selection":`Quick upscale ${quickScale}×`} value={Math.round(100*quickProgress.done/quickProgress.total)} detail={`Tile ${quickProgress.done} of ${quickProgress.total}${quickSkipped.length?` · ${quickSkipped.length} flat, only enlarged`:""}`} action={<IconButton label="Cancel quick upscale" onClick={()=>void cancelQuickUpscale()}><X size={14}/></IconButton>} /></div>}
               {transforming&&xf.handles(cropScreen,doc.width,doc.height)}
               {mockup.editing&&layer?.mockup&&cropScreen.w>0&&<QuadHandles quad={layer.mockup.quad} viewport={cropScreen} width={doc.width} height={doc.height}
                 onStart={mockup.startDrag} onMove={mockup.moveDrag} onEnd={mockup.endDrag} onCancel={mockup.endDrag} onNudge={mockup.nudge} onApply={()=>finishMockup(true)} onDiscard={()=>finishMockup(false)}/>}
@@ -2626,7 +2570,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
                   <Meta>{Math.round((hasExposedBorder(cropPreview,doc.width,doc.height)?Math.floor(cropPreview.w/8)*8:Math.round(cropPreview.w))*Number(cropScale||100)/100)} × {Math.round((hasExposedBorder(cropPreview,doc.width,doc.height)?Math.floor(cropPreview.h/8)*8:Math.round(cropPreview.h))*Number(cropScale||100)/100)} px{hasExposedBorder(cropPreview,doc.width,doc.height)?" · generate border":""}</Meta>
                   <Button variant="primary" disabled={!!aiBusy} onClick={()=>void applyCropPreview()}>Apply</Button>
                 </Toolbar>
-              </div>}<MaterialShelf workspaceId={workspace.id}/>
+              </div>}<MaterialShelf workspaceId={workspace.id} call={call} canEdit={canEdit&&authorized} onError={toast}/>
             </Stage>
           </Canvas>
           <DockStack inert={transforming||mockup.editing} className="cf-editor-side" ref={sideRef} onReorder={order => setDock(d => ({ ...d, order: reorderVisible(d.order, order) }))}>
@@ -2643,9 +2587,10 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
                   end={
                 <MenuButton label="Layers menu" icon={<MenuIcon size={18} />} items={[
                   { id: "image", label: "Add image…", onSelect: () => setPicker(true) },
-                  ...(upscale?[{id:"upscale-image",label:"Upscale image 2×",onSelect:()=>void upscaleEditor("image")},...(layer?[{id:"upscale-layer",label:"Upscale selected layer 2×",onSelect:()=>void upscaleEditor("layer")}]:[])]:[]),
+                  ...(upscale||detailUpscale?[{id:"upscale-image",label:"Upscale image 2×",onSelect:()=>void upscaleEditor("image")},...(layer?[{id:"upscale-layer",label:"Upscale selected layer 2×",onSelect:()=>void upscaleEditor("layer")}]:[])]:[]),
                   ...(layer&&layer.kind!=="adjust"&&canEdit&&authorized&&!aiBusy?[{id:"recolor-oklab",label:doc.selection?"Recolour selection (OKLab)":"Recolour layer (OKLab)",onSelect:()=>recolorLayerOklab()},{id:"seamless-tile",label:"Make seamless tile",onSelect:()=>makeLayerSeamlessTile()}]:[]),
                   ...(segment&&edit&&layer&&layer.kind!=="adjust"&&canEdit&&authorized&&!aiBusy?[{id:"decompose",label:"Decompose into layers",onSelect:()=>void decomposeLayers()}]:[]),
+                  ...(matte&&layer&&layer.kind!=="adjust"&&canEdit&&authorized&&!aiBusy?[{id:"cutout",label:"Cut out subject",onSelect:()=>void cutOutSubject()}]:[]),
                   ...(layer ? [{ id: "duplicate", label: "Duplicate layer", onSelect: duplicate }] : []),
                   ...(layer&&doc.layers.findIndex(l=>l.id===layer.id)>0?[{id:"merge",label:"Merge down",onSelect:()=>merge("down")}]:[]),
                   ...(selectedIds.length>1?[{id:"merge-selected",label:"Merge selected",onSelect:()=>merge("selected")},{id:"group-layers",label:"Group selected",onSelect:()=>groupSelected()},{id:"group-merge",label:"Group and merge",onSelect:()=>merge("selected")}]:[]),
@@ -2720,7 +2665,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
                     {subjectRelight&&<><Meta>Select and review the subject mask before relighting. Pixels outside the effective mask use the precision workflow.</Meta><Button variant="secondary" disabled={!!aiBusy} onClick={()=>{if(openAssetId)sessionStorage.removeItem(subjectRelightKey(workspace.id,project.id,openAssetId));onExitSubjectRelight?.();}}>Use normal editing</Button>{(precisionRun||precisionResult||precisionError)&&<Button variant="secondary" onClick={()=>setPrecisionOpen(true)}>Review edit</Button>}</>}
                     {/* A quick upscale has its own progress pill on the canvas: Modify keeps its tools in view, only disabled. */}
                     {aiBusy&&!upscaling ? (
-                      <Working label={AI_BUSY[aiBusy]} hint="ComfyUI is generating" />
+                      <AiWorking label={AI_BUSY[aiBusy]} />
                     ) : (
                       <Toolbar className="cf-modify-actions">
                         {!subjectRelight&&<IconButton label="Add reference" disabled={referenceBusy||!!aiBusy} onClick={()=>{const slot=[aiReference,...extraReferences].findIndex(asset=>!asset);if(slot>=0){setReferenceSlot(slot);setReferencePicker(true);}else toast("Three references are already in use.");}}><Plus size={18} /></IconButton>}

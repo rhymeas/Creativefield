@@ -44,8 +44,8 @@ export function Guide({hosted,cloudConnected,onClose,onCloudSignIn,onOpenWorkers
           steps={hosted
             ?[{icon:<Cloud size={20}/>,title:"Here, it is Comfy",clip:"/examples/guide/runon.mp4",text:"On this website Comfy does the work: Comfy Router models on any plan, Comfy Cloud workflows on a paid plan. Sign in once with your Comfy key; there is nothing to install."},
               {icon:<Cpu size={20}/>,title:"Or your own PC",clip:"/examples/guide/settings.mp4",text:"Download CreativeField and install ComfyUI, and both run on your computer. A website can't reach a program on your computer."}]
-            :[{icon:<Download size={20}/>,title:"Install ComfyUI",clip:"/examples/guide/settings.mp4",text:"Get ComfyUI from comfy.org and start it. It answers at http://127.0.0.1:8188."},
-              {icon:<Cpu size={20}/>,title:"Add it here",clip:"/examples/guide/settings.mp4",text:"Settings, Workers: enter that address, then Probe. Its models then appear in Models."},
+            :[{icon:<Download size={20}/>,title:"Set up this computer",clip:"/examples/guide/settings.mp4",text:"On the first start, Set it up for me installs everything CreativeField needs. Already use ComfyUI? CreativeField finds it by itself."},
+              {icon:<Cpu size={20}/>,title:"Another computer",clip:"/examples/guide/settings.mp4",text:"Settings, Workers: enter its ComfyUI address, then Probe. Its models then appear in Models."},
               {icon:<Sparkles size={20}/>,title:"Make something",clip:"/examples/guide/generate.mp4",text:"A tool that needs a missing model says which one, and Models shows where it goes."}]}/>
         {(hosted?!cloudConnected&&onCloudSignIn:onOpenWorkers)&&<Toolbar>{hosted?<Button variant="primary" onClick={onCloudSignIn}>Sign in to Comfy Cloud</Button>:<Button variant="secondary" onClick={onOpenWorkers}>Open Workers</Button>}</Toolbar>}
       </>}

@@ -5,14 +5,15 @@
    States (Pad, Current state: models-workers, "Install"):
      idle -> installing -> done | restart (new custom nodes need a ComfyUI restart) | failed | stopped
      restart -> restarting -> done (ComfyUI answers again) | failed
-   Each file: queued -> working -> done | failed. Self-healing: a download resumes from its .part file, network
-   errors retry four times with growing pauses, every file is checked against its SHA-256 before it is used, and a
-   file that already exists is never downloaded again. Disk space is checked before anything starts.
+   Each file: queued -> working -> done | failed. Self-healing: a download resumes from its .part file, a busy server
+   or a dropped connection gets three waits (2 s, 5 s, 15 s; server/download-retry.ts), every file is checked against
+   its SHA-256 before it is used, and a file that already exists is never downloaded again. Room for what is still
+   to download, plus 5 GB, is checked before anything starts (server/download-room.ts).
    Only the local single-user app, from this computer, for a ComfyUI on this computer. */
 import {createHash} from "node:crypto";
 import {execFile} from "node:child_process";
 import {createReadStream, createWriteStream, existsSync, readFileSync} from "node:fs";
-import {mkdir, rename, stat, statfs, truncate} from "node:fs/promises";
+import {mkdir, rename, rm, stat, truncate} from "node:fs/promises";
 import path from "node:path";
 import {promisify} from "node:util";
 import type {FastifyInstance, FastifyRequest} from "fastify";
@@ -21,11 +22,17 @@ import {z} from "zod";
 import {HttpError, member} from "./auth";
 import type {ServerConfig} from "./config";
 import {capabilityReadiness} from "../src/capabilities/readiness";
+import {fetchRepoAt} from "./engine/install";
+import {forgetPending, readPending, writePending} from "./pending-install";
+import {addSample, bytesPerSecond, type RateSample} from "./download-rate";
+import {answerError, giveUp, retryDelay, type DownloadError} from "./download-retry";
+import {roomProblem} from "./download-room";
+import {forgetRanges, RangesUnsupported, SEGMENT_MIN_BYTES, segmentedDownload} from "./segmented-download";
 import type {CapabilityBundle, WorkerInventory} from "../src/capabilities/types";
 
 const run = promisify(execFile);
 type Sources = {models: Record<string, {url: string; bytes: number; sha256?: string}>; nodes: Record<string, {repo: string; with?: string[]}>};
-const sources: Sources = (() => {
+export const sources: Sources = (() => {
   try {
     const loaded = JSON.parse(readFileSync(path.resolve("native-workflows", "model-sources.json"), "utf8")) as Sources;
     /* Only HTTPS downloads from Hugging Face; anything else in the file is ignored. */
@@ -36,15 +43,17 @@ const sources: Sources = (() => {
 })();
 
 /** Folders a node pack registers only once it is installed; until then the files go where that pack looks too. */
-const FOLDER_FALLBACK: Record<string, string> = {unet_gguf: "diffusion_models", unet: "diffusion_models", clip_gguf: "text_encoders", clip: "text_encoders"};
+export const FOLDER_FALLBACK: Record<string, string> = {unet_gguf: "diffusion_models", unet: "diffusion_models", clip_gguf: "text_encoders", clip: "text_encoders"};
 
 export type InstallItem = {kind: "model" | "node"; name: string; bytes: number; done: number; state: "queued" | "working" | "done" | "failed"; error?: string;
-  url?: string; sha256?: string; repo?: string; location?: string};
+  url?: string; sha256?: string; repo?: string; commit?: string; location?: string};
 export type InstallJob = {capabilityId: string; workerId: string; title: string;
-  state: "installing" | "restart" | "restarting" | "done" | "failed" | "stopped"; items: InstallItem[]; error?: string};
+  state: "installing" | "restart" | "restarting" | "done" | "failed" | "stopped"; items: InstallItem[]; error?: string;
+  /** Bytes per second over the last 10 s while downloading; absent while unknown. */
+  rate?: number};
 export type InstallPlan = {items: InstallItem[]; bytes: number; manual: string[]};
 
-const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+export const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const LOOPBACK_IPS = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 
 /** What the tool still needs on this worker, split into what can be installed and what stays manual. */
@@ -74,9 +83,10 @@ export async function comfyFolders(origin: string) {
   const response = await fetch(`${origin}/internal/folder_paths`, {signal: AbortSignal.timeout(5000)});
   if (!response.ok) throw new Error("ComfyUI did not list its folders. Update ComfyUI, then try again.");
   const folders = await response.json() as Record<string, string[] | [string[], unknown]>;
-  const first = (key: string) => { const value = folders[key]; const list = Array.isArray(value?.[0]) ? value[0] as string[] : value as string[] | undefined; return list?.[0]; };
+  const all = (key: string): string[] => { const value = folders[key]; const list = Array.isArray(value?.[0]) ? value[0] as string[] : value as string[] | undefined; return Array.isArray(list) ? list.filter(item => typeof item === "string") : []; };
+  const first = (key: string) => all(key)[0];
   const customNodes = first("custom_nodes");
-  return {first, customNodes, base: customNodes ? path.dirname(customNodes) : undefined};
+  return {first, all, customNodes, base: customNodes ? path.dirname(customNodes) : undefined};
 }
 
 /** The Python that runs this ComfyUI: portable (python_embeded beside it), Desktop or manual (.venv / venv). */
@@ -86,7 +96,6 @@ export function comfyPython(base: string) {
 }
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-const gb = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`;
 
 async function sha256Of(file: string, signal: AbortSignal) {
   const hash = createHash("sha256");
@@ -94,54 +103,114 @@ async function sha256Of(file: string, signal: AbortSignal) {
   return hash.digest("hex");
 }
 
-/** Downloads one file into `dest`, resuming a .part file; checked against its SHA-256 before it is renamed. */
-export async function download(item: InstallItem, dest: string, signal: AbortSignal) {
+/** Stall rule: no byte for this long ends the connection and resumes on a new one (a download sat silent at 523 MB
+    while the same file came at 90 MB/s on a fresh connection, 2026-12-10; the built-in timeout waited 5 minutes). */
+export const DOWNLOAD_SILENT_MS = 30_000;
+/** Resumes after a connection that brought bytes are free, but never more than this per file (a source that
+    drips a few bytes and goes silent again must not hold the install forever). */
+export const DOWNLOAD_MAX_RESUMES = 50;
+
+/** Request headers for a download. The token goes only to Hugging Face itself over HTTPS; fetch drops it on a
+    redirect to another host. */
+function sourceHeaders(url: string): Record<string, string> {
+  const headers: Record<string, string> = {"user-agent": "CreativeField"};
+  const source = new URL(url);
+  if (process.env.HF_TOKEN && source.protocol === "https:" && source.hostname === "huggingface.co") headers.authorization = `Bearer ${process.env.HF_TOKEN}`;
+  return headers;
+}
+
+/** Downloads one file into `dest`, resuming a .part file; checked against its SHA-256 before it is renamed. Large
+    files come in several parts at once (server/segmented-download.ts); small ones, or a server that does not send
+    parts, in one stream. */
+export async function download(item: InstallItem, dest: string, signal: AbortSignal, silentMs = DOWNLOAD_SILENT_MS) {
   if (existsSync(dest)) { item.done = item.bytes; return; }
   const part = `${dest}.part`;
   await mkdir(path.dirname(dest), {recursive: true});
+  if (item.bytes >= SEGMENT_MIN_BYTES) {
+    try { await downloadInParts(item, dest, part, signal, silentMs); return; }
+    catch (error) {
+      if ((error as {code?: string}).code === "ENOSPC") throw new Error("The disk is full. Free some space, then try again; the download continues where it stopped.");
+      if (!(error instanceof RangesUnsupported)) throw error;
+    }
+  }
+  let resumes = 0;
   for (let attempt = 0; ; attempt++) {
     let have = existsSync(part) ? (await stat(part)).size : 0;
     if (have > item.bytes) { await truncate(part, 0); have = 0; }
     item.done = have;
+    const started = have;
+    /* Each connection has its own watchdog: a chunk resets it, silence aborts only this connection. */
+    const stall = new AbortController();
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
+    const quiet = () => { clearTimeout(watchdog); watchdog = setTimeout(() => stall.abort(), silentMs); };
     try {
       if (have < item.bytes) {
-        const headers: Record<string, string> = {"user-agent": "CreativeField"};
+        const headers = sourceHeaders(item.url!);
         if (have) headers.range = `bytes=${have}-`;
-        /* The token goes only to Hugging Face itself over HTTPS; fetch drops it on a redirect to another host. */
-        const source = new URL(item.url!);
-        if (process.env.HF_TOKEN && source.protocol === "https:" && source.hostname === "huggingface.co") headers.authorization = `Bearer ${process.env.HF_TOKEN}`;
-        const response = await fetch(item.url!, {headers, signal, redirect: "follow"});
-        if (response.status === 401 || response.status === 403) throw Object.assign(new Error("This model needs a Hugging Face sign-in. Set HF_TOKEN, then try again."), {final: true});
-        if (!response.ok || !response.body) throw new Error(`The download answered ${response.status}.`);
+        quiet();
+        const response = await fetch(item.url!, {headers, signal: AbortSignal.any([signal, stall.signal]), redirect: "follow"});
+        if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw answerError(response); }
+        if (!response.body) throw new Error("The download sent no data.");
         if (have && response.status !== 206) { have = 0; item.done = 0; }
         const out = createWriteStream(part, {flags: have ? "a" : "w"});
         try {
           for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+            quiet();
             if (!out.write(chunk)) await new Promise(resolve => out.once("drain", resolve));
             item.done += chunk.byteLength;
+            /* Never more than the size the disk check was made for. */
+            if (item.bytes > 0 && item.done > item.bytes) throw Object.assign(new Error("The download was larger than expected, so it was stopped."), {final: true});
           }
-        } finally { await new Promise(resolve => out.end(resolve)); }
+        } finally { clearTimeout(watchdog); await new Promise(resolve => out.end(resolve)); }
       }
       if (item.sha256 && await sha256Of(part, signal) !== item.sha256) {
         await truncate(part, 0);
+        /* The bytes are gone, so this was no progress: it counts as a failed attempt, not a free resume. */
+        item.done = 0;
         throw new Error("The downloaded file did not match its checksum, so it was discarded.");
       }
       await rename(part, dest);
       item.done = item.bytes;
       return;
     } catch (error) {
-      const err = error as Error & {final?: boolean; code?: string};
+      clearTimeout(watchdog);
+      const err = error as DownloadError;
       if (signal.aborted) throw new Error("stopped");
       if (err.code === "ENOSPC") throw new Error("The disk is full. Free some space, then try again; the download continues where it stopped.");
-      if (err.final || attempt >= 3) throw err;
-      await pause(3000 * 2 ** attempt);
+      /* A connection that brought bytes before it broke or went silent is not a failed attempt: resume at once. */
+      if (item.done > started && !err.final && ++resumes <= DOWNLOAD_MAX_RESUMES) { attempt = -1; continue; }
+      const wait = err.final ? undefined : retryDelay(attempt, err);
+      if (wait === undefined) throw err.final ? err : giveUp(err, stall.signal.aborted);
+      await pause(wait);
     }
   }
 }
 
+/** The parallel path: up to three full downloads when the checksum keeps failing, as the single stream allows. */
+async function downloadInParts(item: InstallItem, dest: string, part: string, signal: AbortSignal, silentMs: number) {
+  for (let round = 0; ; round++) {
+    await segmentedDownload({url: item.url!, bytes: item.bytes, part, headers: sourceHeaders(item.url!), signal, silentMs, onProgress: done => { item.done = done; }});
+    if (!item.sha256 || await sha256Of(part, signal) === item.sha256) {
+      await rename(part, dest);
+      await forgetRanges(part);
+      item.done = item.bytes;
+      return;
+    }
+    await truncate(part, 0); await forgetRanges(part); item.done = 0;
+    if (round >= 2) throw new Error("The downloaded file did not match its checksum, so it was discarded.");
+  }
+}
+
 /** Clones a node pack into custom_nodes and installs its Python requirements with ComfyUI's own Python. */
-export async function installNodePack(item: InstallItem, customNodes: string, python: string | undefined) {
+export async function installNodePack(item: InstallItem, customNodes: string, python: string | undefined, signal?: AbortSignal) {
   const dir = path.join(customNodes, item.name);
+  /* A pinned commit (setup files) comes as GitHub's archive of that commit: no git needed, exactly that code. */
+  if (!existsSync(dir) && item.commit) {
+    const downloads = path.join(customNodes, ".creativefield-downloads");
+    try { await fetchRepoAt(item.repo!, item.commit, dir, downloads, signal ?? new AbortController().signal); }
+    catch (error) { await rm(dir, {recursive: true, force: true}).catch(() => undefined); throw new Error(`Could not download ${item.name}: ${(error as Error).message}`); }
+    finally { await rm(downloads, {recursive: true, force: true}).catch(() => undefined); }
+  }
   if (!existsSync(dir)) {
     try { await run("git", ["clone", "--depth", "1", item.repo!, dir], {timeout: 10 * 60_000}); }
     catch (error) { throw new Error((error as NodeJS.ErrnoException).code === "ENOENT" ? "Git is not installed. Install Git for Windows, then try again." : `Could not download ${item.name}.`); }
@@ -205,61 +274,83 @@ export async function installRoutes(app: FastifyInstance, pool: Pool, config: Se
   app.post(`${base}/install`, async request => {
     const workspaceId = await guard(request);
     const {capabilityId, workerId} = target.parse(request.body ?? {});
-    if (job?.state === "installing" || job?.state === "restarting") throw new HttpError(409, "An install is already running.");
     const {worker, bundle} = await workerAndBundle(workspaceId, capabilityId, workerId);
     const plan = installPlan(bundle, worker.inventory ?? {online: false, nodes: [], models: [], credentials: []});
     if (!plan.items.length) throw new HttpError(409, plan.manual.length ? "What this tool still needs cannot be installed automatically. Models shows the files." : "Nothing is missing.");
-    const folders = await comfyFolders(worker.origin).catch(error => { throw new HttpError(409, (error as Error).message); });
-    if (!folders.base || !folders.customNodes) throw new HttpError(409, "ComfyUI did not say where its folders are. Update ComfyUI, then try again.");
-    /* Room for everything still to download, plus 2 GB to spare. */
-    const targets = new Map<InstallItem, string>();
-    for (const item of plan.items.filter(entry => entry.kind === "model")) {
-      const folder = folders.first(item.location ?? "") ?? folders.first(FOLDER_FALLBACK[item.location ?? ""] ?? "");
-      if (!folder || item.name.split(/[\\/]/).includes("..")) throw new HttpError(409, `ComfyUI has no folder for ${item.name}.`);
-      targets.set(item, path.join(folder, item.name));
-    }
-    const firstTarget = [...targets.values()][0];
-    if (firstTarget) {
-      await mkdir(path.dirname(firstTarget), {recursive: true});
-      const disk = await statfs(path.dirname(firstTarget));
-      const free = disk.bavail * disk.bsize;
-      if (free < plan.bytes + 2e9) throw new HttpError(409, `This needs ${gb(plan.bytes)} and the disk has ${gb(free)} free. Free some space, then try again.`);
-    }
-    job = {capabilityId, workerId, title: bundle.manifest.title, state: "installing", items: plan.items};
-    abort = new AbortController();
-    const current = job, signal = abort.signal;
-    void (async () => {
-      const python = comfyPython(folders.base!);
-      let nodesAdded = false;
-      for (const item of current.items) {
-        if (signal.aborted) break;
-        item.state = "working";
-        try {
-          if (item.kind === "node") { await installNodePack(item, folders.customNodes!, python); nodesAdded = true; }
-          else await download(item, targets.get(item)!, signal);
-          item.state = "done";
-        } catch (error) {
-          item.state = "failed"; item.error = (error as Error).message;
-          if (signal.aborted) break;
-          current.state = "failed"; current.error = item.error;
-          return;
-        }
-      }
-      if (signal.aborted) { current.state = "stopped"; return; }
-      if (nodesAdded) {
-        current.state = "restarting";
-        try {
-          await restartComfy(worker.origin, folders.base!);
-          for (let tries = 0; tries < 60; tries++) {
-            await pause(3000);
-            if (await fetch(`${worker.origin}/system_stats`, {signal: AbortSignal.timeout(2000)}).then(r => r.ok, () => false)) { current.state = "done"; return; }
-          }
-          current.state = "restart"; current.error = "ComfyUI did not come back after the restart. Start it again yourself.";
-        } catch (error) { current.state = "restart"; current.error = (error as Error).message; }
-        return;
-      }
-      current.state = "done";
-    })();
-    return job;
+    return beginInstall({capabilityId, workerId, title: bundle.manifest.title, origin: worker.origin, items: plan.items});
   });
 }
+
+/** Starts the one install job: node packs, then files, into the folders ComfyUI reports; restarts ComfyUI when
+    nodes were added. Used by a tool's Install and by a setup file (server/setup-file.ts). */
+export async function beginInstall(input: {capabilityId: string; workerId: string; title: string; origin: string; items: InstallItem[]}): Promise<InstallJob> {
+  if (job?.state === "installing" || job?.state === "restarting") throw new HttpError(409, "An install is already running.");
+  const folders = await comfyFolders(input.origin).catch(error => { throw new HttpError(409, (error as Error).message); });
+  if (!folders.base || !folders.customNodes) throw new HttpError(409, "ComfyUI did not say where its folders are. Update ComfyUI, then try again.");
+  const targets = new Map<InstallItem, string>();
+  for (const item of input.items.filter(entry => entry.kind === "model")) {
+    const folder = folders.first(item.location ?? "") ?? folders.first(FOLDER_FALLBACK[item.location ?? ""] ?? "");
+    if (!folder || item.name.split(/[\\/]/).includes("..")) throw new HttpError(409, `ComfyUI has no folder for ${item.name}.`);
+    targets.set(item, path.join(folder, item.name));
+  }
+  /* Room for what is still to download on each drive, plus 5 GB to spare. */
+  const room = await roomProblem(targets);
+  if (room) throw new HttpError(409, room);
+  job = {capabilityId: input.capabilityId, workerId: input.workerId, title: input.title, state: "installing", items: input.items};
+  abort = new AbortController();
+  const current = job, signal = abort.signal;
+  /* A tool's download continues after the app is closed and opened again (server/install-resume.ts). A resumed
+     install keeps its start count; a new one starts at zero. */
+  const resumed = readPending();
+  if (input.capabilityId !== "setup") writePending({capabilityId: input.capabilityId, workerId: input.workerId,
+    starts: resumed?.capabilityId === input.capabilityId && resumed.workerId === input.workerId ? resumed.starts : 0});
+  /* Download speed for the time-left estimate (server/download-rate.ts). */
+  const samples: RateSample[] = [];
+  const meter = setInterval(() => {
+    addSample(samples, {at: Date.now(), bytes: current.items.reduce((sum, item) => sum + Math.min(item.done, item.bytes), 0)});
+    current.rate = bytesPerSecond(samples);
+  }, 1000);
+  meter.unref?.();
+  void (async () => {
+    await run().catch(error => { current.state = "failed"; current.error = (error as Error).message; });
+    clearInterval(meter); current.rate = undefined;
+    if (current.state !== "failed") forgetPending();
+  })();
+  return job;
+
+  async function run() {
+    const python = comfyPython(folders.base!);
+    let nodesAdded = false;
+    for (const item of current.items) {
+      if (signal.aborted) break;
+      item.state = "working";
+      try {
+        if (item.kind === "node") { await installNodePack(item, folders.customNodes!, python, signal); nodesAdded = true; }
+        else await download(item, targets.get(item)!, signal);
+        item.state = "done";
+      } catch (error) {
+        item.state = "failed"; item.error = (error as Error).message;
+        if (signal.aborted) break;
+        current.state = "failed"; current.error = item.error;
+        return;
+      }
+    }
+    if (signal.aborted) { current.state = "stopped"; return; }
+    if (nodesAdded) {
+      current.state = "restarting";
+      try {
+        await restartComfy(input.origin, folders.base!);
+        for (let tries = 0; tries < 60; tries++) {
+          await pause(3000);
+          if (await fetch(`${input.origin}/system_stats`, {signal: AbortSignal.timeout(2000)}).then(r => r.ok, () => false)) { current.state = "done"; return; }
+        }
+        current.state = "restart"; current.error = "ComfyUI did not come back after the restart. Start it again yourself.";
+      } catch (error) { current.state = "restart"; current.error = (error as Error).message; }
+      return;
+    }
+    current.state = "done";
+  }
+}
+
+/** The running or last install job, if any. */
+export const installJob = () => job;

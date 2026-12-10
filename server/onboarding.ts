@@ -7,7 +7,28 @@ import {constants} from "node:fs";
 import {HttpError, member} from "./auth";
 import {comfyInstalls, launchInstall, rememberInstall, rememberRunning} from "./comfy-install";
 import {storageVolume} from "./setup-storage";
+import {listeningPorts} from "./local-ports";
 import type {ServerConfig} from "./config";
+import {modelRoot} from "./paths";
+import {driveOf, fitsOn, recommend, scanHardware, type Hardware} from "./engine/hardware";
+import {loadModelCatalog} from "./engine/manifest";
+import {sources} from "./model-install";
+import {engineInstall} from "./engine/routes";
+import type {CapabilityBundle} from "../src/capabilities/types";
+
+/** The computer does not change while the app runs: scan once, on the first welcome screen that asks. */
+let hardwareScan: Promise<Hardware> | undefined;
+async function computer(modelsDirectory: string, catalogue: CapabilityBundle[]) {
+  hardwareScan ??= scanHardware();
+  const hardware = await hardwareScan;
+  const recommendation = recommend(hardware, loadModelCatalog(), catalogue, sources.models);
+  /* Where the models would go, and whether the starter packs fit there with 5 GB to spare; otherwise the
+     drive with the most room is offered instead. */
+  const target = driveOf(modelsDirectory, hardware.drives);
+  const total = recommendation.packs.reduce((sum, pack) => sum + pack.bytes, 0);
+  const roomy = target && fitsOn(target, total) ? null : recommendation.bestDrive && fitsOn(recommendation.bestDrive, total) ? recommendation.bestDrive : null;
+  return {hardware, recommendation, modelsDrive: target, otherDrive: roomy};
+}
 
 const params = z.object({workspaceId: z.uuid()});
 const body = z.object({
@@ -22,13 +43,9 @@ async function ensureTable(pool: Pool) {
   await pool.query(TABLE);
 }
 
-/** Where models should live when the person has not chosen a folder yet: an existing configured root wins,
- *  otherwise a single app-owned folder beside the database and storage. */
-function defaultModelsDirectory(config: ServerConfig) {
-  if (config.modelRoot) return path.resolve(config.modelRoot);
-  const home = process.env.COMFYFIELD_HOME?.trim();
-  return path.resolve(home ? home : ".comfyfield", "models");
-}
+/** Where models live when the person has not chosen a folder here: server/paths.ts decides (env, the first
+ *  setup's drive choice, the default). */
+const defaultModelsDirectory = () => modelRoot();
 
 async function folderState(directory: string | null, fallback: string) {
   const effective = directory ?? fallback;
@@ -47,32 +64,45 @@ async function folderState(directory: string | null, fallback: string) {
  *  offer "Use this ComfyUI" instead of asking for an address. Only the local single-user app looks. */
 const LOCAL_COMFY = ["http://127.0.0.1:8188", "http://127.0.0.1:8000", "http://127.0.0.1:8189", "http://127.0.0.1:8190"];
 
-async function detectLocalComfy(known: string[]) {
-  const found = await Promise.all(LOCAL_COMFY.filter(origin => !known.includes(origin)).map(async origin => {
+/** Every ComfyUI answering on this computer: the usual addresses plus the ports where this person's own Python or
+    ComfyUI listens (local-ports.ts; a second ComfyUI on 8309 held the models while 8188 had none: 2026-12-10, fresh
+    install). Another user's program or anything that is not Python is never asked, so nothing can pose as ComfyUI.
+    The app's own ports are skipped; at most 64 ports are asked, each once, for ComfyUI's own /system_stats. */
+async function detectLocalComfy(known: string[], ownPort: number) {
+  const listening = (await listeningPorts().catch(() => [])).filter(port => port !== ownPort && port !== ownPort + 1);
+  const candidates = [...new Set([...LOCAL_COMFY, ...listening.slice(0, 64).map(port => `http://127.0.0.1:${port}`)])];
+  const found = await Promise.all(candidates.filter(origin => !known.includes(origin)).map(async origin => {
     try {
       const response = await fetch(`${origin}/system_stats`, {signal: AbortSignal.timeout(1500)});
-      return response.ok && typeof (await response.json() as {system?: unknown}).system === "object" ? origin : undefined;
+      if (!response.ok) return undefined;
+      const stats = await response.json() as {system?: unknown; devices?: unknown};
+      return typeof stats.system === "object" && Array.isArray(stats.devices) ? origin : undefined;
     } catch { return undefined; }
   }));
   return found.filter((origin): origin is string => !!origin);
 }
 
-export async function onboardingRoutes(app: FastifyInstance, pool: Pool, config: ServerConfig) {
+export async function onboardingRoutes(app: FastifyInstance, pool: Pool, config: ServerConfig, catalogue: CapabilityBundle[] = []) {
   const base = "/api/v1/workspaces/:workspaceId";
   async function read(workspaceId: string) {
     await ensureTable(pool);
     const row = (await pool.query("SELECT models_directory,completed,dismissed FROM onboarding_settings WHERE workspace_id=$1", [workspaceId])).rows[0] as {models_directory: string | null; completed: boolean; dismissed: boolean} | undefined;
-    const fallback = defaultModelsDirectory(config);
+    const fallback = defaultModelsDirectory();
     const directory = row?.models_directory ?? null;
     const folder = await folderState(directory, fallback);
     const workers = (await pool.query("SELECT name,origin,enabled,inventory FROM workers WHERE workspace_id=$1 ORDER BY name,id", [workspaceId])).rows as Array<{name: string; origin: string; enabled: boolean; inventory?: {online?: boolean}}>;
     const online = workers.filter(worker => worker.enabled && worker.inventory?.online === true);
-    const detected = config.localSingleUser ? await detectLocalComfy(workers.map(worker => worker.origin)) : [];
+    const detected = config.localSingleUser ? await detectLocalComfy(workers.map(worker => worker.origin), config.port) : [];
     /* Installed but not running: the first start can offer to start it. */
-    const installs = config.localSingleUser && !online.length && !detected.length ? comfyInstalls().map(install => ({kind: install.kind, home: install.home})) : [];
+    const engine = config.localSingleUser ? engineInstall() : undefined;
+    const installs = config.localSingleUser && !online.length && !detected.length
+      ? [...(engine ? [{kind: engine.kind, home: engine.home}] : []), ...comfyInstalls().map(install => ({kind: install.kind, home: install.home}))] : [];
+    /* Hardware is only read on the app's own computer; a shared team server says nothing about the visitor's. */
+    const machine = config.localSingleUser ? await computer(folder.paths.effective, catalogue).catch(() => null) : null;
     return {
       detected,
       installs,
+      computer: machine,
       completed: row?.completed ?? false,
       dismissed: row?.dismissed ?? false,
       modelsDirectory: folder.paths.effective,
@@ -94,6 +124,12 @@ export async function onboardingRoutes(app: FastifyInstance, pool: Pool, config:
   });
 
   const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+  /* The welcome screen's "This computer: ..." line. Only the app on this computer answers, and only to itself:
+     a team server's hardware says nothing about a visitor's, and a phone on the network has no use for it. */
+  app.get("/api/v1/computer", async (request, reply) => {
+    if (!config.localSingleUser || !LOOPBACK.has(request.ip)) return reply.code(404).send({error: "not_here"});
+    return computer(defaultModelsDirectory(), catalogue);
+  });
   app.post(`${base}/onboarding/start-comfy`, async request => {
     const {workspaceId} = params.parse(request.params);
     await member(pool, request, workspaceId, "admin");
@@ -101,7 +137,9 @@ export async function onboardingRoutes(app: FastifyInstance, pool: Pool, config:
     /* The person confirms the exact folder shown in the dialog; it is searched again now (no cache) and started only
        when that same folder is still a ComfyUI install, so a folder planted later is never run unseen. */
     const {home} = z.object({home: z.string().min(3).max(1000)}).strict().parse(request.body ?? {});
-    const install = comfyInstalls(true).find(found => path.resolve(found.home).toLowerCase() === path.resolve(home).toLowerCase());
+    const same = (found: {home: string}) => path.resolve(found.home).toLowerCase() === path.resolve(home).toLowerCase();
+    const engine = engineInstall();
+    const install = engine && same(engine) ? engine : comfyInstalls(true).find(same);
     if (!install) throw new HttpError(409, "That ComfyUI folder was not found again. Check again, then confirm the folder shown.");
     /* Desktop answers on 8000, a portable or manual install on 8188. Confirmed here, so Start works later too. */
     const origin = install.kind === "desktop" ? "http://127.0.0.1:8000" : "http://127.0.0.1:8188";

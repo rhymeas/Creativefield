@@ -2,6 +2,7 @@ import type { ApiGraph } from "../workflow/build";
 import type { RouteDefinition } from "./types";
 import { STYLE_KEY } from "./style-lora";
 import { HOLD_FILE } from "./kept-draft";
+import { TEMPLATE_CORE_CLASSES } from "./template-core-classes";
 
 // This is a reviewed-template policy, not a network sandbox. Audit custom node code
 // and use OS/network isolation before claiming a route has no network access.
@@ -98,6 +99,10 @@ export const APPROVED_LOCAL_CLASSES = new Set([
   "CreateBoundingBoxes", "Flux3LayoutPrompt", "StringTrim", "StringContains", "ModelSamplingFlux", "StringFormat", "ReferenceMultiLatent", "RepeatLatentBatch",
   // ComfyUI core 0.43 Fibo 2.0 text encoder (comfy_extras/nodes_fibo2.py) of the official Fibo 2.0 edit template.
   "TextEncodeFibo2",
+  // ComfyUI core 0.48.0 Ideogram 4.6 nodes (comfy_extras/nodes_ideogram4.py at 96489a7, read 2026-12-09: torch, kornia,
+  // scipy, PIL in memory and the loaded text encoder's own generate only; no network, file, process or eval access).
+  // Ideogram 4.6 trial packs only (native-workflows/ideogram46-create, ideogram46-edit).
+  "Ideogram4Scheduler", "Ideogram46MagicPrompt", "Ideogram46Snapback",
   // ComfyUI core nodes of the MiniMax H3 latent upscaler (PR 17412, comfy_extras/nodes_minimax_h3.py, nodes_hunyuan.py) and manual sigmas.
   "LatentUpscaleModelLoader", "MiniMaxH3LatentUpscaleWithModel", "ManualSigmas",
   // ComfyUI core 0.43 nodes of the official MiniMax H3 t2v/i2v and SeedVR2 video templates (comfy_extras/nodes_minimax_h3.py, nodes_seedvr.py; nodes.py).
@@ -118,6 +123,7 @@ export const APPROVED_LOCAL_CLASSES = new Set([
   // Local single-speaker audio-driven animation; canonical bounded WAV inputs.
   "LoadAudio", "TrimAudioDuration", "AudioEncoderLoader", "AudioEncoderEncode", "ModelPatchLoader", "WanInfiniteTalkToVideo",
 ]);
+for (const name of TEMPLATE_CORE_CLASSES) APPROVED_LOCAL_CLASSES.add(name);
 const banned = /higgs[\W_]*field|genjutsu|pryx/i;
 export function forbiddenProvider(value: string): boolean { return banned.test(value); }
 /* User direction (2026-11-05): online, Comfy Router may offer every good provider it carries; the local
@@ -210,7 +216,12 @@ const PI_H3_CLASSES = new Set(["Load LakonLab Adapter", "pi-Flow Scheduler", "DW
 /** phazei/ComfyUI-HunyuanVideo-Foley (commit afd2960b, Tencent Hunyuan Community License, reviewed 2026-12-07):
  *  PyTorch/Diffusers audio foley nodes; local_files_only HuggingFace cache first, no subprocess/eval in nodes.py. */
 const HUNYUAN_FOLEY_CLASSES = new Set(["HunyuanModelLoader", "HunyuanDependenciesLoader", "HunyuanFoleySampler"]);
+/** CreativeField Remove (scripts/lama-remove, this repository, reviewed 2026-12-10) for the remove-lama pack only: loads
+ *  ControlNetLama.pth from models/inpaint with safe_load (plain tensors) into spandrel's LaMa and fills a mask on the
+ *  graphics card; no network, process or eval. */
+const LAMA_REMOVE_CLASSES = new Set(["CreativeFieldRemove"]);
 const AUTHORED_WORKFLOW_CLASSES: Readonly<Record<string, ReadonlySet<string>>> = {
+  "remove-lama": LAMA_REMOVE_CLASSES,
   "style-lora-z-image": TRAINING_CLASSES,
   "part-grid-sam3": PART_GRID_CLASSES,
   "pi-h3-t2v": PI_H3_CLASSES,

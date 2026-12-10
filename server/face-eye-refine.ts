@@ -1,8 +1,11 @@
 import { mkdtemp, rmdir, unlink } from "node:fs/promises";
+import { confirmFaces, sidecarFaceScores } from "./face-confirm";
 import { dirname, join } from "node:path";
 import type { Pool } from "pg";
 import sharp from "sharp";
 import type { ApiGraph } from "../src/workflow/build";
+import type { FaceRefineMode } from "../src/capabilities/types";
+import { HEAD_MAX_FACE_PX, HEAD_MODELS, HEAD_OUTPUT_NODE, HEAD_SIDE, buildHeadPassGraph, headDetailTransfer, headPassCheck, type HeadCheck } from "./face-head-pass";
 
 export const EYE_REFINE_SIGMAS = "0.62, 0.39, 0.16, 0";
 export const EYE_REFINE_PROMPT =
@@ -31,7 +34,7 @@ export type FaceEyeRefineRecord = {
   facesRefined?: number;
   reason?: string;
   /** Per redrawn face: how much finer detail H3 added and how far the face's colour and brightness moved. */
-  checks?: FaceRedrawCheck[];
+  checks?: Array<FaceRedrawCheck | HeadCheck>;
 };
 
 /** A redraw is pasted back only when it adds real fine detail and keeps the face (user 2026-12-03: a sharp 4 MP
@@ -91,10 +94,12 @@ export function shouldRefineImageOutput(opts: {
   width: number;
   height: number;
   hasAlpha?: boolean;
+  /** The model's manifest field `faceRefine`; models without it are never refined. */
+  faceRefine?: FaceRefineMode;
   env?: NodeJS.ProcessEnv;
 }): boolean {
   const env = opts.env ?? process.env;
-  if (env.CREATIVEFIELD_FACE_EYE_REFINE === "0") return false;
+  if (env.CREATIVEFIELD_FACE_EYE_REFINE === "0" || !opts.faceRefine) return false;
   if (opts.hasAlpha) return false;
   if (!(opts.width >= 512) || !(opts.height >= 512)) return false;
   if (opts.capabilityId && /(cutout|mask|depth|pose|matte|alpha|segment)/i.test(opts.capabilityId)) return false;
@@ -343,10 +348,17 @@ type WorkerRow = { id: string; origin: string; api_prefix: string };
 
 const workerBase = (worker: WorkerRow) => `${worker.origin.replace(/\/$/, "")}${worker.api_prefix.replace(/\/$/, "")}`;
 
-async function hasModels(fetchImpl: typeof fetch, worker: WorkerRow): Promise<boolean> {
+/** Model files a worker must list: [loader class, its file field, file name]. */
+type Need = Array<[string, string, string]>;
+const EYES_NEED: Need = [["CheckpointLoaderSimple", "ckpt_name", SAM3_CHECKPOINT], ["UNETLoader", "unet_name", H3_UNET], ["CLIPLoader", "clip_name", H3_CLIP]];
+const DETECT_NEED: Need = [["CheckpointLoaderSimple", "ckpt_name", SAM3_CHECKPOINT]];
+const HEAD_NEED: Need = [["UNETLoader", "unet_name", HEAD_MODELS.unet], ["CLIPLoader", "clip_name", HEAD_MODELS.clip]];
+
+async function hasModels(fetchImpl: typeof fetch, worker: WorkerRow, need: Need = EYES_NEED): Promise<boolean> {
   const base = workerBase(worker);
   const now = Date.now();
-  const cached = workerSupportCache.get(base);
+  const cacheKey = `${base} ${need.map(item => item[2]).join(" ")}`;
+  const cached = workerSupportCache.get(cacheKey);
   if (cached && now - cached.at < WORKER_CAPABILITY_TTL_MS) return cached.ok;
 
   const checkList = async (nodeClass: string, field: string, expected: string): Promise<boolean> => {
@@ -359,16 +371,11 @@ async function hasModels(fetchImpl: typeof fetch, worker: WorkerRow): Promise<bo
 
   let ok = false;
   try {
-    const [hasSam, hasUnet, hasClip] = await Promise.all([
-      checkList("CheckpointLoaderSimple", "ckpt_name", SAM3_CHECKPOINT),
-      checkList("UNETLoader", "unet_name", H3_UNET),
-      checkList("CLIPLoader", "clip_name", H3_CLIP),
-    ]);
-    ok = hasSam && hasUnet && hasClip;
+    ok = (await Promise.all(need.map(([nodeClass, field, file]) => checkList(nodeClass, field, file)))).every(Boolean);
   } catch {
     ok = false;
   }
-  workerSupportCache.set(base, { ok, at: now });
+  workerSupportCache.set(cacheKey, { ok, at: now });
   return ok;
 }
 
@@ -377,6 +384,7 @@ async function findRefineWorker(
   workspaceId: string,
   preferredWorkerId: string | null | undefined,
   fetchImpl: typeof fetch,
+  need: Need = EYES_NEED,
 ): Promise<WorkerRow | undefined> {
   const rows = (
     await pool.query(
@@ -389,7 +397,7 @@ async function findRefineWorker(
     ? [...rows.filter(w => w.id === preferredWorkerId), ...rows.filter(w => w.id !== preferredWorkerId)]
     : rows;
   for (const worker of ordered) {
-    if (await hasModels(fetchImpl, worker)) return worker;
+    if (await hasModels(fetchImpl, worker, need)) return worker;
   }
   return undefined;
 }
@@ -469,25 +477,28 @@ async function freeWorkerModels(fetchImpl: typeof fetch, base: string): Promise<
  * Never throws: if skipped or an error occurs, returns `{ applied: false, reason }` so the original output is preserved.
  */
 export async function withRefinedFaces<T>(
-  deps: { pool: Pool; workspaceId: string; preferredWorkerId?: string | null; fetchImpl?: typeof fetch; seed?: number },
+  deps: { pool: Pool; workspaceId: string; preferredWorkerId?: string | null; fetchImpl?: typeof fetch; seed?: number; faceScores?: (picture: Buffer) => Promise<number[] | undefined> },
   sourceFile: string,
   contentType: "image/png" | "image/jpeg" | "image/webp",
-  meta: { capabilityId?: string; width: number; height: number; hasAlpha?: boolean; seed?: number },
+  meta: { capabilityId?: string; width: number; height: number; hasAlpha?: boolean; seed?: number; faceRefine?: FaceRefineMode },
   use: (file: string) => Promise<T>,
 ): Promise<{ faceEyeRefine: FaceEyeRefineRecord; result?: T }> {
-  if (!shouldRefineImageOutput({ capabilityId: meta.capabilityId, width: meta.width, height: meta.height, hasAlpha: meta.hasAlpha })) {
+  if (!shouldRefineImageOutput({ capabilityId: meta.capabilityId, width: meta.width, height: meta.height, hasAlpha: meta.hasAlpha, faceRefine: meta.faceRefine })) {
     return { faceEyeRefine: { applied: false, reason: "skipped_policy" } };
   }
 
   const fetchImpl = deps.fetchImpl ?? fetch;
-  const totalBudgetMs = Math.max(15_000, Number(process.env.CREATIVEFIELD_EYE_REFINE_TIMEOUT_MS ?? 120_000));
+  /* "head": SAM searches on its worker, the model's own worker redraws each head at 2048 px (face-head-pass.ts). */
+  const head = meta.faceRefine === "head";
+  const totalBudgetMs = Math.max(15_000, Number(process.env.CREATIVEFIELD_EYE_REFINE_TIMEOUT_MS ?? (head ? 200_000 : 120_000)));
   const overallDeadline = Date.now() + totalBudgetMs;
 
   try {
-    const worker = await findRefineWorker(deps.pool, deps.workspaceId, deps.preferredWorkerId, fetchImpl);
-    if (!worker) return { faceEyeRefine: { applied: false, reason: "no_worker" } };
-    const base = workerBase(worker);
-    if (!(await isWorkerIdle(fetchImpl, base))) {
+    const worker = await findRefineWorker(deps.pool, deps.workspaceId, head ? undefined : deps.preferredWorkerId, fetchImpl, head ? DETECT_NEED : EYES_NEED);
+    const redrawer = head ? await findRefineWorker(deps.pool, deps.workspaceId, deps.preferredWorkerId, fetchImpl, HEAD_NEED) : worker;
+    if (!worker || !redrawer) return { faceEyeRefine: { applied: false, reason: "no_worker" } };
+    const base = workerBase(worker), redrawBase = workerBase(redrawer);
+    if (!(await isWorkerIdle(fetchImpl, base)) || (redrawBase !== base && !(await isWorkerIdle(fetchImpl, redrawBase)))) {
       return { faceEyeRefine: { applied: false, reason: "worker_busy" } };
     }
 
@@ -508,17 +519,23 @@ export async function withRefinedFaces<T>(
     );
     const { data: maskGray, info: maskInfo } = await sharp(maskPng).greyscale().raw().toBuffer({ resolveWithObject: true });
     const allFaces = extractFaceBoxesFromMask(maskGray, maskInfo.width, maskInfo.height, meta.width, meta.height);
-    const smallFaces = allFaces.filter(box => isSmallFaceBox(box, meta.width, meta.height));
+    const samSmall = allFaces.filter(box => isSmallFaceBox(box, meta.width, meta.height) && (!head || Math.max(box.w, box.h) < HEAD_MAX_FACE_PX));
 
-    if (!smallFaces.length) {
+    if (!samSmall.length) {
       return { faceEyeRefine: { applied: false, facesDetected: allFaces.length, facesRefined: 0, reason: "no_small_faces" } };
+    }
+    // SAM 3 also marks car doors, wheels and posters as "face": each box needs the face analyzer's word (face-confirm.ts).
+    const origins = [...new Set(((await deps.pool.query("SELECT origin FROM workers WHERE workspace_id=$1 AND enabled AND kind='local'", [deps.workspaceId])).rows as Array<{ origin: string }>).map(w => w.origin))];
+    const smallFaces = (await confirmFaces(sourceFile, samSmall, meta.width, meta.height, deps.faceScores ?? sidecarFaceScores(origins))) ?? samSmall;
+    if (!smallFaces.length) {
+      return { faceEyeRefine: { applied: false, facesDetected: allFaces.length, facesRefined: 0, reason: "no_confirmed_faces" } };
     }
 
     // Release SAM3 from VRAM/host memory before loading Qwen3-VL + H3 UNET (prevents HostBuffer slice errors).
     await freeWorkerModels(fetchImpl, base);
 
     const overlays: Array<{ input: Buffer; left: number; top: number }> = [];
-    const checks: FaceRedrawCheck[] = [];
+    const checks: Array<FaceRedrawCheck | HeadCheck> = [];
     const baseSeed = typeof meta.seed === "number" && Number.isFinite(meta.seed) ? meta.seed : deps.seed ?? 42;
 
     for (let i = 0; i < smallFaces.length; i++) {
@@ -530,19 +547,21 @@ export async function withRefinedFaces<T>(
         .removeAlpha()
         .raw()
         .toBuffer();
+      const side = head ? HEAD_SIDE : 1024;
       const orig1024 = await sharp(origRaw, { raw: { width: roi.s, height: roi.s, channels: 3 } })
-        .resize(1024, 1024, { kernel: sharp.kernel.lanczos3 })
+        .resize(side, side, { kernel: sharp.kernel.lanczos3 })
         .png()
         .toBuffer();
 
       const roiName = `cf-eye-roi-${runTag}-${i}.png`;
-      await uploadPng(fetchImpl, base, orig1024, roiName);
+      await uploadPng(fetchImpl, redrawBase, orig1024, roiName);
+      const prefix = `ComfyField/${head ? "head-pass" : "eye-refine"}-${runTag}-${i}`;
       const refined1024 = await runSingleOutputGraph(
         fetchImpl,
-        base,
-        buildH3EyeRefineGraph(roiName, `ComfyField/eye-refine-${runTag}-${i}`, baseSeed),
-        "12",
-        Math.min(H3_REFINE_TIMEOUT_MS, remaining),
+        redrawBase,
+        head ? buildHeadPassGraph(roiName, prefix, baseSeed) : buildH3EyeRefineGraph(roiName, prefix, baseSeed),
+        head ? HEAD_OUTPUT_NODE : "12",
+        head ? remaining : Math.min(H3_REFINE_TIMEOUT_MS, remaining),
       );
 
       const refRaw = await sharp(refined1024)
@@ -550,6 +569,14 @@ export async function withRefinedFaces<T>(
         .removeAlpha()
         .raw()
         .toBuffer();
+      if (head) {
+        const check = await headPassCheck(origRaw, refRaw, roi.s);
+        checks.push(check);
+        if (check.verdict !== "kept") continue;
+        const patch = await sharp(await headDetailTransfer(origRaw, refRaw, roi.s), { raw: { width: roi.s, height: roi.s, channels: 3 } }).png().toBuffer();
+        overlays.push({ input: patch, left: roi.x, top: roi.y });
+        continue;
+      }
       const check = await faceRedrawCheck(origRaw, refRaw, roi.s);
       checks.push(check);
       if (check.verdict !== "kept") continue;
@@ -565,7 +592,7 @@ export async function withRefinedFaces<T>(
 
     if (!overlays.length) {
       /* Every redraw failed its check (the still stays as made), or time ran out before one finished. */
-      const reason = checks.some(c => c.verdict === "changed_face") ? "changed_face" : checks.length ? "no_detail" : "timeout";
+      const reason = checks.some(c => c.verdict === "changed_face" || c.verdict === "moved") ? "changed_face" : checks.length ? "no_detail" : "timeout";
       return { faceEyeRefine: { applied: false, facesDetected: allFaces.length, facesRefined: 0, reason, ...(checks.length ? { checks } : {}) } };
     }
 

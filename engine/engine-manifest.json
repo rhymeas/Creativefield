@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "engine": "2026.12.1",
+  "python": "3.13",
+  "uv": "0.9.5",
+  "uvSha256": {
+    "win32-nvidia": "515dc53d7553f1357d0abc1f70acd921fbb9e30230b1d9a08737236daa6ee920",
+    "linux-nvidia": "2cf10babba653310606f8b49876cfb679928669e7ddaa1fb41fb00ce73e64f66",
+    "darwin-arm64": "dc098ff224d78ed418e121fd374f655949d2c7031a70f6f6604eaf016a130433"
+  },
+  "torch": {
+    "win32-nvidia": {
+      "packages": [
+        "torch==2.13.0",
+        "torchvision==0.28.0",
+        "torchaudio==2.11.0"
+      ],
+      "index": "https://download.pytorch.org/whl/cu130"
+    },
+    "linux-nvidia": {
+      "packages": [
+        "torch==2.13.0",
+        "torchvision==0.28.0",
+        "torchaudio==2.11.0"
+      ],
+      "index": "https://download.pytorch.org/whl/cu130"
+    },
+    "darwin-arm64": {
+      "packages": [
+        "torch==2.13.0",
+        "torchvision==0.28.0",
+        "torchaudio==2.11.0"
+      ]
+    }
+  },
+  "comfyui": {
+    "repo": "https://github.com/Comfy-Org/ComfyUI",
+    "tag": "v0.37.0",
+    "commit": "73c9bad4d21e7addbe1d13bc92eee0f1431b017d"
+  },
+  "nodes": [
+    { "name": "ComfyUI-GGUF", "repo": "https://github.com/city96/ComfyUI-GGUF", "commit": "6ea2651e7df66d7585f6ffee804b20e92fb38b8a" },
+    { "name": "ComfyUI-HyperFlow-Flash", "repo": "https://github.com/Video-Rebirth/ComfyUI-HyperFlow-Flash", "commit": "356649c32dca9a1dd46608d530ccb5e025fb338d" },
+    { "name": "ComfyUI-segment-anything-2", "repo": "https://github.com/kijai/ComfyUI-segment-anything-2", "commit": "0c35fff5f382803e2310103357b5e985f5437f32" },
+    { "name": "ComfyUI_Fill-ChatterBox", "repo": "https://github.com/filliptm/ComfyUI_Fill-ChatterBox", "commit": "f7d7a16187430abcaf91a3039b9c83aa9960816a" },
+    { "name": "ComfyUI_InstantID", "repo": "https://github.com/cubiq/ComfyUI_InstantID", "commit": "72495e806bc2ab9c41581e15ccaa1bcf83c477e8" },
+    { "name": "ComfyUI_Nvidia_VFX_Nodes", "repo": "https://github.com/Comfy-Org/ComfyUI_Nvidia_VFX_Nodes", "commit": "38d790ded00650681fa3645362efe28c8560cf40", "only": ["win32-nvidia", "linux-nvidia"] },
+    { "name": "comfyui-crop-and-stitch", "repo": "https://github.com/comfyorg/comfyui-crop-and-stitch", "commit": "2abf837822d761110ac383d9a1cdffcc7ebfab36" },
+    { "name": "comfyui-klein-edit-composite", "repo": "https://github.com/supermansundies/comfyui-klein-edit-composite", "commit": "1505bc58d38abf5411457804ed4923e83f986eee" }
+  ]
+}

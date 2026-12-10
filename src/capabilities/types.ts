@@ -148,8 +148,31 @@ export type CapabilityManifestV2 = {
   /** Started only by the app with values it owns (a saved style's trained LoRA, src/capabilities/style-lora.ts): never offered in a model picker. */
   appOnly?: boolean;
   /** What the workflow does for a feature that picks it by this (not by id): "part-grid" returns every part of one
-   *  picture packed as bits (canvas material drop); "material-drop" changes only a masked part to a reference's material. */
-  provides?: Array<"part-grid"|"material-drop">;
+   *  picture packed as bits (canvas material drop); "material-drop" changes only a masked part to a reference's material.
+   *  FotoField's single-model tools (src/image/editor/edit-routes.ts): "inpaint" fills a painted mask, "segment" turns a
+   *  word into a selection mask, "precision-edit" edits inside a mask with crop and stitch, "masked-edit" is a guided edit
+   *  composited through a mask, "tile-upscale" enlarges one tile at a time (Quick upscale), "remove" fills a masked area from
+   *  its surroundings with no prompt (Decompose's first clean plate). */
+  provides?: Array<"part-grid"|"material-drop"|"inpaint"|"segment"|"precision-edit"|"masked-edit"|"tile-upscale"|"remove">;
+  /** How FotoField Modify maps an edit model's output back onto the section it sent (src/image/editor/ai-layer.ts):
+   *  "crop" = the model crops the section to its own frame (Fibo 2.0), "source" = the complete frame keeps the
+   *  section's proportions (Qwen). Unset: the default placement. */
+  editFrame?: "crop"|"source";
+  /** How the model takes a selection (src/image/crop-edit.ts,). Unset or "native": the graph has its own
+   *  mask input (`edit_mask`) and keeps the rest of the picture itself. "crop": the model has no mask input and edits a
+   *  whole picture by sentence (it may drift framing); the app sends a crop around the selection, no mask, and pastes
+   *  the result back through the selection with a soft edge, so pixels outside it stay the original's. A pack with
+   *  "crop" that does image edits (`image.edit` in `tasks` or its candidates) joins the masked features (Canvas
+   *  material drop, FotoField masked edit) without code changes. Unlike `editFrame`, which says how a returned frame
+   *  lines up with what was sent, `mask` says whether the app or the graph confines the edit to the selection. */
+  mask?: "native"|"crop";
+  /** Tasks of the shared router (src/capabilities/tasks.ts `TaskId`, for example "image.create", "image.edit") this workflow
+   *  can do although it is not among their candidates yet: a new model under trial names them, so the trial switch can put
+   *  it first there. */
+  tasks?: string[];
+  /** Set by the server, never in a manifest file: this pack is the one CREATIVEFIELD_IMAGE_TRIAL names, so the router puts
+   *  it first in every task it qualifies for (src/capabilities/tasks.ts `taskPacks`). */
+  trial?: boolean;
   /** This workflow is a finish pass on one of its video inputs: the server records the producing run and
    *  the scale in the invocation, so the library can label the result and pair it with its source. */
   upscaleFinish?: {sourceInput:string; scaleControl:string};
@@ -159,6 +182,12 @@ export type CapabilityManifestV2 = {
   /** "open_crushed_shadows": the server opens the shadows of a still whose blacks are crushed (server/still-tone.ts),
    *  before it is stored, so every later step (video, edit) starts from the toned picture. */
   stillTone?: "open_crushed_shadows";
+  /** true: small faces in a finished still get the SAM 3 search and H3 redraw (server/face-eye-refine.ts). Only models
+   *  whose small faces come out soft declare it; the others keep their still as made (user 2026-12-10: of about 170
+   *  refines, one redraw was kept, none for Ideogram, Fibo or Flux). "head": each small face's head is redrawn at 2048 px
+   *  by the model's own edit graph and only its fine detail kept (server/face-head-pass.ts; user 2026-12-10: Ideogram
+   *  faces fall flat at 832 x 1248). */
+  faceRefine?: FaceRefineMode;
   /** "hold_toe": the server holds the shadows of a finished clip made on this computer at its opening's (server/video-toe-hold.ts),
    *  so blacks do not sink back over the clip. Every H3 pack gets it without the field; finish passes (video upscalers) declare it. */
   videoTone?: "hold_toe";
@@ -175,6 +204,13 @@ export type CapabilityManifestV2 = {
   /** The engine-specific graph steps this workflow needs (frame grid, finish branch, reference numbering), named from the
    *  one registry in graph-builders.ts, so compile.ts never compares pack ids. */
   graphBuilder?: import("./graph-builders").GraphBuilderId;
+  /** How the model reads picture mentions in the prompt: "h3" names them <Picture N> (MiniMax H3 nodes), "plain"
+   *  "image N". Read through usesH3Prompt in src/team/prompt-reference.ts. */
+  promptStyle?: "h3" | "plain";
+  /** How a FotoField edit sends the prompt: "direct" (default) switches the pack's prompt improver off so it cannot
+   *  rewrite the user's details (Fibo); "improved" keeps the improver at the pack's default (Ideogram 4.6: without Magic
+   *  Prompt a whole-picture edit comes back nearly unchanged). Read through directEditPrompt (edit-prompt.ts). */
+  editPrompt?: "direct" | "improved";
   /** The video model this pack runs on (engines.ts). The app shows a video-making pack only when its engine is listed
    *  there; retiring or upgrading a model changes that list, not code. */
   engine?: import("./engines").EngineId;
@@ -250,6 +286,8 @@ export type InventoryIssue = {
   code: "request_failed" | "invalid_response";
   folder?: string;
 };
+/** How a model's small faces are refined after a still is made (manifest `faceRefine`). */
+export type FaceRefineMode = boolean | "head";
 export type WorkerInventory = {
   online: boolean; nodes: string[]; models: string[]; credentials: string[];
   /** Optional for records written before probe evidence was introduced. */
@@ -266,6 +304,9 @@ export type WorkerInventory = {
   probeFailures?:number;
   /** When it last answered (ISO time): a local worker that died within a day is started again (server/worker-revive.ts). */
   lastOnlineAt?:string;
+  /** While it reads offline: what its last good probe found, so a run for a worker being restarted is checked against
+   *  it and waits (server/worker-breaker.ts waitsForWorker) instead of reading every node as missing. */
+  lastKnown?:Pick<WorkerInventory,"nodes"|"models"|"checkedModelFolders"|"modelFiles">;
 };
 /** Read-only view of one ComfyUI server for the Models page. */
 export type ComfyModelFolder = { name: string; files: string[]; error?: "request_failed" | "invalid_response" };
@@ -310,6 +351,9 @@ export type Invocation = {
   fpsPrepare?: FpsPrepareSnapshot;
   /** Server-derived clean copy of the reference clip; never accepted from public requests. */
   cleanSource?: CleanSourceSnapshot;
+  /** Server-derived from the manifest's `mask: "crop"`: the app sent a crop around a selection and pastes the result
+   *  back itself (src/image/crop-edit.ts), so the run may get a stitched result (server/drop-stitch.ts). */
+  cropEdit?: true;
   /** Set on a chained upscale the server queued for another run; never accepted from public requests. */
   upscaleChain?: UpscaleChainSnapshot;
   /** Server-derived prompt interpreter reading of the shot text (server/prompt-interpreter.ts); never accepted from public requests. */

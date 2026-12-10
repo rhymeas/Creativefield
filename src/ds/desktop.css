@@ -1,0 +1,29 @@
+/* The desktop app's window (rule 92). The window has no system frame and never looks like a standard
+   system window: the page itself is the window, with round corners and a hairline edge; the top bar is
+   what you drag it by; the design system's own WindowControls sit in its top right corner.
+   The desktop shell sets the marks (desktop/preload.cjs):
+     data-shell="desktop"      the app runs in the desktop shell
+     data-frame="custom"       the shell draws no frame at all (Windows, Linux); macOS keeps its own buttons
+     data-window="maximized"   the window fills the screen: square corners
+   In a browser none of this applies. */
+:root { --window-radius: 12px; --window-control-w: 40px; --window-controls-w: calc(3 * var(--window-control-w) + var(--space-2)); }
+
+/* Drag area: the bar, except everything you can press in it. */
+[data-shell="desktop"] .ds-topbar { -webkit-app-region: drag; }
+[data-shell="desktop"] .ds-topbar :is(a, button, input, select, textarea, [role="button"], [role="tab"], [role="menuitem"], [tabindex]),
+[data-shell="desktop"] :is(.ds-dialog, .ds-usermenu, .ds-mega, .ds-navdrop, [role="dialog"], [role="menu"]) { -webkit-app-region: no-drag; }
+[data-frame="custom"] .ds-topbar { padding-right: max(var(--bar-inset), calc(var(--window-controls-w) + var(--space-3))); }
+
+/* The page is the window. The body's own background would spread to the whole (transparent) window, so the
+   page colour is painted by a layer inside the rounded clip instead. */
+[data-frame="custom"] body { background: none; clip-path: inset(0 round var(--window-radius)); }
+[data-frame="custom"] body::before { content: ""; position: fixed; inset: 0; z-index: -1; background: var(--surface-page); }
+[data-frame="custom"] body::after { content: ""; position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; border: 1px solid var(--line-strong); border-radius: var(--window-radius); }
+[data-frame="custom"][data-window="maximized"] body { clip-path: none; }
+[data-frame="custom"][data-window="maximized"] body::after { content: none; }
+
+.ds-windowctl { position: fixed; top: 0; right: 0; z-index: 2147483646; height: calc(var(--topbar-h) + var(--space-4) + 10px); padding: 10px var(--space-2) 0 0; display: flex; align-items: center; -webkit-app-region: no-drag; }
+.ds-windowctl__button { width: var(--window-control-w); height: var(--topbar-h); display: grid; place-items: center; border-radius: var(--radius-md); color: var(--text-tab-inactive); transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.ds-windowctl__button:hover { background: var(--surface-hover); color: var(--text-primary); }
+.ds-windowctl-demo { position: relative; height: calc(var(--topbar-h) + var(--space-4) + 10px); background: var(--surface-page); border-radius: var(--radius-lg); }
+.ds-windowctl-demo .ds-windowctl { position: absolute; }

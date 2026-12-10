@@ -20,6 +20,7 @@ import { launchInstall, savedInstall } from "./comfy-install";
 import { managedLocalComfyFamily, startLocalComfy } from "./local-comfy-start";
 import { launchFolder, launchOutsideServer, splitCommandLine, workerProcess } from "./worker-restart";
 import { clearWorkerStoppedOnPurpose, isWorkerStoppedOnPurpose, markWorkerStartedByApp } from "./app-shutdown";
+import {homePath} from "./paths";
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 export const REVIVE_GAP_MS = 15 * 60_000;
@@ -27,7 +28,7 @@ export const REVIVE_WITHIN_MS = 24 * 60 * 60_000;
 export const REVIVE_TRIES = 3;
 
 type Remembered = { exe: string; commandLine: string };
-const commandsFile = () => path.resolve(process.env.COMFYFIELD_HOME?.trim() || ".comfyfield", "worker-commands.json");
+const commandsFile = () => homePath("worker-commands.json");
 const key = (origin: string) => origin.replace(/\/$/, "").toLowerCase();
 function commands(): Record<string, Remembered> { try { return JSON.parse(readFileSync(commandsFile(), "utf8")) as Record<string, Remembered>; } catch { return {}; } }
 export const rememberedCommand = (origin: string): Remembered | undefined => commands()[key(origin)];

@@ -30,8 +30,9 @@
 .cf-production__content { flex:1; min-width:0; display:flex; flex-direction:column; gap:var(--gap-block); }
 /* A production panel starts under the top bar, the workspace bar and the page's own padding, so its cap
    takes those three away: the body scrolls and the footer (the Generate button) stays inside the work
-   area at every window height (rule 41). */
-.cf-production>.ds-panel { flex-shrink:0; position:sticky; top:0; max-height:calc(100dvh - var(--topbar-h) - var(--row-h) * 3.5); }
+   area at every window height (rule 41). A panel inside the Make 3D drop wrapper (display:contents) counts
+   as the production panel too: without it Video create and Effects pushed Generate under a laptop screen. */
+.cf-production>.ds-panel, .cf-production>.cf-make3d-drop>.ds-panel { flex-shrink:0; position:sticky; top:0; max-height:calc(100dvh - var(--topbar-h) - var(--row-h) * 3.5); }
 .cf-composer-heading { padding:var(--pad-card); }
 .cf-fieldset { border:0; padding:0; margin:0; min-width:0; display:flex; flex-direction:column; gap:var(--gap-stack); }
 .cf-scroll-reserve { display:block; min-height:var(--space-2); flex:none; }
@@ -134,7 +135,7 @@
 /* Phone (rule 27): the tool panel above its results, one column; the panel no longer sticks beside the feed. */
 @media (max-width: 760px) {
   .cf-production { flex-direction:column; align-items:stretch; gap:var(--gap-section); }
-  .cf-production>.ds-panel { position:relative; top:auto; max-height:none; }
+  .cf-production>.ds-panel, .cf-production>.cf-make3d-drop>.ds-panel { position:relative; top:auto; max-height:none; }
   .cf-team__body { flex-direction:column; overflow:visible; }
   .cf-team > .cf-team__body { padding:0; gap:0; }
   .cf-team__content, .cf-team__main { overflow:visible; }

@@ -6,6 +6,7 @@
 
 export type TaskId =
   | "image.create" | "image.edit" | "image.combine" | "image.tryon" | "image.material" | "image.cutout" | "image.angles" | "image.views" | "image.relight" | "image.upscale" | "image.sheet"
+  | "image.modify" | "image.detail-upscale"
   | "video.create" | "video.from-image" | "video.first-last" | "video.upscale"
   | "video.swap-person" | "video.swap-thing" | "video.previs"
   | "audio.clip-sfx";
@@ -15,7 +16,7 @@ export type Task = { label: string; candidates: readonly string[]; reason: strin
 const FLUX_FIRST_EDITS = ["flux2-klein-edit", "fibo2-edit", "qwen-image-21-edit"] as const;
 
 export const TASKS: Readonly<Record<TaskId, Task>> = {
-  "image.create": { label: "Create image", candidates: ["fibo2-t2i", "ming-image-t2i", "flux2-klein-t2i", "qwen-image-21-t2i", "minimax-h3-image-t2i"], reason: "Fibo 2.0 creates an image in 4 steps and keeps Create and Modify on one local model; Ming-Image 0.2 Design is the choice for lettering, posters and layouts (A/B 2026-12-04: closer to the prompt, 5 s against 3 s warm)" },
+  "image.create": { label: "Create image", candidates: ["fibo2-t2i", "ming-image-t2i", "flux2-klein-t2i", "qwen-image-21-t2i", "minimax-h3-image-t2i", "moss-image-t2i"], reason: "Fibo 2.0 creates an image in 4 steps and keeps Create and Modify on one local model; Ming-Image 0.2 Design is the choice for lettering, posters and layouts (A/B 2026-12-04: closer to the prompt, 5 s against 3 s warm); MOSS-Image last: the first-setup starter on 8-16 GB cards, used where nothing above is ready" },
   "image.edit": { label: "Edit image", candidates: ["fibo2-edit", "flux2-klein-edit", "qwen-image-21-edit"], reason: "Fibo 2.0 Edit Turbo: most consistent image editor for materials, relighting and scene edits" },
   "image.combine": { label: "Combine pictures", candidates: FLUX_FIRST_EDITS, reason: "FLUX 3 Klein takes one picture's look onto another's subject (\"render @2 in the style of @1\"): Fibo 2.0 Edit kept the subject unchanged and its prompt helper sees only picture 1 (A/B 2026-12-07, car and lamp in a vacuum's style)" },
   "image.tryon": { label: "Try on", candidates: FLUX_FIRST_EDITS, reason: "FLUX 3 Klein keeps the person, pose and multi-panel framing intact while fitting garments" },
@@ -26,6 +27,8 @@ export const TASKS: Readonly<Record<TaskId, Task>> = {
   "image.relight": { label: "Relight", candidates: ["flux2-klein-relight"], reason: "FLUX 3 Klein relight" },
   "image.sheet": { label: "Character sheet", candidates: ["minimax-h3-image-edit"], reason: "MiniMax H3 Image draws the Film Studio sheet from a picture of any shape: always 16:9, 6 MP (cf-refgen characterSheet)" },
   "image.upscale": { label: "Upscale image", candidates: ["minimax-h3-refine-upscale", "z-image-2k-upscale", "upscale-image-esrgan"], reason: "MiniMax H3 Refine + ChromaLock: enlarges to 2K, 4K, 8, 12 or 20 MP while locking colours onto the picture" },
+  "image.modify": { label: "Modify in FotoField", candidates: ["minimax-h3-image-edit", "fibo2-edit", "qwen-image-21-edit"], reason: "FotoField's Edit model list, best first (user ranking 2026-11-15): MiniMax H3 Image, Fibo 2.0, Qwen Image 2.1; FLUX 3 Klein stays for creating, not edits. Kept apart from image.edit, whose Fibo-first order Canvas uses" },
+  "image.detail-upscale": { label: "Detail upscale", candidates: ["fibo2-edit", "z-image-2k-upscale"], reason: "FotoField's detail upscale redraws the picture larger with Fibo 2.0 Edit; Z-Image 2K takes over where Fibo is not ready" },
   "video.create": { label: "Create video", candidates: ["pi-h3-t2v", "hyperflow-h3-flash-t2v"], reason: "pi-H3 creates video with sound from a description in four steps: about twice as fast as HyperFlow H3 Flash, closer to the prompt and with clearer sound (,)" },
   "video.from-image": { label: "Picture to video", candidates: ["pi-h3-i2v", "hyperflow-h3-flash-i2v"], reason: "pi-H3 animates a picture in four steps with clean sound and mouth movement, colour hold and an end picture, drawn as it was first set up (32B text model, about 1024x576): the user picked it over HyperFlow 2K on the same café picture, prompt and seed (2026-12-06,); HyperFlow H3 Flash takes over for reference pictures and Keep face" },
   "video.first-last": { label: "First and last frame", candidates: ["pi-h3-i2v", "hyperflow-h3-flash-flf2v"], reason: "pi-H3 takes the end picture natively (last_frame) and ends on it, drawn like Picture to video ( steps 4 and 6,); HyperFlow H3 Flash is the fallback" },
@@ -46,7 +49,8 @@ export const takesInputs = (pack: { inputs?: readonly { id: string }[] }, needs:
  *  The order is the task's, never an engine's name: a pack that cannot take the request's inputs is
  *  skipped by what it can do, so a plain start picture may go to pi-H3 while references stay on HyperFlow. */
 export function routeTask<T extends { id: string; inputs?: readonly { id: string }[] }>(task: TaskId, ready: readonly T[], needs: readonly string[] = []): Routed<T> | undefined {
-  const { candidates, reason } = TASKS[task];
+  const candidates = taskPacks(task, ready), trial = candidates[0] !== TASKS[task].candidates[0] ? candidates[0] : undefined;
+  const reason = trial ? `Trial: ${trial} is tried first (CREATIVEFIELD_IMAGE_TRIAL)` : TASKS[task].reason;
   for (const [index, id] of candidates.entries()) {
     const pack = ready.find((m) => m.id === id);
     if (!pack || !takesInputs(pack, needs)) continue;
@@ -57,8 +61,20 @@ export function routeTask<T extends { id: string; inputs?: readonly { id: string
   return undefined;
 }
 
-/** Every pack a task may use, so screens can keep the others out of their default picks. */
-export const taskPacks = (task: TaskId): readonly string[] => TASKS[task].candidates;
+/** What the trial switch reads from a pack: the server's mark and what the pack's own manifest says it does. */
+export type TrialPack = { id: string; trial?: boolean; tasks?: readonly string[]; role?: { task: string } };
+/** Does this pack qualify for a task: it is already a candidate, its manifest role names the task, or its `tasks` list does. */
+export const qualifiesFor = (pack: Omit<TrialPack, "trial">, task: TaskId): boolean =>
+  TASKS[task].candidates.includes(pack.id) || pack.role?.task === task || !!pack.tasks?.includes(task);
+
+/** Every pack a task may use, best first, so screens can keep the others out of their default picks. Given the packs a
+ *  screen knows (`pool`), the one the server marks as the trial (CREATIVEFIELD_IMAGE_TRIAL, server/catalogue.ts) comes
+ *  first in each task it qualifies for; without a trial pack the order is exactly the task's. */
+export function taskPacks(task: TaskId, pool: readonly object[] = []): readonly string[] {
+  const { candidates } = TASKS[task];
+  const trial = (pool as readonly Partial<TrialPack>[]).find((pack): pack is TrialPack => pack?.trial === true && typeof pack.id === "string" && qualifiesFor(pack as TrialPack, task));
+  return trial ? [trial.id, ...candidates.filter(id => id !== trial.id)] : candidates;
+}
 
 const videoCreationTasks = ["video.create", "video.from-image", "video.first-last"] as const;
 const legacyVideoCreation = new Set(["h3-t2v", "h3-i2v", "h3-flf2v", "minimax-h3-video"]);

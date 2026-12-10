@@ -23,6 +23,19 @@ export function idleUnloadMs(raw: string | undefined = process.env.COMFYFIELD_ID
   return raw !== undefined && raw.trim() !== "" && Number.isFinite(minutes) && minutes >= 1 && minutes <= 1440 ? minutes * 60_000 : 5 * 60_000;
 }
 export const IDLE_UNLOAD_MS = idleUnloadMs();
+/** Workers whose models stay loaded while idle (COMFYFIELD_KEEP_WARM_WORKERS: comma list of worker ids), so the next
+    run skips a cold load (Ideogram 4.6: 40-53 s cold, 9-13 s warm). The PC stays usable: memory pressure still unloads
+    them at once, and the GPU lane still frees them when another local model needs the graphics card. */
+/** Every worker stays loaded while idle as long as this share of RAM is still free (COMFYFIELD_KEEP_WARM_MIN_FREE,
+    0.1-0.9, default 0.35): the next run, whatever the model (a trial too), skips the cold load. Below it, an idle worker
+    unloads after the idle window as before. ComfyUI releases the graphics card by itself when idle; weights wait in RAM. */
+export function keepWarmMinFree(raw: string | undefined = process.env.COMFYFIELD_KEEP_WARM_MIN_FREE): number {
+  const value = Number(raw);
+  return raw !== undefined && raw.trim() !== "" && Number.isFinite(value) && value >= 0.1 && value <= 0.9 ? value : 0.35;
+}
+export function keepWarmWorkers(raw: string | undefined = process.env.COMFYFIELD_KEEP_WARM_WORKERS): Set<string> {
+  return new Set((raw ?? "").split(",").map(id => id.trim()).filter(Boolean));
+}
 /** Share of the Windows commit limit (RAM + page file) that must stay free (commit-charge.ts). Below it no run starts
     on this computer and idle workers here unload at once instead of after the idle window. COMFYFIELD_MIN_FREE_COMMIT_SHARE
     (0.02–0.5) changes it; anything else falls back to 10 %. */
@@ -109,7 +122,7 @@ export async function freeIdleWorkerForMemory(call:Call,kind:WorkerKind="local")
 export class IdleUnloader {
   private lastBusy = new Map<string, number>();
   private unloaded = new Map<string, number>();
-  constructor(private readonly idleMs = IDLE_UNLOAD_MS, private readonly now = () => Date.now()) {}
+  constructor(private readonly idleMs = IDLE_UNLOAD_MS, private readonly now = () => Date.now(), private readonly keepWarm = keepWarmWorkers(), private readonly warmMinFree = keepWarmMinFree()) {}
   /** `hasOwnRuns` is true while ComfyField itself still has an unfinished run on this worker. `pressure` (commit nearly
       used up on this computer) unloads an idle worker at once instead of after the idle window, and says so in the log.
       Under pressure an idle worker is freed again once a minute even after an earlier unload: a job sent to it by
@@ -119,8 +132,10 @@ export class IdleUnloader {
     const t = this.now();
     if (hasOwnRuns || (await queueBusy(call))) { this.lastBusy.set(workerId, t); this.unloaded.delete(workerId); return "busy"; }
     const since = this.lastBusy.get(workerId) ?? (this.lastBusy.set(workerId, t), t);
+    if (!pressure && this.keepWarm.has(workerId)) return "idle";
     const freedAt = this.unloaded.get(workerId);
     if ((!pressure && t - since < this.idleMs) || (freedAt !== undefined && (!pressure || t - freedAt < 60_000))) return "idle";
+    if (!pressure && ((await freeRamShare(call, kind).catch(() => null)) ?? 0) >= this.warmMinFree) return "idle";  // room left: stay warm
     const res = await call("/free", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ unload_models: true, free_memory: true }) });
     if (!res.ok) return "idle";
     this.unloaded.set(workerId, t);commitBook.unloaded(workerId);

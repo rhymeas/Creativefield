@@ -15,7 +15,7 @@
  * centre, end = last usable sample, plus honest motion peaks. Nothing in the
  * pipeline re-reads the original after the one decode pass.
  *
- * The cache is content-addressed: `.comfyfield/analysis/<sha256>/` holds the
+ * The cache is content-addressed: `<home>/analysis/<sha256>/` (server/paths.ts) holds the
  * proxies, the decision JPEGs, the geometry stills/clips later stages write, and
  * a meta.json with the clip facts, shot keyframes and artifact names, so a later
  * stage never has to probe the clip again.
@@ -33,6 +33,7 @@ import {pipeline} from "node:stream/promises";
 import {execFile} from "node:child_process";
 import {promisify} from "node:util";
 import {DEFAULT_ANALYSIS_PARAMS, type AnalysisArtifacts, type AnalysisParams, type AnalysisShot, type ClipFacts, type KeyframeRole, type ShotKeyframe} from "../src/film-studio/analysis-contract";
+import {homePath, tmpRoot} from "./paths";
 
 const execute = promisify(execFile);
 
@@ -78,9 +79,9 @@ function clamp(value: number, min: number, max: number): number {
  * Cache directory: content addressed, validated, one directory per clip SHA-256.
  * ---------------------------------------------------------------------------------------------- */
 
-/** Root of the analysis cache; .comfyfield is gitignored and never published. */
+/** Root of the analysis cache: inside the home folder, never published. */
 export function analysisCacheRoot(env: NodeJS.ProcessEnv = process.env): string {
-  return env.COMFYFIELD_ANALYSIS_ROOT?.trim() ? env.COMFYFIELD_ANALYSIS_ROOT.trim() : join(process.cwd(), ".comfyfield", "analysis");
+  return env.COMFYFIELD_ANALYSIS_ROOT?.trim() ? env.COMFYFIELD_ANALYSIS_ROOT.trim() : homePath("analysis");
 }
 
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -144,7 +145,7 @@ const UPLOAD_EXTENSIONS: Record<string, string> = {".mp4": ".mp4", ".webm": ".we
  */
 export async function saveUploadToTemp(stream: Readable, filename: string, options: {tmpDir?: string; maxBytes?: number} = {}): Promise<SavedUpload> {
   const extension = UPLOAD_EXTENSIONS[(filename.match(/\.[a-z0-9]+$/i)?.[0] ?? "").toLowerCase()] ?? ".mp4";
-  const tmpDir = options.tmpDir ?? join(process.cwd(), ".comfyfield", "tmp");
+  const tmpDir = options.tmpDir ?? tmpRoot();
   await mkdir(tmpDir, {recursive: true});
   const path = join(tmpDir, `reference-analysis-${randomUUID()}${extension}`);
   const hash = createHash("sha256");

@@ -74,3 +74,9 @@ export function modelFamily(manifest: { id: string; engine?: string; routes: Arr
 export function familyChanged(last: string | undefined, next: string): boolean {
   return last !== next;
 }
+
+/** The model set of a workflow by id (modelFamily), or the id itself when the catalogue does not know it. */
+export function familyOf(catalogue: ReadonlyArray<{ manifest: Parameters<typeof modelFamily>[0] }>, capabilityId: string): string {
+  const bundle = catalogue.find((b) => b.manifest.id === capabilityId);
+  return bundle ? modelFamily(bundle.manifest) : capabilityId;
+}

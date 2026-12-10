@@ -1,5 +1,5 @@
 import type { DevelopPreview } from "./useDevelopPreview";
-import { runLabel } from "./state";
+import { runLabel, runWaitLabel } from "./state";
 
 export const DEVELOP_LIVE_STATES = new Set([
   "pending", "submitting", "submission_unknown", "queued", "running", "cancel_requested",
@@ -7,8 +7,9 @@ export const DEVELOP_LIVE_STATES = new Set([
 
 /** What a running job is doing, in plain words, when the server names its stage. */
 const STAGE_WORDS: Record<string, string> = { preparing: "Getting ready", thinking: "Thinking", working: "Working", rendering: "Rendering", upscaling: "Upscaling" };
-/** A job held until this computer has the memory for it: the numbers stay out of the tile. */
-const MAKING_ROOM = "Making room";
+/** A job held until this computer has the memory for it (the numbers stay out of the tile), or until its worker is
+ *  started again by the app (worker-revive.ts). */
+const MAKING_ROOM = runWaitLabel.memory, STARTING_UP = runWaitLabel.worker;
 
 /** Presentation follows the ledger; requesting cancellation is not confirmation. */
 export function developPresentation(state: string, frame: DevelopPreview | null, previewUrl?: string) {
@@ -17,7 +18,7 @@ export function developPresentation(state: string, frame: DevelopPreview | null,
   const steps = frame?.value != null && frame.max != null && frame.max > 0
     ? `${frame.value}/${frame.max}` : undefined;
   // Before it runs: one calm word from runLabel ("Getting ready", "Sending", "Checking", "Waiting", "Stopping").
-  const waiting = state === "pending" && frame?.waiting === "memory" ? MAKING_ROOM : state === "running" ? undefined : runLabel[state];
+  const waiting = state === "pending" && frame?.waiting === "memory" ? MAKING_ROOM : state === "pending" && frame?.waiting === "worker" ? STARTING_UP : state === "running" ? undefined : runLabel[state];
   const label = terminal ? `${state === "failed" ? "Failed" : "Cancelled"}${steps ? ` at step ${steps}` : ""}`
     : waiting ?? `${frame?.stage ? STAGE_WORDS[frame.stage] : runLabel.running}${frame?.part && frame?.parts && frame.parts > 1 ? ` · part ${frame.part} of ${frame.parts}` : ""}${steps ? ` · ${steps}` : ""}`;
   return {

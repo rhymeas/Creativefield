@@ -5,6 +5,7 @@ import path from 'node:path';
 import {pipeline} from 'node:stream/promises';
 import {promisify} from 'node:util';
 import type {OwnedInput} from './types';
+import {tmpRoot} from '../paths';
 
 const execute=promisify(execFile);
 /* Read supported local MP4/MOV and WebM inputs without network protocols. */
@@ -12,7 +13,7 @@ const INPUT_GUARD=['-protocol_whitelist','file','-format_whitelist','mov,matrosk
 
 /** Prepare a bounded, temporary upload copy; never modify the project asset. */
 export async function withH3Video<T>(input:OwnedInput,upload:(video:OwnedInput)=>Promise<T>):Promise<T>{
- const root=path.resolve(process.cwd(),'.comfyfield','tmp');
+ const root=tmpRoot();
  await mkdir(root,{recursive:true});
  const dir=await mkdtemp(path.join(root,'h3-video-'));
  try{
@@ -41,7 +42,7 @@ export async function withH3Video<T>(input:OwnedInput,upload:(video:OwnedInput)=
 
 /** A temporary copy cut to the first `maxSeconds`, for models with a length limit (Kling: 10 s); shorter clips go as they are. */
 export async function withVideoCut<T>(input:OwnedInput,maxSeconds:number,upload:(video:OwnedInput)=>Promise<T>):Promise<T>{
- const root=path.resolve(process.cwd(),'.comfyfield','tmp');
+ const root=tmpRoot();
  await mkdir(root,{recursive:true});
  const dir=await mkdtemp(path.join(root,'video-cut-'));
  try{

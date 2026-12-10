@@ -32,6 +32,17 @@ export function contractEraseAlpha(alpha:Uint8ClampedArray,w:number,h:number,pix
   return softenEraseAlpha(current,w,h);
 }
 
+/** A matte model's cut-out never shows more than the layer it was cut from: its alpha is multiplied by the source's,
+ * in place, so see-through parts of the layer stay see-through. Returns how many pixels are still shown. */
+export function keepSourceAlpha(cutout:Uint8ClampedArray,source:Uint8ClampedArray):number{
+  let shown=0;
+  for(let i=3;i<cutout.length;i+=4){
+    const alpha=Math.round(cutout[i]*source[i]/255);
+    cutout[i]=alpha;if(alpha)shown++;
+  }
+  return shown;
+}
+
 /** Replace a one-pixel fringe's RGB with the nearest more-interior colour.
  * Alpha and fully interior pixels remain exact; no expansion or repeated erosion. */
 export function defringeOnePixel(rgba:Uint8ClampedArray,w:number,h:number):Uint8ClampedArray{

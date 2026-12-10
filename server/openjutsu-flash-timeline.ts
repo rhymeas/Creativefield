@@ -1,6 +1,7 @@
 import {mkdtemp, mkdir, rm} from "node:fs/promises";
 import {dirname, join} from "node:path";
 import {AudioProcessingError, ffmpegPath, ffprobePath, probeMedia, runTool, type MediaStream} from "./audio-processing-validation";
+import {tmpRoot} from "./paths";
 
 const FPS = 24;
 // The upstream planner rounds its last window down to the 5 + 17n grid.
@@ -52,7 +53,7 @@ export async function withPaddedOpenJutsuFlashSource<T>(source: string, use: (fi
   const {streams} = await probeMedia(source, "video");
   const audio = streams.find(stream => stream.codecType === "audio");
   const video = streams.find(stream => stream.codecType === "video");
-  const root = join(process.cwd(), ".comfyfield", "tmp");
+  const root = tmpRoot();
   await mkdir(root, {recursive: true});
   const scratch = await mkdtemp(join(root, "openjutsu-source-"));
   const file = join(scratch, "source.mp4");

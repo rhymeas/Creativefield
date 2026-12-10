@@ -45,6 +45,7 @@ export function watchDevelopSocket(run:any,worker:any,develop:Map<string,Develop
       /* Any message about this job (a node starting, progress, a node finishing) is a sign of life. */
       if(["executing","progress","executed","execution_cached","progress_state"].includes(message?.type))sign(run.id);
       if(message?.type==="executing"){sharedPace.executing(run.id,typeof data.node==="string"?data.node:null);if(data.node===null)done?.(run.id);}  // this socket is this run's own (clientId = run id)
+      if(["execution_success","execution_error","execution_interrupted"].includes(message?.type))done?.(run.id);  // the job ended: pick it up now, not at the next timer pass
       if(message?.type==="executed")sharedPace.executed(run.id,typeof data.node==="string"?data.node:null);
       if(message?.type!=="progress")return;
       const value=typeof data.value==="number"?data.value:null,max=typeof data.max==="number"?data.max:null,node=typeof data.node==="string"?data.node:null;

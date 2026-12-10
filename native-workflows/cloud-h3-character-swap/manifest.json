@@ -2,6 +2,7 @@
   "schemaVersion": 2,
   "id": "cloud-h3-character-swap",
   "version": "0.1.0",
+  "promptStyle": "h3",
   "title": "MiniMax H3 character swap",
   "category": "motion",
   "description": "Changes the person in your clip into the character in your picture, with MiniMax H3 on Comfy Cloud. Give a clip, a character picture and what to change. H3 reads the clip as a reference video, so the new person copies its movement. One pass covers 5 to 15 seconds. Comfy Cloud bills H3 by the machine time it uses.",

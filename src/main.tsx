@@ -3,12 +3,14 @@ import { createRoot } from "react-dom/client";
 import {firstVisit,rootViewFromHash} from "./team/route-state";
 import {useHoverVideoPreview} from "./ds/components";
 import {useHoverTags} from "./ds/hover-tag";
+import {WindowControls} from "./ds/WindowControls";
 import "./ds/base.css";
 import "./ds/components.css";
 import "./ds/camera-orbit.css";
 import "./ds/running-result.css";
 import "./ds/advanced-settings.css";
 import "./ds/mobile.css";
+import "./ds/desktop.css";
 const TeamApp=lazy(()=>import("./team/TeamShell"));
 /* The design system showcase (#ds) is only for #ds: not part of every page's first download. */
 const Showcase=lazy(()=>import("./ds/Showcase"));
@@ -34,6 +36,7 @@ function Root() {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
+    <WindowControls />
     <Root />
   </StrictMode>,
 );

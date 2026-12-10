@@ -3,6 +3,7 @@ import path from 'node:path';
 import {ffmpegPath,probeMedia,runTool,streamDuration,streamsOfType} from './audio-processing-validation';
 import {withFoleyVideo} from './foley-assemble';
 import {planFoleyWindows} from './foley-timeline';
+import {tmpRoot} from './paths';
 
 /** Generate sound once for a selected excerpt and return that excerpt with its sound. */
 export async function withGeneratedFoleyExcerpt<T>(video:string,startSeconds:number,durationSeconds:number,generate:(segment:string,audioDestination:string,signal?:AbortSignal)=>Promise<void>,consume:(video:string)=>Promise<T>,signal?:AbortSignal):Promise<T>{
@@ -11,7 +12,7 @@ export async function withGeneratedFoleyExcerpt<T>(video:string,startSeconds:num
  if(!stream)throw new Error('The source has no video stream.');
  const sourceDuration=streamDuration(stream,info);
  if(startSeconds+durationSeconds>sourceDuration+0.001)throw new Error('The selected excerpt extends beyond the video.');
- const root=path.resolve(process.cwd(),'.comfyfield','tmp');await mkdir(root,{recursive:true});
+ const root=tmpRoot();await mkdir(root,{recursive:true});
  const dir=await mkdtemp(path.join(root,'foley-excerpt-'));
  try{
   const clip=path.join(dir,'clip.mp4'),audio=path.join(dir,'audio.wav');
@@ -37,7 +38,7 @@ export async function withGeneratedFoley<T>(video:string,generate:(segment:strin
  if(!stream)throw new Error('The source has no video stream.');
  const duration=streamDuration(stream,info),windows=planFoleyWindows(duration);
  if(windows.length>500)throw new Error('The video has too many sound segments.');
- const root=path.resolve(process.cwd(),'.comfyfield','tmp');await mkdir(root,{recursive:true});
+ const root=tmpRoot();await mkdir(root,{recursive:true});
  const dir=await mkdtemp(path.join(root,'foley-generate-'));
  try{
   const audioFiles:string[]=[];

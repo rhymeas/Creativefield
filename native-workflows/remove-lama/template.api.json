@@ -1,0 +1,65 @@
+{
+  "1": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "SOURCE_REQUIRED.png",
+      "upload": "image"
+    },
+    "_meta": {
+      "title": "Picture"
+    }
+  },
+  "2": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "MASK_REQUIRED.png",
+      "upload": "image"
+    },
+    "_meta": {
+      "title": "Mask (white is removed)"
+    }
+  },
+  "3": {
+    "class_type": "ImageToMask",
+    "inputs": {
+      "image": [
+        "2",
+        0
+      ],
+      "channel": "red"
+    },
+    "_meta": {
+      "title": "Mask from red"
+    }
+  },
+  "4": {
+    "class_type": "CreativeFieldRemove",
+    "inputs": {
+      "image": [
+        "1",
+        0
+      ],
+      "mask": [
+        "3",
+        0
+      ],
+      "model_name": "ControlNetLama.pth"
+    },
+    "_meta": {
+      "title": "Fill from surroundings (LaMa)"
+    }
+  },
+  "5": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "4",
+        0
+      ],
+      "filename_prefix": "ComfyField/remove-lama"
+    },
+    "_meta": {
+      "title": "Save"
+    }
+  }
+}

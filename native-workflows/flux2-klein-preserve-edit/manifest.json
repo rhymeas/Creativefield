@@ -4,6 +4,7 @@
   "version": "0.2.0",
   "title": "Fibo 2.0 precision edit",
   "category": "canvas",
+  "provides": ["precision-edit"],
   "description": "Experimental localized still edit using unmodified upstream Crop & Stitch and Klein Edit Composite. Manual aligned mask; original, candidate, effective mask and final are retained.",
   "inputs": [
     {

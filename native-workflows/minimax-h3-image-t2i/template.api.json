@@ -23,7 +23,7 @@
   "3": {
     "class_type": "CLIPLoader",
     "inputs": {
-      "clip_name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "clip_name": "qwen3vl_32b_minimax_h3_int4hybrid_convrot.safetensors",
       "type": "minimax",
       "device": "default"
     },

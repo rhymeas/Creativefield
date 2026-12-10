@@ -26,6 +26,11 @@ export function quickTileControls(manifest: CapabilityManifestV2, plain: boolean
   if (!plain && steps) controls.steps = Math.max(steps.min ?? 1, Math.round(Number(steps.default ?? 16) / 2));
   if (control("sampler")?.options?.includes("euler_ancestral")) controls.sampler = "euler_ancestral";
   if (control("improve_prompt")) controls.improve_prompt = false;
+  /* A snapback that puts unchanged areas back would put the blurry original back over the redraw (Ideogram 4.6):
+     the detail transfer (quick-detail-transfer.ts) already keeps the original's colour and light. */
+  if (control("keep_unchanged")) controls.keep_unchanged = 0;
+  // The tile's detail is transferred by the app; a face refine on the tile as well overdrew eyes and lips.
+  if (control("refine_faces")) controls.refine_faces = false;
   if (control("aspect_ratio")?.options?.includes("Same as Picture 1")) controls.aspect_ratio = "Same as Picture 1";
   if (plain) controls.scale_by = factor === 4 ? 1 : 0.5;
   return controls;

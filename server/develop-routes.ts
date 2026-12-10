@@ -8,6 +8,7 @@ import {stageForNode} from "./develop";
 import {scailChunkParts} from "../src/capabilities/replace";
 import {chainKeyPrefix, chainPart, type JobPart} from "./progress";
 import {DevelopStreamHub} from "./develop-stream";
+import {runWaiting} from "./run-waiting";
 import type {ExecutionService} from "./execution";
 
 const base="/api/v1/workspaces/:workspaceId";
@@ -36,7 +37,7 @@ export function developRoutes(app:FastifyInstance,pool:Pool,service:ExecutionSer
     const part=scailChunkParts(run.graph,frame?.node)??await chainPartOf(pool,workspaceId,run.idempotency_key);
     return {
       active:ACTIVE.includes(run.state),
-      ...(run.state==="pending"&&service.waitingForMemory(id)?{waiting:"memory" as const,...(service.memoryNote(id)?{waitingNote:service.memoryNote(id)}:{})}:{}),
+      ...runWaiting(service,id,run.state),
       preview:!!frame?.preview.length,value:frame?.value??null,max:frame?.max??null,node:frame?.node??null,
       ...(stage?{stage}:{}),...(part?{part:part.part,parts:part.parts}:{}),
       seq:frame?.seq??0,updatedAt:frame?new Date(frame.updatedAt).toISOString():null,

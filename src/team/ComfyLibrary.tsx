@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { AudioLines, Box, Image as ImageIcon, Layers, RefreshCw, SlidersHorizontal, Sparkles, Video } from "lucide-react";
-import { Dialog, EmptyState, IconButton, InfoButton, Meta, ModelTile, ModelOption, Notice, Row, SectionHeader, SegmentedTabs, SparkleLoader, StatusText, TileGrid, Toolbar, Button } from "../ds";
+import { Dialog, DropTarget, EmptyState, IconButton, InfoButton, Meta, ModelTile, ModelOption, Notice, Row, SectionHeader, SegmentedTabs, SparkleLoader, StatusText, TileGrid, Toolbar, Button } from "../ds";
 import type { CatalogueControls } from "../ui/CapabilityCatalogue";
 import type { ComfyLibrary } from "../capabilities/types";
 import {assessHardware,gib} from "../capabilities/hardware";
@@ -9,6 +9,8 @@ import { workspacePath, type Call, type Worker, type Workspace } from "./api";
 import { workerHealth } from "./state";
 import { groupModels, groupNodes, libraryFilters, modelRole as modelRoleFor, nodeRole as nodeRoleFor, type LibraryFilter, type LibraryRole } from "./comfy-library-roles";
 import { libraryProblem } from "./problems";
+import { ModelTrialsPanel } from "./ModelTrials";
+import { isSetupFile, useSetupFile } from "./SetupFile";
 import "./comfy-library.css";
 
 type Props = { workspace: Workspace; workers: Worker[]; call: Call; controls?: CatalogueControls; /** The place that registers workers, so a missing one can be added from here. */ onWorkerSettings?: () => void };
@@ -41,15 +43,23 @@ export function libraryWorkerId(workers: Worker[], currentId=""): string {
   return (enabled.find(worker=>local(worker)&&worker.inventory?.online)??enabled.find(worker=>worker.inventory?.online)??enabled.find(local)??enabled[0])?.id??"";
 }
 
+/** The Models screen's library views: Try opens the model trials on this computer's ComfyUI. */
+export function ComfyLibraryPanel(props: Props) {
+  const local = useMemo(() => props.workers.filter(worker => worker.enabled && isLocalInstallation(worker)), [props.workers]);
+  return props.controls?.view === "try"
+    ? <ModelTrialsPanel workspace={props.workspace} workers={local} call={props.call} query={props.controls.query} onClearQuery={props.controls.onClearQuery} onWorkerSettings={props.onWorkerSettings} />
+    : <ComfyLibraryView {...props} />;
+}
+
 /** Live read-only view of the models and node classes a ComfyUI server already provides. */
-export function ComfyLibraryPanel({ workspace, workers, call, controls, onWorkerSettings }: Props) {
+function ComfyLibraryView({ workspace, workers, call, controls, onWorkerSettings }: Props) {
   const enabled = useMemo(() => workers.filter(worker => worker.enabled), [workers]);
   const [workerId, setWorkerId] = useState(()=>libraryWorkerId(enabled));
   const [library, setLibrary] = useState<ComfyLibrary | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [task, setTask] = useState<"" | "start" | "probe">("");
   const [launchRequested, setLaunchRequested] = useState(false);
-  const view = controls?.view ?? "models";
+  const view = controls?.view === "nodes" ? "nodes" : "models";
   const query = controls?.query ?? "";
   const [filter, setFilter] = useState<LibraryFilter>("all");
   const [inspect, setInspect] = useState<Inspect | null>(null);
@@ -100,6 +110,9 @@ export function ComfyLibraryPanel({ workspace, workers, call, controls, onWorker
   const worker = enabled.find(candidate => candidate.id === workerId);
   /** Ready means the models of the selected worker actually arrived. */
   const ready = !!worker && !!library && library.online && !error;
+  /* Setup files read and write this computer's ComfyUI folders: only for a ComfyUI here, in the app opened here (rule 26). */
+  const setupFiles = useSetupFile({ workspaceId: workspace.id, workerId, call, onInstalled: () => void load() });
+  const canSetup = view === "models" && ready && !!worker && isLocalInstallation(worker) && ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
   /** A partly read library is said in everyday words, and its code waits behind Details. */
   const libraryNote = library ? libraryProblem(library.issues, { address: worker?.origin }) : null;
   /** Broken, restarting or given up (the server's breaker and the worker's supervisor): said once, in the one problem place. */
@@ -178,6 +191,7 @@ export function ComfyLibraryPanel({ workspace, workers, call, controls, onWorker
   const bar = <Toolbar className="cf-library__bar">
     {library?.online && <SegmentedTabs quiet label="Library sections" value={filter} onChange={setFilter} items={libraryFilters} />}
     <div className="cf-library__end">
+      {canSetup && setupFiles.actions}
       {library && <StatusText tone={health?.tone ?? (library.online ? "ok" : "warn")}>{health?.label ?? (library.online ? "Online" : "Offline")}</StatusText>}
       {library && <InfoButton title="ComfyUI library details">
         <Meta parts={[`${library.nodes.length} nodes`, `${fileCount} models`, library.version ? `ComfyUI ${library.version}` : "Version unknown"]} />
@@ -220,7 +234,8 @@ export function ComfyLibraryPanel({ workspace, workers, call, controls, onWorker
       {view==="models"&&<Notice tone="info" title={setup.title}>{setup.guidance.split(". ")[0].replace(/\.$/,"")}.</Notice>}
       {view === "nodes" && nodes.length > visibleNodes.length && <Meta parts={[`Showing the first ${visibleNodes.length} of ${nodes.length} matching nodes. Search or pick a section to narrow the list.`]} />}
 
-      <div className="cf-library__scroll">
+      <DropTarget wrap label="Drop a setup file" hint="Shows what it needs here before anything installs" disabled={!canSetup} busy={setupFiles.busy} className="cf-library__scroll"
+        onFiles={files => { const file = files.find(isSetupFile); if (file) void setupFiles.read(file); }}>
         {view === "models" && !modelGroups.length && <EmptyState title="No models match" text={needle||filter!=="all"?"Clear the search or pick another section. Empty ComfyUI folders are hidden.":"This worker reports no models yet. Checking again re-reads the list; a model added to ComfyUI appears without a reload."} action={emptyAction} />}
         {view === "models" && modelGroups.map(group => <section className="cf-library__section" key={group.role.id}>
           <SectionHeader title={group.role.label} meta={<Meta parts={[countLabel(group.files.length, "file")]} />} end={<InfoButton title={group.role.label}><Meta parts={[group.role.purpose]} /></InfoButton>} />
@@ -246,12 +261,13 @@ export function ComfyLibraryPanel({ workspace, workers, call, controls, onWorker
             onClick={() => setInspect({ title: node.displayName || node.name, parts: [`Node: ${node.name}`, `Category: ${node.category || "Other"}`, node.outputs.length ? `Outputs: ${node.outputs.join(", ")}` : "No outputs"] })}
           />)}</TileGrid>
         </section>)}
-      </div>
+      </DropTarget>
 
       {!!library.issues.length && libraryNote && <Notice tone="info" title={libraryNote.title} actions={<Button variant="secondary" disabled={busy} onClick={() => void load()}>{busy ? "Checking…" : "Check again"}</Button>} details={libraryNote.details}>{libraryNote.text}</Notice>}
       {!!(emptyFolders || supportFiles) && <Meta parts={[...(emptyFolders ? [`${emptyFolders} empty folders hidden`] : []), ...(supportFiles ? [`${supportFiles} config and custom-node files hidden`] : [])]} />}
     </>}
 
+    {canSetup && setupFiles.overlay}
     {inspect && <Dialog open title={inspect.title} onClose={() => setInspect(null)}><Meta parts={inspect.parts} /></Dialog>}
   </div>;
 }

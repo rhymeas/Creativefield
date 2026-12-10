@@ -1,6 +1,6 @@
 import type {CapabilityManifestV2,Invocation,WorkerInventory} from "../capabilities/types";
 import {afterResponse,answerLocally,restoreFor,trackWrite} from "./browser-library";
-export type User={id:string;email:string;localSingleUser?:boolean;/** A hosted try-out visitor: their own guest workspace, no password, Comfy Cloud with their own key. */guest?:boolean;/** Hosted: this server offers real accounts (Supabase). */accounts?:boolean;/** Hosted: this guest is a signed-in account. */account?:boolean;/** Studio (tool screens) or Simple (chat),. */workspaceMode?:WorkspaceMode};
+export type User={id:string;email:string;localSingleUser?:boolean;/** A hosted try-out visitor: their own guest workspace, no password, Comfy Cloud with their own key. */guest?:boolean;/** Hosted: this server offers real accounts (Supabase). */accounts?:boolean;/** Hosted: this guest is a signed-in account. */account?:boolean;/** Studio (tool screens) or Simple (chat),. */workspaceMode?:WorkspaceMode;/** Technical parts (node graph, workers, provider keys) are shown; read only in navigation. */developerMode?:boolean};
 export type WorkspaceMode="studio"|"simple"|"canvas";
 /** A visitor's own Comfy Cloud key stays in this browser. It goes with every API call in one header and the server only holds it in memory. */
 export const CLOUD_KEY_STORAGE="creativefield.comfy-cloud-key";
@@ -27,14 +27,33 @@ export async function request<T>(path:string,method="GET",body?:unknown,options:
   const done=trackWrite(method);
   try{return await send<T>(path,method,body,options);}finally{done();}
 }
+/* A single-person install has no sign-in, so a stale session (another CreativeField on this computer, a reinstall
+   with a new database;, seen 2026-12-10) must never leave writes refused: the app drops the session, gets a
+   fresh one and repeats the request once. Never on a hosted or team server, where the session is a guest or a sign-in. */
+let renewing:Promise<boolean>|undefined;
+function renewLocalSession(){
+  renewing??=(async()=>{
+    try{
+      const me=await fetch("/api/v1/auth/me",{credentials:"same-origin"}).then(r=>r.ok?r.json():null).catch(()=>null);
+      /* /auth/me itself hands out a fresh session when the cookie is stale. Never sign out here: that deleted the
+         session other requests of this page were using at that moment, and they failed in turn (2026-12-10). */
+      return !!me?.localSingleUser;
+    }finally{setTimeout(()=>{renewing=undefined;},5000);}
+  })();
+  return renewing;
+}
 async function send<T>(path:string,method:string,body:unknown,options:AbortSignal|RequestOptions):Promise<T>{
   if(!path.startsWith("/")||path.startsWith("//"))throw new Error("Use a same-origin API path");
   const local=await answerLocally(path,method,body);if(local!==undefined)return local as T;
   ({path,body}=await restoreFor(path,method,body,request));
   const config:RequestOptions=options instanceof AbortSignal?{signal:options}:options;
-  let response:Response;
-  try {response=await fetch(`/api/v1${path}`,{method,credentials:"same-origin",headers:requestHeaders(body),body:body instanceof FormData?body:body===undefined?undefined:JSON.stringify(body),signal:config.signal??AbortSignal.timeout(config.timeoutMs??30000)});}
-  catch(e){if(config.signal?.aborted)throw e;throw new ApiError(0,"Team server unavailable. No job is submitted to another service.");}
+  const signal=config.signal??AbortSignal.timeout(config.timeoutMs??30000);
+  const go=async()=>{
+    try {return await fetch(`/api/v1${path}`,{method,credentials:"same-origin",headers:requestHeaders(body),body:body instanceof FormData?body:body===undefined?undefined:JSON.stringify(body),signal});}
+    catch(e){if(config.signal?.aborted)throw e;throw new ApiError(0,"Team server unavailable. No job is submitted to another service.");}
+  };
+  let response=await go();
+  if(response.status===401&&!path.startsWith("/auth/")&&await renewLocalSession())response=await go();
   const content=await response.json().catch(()=>null);
   if(!response.ok)throw new ApiError(response.status,content?.error??`Request failed (${response.status})`);
   return afterResponse(path,method,body,content as T,request);
@@ -57,6 +76,9 @@ export const exportAssetMp4=(call:Call,workspace:string,assetId:string,profileId
 /** Every tool, the free input and the Simple chat post runs here (DOC-1752 R02). */
 export const postRun=(call:Call,workspace:string,body:unknown)=>call<Run>(workspacePath(workspace,"runs"),"POST",body);
 export type Catalogue=CapabilityManifestV2[];
+/** Sent on `window` when this computer renewed an expired session by itself (TeamShell): live feeds that were turned
+ *  away while it was expired, such as the jobs stream, connect again. */
+export const SESSION_RENEWED="cf-session-renewed";
 export type Call=<T>(path:string,method?:string,body?:unknown,options?:RequestOptions)=>Promise<T>;
 export function mergeAssets(...groups:Asset[][]):Asset[]{return [...new Map(groups.flat().map(a=>[a.id,a])).values()];}
 /** Pin restored references even when they no longer occur on the first page. */

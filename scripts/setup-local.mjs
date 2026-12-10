@@ -35,7 +35,8 @@ requireSupportedNode();
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const homeDir = resolveHomeDir(projectRoot);
 const pgDataDir = path.join(homeDir, "postgres");
-const storageRoot = path.join(homeDir, "storage");
+// The desktop shell keeps projects outside the per-version settings folder and passes that folder in.
+const storageRoot = process.env.STORAGE_ROOT ? path.resolve(process.env.STORAGE_ROOT) : path.join(homeDir, "storage");
 const envPath = path.join(homeDir, "app.env");
 const port = pgPort();
 

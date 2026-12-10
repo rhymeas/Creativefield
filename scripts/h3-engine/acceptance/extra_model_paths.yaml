@@ -1,0 +1,3 @@
+cf_h3_test:
+    base_path: .
+    custom_nodes: custom_nodes

@@ -484,7 +484,7 @@ HOOKS = [
      '    for n, (file, strength, start) in enumerate(project_loras(project, available, clip)):\n',
      '    cf_studio.require_loras(project_loras(project, None, clip), available, pick_file)  # CreativeField: a chosen LoRA that is missing stops the render with a plain reason\n'
      '    for n, (file, strength, start) in enumerate(project_loras(project, available, clip)):\n'),
-    # Clips draw with the ladder's text encoder, as Create Video does (4B + ClipProj celeb,).
+    # Clips draw with the one H3 text model, as every app tool does (the 32B,).
     ("project.py", "the ladder's text encoder",
      '                    "mmh3-{size}-ClipProj-v3-mlp.safetensors", "mmh3-{size}-ClipProj-v3.safetensors", "mmh3-{size}-*"]\n',
      '                    "mmh3-{size}-ClipProj-v3-mlp.safetensors", "mmh3-{size}-ClipProj-v3.safetensors", "mmh3-{size}-*"]\n'

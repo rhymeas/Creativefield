@@ -1,0 +1,241 @@
+/* CreativeField desktop shell (, phase 1). One window, nothing else to start.
+
+   It decides where this installation keeps its files (scripts/app-paths.mjs), runs the existing start
+   script hidden in the background with the app's own Node (database, server, self-healing: see
+   scripts/start-local.mjs), shows the app when it answers, and stops everything when the window closes.
+
+   States            event                     next
+   starting          child says ready          ready      (the window loads the app)
+   starting          child says failed/exits   failed     (plain sentence, Try again, Open log folder)
+   failed            Try again                 starting
+   ready             child exits by itself     (app quits: the user chose Quit inside the app)
+   starting|ready    window closed / Quit      quitting   (child gets {type:"quit"}; 40 s limit, then force)
+   quitting          child exited              (app exits)
+   Forbidden: two children at once; quitting without telling the child. */
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell, Tray, nativeImage } from "electron";
+import { fork } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { resolveAppPaths, previousVersion, settingsBase } from "../scripts/app-paths.mjs";
+import { carryOver, openLog, noteVersion, lastOtherVersion, readShellSettings, writeShellSettings, QUIT_LIMIT_MS } from "./shell-lib.mjs";
+import { createUpdates } from "./updates.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const projectRoot = path.resolve(here, "..");
+app.setName("CreativeField");
+
+/** The folder that holds the app: beside the .exe, beside the .app bundle, or the project in a checkout. */
+function appFolder() {
+  if (!app.isPackaged) return projectRoot;
+  const exeDir = path.dirname(process.execPath);
+  return process.platform === "darwin" ? path.resolve(exeDir, "..", "..", "..") : exeDir;
+}
+const system = { platform: process.platform, env: process.env, homedir: os.homedir() };
+const paths = resolveAppPaths({ ...system, appDir: appFolder(), version: app.getVersion(), packaged: app.isPackaged, exists: existsSync });
+const base = paths.mode === "installed" ? settingsBase(system) : undefined;
+// Electron's own data (window state, cache) stays out of the roaming profile in portable mode too.
+app.setPath("userData", path.join(paths.home, "shell"));
+
+const customFrame = process.platform !== "darwin";
+let state = "starting";
+let child;
+let window;
+let tray;
+let log;
+let updates;
+/** The app's own address once it answered, e.g. http://127.0.0.1:8787. Only pages from here may use the shell. */
+let appOrigin;
+const splashUrl = pathToFileURL(path.join(here, "splash.html")).href;
+/** The app (and its node editor one port up) on this computer; nothing else opens inside the shell. */
+function ownAddress(url) {
+  try {
+    const target = new URL(url), own = appOrigin && new URL(appOrigin);
+    return !!own && target.protocol === "http:" && target.hostname === own.hostname && (target.port === own.port || target.port === String(Number(own.port) + 1));
+  } catch { return false; }
+}
+/** Shell functions answer only the app's own main page or the start screen, never a page that got loaded some other way. */
+function trusted(event) {
+  const url = event.senderFrame?.url ?? "";
+  if (url.split("?")[0] === splashUrl) return true;
+  try { return !!appOrigin && new URL(url).origin === appOrigin; } catch { return false; }
+}
+const handle = (channel, listener) => ipcMain.handle(channel, (event, ...args) => (trusted(event) ? listener(event, ...args) : undefined));
+/** The models folder picked at the first setup (server/paths.ts storageFile), when there is one. */
+function chosenModelRoot() {
+  try { const chosen = JSON.parse(readFileSync(path.join(paths.engineRoot, "storage.json"), "utf8")).modelRoot; return typeof chosen === "string" && path.isAbsolute(chosen) ? chosen : undefined; } catch { return undefined; }
+}
+/** Only folders the app itself owns can be shown; network and device paths are refused. */
+function insideOwnFolders(target) {
+  const network = (value) => /^[\\/]{2}/.test(value);
+  if (typeof target !== "string" || network(target) || !path.isAbsolute(target)) return undefined;
+  let real;
+  try { real = realpathSync(target); } catch { return undefined; }
+  if (network(real)) return undefined;
+  const within = (root) => { try { const base = realpathSync(root); const rel = path.relative(base, real); return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel)); } catch { return false; } };
+  return [paths.home, paths.storageRoot, paths.modelRoot, paths.engineRoot, chosenModelRoot()].filter(Boolean).some(within) ? real : undefined;
+}
+
+function send(channel, payload) { if (window && !window.isDestroyed()) window.webContents.send(channel, payload); }
+function showSplash(view) {
+  if (!window || window.isDestroyed()) return;
+  const query = new URLSearchParams(view).toString();
+  void window.loadFile(path.join(here, "splash.html"), { search: query });
+}
+
+const isWebAddress = (url) => url.startsWith("https://") || url.startsWith("http://");
+
+function createWindow() {
+  window = new BrowserWindow({
+    width: 1440, height: 900, minWidth: 1280, minHeight: 720, show: false,
+    title: "CreativeField", autoHideMenuBar: true,
+    // No system frame (design system rule 92). Windows and Linux: a transparent, frameless window; the page
+    // rounds its own corners and draws its own buttons (src/ds/desktop.css, WindowControls). macOS windows are
+    // round already and keep their own buttons, inset into the top bar.
+    ...(customFrame ? { frame: false, transparent: true, backgroundColor: "#00000000" } : { titleBarStyle: "hidden", trafficLightPosition: { x: 16, y: 18 }, backgroundColor: "#0f1113" }),
+    icon: path.join(here, "tray.png"),
+    webPreferences: { preload: path.join(here, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, additionalArguments: customFrame ? ["--cf-frame=custom"] : [] },
+  });
+  window.once("ready-to-show", () => window.show());
+  for (const event of ["maximize", "unmaximize", "enter-full-screen", "leave-full-screen"]) window.on(event, () => send("cf:window-state", window.isMaximized() || window.isFullScreen()));
+  // Links to other sites open in the person's browser. Only the app's own pages (the node editor) open as app
+  // windows, and those get no shell functions at all (no preload).
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (ownAddress(url)) return { action: "allow", overrideBrowserWindowOptions: { autoHideMenuBar: true, backgroundColor: "#0f1113", webPreferences: { preload: undefined, contextIsolation: true, sandbox: true, nodeIntegration: false } } };
+    if (isWebAddress(url)) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+  // The main window never leaves the app: any other address goes to the person's browser instead.
+  const stay = (event, url) => {
+    if (ownAddress(url) || url.split("?")[0] === splashUrl) return;
+    event.preventDefault();
+    if (isWebAddress(url)) void shell.openExternal(url);
+  };
+  window.webContents.on("will-navigate", stay);
+  window.webContents.on("will-redirect", stay);
+  window.on("closed", () => { window = undefined; quit(); });
+  // The first start sets up the database and takes about a minute; later starts take seconds.
+  showSplash({ view: "starting", ...(existsSync(path.join(paths.home, "postgres")) ? {} : { first: "1" }) });
+}
+
+function startChild() {
+  if (child) return;
+  state = "starting";
+  mkdirSync(paths.home, { recursive: true });
+  mkdirSync(paths.storageRoot, { recursive: true });
+  log = openLog(path.join(paths.home, "logs"), "app.log");
+  child = fork(path.join(projectRoot, "scripts", "start-local.mjs"), [], {
+    cwd: projectRoot,
+    stdio: ["ignore", "pipe", "pipe", "ipc"],
+    windowsHide: true,
+    env: {
+      ...process.env,
+      ELECTRON_RUN_AS_NODE: "1",
+      COMFYFIELD_NO_BROWSER: "1",
+      COMFYFIELD_HOME: paths.home,
+      STORAGE_ROOT: paths.storageRoot,
+      COMFYFIELD_INSTALL_MODE: paths.mode,
+      // A checkout keeps deciding the models folder as before; an installation shares one across versions. It is
+      // passed as the default only, so the drive picked at the first setup (server/paths.ts modelRoot) can win;
+      // a COMFYFIELD_MODEL_ROOT of the person's own still comes through ...process.env and wins over both.
+      ...(paths.mode === "dev" || paths.mode === "custom" ? {} : { COMFYFIELD_DEFAULT_MODEL_ROOT: paths.modelRoot, COMFYFIELD_ENGINE_ROOT: paths.engineRoot }),
+    },
+  });
+  child.stdout.on("data", (chunk) => log.write(chunk));
+  child.stderr.on("data", (chunk) => log.write(chunk));
+  let reason;
+  child.on("message", (message) => {
+    if (message?.type === "ready" && state === "starting") {
+      state = "ready";
+      appOrigin = new URL(message.url).origin;
+      void window?.loadURL(message.url);
+      // Checks only: saves a picture of the window's content a few seconds after the app loaded.
+      if (process.env.COMFYFIELD_SHELL_SHOT) setTimeout(() => void window?.webContents.capturePage().then((image) => writeFileSync(process.env.COMFYFIELD_SHELL_SHOT, image.toPNG())), 9000);
+    } else if (message?.type === "failed") reason = message.reason;
+  });
+  child.on("exit", (code) => {
+    child = undefined;
+    log?.end();
+    if (state === "quitting") return app.exit(0);
+    if (state === "ready") return app.exit(code ?? 0); // Quit chosen inside the app
+    state = "failed";
+    if (!window) return app.exit(1);
+    showSplash({ view: "failed", reason: reason ?? "CreativeField could not start. Try again; if it keeps happening, restart the computer." });
+  });
+}
+
+function quit() {
+  if (state === "quitting") return;
+  const running = child;
+  state = "quitting";
+  if (!running) return app.exit(0);
+  try { running.send({ type: "quit" }); } catch { running.kill(); }
+  // Stall rule: a stop that takes longer than the limit is ended; the child's own detached clean-up
+  // (lost channel) still stops the database and unloads the workers.
+  setTimeout(() => { try { running.disconnect(); } catch { /* already gone */ } setTimeout(() => app.exit(0), 3000); }, QUIT_LIMIT_MS).unref();
+}
+
+async function offerCarryOver() {
+  if (!base || existsSync(path.join(paths.home, "app.env")) || !existsSync(base)) return;
+  const earlier = previousVersion(readdirSync(base), app.getVersion());
+  if (!earlier) return;
+  const { response } = await dialog.showMessageBox({
+    type: "question", buttons: [`Use my ${earlier} settings`, "Start fresh"], defaultId: 0, cancelId: 1,
+    title: "CreativeField", message: `Use your settings from version ${earlier}?`,
+    detail: `They are copied. Version ${earlier} keeps its own, so you can go back to it at any time. Your projects and models are shared and stay where they are.`,
+  });
+  if (response === 0) carryOver(path.join(base, earlier), paths.home);
+}
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on("second-instance", () => { if (window) { if (window.isMinimized()) window.restore(); window.focus(); } });
+  app.on("window-all-closed", () => quit());
+  app.on("before-quit", (event) => { if (state !== "quitting") { event.preventDefault(); quit(); } });
+  void app.whenReady().then(async () => {
+    Menu.setApplicationMenu(null);
+    await offerCarryOver();
+    if (base) noteVersion(base, app.getVersion());
+    updates = createUpdates({
+      app, mode: paths.mode, send, lastOtherVersion: () => (base ? lastOtherVersion(base, app.getVersion()) : undefined),
+      readChannel: () => (base ? readShellSettings(base).updateChannel : undefined),
+      saveChannel: (channel) => { if (base) writeShellSettings(base, { updateChannel: channel }); },
+    });
+    createWindow();
+    tray = new Tray(nativeImage.createFromPath(path.join(here, "tray.png")));
+    tray.setToolTip("CreativeField");
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: "Open CreativeField", click: () => { window?.show(); window?.focus(); } },
+      { type: "separator" },
+      { label: "Quit CreativeField", click: () => quit() },
+    ]));
+    tray.on("click", () => { window?.show(); window?.focus(); });
+    startChild();
+    updates.checkQuietly();
+  });
+}
+
+handle("cf:app-info", () => ({ version: app.getVersion(), mode: paths.mode, previousVersion: base ? lastOtherVersion(base, app.getVersion()) : undefined }));
+handle("cf:pick-folder", async (_event, options) => {
+  const result = await dialog.showOpenDialog(window, {
+    title: typeof options?.title === "string" ? options.title : "Choose a folder",
+    defaultPath: typeof options?.startAt === "string" ? options.startAt : undefined,
+    properties: ["openDirectory", "createDirectory"],
+  });
+  return result.canceled ? null : result.filePaths[0] ?? null;
+});
+handle("cf:show-in-folder", (_event, target) => { const real = insideOwnFolders(target); if (real) shell.showItemInFolder(real); });
+const UPDATE_ACTIONS = new Set(["state", "check", "install", "goBack", "channel", "setChannel"]);
+handle("cf:update", (_event, action, value) => (UPDATE_ACTIONS.has(action) ? updates?.[action]?.(value) : undefined));
+handle("cf:window", (_event, action) => {
+  if (!window || window.isDestroyed()) return false;
+  if (action === "minimize") window.minimize();
+  else if (action === "toggleMaximize") { if (window.isMaximized()) window.unmaximize(); else window.maximize(); }
+  else if (action === "close") window.close();
+  return window.isMaximized() || window.isFullScreen();
+});
+handle("cf:splash", (_event, action) => {
+  if (action === "retry" && state === "failed") { showSplash({ view: "starting" }); startChild(); }
+  if (action === "logs") void shell.openPath(path.join(paths.home, "logs"));
+});

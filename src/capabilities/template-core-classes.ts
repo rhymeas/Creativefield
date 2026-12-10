@@ -1,0 +1,43 @@
+/** ComfyUI core nodes reviewed for "Try any model" (, 2026-12-10): they let 41 more of the official open
+ *  image templates through the local graph policy (28 -> 69 on ComfyUI 0.45.1). Each one ships with ComfyUI itself
+ *  (python_module `nodes` or `comfy_extras.*`), is not an output node, and only computes: loaders read model files
+ *  from the worker's own model folders, the rest change models, conditioning, latents, sigmas, numbers or strings.
+ *  Left out on purpose: TextGenerateV2 (runs a language model), ConditioningLoader (reads a file by name),
+ *  ImageCompare (editor-only), and every audio, video and 3D node. */
+export const TEMPLATE_CORE_CLASSES: readonly string[] = [
+  "AnimaLLLiteApply",
+  "BetaSamplingScheduler",
+  "CFGNorm",
+  "CLIPTextEncodeFlux",
+  "ChromaRadianceOptions",
+  "ComfyNumberConvert",
+  "ControlNetApplyAdvanced",
+  "ControlNetLoader",
+  "DifferentialDiffusion",
+  "DisableNoise",
+  "DualCFGGuider",
+  "DualCLIPLoader",
+  "DualModelGuider",
+  "EmptyChromaRadianceLatentImage",
+  "EmptyQwenImageLayeredLatentImage",
+  "FluxGuidance",
+  "FluxKVCache",
+  "FluxKontextImageScale",
+  "FluxKontextMultiReferenceLatentMethod",
+  "ImageInvert",
+  "InpaintModelConditioning",
+  "InstructPixToPixConditioning",
+  "JsonExtractString",
+  "MOSSImageControl",
+  "MOSSImageLayoutPrompt",
+  "QuadrupleCLIPLoader",
+  "SamplerER_SDE",
+  "ScaleROPE",
+  "SetFirstSigma",
+  "T5TokenizerOptions",
+  "TemporalScoreRescaling",
+  "TextEncodeBooguEdit",
+  "TextEncodeMageFlowEdit",
+  "TextEncodeQwenImageEdit",
+  "TextEncodeQwenImageEditPlus",
+];

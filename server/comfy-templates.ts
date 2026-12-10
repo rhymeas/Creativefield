@@ -3,6 +3,8 @@
  * Only the index and the chosen file are fetched; nothing is installed. The index is kept for an hour.
  */
 const ROOT = "https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/templates";
+/** Where the GitHub copy of the templates lives (index.json and <name>.json), for callers that need the raw index. */
+export const TEMPLATE_ROOT = ROOT;
 const INDEX_TTL_MS = 60 * 60 * 1000;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,120}$/;
 

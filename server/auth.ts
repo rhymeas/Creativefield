@@ -2,6 +2,7 @@ import type { Pool } from "pg";
 import type { FastifyRequest } from "fastify";
 import { hashPassword, hashToken, newId } from "./crypto";
 import { transaction } from "./db";
+import { sessionToken } from "./session-cookie";
 
 export class HttpError extends Error { constructor(readonly statusCode: number, message: string) { super(message); } }
 export type Principal = { id: string; email: string; account?: boolean };
@@ -9,7 +10,7 @@ export type Principal = { id: string; email: string; account?: boolean };
 export const GUEST_DOMAIN = "@guest.creativefield";
 export type Role = "admin" | "creator" | "viewer";
 export async function principal(pool: Pool, request: FastifyRequest): Promise<Principal> {
-  const token = request.cookies.cf_session;
+  const token = sessionToken(request);
   if (!token || token.length > 128) throw new HttpError(401, "Sign in to your team workspace");
   const result = await pool.query("SELECT u.id,u.email,(u.supabase_id IS NOT NULL) AS account FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()", [hashToken(token)]);
   if (!result.rows[0]) throw new HttpError(401, "Session expired");

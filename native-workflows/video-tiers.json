@@ -32,17 +32,10 @@
     }
   },
   "text_encoder": {
-    "_comment": "The text encoder every ladder video is drawn with: the 4B Qwen3-VL through the ClipProj celeb projection. It won 5 of 6 blind judgements against the 32B int4hybrid (, 2026-12-05): it keeps the cast as described (outfit, hair, gaze). The app's ladder templates carry it (test/video-ladder.test.ts checks they match); the Film Studio puts it first (cf_ladder.adopt_encoder). A machine without it falls back to the 32B order in h3-text-encoders.json.",
-    "clip_name": "qwen3vl_4b_int8_convrot.safetensors",
-    "projection": "mmh3-4b-ClipProj-celeb-mlp.safetensors",
-    "engines": {
-      "pi-h3": {
-        "_comment": "pi-H3 draws with the 32B text model it was first set up with (CLIPLoader, type minimax; a machine without the hybrid takes the next file in h3-text-encoders.json). On the café A/B the 4B at the same size (F) lost to it (A), user 2026-12-06,.",
-        "class_type": "CLIPLoader",
-        "clip_name": "qwen3vl_32b_minimax_h3_int4hybrid_convrot.safetensors",
-        "type": "minimax"
-      }
-    }
+    "_comment": "The one text model of every MiniMax H3 tool, ladder or not (, user 2026-12-08: 'Textmodelle vereinheitlichen, global'): the Qwen3-VL-32B H3 encoder, the first file of h3-text-encoders.json (a machine without the hybrid takes the next one there). Replaces the 4B + ClipProj celeb projection, which had won a 6-take blind test on cast fidelity but falls short in detail; pi-H3 was already set up with the 32B. Every H3 template carries it (test/h3-encoder-preference.test.ts, test/video-ladder.test.ts); the Film Studio puts it first (cf_ladder.adopt_encoder).",
+    "class_type": "CLIPLoader",
+    "clip_name": "qwen3vl_32b_minimax_h3_int4hybrid_convrot.safetensors",
+    "type": "minimax"
   },
   "deliver": {
     "_comment": "1080p, the medium rung (user 2026-12-07): the 2K redraw of the draft scaled down as a video, every frame, to this short side (1920x1080 at 16:9) right before it is written. It keeps the approved draft's moment exactly; the scale-down adds about a second (2K->1080 of 124 frames: nvenc 1 s, x264 3 s). The 'hd-1080' finish; src/capabilities/video-deliver.ts.",

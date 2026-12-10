@@ -2,6 +2,7 @@
   "schemaVersion": 2,
   "id": "hyperflow-h3-video-extend",
   "version": "0.1.0",
+  "promptStyle": "h3",
   "title": "Extend video with sound (HyperFlow H3 Motion Context)",
   "category": "video",
   "engine": "hyperflow-h3",
@@ -155,12 +156,6 @@
           "instructions": "Install the reviewed HyperFlowLoader node."
         },
         {
-          "id": "node:ClipProjLoader",
-          "kind": "node",
-          "name": "ClipProjLoader",
-          "instructions": "Install ComfyUI-ClipProj (MIT)."
-        },
-        {
           "id": "node:HyperFlowSigmas",
           "kind": "node",
           "name": "HyperFlowSigmas",
@@ -227,16 +222,13 @@
           "location": "diffusion_models"
         },
         {
-          "id": "model:encoder-4b",
+          "id": "model:encoder-32b",
           "kind": "model",
-          "name": "qwen3vl_4b_int8_convrot.safetensors",
-          "location": "text_encoders"
-        },
-        {
-          "id": "model:clipproj-4b",
-          "kind": "model",
-          "name": "mmh3-4b-ClipProj-celeb-mlp.safetensors",
-          "location": "clip_projections"
+          "name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+          "location": "text_encoders",
+          "version": "sha256:bc2ced0fbea64757fa9acddccfc0b3f4819d1dcf1da6c124d690d368be283923",
+          "source": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/blob/main/text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+          "instructions": "The one text model of every MiniMax H3 tool: a Qwen3-VL-32B MiniMax H3 text encoder. Any file of h3-text-encoders.json counts, and the worker takes the first one it has (the INT4 hybrid where it is installed; next to a video model it leaves more Windows commit memory than the INT8). This downloads the official INT8 (27 GB)."
         },
         {
           "id": "model:video-vae",
@@ -261,7 +253,7 @@
     "hosted": "planned"
   },
   "licenses": {
-    "software": "H3 Motion Context (MIT), ComfyUI core (GPL-3.0), HyperFlowLoader (GPL-3.0), ComfyUI-ClipProj (MIT).",
+    "software": "H3 Motion Context (MIT), ComfyUI core (GPL-3.0), HyperFlowLoader (GPL-3.0).",
     "weights": [
       {
         "name": "HyperFlow H3 Flash and MiniMax H3 components",

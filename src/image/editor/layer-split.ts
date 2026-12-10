@@ -1,0 +1,110 @@
+/* FotoField's two splitting actions of the Layers menu: Cut out subject (one RGBA layer from the matte model) and
+   Decompose into layers (Clean plate, Foreground cutout, Text / graphics). Both read the routes they are given
+   (src/image/editor/edit-routes.ts) and never name a model; each lands as one undo step and keeps the original. */
+import type {Dispatch,MutableRefObject,SetStateAction} from "react";
+import {assetUrl,type Asset,type Call,type Run} from "../../team/api";
+import {runMaskedRemove} from "./remove-run";
+import {commit,updateLayer,type Doc,type History,type Layer} from "./doc";
+import {blankCanvas,loadBitmap,setBitmap} from "./bitmaps";
+import {layerCanvas} from "./render";
+import {addAiResultLayer} from "./ai-layer";
+import {decomposeDoc} from "./layer-pixel-ops";
+import {imageSignature} from "./region-tools";
+import {keepSourceAlpha} from "./matting";
+import type {AiMode} from "./ai";
+import type {InpaintRoute} from "./ImageEditor";
+
+export type LayerSplitDeps={
+  doc:Doc|null;layer:Layer|null|undefined;liveDoc:MutableRefObject<Doc|null>;alive:MutableRefObject<boolean>;workspaceId:string;
+  segment?:InpaintRoute;edit?:InpaintRoute;matte?:InpaintRoute;
+  /** The masked Remove route: with it the clean plate is made the way Remove works, the edit route as fallback. */
+  precision?:InpaintRoute;
+  /** Fills a masked area from its surroundings with no prompt (LaMa): the background's first fill. */
+  remove?:InpaintRoute;call:Call;
+  /** Busy, read-only or signed out: nothing starts. */
+  locked:boolean;
+  uploadPng:(canvas:HTMLCanvasElement,kind:"image"|"mask",name:string)=>Promise<Asset>;
+  runAndWait:(route:InpaintRoute,inputs:Record<string,string>,extra:Record<string,unknown>)=>Promise<Run|null>;
+  setAiBusy:(mode:AiMode|null)=>void;clearOverlay:()=>void;setHist:Dispatch<SetStateAction<History|null>>;
+  clearThumbs:()=>void;refreshBitmaps:()=>void;toast:(text:string)=>void;
+};
+
+export function layerSplitActions(deps:LayerSplitDeps){
+  const {liveDoc,alive,workspaceId,segment,edit,matte,uploadPng,runAndWait,toast}=deps;
+  const finished=async(route:InpaintRoute,inputs:Record<string,string>,extra:Record<string,unknown>={})=>{
+    const done=await runAndWait(route,inputs,extra);
+    return !done||!alive.current||done.state!=="succeeded"?null:done.output_ids[0]??null;
+  };
+  /** Every output of a run: one mask per object from a segment model that can separate them. */
+  const everyOutput=async(route:InpaintRoute,inputs:Record<string,string>,extra:Record<string,unknown>)=>{
+    const done=await runAndWait(route,inputs,extra);
+    return !done||!alive.current||done.state!=="succeeded"?null:done.output_ids;
+  };
+  /** Put the new layers in as one undo step, unless the picture changed while the model ran. */
+  const land=(signature:string,make:(live:Doc)=>Doc):boolean=>{
+    if(!alive.current||!liveDoc.current||imageSignature(liveDoc.current)!==signature)return false;
+    const next=make(liveDoc.current);
+    deps.clearThumbs();deps.setHist(h=>(h&&imageSignature(h.present)===signature?commit(h,next):h));deps.refreshBitmaps();
+    return true;
+  };
+  const stored=(prefix:string,canvas:HTMLCanvasElement)=>{const key=`bmp:${prefix}-${crypto.randomUUID()}`;setBitmap(key,canvas);return key;};
+
+  /** The selected layer's subject as its own RGBA layer on top; the layer itself is hidden, not changed. */
+  async function cutOutSubject(){
+    const {doc,layer}=deps;
+    if(!doc||!layer||layer.kind==="adjust"||!matte||deps.locked)return;
+    const snapshot=doc,signature=imageSignature(snapshot),source=layerCanvas(snapshot,layer);
+    if(!source){toast("The selected layer is not loaded yet.");return;}
+    deps.setAiBusy("modify");
+    try{
+      const uploaded=await uploadPng(source,"image",`cutout-source-${Date.now()}.png`);
+      const out=await finished(matte,{source_image:uploaded.id});
+      if(!alive.current)return;
+      if(!out)throw new Error("The cut-out did not finish.");
+      const {bitmap}=await loadBitmap(assetUrl(workspaceId,out));
+      const {width,height}=snapshot,result=blankCanvas(width,height),context=result.getContext("2d",{willReadFrequently:true})!;
+      context.drawImage(bitmap,0,0,width,height);
+      const pixels=context.getImageData(0,0,width,height);
+      const kept=keepSourceAlpha(pixels.data,source.getContext("2d",{willReadFrequently:true})!.getImageData(0,0,width,height).data);
+      if(!kept)throw new Error("No subject was found on this layer.");
+      context.putImageData(pixels,0,0);
+      const landed=land(signature,live=>updateLayer(addAiResultLayer(live,stored("cutout",result),`${layer.name} cut-out`),layer.id,{visible:false}));
+      toast(landed?"Subject cut out as its own layer. The original layer is hidden.":"The image changed while cutting out. Please run again.");
+    }catch(error){toast((error as Error).message);}
+    finally{if(alive.current){deps.setAiBusy(null);deps.clearOverlay();}}
+  }
+
+  /** Split the current flat image into Clean plate, one layer per object (edges from the matte model when one is
+   *  ready), and optional Text layers, in one undoable step. */
+  async function decomposeLayers(){
+    const {doc}=deps;
+    if(!doc||!segment||!edit||deps.locked)return;
+    const snapshot=doc,signature=imageSignature(snapshot);
+    deps.setAiBusy("modify");
+    try{
+      const out=await decomposeDoc(snapshot,assetId=>assetUrl(workspaceId,assetId),{
+        uploadPng:(canvas,kind,name)=>uploadPng(canvas,kind,name),
+        runSegment:(sourceId,prompt)=>finished(segment,{source_image:sourceId},{prompt}),
+        ...(segment.manifest.controls.some(control=>control.id==="individual_masks")?{runInstances:(sourceId:string,prompt:string,threshold?:number)=>everyOutput(segment,{source_image:sourceId},{prompt,individual_masks:true,...(threshold!==undefined&&segment.manifest.controls.some(control=>control.id==="threshold")?{threshold}:{})})}:{}),
+        ...(matte?{runMatte:(sourceId:string)=>finished(matte,{source_image:sourceId})}:{}),
+        ...(deps.remove?{runRemove:(sourceId:string,maskId:string)=>finished(deps.remove!,{source_image:sourceId,edit_mask:maskId})}:{}),
+        ...(deps.precision?{runMaskedPlate:(prefillId:string,maskId:string,prompt:string)=>runMaskedRemove({precision:deps.precision!,workspaceId,call:deps.call,runAndWait},prefillId,maskId,prompt)}:{}),
+        runCleanPlate:(prefillId,prompt)=>{
+          const needsRef=edit.manifest.inputs.some(input=>input.id==="reference_image"&&input.required);
+          const controls:Record<string,unknown>={prompt,...(edit.manifest.controls.some(control=>control.id==="improve_prompt")?{improve_prompt:false}:{})};
+          return finished(edit,{source_image:prefillId,...(needsRef?{reference_image:prefillId}:{})},controls);
+        },
+      });
+      const landed=land(signature,live=>{
+        let next=addAiResultLayer(live,stored("decomp-plate",out.cleanPlate),"Clean plate");
+        /* A text layer an object covers (a hand on a poster) lies under the objects, whole. */
+        if(out.text&&out.textBelow)next=addAiResultLayer(next,stored("decomp-text",out.text),"Text / graphics");
+        out.objects.forEach((object,index)=>{next=addAiResultLayer(next,stored("decomp-fg",object),out.names[index]??`Object ${index+1}`);});
+        return out.text&&!out.textBelow?addAiResultLayer(next,stored("decomp-text",out.text),"Text / graphics"):next;
+      });
+      toast(!landed?"The image changed while decomposing. Please run again.":`Decomposed into Clean plate, ${out.names.join(", ")}${out.text?" and Text":""}`);
+    }catch(error){toast((error as Error).message);}
+    finally{if(alive.current){deps.setAiBusy(null);deps.clearOverlay();}}
+  }
+  return {cutOutSubject,decomposeLayers};
+}

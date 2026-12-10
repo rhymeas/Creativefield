@@ -142,8 +142,8 @@ export function blockModels(task:BlockTask,ready:readonly Manifest[],inputs:read
   if(task==="image.style")return ready.filter(m=>m.controls.some(c=>c.id==="train_steps")&&imagePorts(m).length>=2);
   /* Key frames send one clip per pair of pictures, so a first-and-last model needs only two picture inputs. */
   const pictures=inputs.filter(item=>item.kind==="image").length,needed=task==="video.first-last"?Math.min(pictures,2):pictures;
-  /* The router's list, then packs whose own manifest role names this task (a model this computer adds). */
-  const order=[...taskPacks(task),...roleCandidates("create",task,ready).map(m=>m.id).filter(id=>!taskPacks(task).includes(id))],fits=(m:Manifest)=>imagePorts(m).length>=needed;
+  /* The router's list (a trial pack first, CREATIVEFIELD_IMAGE_TRIAL), then packs whose own manifest role names this task (a model this computer adds). */
+  const routed=taskPacks(task,ready),order=[...routed,...roleCandidates("create",task,ready).map(m=>m.id).filter(id=>!routed.includes(id))],fits=(m:Manifest)=>imagePorts(m).length>=needed;
   const candidates=ready.filter(m=>order.includes(m.id)&&fits(m)).sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));
   const first=routeTask(task,candidates)?.pack;
   return first?[first,...candidates.filter(m=>m.id!==first.id)]:candidates;

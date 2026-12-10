@@ -21,6 +21,11 @@
       "bytes": 1264219396,
       "sha256": "64a7ef761bfccbadbaa3da77366aac4185a6c58fa5de5f589b42a65bcc21f161"
     },
+    "ControlNetLama.pth": {
+      "url": "https://huggingface.co/lllyasviel/Annotators/resolve/main/ControlNetLama.pth",
+      "bytes": 204597536,
+      "sha256": "3b54044a23222eb835b549d61b480c444c06cf36df0ca86ea97aa9b14b001150"
+    },
     "dino_v3_L_naf_fp32.safetensors": {
       "url": "https://huggingface.co/Comfy-Org/Pixal3D/resolve/main/clip_vision/dino_v3_L_naf_fp32.safetensors",
       "bytes": 1215214176,
@@ -46,10 +51,20 @@
       "bytes": 336211292,
       "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3"
     },
+    "flux3-image-klein-int8-convrot.safetensors": {
+      "url": "https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy/resolve/main/diffusion_models/flux3-image-klein-int8-convrot.safetensors",
+      "bytes": 5827874779,
+      "sha256": "847d8933548afd93df4af2cac2498e70891bf28d9dae06d695f536992e168fe2"
+    },
     "hunyuan_3d_v2.1.safetensors": {
       "url": "https://huggingface.co/Comfy-Org/Hunyuan-3D-2.1/resolve/main/hunyuan_3d_v2.1.safetensors",
       "bytes": 7365943290,
       "sha256": "5f21e98a6cb99b13b5e224abaee33929570fff7af2b6a0060001559a04ba9d72"
+    },
+    "ideogram_4.6_int8_convrot.safetensors": {
+      "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy/resolve/main/diffusion_models/ideogram_4.6_int8_convrot.safetensors",
+      "bytes": 9588217306,
+      "sha256": "065b12b2ccd96cf7a79a89d8bb8bd932e7fd756b24ed249c980d1a712042d5af"
     },
     "lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors": {
       "url": "https://huggingface.co/Comfy-Org/Wan-Animate-2/resolve/main/loras/lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors",
@@ -161,15 +176,30 @@
       "bytes": 7343591088,
       "sha256": "4cc6a1543ad2061806da46f35f90cadb4801dcba246c44782cf42ec0feb6407c"
     },
+    "qwen3vl_32b_minimax_h3_int8_convrot.safetensors": {
+      "url": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "bytes": 27141342152,
+      "sha256": "bc2ced0fbea64757fa9acddccfc0b3f4819d1dcf1da6c124d690d368be283923"
+    },
     "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors": {
       "url": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
       "bytes": 15687142551,
       "sha256": "35a88d51044231fe332301d7a62aa81e3f2cba62febeb446e2c1e3e0ef76f2c6"
     },
+    "qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors": {
+      "url": "https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy/resolve/main/text_encoders/qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors",
+      "bytes": 6724090780,
+      "sha256": "e5d85a7421d197bf5a12474511936ecabce19a833252f16e9310a983194a4458"
+    },
     "qwen3vl_4b_int8_convrot.safetensors": {
       "url": "https://huggingface.co/Comfy-Org/Krea-2/resolve/main/text_encoders/qwen3vl_4b_int8_convrot.safetensors",
       "bytes": 4858559240,
       "sha256": "32de113cbf8282b02cbff0794b637b9d6676da09314a1db5a30bcea9bf4ee01c"
+    },
+    "qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors": {
+      "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy/resolve/main/loras/qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors",
+      "bytes": 840052936,
+      "sha256": "6619532aa6cd3ee869a5efeb7f808b35fbdf48c0e96e52bcba24fdcedf2670c0"
     },
     "qwen3vl_8b_int8_convrot.safetensors": {
       "url": "https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/text_encoders/qwen3vl_8b_int8_convrot.safetensors",

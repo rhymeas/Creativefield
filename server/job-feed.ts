@@ -1,4 +1,5 @@
 import type {FastifyInstance} from "fastify";
+import {workerBreaker} from "./worker-breaker";
 import type {Pool} from "pg";
 import {z} from "zod";
 import {member,HttpError} from "./auth";
@@ -74,7 +75,7 @@ export function jobFeedRoutes(app:FastifyInstance,pool:Pool,frame:(id:string)=>{
       ORDER BY p.created_at DESC,p.id DESC LIMIT 4`,[workspace,preparingStates])).rows;
     const progress:Record<string,number>={};
     for(const row of rows){const current=frame(row.id);if(current?.value!=null&&current.max!=null&&current.max>0){const value=current.value/current.max;if(Number.isFinite(value))progress[row.id]=Math.max(0,Math.min(1,value));}}
-    return {runs:rows.map(({total:_,...run})=>run),preparations:preparations.map(({total:_,...preparation})=>preparation),total:(rows[0]?.total??0)+(preparations[0]?.total??0),progress};
+    return {runs:rows.map(({total:_,...run})=>run.state==="pending"&&workerBreaker.waitingForWorker(run.id)?{...run,waiting:"worker"}:run),preparations:preparations.map(({total:_,...preparation})=>preparation),total:(rows[0]?.total??0)+(preparations[0]?.total??0),progress};
   });
   app.get('/api/v1/workspaces/:workspaceId/jobs/stream',async(request,reply)=>{
     const {workspaceId}=z.object({workspaceId:z.uuid()}).parse(request.params);

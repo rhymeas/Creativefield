@@ -42,5 +42,8 @@ export function promptSlotsToPictures(value:string,referenceSlots:readonly numbe
   });
 }
 
-/** A pack whose graph runs MiniMax H3 nodes reads <Picture N>. */
-export const usesH3Prompt=(manifest:{routes:Array<{requirements:Array<{kind:string;name:string}>}>})=>manifest.routes.some(r=>r.requirements.some(q=>q.kind==="node"&&/^MiniMaxH3|^H3CharacterSwap/.test(q.name)));
+/** A pack whose manifest says `promptStyle: "h3"` reads <Picture N>. Packs without the field (imported workflows,
+ *  server/workflow-import.ts, whose manifests are generated from the user's graph) fall back to their node list:
+ *  a graph that runs MiniMax H3 nodes reads <Picture N>. */
+export const usesH3Prompt=(manifest:{promptStyle?:"h3"|"plain";routes:Array<{requirements:Array<{kind:string;name:string}>}>})=>manifest.promptStyle!==undefined?manifest.promptStyle==="h3":runsH3Nodes(manifest);
+export const runsH3Nodes=(manifest:{routes:Array<{requirements:Array<{kind:string;name:string}>}>})=>manifest.routes.some(r=>r.requirements.some(q=>q.kind==="node"&&/^MiniMaxH3|^H3CharacterSwap/.test(q.name)));

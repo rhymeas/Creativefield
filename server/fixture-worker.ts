@@ -9,12 +9,13 @@ import {promisify} from "node:util";
 import {copyFile,mkdir,readFile,stat,writeFile} from "node:fs/promises";
 import {basename,extname,join,resolve} from "node:path";
 import {randomUUID} from "node:crypto";
+import {homePath} from "./paths";
 import {cubeGlb,fixtureMode,fixtureOutputs,graphSize,graphTiming,loadedImage,parseMultipart,type FixtureMedia} from "./fixture-worker-lib";
 
 const PORT=Number(process.env.FIXTURE_PORT??8191);
 const REAL=process.env.FIXTURE_REAL_COMFY??"http://127.0.0.1:8188";
 const DELAY_MS=Number(process.env.FIXTURE_DELAY_MS??4000);
-const ROOT=resolve(process.env.FIXTURE_ROOT??".comfyfield/fixture-worker");
+const ROOT=resolve(process.env.FIXTURE_ROOT??homePath("fixture-worker"));
 const INPUT=join(ROOT,"input"),OUTPUT=join(ROOT,"output"),SNAPSHOT=join(ROOT,"snapshot.json");
 const run=promisify(execFile);
 

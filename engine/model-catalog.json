@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "tiers": [
+    { "id": "S", "minVramGb": 24, "minRamGb": 64, "minUnifiedGb": 96, "hint": "Everything runs on this computer, video included." },
+    { "id": "A", "minVramGb": 16, "minRamGb": 32, "minUnifiedGb": 48, "hint": "Pictures, 3D and sound run here; video runs here in the faster version." },
+    { "id": "B", "minVramGb": 8, "minRamGb": 16, "minUnifiedGb": 24, "hint": "Pictures and sound run here; video and 3D use the cloud." },
+    { "id": "C", "minVramGb": 0, "minRamGb": 0, "minUnifiedGb": 0, "hint": "This computer has no graphics card for AI, so CreativeField uses the cloud." }
+  ],
+  "packs": [
+    {
+      "id": "pictures",
+      "title": "Pictures",
+      "summary": "Make a picture from words and change it with a sentence; cut out backgrounds.",
+      "starter": true,
+      "workflows": {
+        "S": ["qwen-image-21-t2i", "qwen-image-21-edit", "bg-remove-birefnet"],
+        "A": ["moss-image-t2i", "flux2-klein-edit", "bg-remove-birefnet"],
+        "B": ["moss-image-t2i", "bg-remove-birefnet"]
+      }
+    },
+    {
+      "id": "video",
+      "title": "Video",
+      "summary": "Turn a picture or a few words into a short clip.",
+      "starter": true,
+      "with": ["pictures"],
+      "workflows": {
+        "S": ["hyperflow-h3-flash-i2v", "hyperflow-h3-flash-t2v"],
+        "A": ["hyperflow-h3-flash-i2v"]
+      }
+    },
+    {
+      "id": "three-d",
+      "title": "3D",
+      "summary": "Turn a picture into a 3D model.",
+      "workflows": {
+        "S": ["hunyuan3d-21"],
+        "A": ["hunyuan3d-21"]
+      }
+    },
+    {
+      "id": "sound",
+      "title": "Voices",
+      "summary": "Speech from text, in a voice you describe.",
+      "workflows": {
+        "S": ["chatterbox-tts", "qwen3-tts-voice-design"],
+        "A": ["chatterbox-tts", "qwen3-tts-voice-design"],
+        "B": ["chatterbox-tts"]
+      }
+    }
+  ]
+}

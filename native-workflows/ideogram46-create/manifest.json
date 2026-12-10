@@ -1,0 +1,363 @@
+{
+  "schemaVersion": 2,
+  "id": "ideogram46-create",
+  "faceRefine": "head",
+  "version": "0.1.0",
+  "tasks": [
+    "image.create"
+  ],
+  "title": "Ideogram 4.6 text to image",
+  "category": "image",
+  "description": "Create an image from words with Ideogram 4.6, strong at exact lettering, posters and layouts. Runs on this computer in 12 steps; Improve my prompt (Ideogram's Magic Prompt) is off by default because it doubles the time.",
+  "inputs": [
+    {
+      "id": "reference_image",
+      "label": "Reference image (optional)",
+      "type": "image",
+      "required": false,
+      "omitWhenMissing": true,
+      "binding": {
+        "node": "71",
+        "field": "image"
+      }
+    },
+    {
+      "id": "reference_image_2",
+      "label": "Second reference (optional)",
+      "type": "image",
+      "required": false,
+      "omitWhenMissing": true,
+      "binding": {
+        "node": "73",
+        "field": "image"
+      }
+    },
+    {
+      "id": "reference_image_3",
+      "label": "Third reference (optional)",
+      "type": "image",
+      "required": false,
+      "omitWhenMissing": true,
+      "binding": {
+        "node": "75",
+        "field": "image"
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "id": "image",
+      "label": "Generated image",
+      "type": "image",
+      "required": true
+    }
+  ],
+  "controls": [
+    {
+      "id": "prompt",
+      "label": "Prompt",
+      "type": "string",
+      "default": "",
+      "binding": {
+        "node": "5",
+        "field": "value"
+      }
+    },
+    {
+      "id": "aspect_ratio",
+      "label": "Resolution",
+      "type": "select",
+      "options": [
+        "1:1 (Square)",
+        "2:3 (Portrait Photo)",
+        "3:2 (Photo)",
+        "3:4 (Portrait Standard)",
+        "4:3 (Standard)",
+        "9:16 (Portrait Widescreen)",
+        "16:9 (Widescreen)",
+        "21:9 (Ultrawide)"
+      ],
+      "default": "2:3 (Portrait Photo)",
+      "binding": {
+        "node": "16",
+        "field": "aspect_ratio"
+      }
+    },
+    {
+      "id": "megapixels",
+      "label": "Size",
+      "type": "select",
+      "options": [
+        1,
+        2,
+        4
+      ],
+      "sizeChoice": true,
+      "default": 2,
+      "binding": {
+        "node": "16",
+        "field": "megapixels"
+      }
+    },
+    {
+      "id": "improve_prompt",
+      "label": "Improve my prompt",
+      "type": "boolean",
+      "default": false,
+      "binding": {
+        "node": "6",
+        "field": "value"
+      }
+    },
+    {
+      "id": "steps",
+      "label": "Steps",
+      "type": "integer",
+      "min": 6,
+      "max": 30,
+      "default": 12,
+      "binding": {
+        "node": "15",
+        "field": "steps"
+      }
+    },
+    {
+      "id": "seed",
+      "label": "Seed",
+      "type": "integer",
+      "min": 0,
+      "max": 2147483647,
+      "default": 42,
+      "binding": {
+        "node": "11",
+        "field": "noise_seed"
+      },
+      "alsoBindings": [
+        {
+          "node": "7",
+          "field": "seed"
+        }
+      ]
+    }
+  ],
+  "presets": [],
+  "routes": [
+    {
+      "id": "local",
+      "execution": "local_comfy",
+      "provider": "comfy-local",
+      "upstreamProviders": [],
+      "implementation": "implemented",
+      "workflowId": "ideogram46-create",
+      "requirements": [
+        {
+          "id": "node:BasicGuider",
+          "kind": "node",
+          "name": "BasicGuider",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:CLIPLoader",
+          "kind": "node",
+          "name": "CLIPLoader",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:CLIPTextEncode",
+          "kind": "node",
+          "name": "CLIPTextEncode",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:ComfySwitchNode",
+          "kind": "node",
+          "name": "ComfySwitchNode",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:EmptyFlux2LatentImage",
+          "kind": "node",
+          "name": "EmptyFlux2LatentImage",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:Ideogram46MagicPrompt",
+          "kind": "node",
+          "name": "Ideogram46MagicPrompt",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:Ideogram4Scheduler",
+          "kind": "node",
+          "name": "Ideogram4Scheduler",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:KSamplerSelect",
+          "kind": "node",
+          "name": "KSamplerSelect",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:LoadImage",
+          "kind": "node",
+          "name": "LoadImage",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:LoraLoader",
+          "kind": "node",
+          "name": "LoraLoader",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:PreviewAny",
+          "kind": "node",
+          "name": "PreviewAny",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:PrimitiveBoolean",
+          "kind": "node",
+          "name": "PrimitiveBoolean",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:PrimitiveStringMultiline",
+          "kind": "node",
+          "name": "PrimitiveStringMultiline",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:RandomNoise",
+          "kind": "node",
+          "name": "RandomNoise",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:ReferenceMultiLatent",
+          "kind": "node",
+          "name": "ReferenceMultiLatent",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:ResizeImageMaskNode",
+          "kind": "node",
+          "name": "ResizeImageMaskNode",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:ResolutionSelector",
+          "kind": "node",
+          "name": "ResolutionSelector",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:SamplerCustomAdvanced",
+          "kind": "node",
+          "name": "SamplerCustomAdvanced",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:SaveImage",
+          "kind": "node",
+          "name": "SaveImage",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:UNETLoader",
+          "kind": "node",
+          "name": "UNETLoader",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:VAEDecode",
+          "kind": "node",
+          "name": "VAEDecode",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:VAELoader",
+          "kind": "node",
+          "name": "VAELoader",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "model:flux2-vae",
+          "kind": "model",
+          "name": "flux2-vae.safetensors",
+          "location": "vae",
+          "bytes": 336211292,
+          "source": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy",
+          "sourceRevision": "d93b2476272e07ca999f8931ed950b7d8691c2ac",
+          "instructions": "Install flux2-vae.safetensors into ComfyUI models/vae."
+        },
+        {
+          "id": "model:ideogram46-int8",
+          "kind": "model",
+          "name": "ideogram_4.6_int8_convrot.safetensors",
+          "location": "diffusion_models",
+          "bytes": 9588217306,
+          "source": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy",
+          "sourceRevision": "d93b2476272e07ca999f8931ed950b7d8691c2ac",
+          "instructions": "Install ideogram_4.6_int8_convrot.safetensors into ComfyUI models/diffusion_models."
+        },
+        {
+          "id": "model:ideogram46-magic-prompt-lora",
+          "kind": "model",
+          "name": "qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors",
+          "location": "loras",
+          "bytes": 840052936,
+          "source": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy",
+          "sourceRevision": "d93b2476272e07ca999f8931ed950b7d8691c2ac",
+          "instructions": "Install qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors into ComfyUI models/loras."
+        },
+        {
+          "id": "model:qwen3vl-8b-int8",
+          "kind": "model",
+          "name": "qwen3vl_8b_int8_convrot.safetensors",
+          "location": "text_encoders",
+          "bytes": 9350798360,
+          "source": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy",
+          "sourceRevision": "d93b2476272e07ca999f8931ed950b7d8691c2ac",
+          "instructions": "Install qwen3vl_8b_int8_convrot.safetensors into ComfyUI models/text_encoders."
+        }
+      ],
+      "evidence": [
+        "2026-12-09: official https://github.com/Comfy-Org/workflow_templates/blob/3e8383770ee8e4e7fb0665a7184e149f78fb7a5c/templates/image_ideogram_4_6_text_to_image.json converted to API format (widget names from ComfyUI v0.48.0 source). Changes: MarkdownNote nodes dropped, example prompt emptied, SaveImage prefix ComfyField/ideogram46-create, Magic Prompt switch (node 6) off by default.",
+        "Real runs on 2026-12-09 on a separate ComfyUI 0.48.0 (RTX 4090): the same graph made 2 MP images in 9-15 s without Magic Prompt and 23-28 s with it; peak VRAM 21-23.5 GB. Not yet run through CreativeField itself (trial only, CREATIVEFIELD_IMAGE_TRIAL=ideogram46-create).",
+        "2026-12-10: reference-to-image (tip of an early tester: references into a fresh picture beat an edit for several references). Up to three optional references (nodes 71/73/75) each go LoadImage -> scale total pixels 1 MP -> stretch to multiple of 32 -> ReferenceMultiLatent (node 59, on the prompt conditioning) images.image1..3 and Magic Prompt images.image2..4; unused ones are removed (optional-image-references.ts). A/B on 2 motifs against the edit pack: about 30 % faster, freer composition (output/ideogram46/ref2img-ab.jpg)."
+      ]
+    }
+  ],
+  "coverage": {
+    "local": "implemented",
+    "hosted": "planned"
+  },
+  "licenses": {
+    "software": "Workflow: Comfy-Org workflow_templates (MIT), image_ideogram_4_6_*.json at 3e8383770ee8e4e7fb0665a7184e149f78fb7a5c. ComfyUI core: GPL-3.0. Ideogram 4.6 reference code (github.com/ideogram-oss/ideogram4.6): Apache-2.0.",
+    "weights": [
+      {
+        "name": "Ideogram 4.6 dev int8, Qwen3-VL 8B int8 encoder, Ideogram 4.6 magic prompt LoRA, FLUX 2 VAE",
+        "license": "Ideogram 4.6 Non-Commercial license (model_licenses/LICENSE-IDEOGRAM-4-6-NON-COMMERCIAL): non-commercial use, commercial use only under US$1M total annual revenue; offering the model as an API or hosting service is not covered. Also governs use of generated images. Qwen3-VL 8B (Comfy-Org/Qwen3-VL): Apache-2.0.",
+        "source": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy"
+      }
+    ]
+  },
+  "sources": [
+    {
+      "url": "https://github.com/Comfy-Org/workflow_templates/blob/3e8383770ee8e4e7fb0665a7184e149f78fb7a5c/templates/image_ideogram_4_6_text_to_image.json",
+      "observedAt": "2026-12-09",
+      "kind": "implementation"
+    },
+    {
+      "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy",
+      "observedAt": "2026-12-09",
+      "kind": "documentation"
+    }
+  ],
+  "tickets": [],
+  "audioPolicies": [
+    "mute"
+  ]
+}

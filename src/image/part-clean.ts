@@ -175,8 +175,10 @@ function bitClose(src:Uint32Array,words:number,h:number,r:number,lastMask:number
   return {bits:out,area};
 }
 
-/* Scanline run-length 4-connected component filter with compact growable run buffers. */
-function filterComponents(mask:Uint8Array,w:number,h:number,val:0|1,limit:number){
+/* Scanline run-length 4-connected component filter with compact growable run buffers. In place, on a 0/1 mask:
+   with val 1, pieces smaller than `limit` times the largest piece are cleared; with val 0, holes of at most `limit`
+   pixels that do not touch the border are filled. Also used by the layer decomposition (layer-objects.ts). */
+export function filterComponents(mask:Uint8Array,w:number,h:number,val:0|1,limit:number){
   let cap=Math.min(((w+1)>>>1)*h,Math.max(4096,h*4+256));
   let rY=getI32(0,cap),rX0=getI32(1,cap),rX1=getI32(2,cap),par=getI32(3,cap),sz=getI32(4,cap),ed=getU8(3,cap);
   const grow=()=>{

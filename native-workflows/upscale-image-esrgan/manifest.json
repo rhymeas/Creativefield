@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "title": "Upscale picture",
   "category": "image",
+  "provides": ["tile-upscale"],
   "description": "Make a picture up to four times larger with Real-ESRGAN x4plus. The loader names the installed .pth file; the graph is otherwise unchanged.",
   "inputs": [
     {

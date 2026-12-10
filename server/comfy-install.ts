@@ -9,14 +9,16 @@ import path from "node:path";
 // @ts-expect-error plain ESM helper shared with the start scripts
 import {findComfyInstalls, portableAt} from "../scripts/find-comfy.mjs";
 import {markWorkerStartedByApp} from "./app-shutdown";
+import {homePath, logsDir} from "./paths";
 
-export type ComfyInstall = {kind: "portable"; home: string; python: string; main: string} | {kind: "desktop"; home: string; exe: string};
+/** args: extra start arguments, used by CreativeField's own engine (its data folders live outside the version folder). */
+export type ComfyInstall = {kind: "portable"; home: string; python: string; main: string; args?: string[]} | {kind: "desktop"; home: string; exe: string};
 type Saved = {origin: string; install: ComfyInstall};
 type Store = Record<string, ComfyInstall>;
 const key = (origin: string) => origin.replace(/\/$/, "").toLowerCase();
 function store(): Store { try { const data = JSON.parse(readFileSync(file(), "utf8")); return data && typeof data === "object" ? data as Store : {}; } catch { return {}; } }
 
-const file = () => path.resolve(process.env.COMFYFIELD_HOME?.trim() || ".comfyfield", "comfy-install.json");
+const file = () => homePath("comfy-install.json");
 
 /** Searches the disk now; pass through a one-minute cache only for display. */
 let cache: {at: number; installs: ComfyInstall[]} | undefined;
@@ -54,7 +56,7 @@ export async function rememberRunning(origin: string) {
 /** Opens a capped log file for a hidden background ComfyUI process; falls back to ignoring stdio on any filesystem error. */
 function openWorkerLog(port: string): number | "ignore" {
   try {
-    const dir = path.resolve(process.env.COMFYFIELD_HOME?.trim() || ".comfyfield", "logs");
+    const dir = logsDir();
     mkdirSync(dir, {recursive: true});
     const logPath = path.join(dir, `comfy-${port}.log`);
     const flag = existsSync(logPath) && statSync(logPath).size > 5 * 1024 * 1024 ? "w" : "a";
@@ -65,13 +67,17 @@ function openWorkerLog(port: string): number | "ignore" {
 }
 
 /** Starts a portable install silently in the background (no extra console window), or launches a desktop app, on the port of `origin`. Throws a sentence a person can act on. */
+/** Output into a file or pipe makes Windows Python use its old character set; an add-on that prints an emoji
+    (ChatterBox) then fails to load. UTF-8 everywhere (seen 2026-12-10 on a fresh engine install). */
+export const UTF8_PYTHON = {PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8"} as const;
+
 export function launchInstall(install: ComfyInstall, origin: string) {
   const port = new URL(origin).port || "8188";
   if (install.kind === "portable" ? !(existsSync(install.python) && existsSync(install.main)) : !existsSync(install.exe)) throw new Error("ComfyUI is no longer in the folder it was in. Start it yourself, then check again.");
   const logFd = install.kind === "portable" ? openWorkerLog(port) : "ignore";
   try {
     const child = install.kind === "portable"
-      ? spawn(install.python, ["-s", install.main, ...(/python_embeded/i.test(install.python) ? ["--windows-standalone-build"] : []), "--listen", "127.0.0.1", "--port", port], {cwd: install.home, detached: true, stdio: ["ignore", logFd, logFd], windowsHide: true})
+      ? spawn(install.python, ["-s", install.main, ...(/python_embeded/i.test(install.python) ? ["--windows-standalone-build"] : []), "--listen", "127.0.0.1", "--port", port, ...(install.args ?? [])], {cwd: install.home, detached: true, stdio: ["ignore", logFd, logFd], windowsHide: true, env: {...process.env, ...UTF8_PYTHON}})
       : spawn(install.exe, [], {cwd: install.home, detached: true, stdio: "ignore", windowsHide: true});
     child.on("error", () => { /* the caller's wait for an answer reports it */ });
     child.unref();

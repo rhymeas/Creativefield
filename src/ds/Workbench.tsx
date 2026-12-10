@@ -30,7 +30,7 @@ export function WorkbenchStage({view,onView,children,overlay,label,onBackgroundP
   view:WorkbenchView;onView:(view:WorkbenchView)=>void;children:ReactNode;/** Screen-space layers: bars, menus, the marquee. */overlay?:ReactNode;label:string;
   onBackgroundPointerDown?:(event:ReactPointerEvent<HTMLDivElement>,world:{x:number;y:number})=>void;
   onDropFiles?:(files:File[],world:{x:number;y:number})=>void;
-  /** A Library asset dragged in (its id); `from.material` when it is a tile of the material tray. */onDropAsset?:(assetId:string,world:{x:number;y:number},from:{material?:string})=>void;
+  /** A Library asset dragged in (its id); `from.material` when it is a tile of the material tray. */onDropAsset?:(assetId:string,world:{x:number;y:number},from:{material?:string;media?:string})=>void;
   /** Where a dragged file is over the board (world), and null when it leaves: a picture can show where it would land. */onDragAt?:(world:{x:number;y:number}|null)=>void;
 }){
   const ref=useRef<HTMLDivElement>(null),worldRef=useRef<HTMLDivElement>(null);

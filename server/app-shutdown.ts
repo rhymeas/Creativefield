@@ -6,12 +6,11 @@ import path from "node:path";
 import type { Pool } from "pg";
 import { stopGracefully, workerProcess } from "./worker-restart";
 import { supervisedOrigin } from "./worker-supervised";
+import {homeDir} from "./paths";
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
 
-function resolveHomeDir(homeDir?: string): string {
-  return path.resolve(homeDir?.trim() || process.env.COMFYFIELD_HOME?.trim() || ".comfyfield");
-}
+const resolveHomeDir = (override?: string): string => homeDir(process.env, override);
 
 export function normalizeOrigin(origin: string): string {
   try {

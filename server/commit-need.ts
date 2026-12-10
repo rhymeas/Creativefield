@@ -32,10 +32,13 @@ export const FAILED_LOAD_FACTOR = 1.5;
 const SAMPLES = 7;
 
 /** A workflow's need: the median of its recent cold loads (growth of 1 GB or more), so one program loading at the same
- *  time does not decide it. Runs whose models were already loaded grow by about nothing and are left out. */
+ *  time does not decide it. Runs whose models were already loaded grow by about nothing and are left out. With fewer
+ *  than three cold loads the smallest counts: a first load that ran beside another program measured 51 GB for
+ *  Ideogram 4.6 edit, whose later loads grew 18-19 GB, and held its next run with 48 GB free. A failed load
+ *  still raises the need (afterError). */
 export function needFrom(growths: readonly (number | null | undefined)[]): number {
   const cold = growths.filter((g): g is number => typeof g === "number" && g >= GB).sort((a, b) => a - b);
-  return cold.length ? cold[Math.floor(cold.length / 2)] : 0;
+  return cold.length >= 3 ? cold[Math.floor(cold.length / 2)] : cold[0] ?? 0;
 }
 
 /** Whether a run may start as far as its own need goes. Unknown commit (not Windows), no need, models already loaded,
@@ -104,12 +107,15 @@ export class CommitBook {
     return Math.max(need, floor);
   }
 
-  /** May this pending run start on a worker of this computer? Records why not (the run's note) and how long it waited. */
-  async room(pool: Pool, run: Run, workerId: string, read: () => Promise<CommitState | null>): Promise<boolean> {
+  /** May this pending run start on a worker of this computer? Records why not (the run's note) and how long it waited.
+   *  `models` names a workflow's model set (modelFamily in gpu-lane.ts): a workflow sharing the set of the one the worker
+   *  ran last (Ideogram create and edit) finds its models loaded too. */
+  async room(pool: Pool, run: Run, workerId: string, read: () => Promise<CommitState | null>, models: (capabilityId: string) => string = id => id): Promise<boolean> {
     const state = await read().catch(() => null);
     const need = state ? await this.need(pool, run.capability_id) : 0;
     const since = this.waitingSince.get(run.id) ?? this.now();
-    if (needMet(state, need, this.warm.get(workerId) === run.capability_id, this.now() - since)) {
+    const last = this.warm.get(workerId);
+    if (needMet(state, need, last !== undefined && (last === run.capability_id || models(last) === models(run.capability_id)), this.now() - since)) {
       this.waitingSince.delete(run.id);this.notes.delete(run.id);
       if (state) {
         this.samples.set(run.id, {base: state.limit - state.free, peak: state.limit - state.free});

@@ -19,6 +19,7 @@ import {MosaicGrid,MosaicTile,mosaicAccent} from "./MosaicGrid";
 import {CameraPoseField,CameraPoseStage,describeCameraPose,type CameraPose} from "./CameraMovePicker";
 import { Box, ArrowUp, Github, Repeat, Lock, Undo2, Download, Pencil, Maximize2, Camera, Plus, Search, Clock, Dices, LogOut, Settings, Video, History, Image, Info, MinusCircle, RectangleHorizontal, Sparkles, Brush, UserRound } from "lucide-react";
 import {
+  ClampText,
   Steps,
   IconLink,
   RotatingVideo,
@@ -37,7 +38,6 @@ import {
   ListItem,
   SearchField,
   Canvas,
-  ClampText,
   HowItWorks,
   LinkButton,
   MediaCard,
@@ -176,8 +176,8 @@ import {
   ProblemHost,
   ChoiceDialog,
 } from "./index";
-import {ToastDemo} from "./showcase-demos";
-import {FirstVisitDemos} from "./showcase-first-visit";import {SimpleModeDemos} from "./showcase-simple";import {WorkbenchDemos} from "./showcase-workbench";import {HoverPreviewDemos} from "./showcase-hover-preview";import {CompareDemos} from "./showcase-compare";
+import {ClampTextDemo,ToastDemo} from "./showcase-demos";
+import {FirstVisitDemos} from "./showcase-first-visit";import {SimpleModeDemos} from "./showcase-simple";import {WorkbenchDemos} from "./showcase-workbench";import {HoverPreviewDemos} from "./showcase-hover-preview";import {CompareDemos} from "./showcase-compare";import {LogViewDemo,WindowControlsDemo} from "./showcase-desktop";
 
 // Living reference for the design system. Open the app at #ds.
 
@@ -369,7 +369,7 @@ export default function Showcase() {
       </Section>
 
       <Section title="Navigation">
-        <JobQueueMenu items={[{id:"shot",title:"TRELLIS.2 · Take 5",status:"Running · 1 min",progress:.75,cancellable:true},{id:"edit",title:"TRELLIS.2 · Take 6",status:"Queued · 1 min",cancellable:true}]} onCancel={async()=>{}} onRefresh={()=>{}} onSelect={()=>{}} onAll={()=>{}}/>
+        <JobQueueMenu items={[{id:"install",title:"MOSS-Image",status:"File 2 of 3 · 6.0 of 12.0 GB · about 2 min left",progress:.5,selectable:false,cancellable:true},{id:"shot",title:"TRELLIS.2 · Take 5",status:"Running · 1 min",progress:.75,cancellable:true},{id:"edit",title:"TRELLIS.2 · Take 6",status:"Queued · 1 min",cancellable:true}]} onCancel={async()=>{}} onRefresh={()=>{}} onSelect={()=>{}} onAll={()=>{}}/>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <a className="ds-navlink" href="#ds">Inactive</a>
           <a className="ds-navlink" aria-current="page" href="#ds">Active</a>
@@ -522,7 +522,7 @@ export default function Showcase() {
               <PromptField label="Character and background" placeholder="How the character looks" value={long} onChange={setLong} />
               <PromptField compact label="Motion" placeholder="What the movement is" value={short} onChange={setShort} />
             </PromptGroup>
-            <ClampText text={long} lines={3} title="Prompt" />
+            <ClampTextDemo Clamp={ClampText} text={long} />
           </div>
           <div style={{ flex: 1, minWidth: 320, display: "flex", flexDirection: "column", gap: 16 }}>
             <div className="ds-grid" style={{ ["--tile-min" as string]: "220px" }}>
@@ -749,7 +749,7 @@ export default function Showcase() {
         />
       </Section>
 
-      <CompareDemos Section={Section} />
+      <CompareDemos Section={Section} /><Section title="Desktop window buttons (rule 92)"><WindowControlsDemo /></Section><Section title="Log view (Developer Mode)"><LogViewDemo /></Section>
 
       <Section title="Kontaktbogen (batch export)">
         <CameraAngleSheet compact source={{src:"/reels/wan22-i2v-5b.png"}} items={[{id:"high-left",label:"High left"},{id:"high",label:"High"},{id:"high-right",label:"High right"},{id:"left-45",label:"Left 45"},{id:"right-45",label:"Right 45"},{id:"low-left",label:"Low left"},{id:"low",label:"Low"},{id:"low-right",label:"Low right"}]} selected={selectedAngles} onChange={setSelectedAngles}/>

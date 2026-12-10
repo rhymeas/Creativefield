@@ -12,7 +12,7 @@ import {FrozenJobs,StallWatch,stopStalled,watchDevelopSocket,type DevelopFrame} 
 import {restartFrozenWorker} from "./worker-restart";import {afterWorkerError,brokenWorkers,retryLostJob} from "./broken-worker";import {workerBreaker} from "./worker-breaker";
 import {jobFeedRoutes} from "./job-feed";
 import {developRoutes} from "./develop-routes";
-import {onThisComputer,usesGraphicsCard,gpuLaneEnabled} from "./gpu-lane";import {gpuLaneOpen,type GpuLaneState} from "./gpu-lane-open";
+import {onThisComputer,usesGraphicsCard,gpuLaneEnabled,familyOf} from "./gpu-lane";import {gpuLaneOpen,type GpuLaneState} from "./gpu-lane-open";
 import sharp from "sharp";
 import type { CapabilityBundle,Invocation } from "../src/capabilities/types";
 import type { ApiGraph } from "../src/workflow/build";
@@ -75,7 +75,7 @@ import {isObjectSwapWorkflow,isOpenJutsuSingleSwap} from "../src/capabilities/ta
 import {hyperflowStillReference} from "./hyperflow-reference";
 import {withSourceAudio,withUpscaledH3Audio} from "./h3-audio-polish";
 import {finishVideo,localComfyOrigins,startFinishReads} from "./video-finish";
-import {finishStill,refineStillFaces} from "./image-finish";
+import {finishStill} from "./image-finish";import {FACE_REFINE_PENDING,faceRefineFor,refineFacesAfterPublish} from "./face-refine-later";import {TickGate} from "./tick-gate";
 import {squareReference} from "./square-reference";
 /** Input roles whose wide or tall pictures go on a square canvas before upload (manifest `squareReference`). */
 const squareReferenceRoles=(manifest:{inputs:Array<{id:string;squareReference?:boolean}>})=>new Set(manifest.inputs.filter(port=>port.squareReference).map(port=>port.id));
@@ -116,7 +116,6 @@ const SDK_UNKNOWN_GIVE_UP_MS=24*60*60*1000;
 /** A native run the worker reports in neither its queue nor its history for this long is over. */
 const SUBMISSION_UNKNOWN_LIMIT_MS=15*60_000;
 type OutputContract=NonNullable<CapabilityBundle["manifest"]["outputContract"]>;
-const MAX_IMAGE_ARTIFACTS=4;
 /** Initial submission plus two retries for transient preparation failures. */
 const MAX_PRE_SUBMISSION_ATTEMPTS=3;
 const transientPreparation=/fetch failed|ECONN|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|UND_ERR|socket hang up|network|timeout|timed out|Worker upload failed .*\((?:5\d\d|429)\)/i;
@@ -169,12 +168,7 @@ function manifestMediaType(manifest:CapabilityBundle["manifest"]):"video"|"image
   return manifest.outputs.some(output=>output.required&&output.type==="image")?"image":"video";
 }
 
-export function imageArtifactLimit(run:any,manifest:CapabilityBundle["manifest"]):number{
-  const hasBatchControl=manifest.controls.some(control=>control.id==="batch_size");
-  const declared=manifest.outputs.filter(port=>port.required&&port.type==="image").length;
-  const requested=hasBatchControl?run.invocation?.controls?.batch_size:Math.max(1,declared);
-  return typeof requested==="number"&&Number.isInteger(requested)&&requested>0?Math.min(requested,MAX_IMAGE_ARTIFACTS):1;
-}
+import {imageArtifactLimit} from "./image-artifact-limit";export {imageArtifactLimit};import {runWaiting} from "./run-waiting";
 
 /** Resolve worker artifacts from the pinned contract. Source-linked masks have one
  * explicitly declared artifact; ordinary video workflows retain SaveVideo discovery. */
@@ -316,7 +310,8 @@ export class ExecutionService {
       return {state:"queued",generationResubmitted:false};
     });
   }
-  private inFlight:Promise<void>|null=null;
+  /** One reconcile pass at a time; a job ComfyUI just finished always gets a pass right away (tick-gate.ts,). */
+  private readonly ticks=new TickGate(()=>this.reconcileAll(),()=>this.stopped);
   private stopped=false;
   private readonly idle=new IdleUnloader();
   private readonly memoryWaiting=new Set<string>();
@@ -361,7 +356,7 @@ export class ExecutionService {
     this.onDevelopClose?.(id);
   }
   /** The run's ComfyUI socket: live previews, and signs of life for the stall watch (run-watch.ts). */
-  private watchDevelop(run:any,worker:any):void{watchDevelopSocket(run,worker,this.develop,this.developSockets,id=>this.stall.sign(id),this.onDevelopUpdate,()=>void this.tick().catch(()=>{}));}
+  private watchDevelop(run:any,worker:any):void{watchDevelopSocket(run,worker,this.develop,this.developSockets,id=>this.stall.sign(id),this.onDevelopUpdate,()=>void this.ticks.request().catch(()=>{}));}
   async event(workspaceId:string,id:string,state:string,detail:Record<string,unknown>={}) {
     await this.pool.query("INSERT INTO run_events(workspace_id,run_id,state,detail) VALUES($1,$2,$3,$4)",[workspaceId,id,state,JSON.stringify(detail)]);
   }
@@ -392,14 +387,9 @@ export class ExecutionService {
   private async cancelImportIfRequested(run:any):Promise<boolean>{
     return transaction(this.pool,async client=>(await this.publicationGate(client,run))==="canceled");
   }
-  tick():Promise<void> {
-    if(this.stopped)return Promise.resolve();
-    if(this.inFlight)return this.inFlight;
-    this.inFlight=this.reconcileAll().finally(()=>{this.inFlight=null;});
-    return this.inFlight;
-  }
+  tick():Promise<void>{return this.ticks.run();}
   async close():Promise<void> {
-    this.stopped=true;await this.inFlight;
+    this.stopped=true;await this.ticks.current?.catch(()=>{});
     for(const socket of this.developSockets.values())socket.close();
     this.developSockets.clear();this.develop.clear();this.terminalDevelop.clear();this.memoryWaiting.clear();this.memoryNotes.clear();this.memoryReliefAttempted.clear();
   }
@@ -418,18 +408,18 @@ export class ExecutionService {
                 this.watchDevelop(run,worker);
                 if(run.state==="pending"){if(gpuBlocked)continue;if(await workerBreaker.stopsPending(this.pool,run,worker,path=>this.fetch(worker,path)))continue;  // a broken or silent worker gets no run (worker-breaker.ts)
                   const call=(path:string,init?:RequestInit)=>this.fetch(worker,path,init);
-                  let room=usesGraphicsCard(worker)?await hasRoomToStart(call,undefined,workerKind(worker),onThisComputer(worker)?commitState:undefined)&&(!onThisComputer(worker)||await commitBook.room(this.pool,run,worker.id,commitState)):true;  // a worker without a graphics card loads no models; one here also waits for its workflow's memory need (commit-need.ts)
+                  let room=usesGraphicsCard(worker)?await hasRoomToStart(call,undefined,workerKind(worker),onThisComputer(worker)?commitState:undefined)&&(!onThisComputer(worker)||await commitBook.room(this.pool,run,worker.id,commitState,id=>familyOf(this.catalogue,id))):true;  // a worker without a graphics card loads no models; one here also waits for its workflow's memory need (commit-need.ts)
                   if(!room&&!this.memoryReliefAttempted.has(worker.id)){
                     const result=await freeIdleWorkerForMemory(call,workerKind(worker));
                     if(result!=="busy")this.memoryReliefAttempted.add(worker.id);
-                    if(result==="freed"){commitBook.unloaded(worker.id);this.gpuFamily.delete(worker.origin);room=await hasRoomToStart(call,undefined,workerKind(worker),onThisComputer(worker)?commitState:undefined)&&(!onThisComputer(worker)||await commitBook.room(this.pool,run,worker.id,commitState));}
+                    if(result==="freed"){commitBook.unloaded(worker.id);this.gpuFamily.delete(worker.origin);room=await hasRoomToStart(call,undefined,workerKind(worker),onThisComputer(worker)?commitState:undefined)&&(!onThisComputer(worker)||await commitBook.room(this.pool,run,worker.id,commitState,id=>familyOf(this.catalogue,id)));}
                   }
                   if(!room){
                     const note=commitBook.note(run.id)??await ramNote(call,workerKind(worker),undefined,onThisComputer(worker)?commitState:undefined);if(note)this.memoryNotes.set(run.id,note);
-                    if(!this.memoryWaiting.has(run.id)){this.memoryWaiting.add(run.id);await this.event(run.workspace_id,run.id,"pending",{waiting:"memory",detail:`Waiting for free memory (below ${Math.round(MIN_FREE_RAM_SHARE*100)} %)`}).catch(()=>{});}
+                    if(!this.memoryWaiting.has(run.id)){this.memoryWaiting.add(run.id);await this.event(run.workspace_id,run.id,"pending",{waiting:"memory",detail:note??`Waiting for free memory (below ${Math.round(MIN_FREE_RAM_SHARE*100)} %)`}).catch(()=>{});}
                     continue;
                   }
-                  if(brokenWorkers.holding(worker.id)||(gpuLaneEnabled()&&onThisComputer(worker)&&usesGraphicsCard(worker)&&!(await this.gpuLaneOpen(run,worker)))){gpuBlocked=true;continue;}  // keep FIFO order across engine switches; a restarting worker also holds (broken-worker.ts)
+                  if(brokenWorkers.holding(worker.id)||(gpuLaneEnabled()&&onThisComputer(worker)&&usesGraphicsCard(worker)&&!(await this.gpuLaneOpen(run,worker)))){gpuBlocked=true;continue;}  // keep FIFO order across engine switches; a restarting worker also holds (broken-worker.ts); so does a face refine after publish (gpu-lane-open.ts)
                   this.memoryWaiting.delete(run.id);this.memoryNotes.delete(run.id);
                   this.memoryReliefAttempted.delete(worker.id);
                   await this.submit(run,worker);
@@ -811,7 +801,7 @@ export class ExecutionService {
           last.contentType=media==="image"?(metadata as ImageMetadata).contentType:(metadata as Awaited<ReturnType<typeof probeVideo>>).container?.includes("webm")?"video/webm":"video/mp4";
           last.metadata={...metadata,generation:{runId:run.id,capabilityId:run.capability_id,capabilityVersion:run.capability_version,routeId:run.route_id,workerId:run.worker_id,prompt:run.invocation?.controls?.prompt,seed:run.invocation?.controls?.seed,transport:"sdk",externalJobId:job.id}};
         }catch(error){if(error instanceof MediaProbeUnavailableError)throw error;throw new PermanentArtifactError("SDK proxy output is not valid supported media");}
-        if(media==="image")await refineStillFaces({store:this.store,pool:this.pool},run,last,filename);
+        if(media==="image"&&faceRefineFor(manifest.faceRefine,run.invocation?.controls))last.metadata={...last.metadata,faceEyeRefine:FACE_REFINE_PENDING};  // refined after publication (face-refine-later.ts)
       }
       const parentRole=media==="image"?manifest.inputs.find(input=>input.required&&input.type==="image")?.id:undefined;
       const parentId=parentRole?(await this.pool.query("SELECT asset_id FROM run_inputs WHERE workspace_id=$1 AND run_id=$2 AND role=$3",[run.workspace_id,run.id,parentRole])).rows[0]?.asset_id??null:null;
@@ -823,7 +813,7 @@ export class ExecutionService {
         return "publish" as const;
       });
       this.clearDevelop(run.id);
-      if(result!=="publish")for(const asset of saved)await this.store.remove(run.workspace_id,asset.key).catch(()=>{});
+      if(result!=="publish")for(const asset of saved)await this.store.remove(run.workspace_id,asset.key).catch(()=>{});else if(media==="image")void refineFacesAfterPublish({pool:this.pool,store:this.store},{...run,faceRefine:faceRefineFor(manifest.faceRefine,run.invocation?.controls)},saved);
     } catch(e) {
       for(const asset of saved){
         const absent=await this.pool.query("SELECT id FROM assets WHERE workspace_id=$1 AND id=$2",[run.workspace_id,asset.id]).then(r=>!r.rowCount).catch(()=>false);
@@ -1099,7 +1089,7 @@ export class ExecutionService {
             last.contentType=image.contentType;
             last.metadata={...image,generation:{runId:run.id,capabilityId:run.capability_id,capabilityVersion:run.capability_version,routeId:run.route_id,workerId:run.worker_id,prompt:run.invocation?.controls?.prompt,seed:run.invocation?.controls?.seed}};
           }catch{throw new PermanentArtifactError("Worker output is not a valid supported image");}
-          filename=await finishStill({store:this.store,pool:this.pool},run,last,filename,{stillTone:manifest.stillTone});
+          filename=await finishStill({store:this.store,pool:this.pool},{...run,faceRefine:faceRefineFor(manifest.faceRefine,run.invocation?.controls)},last,filename,{stillTone:manifest.stillTone,facesAfterPublish:true});
         }else if(declaredMedia==="audio"){
           try{
             const probe=await probeMedia(filename,"audio");
@@ -1213,6 +1203,7 @@ export class ExecutionService {
       this.clearDevelop(run.id);
       if(result!=="publish")for(const asset of saved)await this.store.remove(run.workspace_id,asset.key).catch(()=>{});
       else if(declaredMedia==="video"){await this.continueFinishChain(run,saved[0]);await this.chainUpscale(run,manifest,saved[0]);this.chainKeepFace(run,manifest,saved[0]);}
+      else if(declaredMedia==="image")void refineFacesAfterPublish({pool:this.pool,store:this.store},{...run,faceRefine:faceRefineFor(manifest.faceRefine,run.invocation?.controls)},saved);  // small faces redrawn after the still is shown
     } catch(e) {
       // A COMMIT acknowledgement can be lost. Never remove a possibly published artifact.
       for(const asset of saved){
@@ -1442,7 +1433,7 @@ export async function executionRoutes(app:FastifyInstance,pool:Pool,store:DiskSt
     });
   });
   app.get(`${base}/runs`,async request=>{const {workspaceId}=ws.parse(request.params);await member(pool,request,workspaceId);const query=z.object({projectId:z.uuid().optional()}).strict().parse(request.query);return listRuns(pool,workspaceId,{projectId:query.projectId});});
-  app.get(`${base}/runs/:id`,async request=>{const {workspaceId,id}=item.parse(request.params);await member(pool,request,workspaceId);const row=(await pool.query(`SELECT ${publicColumns},invocation FROM runs WHERE workspace_id=$1 AND id=$2`,[workspaceId,id])).rows[0];if(!row)throw new HttpError(404,"Run not found");if(!row.worker_id)row.remote_id=null;
+  app.get(`${base}/runs/:id`,async request=>{const {workspaceId,id}=item.parse(request.params);await member(pool,request,workspaceId);const row=(await pool.query(`SELECT ${publicColumns},invocation FROM runs WHERE workspace_id=$1 AND id=$2`,[workspaceId,id])).rows[0];if(!row)throw new HttpError(404,"Run not found");if(!row.worker_id)row.remote_id=null;Object.assign(row,runWaiting(service,id,row.state));
     /* The pinned workflow's model requirements travel with the result so its details can say what ran. */
     const revision=(await pool.query("SELECT manifest FROM workflow_revisions WHERE workspace_id=$1 AND id=(SELECT workflow_revision_id FROM runs WHERE workspace_id=$1 AND id=$2)",[workspaceId,id])).rows[0];
     const requirements=((revision?.manifest as {routes?:Array<{requirements?:Array<{kind?:string;name?:string}>}>;modelFiles?:string[]}|undefined)?.routes??[]).flatMap(route=>route.requirements??[]);

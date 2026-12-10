@@ -13,12 +13,32 @@ import type {CapabilityBundle} from "../src/capabilities/types";
 import type { EnhanceManifest, Manifest } from "../src/workflow/manifest";
 
 /** Where the packs are read from. The defaults are the folders in this repository. */
-type CatalogueRoots = { pipelines?: URL; native?: URL; /** Extra folders of native packs that only this computer has. */local?: URL[]; log?: (message: string) => void; onInvalidNative?: (id:string,reason:string)=>void };
+type CatalogueRoots = { pipelines?: URL; native?: URL; /** Extra folders of native packs that only this computer has. */local?: URL[];
+  /** The pack under trial (CREATIVEFIELD_IMAGE_TRIAL by default); an empty string turns the trial off. */trial?: string; log?: (message: string) => void; onInvalidNative?: (id:string,reason:string)=>void };
 
 /** Folders of packs one computer adds without changing the repository (CREATIVEFIELD_LOCAL_WORKFLOWS, separated like PATH),
  *  for example a local test route. Missing folders are skipped. */
 export function localWorkflowRoots(env: NodeJS.ProcessEnv = process.env): URL[] {
   return (env.CREATIVEFIELD_LOCAL_WORKFLOWS ?? "").split(process.platform === "win32" ? ";" : ":").map(part => part.trim()).filter(Boolean).map(part => pathToFileURL(`${part.replace(/[\\/]+$/, "")}/`));
+}
+
+/** The pack id CREATIVEFIELD_IMAGE_TRIAL names, or undefined when it is not set. */
+/** The trial packs named in CREATIVEFIELD_IMAGE_TRIAL: one id or a comma list (for example a model's create and edit
+ *  packs together, "ideogram46-create,ideogram46-edit"). */
+export const imageTrialId = (env: NodeJS.ProcessEnv = process.env): string | undefined => env.CREATIVEFIELD_IMAGE_TRIAL?.trim() || undefined;
+const trialIds = (value: string | undefined): string[] => [...new Set((value ?? "").split(",").map(id => id.trim()).filter(Boolean))];
+
+/** Marks the trial packs (`manifest.trial`), so the task router puts them first in every task they qualify for
+ *  (src/capabilities/tasks.ts `taskPacks`). They may come from a CREATIVEFIELD_LOCAL_WORKFLOWS folder. Without a trial
+ *  id, the catalogue is returned unchanged; an id no pack has is said in the log and skipped. */
+export function markTrialPack(bundles: CapabilityBundle[], trialId: string | undefined, log: (message: string) => void = message => console.info(message)): CapabilityBundle[] {
+  const ids = trialIds(trialId);
+  if (!ids.length) return bundles;
+  const known = ids.filter(id => bundles.some(bundle => bundle.manifest.id === id));
+  for (const id of ids.filter(id => !known.includes(id))) log(`CREATIVEFIELD_IMAGE_TRIAL names ${id}, which is not in the catalogue: no trial`);
+  if (!known.length) return bundles;
+  log(`Trial: ${known.join(", ")} ${known.length > 1 ? "are" : "is"} tried first in the tasks ${known.length > 1 ? "they qualify" : "it qualifies"} for (CREATIVEFIELD_IMAGE_TRIAL)`);
+  return bundles.map(bundle => known.includes(bundle.manifest.id) ? { ...bundle, manifest: { ...bundle.manifest, trial: true } } as CapabilityBundle : bundle);
 }
 
 const exists = (url: URL) => access(url).then(() => true, () => false);
@@ -115,7 +135,7 @@ export async function loadServerCatalogue(options: CatalogueRoots = {}) {
       options.onInvalidNative(bundle.manifest.id,message);invalid.add(bundle);
     }
   }
-  return catalogue.filter(bundle=>!invalid.has(bundle));
+  return markTrialPack(catalogue.filter(bundle=>!invalid.has(bundle)),options.trial??imageTrialId(),log);
 }
 
 /** A video-making pack reaches the app only when it names an engine this app runs (src/capabilities/engines.ts):

@@ -36,6 +36,12 @@ The graph structure is kept; only output prefixes, and for upscale the loader fi
 name, are set. Their model weights keep their own terms and are not included.
 See [docs/LICENSE-INVENTORY.md](docs/LICENSE-INVENTORY.md).
 
+The fast Remove (remove-lama, Decompose into layers' first clean plate) runs LaMa,
+"Resolution-robust Large Mask Inpainting with Fourier Convolutions" by Roman Suvorov,
+Elizaveta Logacheva, Anton Mashikhin and colleagues (Samsung AI Center, Apache-2.0,
+https://github.com/advimman/lama), through spandrel's LaMa architecture (MIT). The
+weights are downloaded separately and are not included.
+
 Face and eye analysis (video eye detail, the analysis sidecar) uses MediaPipe
 Face Landmarker by Google (Apache-2.0): BlazeFace and FaceMesh v2, exported to
 ONNX on the user's own computer from the weights that ship with ComfyUI through
@@ -78,6 +84,14 @@ ComfyUI and are not included here.
 Fibo 2.0 image edit (native-workflows/fibo2-edit) uses the official Comfy-Org workflow template
 image_fibo2_edit_turbo_pe.json (MIT). The Fibo 2.0 weights (Bria, CC BY-NC 4.0, non-commercial use only) are
 installed in the local ComfyUI and are not included here.
+
+Ideogram 4.6 text to image and image edit (native-workflows/ideogram46-create, ideogram46-edit; trial packs, never a
+default) use the official Comfy-Org workflow templates image_ideogram_4_6_text_to_image.json and
+image_ideogram_4_6_image_edit.json (MIT, commit 3e83837) and the Ideogram 4.6 nodes of ComfyUI core 0.48.0 (GPL-3.0).
+Ideogram 4.6, its Magic Prompt LoRA and the int8 files are by Ideogram (https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy,
+reference code https://github.com/ideogram-oss/ideogram4.6, Apache-2.0). The weights are under the Ideogram 4.6
+Non-Commercial license: non-commercial use, commercial use only under US$1M total annual revenue, no API or hosting
+service, and the terms also govern the generated images. They are installed in a local ComfyUI and are not included here.
 
 MiniMax H3 text to video, image to video and first and last frame (native-workflows/h3-t2v, h3-i2v, h3-flf2v),
 Upscale to 2K creative (native-workflows/z-image-2k-upscale) and Upscale video quality (native-workflows/seedvr2-video-upscale)

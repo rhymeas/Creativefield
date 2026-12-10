@@ -50,6 +50,10 @@ export function validateCapability(bundle: CapabilityBundle): string[] {
   if (m.imageInputContract) errors.push(...validateImageInputContract(m.imageInputContract, m));
   if (m.editPreservation) errors.push(...validateEditPreservation(bundle));
   if(m.graphBuilder!==undefined&&!isGraphBuilderId(m.graphBuilder))errors.push("Unknown graph builder");
+  if(m.mask!==undefined&&m.mask!=="native"&&m.mask!=="crop")errors.push("Unknown mask mode");
+  if(m.mask==="crop"&&m.inputs.some(port=>port.id==="edit_mask"))errors.push("A crop-mask pack has no edit_mask input");
+  if(m.promptStyle!==undefined&&m.promptStyle!=="h3"&&m.promptStyle!=="plain")errors.push("Unknown prompt style");
+  if(m.editPrompt!==undefined&&m.editPrompt!=="direct"&&m.editPrompt!=="improved")errors.push("Unknown edit prompt mode");
   if(m.engine!==undefined&&!isEngineId(m.engine))errors.push("Unknown video engine");
   if(m.speedContract){
     if(m.speedContract.kind!=="sparse_attention_v1")errors.push("Invalid speed contract");

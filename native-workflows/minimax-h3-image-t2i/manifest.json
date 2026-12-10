@@ -1,7 +1,9 @@
 {
   "schemaVersion": 2,
   "id": "minimax-h3-image-t2i",
+  "faceRefine": true,
   "version": "0.4.0",
+  "promptStyle": "h3",
   "title": "MiniMax H3 Image text to image",
   "category": "image",
   "description": "Local text-to-image with MiniMax H3-Image (33B, 6 steps, no CFG), official INT8 model with the official Qwen3-VL-32B encoder. Size 4, 6, 8, 12 or 20 MP, default 12; above 8 MP an 8 MP draft is finished at full size. Runs on the H3 worker. Sampled with native ComfyUI nodes: euler ancestral for the first two steps, then a re-noise (LCM) pass at 0.95, for clean skin, less grain and fewer crushed blacks. This pair ranked first in the 2026-11-22 A/B.",
@@ -160,7 +162,7 @@
           "location": "text_encoders",
           "version": "sha256:bc2ced0fbea64757fa9acddccfc0b3f4819d1dcf1da6c124d690d368be283923",
           "source": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/blob/main/text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-          "instructions": "Install the official 32B H3 text encoder (27 GB, INT8); ComfyUI offloads part of it on a 24 GB card."
+          "instructions": "The one text model of every MiniMax H3 tool: a Qwen3-VL-32B MiniMax H3 text encoder. Any file of h3-text-encoders.json counts, and the worker takes the first one it has (the INT4 hybrid where it is installed; next to a video model it leaves more Windows commit memory than the INT8). This downloads the official INT8 (27 GB)."
         },
         {
           "id": "model:image-vae",
@@ -229,7 +231,7 @@
     "hosted": "planned"
   },
   "licenses": {
-    "software": "ComfyUI core: GPL-3.0. Comfy-Org workflow_templates: MIT. Integration license follows this repository; full dependency audit pending. Sampling: native-node variant of H3 Image EasyFix (method shared by Reddit user barbear22). Text encoder adapter: ComfyUI-ClipProj (MIT).",
+    "software": "ComfyUI core: GPL-3.0. Comfy-Org workflow_templates: MIT. Integration license follows this repository; full dependency audit pending. Sampling: native-node variant of H3 Image EasyFix (method shared by Reddit user barbear22).",
     "weights": [
       {
         "name": "MiniMax-H3-Image and the community GGUF conversion",
@@ -237,9 +239,9 @@
         "source": "https://huggingface.co/MiniMaxAI/MiniMax-H3-Image"
       },
       {
-        "name": "Qwen3-VL-4B text encoder and ClipProj projection",
-        "license": "Qwen3-VL: Apache-2.0 (Comfy-Org/Krea-2). ClipProj projection: MIT; the author states its legal status is unclear and provides it as-is for research.",
-        "source": "https://huggingface.co/NicoLab28/ClipProj-MiniMax-H3"
+        "name": "MiniMax H3 text encoder (Qwen3-VL-32B)",
+        "license": "Check model licenses before use.",
+        "source": "https://huggingface.co/Comfy-Org/MiniMax-H3"
       }
     ]
   },
@@ -268,11 +270,6 @@
       "url": "https://www.reddit.com/user/barbear22/",
       "observedAt": "2026-11-21",
       "kind": "research"
-    },
-    {
-      "url": "https://github.com/nicolab28/ComfyUI-ClipProj",
-      "observedAt": "2026-11-21",
-      "kind": "implementation"
     }
   ],
   "tickets": [],

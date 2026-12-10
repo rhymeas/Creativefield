@@ -4,7 +4,7 @@
  *  round, a tray tile or Library picture let go on a lit part did nothing (2026-12-07). */
 export type StageDropHandlers={
   onDropFiles?:(files:File[],world:{x:number;y:number})=>void;
-  onDropAsset?:(assetId:string,world:{x:number;y:number},from:{material?:string})=>void;
+  onDropAsset?:(assetId:string,world:{x:number;y:number},from:{material?:string;/** "video" for a clip (a quick-access box tile). */media?:string})=>void;
   onDragAt?:(world:{x:number;y:number}|null)=>void;
 };
 export function handleStageDrop(data:Pick<DataTransfer,"files"|"getData">,at:{x:number;y:number},handlers:StageDropHandlers){
@@ -13,7 +13,7 @@ export function handleStageDrop(data:Pick<DataTransfer,"files"|"getData">,at:{x:
     if(files.length){handlers.onDropFiles?.(files,at);return;}
     let parsed:unknown=null;
     try{parsed=JSON.parse(data.getData("application/json")||"null");}catch{/* not ours */}
-    const asset=parsed as {type?:unknown;value?:unknown;material?:unknown}|null;
-    if(asset?.type==="asset"&&typeof asset.value==="string")handlers.onDropAsset?.(asset.value,at,{material:typeof asset.material==="string"?asset.material:undefined});
+    const asset=parsed as {type?:unknown;value?:unknown;material?:unknown;media?:unknown}|null;
+    if(asset?.type==="asset"&&typeof asset.value==="string")handlers.onDropAsset?.(asset.value,at,{material:typeof asset.material==="string"?asset.material:undefined,media:typeof asset.media==="string"?asset.media:undefined});
   }finally{handlers.onDragAt?.(null);}
 }

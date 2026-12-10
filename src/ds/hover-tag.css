@@ -2,6 +2,10 @@
 .ds-tooltip { overflow: visible; }
 .ds-tooltip__body { display: block; max-height: 136px; overflow: auto; }
 .ds-tooltip--tag { max-width: min(240px, calc(100vw - var(--space-6))); padding: var(--pad-min) var(--space-2); border-radius: var(--radius-xs); overflow-wrap: normal; }
+/* A tag is a label, never a control: the darkest fill and softer text, so it cannot be mistaken for the buttons it
+   sits beside (user 2026-12-10, the Quick upscale tag read as a third button). */
+.ds-tooltip--tag, .ds-tooltip--tag .ds-tooltip__arrow { background: var(--surface-input); }
+.ds-tooltip--tag { color: var(--text-modal); }
 /* The arrow: a small square turned 45°, the tag's own fill and hairline on the two sides that face the element. */
 .ds-tooltip__arrow { position: absolute; left: var(--arrow-x, 50%); width: var(--space-2); height: var(--space-2); background: var(--surface-control); border: 1px solid var(--line-hairline); transform: translateX(-50%) rotate(45deg); pointer-events: none; }
 .ds-tooltip[data-side="below"] .ds-tooltip__arrow { top: calc(var(--space-1) * -1 - 1px); border-right: 0; border-bottom: 0; }

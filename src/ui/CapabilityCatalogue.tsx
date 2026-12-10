@@ -7,7 +7,7 @@ import type { CapabilityManifestV2,ReadinessState,Requirement } from "../capabil
 import { describeReadiness,type Readiness } from "../workflow/readiness";
 
 export type CatalogueStatus={state:Readiness["state"]|ReadinessState;reasons?:string[];missing?:Requirement[];missingNodes?:string[];missingFiles?:Array<{folder:string;file:string}>;invalidValues?:Readiness["invalidValues"]};
-export type CatalogueControls={view:"models"|"nodes";query:string;/** Empties the one search field, so an empty result can undo itself (rule 26). */onClearQuery?:()=>void};
+export type CatalogueControls={view:"models"|"nodes"|"try";query:string;/** Empties the one search field, so an empty result can undo itself (rule 26). */onClearQuery?:()=>void};
 const requirementLabel:Record<Requirement["kind"],string>={node:"Node",model:"Model",software:"Software",credential:"Credential"};
 export const requirementKindLabel=(kind:Requirement["kind"])=>requirementLabel[kind];
 export function statusReasons(status:CatalogueStatus|undefined):string[]{
@@ -24,7 +24,7 @@ export function filterCatalogue(items:CapabilityManifestV2[],query:string,covera
 }
 export function CapabilityCatalogue({manifests,statuses,checking,onRecheck,recheckLabel="Recheck requirements",onChoose,onLibrary,library,embedded=false}:{manifests?:CapabilityManifestV2[];statuses:Record<string,CatalogueStatus>;checking:boolean;onRecheck:()=>void;recheckLabel?:string;onChoose:(id:string)=>void;onLibrary:()=>void;library?:ReactNode|((controls:CatalogueControls)=>ReactNode);embedded?:boolean}) {
   const [query,setQuery]=useState(""),[coverage,setCoverage]=useState("all");
-  const [view,setView]=useState<"models"|"nodes"|"workflows">(library?"models":"workflows");
+  const [view,setView]=useState<"models"|"nodes"|"try"|"workflows">(library?"models":"workflows");
   const [libraryQuery,setLibraryQuery]=useState("");
   const workflows=view==="workflows";
   const items=useMemo(()=>filterCatalogue(visibleCapabilities(manifests??[]),query,coverage),[manifests,query,coverage]);
@@ -32,18 +32,18 @@ export function CapabilityCatalogue({manifests,statuses,checking,onRecheck,reche
   const unavailable=items.filter(m=>!available.includes(m));
   const search=workflows
     ? <SearchField label="Search capabilities" placeholder="Search workflows" value={query} onChange={setQuery}/>
-    : <SearchField label={view==="nodes"?"Search installed nodes":"Search installed models"} placeholder={view==="nodes"?"Search nodes":"Search models or folders"} value={libraryQuery} onChange={setLibraryQuery}/>;
+    : <SearchField label={view==="nodes"?"Search installed nodes":view==="try"?"Search models to try":"Search installed models"} placeholder={view==="nodes"?"Search nodes":view==="try"?"Search models to try":"Search models or folders"} value={libraryQuery} onChange={setLibraryQuery}/>;
   const filters=<div className="cf-catalogue__filters">
     <SegmentedTabs quiet large label="Implementation status" value={coverage} onChange={setCoverage} items={[{id:"all",label:"All"},{id:"supported",label:"Supported"}]}/>
   </div>;
-  const libraryNode=typeof library==="function"?library({view:view==="nodes"?"nodes":"models",query:libraryQuery,onClearQuery:()=>setLibraryQuery("")}):library;
+  const libraryNode=typeof library==="function"?library({view:view==="workflows"?"models":view,query:libraryQuery,onClearQuery:()=>setLibraryQuery("")}):library;
   const recheck=workflows&&<IconButton label={checking?"Checking ComfyUI":recheckLabel} disabled={checking} onClick={onRecheck}><RefreshCw size={14}/></IconButton>;
   const actions=<>{recheck}<DensityControl /></>;
   const modalActions=<>{recheck}{search}<DensityControl /></>;
   return <main className={`ds-catalogue${embedded?" ds-catalogue--modal":""}`} aria-label="Models"><Page>
     {!embedded&&<SectionHeader large title="Models" end={actions}/>}
     <Toolbar end={embedded?modalActions:undefined}>
-      {library&&<SegmentedTabs quiet large label="Models view" value={view} onChange={setView} items={[{id:"models",label:"Models"},{id:"nodes",label:"Nodes"},{id:"workflows",label:"Workflows"}]}/>}
+      {library&&<SegmentedTabs quiet large label="Models view" value={view} onChange={setView} items={[{id:"models",label:"Models"},{id:"nodes",label:"Nodes"},{id:"try",label:"Try"},{id:"workflows",label:"Workflows"}]}/>}
       {workflows&&filters}
       {!embedded&&search}
     </Toolbar>

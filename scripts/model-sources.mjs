@@ -11,7 +11,15 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.join(root, "native-workflows", "model-sources.json");
-const EXTRA_REPOS = ["VideoRebirthAI/hyperflow-h3-flash"];
+const EXTRA_REPOS = ["VideoRebirthAI/hyperflow-h3-flash", "ideogram-ai/Ideogram-4.6-dev-Comfy", "lllyasviel/Annotators", "black-forest-labs/flux-3-image-klein-comfy"];
+/* Gated repositories hide their file hashes from the public API: SHA-256 measured on the downloaded files (Ideogram
+   2026-12-09, FLUX 3 Klein 2026-12-10; sizes equal to the repository's). */
+const GATED_SHA256 = {
+  "flux3-image-klein-int8-convrot.safetensors": "847d8933548afd93df4af2cac2498e70891bf28d9dae06d695f536992e168fe2",
+  "qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors": "e5d85a7421d197bf5a12474511936ecabce19a833252f16e9310a983194a4458",
+  "ideogram_4.6_int8_convrot.safetensors": "065b12b2ccd96cf7a79a89d8bb8bd932e7fd756b24ed249c980d1a712042d5af",
+  "qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors": "6619532aa6cd3ee869a5efeb7f808b35fbdf48c0e96e52bcba24fdcedf2670c0",
+};
 /* Custom node packs by the node class names they provide; installed with git into ComfyUI's custom_nodes.
    WITH lists packs a pack needs beside it (HyperFlow loads GGUF files through ComfyUI-GGUF). */
 const WITH = { "https://github.com/Video-Rebirth/ComfyUI-HyperFlow-Flash": ["https://github.com/city96/ComfyUI-GGUF"] };
@@ -56,7 +64,8 @@ for (const repo of repos) {
     models[name] = {
       url: `https://huggingface.co/${repo}/resolve/main/${entry.path.split("/").map(encodeURIComponent).join("/")}`,
       bytes: entry.size,
-      ...(entry.lfs?.oid ? { sha256: entry.lfs.oid } : {}),
+      // A gated repository (Ideogram 4.6) answers with a masked oid ("****"); then the hash measured on the download is used.
+      ...(/^[0-9a-f]{64}$/.test(entry.lfs?.oid ?? "") ? { sha256: entry.lfs.oid } : GATED_SHA256[name] ? { sha256: GATED_SHA256[name] } : {}),
     };
   }
 }

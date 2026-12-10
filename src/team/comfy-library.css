@@ -17,6 +17,13 @@
   margin-inline-start: auto;
 }
 
+/* A setup plan's summary line with its "what installs" button beside it. */
+.cf-setup__line {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-inline);
+}
+
 /* The worker choice: one DS card per worker, centred as a row. */
 .cf-library__workers {
   width: 100%;

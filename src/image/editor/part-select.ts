@@ -4,12 +4,15 @@
  *  Moved out of ImageEditor.tsx (its object analysis) so the editor stays the composer. */
 import {assetUrl,workspacePath,type Run} from "../../team/api";
 import {guideFromSource,guideFromUrl,partAlpha,type PartMap} from "../part-map";
+import {splitByValue} from "../part-split";
+import {snapEdge} from "../part-edge";
 import {hitObjectStack,loadPartMap,pickInStack,savePartMap} from "../part-cache";
 import {workMapFromBlob} from "../part-work";
 import {blankCanvas,loadBitmap} from "./bitmaps";
 import {renderDoc} from "./render";
-import {QUICK_SELECT_FIRST,quickSelectPlan,sameRegion,type ObjectRegion} from "./region-tools";
-import type {Doc} from "./doc";
+import {imageSignature,QUICK_SELECT_FIRST,quickSelectPlan,sameRegion,type ObjectRegion} from "./region-tools";
+import {selectedLayer,type Doc} from "./doc";
+import {assetIdFromUrl} from "../part-cache";
 import type {InpaintRoute} from "./ImageEditor";
 
 const UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -17,9 +20,9 @@ export const isUuid=(value:string|undefined):value is string=>!!value&&UUID_RE.t
 const TRANSIENT_STATUS=new Set([409,502,503]);
 
 type PartScope={workspaceId:string;projectId:string;workerId:string};
-async function readMap(scope:PartScope,path:"part-grid"|"part-grid/point",body:Record<string,unknown>,fetcher:typeof fetch=fetch):Promise<{map?:PartMap;status:number}>{
+async function readMap(scope:PartScope,path:"part-grid"|"part-grid/point",body:Record<string,unknown>,fetcher:typeof fetch=fetch,signal?:AbortSignal):Promise<{map?:PartMap;status:number}>{
   const response=await fetcher(`/api/v1${workspacePath(scope.workspaceId,path)}`,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({projectId:scope.projectId,workerId:scope.workerId,...body})}).catch(()=>undefined);
+    body:JSON.stringify({projectId:scope.projectId,workerId:scope.workerId,...body}),...(signal?{signal}:{})}).catch(()=>undefined);
   if(!response)return {status:0};
   if(!response.ok)return {status:response.status};
   return {map:await workMapFromBlob(await response.blob()).catch(()=>undefined),status:response.status};
@@ -43,23 +46,58 @@ export function clickRegionIndex(regions:ReadonlyArray<{alpha:Uint8ClampedArray;
   if(hoveredIndex>=0&&stack.includes(hoveredIndex))return hoveredIndex;
   return pickInStack(stack,level).index;
 }
-/** One part of a map as a FotoField region at the picture's size (white, its alpha the part, edges smoothed). */
-export function regionOf(map:PartMap,part:number,width:number,height:number,label?:string):ObjectRegion{
-  const {rgba,area}=partAlpha(map,part,width,height),canvas=blankCanvas(width,height);
+/** The picture's own pixels at its full size, where a part's edge is laid onto the picture's edges (part-edge.ts). */
+export type FullPicture={rgba:Uint8ClampedArray;width:number;height:number};
+/** One part of a map as a FotoField region at the picture's size (white, its alpha the part, edges smoothed and, given
+ *  the picture at that size, laid onto its edges). */
+export function regionOf(map:PartMap,part:number,width:number,height:number,label?:string,picture?:FullPicture):ObjectRegion{
+  const scaled=partAlpha(map,part,width,height),{rgba}=scaled,canvas=blankCanvas(width,height);
+  const area=picture&&picture.width===width&&picture.height===height?snapEdge(rgba,picture.rgba,width,height):scaled.area;
   canvas.getContext("2d")!.putImageData(new ImageData(rgba,width,height),0,0);
   return {canvas,alpha:rgba,area,...(label?{label}:{})};
 }
-const regionsOf=(map:PartMap,width:number,height:number,label?:string)=>Array.from({length:map.count},(_,part)=>regionOf(map,part,width,height,label)).filter(region=>region.area>0);
+const regionsOf=(map:PartMap,width:number,height:number,label?:string,picture?:FullPicture)=>Array.from({length:map.count},(_,part)=>regionOf(map,part,width,height,label,picture)).filter(region=>region.area>0);
+const pictureOf=(canvas:HTMLCanvasElement):FullPicture=>({rgba:canvas.getContext("2d")!.getImageData(0,0,canvas.width,canvas.height).data,width:canvas.width,height:canvas.height});
+/* The last picture hover asked about, at full size: one picture, many points. */
+let fullPicture:{url:string;made:Promise<FullPicture|undefined>}|undefined;
+function fullPictureOf(url:string):Promise<FullPicture|undefined>{
+  if(fullPicture?.url!==url)fullPicture={url,made:(async()=>{
+    const response=await fetch(url,{credentials:"same-origin"});if(!response.ok)return undefined;
+    const bitmap=await createImageBitmap(await response.blob());
+    try{const canvas=blankCanvas(bitmap.width,bitmap.height);canvas.getContext("2d")!.drawImage(bitmap,0,0);return pictureOf(canvas);}finally{bitmap.close();}
+  })().catch(()=>undefined)};
+  return fullPicture.made;
+}
 
-/** SAM's precise levels where the pointer rests (0..1 of the picture), as regions; undefined when the worker cannot say. */
+/* Only the newest point is worth an answer (user 2026-12-10: up to 3 s of resting before the part lit): a point the
+   pointer has left stops at once, its request is cancelled and its map is not split or drawn. */
+let newestPoint=0,pointRequest:AbortController|undefined;
+/** SAM's precise levels where the pointer rests (0..1 of the picture), as regions; undefined when the worker cannot say
+ *  or a newer point was asked about meanwhile. */
 export async function pointRegions(scope:PartScope,assetId:string,u:number,v:number,width:number,height:number){
   if(!isUuid(assetId))return undefined;
-  const url=assetUrl(scope.workspaceId,assetId),guide=guideFromUrl(url,1024);
-  const {map}=await readMap(scope,"part-grid/point",{assetId,u,v});
-  if(!map?.count)return undefined;
+  const ask=++newestPoint,stale=()=>ask!==newestPoint;
+  pointRequest?.abort();const request=pointRequest=new AbortController();
+  const url=assetUrl(scope.workspaceId,assetId),guide=guideFromUrl(url,1024),full=fullPictureOf(url);
+  const {map}=await readMap(scope,"part-grid/point",{assetId,u,v},fetch,request.signal);
+  if(!map?.count||stale())return undefined;
   map.guide=map.size===1024?await guide:await guideFromUrl(url,map.size);
-  return regionsOf(map,width,height,"part");
+  if(stale())return undefined;
+  const split=splitByValue(map,map.size<1024?{rgba:(await guideFromUrl(url,1024))??map.guide!,size:1024}:undefined),picture=await full;
+  if(stale())return undefined;
+  return regionsOf(split,width,height,"part",picture);
 }
+
+/** What Quick select looks at: the selected picture layer when the picture has more than one layer (user 2026-12-10:
+ *  "Quick select on the selected layer"), shown alone and at full opacity; otherwise the whole picture. `layerAsset`
+ *  is the layer's own asset, so a part map found for it before is reused. The same doc object comes back unscoped. */
+export function scanScope(doc:Doc):{doc:Doc;layerAsset?:string;scoped:boolean}{
+  const layer=doc.layers.length>1?selectedLayer(doc):null;
+  if(!layer||layer.kind==="adjust")return {doc,layerAsset:doc.layers.length===1?assetIdFromUrl(doc.layers[0].src):undefined,scoped:false};
+  return {doc:{...doc,layers:[{...layer,visible:true,opacity:1,group:undefined}],selectedId:layer.id},layerAsset:assetIdFromUrl(layer.src),scoped:true};
+}
+/** The analysis's identity: the picture it looks at, and which layer when scoped. Another layer chosen = a new analysis. */
+export const scanSignature=(doc:Doc)=>{const scope=scanScope(doc);return imageSignature(scope.doc)+(scope.scoped?`#${doc.selectedId}`:"");};
 
 /** Quick select's analysis: the flattened picture uploaded once, then its parts (the part grid), or, without it, SAM 3
  *  concept by concept (the background and a person first; with a person its parts, otherwise scene parts). Regions are
@@ -76,8 +114,8 @@ export async function analyseRegions(o:{
   for(const key of o.cacheKeys??[]){
     const cached=await loadPartMap(key);
     if(cached?.count&&o.current()){
-      const hydrated:PartMap={...cached,guide:guideFromSource(flat,cached.size)};
-      o.regions.push(...regionsOf(hydrated,snapshot.width,snapshot.height));
+      const hydrated:PartMap=splitByValue({...cached,guide:guideFromSource(flat,cached.size)},{rgba:guideFromSource(flat,1024),size:1024});
+      o.regions.push(...regionsOf(hydrated,snapshot.width,snapshot.height,undefined,pictureOf(flat)));
       return {regions:o.regions,sourceId:isUuid(o.sourceAssetId)?o.sourceAssetId:isUuid(key)?key:""};
     }
   }
@@ -86,7 +124,7 @@ export async function analyseRegions(o:{
   const map=await readPartGrid({workspaceId:o.workspaceId,projectId:o.projectId,workerId:o.partGridWorkerId??o.segment.workerId},source.id,o.current);
   if(map?.count&&o.current()){
     for(const key of new Set([...(o.cacheKeys??[]),source.id]))void savePartMap(key,map);
-    map.guide=guideFromSource(flat,map.size);o.regions.push(...regionsOf(map,snapshot.width,snapshot.height));
+    map.guide=guideFromSource(flat,map.size);o.regions.push(...regionsOf(splitByValue(map,{rgba:guideFromSource(flat,1024),size:1024}),snapshot.width,snapshot.height,undefined,pictureOf(flat)));
     return {regions:o.regions,sourceId:source.id};
   }
   // Masks are cleaned before they become regions: a light blur and threshold fills pinholes and drops specks.

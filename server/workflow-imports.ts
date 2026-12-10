@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import type { CapabilityBundle, CapabilityManifestV2 } from "../src/capabilities/types";
 import { validateCapability } from "../src/capabilities/validate";
 import type { ApiGraph } from "../src/workflow/build";
@@ -13,7 +13,8 @@ import { previewWorkflowImport, WorkflowImportError } from "./workflow-import";
 import { fetchHubWorkflow, hubReadiness, isHubUrl, parseWorkflow } from "./hub-source";
 import { uiToApi } from "../src/workflow/ui-to-api";
 import { assertLocalGraphPolicy } from "../src/capabilities/policy";
-import { loadServerCatalogue } from "./catalogue";
+import { imageTrialId, loadServerCatalogue, markTrialPack } from "./catalogue";
+import { trialStore } from "./model-trial-state";
 import { comfyTemplates, comfyTemplateThumbnail } from "./comfy-templates";
 import { cloudKeyFor } from "./cloud-keys";
 import { checkFeatureEdit, featureFileName, newestFeatureFile, restoreFeatureIds } from "./feature-edit";
@@ -121,6 +122,27 @@ function bindIdentity(manifest: CapabilityManifestV2, slug: string, version: num
   return next;
 }
 
+/** Stores a new imported workflow (version 1) the way every import is kept: one user_workflows row and its first
+ *  revision. Used by the import route and by "Try any model" (server/model-trial.ts). */
+export async function storeImportedWorkflow(client: PoolClient, input: {
+  workspaceId: string; userId: string; slug: string; label: string; manifest: CapabilityManifestV2; graph: ApiGraph;
+  mapping: unknown; sourceName: string; raw: string; published: boolean;
+}) {
+  const { workspaceId, slug, manifest, graph } = input;
+  const existing = (await client.query("SELECT id, label FROM user_workflows WHERE workspace_id=$1 AND slug=$2", [workspaceId, slug])).rows[0];
+  if (existing) throw new HttpError(409, `A workflow with slug ${slug} already exists; choose another label or slug`);
+  const workflowId = newId(), revisionId = newId();
+  validateCapability({ manifest, template: graph });
+  const inserted = await client.query("INSERT INTO user_workflows(id,workspace_id,slug,label,created_by) VALUES($1,$2,$3,$4,$5) ON CONFLICT(workspace_id,slug) DO NOTHING RETURNING id", [workflowId, workspaceId, slug, input.label, input.userId]);
+  if (!inserted.rowCount) throw new HttpError(409, `A workflow with slug ${slug} already exists; choose another label or slug`);
+  await client.query(
+    `INSERT INTO user_workflow_revisions(id,workspace_id,workflow_id,version,manifest,template,mapping,source_name,source_sha256,graph_sha256,published,created_by)
+     VALUES($1,$2,$3,1,$4,$5,$6,$7,$8,$9,$10,$11)`,
+    [revisionId, workspaceId, workflowId, manifest, graph, input.mapping, input.sourceName, sha256(input.raw), sha256(JSON.stringify(graph)), input.published, input.userId],
+  );
+  return { workflowId, revisionId, slug, version: 1, manifest };
+}
+
 export async function loadWorkspaceCatalogue(pool: Pool, baseCatalogue: CapabilityBundle[], workspaceId: string): Promise<CapabilityBundle[]> {
   const rows = (await pool.query(
     `SELECT r.manifest, r.template, r.mapping
@@ -143,7 +165,11 @@ export async function loadWorkspaceCatalogue(pool: Pool, baseCatalogue: Capabili
   const ids = new Set(baseCatalogue.map((bundle) => bundle.manifest.id));
   // An edited graph keeps the feature's own manifest, so its screen and controls stay exactly as they were.
   const base = baseCatalogue.map((bundle) => edits.get(bundle.manifest.id) ?? bundle);
-  return [...base, ...imported.filter((bundle) => !ids.has(bundle.manifest.id))];
+  const merged = [...base, ...imported.filter((bundle) => !ids.has(bundle.manifest.id))];
+  /* Packs under trial go first in the tasks they qualify for: the CREATIVEFIELD_IMAGE_TRIAL list (it may name an
+     imported pack too) and the packs of this workspace's "Try any model" trials that are testing or trying. */
+  const trial = [imageTrialId(), ...trialStore().markedPackIds(workspaceId)].filter(Boolean).join(",");
+  return markTrialPack(merged, trial, () => {});
 }
 
 export async function workflowImportRoutes(app: FastifyInstance, pool: Pool) {
@@ -227,25 +253,10 @@ export async function workflowImportRoutes(app: FastifyInstance, pool: Pool) {
     const sourceName = body.name ?? pastedName(result.raw);
     const slug = body.slug ? slugify(body.slug) : slugify(body.label || sourceName.replace(/\.json$/i, ""));
     if (!slug) throw new HttpError(422, "Workflow slug is empty");
-    const created = await transaction(pool, async client => {
-      const existing = (await client.query("SELECT id, label FROM user_workflows WHERE workspace_id=$1 AND slug=$2", [workspaceId, slug])).rows[0];
-      if (existing) throw new HttpError(409, `A workflow with slug ${slug} already exists; choose another label or slug`);
-      const workflowId = newId(), revisionId = newId();
-      const imported = bindIdentity(result.manifest, slug, 1);
-      /* Checked against Comfy Cloud: the app also gets the Cloud route, so it runs there with the visitor's key. */
-      const manifest = (worker as { kind?: string }).kind === "cloud" ? withCloudRoute(imported) : imported;
-      const bundle = { manifest, template: result.graph };
-      validateCapability(bundle);
-      const inserted = await client.query("INSERT INTO user_workflows(id,workspace_id,slug,label,created_by) VALUES($1,$2,$3,$4,$5) ON CONFLICT(workspace_id,slug) DO NOTHING RETURNING id", [workflowId, workspaceId, slug, body.label, user.id]);
-      if (!inserted.rowCount) throw new HttpError(409, `A workflow with slug ${slug} already exists; choose another label or slug`);
-      await client.query(
-        `INSERT INTO user_workflow_revisions(id,workspace_id,workflow_id,version,manifest,template,mapping,source_name,source_sha256,graph_sha256,published,created_by)
-         VALUES($1,$2,$3,1,$4,$5,$6,$7,$8,$9,$10,$11)`,
-        [revisionId, workspaceId, workflowId, manifest, result.graph, result.mapping, sourceName, sha256(result.raw), sha256(JSON.stringify(result.graph)), body.published ?? false, user.id],
-      );
-      return { workflowId, revisionId, slug, version: 1, manifest };
-    });
-    return created;
+    const imported = bindIdentity(result.manifest, slug, 1);
+    /* Checked against Comfy Cloud: the app also gets the Cloud route, so it runs there with the visitor's key. */
+    const manifest = (worker as { kind?: string }).kind === "cloud" ? withCloudRoute(imported) : imported;
+    return transaction(pool, client => storeImportedWorkflow(client, { workspaceId, userId: user.id, slug, label: body.label, manifest, graph: result.graph, mapping: result.mapping, sourceName, raw: result.raw, published: body.published ?? false }));
   });
 
   app.post(`${base}/:workflowId/reimport`, async (request) => {

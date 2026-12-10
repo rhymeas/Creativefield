@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import {Button,Dialog,EmptyState,Notice,ProblemHost,ShimmerText,ToastHost} from "../ds";
-import {ApiError,request,type Call,type RequestOptions,type User,type Workspace} from "./api";
+import {ApiError,request,type Call,type RequestOptions,type User,type Workspace,SESSION_RENEWED} from "./api";
 import {AuthPanel} from "./AuthPanel";
 import {finishAccountRedirect} from "./AccountDialog";
 import {enableBrowserLibrary} from "./browser-library";
@@ -13,15 +13,24 @@ export default function TeamApp(){
   const [authRequired,setAuthRequired]=useState(false),[offline,setOffline]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState("");
   /* A hosted guest whose session changed under this tab (another tab, or the old shared demo) is resynced, never asked for a password. */
   const guestTab=useRef(false),resync=useRef<()=>Promise<void>>(async()=>{});
+  /* On this computer alone (local single user) an expired session is renewed silently and the request asked once more
+     (user 2026-12-10: an AI action was lost to "Session expired" twice); /auth/me hands out a fresh session there.
+     Requests that fail together share one renewal. */
+  const localTab=useRef(false),renewing=useRef<Promise<unknown>|null>(null);
   const call:Call=useCallback(async<T,>(path:string,method?:string,body?:unknown,options?:RequestOptions)=>{
     try {const value=await request<T>(path,method,body,options);setOffline(false);return value;}
-    catch(e){if(e instanceof ApiError){if(guestTab.current&&(e.status===401||e.status===403))void resync.current().catch(()=>undefined);else if(e.status===401)setAuthRequired(true);if(e.status===0)setOffline(true);}throw e;}
+    catch(e){
+      if(e instanceof ApiError&&e.status===401&&localTab.current&&path!=="/auth/me"){
+        try{renewing.current??=request("/auth/me").then(()=>{window.dispatchEvent(new Event(SESSION_RENEWED));void resync.current().catch(()=>undefined);}).finally(()=>{renewing.current=null;});await renewing.current;const value=await request<T>(path,method,body,options);setOffline(false);return value;}
+        catch{/* not renewed: the reconnect notice below takes over */}
+      }
+      if(e instanceof ApiError){if(guestTab.current&&(e.status===401||e.status===403))void resync.current().catch(()=>undefined);else if(e.status===401)setAuthRequired(true);if(e.status===0)setOffline(true);}throw e;}
   },[]);
   const signIn=useCallback(async()=>{
     await finishAccountRedirect().catch(e=>setError((e as Error).message));
     const account=await request<User>("/auth/me"),memberships=await request<Workspace[]>("/workspaces");
     if(account.guest)await enableBrowserLibrary();
-    guestTab.current=!!account.guest;setUser(account);setWorkspaces(memberships);setWorkspaceId(id=>memberships.some(w=>w.id===id)?id:memberships[0]?.id??"");setAuthRequired(false);setOffline(false);setError("");setLoading(false);
+    guestTab.current=!!account.guest;localTab.current=!!account.localSingleUser;setUser(account);setWorkspaces(memberships);setWorkspaceId(id=>memberships.some(w=>w.id===id)?id:memberships[0]?.id??"");setAuthRequired(false);setOffline(false);setError("");setLoading(false);
   },[]);
   resync.current=signIn;
   useEffect(()=>{let active=true;void signIn().catch(e=>{if(active){if(!(e instanceof ApiError)||e.status!==401)setError((e as Error).message);setLoading(false);}});return()=>{active=false;};},[signIn]);

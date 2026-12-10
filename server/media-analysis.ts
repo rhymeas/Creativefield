@@ -19,11 +19,11 @@ export type AnalysisParams = {/** Decode width (smaller is faster; results stay 
 /** Which local worker answered last; asked first next time. */
 let preferred: string | undefined;
 
-export async function analyzeMedia<N extends keyof AnalyzerResults>(origins: string[], file: string, analyzers: N[], params: AnalysisParams = {},
+export async function analyzeMedia<N extends keyof AnalyzerResults>(origins: string[], file: string | Buffer, analyzers: N[], params: AnalysisParams = {},
   o: {limitMs?: number; fetcher?: typeof fetch} = {}): Promise<Analysis<N> | undefined> {
   const query = new URLSearchParams({analyzers: analyzers.join(",")});
   for (const [key, value] of Object.entries(params)) if (value !== undefined) query.set(key, String(value));
-  const body = await readFile(file);
+  const body = typeof file === "string" ? await readFile(file) : file;   // a path, or a picture already in memory
   const until = Date.now() + (o.limitMs ?? 120_000);
   const ordered = preferred && origins.includes(preferred) ? [preferred, ...origins.filter(origin => origin !== preferred)] : origins;
   for (const origin of ordered) {

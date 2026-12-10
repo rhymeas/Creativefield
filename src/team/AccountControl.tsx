@@ -21,6 +21,12 @@ export function useWorkspaceMode(user:User,call:Call):[WorkspaceMode,(mode:Works
   }];
 }
 
+/** Developer Mode: saved on the server like the workspace mode; only the navigation model reads it. */
+export function useDeveloperMode(user:User,call:Call):[boolean,(on:boolean)=>void]{
+  const [on,setOn]=useState(()=>user.developerMode===true);
+  return [on,next=>{setOn(next);void call("/auth/me/preferences","PATCH",{developerMode:next}).catch(()=>setOn(!next));}];
+}
+
 const MODES:Array<{id:WorkspaceMode;label:string;icon:ReactNode}>=[{id:"studio",label:"Studio",icon:<LayoutGrid size={15}/>},{id:"simple",label:"Simple",icon:<MessageSquare size={15}/>},{id:"canvas",label:"Canvas",icon:<Workflow size={15}/>}];
 /** The Studio / Simple / Canvas switch, in the top bar so a mode is one click away (user 2026-12-01; it was only in the
  *  account menu). On a phone the top bar has no room, so the account menu keeps it there. */
@@ -29,8 +35,9 @@ export function ModeSwitch({mode,onMode,iconOnly=false,caption}:{mode:WorkspaceM
 }
 
 /** The account control in the top bar: Sign in, or the account menu (with the mode switch when the bar has no room). */
-export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMenu=false,runOn,onSignIn,onGuide,onSettings,onComfyKey,onSignOutComfy,onSignOut}:{
+export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMenu=false,developer,runOn,onSignIn,onGuide,onSettings,onComfyKey,onSignOutComfy,onSignOut}:{
   user:User;account:CloudAccountFacts|null;menu:AccountNavigation;workspace:Workspace;mode:WorkspaceMode;onMode:(mode:WorkspaceMode)=>void;modeInMenu?:boolean;
+  /** The Developer Mode switch; absent where it does not apply (hosted). */developer?:{on:boolean;onChange:(on:boolean)=>void};
   /** Where jobs run (Run on), kept in this menu instead of the top bar. */runOn?:ReactNode;
   onSignIn:()=>void;onGuide:()=>void;onSettings:()=>void;onComfyKey:()=>void;onSignOutComfy:()=>void;onSignOut:()=>void;
 }){
@@ -74,6 +81,8 @@ export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMe
       {modeInMenu&&<ModeSwitch mode={mode} onMode={onMode}/>}
       {runOn}
       <ToggleRow label="Show performance" hint="GPU and RAM use, and what each workflow needs here" checked={performance} onChange={setPerformance}/>
+      {developer&&<ToggleRow label="Developer mode" hint="Node graph, workers and provider keys" checked={developer.on} onChange={developer.onChange}/>}
+      {developer?.on&&<LinkButton variant="ghost" href={`/api/v1${workspacePath(workspace.id,"diagnostics.zip")}`} download>Save a report for support</LinkButton>}
       {account?.connected&&<>
         {typeof account.credits==="number"&&<span className="ds-usermenu__row">
           <Meta>{account.credits.toLocaleString()+" credits"}</Meta>

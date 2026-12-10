@@ -1,7 +1,7 @@
 import {Tooltip} from "./hover-tag";
 import { Dropdown, PillMenu } from "./PillMenu";
 export { PillMenu } from "./PillMenu";
-import { selectProblems } from "./problems";
+import {ProblemContext} from "./problem-bar";
 import {EXAMPLE_DRAG,readExampleFile} from "./example-media";
 import { isTopmostModal,useModalFocus } from "./useModalFocus";
 import {useFitTextarea} from "./useFitTextarea";
@@ -17,16 +17,13 @@ import "./media-input-paste.css";
 import {
   Children,
   type CSSProperties,
-  type Dispatch,
   Fragment,
   isValidElement,
   createContext,
-  type SetStateAction,
   useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
-  useMemo,
   forwardRef,
   useId,
   useRef,
@@ -854,7 +851,7 @@ function promptTokenParts(value:string,tokens:readonly string[]):ReactNode[] {
 }
 
 /* ClampText: long text shows a few lines; "Show all" opens the full text in a modal. */
-export function ClampText({ text, lines = 3, title }: { text: string; lines?: number; title?: string }) {
+export function ClampText({ text, lines = 3, title, quiet }: { text: string; lines?: number; title?: string; /** L3 size and colour, for a description or reason under a card title. */ quiet?: boolean }) {
   const ref = useRef<HTMLParagraphElement>(null);
   const [clipped, setClipped] = useState(false);
   const [open, setOpen] = useState(false);
@@ -864,7 +861,7 @@ export function ClampText({ text, lines = 3, title }: { text: string; lines?: nu
   }, [text, lines]);
   return (
     <>
-      <p ref={ref} className="ds-clamp" style={{ WebkitLineClamp: lines }}>
+      <p ref={ref} className={cx("ds-clamp", quiet && "ds-clamp--quiet")} style={{ WebkitLineClamp: lines }}>
         {text}
       </p>
       {clipped && (
@@ -2057,7 +2054,7 @@ export function LayerRow({ name, thumb, swatch, mask, maskOff, maskActive, onMas
       </button>
       {editingName ? <div className="ds-layerrow__main"><span className="ds-layerrow__thumb">{thumb}</span><input autoFocus aria-label="Layer name" className="ds-layerrow__name cf-layer-rename" value={draftName} onChange={e=>setDraftName(e.target.value)} onFocus={e=>e.currentTarget.select()} onBlur={finishName} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();e.currentTarget.blur();}else if(e.key==="Escape"){cancelName.current=true;e.currentTarget.blur();}}}/></div> : <button type="button" className="ds-layerrow__main" aria-pressed={selected} onClick={onSelect} onDoubleClick={onRename?()=>{setDraftName(name);setEditingName(true);}:onOpen}>
         <span className="ds-layerrow__thumb" style={swatch ? { background: swatch } : undefined}>{thumb}</span>
-        <span className="ds-layerrow__name">{name}</span>
+        <span className="ds-layerrow__name" title={name}>{name}</span>
         {linked && <Link2 size={14} className="ds-layerrow__link" aria-label="Linked" />}
       </button>}
       {mask && (
@@ -3789,78 +3786,9 @@ export function ContextBar({ start, meta, center, end }: { start?: ReactNode; me
   );
 }
 
-/* Problems have ONE place. Every danger Notice on a screen is rendered into the ProblemBar under the top bar
-   (through a portal, so its buttons stay live). The bar shows the most important one as a single row; the others sit
-   behind "+N more". A Notice that is only a consequence of another (no queue because the server is down) is hidden while
-   its cause is shown. Notices inside dialogs and forms stay where they are. */
-export const ProblemContext = createContext<{ slot: HTMLElement | null; setSlot: Dispatch<SetStateAction<HTMLElement | null>> }>({ slot: null, setSlot: () => {} });
+/* Problems have ONE place (rule 36): the jobs dropdown, or the ProblemBar where a screen has none. See problem-bar.tsx. */
+export {ProblemBar,ProblemContext,ProblemHost} from "./problem-bar";
 const InDialogContext = createContext(false);
-
-export function ProblemHost({ children }: { children: ReactNode }) {
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
-  const api = useMemo(() => ({ slot, setSlot }), [slot]);
-  return <ProblemContext.Provider value={api}>{children}</ProblemContext.Provider>;
-}
-
-export function ProblemBar() {
-  const { setSlot } = useContext(ProblemContext);
-  const holder = useRef<HTMLDivElement>(null);
-  const [expanded, setExpanded] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
-  const [count, setCount] = useState(0);
-  const slotRef = useRef<HTMLDivElement | null>(null);
-  const arrange = useCallback(() => {
-    const el = slotRef.current;
-    if (!el) return;
-    const rows = Array.from(el.children) as HTMLElement[];
-    const selected = selectProblems(rows.map(row => ({
-      key: [row.querySelector(".ds-problemrow__title")?.textContent, row.querySelector(".ds-problemrow__text")?.textContent].filter(Boolean).join("\n") || row.textContent || "",
-      priority: -Number(row.style.order || 0),
-      consequence: row.hasAttribute("data-consequence"),
-    })));
-    const shown = new Set(expanded ? selected : selected.slice(0, 1));
-    rows.forEach((row, index) => {
-      if (shown.has(index)) row.setAttribute("data-shown", "");
-      else row.removeAttribute("data-shown");
-    });
-    setCount(c => c === selected.length ? c : selected.length);
-  }, [expanded]);
-  useLayoutEffect(() => {
-    const el = slotRef.current;
-    if (!el) return;
-    setSlot(el);
-    arrange();
-    const watcher = new MutationObserver(arrange);
-    watcher.observe(el, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["style", "data-consequence"] });
-    return () => {
-      watcher.disconnect();
-      setSlot(current => current === el ? null : current);
-    };
-  }, [arrange, setSlot]);
-  return (
-    <div className="ds-problembar" ref={holder} data-empty={count === 0 || undefined} data-collapsed={collapsed || undefined}>
-      {collapsed && (
-        <button type="button" className="ds-problembar__bubble" aria-label={`Show ${count} error message${count === 1 ? "" : "s"}`} onClick={() => setCollapsed(false)}>
-          <AlertCircle size={16} className="ds-problemrow__icon" aria-hidden />
-          <span>{count}</span>
-        </button>
-      )}
-      <div className="ds-problemslot" ref={slotRef} />
-      {!collapsed && (
-        <>
-          {count > 1 && (
-            <Button variant="ghost" onClick={() => setExpanded((e) => !e)}>
-              {expanded ? "Show less" : `+${count - 1} more`}
-            </Button>
-          )}
-          <IconButton label="Collapse error messages" onClick={() => setCollapsed(true)}>
-            <X size={14} />
-          </IconButton>
-        </>
-      )}
-    </div>
-  );
-}
 
 /* TextField: the one text input (label above, hint or error below, password reveal). */
 export function TextField({

@@ -115,11 +115,11 @@ const smoothstep = (edge0: number, edge1: number, value: number) => { const t = 
 
 /** How much texture the original has around each pixel, 0 (flat) to 1 (textured): the local standard deviation
  *  of luminance (0..255) over a small window. Below ~3 levels a surface is flat; from ~12 it is clearly detailed. */
-export function detailWeights(luma: ArrayLike<number>, w: number, h: number, radius = 2): Float32Array {
+export function detailWeights(luma: ArrayLike<number>, w: number, h: number, radius = 2, flat = 3, detailed = 12): Float32Array {
   const mean = blurPlane(luma, w, h, radius), square = new Float32Array(w * h);
   for (let i = 0; i < w * h; i++) square[i] = luma[i] * luma[i];
   const meanSquare = blurPlane(square, w, h, radius), out = new Float32Array(w * h);
-  for (let i = 0; i < w * h; i++) out[i] = smoothstep(3, 12, Math.sqrt(Math.max(0, meanSquare[i] - mean[i] * mean[i])));
+  for (let i = 0; i < w * h; i++) out[i] = smoothstep(flat, detailed, Math.sqrt(Math.max(0, meanSquare[i] - mean[i] * mean[i])));
   return out;
 }
 

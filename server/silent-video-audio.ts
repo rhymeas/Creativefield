@@ -2,6 +2,7 @@ import {execFile} from "node:child_process";
 import {mkdtemp, mkdir, rm} from "node:fs/promises";
 import path from "node:path";
 import {promisify} from "node:util";
+import {tmpRoot} from "./paths";
 
 const execute=promisify(execFile);
 
@@ -12,7 +13,7 @@ export async function withVideoAudio<T>(source:string, use:(file:string)=>Promis
   const streams=(JSON.parse(probe.stdout) as {streams?:unknown[]}).streams;
   if(!Array.isArray(streams))throw new Error("Could not inspect the video audio stream");
   if(streams.length&&!optionsForSource.padTail)return use(source);
-  const root=path.resolve(process.cwd(),".comfyfield","tmp");
+  const root=tmpRoot();
   await mkdir(root,{recursive:true});
   const dir=await mkdtemp(path.join(root,"silent-audio-"));
   try{

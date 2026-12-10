@@ -10,6 +10,7 @@
  *     bounce light render naturally across the full image; falling back to masked Qwen Image if only that is ready)
  *     applies the material onto the highlighted part. */
 import {cropFor,maskBox,workSize,type Box} from "./crop-stitch";
+import {editsThroughCrop} from "../../image/crop-edit";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {defaultImageDraft,imageRunBodies} from "../../image/image-state";
 import {assetThumbUrl,assetUrl,postRun,workspacePath,type Call,type Run,type Worker} from "../api";
@@ -18,6 +19,9 @@ import {uploadAsset} from "./boards-api";
 import {waitForRun} from "./subject";
 import {guideFromUrl,guideKeyOf,partAlpha,partBox,partPixels,type PartMap} from "../../image/part-map";
 import type {BakedPartMap} from "../../image/part-bake";
+import {splitByValue} from "../../image/part-split";
+/** The picture at 1024, where the value layer finds thin lines (seams) for a 512 part map (part-lines.ts). */
+const detailOf=async(url:string)=>{const rgba=await guideFromUrl(url,1024);return rgba?{rgba,size:1024}:undefined;};
 import {pictureFeatures} from "../../image/part-edges";
 import {levelGrid} from "../../image/part-level";
 import {loadPartMap,savePartMap} from "../../image/part-cache";
@@ -30,9 +34,16 @@ export type DropContext={call:Call;workspaceId:string;projectId:string;threadId:
 
 /** The instruction the material edit runs on: the part by name, the material in the vision model's words when it gave
  *  them, the folds and light kept. In holistic mode (Fibo 2.0 Edit), @1 is the picture, @2 is the material swatch, and
- *  @3 is a full-frame blue-tinted selection guide so fibers and bounce light render naturally past the old outline. */
-export function materialDropPrompt(part?:string,object?:string,material?:string,light?:string,holistic=false){
+ *  @3 is a full-frame blue-tinted selection guide so fibers and bounce light render naturally past the old outline.
+ *  "crop": a model without a mask input (manifest `mask: "crop"`, src/image/crop-edit.ts) sees a crop around the part
+ *  and no mask; the app pastes its answer back through the part's mask. */
+export function materialDropPrompt(part?:string,object?:string,material?:string,light?:string,holistic:boolean|"crop"=false){
   const name=part||"marked part",what=object?`the ${name} of the ${object}`:`the ${name}`;
+  if(holistic==="crop"){
+    const look=material?`${material}, as shown in image 2`:"the material shown in image 2";
+    return `Change only the material of ${what} in image 1 to ${look}: its colour, texture, grain, weave and finish. `
+      +`Follow the folds, seams, edges and curvature of the ${name} so it looks made of it.${light?` Light it as the picture is lit: ${light}.`:""} Keep its shape, position and size, the framing, the lighting and everything else in image 1 exactly as they are.`;
+  }
   if(holistic){
     const look=material?`${material}, matching the exact material in @2`:"the exact material shown in @2";
     return `Change only the material of ${what} in @1 (shown highlighted in blue in the selection guide @3; never include any blue highlight or tint in the output) to ${look}: its colour, texture, fibers, grain, weave and finish. `
@@ -50,7 +61,10 @@ export function textureLayout(scale:number){
 
 /** The two workflows, found by what their manifests declare in `provides` (no workflow ids, no guessing from ports). */
 export const isPartGrid=(m:Manifest)=>!!m.provides?.includes("part-grid");
-export const isMaterialEdit=(m:Manifest)=>!!m.provides?.includes("material-drop");
+export const isMaterialEdit=(m:Manifest)=>!!m.provides?.includes("material-drop")||isCropMaterialEdit(m);
+/** A model without a mask input (manifest `mask: "crop"`) that edits pictures and takes the material as a second
+ *  picture: it gets a crop around the part and no mask, and stitchDrop pastes its answer back (src/image/crop-edit.ts). */
+export const isCropMaterialEdit=(m:Manifest)=>editsThroughCrop(m)&&m.inputs.some(input=>input.id==="reference_image");
 /** Whether a material-drop workflow uses an explicit mask input (e.g. Qwen masked edit) vs holistic full-image edit (Fibo 2.0). */
 export const isMaskedMaterialEdit=(m:Manifest)=>m.inputs.some(input=>input.id==="edit_mask");
 /** The ready model and a worker for a step, or undefined when this computer cannot do it (then nothing is offered).
@@ -62,7 +76,11 @@ export function dropRoute(step:"parts"|"edit",ready:readonly Manifest[],workers:
     return model&&workerId?{model,workerId}:undefined;
   }
   const candidates=ready.filter(isMaterialEdit).map(model=>({model,workerId:composerReadyWorker(model,workers)})).filter(r=>!!r.workerId);
-  return candidates.find(r=>!isMaskedMaterialEdit(r.model))??candidates[0];
+  /* The trial pack (CREATIVEFIELD_IMAGE_TRIAL) that provides material drops is tried first; a crop-and-paste model
+     only after the models that declare material drops. */
+  const declared=candidates.filter(r=>r.model.mask!=="crop");
+  /* A pack known only through `tasks` (a trial model such as Ideogram 4.6) is never picked without the trial switch. */
+  return candidates.find(r=>r.model.trial)??declared.find(r=>!isMaskedMaterialEdit(r.model))??declared[0]??candidates.find(r=>!!r.model.provides?.length);
 }
 const runBody=(context:DropContext,route:{model:Manifest;workerId:string},key:string,inputs:Record<string,string>,controls:Record<string,string|number|boolean>={})=>{
   const base=defaultImageDraft(route.model);
@@ -92,7 +110,7 @@ export async function readParts(
   const cached=await loadPartMap(assetId);
   if(cached){
     const guideSize=cached.size===512?512:cached.size;
-    return {...cached,guide:cached.size===512?await guide:await guideFromUrl(url,cached.size),guideKey:guideKeyOf(url,guideSize)};
+    return splitByValue({...cached,guide:cached.size===512?await guide:await guideFromUrl(url,cached.size),guideKey:guideKeyOf(url,guideSize)},await detailOf(url));
   }
   /* Fast way: the worker's direct route through the server (about 0.8 s warm). Retry once on transient 409/503 before
      falling back to the queued part grid workflow, which is much slower on the first load. */
@@ -112,7 +130,7 @@ export async function readParts(
   void savePartMap(assetId,map);
   map.guide=map.size===512?await guide:await guideFromUrl(url,map.size);
   map.guideKey=guideKeyOf(url,map.size);
-  return map;
+  return splitByValue(map,await detailOf(url));
 }
 /** The parts at one point, precisely (the pointer rests): SAM's levels there (detail, part, whole), 1024 x 1024,
  *  smallest first; undefined when the worker cannot answer now (busy), then the part map's parts stay. */
@@ -145,7 +163,7 @@ async function fetchPointResponse(context:DropContext,assetId:string,u:number,v:
   if(!map)return undefined;
   map.guide=guide&&map.size===1024?await guide:await guideFromUrl(url,map.size);
   map.guideKey=guideKeyOf(url,map.size);
-  return {map,kind};
+  return {map:splitByValue(map,await detailOf(url)),kind};
 }
 
 export async function readPoint(context:DropContext,assetId:string,u:number,v:number,fetcher:typeof fetch=fetch):Promise<PartMap|undefined>{
@@ -241,7 +259,7 @@ export type PreparedDrop={mask:string;/** Crisp part mask at the patch size, use
 export async function prepareDrop(context:DropContext,sourceAssetId:string,map:PartMap,part:number,materialAssetId:string,options:{whole?:boolean}={}):Promise<PreparedDrop>{
   type Named={object?:string;part?:string;material?:string;light?:string};
   const edit=dropRoute("edit",context.ready,context.workers);
-  const holistic=!!edit&&!isMaskedMaterialEdit(edit.model);
+  const holistic=!!edit&&!isMaskedMaterialEdit(edit.model)&&edit.model.mask!=="crop";
   /* Names wait behind a render on the same GPU (a queued drop's edit): up to three minutes, then the drop goes without them. */
   const ask=(body:Record<string,string|boolean>)=>context.call<Named>(workspacePath(context.workspaceId,"picture-parts"),"POST",{projectId:context.projectId,...body},{timeoutMs:180_000}).catch(()=>({} as Named));
   /* Everything at once: the material is named while the guide/mask is drawn and the part is named. */
@@ -372,7 +390,7 @@ export type DropRequest={sourceAssetId:string;prepared:PreparedDrop;materialAsse
 export async function sendDrop(context:DropContext,request:DropRequest):Promise<Run>{
   const edit=dropRoute("edit",context.ready,context.workers);
   if(!edit)throw new Error("No model on this computer can change a part's material. Open Models to set one up.");
-  const holistic=!isMaskedMaterialEdit(edit.model);
+  const cropEdit=edit.model.mask==="crop",holistic=!isMaskedMaterialEdit(edit.model)&&!cropEdit;
   const [source,reference]=await Promise.all([
     !holistic&&request.prepared.crop?Promise.resolve(request.prepared.crop.source):once(`source:${request.sourceAssetId}`,async()=>{const bitmap=await bitmapOf(context,request.sourceAssetId);
       try{
@@ -383,6 +401,12 @@ export async function sendDrop(context:DropContext,request:DropRequest):Promise<
     request.scale===1?Promise.resolve(request.materialAssetId):scaled(context,request.materialAssetId,request.scale),
   ]);
   const {mask,part,object,material,light}=request.prepared;
+  if(cropEdit){
+    /* No mask goes to a model without a mask input: the crop (or the whole picture for a large part) and the material;
+       stitchDrop pastes the answer back through the part's mask. */
+    return postRun(context.call,context.workspaceId,runBody(context,edit,crypto.randomUUID(),
+      {source_image:source,reference_image:reference},{prompt:materialDropPrompt(part,object,material,light,"crop")}));
+  }
   if(holistic){
     return postRun(context.call,context.workspaceId,runBody(context,edit,crypto.randomUUID(),
       {source_image:source,reference_image:reference,...(mask?{reference_image_2:mask}:{})},

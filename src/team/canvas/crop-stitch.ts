@@ -24,9 +24,12 @@ export function workSize(crop:Pick<Box,"w"|"h">){
   const scale=Math.max(1,CROP_WORK/Math.max(crop.w,crop.h));
   return {width:Math.round(crop.w*scale),height:Math.round(crop.h*scale),scale};
 }
-/** The box of the set pixels of an RGBA mask (red above half), or undefined when none is set. */
-export function maskBox(data:ArrayLike<number>,width:number,height:number):Box|undefined{
+/** The box of the set pixels of an RGBA mask (red above half), or undefined when none is set; `pad` adds room
+ *  around it, kept inside the picture. */
+export function maskBox(data:ArrayLike<number>,width:number,height:number,pad=0):Box|undefined{
   let x0=width,y0=height,x1=-1,y1=-1;
   for(let y=0;y<height;y++)for(let x=0;x<width;x++)if(data[(y*width+x)*4]>127){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}
-  return x1<0?undefined:{x:x0,y:y0,w:x1-x0+1,h:y1-y0+1};
+  if(x1<0)return undefined;
+  const x=Math.max(0,x0-pad),y=Math.max(0,y0-pad);
+  return {x,y,w:Math.min(width,x1+1+pad)-x,h:Math.min(height,y1+1+pad)-y};
 }

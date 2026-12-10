@@ -2,6 +2,7 @@ import {mkdir,mkdtemp,rm} from 'node:fs/promises';
 import path from 'node:path';
 import {ffmpegPath,probeMedia,runTool,streamDuration,streamsOfType} from './audio-processing-validation';
 import {planFoleyWindows} from './foley-timeline';
+import {tmpRoot} from './paths';
 
 /** Combine generated window audio with the original video in a temporary MP4.
  * The callback must consume the file before returning. Original inputs are untouched. */
@@ -17,7 +18,7 @@ export async function withFoleyVideo<T>(video:string,audioFiles:readonly string[
   const info=await probeMedia(file,'audio',signal),stream=streamsOfType(info,'audio')[0];
   if(!stream||streamDuration(stream,info)+durationTolerance<(windows[index].endMs-windows[index].startMs)/1000)throw new Error(`Audio segment ${index+1} is shorter than its video segment.`);
  }
- const root=path.resolve(process.cwd(),'.comfyfield','tmp');await mkdir(root,{recursive:true});
+ const root=tmpRoot();await mkdir(root,{recursive:true});
  const dir=await mkdtemp(path.join(root,'foley-assemble-'));
  try{
   const output=path.join(dir,'result.mp4'),args=['-hide_banner','-loglevel','error','-nostdin','-y','-i',video];

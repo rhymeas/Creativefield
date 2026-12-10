@@ -5,6 +5,7 @@
   "title": "SAM 3.1 image segment",
   "feedHidden": true,
   "category": "canvas",
+  "provides": ["segment"],
   "description": "Local text-prompted segmentation with Meta SAM 3.1 in ComfyUI. Name what to select (face, hair, jacket); the output is a white-on-black mask of the source image's size, used by the image editor as a selection.",
   "inputs": [
     { "id": "source_image", "label": "Image", "type": "image", "required": true, "binding": { "node": "1", "field": "image" } }

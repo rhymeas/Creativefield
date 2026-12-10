@@ -9,7 +9,7 @@ import {z} from "zod";
 import {HttpError, member} from "./auth";
 import {transaction} from "./db";
 
-type StitchRun = {state: string; created_by: string; project_id: string; output_ids: unknown; invocation: {inputs?: Record<string, unknown>} | null; stitched: boolean};
+type StitchRun = {state: string; created_by: string; project_id: string; output_ids: unknown; invocation: {inputs?: Record<string, unknown>; cropEdit?: boolean} | null; stitched: boolean};
 type StitchAsset = {project_id: string; content_type: string; created_by: string; media_type: string};
 
 /** Why this picture cannot become this run's result, or undefined when it can. */
@@ -18,7 +18,8 @@ export function stitchRefusal(run: StitchRun | undefined, asset: StitchAsset | u
   /* Only the person who dropped the material stitches its result: nobody else's picture becomes their run's result. */
   if (run.created_by !== userId) return "Only your own drop can be stitched";
   if (run.state !== "succeeded") return "The drop has not finished";
-  if (typeof run.invocation?.inputs?.edit_mask !== "string") return "Only a material drop's result can be stitched";
+  /* A masked edit carries its mask; a model without a mask input (manifest `mask: "crop"`) carries the server's cropEdit mark. */
+  if (typeof run.invocation?.inputs?.edit_mask !== "string" && run.invocation?.cropEdit !== true) return "Only a material drop's result can be stitched";
   if (run.stitched) return "This drop is stitched already";
   const outputs = Array.isArray(run.output_ids) ? run.output_ids : [];
   if (!outputs.length || outputs.includes(assetId)) return "The stitched picture must be new";

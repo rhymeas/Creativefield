@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src file:" />
+<title>CreativeField</title>
+<!-- The start screen of the desktop app, shown before the app itself can answer. It is outside the
+     bundle, so it repeats the few design-system values it needs (src/ds/tokens.css): page surface,
+     logo yellow, primary and meta text. Progress is text (rule 13), a problem is one quiet sentence. -->
+<style>
+  @font-face { font-family: Inter; font-weight: 400; src: url("../node_modules/@fontsource/inter/files/inter-latin-400-normal.woff2") format("woff2"); }
+  @font-face { font-family: Inter; font-weight: 700; src: url("../node_modules/@fontsource/inter/files/inter-latin-700-normal.woff2") format("woff2"); }
+  html, body { height: 100%; margin: 0; background: transparent; color: #f7f7f8; font-family: Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; user-select: none; -webkit-app-region: drag; }
+  main { position: relative; border-radius: 12px; background: #0f1113; border: 1px solid rgba(255, 255, 255, 0.12); height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; box-sizing: border-box; text-align: center; }
+  .name { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; color: #fdd100; }
+  .line { font-size: 13px; color: rgba(255, 255, 255, 0.42); max-width: 460px; line-height: 1.5; }
+  .line.problem { color: #f7f7f8; }
+  .shimmer { background: linear-gradient(90deg, rgba(255,255,255,.42) 30%, #f7f7f8 50%, rgba(255,255,255,.42) 70%); background-size: 200% 100%; -webkit-background-clip: text; color: transparent; animation: shimmer 2.4s linear infinite; }
+  @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+  @media (prefers-reduced-motion: reduce) { .shimmer { animation: none; color: rgba(255,255,255,.42); background: none; } }
+  .actions { display: flex; gap: 8px; margin-top: 8px; }
+  button { -webkit-app-region: no-drag; font: inherit; font-size: 13px; font-weight: 600; border: 0; border-radius: 999px; padding: 8px 16px; cursor: pointer; background: rgba(255, 255, 255, 0.05); color: rgba(255, 255, 255, 0.6); }
+  button:hover { background: rgba(255, 255, 255, 0.08); color: #f7f7f8; }
+  button.primary { background: #fdd100; color: #17140a; }
+  button.primary:hover { background: #ffe04d; }
+  button:focus-visible { outline: 2px solid #2fa8ff; outline-offset: 2px; }
+  button.close { position: absolute; top: 12px; right: 12px; width: 36px; height: 32px; padding: 0; border-radius: 12px; background: none; font-size: 16px; font-weight: 400; }
+  button.close:hover { background: rgba(255, 255, 255, 0.08); }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <button class="close" id="close" aria-label="Close" title="Close">&#x2715;</button>
+  <div class="name">CreativeField</div>
+  <div class="line shimmer" id="starting">Getting your studio ready</div>
+  <div class="line problem" id="reason" role="alert" hidden></div>
+  <div class="actions" id="actions" hidden>
+    <button class="primary" id="retry">Try again</button>
+    <button id="logs">Open log folder</button>
+  </div>
+</main>
+<script>
+  const query = new URLSearchParams(location.search);
+  if (query.get("first") === "1") document.getElementById("starting").textContent = "Setting up your studio. The first start takes about a minute.";
+  if (query.get("view") === "failed") {
+    document.getElementById("starting").hidden = true;
+    const reason = document.getElementById("reason");
+    reason.textContent = query.get("reason") || "CreativeField could not start.";
+    reason.hidden = false;
+    document.getElementById("actions").hidden = false;
+  }
+  document.getElementById("close").addEventListener("click", () => window.creativefieldShell?.close());
+  document.getElementById("retry").addEventListener("click", () => window.creativefieldShell?.retry());
+  document.getElementById("logs").addEventListener("click", () => window.creativefieldShell?.logs());
+</script>
+</body>
+</html>

@@ -3,7 +3,7 @@
  *  pipeline (`blocks.ts`), filed under this board, so it is also in the Library and in Jobs. */
 import {lazy,Suspense,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,type PointerEvent as ReactPointerEvent} from "react";
 import {ArrowLeft,Box as Box3D,Gem,Grid2x2,PencilLine,BookmarkPlus,Layers,MoreHorizontal,Repeat,Type,CircleHelp,Copy,Download,Info,LayoutGrid,LayoutPanelLeft,Maximize2,Pipette,Scissors,Trash2,MousePointer2,Plus,Redo2,SquareDashed,StickyNote,Undo2} from "lucide-react";
-import {ContextMenu,MaterialTray,MenuButton,OrbitLoader,RenameText,ShortcutSheet,type ShortcutGroup,WorkbenchTip,WorkbenchText,WorkbenchSketch,WorkbenchSketchPad,TextField,ResultSlot,SparkleLoader,chooseDeviceFiles,WorkbenchMedia,Button,Dialog,EmptyState,IconButton,Meta,Notice,PillMenu,ShimmerText,WorkbenchBar,WorkbenchCorner,WorkbenchDivider,WorkbenchFar,WorkbenchFrame,WorkbenchMarquee,WorkbenchMaskOverlay,WorkbenchFloat,WorkbenchFolder,WorkbenchMenu,WorkbenchNote,WorkbenchNoteColors,WorkbenchStage,WorkbenchSwatch,WorkbenchTool,WorkbenchToolbar,WorkbenchWires,MediaViewer,fitView,toScreen,toWorld,zoomAt,type WorkbenchView,type WorkbenchWire,type WorkbenchPorts} from "../../ds";
+import {ContextMenu,MenuButton,OrbitLoader,RenameText,ShortcutSheet,type ShortcutGroup,WorkbenchTip,WorkbenchText,WorkbenchSketch,WorkbenchSketchPad,TextField,ResultSlot,SparkleLoader,chooseDeviceFiles,WorkbenchMedia,Button,Dialog,EmptyState,IconButton,Meta,Notice,PillMenu,ShimmerText,WorkbenchBar,WorkbenchCorner,WorkbenchDivider,WorkbenchFar,WorkbenchFrame,WorkbenchMarquee,WorkbenchMaskOverlay,WorkbenchFloat,WorkbenchFolder,WorkbenchMenu,WorkbenchNote,WorkbenchNoteColors,WorkbenchStage,WorkbenchSwatch,WorkbenchTool,WorkbenchToolbar,WorkbenchWires,MediaViewer,fitView,toScreen,toWorld,zoomAt,type WorkbenchView,type WorkbenchWire,type WorkbenchPorts} from "../../ds";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {beginCanvasEdit,takeCanvasEdit,takeCanvasFocus} from "../reference-return";
 import {iterationLayers} from "./iterations";
@@ -18,12 +18,15 @@ import {BLOCKS,materialParts,blockModel,blockModels,blockProblemDetail,blockRunB
 import {uploadAsset} from "./boards-api";
 import {usePhoneLink} from "./PhoneUpload";
 import {useMaterialLibrary} from "./useMaterialLibrary";
+import {useQuickBoxes} from "./useQuickBoxes";
+import {CanvasShelf} from "./CanvasShelf";
+import {MATERIAL_TRAY,trayAt,trayRects,type TrayRect} from "./shelf";
 import {PerformanceSlot} from "../performance";
 import {PictureDetails} from "./PictureDetails";
 import {storyboardRunId,useKeyframeNode} from "./useKeyframeNode";
 import {FOLDER_SIZE,drawOrder,foldGroup,forgetRun,ghostId,groupItems,hiddenInFolders,inside,moveSpot,splitGhosts,topItemAt,type SectionItem} from "./board";
 import {SKETCH_INKS,SKETCH_WIDTH_PX,addPoint,findSketchUnderlay,sketchFile,snapPoint,strokePath,type SketchInk,type Stroke} from "./sketch";
-import {TRAY_WAKE_PX,isOriginal,nearBox,pictureSrc,seenFar,viewRect,visibleItems} from "./viewport";
+import {isOriginal,pictureSrc,seenFar,viewRect,visibleItems} from "./viewport";
 import {inHiddenScreen} from "../kept-screens";
 import {MAX_STYLE_PICTURES,listStyles,markStyleTrained,saveStyle,styleInputs,styleRun,type SavedStyle} from "./styles";
 import {MESH_FORMATS,type MeshFormat} from "../../image/mesh-export";
@@ -133,10 +136,12 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
   const library=useMaterialLibrary({call,workspaceId:workspace.id,projectId:project.id,boardId,ready,catalogue,workers,onError:message=>setError(message)});
   const saveAsMaterial=(assetId:string,name:string)=>void library.save(assetId,name);
   /* Desktop files dropped on the tray are uploaded and saved under their file names. */
+  const boxes=useQuickBoxes({call,workspaceId:workspace.id,onError:message=>setError(message)});
+  const boxFiles=async(boxId:string,files:File[])=>{for(const file of files){try{const asset=await uploadAsset(call,workspace.id,project.id,file);await boxes.add(boxId,asset.id);}catch(e){setError((e as Error).message);}}};
   const materialFiles=async(files:File[])=>{for(const file of files){try{const asset=await uploadAsset(call,workspace.id,project.id,file);saveAsMaterial(asset.id,file.name.replace(/\.[^.]+$/,""));}catch(e){setError((e as Error).message);}}};
   const [error,setError]=useState(""),[blockErrors,setBlockErrors]=useState<Record<string,string>>({}),[sending,setSending]=useState<string[]>([]),[uploading,setUploading]=useState(0),[viewer,setViewer]=useState<MediaItem|null>(null),[model3d,setModel3d]=useState<MediaItem|null>(null),[details,setDetails]=useState<MediaItem|null>(null),[help,setHelp]=useState(false);
   const setBlockError=(id:string,msg:string|null)=>setBlockErrors(old=>{if(!msg){if(!(id in old))return old;const{[id]:_,...rest}=old;return rest;}return old[id]===msg?old:{...old,[id]:msg};});
-  const fitted=useRef(false),[pixels,setPixels]=useState<Record<string,string>>({}),[trayNear,setTrayNear]=useState(false);
+  const fitted=useRef(false),[pixels,setPixels]=useState<Record<string,string>>({}),[trayNear,setTrayNear]=useState<string|null>(null);
   const [stageSize,setStageSize]=useState(()=>({w:typeof window!=="undefined"&&window.innerWidth?window.innerWidth:1200,h:typeof window!=="undefined"&&window.innerHeight?window.innerHeight:800}));
   useEffect(()=>{
     const el=stage.current;if(!el||typeof ResizeObserver==="undefined")return;
@@ -426,9 +431,9 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
   const underInsert=()=>{const s=stage.current?.getBoundingClientRect(),t=stage.current?.querySelector<HTMLElement>('.ds-wb-tool[aria-label="Insert"]')?.getBoundingClientRect();return s&&t?{x:t.left+t.width/2-s.left,y:t.bottom-s.top+8}:{x:size().w/2,y:64};};
   const local=(event:{clientX:number;clientY:number})=>{const r=stage.current!.getBoundingClientRect();return {x:event.clientX-r.left,y:event.clientY-r.top};};
   const itemAt=(event:{clientX:number;clientY:number},except?:string)=>board?topItemAt(board,world(event),except,hidden)?.id:undefined;
-  const dragRects=useRef<{stage?:DOMRect;tray?:DOMRect}>({});
+  const dragRects=useRef<{stage?:DOMRect;trays:TrayRect[]}>({trays:[]});
   const dragRef=useRef<Drag|null>(drag);dragRef.current=drag;
-  const captureRects=()=>{dragRects.current={stage:stage.current?.getBoundingClientRect(),tray:stage.current?.querySelector(".ds-mtray")?.getBoundingClientRect()};};
+  const captureRects=()=>{dragRects.current={stage:stage.current?.getBoundingClientRect(),trays:trayRects(stage.current)};};
   function pressItem(event:ReactPointerEvent<HTMLDivElement>,item:Item){
     if(event.button!==0||!canEdit||editing===item.id)return;
     if((event.target as HTMLElement).closest("input,textarea,select,button,[role=tab],[role=menu],.ds-thumb,canvas"))return;
@@ -478,9 +483,7 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
       const carried=cur.ids.length===1&&board?itemById(board,cur.ids[0]):undefined;
       const canDropTarget=!!carried&&((isMedia(carried)&&carried.kind==="image")||(carried.kind==="swatch"&&drop.canColor));
       if(canDropTarget)drop.warm();
-      const trayBox=dragRects.current.tray;
-      const near=isMedia(carried)&&carried.kind==="image"&&(trayBox?nearBox(trayBox,event.clientX,event.clientY,TRAY_WAKE_PX)
-        :!!sr&&nearBox({left:sr.left,right:sr.left+240,top:sr.bottom-72,bottom:sr.bottom},event.clientX,event.clientY,TRAY_WAKE_PX));
+      const near=isMedia(carried)?trayAt(dragRects.current.trays,event.clientX,event.clientY,carried.kind,undefined,sr):null;
       setTrayNear(old=>old===near?old:near);
       const wasHovering=drop.isHovering();
       drop.over(canDropTarget&&isMedia(hitItem)?hitItem:undefined,pt);
@@ -495,7 +498,7 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
     if(!board||!cur)return;
     /* A picture let go on a part of another picture is a material drop; it goes back where it was. */
     const carried=cur.kind==="move"&&cur.ids.length===1?itemById(board,cur.ids[0]):undefined;
-    const onTray=dragRects.current.tray?nearBox(dragRects.current.tray,event.clientX,event.clientY,0):!!(document.elementFromPoint(event.clientX,event.clientY) as Element|null)?.closest(".ds-mtray");
+    const onTray=isMedia(carried)?trayAt(dragRects.current.trays,event.clientX,event.clientY,carried.kind,0):null;setTrayNear(null);
     if(cur.kind==="move"&&cur.moved&&drop.isHovering()&&carried&&!onTray){
       change(b=>moveItems(b,cur.ids,cur.start.x-cur.last.x,cur.start.y-cur.last.y),false);
       if(carried.kind==="swatch")void drop.releaseColor(carried.color);
@@ -505,8 +508,10 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
     if(cur.kind==="move"&&cur.moved&&cur.ids.length===1){
       /* A picture let go on the material tray is saved as a material (named first) and goes back where it was. */
       const picture=itemById(board,cur.ids[0]);
-      if(isMedia(picture)&&picture.kind==="image"&&onTray){drop.cancel();
-        change(b=>moveItems(b,cur.ids,cur.start.x-cur.last.x,cur.start.y-cur.last.y),false);setMaterialDialog({assetId:picture.assetId,name:picture.name??""});return;
+      if(isMedia(picture)&&onTray){drop.cancel();
+        change(b=>moveItems(b,cur.ids,cur.start.x-cur.last.x,cur.start.y-cur.last.y),false);
+        /* A picture or clip let go on one of the person's boxes is kept there (user 2026-12-09). */
+        if(onTray===MATERIAL_TRAY)setMaterialDialog({assetId:picture.assetId,name:picture.name??""});else void boxes.add(onTray,picture.assetId);return;
       }
       /* A picture dropped on a block is wired into it and goes back where it was. */
       const sr=dragRects.current.stage??stage.current?.getBoundingClientRect();
@@ -701,12 +706,12 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
       onDropAsset={async(assetId,at,from)=>{
         /* A Library picture or a saved material let go on a part is a material drop; a material is used where it is
            (a library picture: server/library-assets.ts), never copied. A tray tile let go on no part places nothing. */
-        if(drop.isHovering()){void drop.release(assetId);return;}if(from.material)return;const kind="image",aspect=await measure(assetUrl(workspace.id,assetId),kind).catch(()=>1),id=newItemId("m");change(x=>addItems(x,[{id,kind,assetId,x:at.x,y:at.y,...mediaSize(aspect)}]));setSelected([id]);}}
+        if(drop.isHovering()){void drop.release(assetId);return;}if(from.material)return;const kind=from.media==="video"?"video":"image",aspect=await measure(assetUrl(workspace.id,assetId),kind).catch(()=>1),id=newItemId("m");change(x=>addItems(x,[{id,kind,assetId,x:at.x,y:at.y,...mediaSize(aspect)}]));setSelected([id]);}}
       overlay={<>
         {sketch&&<WorkbenchSketchPad label="Sketch: draw on the board; P or Enter places it as a picture" onStart={startStroke} onMove={extendStroke} onEnd={()=>undefined}/>}
-        {!tipOpen&&<WorkbenchCorner place="bottom-left"><div onPointerEnter={wakeMaterials} onDragStart={wakeMaterials}><MaterialTray items={library.tiles} onRename={canEdit?library.rename:undefined} onMove={canEdit?library.move:undefined} onReorder={canEdit?library.reorder:undefined} onRemove={canEdit?library.remove:undefined}
-          saving={library.saving} fresh={library.fresh} receiving={canEdit&&trayNear&&drag?.kind==="move"&&drag.moved&&drag.ids.length===1&&itemById(b,drag.ids[0])?.kind==="image"}
-          onDropAsset={canEdit?assetId=>setMaterialDialog({assetId,name:""}):undefined} onDropFiles={canEdit?files=>void materialFiles(files):undefined}/></div></WorkbenchCorner>}
+        {!tipOpen&&<WorkbenchCorner place="bottom-left"><div onPointerEnter={wakeMaterials} onDragStart={wakeMaterials}><CanvasShelf materials={library} boxes={boxes} canEdit={canEdit}
+          receiving={canEdit&&drag?.kind==="move"&&drag.moved&&drag.ids.length===1?trayNear:null}
+          onSaveMaterial={assetId=>setMaterialDialog({assetId,name:""})} onMaterialFiles={files=>void materialFiles(files)} onBoxFiles={(id,files)=>void boxFiles(id,files)}/></div></WorkbenchCorner>}
         <WorkbenchCorner place="top-left">
           <IconButton label="Back to boards" onClick={onBack}><ArrowLeft size={16}/></IconButton>
           <Meta>{onRename?<RenameText value={title} label="Rename board" onRename={onRename}/>:title}</Meta>

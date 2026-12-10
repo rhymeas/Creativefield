@@ -42,16 +42,14 @@ export function selectionInstruction(prompt:string,hasSelection:boolean):string 
 }
 
 export const AI_LABELS: Record<AiMode, string> = { modify: "Modify", harmonize: "Harmonize", fill: "Generative fill" };
-/** A generated layer is named after what was asked and which model did it: "Qwen Edit · make her eyes …".
- * The prompt is shortened at a word; without a prompt the mode label stands in. The layer row ellipsizes. */
-export function aiLayerName(model: string, prompt: string, fallback: string, max = 60): string {
+/** A generated layer is named after which model did it and the whole request: "Qwen Edit · make her eyes normal".
+ * The prompt stays complete (user direction 2026-12-10); the layer row wraps it to three lines and shows all of it on
+ * hover. Without a prompt the mode label stands in. */
+export function aiLayerName(model: string, prompt: string, fallback: string): string {
   const text = prompt.replace(/\s+/g, " ").trim();
   const head = model.trim() ? `${model.trim()} · ` : "";
   if (!text) return head ? `${head}${fallback}` : fallback;
-  const room = Math.max(12, max - head.length);
-  if (text.length <= room) return head + text;
-  const cut = text.slice(0, room - 1), space = cut.lastIndexOf(" ");
-  return `${head}${(space > room * .6 ? cut.slice(0, space) : cut).replace(/[\s,.;:]+$/, "")}…`;
+  return head + text;
 }
 export const AI_BUSY: Record<AiMode, string> ={ modify: "Modifying…", harmonize: "Harmonizing…", fill: "Filling…" };
 

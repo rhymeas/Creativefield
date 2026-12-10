@@ -2,6 +2,7 @@
   "schemaVersion": 2,
   "id": "flux2-klein-edit",
   "version": "2.0.0",
+  "graphBuilder": "packed_image_references_v1",
   "title": "FLUX 3 Klein image edit",
   "category": "image",
   "description": "Local single-image edit with the installed FLUX 3 Klein FP8 model. The source image is scaled to roughly one megapixel and used as a reference latent while the prompt describes the change. The exact graph has produced a verified 1024x1024 PNG on the qualified local ComfyUI 0.37.0 worker.",

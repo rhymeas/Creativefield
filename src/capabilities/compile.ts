@@ -3,6 +3,7 @@ import { styleLoraFile, styleLoraPrefix } from "./style-lora";
 import type { CapabilityBundle, Invocation } from "./types";
 import { assertCloudGraphPolicy, assertLocalGraphPolicy, assertRoutePolicy, localWorkflowClasses } from "./policy";
 import {applyGraphBuilder} from "./graph-builders";
+import {replacesH3HiresFinish} from "./image-graph-builders";
 import {applySparseAttention} from "./sparse-attention";
 import {applyKeptDraft} from "./kept-draft";
 import {applyStartColourHold} from "./colour-hold";
@@ -10,7 +11,6 @@ import {applyContinuationSize} from "./video-continuation";
 import {omitMissingReferences} from "./optional-image-references";
 import {applyH3PictureMentions,applyH3LargeCanvas,applyH3SourceSize,applyH3HiresFinish} from "./h3-image-mentions";
 import {applyFluxEditCanvas} from "./flux-edit-size";
-import {subjectIndex} from "./prompt-subject";
 import {applyEditCanvas} from "./edit-size";
 import {applySourceSizeBlend} from "./size-blend";
 import {applyH3VideoPrompt} from "./h3-video-prompt";
@@ -110,59 +110,8 @@ export function compileLocal(bundle: CapabilityBundle, invocation: Invocation,op
   applyH3PictureMentions(graph, manifest.inputs, invocation.inputs);
   applyH3LargeCanvas(graph);
   applyH3SourceSize(graph, values, manifest.controls, invocation.sourceSize);
-  if (manifest.id === "minimax-h3-refine-upscale") {
-    applyH3LowResRestore(graph, values, manifest, invocation.sourceSize);
-  } else {
-    applyH3HiresFinish(graph);
-  }
-  if (manifest.id === "fibo2-edit") {
-    // Wire connected reference pictures into BatchImagesNode ("26") so TextGenerate (VGL enhancer)
-    // inspects every image alongside the base picture, and align @Image mentions with <image_n>.
-    const refNodes = ["30", "31", "32"].filter((id) => !!graph[id]);
-    refNodes.forEach((id, i) => {
-      if (graph["26"]) graph["26"].inputs[`images.image${i + 1}`] = [id, 0];
-    });
-    const ports = ["source_image", "reference_image", "reference_image_2", "reference_image_3"];
-    const packed = new Map<number, number>();
-    let next = 1;
-    ports.forEach((p, idx) => {
-      if (invocation.inputs[p]) packed.set(idx + 1, next++);
-    });
-    if (graph["13"] && typeof graph["13"].inputs.value === "string") {
-      graph["13"].inputs.value = graph["13"].inputs.value
-        .replace(/(?<![A-Za-z0-9_])(?:@Image\s*|@)([1-4])\b/gi, (match, index) => {
-          const pos = packed.get(Number(index));
-          return pos ? `<image_${pos}>` : match;
-        })
-        .replace(/\bimage ([1-4])\b/g, "<image_$1>");
-    }
-  }
-  if (manifest.id === "flux2-klein-edit") {
-    const refs = ["reference_image", "reference_image_2", "reference_image_3"].map((port,i) => ({file:invocation.inputs[port],id:`cf-ref-${i+1}`})).filter(ref=>!!ref.file);
-    // Slots in the UI can have gaps; the model receives the attached images
-    // packed after the source, so keep explicit mentions aligned to that order.
-    const imageNumbers=new Map<number,number>([[1,1]]);
-    for(let i=0;i<refs.length;i++) imageNumbers.set(Number(refs[i].id.slice(-1))+1,i+2);
-    /* The empty canvas takes the size of the picture the words change, scaled like picture 1 (prompt-subject.ts). */
-    const subject=subjectIndex(String(graph["28"].inputs.value),4),frameRef=subject>0&&refs.find(ref=>ref.id===`cf-ref-${subject}`);
-    if(frameRef){
-      graph["cf-frame-scale"]={...graph["145:138"],inputs:{...graph["145:138"].inputs,image:[frameRef.id,0]}};
-      graph["cf-frame-size"]={class_type:"GetImageSize",inputs:{image:["cf-frame-scale",0]}};
-      graph["145:143"].inputs.on_true=["cf-frame-size",0];graph["145:144"].inputs.on_true=["cf-frame-size",1];
-    }
-    graph["28"].inputs.value=String(graph["28"].inputs.value).replace(/(?<![A-Za-z0-9_])(?:@Image\s*|@)(\d{1,2})\b/gi,(match,number:string)=>{
-      const position=imageNumbers.get(Number(number));
-      return position===undefined?match:`image ${position}`;
-    });
-    for (let i=1;i<=3;i++) if (!refs.some(ref=>ref.id===`cf-ref-${i}`)) delete graph[`cf-ref-${i}`];
-    for (let i=0;i<3;i++) {
-      const id=refs[i]?.id;
-      if (refs[i]) {
-        graph["128:136"].inputs[`images.image${i+1}`]=[id!,0];
-        graph["127:146"].inputs[`images.image${i+1}`]=[id!,0];
-      }
-    }
-  }
+  /* A builder that draws its own finish (image-graph-builders.ts) replaces the generic H3 hires finish. */
+  if (!replacesH3HiresFinish(manifest.graphBuilder)) applyH3HiresFinish(graph);
   if (isOpenJutsuAdvanced(manifest.id)) {
     const ports = ["reference_image", "reference_image_2", "reference_image_3", "reference_image_4"];
     const filenames: string[] = [];
@@ -180,7 +129,7 @@ export function compileLocal(bundle: CapabilityBundle, invocation: Invocation,op
     graph = addOpenJutsuUserInstruction(graph, userText, filenames.length);
     if (invocation.inputs[OPENJUTSU_SCENE_GUIDE]) addOpenJutsuSceneGuide(graph, filenames.length);
   }
-  graph = applyGraphBuilder(graph, manifest, invocation, values);   // engine-specific steps, named by the manifest (graph-builders.ts)
+  graph = applyGraphBuilder(graph, manifest, invocation, values);   // engine- and image-model-specific steps, named by the manifest (graph-builders.ts)
   if (manifest.continuesVideo) applyContinuationSize(graph, invocation.sourceSize);
   graph = applyStartColourHold(graph, manifest, invocation);
   if (invocation.audioPolicy === "mute") for (const node of Object.values(graph)) {
@@ -195,88 +144,3 @@ export function compileLocal(bundle: CapabilityBundle, invocation: Invocation,op
   return graph;
 }
 
-/**
- * Low-res inputs (< 0.75 MP or > 2.6x linear upscale) lose identity and stay blurry if initialized from an encoded
- * pixel-upscaled latent; rebuild into U3 (6-step ref-anchored H3 restore), with Stage 2 hires finish above 4.5 MP.
- */
-function applyH3LowResRestore(
-  graph: ApiGraph,
-  values: Record<string, unknown>,
-  manifest: CapabilityBundle["manifest"],
-  sourceSize?: { width: number; height: number },
-): void {
-  const cond = graph["7"];
-  if (!cond || cond.class_type !== "MiniMaxH3ImageConditioning") return;
-  const targetW = Number(cond.inputs.width), targetH = Number(cond.inputs.height);
-  if (!(targetW > 0) || !(targetH > 0)) return;
-  if (!sourceSize || !(sourceSize.width > 0) || !(sourceSize.height > 0)) return;
-
-  const sigmasControl = manifest.controls.find(c => c.id === "sigmas");
-  const defaultSigmas = String(sigmasControl?.default ?? "");
-  if (typeof values.sigmas === "string" && values.sigmas !== defaultSigmas) return;
-
-  const sourceMp = (sourceSize.width * sourceSize.height) / (1024 * 1024);
-  const scaleFactor = Math.sqrt((targetW * targetH) / (sourceSize.width * sourceSize.height));
-  if (sourceMp >= 0.75 && scaleFactor <= 2.6) return;
-
-  const megapixels = Number(values.megapixels ?? manifest.controls.find(c => c.id === "megapixels")?.default ?? 4);
-  const twoStage = Number.isFinite(megapixels) && megapixels > 4.5;
-  const stageScale = twoStage ? Math.sqrt((4 * 1024 * 1024) / (targetW * targetH)) : 1;
-  const s1W = twoStage ? Math.max(64, Math.round((targetW * stageScale) / 32) * 32) : targetW;
-  const s1H = twoStage ? Math.max(64, Math.round((targetH * stageScale) / 32) * 32) : targetH;
-  const seed = Number(graph["11"]?.inputs?.noise_seed ?? 42);
-  const prompt = String(cond.inputs.prompt ?? "");
-
-  cond.inputs.width = s1W;
-  cond.inputs.height = s1H;
-
-  graph["restore:noise"] = { class_type: "RandomNoise", inputs: { noise_seed: seed } };
-  graph["restore:guider"] = { class_type: "BasicGuider", inputs: { model: ["2", 0], conditioning: ["7", 0] } };
-  graph["restore:euler"] = { class_type: "KSamplerSelect", inputs: { sampler_name: "euler_ancestral" } };
-  graph["restore:sigmas1"] = { class_type: "ManualSigmas", inputs: { sigmas: "1, 0.9675236940383911, 0.8875485062599182" } };
-  graph["restore:pass1"] = {
-    class_type: "SamplerCustomAdvanced",
-    inputs: {
-      noise: ["restore:noise", 0],
-      guider: ["restore:guider", 0],
-      sampler: ["restore:euler", 0],
-      sigmas: ["restore:sigmas1", 0],
-      latent_image: ["7", 1],
-    },
-  };
-  graph["9"].inputs.sigmas = "0.8875485062599182, 0.75, 0.5327739119529724, 0.23200887441635132, 0";
-  graph["11"].inputs.add_noise = false;
-  graph["11"].inputs.latent_image = ["restore:pass1", 0];
-
-  if (!twoStage) {
-    delete graph["5"];
-    delete graph["6"];
-    return;
-  }
-
-  graph["restore:decode"] = { class_type: "VAEDecode", inputs: { samples: ["11", 0], vae: ["4", 0] } };
-  graph["5"].inputs.image = ["restore:decode", 0];
-  graph["5"].inputs.width = targetW;
-  graph["5"].inputs.height = targetH;
-  graph["hires:cond"] = {
-    class_type: "MiniMaxH3ImageConditioning",
-    inputs: { clip: ["3", 0], prompt, width: targetW, height: targetH },
-  };
-  graph["hires:neg"] = { class_type: "ConditioningZeroOut", inputs: { conditioning: ["hires:cond", 0] } };
-  graph["hires:sigmas"] = { class_type: "ManualSigmas", inputs: { sigmas: "0.36, 0.16, 0" } };
-  graph["hires:sampler"] = {
-    class_type: "SamplerCustom",
-    inputs: {
-      model: ["2", 0],
-      add_noise: true,
-      noise_seed: seed,
-      cfg: 1,
-      positive: ["hires:cond", 0],
-      negative: ["hires:neg", 0],
-      sampler: ["10", 0],
-      sigmas: ["hires:sigmas", 0],
-      latent_image: ["6", 0],
-    },
-  };
-  graph["12"].inputs.samples = ["hires:sampler", 0];
-}

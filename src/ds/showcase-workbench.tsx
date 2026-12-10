@@ -3,7 +3,7 @@ import {Box,Clapperboard,Download,Info,MousePointer2,Pipette,Plus,Redo2,Rotate3d
 import {IconButton,InlineSelect,ItemList,ListItem,RenameText,Meta,PillMenu,PromptField,WorkbenchBar,WorkbenchBlock,WorkbenchCorner,WorkbenchDivider,WorkbenchFar,WorkbenchFrame,WorkbenchFolder,WorkbenchPreview,WorkbenchMedia,WorkbenchMenu,WorkbenchNote,WorkbenchText,WorkbenchSketch,WorkbenchNoteColors,WorkbenchMaskOverlay,WorkbenchTip,WorkbenchAspectGrid,WorkbenchRow,WorkbenchStage,WorkbenchSwatch,WorkbenchTool,WorkbenchToolbar,WorkbenchWires,type WorkbenchView,type NoteColor} from "./index";
 import {QrCode} from "./QrCode";
 import {PhoneLink} from "./PhoneLink";
-import {MaterialTray} from "./MaterialTray";
+import {MaterialTray,TrayShelf} from "./MaterialTray";
 /** A mug-like part (a body and a ring handle) for the wrapped glitter. */
 const PART_MASK="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='220'%3E%3Crect width='320' height='220' fill='black'/%3E%3Crect x='96' y='40' width='112' height='150' rx='14' fill='white'/%3E%3Ccircle cx='212' cy='112' r='34' fill='none' stroke='white' stroke-width='14'/%3E%3C/svg%3E";
 
@@ -13,7 +13,7 @@ type SectionFrame=(props:{title:string;children:ReactNode})=>ReactNode;
 const STILL="/examples/landing/jump.webp";
 
 export function WorkbenchDemos({Section}:{Section:SectionFrame}){
-  return <Section title="Workbench canvas (rule 81): WorkbenchStage, WorkbenchBar, WorkbenchFrame, WorkbenchFar, WorkbenchBlock, WorkbenchWires, WorkbenchMenu, WorkbenchNote, WorkbenchText, WorkbenchSketch, WorkbenchSketchPad, WorkbenchNoteColors, WorkbenchMaskOverlay, WorkbenchTip, WorkbenchAspectGrid, WorkbenchSwatch, WorkbenchFloat, QrCode (Upload from phone), MaterialTray (the material library)"><div className="ds-wb-demo"><Demo/></div></Section>;
+  return <Section title="Workbench canvas (rule 81): WorkbenchStage, WorkbenchBar, WorkbenchFrame, WorkbenchFar, WorkbenchBlock, WorkbenchWires, WorkbenchMenu, WorkbenchNote, WorkbenchText, WorkbenchSketch, WorkbenchSketchPad, WorkbenchNoteColors, WorkbenchMaskOverlay, WorkbenchTip, WorkbenchAspectGrid, WorkbenchSwatch, WorkbenchFloat, QrCode (Upload from phone), MaterialTray (the material library), TrayShelf (folded trays and the person's own boxes)"><div className="ds-wb-demo"><Demo/></div></Section>;
 }
 
 function Demo(){
@@ -66,6 +66,9 @@ function Demo(){
     {/* Material library: one tile saved, one being saved (the moving stack); a carried picture turns it into a drop place. */}
     <WorkbenchFrame x={940} y={480} w={300} h={70} label="Material library"><MaterialTray items={[{id:"a",name:"Cognac leather",src:"/examples/journal/canvas-mode/thumb.webp",dragData:"{}"},{id:"b",name:"Brushed brass",src:STILL,dragData:"{}",folder:"Metals"},{id:"c",name:"Copper",src:STILL,dragData:"{}",folder:"Metals",extracting:true}]} saving={1} onRename={()=>undefined} onMove={()=>undefined} onReorder={()=>undefined}/></WorkbenchFrame>
     <WorkbenchFrame x={940} y={570} w={300} h={70} label="Material library, receiving"><MaterialTray items={[]} receiving/></WorkbenchFrame>
+    {/* The shelf: the material tray and the person's own boxes; hovering it eases a + box out above (2026-12-10). */}
+    <WorkbenchFrame x={940} y={660} w={420} h={60} label="Shelf (hover: + above)"><TrayShelf onCreate={()=>undefined}><MaterialTray items={[{id:"a",name:"Cognac leather",src:"/examples/journal/canvas-mode/thumb.webp",dragData:"{}"},{id:"b",name:"Brushed brass",src:STILL,dragData:"{}"}]}/>
+      <MaterialTray label="Moodboard" keepEmpty items={[{id:"c",name:"Street",src:STILL,dragData:"{}"}]} onRenameTray={()=>undefined} onDeleteTray={()=>undefined}/><MaterialTray label="Box 2" keepEmpty items={[]}/></TrayShelf></WorkbenchFrame>
     {/* Upload from phone: PhoneLink is the compact dialog's card (QR tile, one line, status, previews of what arrived). */}
     <WorkbenchFrame x={1220} y={0} w={300} h={420} label="Upload from phone"><PhoneLink url="http://192.168.1.20:8790/u/EXAMPLEexampleEXAMPLEexample12" state="arrived" count={2} previews={["/examples/journal/canvas-mode/thumb.webp","/examples/journal/canvas-mode/thumb.webp"]} note="The link works for 15 minutes and closes with this window."/></WorkbenchFrame>
     <WorkbenchFrame x={940} y={300} w={150} h={150} label="Upload from phone"><QrCode value="http://192.168.1.20:8790/u/EXAMPLEexampleEXAMPLEexample12" label="Example phone link" size={150}/></WorkbenchFrame>

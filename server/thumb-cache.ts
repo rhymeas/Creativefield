@@ -7,8 +7,9 @@
  *  of the cap has been written. */
 import {readdir,stat,unlink,utimes} from "node:fs/promises";
 import nodePath from "node:path";
+import {homePath} from "./paths";
 
-export const thumbsRoot=()=>nodePath.resolve(process.env.COMFYFIELD_HOME?.trim()||".comfyfield","thumbs");
+export const thumbsRoot=()=>homePath("thumbs");
 export function thumbCacheBytes(env:Record<string,string|undefined>=process.env){
   const gb=Number(env.COMFYFIELD_THUMB_CACHE_GB);
   return (Number.isFinite(gb)&&gb>=0.1?gb:2)*1024**3;

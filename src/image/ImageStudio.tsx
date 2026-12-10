@@ -54,6 +54,8 @@ export type ImageStudioProps = {
   draft: ImageDraft;
   busy?: boolean;
   workerName?: string;
+  /** A running download of this tool's files (InstallProgress): its notice, and a line for the Generate footer. */
+  install?: (onLine: (line?: string) => void) => ReactNode;
   onDraftChange: (draft: ImageDraft) => void;
   onGenerate: (draft: ImageDraft) => void;
   onCancel?: (run: Run) => Promise<void>;
@@ -203,6 +205,7 @@ export function ImageStudio({
   draft,
   busy: externalBusy = false,
   workerName,
+  install,
   onDraftChange,
   onGenerate,
   onCancel,
@@ -221,6 +224,7 @@ export function ImageStudio({
   const promptArea=useRef<HTMLTextAreaElement>(null);
   const [advanced,setAdvanced]=useState(false);
   const [batchBusy,setBatchBusy]=useState(false);
+  const [installLine,setInstallLine]=useState<string>();
   const [angleAction,setAngleAction]=useState<AngleBatchAction|null>(null);
   const [angleKnownRuns,setAngleKnownRuns]=useState<Run[]>([]);
   const [angleSubmittingCount,setAngleSubmittingCount]=useState(0);
@@ -381,7 +385,8 @@ export function ImageStudio({
   const angleBatchMode=anglesRoute&&!!batchContext;
   const actionEnabled=angleBatchMode?!!angleAction?.enabled:status.enabled;
   const actionBusy=busy||activeImageGeneration||(angleBatchMode&&!!angleAction?.busy);
-  const actionHint=angleBatchMode?(!actionEnabled&&readiness.state!=="ready"?readiness.reasons[0]??"Choose a ready worker.":angleAction?.hint??"Choose a source image and select angles."):status.text;
+  /* While this tool's files download, the footer says so in plain words instead of naming missing files. */
+  const actionHint=installLine&&!actionEnabled?installLine:angleBatchMode?(!actionEnabled&&readiness.state!=="ready"?readiness.reasons[0]??"Choose a ready worker.":angleAction?.hint??"Choose a source image and select angles."):status.text;
   const lightTemperatures = [
     { id: "auto", label: "From prompt" },
     { id: "candle", label: "Candle" },
@@ -441,6 +446,7 @@ export function ImageStudio({
     <form className="cf-image-studio" onSubmit={(event) => event.preventDefault()} onKeyDown={onKeyDown}>
       <WorkflowDescription title={manifest.title}><Meta>{manifest.description}</Meta><SourceCredit credit={manifest.credit}/></WorkflowDescription>
       <div className="cf-production">
+        {install?.(setInstallLine)}
         {(cancelError || latest?.state === "failed") && <Notice priority={30} title={cancelError ? "Cancellation failed" : "Image generation failed"}
           actions={<>{latest?.state === "failed" && onRetake && <Button variant="secondary" disabled={busy} onClick={() => onRetake(latest)}>Retake</Button>}{latest && <Button variant="ghost" onClick={() => setDetails(latest)}>Details</Button>}</>}>
           {cancelError || latest?.error || "The worker did not produce an image. The original assets are unchanged."}
@@ -449,7 +455,7 @@ export function ImageStudio({
             footer={
               <>
                 <HintButton id={hintId}>
-                  <StatusText tone={actionEnabled ? "ok" : readiness.state === "ready" ? "idle" : "warn"}>{actionHint}</StatusText>
+                  <StatusText tone={actionEnabled ? "ok" : installLine ? "active" : readiness.state === "ready" ? "idle" : "warn"}>{actionHint}</StatusText>
                   <Meta parts={["Ctrl+Enter to generate", manifest.version]} />
                 </HintButton>
                 <GenerateButton

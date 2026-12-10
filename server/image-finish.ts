@@ -1,17 +1,19 @@
 /** What happens to a finished still after the worker made it, before it becomes an asset: the H3 tone curve, the
  *  cutout defringe and the small-face refine. Each step replaces the stored file only when it changed something, keeps
  *  its facts in the metadata, and a failed step keeps the still as it was. Moved out of execution.ts (over 1,000 lines). */
+import type {FaceRefineMode} from "../src/capabilities/types";
 import {createReadStream} from "node:fs";
 import type {Pool} from "pg";
 import {withTonedStill} from "./still-tone";
 import {withDefringedCutout} from "./cutout-defringe";
 import {withUpscaleChromaLock} from "./upscale-chroma-lock";
 import {withRefinedFaces} from "./face-eye-refine";
+import {FACE_REFINE_PENDING} from "./face-refine-later";
 import type {ImageMetadata} from "./image-media";
 import type {DiskStore} from "./storage";
 
 export type FinishDeps={store:DiskStore;pool:Pool};
-export type FinishRun={id?:string;workspace_id:string;worker_id?:string|null;capability_id:string;invocation?:{controls?:Record<string,unknown>}|null};
+export type FinishRun={id?:string;workspace_id:string;worker_id?:string|null;capability_id:string;invocation?:{controls?:Record<string,unknown>}|null;faceRefine?:FaceRefineMode};
 type Stored={key:string;contentType?:string;metadata?:unknown};
 type Put={key:string;bytes:number;sha256:string};
 
@@ -27,14 +29,14 @@ const putter=(deps:FinishDeps,run:FinishRun)=>(output:string)=>deps.store.put(ru
 export async function refineStillFaces(deps:FinishDeps,run:FinishRun,last:Stored,filename:string){
   const meta=last.metadata as ImageMetadata&Record<string,unknown>;
   const refined=await withRefinedFaces({pool:deps.pool,workspaceId:run.workspace_id,preferredWorkerId:run.worker_id},filename,last.contentType as ImageMetadata["contentType"],
-    {capabilityId:run.capability_id,width:meta.width,height:meta.height,hasAlpha:meta.hasAlpha,seed:Number(run.invocation?.controls?.seed)},putter(deps,run));
+    {capabilityId:run.capability_id,width:meta.width,height:meta.height,hasAlpha:meta.hasAlpha,seed:Number(run.invocation?.controls?.seed),faceRefine:run.faceRefine},putter(deps,run));
   filename=await replaced(deps,run,last,refined.result,filename);
   last.metadata={...(last.metadata as object),faceEyeRefine:refined.faceEyeRefine};
   return filename;
 }
 
 /** Every finishing step of a ComfyUI still, in order; returns the file the asset is made from. */
-export async function finishStill(deps:FinishDeps,run:FinishRun,last:Stored,filename:string,o:{stillTone?:string}){
+export async function finishStill(deps:FinishDeps,run:FinishRun,last:Stored,filename:string,o:{stillTone?:string;facesAfterPublish?:boolean}){
   if(o.stillTone==="open_crushed_shadows"&&!(last.metadata as ImageMetadata).hasAlpha){
     /* MiniMax H3-Image crushes its blacks; a fixed tone curve opens them before anything else uses the still.
        A failed tone pass keeps the still as made. */
@@ -52,5 +54,7 @@ export async function finishStill(deps:FinishDeps,run:FinishRun,last:Stored,file
     const defringed=await withDefringedCutout(filename,putter(deps,run)).catch(()=>undefined);
     if(defringed){filename=await replaced(deps,run,last,defringed.result,filename);last.metadata={...(last.metadata as object),cutoutDefringe:defringed.defringe};}
   }
+  /* The face refine takes 30 to 45 s on another worker: it runs after the still is published (face-refine-later.ts,). */
+  if(o.facesAfterPublish){if(run.faceRefine)last.metadata={...(last.metadata as object),faceEyeRefine:FACE_REFINE_PENDING};return filename;}
   return refineStillFaces(deps,run,last,filename);
 }

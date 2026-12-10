@@ -5,6 +5,7 @@ import type {Pool} from "pg";
 import type {CapabilityBundle} from "../src/capabilities/types";
 import {onThisComputer,usesGraphicsCard,laneDecision,localQueueState,modelFamily,familyChanged,GPU_BUSY_STATES,GPU_BUSY_STALE_MINUTES} from "./gpu-lane";
 import {commitBook} from "./memory-guard";
+import {faceRefineHolding} from "./face-refine-later";
 
 /** What the lane needs from the executor: its database, catalogue, worker calls, run events and lane memory. */
 export type GpuLaneState={
@@ -20,6 +21,11 @@ const FREE={method:"POST",headers:{"content-type":"application/json"},body:JSON.
 
 /** Whether `run` may start on `worker` now; unloads what has to make room. Updates `lane.gpuOwner`. */
 export async function gpuLaneOpen(lane:GpuLaneState,run:any,worker:any):Promise<boolean>{
+  // The face touch-up after the previous still holds the card (face-refine-later.ts); the waiting run says so ( check: 58 s silent).
+  if(faceRefineHolding()){
+    if(!lane.gpuWaiting.has(`${run.id}:face`)){lane.gpuWaiting.add(`${run.id}:face`);await lane.event(run.workspace_id,run.id,"pending",{waiting:"gpu",detail:"Waiting for the graphics card: faces in the previous picture are being checked"}).catch(()=>{});}
+    return false;
+  }
   const local=(await lane.pool.query("SELECT * FROM workers WHERE enabled=true")).rows.filter(onThisComputer).filter(usesGraphicsCard);
   // Keyed by ComfyUI address: one ComfyUI can be a worker in several workspaces.
   const origins=[...new Set(local.map((w:any)=>w.origin as string))];
@@ -54,6 +60,6 @@ export async function gpuLaneOpen(lane:GpuLaneState,run:any,worker:any):Promise<
     commitBook.unloaded(worker.id);
   }
   if(family!==undefined)lane.gpuFamily.set(worker.origin,family);
-  lane.gpuWaiting.delete(run.id);lane.gpuOwner=worker.origin;
+  lane.gpuWaiting.delete(run.id);lane.gpuWaiting.delete(`${run.id}:face`);lane.gpuOwner=worker.origin;
   return true;
 }

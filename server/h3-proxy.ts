@@ -6,6 +6,7 @@ import type {ClientOptions} from "ws";
 import {HttpError, member} from "./auth";
 import {hashToken} from "./crypto";
 import {forgetH3Worker,h3WorkerFor} from "./h3-editor";
+import {sessionToken} from "./session-cookie";
 
 type H3Request = FastifyRequest & {h3Origin?: string};
 const WORKSPACE_PATH = /^\/h3-editor\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/.*)?$/i;
@@ -45,7 +46,7 @@ export async function resolveProxyWorker(
   lookupWorker: (pool: Pool, workspaceId: string) => Promise<string> = h3WorkerFor,
   retryDelayMs = PROXY_AUTH_RETRY_MS,
 ): Promise<string> {
-  const token = request.cookies?.cf_session;
+  const token = sessionToken(request);
   const key = token ? `${hashToken(token)}:${workspaceId}` : "";
   const cache = proxyCacheFor(pool);
   const now = Date.now();

@@ -1,10 +1,12 @@
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { modelRoot } from "./paths";
 
 export type ServerConfig = {
   databaseUrl: string;
   storageRoot: string;
-  modelRoot?:string;
+  /** The models folder (server/paths.ts `modelRoot`: env > first-setup choice > default), read live. */
+  readonly modelRoot?:string;
   masterKey: Buffer;
   publicOrigin: string;
   host: string;
@@ -190,7 +192,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   return {
     databaseUrl,
     storageRoot,
-    modelRoot:env.COMFYFIELD_MODEL_ROOT?.trim()?path.resolve(env.COMFYFIELD_MODEL_ROOT.trim()):undefined,
+    /* Read through server/paths.ts each time: the first setup's drive choice counts without a restart. */
+    get modelRoot(){return modelRoot(env);},
     masterKey,
     publicOrigin,
     host: env.HOST?.trim() || "127.0.0.1",

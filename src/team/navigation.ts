@@ -53,7 +53,11 @@ export type AccountNavigation=
   | {kind:"menu";items:AccountAction[];showKeyPrivacy:boolean};
 export type SettingsTabId="account"|"chatgpt"|"members"|"workers"|"aitext"|"providers";
 type SettingsTab={id:SettingsTabId;label:string};
-export type SettingsNavigation={tabs:SettingsTab[];canSignOut:boolean;workerSetup:boolean};
+export type SettingsNavigation={tabs:SettingsTab[];canSignOut:boolean;workerSetup:boolean;
+  /** Developer Mode on this computer: the engine's Update and Go back buttons in the Workers tab. */engineControls:boolean;
+  /** Developer Mode on this computer: the live app and engine logs in the Workers tab. */logs:boolean;
+  /** Developer Mode on this computer: the Stable / Beta update choice in the Workers tab; drawn only where the
+   *  desktop shell can update itself (platform.update.channel()). */updateChannel:boolean};
 const accountTab={id:"account",label:"Account"} as const;
 const workersTab={id:"workers",label:"Workers"} as const;
 const routerImageTools=[
@@ -89,6 +93,9 @@ export type NavigationInput={
   filmStudioInstalled?:boolean;
   /** The person's workspace mode (,): Simple opens the chat and Canvas the boards where Studio opens All tools. Read only here. */
   workspaceMode?:"studio"|"simple"|"canvas";
+  /** Developer Mode (, architecture skill rule 2): on this computer the node graph, workers and provider keys
+   *  show only when it is on. Hosted is unchanged. Read only here. */
+  developerMode?:boolean;
 };
 
 type RunChoice={target:RunTarget;action:"select"|"sign-in"|"setup"|"consent"|"plan-required"};
@@ -279,7 +286,8 @@ function resolveImageMenu(hosted:boolean,models:Models,router:RouterAvailability
 function resolveMenu(input:NavigationInput,models:Models,router:RouterAvailability){
   const hosted=input.audience!=="local",signedIn=input.audience==="signed-in-guest";
   const cloudJobs=signedIn&&input.cloud.canSubmit===true;
-  const sections=["video","image","3d",...(!hosted?["audio"]:[]),"make",...(!hosted||cloudJobs?["catalogue","nodes"]:[]),"library","projects"];
+  const developer=hosted||input.developerMode===true;
+  const sections=["video","image","3d",...(!hosted?["audio"]:[]),"make",...(!hosted||cloudJobs?["catalogue",...(developer?["nodes"]:[])]:[]),"library","projects"];
   const footer=!hosted?"catalogue":signedIn&&input.cloud.worker?"import":null;
   const videoWorkflows=models.ready.filter(manifest=>isVideoWorkflow(manifest)&&
     (!hosted||cloudJobs&&input.cloud.worker&&supportsCloud(manifest))&&!/^vace-.*restyle/.test(manifest.id)&&
@@ -348,12 +356,13 @@ function resolveMenu(input:NavigationInput,models:Models,router:RouterAvailabili
   else {
     settingsTabs.push({id:"chatgpt",label:"ChatGPT"});
     if(workerSetup)settingsTabs.push(
-      {id:"members",label:"Members"},workersTab,
-      {id:"aitext",label:"AI text"},{id:"providers",label:"Providers / keys"},
+      {id:"members",label:"Members"},...(developer?[workersTab]:[]),
+      {id:"aitext",label:"AI text"},...(developer?[{id:"providers",label:"Providers / keys"} as const]:[]),
     );
   }
+  const ownComputerDeveloper=workerSetup&&developer&&input.localSingleUser===true;
   const settings:SettingsNavigation={
-    tabs:settingsTabs,workerSetup,canSignOut:account.kind==="menu"&&account.items.includes("sign-out"),
+    tabs:settingsTabs,workerSetup,engineControls:ownComputerDeveloper,logs:ownComputerDeveloper,updateChannel:ownComputerDeveloper,canSignOut:account.kind==="menu"&&account.items.includes("sign-out"),
   };
   /* No free input in the top bar: Simple and Canvas are the free-input workspaces (user 2026-12-01). */
   const topBar={jobs,workspacePicker:(input.workspaceCount??0)>1,addProject:input.canCreate};

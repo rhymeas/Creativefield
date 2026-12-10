@@ -4,6 +4,7 @@
   "version": "0.2.0",
   "title": "Qwen Image 2.1 guided edit",
   "category": "image",
+  "editFrame": "source",
   "description": "Local guided edit using an edit target, one to three reference images and a text instruction. Additional reference binding is implemented; multi-reference visual fidelity is not yet qualified. A selected-element fabric-badge integration produced a real PNG on the qualified RTX 4090 worker; perspective and identity fidelity remain model-dependent.",
   "inputs": [
     { "id": "source_image", "label": "Image to edit", "type": "image", "required": true, "binding": { "node": "470", "field": "image" } },

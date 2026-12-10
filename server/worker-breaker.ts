@@ -14,6 +14,8 @@
        -> passes        the failed job is gone from the worker's /history: a restart empties it, so a new process runs
        -> half-open     HALF_OPEN_MS after the last broken failure: one run at a time goes through as the trial;
                         a success closes it (the last finished run is then a success), a broken failure opens it again
+     restarting         the probe reads it offline but it answered within UNREACHABLE_MS: pending runs wait, with one
+                        event "Waiting for <worker> to start again" (submission takes them, run-submission.ts)
      open (unreachable) the probe reads it offline and it last answered more than UNREACHABLE_MS ago: pending runs fail
                         with how long it has been silent; a submission_unknown run fails after UNKNOWN_OFFLINE_MS
        -> closed        the probe reads it online again
@@ -22,9 +24,10 @@
    process, or the probe; limits = HALF_OPEN_MS / UNREACHABLE_MS / UNKNOWN_OFFLINE_MS; freed = the waiting runs. */
 import type {Pool} from "pg";
 import {isBrokenWorkerFailure} from "./broken-worker";
+import {RESTART_WAIT_MS, waitsForWorker} from "../src/capabilities/worker-restart-wait";
 
 export const HALF_OPEN_MS = 10 * 60_000;
-export const UNREACHABLE_MS = 10 * 60_000;
+export const UNREACHABLE_MS = RESTART_WAIT_MS;
 export const UNKNOWN_OFFLINE_MS = 60 * 60_000;
 
 type Run = {id: string; workspace_id: string; state: string; updated_at?: string | Date | null};
@@ -61,6 +64,11 @@ export function silentFor(worker: Worker, now: number): number | undefined {
   return Number.isFinite(last) ? now - last : Infinity;
 }
 
+export {waitsForWorker};
+export function restartWaitReason(worker: Worker): string {
+  return `Waiting for ${worker.name?.trim() || "the worker"} to start again`;
+}
+
 type Deps = {now?: () => number};
 /** What the worker list and the run loop both see (src/team/state.ts treats broken and unreachable as offline). */
 export type BreakerStatus = {state: "closed" | "broken" | "trial" | "unreachable"; reason?: string; failedRunId?: string; failedRemoteId?: string};
@@ -72,7 +80,12 @@ export class WorkerBreaker {
   /** Per worker in half-open: the one trial run given after a failure. Claimed without an await in between, so two
    *  runs checked at the same moment can never both become the trial. */
   private trials = new Map<string, {run: string; after: string}>();
+  /** Runs whose wait for a restarting worker was already said (one event per run). */
+  private announced = new Set<string>();
   constructor(private readonly deps: Deps = {}) {}
+
+  /** Whether this pending run waits for its worker to start again (develop-routes.ts shows it on the tile). */
+  waitingForWorker(runId: string): boolean { return this.announced.has(runId); }
 
   /** A new process was seen after this failed run (its supervisor restarted it, worker-heartbeat.ts): runs go to it again. */
   markRestarted(worker: {workspace_id: string; id: string}, failedRunId: string) { this.restarted.set(`${worker.workspace_id}:${worker.id}`, failedRunId); }
@@ -97,6 +110,18 @@ export class WorkerBreaker {
   /** Decide for one pending run of this worker. `call` reaches the worker (only used to see whether it restarted). */
   async pending(pool: Pool, run: Run, worker: Worker, call: (path: string) => Promise<Response>): Promise<Verdict> {
     const status = await this.status(pool, worker), key = `${worker.workspace_id}:${worker.id}`;
+    if (status.state === "closed" && waitsForWorker(worker, (this.deps.now ?? Date.now)())) {
+      if (!this.announced.has(run.id)) {
+        this.announced.add(run.id);
+        // The set lives in memory: after an app restart the run's history may already say it (seen 2026-12-10).
+        const said = await pool.query("SELECT 1 FROM run_events WHERE workspace_id=$1 AND run_id=$2 AND detail->>'waiting'='worker' LIMIT 1",
+          [run.workspace_id, run.id]).catch(() => ({rowCount: 0}));
+        if (!said.rowCount) await pool.query("INSERT INTO run_events(workspace_id,run_id,state,detail) VALUES($1,$2,'pending',$3)",
+          [run.workspace_id, run.id, JSON.stringify({waiting: "worker", detail: restartWaitReason(worker)})]).catch(() => undefined);
+      }
+      return {send: false, wait: true};
+    }
+    this.announced.delete(run.id);
     if (status.state === "closed") return {send: true};
     if (status.state === "unreachable") return {send: false, fail: status.reason!};
     // Open or half-open. A restart empties the worker's history: the failed job gone means a new process.

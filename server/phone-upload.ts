@@ -14,6 +14,7 @@ import { z } from "zod";
 import { member, HttpError } from "./auth";
 import { generateOpaqueToken, hashToken } from "./crypto";
 import type { ServerConfig } from "./config";
+import { sessionCookieName } from "./session-cookie";
 
 const TTL_MS = 15 * 60_000, MAX_FILES = 30, SWEEP_MS = 30_000;
 /** `session` is the link's own short-lived server session (made for the link, deleted when it ends), never the person's login. */
@@ -95,7 +96,7 @@ export async function phoneUploadRoutes(app: FastifyInstance, pool: Pool, config
     link!.uploads++;
     /* The studio's own upload route checks, stores and de-duplicates the file, as the person who opened the link. */
     const answer = await app.inject({ method: "POST", url: `/api/v1/workspaces/${link!.workspaceId}/assets?projectId=${link!.projectId}`, payload: Buffer.concat(chunks),
-      headers: { "content-type": req.headers["content-type"]!, cookie: `cf_session=${link!.session}`, origin: config.publicOrigin } });
+      headers: { "content-type": req.headers["content-type"]!, cookie: `${sessionCookieName()}=${link!.session}`, origin: config.publicOrigin } });
     if (answer.statusCode >= 300) return send(res, answer.statusCode, JSON.stringify({ error: answer.json<{ error?: string }>()?.error ?? "Not stored" }));
     const asset = answer.json<{ id: string; media_type: string }>();
     if (!link!.received.some(item => item.id === asset.id)) link!.received.push({ id: asset.id, mediaType: asset.media_type });

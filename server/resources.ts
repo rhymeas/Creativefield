@@ -190,6 +190,9 @@ export function dispositionHeader(kind:"attachment"|"inline",name:{ascii:string;
   const encoded=encodeURIComponent(name.utf8).replace(/['()*]/g,char=>`%${char.charCodeAt(0).toString(16).toUpperCase()}`);
   return `${kind}; filename="${name.ascii.replace(/["\\]/g,c=>`\\${c}`)}"; filename*=UTF-8''${encoded}`;
 }
+/** The most pictures and clips one quick-access box holds. */
+const BOX_MAX = 200;
+
 async function ownedAssets(client: PoolClient, workspaceId: string, ids: string[]) {
   if (!ids.length) return;
   const result = await client.query("SELECT id FROM assets WHERE workspace_id=$1 AND id=ANY($2::uuid[])", [workspaceId,ids]);
@@ -411,17 +414,17 @@ export async function resourceRoutes(app: FastifyInstance, pool: Pool, store: Di
     const {projectId}=z.object({projectId:z.uuid().optional()}).strict().parse(request.query);
     if(projectId&&!(await pool.query("SELECT id FROM projects WHERE workspace_id=$1 AND id=$2",[workspaceId,projectId])).rowCount)throw new HttpError(404,"Project not found");
     return (await pool.query(`SELECT e.id,e.name,e.kind,e.description,e.settings,e.created_at,
-      COALESCE(array_agg(a.id ORDER BY ea.asset_id) FILTER(WHERE a.id IS NOT NULL),'{}') AS asset_ids,
-      COALESCE(jsonb_agg(jsonb_build_object('id',a.id,'project_id',a.project_id,'name',a.name,'media_type',a.media_type,'content_type',a.content_type,'sha256',a.sha256,'bytes',a.bytes,'parent_id',a.parent_id,'created_at',a.created_at,'metadata',a.metadata) ORDER BY ea.asset_id) FILTER(WHERE a.id IS NOT NULL),'[]') AS assets
+      COALESCE(array_agg(a.id ORDER BY ea.added_at,ea.asset_id) FILTER(WHERE a.id IS NOT NULL),'{}') AS asset_ids,
+      COALESCE(jsonb_agg(jsonb_build_object('id',a.id,'project_id',a.project_id,'name',a.name,'media_type',a.media_type,'content_type',a.content_type,'sha256',a.sha256,'bytes',a.bytes,'parent_id',a.parent_id,'created_at',a.created_at,'metadata',a.metadata) ORDER BY ea.added_at,ea.asset_id) FILTER(WHERE a.id IS NOT NULL),'[]') AS assets
       FROM elements e LEFT JOIN element_assets ea ON ea.workspace_id=e.workspace_id AND ea.element_id=e.id
       LEFT JOIN assets a ON a.workspace_id=ea.workspace_id AND a.id=ea.asset_id AND ($2::uuid IS NULL OR a.project_id=$2 OR a.project_id IS NULL)
       WHERE e.workspace_id=$1 GROUP BY e.id ORDER BY e.created_at DESC`,[workspaceId,projectId??null])).rows;
   });
   app.post(`${base}/elements`, async request => {
     const { workspaceId } = ws.parse(request.params), user = await member(pool,request,workspaceId,"creator");
-    /* A style learns from up to 30 pictures; other elements keep the usual 16. */
-    const body = z.object({ name, kind:z.enum(["character","product","environment","voice","style","material"]),description:text.default(""),assetIds:refs.default([]) }).strict()
-      .refine(value=>value.kind==="style"||value.assetIds.length<=16,"Too many pictures").parse(request.body);
+    /* A style learns from up to 30 pictures; a quick-access box holds up to BOX_MAX; other elements keep the usual 16. */
+    const body = z.object({ name, kind:z.enum(["character","product","environment","voice","style","material","box"]),description:text.default(""),assetIds:refs.default([]) }).strict()
+      .refine(value=>value.kind==="style"||value.kind==="box"||value.assetIds.length<=16,"Too many pictures").parse(request.body);
     return transaction(pool, async client => {
       await ownedAssets(client,workspaceId,body.assetIds); const id=newId();
       await client.query("INSERT INTO elements(id,workspace_id,name,kind,description,created_by) VALUES($1,$2,$3,$4,$5,$6)",[id,workspaceId,body.name,body.kind,body.description,user.id]);
@@ -450,11 +453,36 @@ export async function resourceRoutes(app: FastifyInstance, pool: Pool, store: Di
     const removed = await transaction(pool, async client => {
       const row = (await client.query("SELECT kind FROM elements WHERE workspace_id=$1 AND id=$2", [workspaceId, id])).rows[0];
       if (!row) return 0;
-      if (row.kind !== "material") throw new HttpError(400, "Only saved materials can be removed here.");
+      if (row.kind !== "material" && row.kind !== "box") throw new HttpError(400, "Only saved materials and boxes can be removed here.");
       await client.query("DELETE FROM element_assets WHERE workspace_id=$1 AND element_id=$2", [workspaceId, id]);
       return (await client.query("DELETE FROM elements WHERE workspace_id=$1 AND id=$2", [workspaceId, id])).rowCount ?? 0;
     });
     if (!removed) throw new HttpError(404, "Element not found");
+    return reply.code(204).send();
+  });
+  /* A quick-access box (user 2026-12-09): put a picture or clip of the workspace in it, or take one out. The asset stays
+     where it is (a library picture, server/library-assets.ts); the box only points at it. */
+  const boxItem=z.object({ workspaceId:z.uuid(), id:z.uuid(), assetId:z.uuid() }).strict();
+  const box=async(workspaceId:string,id:string)=>{
+    const row=(await pool.query("SELECT kind FROM elements WHERE workspace_id=$1 AND id=$2",[workspaceId,id])).rows[0];
+    if(!row)throw new HttpError(404,"Box not found");
+    if(row.kind!=="box")throw new HttpError(400,"Only boxes take pictures one by one.");
+  };
+  app.post(`${base}/elements/:id/assets`, async request => {
+    const { workspaceId,id } = item.parse(request.params); await member(pool,request,workspaceId,"creator");
+    const { assetId } = z.object({ assetId:z.uuid() }).strict().parse(request.body);
+    await box(workspaceId,id);
+    const asset=(await pool.query("SELECT id,name,media_type FROM assets WHERE workspace_id=$1 AND id=$2",[workspaceId,assetId])).rows[0];
+    if(!asset)throw new HttpError(404,"Reference asset not found in this workspace");
+    const count=Number((await pool.query("SELECT count(*)::int AS n FROM element_assets WHERE workspace_id=$1 AND element_id=$2",[workspaceId,id])).rows[0].n);
+    if(count>=BOX_MAX)throw new HttpError(400,`A box holds up to ${BOX_MAX} pictures and clips; make another box for more.`);
+    await pool.query("INSERT INTO element_assets(workspace_id,element_id,asset_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",[workspaceId,id,assetId]);
+    return asset;
+  });
+  app.delete(`${base}/elements/:id/assets/:assetId`, async (request, reply) => {
+    const { workspaceId,id,assetId } = boxItem.parse(request.params); await member(pool,request,workspaceId,"creator");
+    await box(workspaceId,id);
+    await pool.query("DELETE FROM element_assets WHERE workspace_id=$1 AND element_id=$2 AND asset_id=$3",[workspaceId,id,assetId]);
     return reply.code(204).send();
   });
   /* A saved style that trained its LoRA once: the run that trained it must have succeeded, used the style

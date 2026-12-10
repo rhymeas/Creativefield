@@ -150,6 +150,7 @@ export async function probeWorker(pool:Pool,catalogue:CapabilityBundle[],worker:
     inventory.modelFiles=tolerate?previous!.modelFiles:undefined;
     inventory.hardware=tolerate?previous!.hardware:undefined;
     inventory.probeFailures=failures;inventory.lastOnlineAt=previous?.lastOnlineAt;
+    if(!tolerate)inventory.lastKnown=previous?.online&&previous.objectInfoChecked?{nodes:previous.nodes,models:previous.models,checkedModelFolders:previous.checkedModelFolders,modelFiles:previous.modelFiles}:previous?.lastKnown;
     inventory.inventoryIssues=[{scope:"object_info",code:error instanceof Error&&error.message==="invalid_response"?"invalid_response":"request_failed"}];
     // Whether the account may submit is about the key, not about a worker that just went quiet.
     if(cloud){inventory.canSubmit=previous?.canSubmit;inventory.submitBlockedReason=previous?.submitBlockedReason;}

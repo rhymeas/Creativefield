@@ -41,7 +41,7 @@ DRAFT_SAMPLER = LADDER["draft"]["sampler"]
 REDRAW_LONG_SIDE = int(LADDER["redraw"]["long_side"])
 REDRAW_SIGMAS = str(LADDER["redraw"]["sigmas"])
 TIERS = {tier["id"]: tier for tier in LADDER["tiers"]}
-TEXT_ENCODER = LADDER["text_encoder"]      # {"clip_name", "projection"}: what every ladder video is drawn with
+TEXT_ENCODER = LADDER["text_encoder"]      # {"class_type", "clip_name", "type"}: the one H3 text model
 
 
 def _grid(value):
@@ -97,12 +97,15 @@ def adopt(formats, size_choices, profiles, qualities, draft_name):
 
 
 def adopt_encoder(model_choices, projection_order):
-    """Puts the ladder's text encoder first for clip renders (one hook in project.py, after its PROJECTION_ORDER): its
-    file heads MODEL_CHOICES["clip"] and its projection heads the projection order. A machine without that file falls
-    back to the 32B order the list already holds; a project that names its own encoder keeps it (project_models)."""
-    name, projection = TEXT_ENCODER["clip_name"], TEXT_ENCODER["projection"]
+    """Puts the one H3 text model first for clip renders (one hook in project.py, after its PROJECTION_ORDER): its file
+    heads MODEL_CHOICES["clip"], so text_encoder_node loads it with ComfyUI's CLIPLoader, as every app template does. A machine without it takes the next file of h3-text-encoders.json, which the list already holds; a
+    project that names its own encoder keeps it (project_models). A projection, when the ladder names one, heads the
+    projection order; without one the editor's order stays (it only serves a small encoder a project names itself)."""
+    name = TEXT_ENCODER["clip_name"]
     model_choices["clip"] = [name] + [n for n in model_choices["clip"] if n != name]
-    projection_order[:] = [projection] + [p for p in projection_order if p != projection]
+    projection = TEXT_ENCODER.get("projection")
+    if projection:
+        projection_order[:] = [projection] + [p for p in projection_order if p != projection]
 
 
 # 4K: the ladder's upscale step, the same pack Create Video adds (src/capabilities/video-tiers.ts tierUpscaleStep):

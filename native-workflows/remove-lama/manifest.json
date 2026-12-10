@@ -1,0 +1,182 @@
+{
+  "schemaVersion": 2,
+  "id": "remove-lama",
+  "version": "0.1.0",
+  "title": "Remove (fast)",
+  "category": "canvas",
+  "description": "Takes what is under a mask out of a picture and fills the place from its surroundings, in about a second and the same way every time. LaMa on the graphics card; no prompt, nothing leaves your computer.",
+  "provides": [
+    "remove"
+  ],
+  "inputs": [
+    {
+      "id": "source_image",
+      "label": "Picture",
+      "type": "image",
+      "required": true,
+      "binding": {
+        "node": "1",
+        "field": "image"
+      }
+    },
+    {
+      "id": "edit_mask",
+      "label": "What to remove (white)",
+      "type": "mask",
+      "representation": "image",
+      "required": true,
+      "binding": {
+        "node": "2",
+        "field": "image"
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "id": "edited_image",
+      "label": "Picture without it",
+      "type": "image",
+      "required": true
+    }
+  ],
+  "controls": [],
+  "presets": [],
+  "routes": [
+    {
+      "id": "local",
+      "execution": "local_comfy",
+      "provider": "comfy-local",
+      "upstreamProviders": [],
+      "implementation": "implemented",
+      "workflowId": "remove-lama",
+      "requirements": [
+        {
+          "id": "node:LoadImage",
+          "kind": "node",
+          "name": "LoadImage",
+          "instructions": "Install a ComfyUI version providing LoadImage."
+        },
+        {
+          "id": "node:ImageToMask",
+          "kind": "node",
+          "name": "ImageToMask",
+          "instructions": "Install a ComfyUI version providing ImageToMask."
+        },
+        {
+          "id": "node:CreativeFieldRemove",
+          "kind": "node",
+          "name": "CreativeFieldRemove",
+          "instructions": "Install the CreativeField Remove node (scripts/lama-remove) into ComfyUI custom_nodes as creativefield-lama-remove."
+        },
+        {
+          "id": "node:SaveImage",
+          "kind": "node",
+          "name": "SaveImage",
+          "instructions": "Install a ComfyUI version providing SaveImage."
+        },
+        {
+          "id": "model:lama",
+          "kind": "model",
+          "name": "ControlNetLama.pth",
+          "location": "inpaint",
+          "version": "sha256:3b54044a23222eb835b549d61b480c444c06cf36df0ca86ea97aa9b14b001150",
+          "bytes": 204597536,
+          "sourceRevision": "982e7edaec38759d914a963c48c4726685de7d96",
+          "source": "https://huggingface.co/lllyasviel/Annotators/tree/982e7edaec38759d914a963c48c4726685de7d96",
+          "instructions": "Install ControlNetLama.pth (204,597,536 bytes, LaMa big-lama weights as plain tensors) under ComfyUI/models/inpaint and verify its SHA-256."
+        }
+      ],
+      "evidence": [
+        "2026-12-10: node scripts/lama-remove (spandrel LaMa on CUDA) loads ControlNetLama.pth with safe_load; a 768x512 test fill took 1.2 s with warm-up on the local worker."
+      ]
+    }
+  ],
+  "coverage": {
+    "local": "implemented",
+    "hosted": "planned"
+  },
+  "tickets": [
+    ""
+  ],
+  "audioPolicies": [],
+  "imageInputContract": {
+    "kind": "aligned_still_image_mask_v1",
+    "schemaVersion": 1,
+    "sourceInput": "source_image",
+    "maskInput": "edit_mask",
+    "semantics": "white_edits_black_preserves",
+    "dimensionMultiple": 1
+  },
+  "imageArtifacts": {
+    "kind": "image_artifacts_v1",
+    "schemaVersion": 1,
+    "maxArtifacts": 1,
+    "artifacts": [
+      {
+        "id": "edited-image",
+        "outputPort": "edited_image",
+        "node": "5",
+        "nodeOutput": 0,
+        "role": "image",
+        "contentType": "image/png",
+        "cardinality": {
+          "min": 1,
+          "max": 1
+        },
+        "indexing": {
+          "strategy": "history_array",
+          "start": 0
+        },
+        "dimensions": {
+          "mode": "match_input",
+          "inputPort": "source_image",
+          "maxWidth": 8192,
+          "maxHeight": 8192,
+          "maxPixels": 67108864
+        },
+        "maxBytes": 67108864,
+        "alpha": "allow",
+        "parents": [
+          {
+            "order": 0,
+            "inputPort": "source_image",
+            "role": "source"
+          },
+          {
+            "order": 1,
+            "inputPort": "edit_mask",
+            "role": "mask"
+          }
+        ]
+      }
+    ]
+  },
+  "licenses": {
+    "software": "CreativeField Remove node (this repository) on ComfyUI core nodes and spandrel (GPL-3.0 / MIT).",
+    "weights": [
+      {
+        "name": "LaMa (big-lama)",
+        "license": "Apache-2.0 per the LaMa repository (advimman/lama); the file is the plain-tensor copy in lllyasviel/Annotators.",
+        "source": "https://huggingface.co/lllyasviel/Annotators"
+      }
+    ]
+  },
+  "sources": [
+    {
+      "url": "https://github.com/advimman/lama",
+      "observedAt": "2026-12-10",
+      "kind": "model"
+    },
+    {
+      "url": "https://huggingface.co/lllyasviel/Annotators/tree/982e7edaec38759d914a963c48c4726685de7d96",
+      "observedAt": "2026-12-10",
+      "kind": "implementation"
+    }
+  ],
+  "credit": {
+    "name": "LaMa by Roman Suvorov et al. (Samsung AI Center)",
+    "url": "https://github.com/advimman/lama",
+    "license": "Apache-2.0",
+    "what": "The model that fills the removed place"
+  }
+}

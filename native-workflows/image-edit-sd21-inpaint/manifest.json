@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "title": "Stable Diffusion 2.1 image inpaint",
   "category": "canvas",
+  "provides": ["inpaint"],
   "description": "Experimental local image inpainting from a source PNG and an aligned PNG mask with identical dimensions. White edits and black preserves.",
   "inputs": [
     {
