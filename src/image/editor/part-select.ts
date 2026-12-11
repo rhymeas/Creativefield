@@ -11,7 +11,7 @@ import {workMapFromBlob} from "../part-work";
 import {blankCanvas,loadBitmap} from "./bitmaps";
 import {renderDoc} from "./render";
 import {imageSignature,QUICK_SELECT_FIRST,quickSelectPlan,sameRegion,type ObjectRegion} from "./region-tools";
-import {selectedLayer,type Doc} from "./doc";
+import {isVisible,selectedLayer,type Doc} from "./doc";
 import {assetIdFromUrl} from "../part-cache";
 import type {InpaintRoute} from "./ImageEditor";
 
@@ -128,10 +128,12 @@ async function readPoint(scope:PartScope,assetId:string,u:number,v:number,width:
 
 /** What Quick select looks at: the selected picture layer when the picture has more than one layer (user 2026-12-10:
  *  "Quick select on the selected layer"), shown alone and at full opacity; otherwise the whole picture. `layerAsset`
- *  is the layer's own asset, so a part map found for it before is reused. The same doc object comes back unscoped. */
+ *  is the layer's own asset, so a part map found for it before is reused. The same doc object comes back unscoped.
+ *  A hidden layer is not what the person sees: the whole picture is looked at then (user 2026-12-11, a box around the
+ *  woman selected the shop window of the hidden "remove the woman" layer above her). */
 export function scanScope(doc:Doc):{doc:Doc;layerAsset?:string;scoped:boolean}{
   const layer=doc.layers.length>1?selectedLayer(doc):null;
-  if(!layer||layer.kind==="adjust")return {doc,layerAsset:doc.layers.length===1?canvasAsset(doc,doc.layers[0]):undefined,scoped:false};
+  if(!layer||layer.kind==="adjust"||!isVisible(doc,layer))return {doc,layerAsset:doc.layers.length===1?canvasAsset(doc,doc.layers[0]):undefined,scoped:false};
   return {doc:{...doc,layers:[{...layer,visible:true,opacity:1,group:undefined}],selectedId:layer.id},layerAsset:canvasAsset(doc,layer),scoped:true};
 }
 /** A layer's own asset names its part map only while the layer covers the canvas exactly as the picture (not moved,

@@ -66,7 +66,10 @@ export function quickSelectDown(o:{
     if(index>=0)take(regions[index]);else o.toast("No region found at this point.");
   };
   const cached=o.holder();
+  const outside=p.x<0||p.y<0||p.x>=doc.width||p.y>=doc.height;
   const click=()=>{
+    /* A click beside the picture (a box may start there) clears the selection, as with the other tools. */
+    if(outside){const current=o.live();if(current?.selection)o.apply({...current,selection:null});return;}
     if(cached?.signature===signature&&(cached.regions.length||!o.scanning))select(cached.regions);
     else if(o.scanning)o.toast("Still analysing the picture.");
     else void o.analyse().then(regions=>{if(regions)select(regions);});

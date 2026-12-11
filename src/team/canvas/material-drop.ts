@@ -371,7 +371,7 @@ function scaled(context:DropContext,materialId:string,scale:number){
 
 /** Stitch a Canvas drop's result back into the full picture with outward C1 feathering, micro-alignment, and local tone match.
  *  The part's mask is a guide: what the model really changed next to it (fibres over the outline, the contact) is kept too,
- *  unless the model got no mask (`strict`): then only the part is pasted back. */
+ *  unless the model got no mask (`strict`): then only the part is pasted back, with a hard edge (no glow into the neighbour). */
 export async function stitchDrop(context:DropContext,sourceAssetId:string,prepared:PreparedDrop,outputAssetId:string):Promise<string>{
   if(!prepared.crop&&!prepared.partMask)return outputAssetId;
   const [source,output,maskBitmap]=await Promise.all([bitmapOf(context,sourceAssetId),bitmapOf(context,outputAssetId),bitmapOf(context,prepared.partMask??prepared.mask)]);
@@ -390,7 +390,7 @@ export async function stitchDrop(context:DropContext,sourceAssetId:string,prepar
       generated:genData.data,original:origData.data,mask,width:box.w,height:box.h,
       fullWidth:source.width,fullHeight:source.height,
       cropEdges:{left:box.x>0,top:box.y>0,right:box.x+box.w<source.width,bottom:box.y+box.h<source.height},
-      mode:"blend",guide:!prepared.strict,
+      mode:"blend",guide:!prepared.strict,hardEdge:prepared.strict,
     });
     const patch=new OffscreenCanvas(box.w,box.h);
     patch.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(rgba),box.w,box.h),0,0);

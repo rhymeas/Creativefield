@@ -14,6 +14,26 @@ import onnxruntime as ort
 
 OUT = 512
 SIZE = 1024
+
+
+def box_mask_order(masks: np.ndarray, ious: np.ndarray, box: tuple[float, float, float, float]) -> list[int]:
+    """The masks of a box prompt, best first: SAM's quality times how much of the drawn box the mask spans (its bounding
+    box inside the drawn box, as a share of the box). For a narrow box around a pole the best-quality mask covered
+    38-46 % of it and another the whole pole; this order picks the whole object for a woman, a pole and a street lamp
+    (bench 2026-12-11). `masks` [n, h, w] bool over the picture, `box` as 0..1 of the picture."""
+    n, h, w = masks.shape
+    x0, y0, x1, y1 = box[0] * w, box[1] * h, box[2] * w, box[3] * h
+    box_area = max(1e-6, (x1 - x0) * (y1 - y0))
+    scores = []
+    for i in range(n):
+        ys, xs = np.nonzero(masks[i])
+        if xs.size == 0:
+            scores.append(-1.0)
+            continue
+        across = max(0.0, min(x1, xs.max() + 1) - max(x0, xs.min()))
+        down = max(0.0, min(y1, ys.max() + 1) - max(y0, ys.min()))
+        scores.append(float(ious[i]) * across * down / box_area)
+    return sorted(range(n), key=lambda i: -scores[i])
 MAX_MASKS = 24
 
 _MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
@@ -379,15 +399,15 @@ class OnnxPartEngine:
 
     def box_parts_rgb(self, enc: dict, box: tuple[float, float, float, float], size: int = 1024,
                       feats_f32: dict[str, np.ndarray] | None = None) -> np.ndarray:
-        """The one object a rough box around it means (user 2026-12-11: the pole in front of the tram): SAM's best-scoring
-        mask for the box, cleaned like a point's, packed as a one-part map at `size` x `size`."""
+        """The one object a rough box around it means (user 2026-12-11: the pole in front of the tram): the mask that best
+        answers the box (box_mask_order), cleaned like a point's, packed as a one-part map at `size` x `size`."""
         self.ensure_loaded()
         if "input_boxes" not in self._dec_in_names:
             return np.zeros((size, size, 3), dtype=np.uint8)
         if feats_f32 is None:
             feats_f32 = self._feats_f32(enc)
         masks_256, ious = self._decode_box(feats_f32, box)
-        for i in np.argsort(-ious):
+        for i in box_mask_order(masks_256 > 0.0, ious, box):
             area = float((masks_256[i] > 0.0).mean())
             if 0.0002 <= area <= 0.98:
                 up = (cv2.resize(masks_256[i], (size, size), interpolation=cv2.INTER_LINEAR) > 0.0)[None]

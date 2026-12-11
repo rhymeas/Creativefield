@@ -64,7 +64,7 @@
 /* Problems live in the jobs dropdown (rule 36): a quiet amber marker on the button, the rows at the top of the panel. */
 .ds-job-queue[hidden], .ds-job-queue__panel[hidden] { display: none; }
 .ds-job-queue__problems-mark { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--status-danger); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
-.ds-job-queue__problems { display: grid; gap: var(--space-2); justify-items: start; padding: var(--space-3) var(--space-2); border-bottom: 1px solid var(--line-hairline); }
+.ds-job-queue__problems { position: relative; display: grid; justify-items: start; padding: var(--space-3) calc(var(--control-h) + var(--space-2)) var(--space-2) var(--space-2); border-bottom: 1px solid var(--line-hairline); }
 .ds-job-queue__problems[data-empty] { display: none; }
 .ds-job-queue__problems .ds-problemslot { width: 100%; gap: var(--space-3); }
 /* A row: the icon beside the title, the ways out (Details, the problem's own buttons) on the line under the title. */
@@ -73,6 +73,9 @@
 .ds-job-queue__problems .ds-problemrow__body { flex-wrap: wrap; }
 .ds-job-queue__problems .ds-problemrow__title, .ds-job-queue__problems .ds-problemrow__text { white-space: normal; overflow: visible; }
 .ds-job-queue__problems .ds-problemrow__ways { grid-column: 2; justify-self: start; margin-inline-start: calc(var(--space-2) * -1); }
-/* The panel's own Dismiss lines its label up with the titles (icon + gap, less the ghost button's padding); one problem with its own buttons needs no second Dismiss. */
-.ds-job-queue__problems > .ds-btn { margin-inline-start: var(--space-4); }
-.ds-job-queue__problems[data-single]:has(.ds-problemrow[data-shown] .ds-problemrow__actions) > .ds-btn { display: none; }
+/* Details' label starts exactly under the title: its side padding equals the pull-back above. */
+.ds-job-queue__problems .ds-problemrow__ways > .ds-btn { padding-inline: var(--space-2); }
+/* The panel's own Dismiss is a ✕ in the block's top right corner, centred on the first title line (user 2026-12-11:
+   Details and Dismiss stacked as two loose text buttons read as doubled). One problem with its own buttons needs no ✕. */
+.ds-job-queue__dismiss.ds-iconbtn { position: absolute; top: calc(var(--space-3) + var(--space-1) + var(--lh-xs) / 2); right: 0; transform: translateY(-50%); color: var(--text-muted); }
+.ds-job-queue__problems[data-single]:has(.ds-problemrow[data-shown] .ds-problemrow__actions) > .ds-job-queue__dismiss { display: none; }

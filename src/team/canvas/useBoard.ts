@@ -38,18 +38,22 @@ function mergeById<T extends {id:string}>(base:readonly T[],local:readonly T[],r
   return merged;
 }
 
-/** A finished run's picture, as both open tabs would place it. */
-const placed=(item:Board["items"][number])=>{const {runId,assetId}=item as {runId?:string;assetId?:string};return runId&&assetId?`${runId}|${assetId}`:undefined;};
+/** A finished run's picture, as both open tabs would place it. A material drop makes one picture per run, but each tab
+ *  stitches and uploads its own copy (a new asset id), so a drop's result is known by its run alone (2026-12-11: a
+ *  board open in two tabs landed every drop twice). */
+const placed=(item:Board["items"][number],dropRuns:ReadonlySet<string>)=>{const {runId,assetId}=item as {runId?:string;assetId?:string};return runId&&assetId?(dropRuns.has(runId)?runId:`${runId}|${assetId}`):undefined;};
+/** The runs that are material drops: each has its record on the picture it was dropped on. */
+const dropRunsOf=(...boards:Board[])=>new Set(boards.flatMap(board=>board.items.flatMap(item=>Object.keys((item as {drops?:Record<string,unknown>}).drops??{}))));
 
 /** Merge concurrent server edits into unsaved local edits while preserving local deletions and undo history.
  *  Both tabs place a finished run's result on their own; the copy this tab added is dropped for the server's (its wires
  *  follow), so a result never lands twice. */
 export function mergeBoards(base:Board,localBoard:Board,remote:Board):Board{
   const baseIds=new Set(base.items.map(item=>item.id)),remoteIds=new Set(remote.items.map(item=>item.id));
-  const remoteNew=new Map<string,string>();
-  for(const item of remote.items){const key=placed(item);if(key&&!baseIds.has(item.id))remoteNew.set(key,item.id);}
+  const remoteNew=new Map<string,string>(),dropRuns=dropRunsOf(base,localBoard,remote);
+  for(const item of remote.items){const key=placed(item,dropRuns);if(key&&!baseIds.has(item.id))remoteNew.set(key,item.id);}
   const same=new Map<string,string>();
-  for(const item of localBoard.items){const key=placed(item),twin=key&&remoteNew.get(key);if(twin&&!baseIds.has(item.id)&&!remoteIds.has(item.id))same.set(item.id,twin);}
+  for(const item of localBoard.items){const key=placed(item,dropRuns),twin=key&&remoteNew.get(key);if(twin&&!baseIds.has(item.id)&&!remoteIds.has(item.id))same.set(item.id,twin);}
   const local=same.size?{...localBoard,items:localBoard.items.filter(item=>!same.has(item.id)),edges:localBoard.edges.map(edge=>({...edge,from:same.get(edge.from)??edge.from,to:same.get(edge.to)??edge.to}))}:localBoard;
   const items=mergeById(base.items,local.items,remote.items);
   const present=new Set(items.map(item=>item.id)),pairs=new Set<string>();

@@ -98,6 +98,9 @@ export function maskBounds(
   return x1 < 0 ? undefined : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
 }
 
+/** A hard edge's anti-aliasing width in px (hardEdge): wide enough to hide stair steps, too narrow to glow. */
+export const HARD_EDGE_FEATHER = 2;
+
 export function seamlessEdgeParams(bounds: { w: number; h: number }, imageWidth: number, imageHeight: number) {
   const coreGrow = Math.max(2, Math.min(5, Math.round(0.0025 * Math.max(imageWidth, imageHeight))));
   const feather = Math.max(10, Math.min(32, Math.round(Math.min(bounds.w, bounds.h) * 0.06)));
@@ -506,6 +509,10 @@ export function seamlessCompositePixels(o: {
   guide?: boolean;
   /** Laplacian pyramid levels for blend mode (0 disables multi-band pyramid and uses linear alpha blend). */
   pyramidLevels?: number;
+  /** The mask's outline is a real edge (a material ends at its part): keep coreGrow, fade over HARD_EDGE_FEATHER px
+   *  and blend linearly, so nothing of the new material glows into the neighbour (user 2026-12-11: denim haze on the
+   *  shoe tongue and the chair's backrest, up to 32 px outward feather plus the pyramid's low bands). */
+  hardEdge?: boolean;
 }): { rgba: Uint8ClampedArray; alpha: Uint8ClampedArray; bounds?: CompositeBox } {
   const { generated, original, mask, width, height, mode } = o;
   const total = width * height;
@@ -518,6 +525,7 @@ export function seamlessCompositePixels(o: {
   const fullW = o.fullWidth ?? width;
   const fullH = o.fullHeight ?? height;
   const params = seamlessEdgeParams(bounds, fullW, fullH);
+  if (o.hardEdge) params.feather = HARD_EDGE_FEATHER;
   const dist = edt2d(mask, width, height);
   let alpha = buildOutwardAlpha(dist, width, height, {
     coreGrow: params.coreGrow,
@@ -563,7 +571,7 @@ export function seamlessCompositePixels(o: {
       for (let i = 0; i < total; i++) clipped[i] = Math.round((alpha[i] * original[i * 4 + 3]) / 255);
       alpha = clipped;
     }
-    const levels = o.pyramidLevels ?? (width >= 32 && height >= 32 && total <= 1_500_000 ? (o.guide ? 2 : 4) : 0);
+    const levels = o.pyramidLevels ?? (o.hardEdge ? 0 : width >= 32 && height >= 32 && total <= 1_500_000 ? (o.guide ? 2 : 4) : 0);
     if (levels >= 2) {
       const blended = laplacianPyramidBlend(original, corrected, alpha, width, height, levels);
       if (hasTransparency) {

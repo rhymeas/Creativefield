@@ -69,10 +69,15 @@ type Point={target:string;u:number;v:number;map:PartMap};
 export const preciseHolds=(map:PartMap,lit:number,u:number,v:number)=>partsAt(map,u,v,0).includes(lit);
 const title=(text:string)=>text.charAt(0).toUpperCase()+text.slice(1);
 
-export function useMaterialDrop({board,change,ready,workers,call,workspaceId,projectId,boardId,onError}:{
+export function useMaterialDrop({board,change,ready,workers,call,workspaceId,projectId,boardId,onError,shownSrc}:{
   board:Board|undefined;change:(update:(board:Board)=>Board,record?:boolean)=>void;ready:readonly CapabilityManifestV2[];workers:Worker[];
   call:Call;workspaceId:string;projectId:string;boardId:string;onError:(message:string)=>void;
+  /** The address the board shows a picture at, `width` wide on the board: a result is decoded at that address before it
+   *  lands, so its placeholder never gives way to an empty frame (2026-12-11: the original was decoded, the board drew a
+   *  smaller copy and blinked). */
+  shownSrc?:(assetId:string,width:number)=>string;
 }){
+  const shown=(assetId:string,width:number)=>shownSrc?shownSrc(assetId,width):assetUrl(workspaceId,assetId);
   const context:DropContext=useMemo(()=>({call,workspaceId,projectId,threadId:boardId,ready,workers}),[call,workspaceId,projectId,boardId,ready,workers]);
   /** Rule 26: material drop needs part map + edit model; instant swatch recolour needs only the part map. */
   const canParts=!!dropRoute("parts",ready,workers);
@@ -334,11 +339,14 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
       if(outcome.state==="failed"&&!stopped.current.has(id))onError(outcome.error);
       change(b=>unmarkDrop(b,ownerId,runId),false);return undefined;
     }
-    await preDecodeImage(assetUrl(workspaceId,outcome.stitched));
+    const landsOn=boardRef.current?itemById(boardRef.current,ownerId):undefined;
+    await preDecodeImage(shown(outcome.stitched,lockedSpot?.w??(isMedia(landsOn)?landsOn.w:600)));
     change(b=>{
       const owner=itemById(b,ownerId);
       if(!isMedia(owner))return b;
       const base=unmarkDrop(b,ownerId,runId);
+      /* Another tab on this board finished the same drop first: its result is here, nothing lands twice. */
+      if(base.items.some(item=>isMedia(item)&&item.runId===runId))return base;
       const next=lockedSpot&&!base.spots?.[runId]?{...base,spots:{...base.spots,[runId]:{x:lockedSpot.x,y:lockedSpot.y}}}:base;
       return placeResults(next,[{runId,blockId:ownerId,assetId:outcome.stitched,kind:"image",aspect:owner.w/owner.h,size:lockedSpot?{w:lockedSpot.w,h:lockedSpot.h}:{w:owner.w,h:owner.h},name:label}]);
     },false);
@@ -412,7 +420,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
         if(!stopped.current.has(id)&&done.state==="failed")onError(done.error||"The material drop did not finish.");
         made=!stopped.current.has(id)&&done.state==="succeeded"?done.output_ids[0]:undefined;
         if(made){
-          await preDecodeImage(assetUrl(workspaceId,made));
+          await preDecodeImage(shown(made,lockedSpot?.w??owner.w));
           change(b=>{
             const current=itemById(b,owner.id);
             if(!isMedia(current))return b;

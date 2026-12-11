@@ -8,8 +8,8 @@
  *  them on it (2026-12-02); the tray's own tiles are never saved again as new materials.
  *  Shown only when there are materials, one is being saved, or a picture is being carried (rule 26).
  *  The same tray is a quick-access box (`TrayShelf`, boxes the person makes): any pictures and clips, renamed or
- *  deleted from a right-click on its name. Trays are always open, a row of tiles after their name (user 2026-12-10:
- *  the folded look of 2026-12-09 was taken back). */
+ *  deleted from a right-click on its name. A tray is a row of tiles after its name; a click on the name folds it to
+ *  the name and its count and opens it again (user 2026-12-11), kept on this computer (`cf.foldedTrays`). */
 import {useState,type DragEvent,type MouseEvent,type ReactNode} from "react";
 import {ChevronLeft,Folder,Plus,X} from "lucide-react";
 import {ContextMenu,IconButton,MediaViewer,Meta,Tooltip} from "./components";
@@ -36,6 +36,15 @@ export function reorderIds(ids:readonly string[],moving:string,target:string,aft
   return [...rest.slice(0,at),moving,...rest.slice(at)];
 }
 
+/** The trays folded on this computer, by tray id (or name). */
+const FOLDED_KEY="cf.foldedTrays";
+export function foldedTrays():Set<string>{
+  try{const list=JSON.parse(localStorage.getItem(FOLDED_KEY)??"[]");return new Set(Array.isArray(list)?list.filter((k):k is string=>typeof k==="string"):[]);}catch{return new Set();}
+}
+export function rememberFold(key:string,folded:boolean){
+  try{const set=foldedTrays();if(folded)set.add(key);else set.delete(key);localStorage.setItem(FOLDED_KEY,JSON.stringify([...set]));}catch{/* no storage: folded for this visit only */}
+}
+
 type Menu={x:number;y:number;ids:string[]};
 /** Where a tile carried along the tray would land: before or after a tile, or into a folder. */
 type Landing={tile:string;after:boolean}|{folder:string};
@@ -59,6 +68,8 @@ export function MaterialTray({items,label="Materials",trayId,keepEmpty=false,dro
   const [over,setOver]=useState(false),[open,setOpen]=useState<string|null>(null),[picked,setPicked]=useState<string[]>([]);
   const [menu,setMenu]=useState<Menu|null>(null),[naming,setNaming]=useState<Naming|null>(nameFirst?{kind:"tray"}:null),[viewing,setViewing]=useState<MaterialTile|null>(null);
   const [trayMenu,setTrayMenu]=useState<{x:number;y:number}|null>(null);
+  const foldKey=trayId??label,[folded,setFolded]=useState(()=>foldedTrays().has(foldKey));
+  const fold=()=>setFolded(was=>{rememberFold(foldKey,!was);return !was;});
   /* A tile of this tray being carried, and where it would land. */
   const [carried,setCarried]=useState<string|null>(null),[landing,setLanding]=useState<Landing|null>(null);
   const accepts=!!(onDropAsset||onDropFiles);
@@ -105,15 +116,16 @@ export function MaterialTray({items,label="Materials",trayId,keepEmpty=false,dro
   const half=(event:DragEvent<HTMLElement>)=>{const r=event.currentTarget.getBoundingClientRect();return event.clientX>r.left+r.width/2;};
   const namingValue=naming?.kind==="material"?items.find(item=>item.id===naming.id)?.name??"":naming?.kind==="rename-folder"?naming.folder:naming?.kind==="tray"?label:"New folder";
   const trayItems=[...(onRenameTray?[{id:"rename-tray",label:"Rename box",onSelect:()=>setNaming({kind:"tray"})}]:[]),...(onDeleteTray?[{id:"delete-tray",label:"Delete box",danger:true,onSelect:onDeleteTray}]:[])];
-  /* Its name; a box's name opens Rename and Delete on a right-click. */
-  const head=<span className="ds-mtray__label" onContextMenu={event=>{if(!trayItems.length)return;event.preventDefault();setTrayMenu({x:event.clientX,y:event.clientY});}}>
-    <Meta>{receiving||over?dropLabel:label}</Meta></span>;
+  /* Its name folds and opens the tray; a box's name opens Rename and Delete on a right-click. */
+  const head=<button type="button" className="ds-mtray__label" aria-expanded={!folded} title={folded?`Show ${label}`:`Fold ${label}`} onClick={fold}
+    onContextMenu={event=>{if(!trayItems.length)return;event.preventDefault();setTrayMenu({x:event.clientX,y:event.clientY});}}>
+    <Meta parts={receiving||over?[dropLabel]:[label,folded&&items.length>0&&String(items.length)]}/></button>;
   return <div className="ds-mtray" role="list" aria-label={label} data-tray={trayId} data-receiving={receiving||over||undefined}
     onDragOver={dragOver} onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setOver(false);}} onDrop={drop}>
     {naming?<span className="ds-mtray__name"><RenameInput value={namingValue} label={naming.kind==="material"?"Material name":naming.kind==="tray"?"Box name":"Folder name"} onDone={named}/></span>
       :inFolder?<button type="button" className="ds-mtray__back" onClick={()=>setOpen(null)} onDoubleClick={()=>onMove&&setNaming({kind:"rename-folder",folder:open!})} title="Back to all materials · double-click to rename the folder"><ChevronLeft size={12} aria-hidden/>{open}</button>
       :head}
-    {Array.from({length:saving},(_,i)=><div key={`saving-${i}`} role="listitem" className="ds-mtray__tile ds-mtray__stack" aria-label="Saving a material"><span/><span/><span/></div>)}
+    {!folded&&<>{Array.from({length:saving},(_,i)=><div key={`saving-${i}`} role="listitem" className="ds-mtray__tile ds-mtray__stack" aria-label="Saving a material"><span/><span/><span/></div>)}
     {/* A folder is a small stack of its own pictures; its name shows in a tag above on hover. */}
     {view.folders.map(folder=><Tooltip key={folder.name} above content={folder.name}><button type="button" role="listitem" className="ds-mtray__tile ds-mtray__folder" data-count={folder.srcs.length} aria-label={`Folder ${folder.name}, ${folder.count} materials`}
       data-landing={landing&&"folder" in landing&&landing.folder===folder.name?"into":undefined} onDragOver={event=>landOn(event,{folder:folder.name})}
@@ -125,7 +137,7 @@ export function MaterialTray({items,label="Materials",trayId,keepEmpty=false,dro
       onDragStart={event=>{event.dataTransfer.setData("application/json",item.dragData);event.dataTransfer.effectAllowed="copyMove";setCarried(item.id);}}
       onDragEnd={()=>{setCarried(null);setLanding(null);}} onDragOver={event=>landOn(event,{tile:item.id,after:half(event)})}>
       <Thumb tile={item}/>
-      {onRemove&&<button type="button" className="ds-mtray__remove" draggable={false} aria-label={`Remove ${item.name} from ${label}`} title={`Remove ${item.name} from ${label}`} onMouseDown={event=>event.stopPropagation()} onClick={event=>{event.stopPropagation();onRemove(item.id);}}><X size={10} aria-hidden/></button>}</div></Tooltip>)}
+      {onRemove&&<button type="button" className="ds-mtray__remove" draggable={false} aria-label={`Remove ${item.name} from ${label}`} title={`Remove ${item.name} from ${label}`} onMouseDown={event=>event.stopPropagation()} onClick={event=>{event.stopPropagation();onRemove(item.id);}}><X size={10} aria-hidden/></button>}</div></Tooltip>)}</>}
     {menu&&<ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.ids)} onClose={()=>setMenu(null)}/>}
     {trayMenu&&<ContextMenu x={trayMenu.x} y={trayMenu.y} items={trayItems} onClose={()=>setTrayMenu(null)}/>}
     {viewing&&<MediaViewer open src={viewing.fullSrc??viewing.src} name={viewing.name} mediaType={viewing.video?"video":"image"} onClose={()=>setViewing(null)}/>}

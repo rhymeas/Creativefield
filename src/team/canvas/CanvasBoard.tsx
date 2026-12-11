@@ -105,7 +105,10 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
   /* Keyframes node: Studio's Keyframes pipeline on the canvas (useKeyframeNode.ts). */
   const keyframeNode=useKeyframeNode({board,change,place,call,workspaceId:workspace.id,projectId:project.id,workers,onError:message=>setError(message)});
   /* Material drop: carry a picture or a file onto a part of another picture (useMaterialDrop.tsx). */
-  const drop=useMaterialDrop({board,change,ready,workers,call,workspaceId:workspace.id,projectId:project.id,boardId,onError:message=>setError(message)});
+  /* The board's zoom when a drop's result lands, so the result is decoded at the copy the board will draw. */
+  const zoomRef=useRef(1);
+  const drop=useMaterialDrop({board,change,ready,workers,call,workspaceId:workspace.id,projectId:project.id,boardId,onError:message=>setError(message),
+    shownSrc:(assetId,width)=>pictureSrc(assetUrl(workspace.id,assetId),width*zoomRef.current,window.devicePixelRatio||1)});
   activeDropRunsRef.current=useMemo(()=>new Set(drop.waiting.map(w=>w.runId).filter((id):id is string=>!!id)),[drop.waiting]);
   /* A board that opens has the pictures in view read (nearest the middle first, up to 8), so a material carried later lights its part at once. */
   useEffect(()=>{if(!drop.canParts||!board)return;const t=setTimeout(()=>drop.prime(picturesInView(centre()).slice(0,8)),400);return()=>clearTimeout(t);},[drop.canParts,boardId,!!board]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -152,6 +155,7 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
   const url=(item:MediaItem)=>assetUrl(workspace.id,item.assetId);
   const size=()=>({w:stage.current?.clientWidth||stageSize.w||1200,h:stage.current?.clientHeight||stageSize.h||800});
   const effectiveView=useMemo(()=>!fitted.current&&board?.items.length?fitView(bounds(board.items),stageSize):view,[board,stageSize,view]);
+  zoomRef.current=effectiveView.zoom;
   const centre=()=>toWorld(view,{x:size().w/2,y:size().h/2});
 
   /* When Canvas stays mounted via Keep-Alive, re-check FotoField return tickets whenever the user navigates back here. */

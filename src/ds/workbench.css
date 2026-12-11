@@ -489,7 +489,8 @@ img.ds-wb-media[data-loaded] { opacity: 1; }
 /* A picture is being carried, or dragged in from the Library or desktop: the tray is a drop place. */
 .ds-mtray[data-receiving] { box-shadow: 0 0 0 1px var(--accent); background: var(--surface-tool); }
 .ds-mtray[data-receiving] .ds-mtray__label .ds-meta { color: var(--accent); }
-.ds-mtray__label { display: inline-flex; flex: none; }
+.ds-mtray__label { display: inline-flex; flex: none; padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+.ds-mtray__label:hover .ds-meta { color: var(--text-secondary); }
 .ds-mtray__tile video { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
 /* The row of trays and boxes in a board's corner; more rows grow upward. On hover a small box with a + eases out
    above the first tray's title (user 2026-12-10); its padding keeps the pointer on the shelf on the way up. */

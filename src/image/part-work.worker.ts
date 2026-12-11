@@ -19,7 +19,7 @@ export type PartWorkAsk=
   |{kind:"decode";id:number;blob:Blob}
   |{kind:"allowMask";id:number;binary:Uint8Array;width:number;height:number;fullWidth:number;fullHeight:number}
   |{kind:"seamlessTile";id:number;rgba:Uint8ClampedArray;width:number;height:number}
-  |{kind:"seamlessComposite";id:number;generated:Uint8ClampedArray;original:Uint8ClampedArray;mask:Uint8Array;width:number;height:number;fullWidth:number;fullHeight:number;cropEdges?:CropEdges;mode?:"blend"|"layer";guide?:boolean}
+  |{kind:"seamlessComposite";id:number;generated:Uint8ClampedArray;original:Uint8ClampedArray;mask:Uint8Array;width:number;height:number;fullWidth:number;fullHeight:number;cropEdges?:CropEdges;mode?:"blend"|"layer";guide?:boolean;hardEdge?:boolean}
   |{kind:"oklabRecolor";id:number;rgba:Uint8ClampedArray;maskRgba:Uint8ClampedArray;width:number;height:number;colorHex:string};
 export type PartWorkAnswer={id:number;first?:number;mask?:Blob;bestEntries?:Array<[number,number]>;masks?:Blob[];map?:PartMap;bytes?:Uint8ClampedArray;error?:string};
 
@@ -96,7 +96,7 @@ scope.onmessage=event=>{
     try{
       const composited=seamlessCompositePixels({
         generated:ask.generated,original:ask.original,mask:ask.mask,width:ask.width,height:ask.height,
-        fullWidth:ask.fullWidth,fullHeight:ask.fullHeight,cropEdges:ask.cropEdges,mode:ask.mode??"blend",guide:ask.guide,
+        fullWidth:ask.fullWidth,fullHeight:ask.fullHeight,cropEdges:ask.cropEdges,mode:ask.mode??"blend",guide:ask.guide,hardEdge:ask.hardEdge,
       });
       (scope.postMessage as (message:PartWorkAnswer,transfer:Transferable[])=>void)({id:ask.id,bytes:composited.rgba},[composited.rgba.buffer]);
     }catch(error){

@@ -7,8 +7,8 @@
 # latest full release, and the desktop updater's beta channel skips a prerelease named after another channel, so
 # this release is never offered as an app update. release.yml ignores v0.0.0-* tags.
 #
-# Windows links cudart64_13 / cublas64_13 dynamically and ships none of them: the engine's PyTorch (cu130) has
-# them in torch/lib, which concepts.py puts on the helper's PATH. ggml is linked statically, so each platform is
+# Windows links the CUDA runtime in and cublas64_13 / cublasLt64_13 dynamically, shipping neither: the engine's
+# PyTorch (cu130) has them in torch/lib, which concepts.py puts on the helper's PATH. ggml is linked statically, so each platform is
 # one file. Built for no particular processor (GGML_NATIVE=OFF): AVX2 on Windows, any Apple Silicon on the Mac.
 name: Build sam3serve
 on:
@@ -60,7 +60,7 @@ jobs:
         run: |
           cmake -S scripts/part-grid/sam3serve -B build -G Ninja `
             -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_CCACHE=OFF `
-            -DSAM3_CUDA=ON -DSAM3_BUILD_EXAMPLES=OFF `
+            -DSAM3_CUDA=ON -DSAM3_BUILD_EXAMPLES=OFF -DGGML_OPENMP=OFF `
             -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
             -DCMAKE_CUDA_COMPILER="$env:CUDA_PATH\bin\nvcc.exe" -DCUDAToolkit_ROOT="$env:CUDA_PATH" `
             -DCMAKE_CUDA_ARCHITECTURES="75-real;80-real;86-real;89-real;120-real;120-virtual"
@@ -74,10 +74,15 @@ jobs:
         run: |
           dumpbin /dependents out\sam3serve-windows-x64-cuda13.exe
           $deps = (dumpbin /dependents out\sam3serve-windows-x64-cuda13.exe) -join "`n"
-          if ($deps -match "ggml|msvcp140|vcruntime140") { throw "The helper must carry ggml and the C++ runtime inside itself." }
-          # The CUDA libraries it needs are exactly the ones PyTorch cu130 ships (torch/lib); nvcuda.dll comes with
-          # the graphics driver. The runner has no driver, so the helper is started on the Mac only.
-          if ($deps -notmatch "cudart64_13\.dll" -or $deps -notmatch "cublas64_13\.dll") { throw "The helper must use the CUDA 13 libraries." }
+          # Allowed: Windows itself, and the cuBLAS 13 libraries PyTorch cu130 ships in torch/lib (concepts.py puts
+          # that folder on the helper's PATH). The CUDA runtime is linked in; ggml, the C++ runtime and OpenMP must
+          # be too (GGML_OPENMP=OFF: ggml's own threads), because a fresh computer has no vcomp140 or msvcp140.
+          $names = [regex]::Matches($deps, "(?im)^\s+(\S+\.dll)\s*$") | ForEach-Object { $_.Groups[1].Value.ToLower() }
+          $allowed = "kernel32.dll","advapi32.dll","user32.dll","shell32.dll","ole32.dll","ws2_32.dll","bcrypt.dll","nvcuda.dll","cublas64_13.dll","cublaslt64_13.dll"
+          $extra = $names | Where-Object { $allowed -notcontains $_ -and $_ -notlike "api-ms-win-*" }
+          if ($extra) { throw "The helper needs libraries a fresh computer may not have: $($extra -join ', ')" }
+          if ($names -notcontains "cublas64_13.dll") { throw "The helper must use the CUDA 13 cuBLAS." }
+          # The runner has no graphics driver, so the helper is started on the Mac only.
           $global:LASTEXITCODE = 0
       - uses: actions/upload-artifact@v4
         with:
