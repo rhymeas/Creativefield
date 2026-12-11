@@ -7,6 +7,10 @@ import { readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
 const env = process.env;
+/* GitHub passes a secret that is not set as an empty value; electron-builder would read an empty CSC_LINK as a
+   certificate path ("… not a file", seen in the first v0.5.0 build). Empty means absent. */
+for (const key of ["CSC_LINK", "CSC_KEY_PASSWORD", "APPLE_ID", "APPLE_APP_SPECIFIC_PASSWORD", "APPLE_TEAM_ID", "AZURE_TENANT_ID",
+  "AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET", "AZURE_SIGNING_ENDPOINT", "AZURE_SIGNING_ACCOUNT", "AZURE_SIGNING_PROFILE"]) if (env[key] === "") delete env[key];
 const run = (cmd, args) => spawnSync(cmd, args, { stdio: "inherit", shell: process.platform === "win32" }).status ?? 1;
 const pages = path.join("release", "app-dist");
 
@@ -28,5 +32,11 @@ if (process.platform === "win32" && env.AZURE_SIGNING_ENDPOINT && env.AZURE_SIGN
   );
   console.log("[desktop-build] Windows signing: Azure Trusted Signing.");
 } else if (process.platform === "win32") console.log("[desktop-build] Windows signing: none (no signing settings). Windows will show its unknown-publisher warning.");
-if (process.platform === "darwin") console.log(env.CSC_LINK ? "[desktop-build] macOS signing: Developer ID, notarised when the Apple settings are present." : "[desktop-build] macOS signing: none.");
+if (process.platform === "darwin" && env.CSC_LINK) console.log("[desktop-build] macOS signing: Developer ID, notarised when the Apple settings are present.");
+else if (process.platform === "darwin") {
+  /* Apple Silicon runs no unsigned code: the free ad-hoc signature lets the app open (macOS shows its
+     unidentified-developer warning). The hardened runtime only matters for notarising, which needs a Developer ID. */
+  args.push("-c.mac.identity=-", "-c.mac.hardenedRuntime=false");
+  console.log("[desktop-build] macOS signing: ad-hoc only (no Developer ID). macOS will show its unidentified-developer warning.");
+}
 process.exit(run("npx", args));
