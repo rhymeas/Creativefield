@@ -158,7 +158,7 @@ The z-image-turbo-t2i graph is adapted from Comfy-Org/workflow_templates at e7cd
 
 Declared weight group: Z-Image Turbo diffusion model, Qwen 3 4B encoder and AE VAE. Source: https://huggingface.co/Comfy-Org/z_image_turbo
 
-- MiniMax H3 latent upscaler v1 (LBH-123-AI/Minimax_h3_latent_Upscaler, Apache-2.0): the Sharpen 2x stage of `h3-t2v`, `h3-i2v`, `h3-flf2v`, `minimax-h3-video`, `h3-effects` and `previs-to-video`; installed in the H3 ComfyUI models/latent_upscale_models, not bundled. https://huggingface.co/LBH-123-AI/Minimax_h3_latent_Upscaler
+- MiniMax H3 latent upscaler v1 (LBH-123-AI/Minimax_h3_latent_Upscaler, Apache-2.0): the Sharpen 2x stage of `h3-t2v`, `h3-i2v`, `h3-flf2v`, `minimax-h3-video`, `h3-effects`, `previs-to-video` and `hyperflow-h3-flash-i2v`; installed in the H3 ComfyUI models/latent_upscale_models (downloaded from the original repository by the setup), not bundled. https://huggingface.co/LBH-123-AI/Minimax_h3_latent_Upscaler
 
 ### Experimental OpenJutsu advanced swap
 

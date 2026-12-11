@@ -226,6 +226,8 @@ export async function modelTrialRoutes(app: FastifyInstance, pool: Pool, config:
     else store.step(record, "fail", {error: "Stopped by a restart. Try again continues where it stopped."});
   }
   store.save();
+  /* Closing the server waits for the last background write: a quick stop must not lose it or write into a deleted folder. */
+  app.addHook("onClose", async () => { await store.flushed(); });
 
   /* ---- routes (contract shared with the Models screen) ---- */
   app.get(`${base}/model-trials`, async request => {

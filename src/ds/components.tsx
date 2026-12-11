@@ -42,7 +42,7 @@ import { AlertCircle, MessageSquarePlus, Trash2, ArrowLeftRight, Repeat, Downloa
 
 import { ItemList, ListItem } from "./ItemList";
 import { RenameText } from "./Rename";
-import { ProblemDetails } from "./problem-details";
+import { ProblemWays } from "./problem-details";
 import { InfoDot } from "./InfoDot";
 import { FloatingRail } from "./floating-rail";
 const cx = (...c: Array<string | false | null | undefined>) => c.filter(Boolean).join(" ");
@@ -4348,9 +4348,7 @@ export function Notice({
           {title && <span className="ds-problemrow__title">{title}</span>}
           {!title && children && <span className="ds-problemrow__text">{children}</span>}
         </div>
-        {(children || details) && title && <ProblemDetails title={title} details={details} icon={<Icon size={16} className="ds-problemrow__icon" aria-hidden />} actions={actions}>{children}</ProblemDetails>}
-        {!title && details && <ProblemDetails title="Error details" details={details} />}
-        {actions && <div className="ds-problemrow__actions">{actions}</div>}
+        <ProblemWays title={title} details={details} icon={<Icon size={16} className="ds-problemrow__icon" aria-hidden />} actions={actions}>{children}</ProblemWays>
       </div>,
       slot,
     );

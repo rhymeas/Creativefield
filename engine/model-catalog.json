@@ -41,10 +41,10 @@
     {
       "id": "sound",
       "title": "Voices",
-      "summary": "Speech from text, in a voice you describe.",
+      "summary": "Speech from text.",
       "workflows": {
-        "S": ["chatterbox-tts", "qwen3-tts-voice-design"],
-        "A": ["chatterbox-tts", "qwen3-tts-voice-design"],
+        "S": ["chatterbox-tts"],
+        "A": ["chatterbox-tts"],
         "B": ["chatterbox-tts"]
       }
     }

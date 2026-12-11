@@ -67,6 +67,12 @@
 .ds-job-queue__problems { display: grid; gap: var(--space-2); justify-items: start; padding: var(--space-3) var(--space-2); border-bottom: 1px solid var(--line-hairline); }
 .ds-job-queue__problems[data-empty] { display: none; }
 .ds-job-queue__problems .ds-problemslot { width: 100%; gap: var(--space-3); }
-.ds-job-queue__problems .ds-problemrow { flex-wrap: wrap; align-items: center; }
-.ds-job-queue__problems .ds-problemrow__body { flex-basis: calc(100% - var(--space-6)); flex-wrap: wrap; }
-.ds-job-queue__problems .ds-problemrow__text { white-space: normal; }
+/* A row: the icon beside the title, the ways out (Details, the problem's own buttons) on the line under the title. */
+.ds-job-queue__problems .ds-problemrow { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-2); row-gap: var(--space-1); align-items: center; }
+.ds-job-queue__problems .ds-problemrow:not([data-shown]) { display: none; }
+.ds-job-queue__problems .ds-problemrow__body { flex-wrap: wrap; }
+.ds-job-queue__problems .ds-problemrow__title, .ds-job-queue__problems .ds-problemrow__text { white-space: normal; overflow: visible; }
+.ds-job-queue__problems .ds-problemrow__ways { grid-column: 2; justify-self: start; margin-inline-start: calc(var(--space-2) * -1); }
+/* The panel's own Dismiss lines its label up with the titles (icon + gap, less the ghost button's padding); one problem with its own buttons needs no second Dismiss. */
+.ds-job-queue__problems > .ds-btn { margin-inline-start: var(--space-4); }
+.ds-job-queue__problems[data-single]:has(.ds-problemrow[data-shown] .ds-problemrow__actions) > .ds-btn { display: none; }

@@ -10,7 +10,7 @@ import speechPlaybackFixture from "./fixtures/speech-playback.json";
 import type {SpeechPlayback} from "../capabilities/speech-playback";
 import { DockStack } from "./DockStack";
 import {ModelStage} from "./ModelStage";
-import {JobQueueMenu} from "./JobQueueMenu";
+import {JobsWithProblem} from "./showcase-problems";
 import {CropHandles} from "./CropHandles";
 import {MeshDemo,QuadDemo,TransformDemo} from "./showcase-transform"; import {DurationDemo,ModelSelectDemo} from "./showcase-studio";
 import {KeyframeOptions,KeyframeSegment,KeyframeStrip,PanelCrumb} from "./KeyframeStrip";
@@ -369,7 +369,7 @@ export default function Showcase() {
       </Section>
 
       <Section title="Navigation">
-        <JobQueueMenu items={[{id:"install",title:"MOSS-Image",status:"File 2 of 3 · 6.0 of 12.0 GB · about 2 min left",progress:.5,selectable:false,cancellable:true},{id:"shot",title:"TRELLIS.2 · Take 5",status:"Running · 1 min",progress:.75,cancellable:true},{id:"edit",title:"TRELLIS.2 · Take 6",status:"Queued · 1 min",cancellable:true}]} onCancel={async()=>{}} onRefresh={()=>{}} onSelect={()=>{}} onAll={()=>{}}/>
+        <JobsWithProblem/>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <a className="ds-navlink" href="#ds">Inactive</a>
           <a className="ds-navlink" aria-current="page" href="#ds">Active</a>

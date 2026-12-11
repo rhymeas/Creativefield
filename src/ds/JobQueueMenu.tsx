@@ -56,9 +56,9 @@ export function JobQueueMenu({items,total=items.length,loading=false,error=false
       {/* One line: the count, and the way to every run. The feed is live, so there is no Refresh. */}
       <header className="ds-job-queue__head"><strong>Jobs</strong>{!!total&&<span className="ds-job-queue__count">{total>99?"99+":total}</span>}
         <button type="button" className="ds-job-queue__all" onClick={()=>{close();onAll();}}>All runs <ArrowUpRight size={14}/></button></header>
-      <div className="ds-job-queue__problems" data-empty={problems.count===0||undefined}>
+      <div className="ds-job-queue__problems" data-empty={problems.count===0||undefined} data-single={problems.count===1||undefined}>
         <div className="ds-problemslot" ref={problems.slotRef}/>
-        <Button variant="ghost" onClick={problems.dismiss}>Dismiss</Button>
+        <Button variant="ghost" onClick={problems.dismiss}>{problems.count>1?"Dismiss all":"Dismiss"}</Button>
       </div>
       {error?<Notice tone="danger" inline title="Could not update jobs" actions={<Button variant="secondary" onClick={onRefresh}>Try again</Button>}>Try again to check their status.</Notice>:items.length?<div className="ds-job-queue__list">{items.map(item=>{
         const stopping=!!cancelling[item.id],measured=item.progress!=null&&Number.isFinite(item.progress)?Math.max(0,Math.min(1,item.progress)):undefined;

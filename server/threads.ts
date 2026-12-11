@@ -15,12 +15,17 @@ const title=z.string().transform(value=>value.trim().slice(0,120).trim()).refine
 
 /** Called inside the run-admission transaction, after the run is inserted: files the run under its thread.
  *  A thread from another workspace or project, or an archived one, throws and rolls the run back. */
-export async function linkThread<T extends {id:string;project_id:string}>(client:PoolClient,workspaceId:string,threadId:string|undefined,run:T):Promise<T&{thread_id?:string}>{
+export async function linkThread<T extends {id:string;project_id:string;created_by?:string}>(client:PoolClient,workspaceId:string,threadId:string|undefined,run:T):Promise<T&{thread_id?:string}>{
   if(!threadId)return run;
-  const thread=(await client.query("SELECT project_id,archived_at FROM threads WHERE workspace_id=$1 AND id=$2 FOR UPDATE",[workspaceId,threadId])).rows[0];
+  const thread=(await client.query("SELECT project_id,archived_at,kind,created_by FROM threads WHERE workspace_id=$1 AND id=$2 FOR UPDATE",[workspaceId,threadId])).rows[0];
   if(!thread)throw new HttpError(400,"That chat does not exist in this workspace.");
-  if(thread.archived_at)throw new HttpError(400,"That chat is archived. Start a new one or restore it first.");
-  if(thread.project_id!==run.project_id)throw new HttpError(400,"That chat belongs to a different project.");
+  /* A board is a thread too. Making something on a board that was archived while it stayed open brings it back
+     (user 2026-12-10: "The canvas could not do that" on an open board archived elsewhere); a chat still refuses. */
+  const what=thread.kind==="board"?"board":"chat";
+  /* Only the board's own maker brings it back, the same person PATCH lets un-archive it; anyone else is refused. */
+  if(thread.archived_at&&(what==="chat"||!run.created_by||run.created_by!==thread.created_by))throw new HttpError(400,`That ${what} is archived. ${what==="board"?"Open another board":"Start a new one"} or restore it first.`);
+  if(thread.project_id!==run.project_id)throw new HttpError(400,`That ${what} belongs to a different project.`);
+  if(thread.archived_at)await client.query("UPDATE threads SET archived_at=NULL WHERE workspace_id=$1 AND id=$2",[workspaceId,threadId]);
   await client.query("UPDATE runs SET thread_id=$3 WHERE workspace_id=$1 AND id=$2",[workspaceId,run.id,threadId]);
   await client.query("UPDATE threads SET updated_at=now() WHERE workspace_id=$1 AND id=$2",[workspaceId,threadId]);
   return {...run,thread_id:threadId};

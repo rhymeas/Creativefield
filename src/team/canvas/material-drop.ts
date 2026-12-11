@@ -20,6 +20,7 @@ import {waitForRun} from "./subject";
 import {guideFromUrl,guideKeyOf,partAlpha,partBox,partPixels,type PartMap} from "../../image/part-map";
 import type {BakedPartMap} from "../../image/part-bake";
 import {splitByValue} from "../../image/part-split";
+import {snapEdge} from "../../image/part-edge";
 /** The picture at 1024, where the value layer finds thin lines (seams) for a 512 part map (part-lines.ts). */
 const detailOf=async(url:string)=>{const rgba=await guideFromUrl(url,1024);return rgba?{rgba,size:1024}:undefined;};
 import {pictureFeatures} from "../../image/part-edges";
@@ -235,6 +236,7 @@ export function partMaskUrl(key:string,map:PartMap,part:number,onReady?:()=>void
   return undefined;
 }
 
+const pixelsOf=(source:ImageBitmap)=>{const c=new OffscreenCanvas(source.width,source.height).getContext("2d",{willReadFrequently:true})!;c.drawImage(source,0,0);return c.getImageData(0,0,source.width,source.height).data;};
 const pngFile=async(canvas:OffscreenCanvas,name:string)=>new File([await canvas.convertToBlob({type:"image/png"})],name,{type:"image/png"});
 const upload=(context:DropContext,file:File,kind:"image"|"mask")=>uploadAsset(context.call,context.workspaceId,context.projectId,file,{kind,intermediate:true}).then(asset=>asset.id);
 /* Each upload is made once per session: the source as a fresh PNG (the masked edit checks it is the exact picture the
@@ -285,8 +287,11 @@ export async function prepareDrop(context:DropContext,sourceAssetId:string,map:P
       const small=new OffscreenCanvas(map.size,map.size);small.getContext("2d")!.putImageData(new ImageData(partPixels(map,part),map.size,map.size),0,0);
       const full=new OffscreenCanvas(source.width,source.height),fc=full.getContext("2d",{willReadFrequently:true})!;fc.imageSmoothingQuality="high";fc.drawImage(small,0,0,source.width,source.height);
       const fullPixels=fc.getImageData(0,0,source.width,source.height),totalFull=source.width*source.height;
+      /* The part's edge laid onto the picture's own edges at full size (part-edge.ts), so the material stops at the seam. */
+      for(let i=0;i<totalFull;i++)fullPixels.data[i*4+3]=fullPixels.data[i*4]>=128?255:0;
+      snapEdge(fullPixels.data,pixelsOf(source),source.width,source.height);
       const binary=new Uint8Array(totalFull);
-      for(let i=0;i<totalFull;i++)binary[i]=fullPixels.data[i*4]>=128?1:0;
+      for(let i=0;i<totalFull;i++){const on=fullPixels.data[i*4+3]>127;binary[i]=on?1:0;fullPixels.data[i*4]=fullPixels.data[i*4+1]=fullPixels.data[i*4+2]=on?255:0;fullPixels.data[i*4+3]=255;}
 
       const area=maskBox(fullPixels.data,source.width,source.height),box=area&&cropFor(area,source.width,source.height);
       const patchBox=box??{x:0,y:0,w:source.width,h:source.height};
@@ -423,7 +428,7 @@ export async function applySwatchToPart(context:DropContext,sourceAssetId:string
     const canvas=new OffscreenCanvas(w,h),ctx=canvas.getContext("2d",{willReadFrequently:true})!;
     ctx.drawImage(source,0,0);
     const img=ctx.getImageData(0,0,w,h);
-    const {rgba:maskRgba}=partAlpha(map,part,w,h);
+    const {rgba:maskRgba}=partAlpha(map,part,w,h);snapEdge(maskRgba,img.data,w,h);
     const recolored=await workRecolorPartOklab(img.data,maskRgba,w,h,colorHex);
     ctx.putImageData(new ImageData(new Uint8ClampedArray(recolored),w,h),0,0);
     return upload(context,await pngFile(canvas,`swatch-${colorHex.replace("#","")}.png`),"image");

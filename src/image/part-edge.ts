@@ -7,6 +7,7 @@
  *  between them is flooded from both sides, lowest picture contrast first, so the two floods meet on the strongest edge
  *  in the band: a panel seam, a contrast step, a thin dark line. Where the band holds no edge the flood meets about where
  *  the mask was. Runs in a band of a few pixels, so it costs a few milliseconds per part. */
+import {partShape,type PartMap} from "./part-map";
 
 /** Band half-width in picture pixels, from the picture's longer side: SAM's 256 grid on a 1440 px picture is about 6 px. */
 export function edgeBand(width:number,height:number):number{
@@ -100,3 +101,22 @@ export function snapEdge(rgba:Uint8ClampedArray,picture:ArrayLike<number>,width:
 export const EDGE={noise:32,maxChange:0.2};
 const NEIGHBOURS:readonly [number,number][]=[[1,0],[-1,0],[0,1],[0,-1]];
 function countInside(rgba:Uint8ClampedArray):number{let area=0;for(let i=3;i<rgba.length;i+=4)if(rgba[i]>127)area++;return area;}
+
+/* One snapped shape per part and map, like partShape's own cache. */
+const snapped=new WeakMap<PartMap,Map<number,Uint8Array>>();
+/** A part's shape (part-map.ts partShape, 1 inside) laid onto the edges of the map's own guide picture, at the map's size:
+ *  for what is drawn from the square map, like the canvas's lit part (part-mask-draw.ts). The guide is the picture
+ *  stretched to the square, where edges stay edges. Without a guide of the map's size, the shape as it is. */
+export function snappedShape(map:PartMap,part:number):Uint8Array{
+  const shape=partShape(map,part),{size,guide}=map;
+  if(!guide||guide.length!==size*size*4)return shape;
+  let parts=snapped.get(map);if(!parts){parts=new Map();snapped.set(map,parts);}
+  let out=parts.get(part);
+  if(!out){
+    const rgba=new Uint8ClampedArray(size*size*4);for(let i=0;i<shape.length;i++)if(shape[i])rgba[i*4+3]=255;
+    snapEdge(rgba,guide,size,size,edgeBand(size,size));
+    out=new Uint8Array(size*size);for(let i=0;i<out.length;i++)out[i]=rgba[i*4+3]>127?1:0;
+    parts.set(part,out);
+  }
+  return out;
+}

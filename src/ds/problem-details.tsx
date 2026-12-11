@@ -9,3 +9,11 @@ export function ProblemDetails({title,details,icon,actions,children}:{title:stri
   const [open,setOpen]=useState(false);
   return <><Button variant="ghost" onClick={()=>setOpen(true)}>Details</Button><Dialog open={open} title={title} icon={icon} className="ds-dialog--message" onClose={()=>setOpen(false)} footer={actions}>{children && <p className="ds-dialog__text">{children}</p>}{details && <CodeLine copyLabel="Copy details">{details}</CodeLine>}</Dialog></>;
 }
+
+/** A problem row's ways out in one group: Details (when there is more to read) and the problem's own buttons. Beside
+ *  the title in the problem bar, on their own line under it in the jobs dropdown (job-queue.css). */
+export function ProblemWays({title,details,icon,actions,children}:{title?:string;details?:string;icon?:ReactNode;actions?:ReactNode;children?:ReactNode}) {
+  const more=title?!!(children||details):!!details;
+  if(!more&&!actions)return null;
+  return <div className="ds-problemrow__ways">{more&&<ProblemDetails title={title??"Error details"} details={details} icon={title?icon:undefined} actions={title?actions:undefined}>{title?children:undefined}</ProblemDetails>}{actions&&<div className="ds-problemrow__actions">{actions}</div>}</div>;
+}
