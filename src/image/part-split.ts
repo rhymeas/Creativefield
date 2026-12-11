@@ -13,6 +13,7 @@
  *  at most 24 (the packed picture's three colour channels). */
 import type {PartMap} from "./part-map";
 import {linePixels,linesAt} from "./part-lines";
+import {dropRagged} from "./part-ragged";
 
 export const SPLIT={
   /** Parts larger than this share of the picture are the object or the background: never split. */
@@ -165,11 +166,18 @@ function onceFor<T extends Float32Array|Uint8Array>(owner:ArrayLike<number>,key:
   return value;
 }
 /** The map with every part that splits by value, colour or lines given its pieces as parts of their own (a new map; the
- *  input is not changed). Needs the map's photo guide; `detail` is the same picture at more pixels (a 1024 guide for a 512
- *  map), where thin lines are found. Without a guide, or with nothing to split, the same map comes back. */
+ *  input is not changed), and without torn pieces that lie inside a clean part (part-ragged.ts). Needs the map's photo
+ *  guide to split; `detail` is the same picture at more pixels (a 1024 guide for a 512 map), where thin lines are found. */
 export function splitByValue(map:PartMap,detail?:{rgba:ArrayLike<number>;size:number}):PartMap{
-  const {size,guide}=map;if(!guide||guide.length!==size*size*4||!map.count)return map;
-  const lab=onceFor(guide,`lab${size}`,()=>blurLab(labPixels(guide,size*size),size)),boxes=boxesOf(map),zone=new Int32Array(size*size);
+  const {size,guide}=map,{split,pieces}=splitOnly(map,detail);
+  return dropRagged(split,guide&&guide.length===size*size*4?labOf(guide,size):undefined,pieces);
+}
+/** The guide's colours in CIELAB, lightly blurred: worked out once per guide. */
+const labOf=(guide:ArrayLike<number>,size:number)=>onceFor(guide,`lab${size}`,()=>blurLab(labPixels(guide,size*size),size));
+/** The split map and which of its parts are the added pieces. */
+function splitOnly(map:PartMap,detail?:{rgba:ArrayLike<number>;size:number}):{split:PartMap;pieces:Set<number>}{
+  const {size,guide}=map,none={split:map,pieces:new Set<number>()};if(!guide||guide.length!==size*size*4||!map.count)return none;
+  const lab=labOf(guide,size),boxes=boxesOf(map),zone=new Int32Array(size*size);
   const fine=detail&&detail.size>=size&&detail.rgba.length===detail.size*detail.size*4?detail:{rgba:guide,size};
   const lines=onceFor(fine.rgba,`lines${fine.size}>${size}`,()=>linesAt(linePixels(fine.rgba,fine.size),fine.size,size));
   const added:{piece:Int32Array;mask:Uint8Array}[]=[];
@@ -188,12 +196,12 @@ export function splitByValue(map:PartMap,detail?:{rgba:ArrayLike<number>;size:nu
       const mask=new Uint8Array(size*size);for(const i of piece)mask[i]=1;added.push({piece,mask});
     }
   }
-  if(!added.length)return map;
+  if(!added.length)return none;
   /* Old and new parts sorted smallest first; old bits move to their new places, new pieces set theirs. */
   const order=[...boxes.map((b,k)=>({area:b.area,old:k,piece:undefined as Int32Array|undefined})),...added.map(a=>({area:a.piece.length,old:-1,piece:a.piece}))].sort((p,q)=>p.area-q.area);
   const moved=new Int32Array(map.count);order.forEach((o,k)=>{if(o.old>=0)moved[o.old]=k;});
   const bits=new Uint32Array(size*size);
   for(let i=0;i<bits.length;i++){let out=0;for(let v=map.bits[i],k=0;v;k++,v>>>=1)if(v&1)out|=1<<moved[k];bits[i]=out>>>0;}
   order.forEach((o,k)=>{if(!o.piece)return;const bit=1<<k;for(const i of o.piece)bits[i]=(bits[i]|bit)>>>0;});
-  return {...map,bits,count:order.length,areas:order.map(o=>o.area/(size*size))};
+  return {split:{...map,bits,count:order.length,areas:order.map(o=>o.area/(size*size))},pieces:new Set(order.flatMap((o,k)=>o.piece?[k]:[]))};
 }

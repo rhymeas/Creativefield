@@ -98,3 +98,10 @@ jobs:
           case "$GITHUB_REF_NAME" in *-beta*|*-nightly*) flags="$flags --prerelease";; esac
           gh release create "$GITHUB_REF_NAME" artifacts/* --title "CreativeField ${GITHUB_REF_NAME#v}" $flags
       # The web and phone app (www.creativefield.app) is deployed by the host from the same push to main.
+
+  install-check:
+    name: Install check
+    needs: publish
+    uses: ./.github/workflows/install-check.yml
+    with:
+      tag: ${{ github.ref_name }}

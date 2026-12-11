@@ -16,11 +16,14 @@ import type {DiskStore} from "./storage";
 import {askPicture, visionWorker} from "./reference-describe";
 import { projectOrLibraryAsset } from "./library-assets";
 
+/* No example parts: "for a chair: seat cushion, backrest" made a small reader name a footballer's training vest
+   "backrest" because a chair stood behind him (user 2026-12-11). The blue is a marker, not the part's colour. */
 export const PART_INSTRUCTION = [
-  "One part of the object in this picture is tinted blue.",
-  "Name that part in one to three plain English words (for a chair: seat cushion, backrest, leg), and name the object.",
-  "Then describe the light on that part in at most twelve words: where it comes from, how soft it is, the shadows it casts.",
-  'Answer with JSON alone, like {"part":"seat cushion","object":"lounge chair","light":"soft window light from the left, contact shadow under the cushion"}.',
+  "One area of this picture is tinted blue. The blue is only a marker laid over it, not its colour.",
+  "Name exactly what lies under the blue tint in one to three plain English words, and name the object it belongs to.",
+  "Look only at the tinted area and ignore whatever is around it or behind it. A garment someone wears is that garment, and its object is the person's outfit.",
+  "Then describe the light on that area in at most twelve words: where it comes from, how soft it is, the shadows it casts.",
+  'Answer with JSON alone, in this form: {"part":"<what is tinted>","object":"<what it belongs to>","light":"<the light on it>"}.',
 ].join("\n");
 /** The whole object was chosen (the Apply bar's Whole): naming one part of it sent "handle" and only the handle changed. */
 export const WHOLE_INSTRUCTION = [
@@ -45,13 +48,15 @@ const lightOf = (value: unknown) => {
   return text.length >= 6 && text.split(" ").length <= 16 ? text.charAt(0).toLowerCase() + text.slice(1) : undefined;
 };
 export function partFromAnswer(answer: string): {part: string; object?: string; light?: string} | undefined {
-  let part = "", object = "", light: string | undefined;
+  let part = "", object = "", light: string | undefined, answered = false;
+  /* The instruction's form has placeholders in angle brackets: one copied back is no name. */
+  const named = (value: unknown) => typeof value === "string" && /[<>]/.test(value) ? "" : value;
   const json = answer.match(/\{[\s\S]*\}/)?.[0];
   try {
     const parsed = json ? JSON.parse(json) : undefined;
-    if (parsed && typeof parsed === "object") { part = clean(parsed.part); object = clean(parsed.object); light = lightOf(parsed.light); }
+    if (parsed && typeof parsed === "object") { answered = true; part = clean(named(parsed.part)); object = clean(named(parsed.object)); light = lightOf(named(parsed.light)); }
   } catch { /* fall back to the first line */ }
-  if (!part) part = clean(answer.split(/\r?\n/).map(line => line.trim()).find(Boolean)?.replace(/^.*?:\s*/, ""));
+  if (!part && !answered) part = clean(named(answer.split(/\r?\n/).map(line => line.trim()).find(Boolean)?.replace(/^.*?:\s*/, "")));
   if (!short(part)) return undefined;
   return {part, ...(short(object) && object !== part ? {object} : {}), ...(light ? {light} : {})};
 }
@@ -126,7 +131,31 @@ export async function readCachedPartGrid(sha256: string, root = thumbsRoot()): P
 }
 export async function writeCachedPartGrid(sha256: string, png: Buffer, root = thumbsRoot()): Promise<void> {
   const filePath = partGridDiskPath(sha256, root);
-  if (!filePath) return;
+  if (filePath) await writeCacheFile(filePath, png);
+}
+/* A picture's point answers are kept too (user 2026-12-10: "save it for those images so we don't re-analyse all the
+   time"): the point is snapped to the centre of one of 128 x 128 cells (at most a 4 px shift on a 1024 picture), its
+   answer is a small file beside the grid, read again by every later hover there, after a restart and in another tab.
+   They live in the picture copy cache, so its size cap and least-recently-used sweep cover them (thumb-cache.ts). */
+export const POINT_CELLS = 128;
+export function pointCell(u: number, v: number) {
+  const ix = Math.min(POINT_CELLS - 1, Math.max(0, Math.floor(u * POINT_CELLS))), iy = Math.min(POINT_CELLS - 1, Math.max(0, Math.floor(v * POINT_CELLS)));
+  return {ix, iy, u: (ix + 0.5) / POINT_CELLS, v: (iy + 0.5) / POINT_CELLS};
+}
+/** Kept per workspace and worker too: one workspace's worker can never answer another's hover (`owner` is the
+ *  workspace id and the worker's origin). */
+export function pointDiskPath(sha256: string, ix: number, iy: number, owner: string, root = thumbsRoot()): string | undefined {
+  if (!/^[a-f0-9]{64}$/i.test(sha256)) return undefined;
+  const scope = createHash("sha256").update(owner).digest("hex").slice(0, 16);
+  return nodePath.join(root, "part-grids", `p2-${scope}-${sha256.toLowerCase()}-${ix}-${iy}.png`);
+}
+/** Only a part map is kept: a PNG whose header says square, 256 to 2048 a side. */
+export function looksLikePartMap(png: Buffer): boolean {
+  if (png.length < 24 || png.readUInt32BE(0) !== 0x89504e47 || png.readUInt32BE(4) !== 0x0d0a1a0a || png.toString("latin1", 12, 16) !== "IHDR") return false;
+  const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
+  return width === height && width >= 256 && width <= 2048;
+}
+async function writeCacheFile(filePath: string, png: Buffer): Promise<void> {
   const part = `${filePath}.${process.pid}.${Date.now()}.part`;
   await mkdir(nodePath.dirname(filePath), {recursive: true});
   try {
@@ -280,17 +309,20 @@ export async function picturePartsRoutes(app: FastifyInstance, pool: Pool, store
     if (!side) throw new HttpError(404, "This worker has no part grid sidecar");
     let bytes: Buffer | undefined;
     const loadBytes = async () => bytes ??= await readFile(await store.file(workspaceId, asset.storage_key));
+    const cell = pointCell(body.u, body.v), pointPath = typeof asset.sha256 === "string" ? pointDiskPath(asset.sha256, cell.ix, cell.iy, `${workspaceId}|${worker.origin}`) : undefined;
+    const kept = pointPath ? await readFile(pointPath).catch(() => undefined) : undefined;
+    if (kept && pointPath) { markUsed(pointPath); return reply.type("image/png").header("X-Part-Kind", "point").header("X-Part-Kept", "1").send(kept); }
     const cachedKey = assetSha1.get(`${workspaceId}|${body.assetId}`);
     let key = cachedKey && cachedKey.storageKey === asset.storage_key ? cachedKey.sha1 : undefined;
     if (!key) {
       key = createHash("sha1").update(await loadBytes()).digest("hex");
       cacheAssetSha1(workspaceId, body.assetId, asset.storage_key, key);
     }
-    const ask = () => askSidecar(worker, "/point", () => ({method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({key, x: body.u, y: body.v}), signal: AbortSignal.timeout(10_000), redirect: "error"}));
+    const ask = () => askSidecar(worker, "/point", () => ({method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({key, x: cell.u, y: cell.v}), signal: AbortSignal.timeout(10_000), redirect: "error"}));
     let response = await ask();
     if (response?.status === 404) {
       const picture = await loadBytes();
-      response = await askSidecar(worker, `/point-image?x=${encodeURIComponent(String(body.u))}&y=${encodeURIComponent(String(body.v))}`, () => ({
+      response = await askSidecar(worker, `/point-image?x=${encodeURIComponent(String(cell.u))}&y=${encodeURIComponent(String(cell.v))}`, () => ({
         method: "POST", body: picture,
         headers: {"Content-Type": "application/octet-stream"}, signal: AbortSignal.timeout(30_000), redirect: "error",
       }));
@@ -303,7 +335,9 @@ export async function picturePartsRoutes(app: FastifyInstance, pool: Pool, store
     if (response?.status === 409) throw new HttpError(409, "The worker is busy");
     if (response?.status === 503) throw new HttpError(503, "The part finder is busy freeing memory");
     if (!response?.ok || response.headers.get("content-type") !== "image/png") throw new HttpError(502, "The worker could not find the part");
-    return reply.type("image/png").header("X-Part-Kind", "point").send(Buffer.from(await response.arrayBuffer()));
+    const png = Buffer.from(await response.arrayBuffer());
+    if (pointPath && png.length <= 4 * 1024 * 1024 && looksLikePartMap(png)) void writeCacheFile(pointPath, png).catch(() => {});
+    return reply.type("image/png").header("X-Part-Kind", "point").send(png);
   });
   app.post("/api/v1/workspaces/:workspaceId/part-grid", async (request, reply) => {
     const {workspaceId} = z.object({workspaceId: z.uuid()}).parse(request.params);

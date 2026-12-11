@@ -67,10 +67,6 @@ export function cropEditRequest(source:Pixels,mask:Uint8Array):CropEditRequest|u
   return {box,crop:resamplePixels({data:cut,width:box.w,height:box.h},work.width,work.height),partMask};
 }
 
-/** Paste the model's answer for a crop back into the full picture. The whole answer frame is stretched onto the box
- *  (what was sent), aligned and tone-matched against the unchanged ring, and blended through the selection with the
- *  shared soft edge (no "guide" widening: a model that drifts its framing changes everything around the part).
- *  Outside the box, and farther than the soft edge from the selection, the original's bytes are kept exactly. */
 /** The model's answer for a crop as a layer over the box: its pixels with the clean selection shape as alpha (the same
  *  soft edge as Quick Select and the material drop; seamless-composite.ts "layer" mode). Never a per-pixel "what changed"
  *  test: where the model's value happens to equal the original that test punched speckled holes into the mask. */
@@ -85,6 +81,10 @@ export async function cropEditLayerPixels(result:Pixels,original:Pixels,partMask
   });
 }
 
+/** Paste the model's answer for a crop back into the full picture. The whole answer frame is stretched onto the box
+ *  (what was sent), aligned and tone-matched against the unchanged ring, and blended through the selection with the
+ *  shared soft edge (no "guide" widening: a model that drifts its framing changes everything around the part).
+ *  Outside the box, and farther than the soft edge from the selection, the original's bytes are kept exactly. */
 export async function pasteCropEdit(result:Pixels,original:Pixels,partMask:Uint8Array,box:Box):Promise<Uint8ClampedArray>{
   const {width,height}=original,out=new Uint8ClampedArray(original.data);
   const generated=resamplePixels(result,box.w,box.h).data,before=new Uint8ClampedArray(box.w*box.h*4);

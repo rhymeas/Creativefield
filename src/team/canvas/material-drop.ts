@@ -257,7 +257,10 @@ const once=(key:string,make:()=>Promise<string>)=>{
  *  the vision model gave them. */
 export type PreparedDrop={mask:string;/** Crisp part mask at the patch size, used by stitchDrop for seamless client-side compositing. */partMask?:string;part?:string;object?:string;material?:string;/** The light on the part, as the vision model saw it. */light?:string;
   /** A small part is edited in a crop (crop-stitch.ts): the crop's box in the picture, the cropped source sent instead of
-   *  the whole picture (`mask` is then the crop's mask), and the result is stitched back by stitchDrop. */crop?:{box:Box;source:string}};
+   *  the whole picture (`mask` is then the crop's mask), and the result is stitched back by stitchDrop. */crop?:{box:Box;source:string};
+  /** The edit model got no mask (manifest `mask: "crop"`), only the crop and the part's name: whatever it changed beside
+   *  the part is not the part, so stitchDrop pastes back the part alone (user 2026-12-11: a vest named "backrest" got a
+   *  wool chair back, and the guided blend kept the wool around the shoulders). */strict?:boolean};
 export async function prepareDrop(context:DropContext,sourceAssetId:string,map:PartMap,part:number,materialAssetId:string,options:{whole?:boolean}={}):Promise<PreparedDrop>{
   type Named={object?:string;part?:string;material?:string;light?:string};
   const edit=dropRoute("edit",context.ready,context.workers);
@@ -337,7 +340,7 @@ export async function prepareDrop(context:DropContext,sourceAssetId:string,map:P
       return ask({partAssetId:await upload(context,await pngFile(look,"drop-part.png"),"image"),...(options.whole?{whole:true}:{})});
     })();
     const [masked,named,materialNamed]=await Promise.all([maskUpload,partName,material]);
-    return {...masked,part:named.part,object:named.object,material:materialNamed.material,...(named.light?{light:named.light}:{})};
+    return {...masked,part:named.part,object:named.object,material:materialNamed.material,...(named.light?{light:named.light}:{}),...(edit?.model.mask==="crop"?{strict:true}:{})};
   }finally{source.close();}
 }
 
@@ -361,7 +364,8 @@ function scaled(context:DropContext,materialId:string,scale:number){
 }
 
 /** Stitch a Canvas drop's result back into the full picture with outward C1 feathering, micro-alignment, and local tone match.
- *  The part's mask is a guide: what the model really changed next to it (fibres over the outline, the contact) is kept too. */
+ *  The part's mask is a guide: what the model really changed next to it (fibres over the outline, the contact) is kept too,
+ *  unless the model got no mask (`strict`): then only the part is pasted back. */
 export async function stitchDrop(context:DropContext,sourceAssetId:string,prepared:PreparedDrop,outputAssetId:string):Promise<string>{
   if(!prepared.crop&&!prepared.partMask)return outputAssetId;
   const [source,output,maskBitmap]=await Promise.all([bitmapOf(context,sourceAssetId),bitmapOf(context,outputAssetId),bitmapOf(context,prepared.partMask??prepared.mask)]);
@@ -380,7 +384,7 @@ export async function stitchDrop(context:DropContext,sourceAssetId:string,prepar
       generated:genData.data,original:origData.data,mask,width:box.w,height:box.h,
       fullWidth:source.width,fullHeight:source.height,
       cropEdges:{left:box.x>0,top:box.y>0,right:box.x+box.w<source.width,bottom:box.y+box.h<source.height},
-      mode:"blend",guide:true,
+      mode:"blend",guide:!prepared.strict,
     });
     const patch=new OffscreenCanvas(box.w,box.h);
     patch.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(rgba),box.w,box.h),0,0);

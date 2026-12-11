@@ -44,7 +44,7 @@ import {createBrushStroke,compositeBrushStroke,brushEdgeBlur,paintSuperSoftRound
 import {useDocuments} from "./use-documents";
 import {RecentDocuments} from "./RecentDocuments";
 import {mergeLayerIds,smartObjectIds,createSmartObject,applySmartContents,type MergeMode} from "./layer-actions";
-import {drawSelectionShimmer,OUTLINE_PHASES} from "./mask-outline";
+import {drawSelectionShimmer,OUTLINE_PHASES} from "./mask-outline";import {drawAnalysingSheen,drawPointAnalysing} from "./hover-feedback";
 import {cropViewport,exposedBorder,hasExposedBorder,normalizeViewport,scaleViewport} from "./crop-extend";
 import {hitObject,imageSignature,type ObjectRegion} from "./region-tools";
 import {analyseRegions,scanScope,scanSignature,assetFile,clickRegionIndex,draggedAssetId,isUuid,namedMaterialPrompt,pointRegions,tintedRegion} from "./part-select";import {MaterialShelf} from "./MaterialShelf";
@@ -1084,12 +1084,8 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       if(stage&&canvas&&overlay&&doc){
         const {ctx,canvasRect,left,top}=prepareOverlay(overlay,stage,canvas),scale=canvasRect.width/Math.max(1,doc.width);
         const analysing=objectScan.status==="analysing"&&objectScan.signature===scanSignature(doc);
-        if(analysing){
-          const sweep=left-120+((now/1400)%1)*(canvasRect.width+240);
-          const sheen=ctx.createLinearGradient(sweep-110,0,sweep+110,0);
-          sheen.addColorStop(0,"rgba(255,255,255,0)");sheen.addColorStop(.5,"rgba(255,255,255,.22)");sheen.addColorStop(1,"rgba(255,255,255,0)");
-          ctx.fillStyle=sheen;ctx.fillRect(left,top,canvasRect.width,canvasRect.height);
-        }
+        const area={left,top,width:canvasRect.width,height:canvasRect.height};
+        if(analysing)drawAnalysingSheen(ctx,area,now);
         const hovered=objectRegions.current?.signature===scanSignature(doc)?objectRegions.current.regions[hoveredObject.current]:undefined;
         if(hovered){
           const accent=getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()||"#2fa8ff";
@@ -1099,6 +1095,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
           if(materialDragging)drawSelectionShimmer(ctx,hovered.canvas,0,doc.width/Math.max(1,canvasRect.width),accent);
           ctx.restore();
         }
+        if(!analysing&&!materialDragging)drawPointAnalysing(ctx,area,hovered,now);
       }
       frame=requestAnimationFrame(draw);
     };
@@ -1196,9 +1193,9 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     const run=(async()=>{
       try{
         const layerAsset=scope.layerAsset;
-        const cacheKeys=[...new Set([scope.scoped?undefined:openAssetId,layerAsset,signature].filter((v):v is string=>Boolean(v)))];
+        const cacheKeys=[...new Set([scope.scoped||!layerAsset?undefined:openAssetId,layerAsset,signature].filter((v):v is string=>Boolean(v)))];
         /* The part grid when the worker has it (every part in about half a second, or 0 ms via Canvas IndexedDB handoff), otherwise SAM 3 concept by concept. */
-        const found=await analyseRegions({doc:snapshot,current,workspaceId:workspace.id,projectId:project.id,segment,partGridWorkerId,uploadPng,runAndWait,regions:holder.regions,cacheKeys,sourceAssetId:scope.scoped?layerAsset:openAssetId??layerAsset,onProgress:(done,total)=>setObjectScan({signature,status:"analysing",done,total})});
+        const found=await analyseRegions({doc:snapshot,current,workspaceId:workspace.id,projectId:project.id,segment,partGridWorkerId,uploadPng,runAndWait,regions:holder.regions,cacheKeys,sourceAssetId:scope.scoped||!layerAsset?layerAsset:openAssetId??layerAsset,onProgress:(done,total)=>setObjectScan({signature,status:"analysing",done,total})});
         if(!found||!current())return;
         holder.sourceId=found.sourceId;setObjectScan({signature,status:"ready",done:1,total:1});return found.regions;
       }catch(error){

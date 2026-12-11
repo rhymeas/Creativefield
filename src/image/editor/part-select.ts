@@ -3,9 +3,9 @@
  *  at that point (detail, part, whole). A worker without the sidecar answers 404: then the named concepts run as before.
  *  Moved out of ImageEditor.tsx (its object analysis) so the editor stays the composer. */
 import {assetUrl,workspacePath,type Run} from "../../team/api";
-import {guideFromSource,guideFromUrl,partAlpha,type PartMap} from "../part-map";
+import {guideFromSource,guideFromUrl,type PartMap} from "../part-map";
 import {splitByValue} from "../part-split";
-import {snapEdge} from "../part-edge";
+import {partAlphaSmooth,snapSmooth} from "../part-smooth";
 import {hitObjectStack,loadPartMap,pickInStack,savePartMap} from "../part-cache";
 import {workMapFromBlob} from "../part-work";
 import {blankCanvas,loadBitmap} from "./bitmaps";
@@ -48,11 +48,11 @@ export function clickRegionIndex(regions:ReadonlyArray<{alpha:Uint8ClampedArray;
 }
 /** The picture's own pixels at its full size, where a part's edge is laid onto the picture's edges (part-edge.ts). */
 export type FullPicture={rgba:Uint8ClampedArray;width:number;height:number};
-/** One part of a map as a FotoField region at the picture's size (white, its alpha the part, edges smoothed and, given
- *  the picture at that size, laid onto its edges). */
+/** One part of a map as a FotoField region at the picture's size (white, its alpha the part, a smooth anti-aliased
+ *  edge without grid steps (part-smooth.ts) and, given the picture at that size, laid onto its edges). */
 export function regionOf(map:PartMap,part:number,width:number,height:number,label?:string,picture?:FullPicture):ObjectRegion{
-  const scaled=partAlpha(map,part,width,height),{rgba}=scaled,canvas=blankCanvas(width,height);
-  const area=picture&&picture.width===width&&picture.height===height?snapEdge(rgba,picture.rgba,width,height):scaled.area;
+  const scaled=partAlphaSmooth(map,part,width,height),{rgba}=scaled,canvas=blankCanvas(width,height);
+  const area=picture&&picture.width===width&&picture.height===height?snapSmooth(rgba,picture.rgba,width,height):scaled.area;
   canvas.getContext("2d")!.putImageData(new ImageData(rgba,width,height),0,0);
   return {canvas,alpha:rgba,area,...(label?{label}:{})};
 }
@@ -72,11 +72,19 @@ function fullPictureOf(url:string):Promise<FullPicture|undefined>{
 /* Only the newest point is worth an answer (user 2026-12-10: up to 3 s of resting before the part lit): a point the
    pointer has left stops at once, its request is cancelled and its map is not split or drawn. */
 let newestPoint=0,pointRequest:AbortController|undefined;
+/* The point being read now, for the "analysing" sheen on the section under the pointer (hover-feedback.ts). */
+let pending:{u:number;v:number;since:number;ask:number}|undefined;
+export const pendingPoint=()=>pending;
 /** SAM's precise levels where the pointer rests (0..1 of the picture), as regions; undefined when the worker cannot say
  *  or a newer point was asked about meanwhile. */
 export async function pointRegions(scope:PartScope,assetId:string,u:number,v:number,width:number,height:number){
   if(!isUuid(assetId))return undefined;
-  const ask=++newestPoint,stale=()=>ask!==newestPoint;
+  const ask=++newestPoint;
+  pending={u,v,since:performance.now(),ask};
+  try{return await readPoint(scope,assetId,u,v,width,height,ask);}finally{if(pending?.ask===ask)pending=undefined;}
+}
+async function readPoint(scope:PartScope,assetId:string,u:number,v:number,width:number,height:number,ask:number){
+  const stale=()=>ask!==newestPoint;
   pointRequest?.abort();const request=pointRequest=new AbortController();
   const url=assetUrl(scope.workspaceId,assetId),guide=guideFromUrl(url,1024),full=fullPictureOf(url);
   const {map}=await readMap(scope,"part-grid/point",{assetId,u,v},fetch,request.signal);
@@ -93,8 +101,15 @@ export async function pointRegions(scope:PartScope,assetId:string,u:number,v:num
  *  is the layer's own asset, so a part map found for it before is reused. The same doc object comes back unscoped. */
 export function scanScope(doc:Doc):{doc:Doc;layerAsset?:string;scoped:boolean}{
   const layer=doc.layers.length>1?selectedLayer(doc):null;
-  if(!layer||layer.kind==="adjust")return {doc,layerAsset:doc.layers.length===1?assetIdFromUrl(doc.layers[0].src):undefined,scoped:false};
-  return {doc:{...doc,layers:[{...layer,visible:true,opacity:1,group:undefined}],selectedId:layer.id},layerAsset:assetIdFromUrl(layer.src),scoped:true};
+  if(!layer||layer.kind==="adjust")return {doc,layerAsset:doc.layers.length===1?canvasAsset(doc,doc.layers[0]):undefined,scoped:false};
+  return {doc:{...doc,layers:[{...layer,visible:true,opacity:1,group:undefined}],selectedId:layer.id},layerAsset:canvasAsset(doc,layer),scoped:true};
+}
+/** A layer's own asset names its part map only while the layer covers the canvas exactly as the picture (not moved,
+ *  scaled, turned, flipped or masked); otherwise a map saved for the asset would land in the wrong place. */
+export function canvasAsset(doc:Doc,layer:Doc["layers"][number]):string|undefined{
+  const near=(a:number,b:number)=>Math.abs(a-b)<.5;
+  const fills=near(layer.x,doc.width/2)&&near(layer.y,doc.height/2)&&near(layer.w*layer.scale,doc.width)&&near(layer.h*layer.scale,doc.height)&&!layer.rotation&&!layer.flipX&&!layer.mask;
+  return fills?assetIdFromUrl(layer.src):undefined;
 }
 /** The analysis's identity: the picture it looks at, and which layer when scoped. Another layer chosen = a new analysis. */
 export const scanSignature=(doc:Doc)=>{const scope=scanScope(doc);return imageSignature(scope.doc)+(scope.scoped?`#${doc.selectedId}`:"");};

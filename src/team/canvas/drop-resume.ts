@@ -19,7 +19,7 @@ export type DropOutcome={state:"succeeded";made:string;stitched:string}|{state:"
 
 /** What a drop needs to be stitched or sent again, from its record on the board. */
 export const preparedOf=(record:DropRecord):PreparedDrop=>({mask:record.mask,...(record.partMask?{partMask:record.partMask}:{}),...(record.part?{part:record.part}:{}),
-  ...(record.object?{object:record.object}:{}),...(record.light?{light:record.light}:{}),...(record.crop?{crop:record.crop}:{})});
+  ...(record.object?{object:record.object}:{}),...(record.light?{light:record.light}:{}),...(record.crop?{crop:record.crop}:{}),...(record.strict?{strict:true}:{})});
 
 const stitches=new Map<string,{done:Promise<DropOutcome>;polls:Set<(run:Run)=>void>}>();
 /** Wait for a drop's run and stitch its frame into `source`; once per run however many screens ask. `onPoll` hears the

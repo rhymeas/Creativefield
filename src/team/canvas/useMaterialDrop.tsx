@@ -399,7 +399,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
       let usual:number|undefined;
       estimate(run.id,stage,seconds=>{usual=seconds;});
       setPending(list=>list.map(p=>p.id===id?{...p,runId:run.id}:p));
-      const record:DropRecord={source,part:prepared.part??"",mask:prepared.mask,...(prepared.partMask?{partMask:prepared.partMask}:{}),...(prepared.object?{object:prepared.object}:{}),...(prepared.light?{light:prepared.light}:{}),...(prepared.crop?{crop:prepared.crop}:{}),material,scale,...(willStitch?{stitching:true}:{})};
+      const record:DropRecord={source,part:prepared.part??"",mask:prepared.mask,...(prepared.partMask?{partMask:prepared.partMask}:{}),...(prepared.object?{object:prepared.object}:{}),...(prepared.light?{light:prepared.light}:{}),...(prepared.crop?{crop:prepared.crop}:{}),...(prepared.strict?{strict:true}:{}),material,scale,...(willStitch?{stitching:true}:{})};
       /* A drop stitched client-side (cropped or full-frame Canvas drop) lands once stitched, so the raw model frame never lands on the board. */
       const label=`${title(prepared.part||"Part")}, new material`;
       change(b=>{const current=itemById(b,owner.id);return isMedia(current)?{...updateItem<MediaItem>(b,owner.id,{...(willStitch?{}:{runs:[...current.runs??[],run.id]}),
