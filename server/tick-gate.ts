@@ -3,6 +3,9 @@
  *  finished: it is never dropped. When a pass is in flight, exactly one more pass follows it, so the finished job is
  *  picked up at once instead of at the next timer tick. */
 export class TickGate{
+  /** True once the server's timer drives this gate (server/main.ts). A test or script that drives passes itself with
+   *  tick() leaves it false, so saving a run never starts an extra pass behind its back (startSoon). */
+  live=false;
   private inFlight:Promise<void>|null=null;
   private again=false;
   constructor(private readonly work:()=>Promise<void>,private readonly stopped:()=>boolean=()=>false){}
@@ -29,8 +32,9 @@ export class TickGate{
 }
 
 /** A run that was just saved as pending gets a pass now instead of at the next timer tick (up to 2 s later, about
- *  1 s on average; a Decompose makes 4-14 runs, user 2026-12-11 "faster"). Returns the run unchanged. */
-export function startSoon<T>(gate:{request():Promise<void>},run:T):T{
-  if((run as {state?:unknown}|null)?.state==="pending")void gate.request().catch(()=>{});
+ *  1 s on average; a Decompose makes 4-14 runs, user 2026-12-11 "faster"). Only on a gate the timer drives (`live`).
+ *  Returns the run unchanged. */
+export function startSoon<T>(gate:{request():Promise<void>;live?:boolean},run:T):T{
+  if(gate.live&&(run as {state?:unknown}|null)?.state==="pending")void gate.request().catch(()=>{});
   return run;
 }

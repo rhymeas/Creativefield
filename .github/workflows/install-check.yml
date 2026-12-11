@@ -35,6 +35,36 @@ jobs:
         if: always()
         with: { name: install-check-windows, path: "${{ runner.temp }}/result", if-no-files-found: ignore }
 
+  # The previous full release, installed and left running, must find this release, download it and install it when
+  # its window closes. Stable releases only (a beta goes to the Beta channel); the Mac does not update itself yet.
+  windows-update:
+    name: Windows update from the previous release
+    if: ${{ !contains(inputs.tag, '-') }}
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: scripts }
+      - name: Download the previous release's installer and check its SHA-256
+        shell: bash
+        env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ inputs.tag }}" }
+        run: |
+          # The newest full release older than TAG: sort every full release plus TAG by version, take the line before TAG.
+          previous=$( { gh release list --repo "$GITHUB_REPOSITORY" --exclude-pre-releases --exclude-drafts --limit 20 --json tagName --jq '.[].tagName' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$'; echo "$TAG"; } | sort -uV | grep -B1 -x "$TAG" | head -1)
+          if [ -z "$previous" ] || [ "$previous" = "$TAG" ]; then echo "No earlier full release than $TAG"; exit 1; fi
+          echo "Previous release: $previous"
+          mkdir -p "$RUNNER_TEMP/old" && cd "$RUNNER_TEMP/old"
+          gh release download "$previous" --repo "$GITHUB_REPOSITORY" --pattern "CreativeField-Setup-*.exe" --pattern SHA256SUMS.txt
+          sha256sum -c --ignore-missing SHA256SUMS.txt
+      - name: Install the previous release, let it update itself, start the new one
+        shell: pwsh
+        env: { TAG: "${{ inputs.tag }}" }
+        run: ./scripts/test-update.ps1 -OldInstallerFolder "$env:RUNNER_TEMP\old" -NewVersion $env:TAG -ResultFolder "$env:RUNNER_TEMP\result"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: update-check-windows, path: "${{ runner.temp }}/result", if-no-files-found: ignore }
+
   mac:
     name: Clean Mac (Apple Silicon)
     runs-on: macos-latest

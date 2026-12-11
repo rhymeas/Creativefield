@@ -13,6 +13,7 @@ import {
   DECOMPOSE_MIN_COVERAGE,
   DECOMPOSE_TEXT_PROMPT,
   emptyScenePrompt,
+  namedRemovePrompt,
   refinePatchPrompt,
   markedPatchPrompt,
   PLATE_MARK_RGB,
@@ -310,9 +311,28 @@ export async function decomposeImageToCanvases(
   const run: Record<PlateWay, () => Promise<string | null>> = {
     surround: surroundWash, remover: washedId, marked, masked, refine: refineWash,
     empty: () => runner.runCleanPlate(srcAsset.id, emptyScenePrompt(hasText)),
+    named: async () => {
+      /* Canvas skips the layer names; the sentence needs them, so the kinds are looked up here when missing. */
+      if (instances.length && runner.runInstances && kinds.every(kind => !kind)) {
+        for (const kind of LAYER_KINDS) {
+          if (kinds.every(Boolean)) break;
+          const ids = (await runner.runInstances(srcAsset.id, kind.prompt, PLATE_CHECK_THRESHOLD).catch(() => null)) ?? [];
+          labelled.push({ label: kind.label, masks: await Promise.all(ids.slice(0, 12).map(id => runner.loadRgba(id, w, h))) });
+          kinds = objectKinds(masks, labelled);
+        }
+      }
+      const id = await runner.runCleanPlate(srcAsset.id, namedRemovePrompt(kinds));
+      /* The lettering is not named (the model drops one of two things asked for): its area comes from the fill. */
+      if (!id || !textRegion || !(await washedId().catch(() => null)) || !washPixels) return id;
+      const plate = new Uint8ClampedArray(await loadFull(id));
+      for (let i = 0; i < plate.length; i += 4) if (textRegion[i] > 127) for (let c = 0; c < 3; c++) plate[i + c] = washPixels[i + c];
+      const canvas = blankCanvas(w, h);
+      canvas.getContext("2d")!.putImageData(new ImageData(plate, w, h), 0, 0);
+      return (await runner.uploadPng(canvas, "image", `decompose-named-${Date.now()}.png`)).id;
+    },
   };
   /* The order is decided in plateWays (layer-decompose.ts). The edit model is not reliable from one try to the next
-     (about half the marked holes came back unchanged on the poster picture, 2026-12-10); the first plate that passes
+     (the named try removed the person 3 of 5 times, the marked hole 1 of 7, 2026-12-11,); the first plate that passes
      ends the chain, so the usual cost is one or two tries. With the fast remover its fill is the plate when no model
      plate passes (judged below like the wash). */
   const plateOrder = plateWays({

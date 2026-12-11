@@ -4,6 +4,7 @@ import { buildServer } from "./app";
 import { buildNodeEditorServer } from "./node-editor-server";
 import { shutdownLocalWorkers } from "./app-shutdown";
 import { resumePendingInstall } from "./install-resume";
+import { topUpOptionalFiles } from "./optional-topup";
 
 const config = loadConfig();
 const pool = database(config.databaseUrl);
@@ -19,10 +20,14 @@ catch (error) { await Promise.all([app.close(), nodeEditor.close()]); await pool
 console.log(`ComfyField team API listening on ${config.host}:${config.port}`);
 console.log(`ComfyUI editor isolated at ${config.nodeEditorOrigin}`);
 void marketing.recover().catch(() => {});
-/* A tool download the app was closed during continues by itself (server/install-resume.ts). */
-if (config.localSingleUser) void resumePendingInstall({ pool, catalogue, log: line => console.log(line) }).catch(error => console.log(`== download resume failed: ${(error as Error).message}`));
+/* A tool download the app was closed during continues by itself (server/install-resume.ts); when nothing was left
+   running, ready tools then get the optional speed-up files they still lack (server/optional-topup.ts). */
+if (config.localSingleUser) void resumePendingInstall({ pool, catalogue, log: line => console.log(line) })
+  .then(outcome => outcome === "resumed" || outcome === "waiting" ? 0 : topUpOptionalFiles({ pool, catalogue, log: line => console.log(line) }))
+  .catch(error => console.log(`== download resume failed: ${(error as Error).message}`));
 const tickMs = Math.max(100, Number(process.env.COMFYFIELD_EXECUTION_TICK_MS ?? 2000) || 2000);
 const timer = setInterval(() => void execution.tick().catch(() => {}), tickMs);
+execution.ticks.live = true; // a newly saved run now gets its pass at once (tick-gate.ts startSoon)
 const providerTimer = setInterval(() => void directExecution.tick().catch(() => {}), 2000);
 const storyboardTimer = setInterval(() => void storyboards.tick().catch(() => {}), 2000);
 const videoExtensionTimer = setInterval(() => void videoExtensions.tick().catch(() => {}), 2000);

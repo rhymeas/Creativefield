@@ -17,7 +17,7 @@ import {assetThumbUrl,assetUrl,postRun,workspacePath,type Call,type Run,type Wor
 import {composerReadyWorker} from "../state";
 import {uploadAsset} from "./boards-api";
 import {waitForRun} from "./subject";
-import {guideFromUrl,guideKeyOf,partAlpha,partBox,partPixels,type PartMap} from "../../image/part-map";
+import {guideFromUrl,guideKeyOf,isBackdropPart,partAlpha,partBox,partPixels,type PartMap} from "../../image/part-map";
 import type {BakedPartMap} from "../../image/part-bake";
 import {splitByValue} from "../../image/part-split";
 import {snapEdge} from "../../image/part-edge";
@@ -25,6 +25,7 @@ import {keepPictureEncoded} from "../../image/editor/part-select";
 /** The picture at 1024, where the value layer finds thin lines (seams) for a 512 part map (part-lines.ts). */
 const detailOf=async(url:string)=>{const rgba=await guideFromUrl(url,1024);return rgba?{rgba,size:1024}:undefined;};
 import {pictureFeatures} from "../../image/part-edges";
+import {backdropHoles,isSurroundings} from "../../image/backdrop-holes";
 import {levelGrid} from "../../image/part-level";
 import {loadPartMap,savePartMap} from "../../image/part-cache";
 import {workAllowMask,workBakeBestWords,workMapFromBlob,workPartMask,workRecolorPartOklab,workSeamlessComposite,workSeamlessTile} from "../../image/part-work";
@@ -270,7 +271,7 @@ export type PreparedDrop={mask:string;/** Crisp part mask at the patch size, use
 export async function prepareDrop(context:DropContext,sourceAssetId:string,map:PartMap,part:number,materialAssetId:string,options:{whole?:boolean}={}):Promise<PreparedDrop>{
   type Named={object?:string;part?:string;material?:string;light?:string};
   const edit=dropRoute("edit",context.ready,context.workers);
-  const holistic=!!edit&&!isMaskedMaterialEdit(edit.model)&&edit.model.mask!=="crop";
+  const holistic=!!edit&&!isMaskedMaterialEdit(edit.model)&&edit.model.mask!=="crop",backdrop=isBackdropPart(map,part);
   /* Names wait behind a render on the same GPU (a queued drop's edit): up to three minutes, then the drop goes without them. */
   const ask=(body:Record<string,string|boolean>)=>context.call<Named>(workspacePath(context.workspaceId,"picture-parts"),"POST",{projectId:context.projectId,...body},{timeoutMs:180_000}).catch(()=>({} as Named));
   /* Everything at once: the material is named while the guide/mask is drawn and the part is named. */
@@ -315,7 +316,9 @@ export async function prepareDrop(context:DropContext,sourceAssetId:string,map:P
       }
       pc.putImageData(partImg,0,0);
 
-      const allowBytes=await workAllowMask(patchBinary,patchBox.w,patchBox.h,source.width,source.height);
+      /* A backdrop's room to change ends at the object: grown like a part, it covered the chair's legs and frame, and the
+         masked model gilded the chair instead of the backdrop (2026-12-11). */
+      const allowBytes=backdrop?patchBinary.map(v=>v?255:0):await workAllowMask(patchBinary,patchBox.w,patchBox.h,source.width,source.height);
       const allowCanvas=new OffscreenCanvas(patchBox.w,patchBox.h),ac=allowCanvas.getContext("2d")!,allowImg=ac.createImageData(patchBox.w,patchBox.h);
       for(let i=0;i<patchTotal;i++){const v=allowBytes[i],p=i*4;allowImg.data[p]=allowImg.data[p+1]=allowImg.data[p+2]=v;allowImg.data[p+3]=255;}
       ac.putImageData(allowImg,0,0);
@@ -342,11 +345,14 @@ export async function prepareDrop(context:DropContext,sourceAssetId:string,map:P
       const look=new OffscreenCanvas(w,h),lc=look.getContext("2d")!;lc.drawImage(source,sx,sy,sw,sh,0,0,w,h);
       const tint=new OffscreenCanvas(map.size,map.size);tint.getContext("2d")!.putImageData(new ImageData(partPixels(map,part,[30,120,255,150]),map.size,map.size),0,0);
       lc.drawImage(tint,box.x*map.size,box.y*map.size,box.w*map.size,box.h*map.size,0,0,w,h);
-      /* The whole object chosen: its name is the part (the prompt then says "the coffee mug", not one of its parts). */
-      return ask({partAssetId:await upload(context,await pngFile(look,"drop-part.png"),"image"),...(options.whole?{whole:true}:{})});
+      /* The whole object chosen: its name is the part (the prompt then says "the coffee mug", not one of its parts).
+         The backdrop is never "the whole object", even when it is the top level at the point. */
+      return ask({partAssetId:await upload(context,await pngFile(look,"drop-part.png"),"image"),...(options.whole&&!backdrop?{whole:true}:{})});
     })();
     const [masked,named,materialNamed]=await Promise.all([maskUpload,partName,material]);
-    return {...masked,part:named.part,object:named.object,material:materialNamed.material,...(named.light?{light:named.light}:{}),...(edit?.model.mask==="crop"?{strict:true}:{})};
+    /* A lit backdrop is named by its place, not by what the reader sees in front of it (it said "lounge chair"). */
+    const names=backdrop?{part:"background"}:{part:named.part,object:named.object};
+    return {...masked,...names,material:materialNamed.material,...(named.light?{light:named.light}:{}),...(edit?.model.mask==="crop"?{strict:true}:{})};
   }finally{source.close();}
 }
 
@@ -369,6 +375,15 @@ function scaled(context:DropContext,materialId:string,scale:number){
   });
 }
 
+/** Said instead of landing a copy that looks the same as the picture. */
+export const UNCHANGED_DROP="The material did not take on this part. Try the drop again on the part itself, or with another material.";
+/** Whether the part came back as it was: under 1.5 levels of mean change. On 2026-12-11's drops the model's answer
+ *  changed a real part by 10 to 90 levels and a misnamed backdrop by 0.55. */
+export function unchangedPart(result:ArrayLike<number>,original:ArrayLike<number>,mask:ArrayLike<number>,floor=1.5):boolean{
+  let sum=0,n=0;
+  for(let i=0;i<mask.length;i++){if(!mask[i])continue;const p=i*4;sum+=Math.abs(result[p]-original[p])+Math.abs(result[p+1]-original[p+1])+Math.abs(result[p+2]-original[p+2]);n++;}
+  return n>0&&sum/(3*n)<floor;
+}
 /** Stitch a Canvas drop's result back into the full picture with outward C1 feathering, micro-alignment, and local tone match.
  *  The part's mask is a guide: what the model really changed next to it (fibres over the outline, the contact) is kept too,
  *  unless the model got no mask (`strict`): then only the part is pasted back, with a hard edge (no glow into the neighbour). */
@@ -386,12 +401,19 @@ export async function stitchDrop(context:DropContext,sourceAssetId:string,prepar
     const genData=gc.getImageData(0,0,box.w,box.h),origData=oc.getImageData(0,0,box.w,box.h),maskPixels=mc.getImageData(0,0,box.w,box.h).data;
     const total=box.w*box.h,mask=new Uint8Array(total);
     for(let i=0;i<total;i++)mask[i]=maskPixels[i*4]>=128?1:0;
+    /* A backdrop is also seen through the object's gaps (under a chair's arms): what the model made of them goes back too. */
+    const backdrop=!prepared.crop&&isSurroundings(mask,box.w,box.h);
+    const paste=backdrop?backdropHoles(genData.data,origData.data,mask,box.w,box.h):mask;
     const rgba=await workSeamlessComposite({
-      generated:genData.data,original:origData.data,mask,width:box.w,height:box.h,
+      generated:genData.data,original:origData.data,mask:paste,width:box.w,height:box.h,
       fullWidth:source.width,fullHeight:source.height,
       cropEdges:{left:box.x>0,top:box.y>0,right:box.x+box.w<source.width,bottom:box.y+box.h<source.height},
-      mode:"blend",guide:!prepared.strict,hardEdge:prepared.strict,
+      /* A backdrop ends at the object on every route: what a masked model changed beside it (a gilded leg tip) is not it. */
+      mode:"blend",guide:!prepared.strict&&!backdrop,hardEdge:prepared.strict||backdrop,
     });
+    /* The model's own answer, not our composite: the colour match can tint a part the model left alone (a backdrop next to
+       a chair the model gilded measured 0.55 raw and 4.4 composited, all of it lilac). */
+    if(unchangedPart(genData.data,origData.data,mask))throw new Error(UNCHANGED_DROP);
     const patch=new OffscreenCanvas(box.w,box.h);
     patch.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(rgba),box.w,box.h),0,0);
     const whole=new OffscreenCanvas(source.width,source.height),wc=whole.getContext("2d")!;

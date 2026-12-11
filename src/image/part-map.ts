@@ -87,6 +87,17 @@ export function partBox(map:PartMap,part:number){
   const side=(lo:number,hi:number)=>{const size=(hi-lo+1)/map.size,want=Math.min(1,Math.max(0.25,size*2)),mid=(lo+hi+1)/2/map.size,start=Math.min(1-want,Math.max(0,mid-want/2));return [start,want];};
   const [x,w]=side(x0,x1),[y,h]=side(y0,y1);return {x,y,w,h};
 }
+/** Whether a part is the surroundings rather than a thing: it runs along at least `share` of the picture's edge. A lit
+ *  backdrop asked as "the whole object" was named "lounge chair", the edit gilded the chair, and the paste kept only the
+ *  backdrop, so nothing showed (, 2026-12-11; this morning's backdrops covered all of the edge, parts none). */
+export function isBackdropPart(map:PartMap,part:number,share=0.5):boolean{
+  const {size,bits}=map,bit=1<<part,last=size-1;let on=0;
+  for(let i=0;i<size;i++){
+    if(bits[i]&bit)on++;if(bits[last*size+i]&bit)on++;
+    if(bits[i*size]&bit)on++;if(bits[i*size+last]&bit)on++;
+  }
+  return on>=share*4*size;
+}
 /** Photo RGBA bytes at a part map's size, so cleanMask can snap SAM's outline to real contrast edges. */
 export function guideFromSource(source:CanvasImageSource,size:number):Uint8ClampedArray{
   const canvas=new OffscreenCanvas(size,size),c=canvas.getContext("2d",{willReadFrequently:true})!;

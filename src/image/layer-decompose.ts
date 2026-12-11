@@ -26,6 +26,19 @@ export function emptyScenePrompt(withText = false): string {
     "Do not add any person, animal or object. Keep the rest of the picture, its framing, lighting and colours exactly as they are."
   );
 }
+/** The plate asked for on the whole picture with the removed things named, the way a person asks for it ("remove the
+ *  person, continue the background"): in Modify this removed a woman with no hair left, where the fill and its
+ *  redraw stayed blurred. Kinds come from the object search (Person, Animal, Vehicle); an unknown one is
+ *  "the object in front". Objects only, short: asked for the person and the lettering at once, the model removed one
+ *  and kept the other (tram and poster pictures, 2026-12-11); the lettering is filled by the fast remover instead. */
+export function namedRemovePrompt(kinds: readonly (string | null)[]): string {
+  const count = new Map<string, number>();
+  for (const kind of kinds) { const name = kind ? kind.toLowerCase() : "object in front"; count.set(name, (count.get(name) ?? 0) + 1); }
+  const plural = (name: string) => name === "person" ? "people" : name === "object in front" ? "objects in front" : `${name}s`;
+  const things = [...count].map(([name, n]) => n > 1 ? `the ${n} ${plural(name)}` : `the ${name}`);
+  const list = things.length > 1 ? `${things.slice(0, -1).join(", ")} and ${things[things.length - 1]}` : things[0] ?? "the object in front";
+  return `remove ${list}, continue the background`;
+}
 /** The plate asked for on a picture whose removed area is already a soft wash of its surroundings (hole-fill.ts): the
  *  model only has to turn the blur into the background it continues. */
 export function refinePatchPrompt(): string {
@@ -75,18 +88,21 @@ export const LAMA_ALONE_DEPTH = 0.05;
 /** One way to the plate: the fill from the surroundings, the fast remover's fill, the edit model on the marked hole,
  *  the masked plate model on the remover's fill, the edit model refining that fill, or the edit model asked for the
  *  empty scene on the whole picture. */
-export type PlateWay = "surround" | "remover" | "marked" | "masked" | "refine" | "empty";
+export type PlateWay = "surround" | "remover" | "marked" | "masked" | "refine" | "empty" | "named";
 /** The order the plate is looked for in (, 2026-12-11).
  *  - `direct`: taken as the plate with no model asked. A plain surrounding is filled from itself: an edit model reads
  *    the hole's outline as the object and draws it again (car on white).
  *  - `trial`: taken when it passes the plate check. The fast remover's fill of a narrow hole (LAMA_ALONE_DEPTH).
- *  - `ways`: the models, tried in turn until a plate passes. The marked hole comes first: on a deep hole the remover's
- *    rough fill handed to the edit model gave a see-through seat and a grey patch, the marked hole three clean seats. */
+ *  - `ways`: the models, tried in turn until a plate passes. First the whole picture with the objects named ("remove
+ *    the person, continue the background"): clean on the first try 3 of 5 times on the tram, poster and close-up
+ *    pictures, the marked hole 1 of 7 (it often came back with the paint left, 2026-12-11,). Then the marked
+ *    hole: on a deep hole the remover's rough fill handed to the edit model gave a see-through seat and a grey patch,
+ *    the marked hole three clean seats. */
 export function plateWays(o: { plain: boolean; narrow: boolean; remover: boolean; masked: boolean }): { direct: PlateWay | null; trial: PlateWay | null; ways: PlateWay[] } {
   return {
     direct: o.plain ? "surround" : null,
     trial: !o.plain && o.remover && o.narrow ? "remover" : null,
-    ways: ["marked", ...(o.masked ? ["masked" as const] : []), ...(o.remover ? ["refine" as const] : ["marked" as const, "refine" as const, "marked" as const, "empty" as const])],
+    ways: ["named", "marked", ...(o.masked ? ["masked" as const] : []), ...(o.remover ? ["refine" as const] : ["marked" as const, "refine" as const, "marked" as const, "empty" as const])],
   };
 }
 /** Width of the ring around a removed area that decides whether the background is plain. */

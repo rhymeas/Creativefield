@@ -12,7 +12,7 @@
  *  States of a sent drop: running → stitching → landed | failed | cancelled. Only running and stitching hold a recipe. */
 import {ApiError,workspacePath,type Run} from "../api";
 import {isMedia,itemById,updateItem,type Board,type DropRecord} from "./board";
-import {stitchDrop,type DropContext,type PreparedDrop} from "./material-drop";
+import {stitchDrop,UNCHANGED_DROP,type DropContext,type PreparedDrop} from "./material-drop";
 import {waitForRun} from "./subject";
 
 export type DropOutcome={state:"succeeded";made:string;stitched:string}|{state:"failed";error:string}|{state:"canceled"};
@@ -35,7 +35,9 @@ export function stitchRun(context:DropContext,run:Run|string,source:string,prepa
       if(finished.state==="canceled")return {state:"canceled"};
       const made=finished.state==="succeeded"?finished.output_ids[0]:undefined;
       if(!made)return {state:"failed",error:finished.error||"The material drop did not finish."};
-      return {state:"succeeded",made,stitched:await stitchDrop(context,source,prepared,made)};
+      /* A part that came back unchanged is a finished drop with a reason, not a broken stitch to try again. */
+      try{return {state:"succeeded",made,stitched:await stitchDrop(context,source,prepared,made)};}
+      catch(error){if((error as Error).message===UNCHANGED_DROP)return {state:"failed",error:UNCHANGED_DROP};throw error;}
     })();
     const made={done,polls};entry=made;stitches.set(runId,made);
     done.catch(()=>{if(stitches.get(runId)===made)stitches.delete(runId);});
