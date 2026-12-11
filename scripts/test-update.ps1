@@ -30,6 +30,18 @@ function Wait-Until([scriptblock]$test, [int]$limitSeconds) {
   while ($watch.Elapsed.TotalSeconds -lt $limitSeconds) { $value = & $test; if ($value) { return $value }; Start-Sleep -Seconds 3 }
   return $null
 }
+# Windows reports four parts (0.5.3.0); a release tag has three.
+function Get-ExeVersion([string]$path) { if (-not (Test-Path $path)) { return "" }; return ((Get-Item $path).VersionInfo.ProductVersion -split '\.')[0..2] -join '.' }
+# The app's own update folder: %LOCALAPPDATA%\<name>-updater\pending. A wildcard inside a -Path returns the folder
+# itself, not its files, so each folder is listed on its own. The update is complete once update-info.json is there.
+function Get-Downloaded {
+  foreach ($folder in Get-ChildItem -Path $env:LOCALAPPDATA -Directory -Filter "*-updater" -ErrorAction SilentlyContinue) {
+    $pending = Join-Path $folder.FullName "pending"
+    $file = Get-ChildItem -Path $pending -File -Filter "*$NewVersion*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($file -and (Test-Path (Join-Path $pending "update-info.json"))) { return $file }
+  }
+  return $null
+}
 function Get-Ready {
   foreach ($port in 8787..8797) {
     try {
@@ -44,15 +56,13 @@ try {
   & (Join-Path $PSScriptRoot "test-clean-install.ps1") -InstallerFolder $OldInstallerFolder -ResultFolder $ResultFolder
   if ($LASTEXITCODE -ne 0) { Finish "FAIL" "the previous release did not install and start (see clean-install.log)" }
   $exe = @("$env:LOCALAPPDATA\Programs\CreativeField\CreativeField.exe", "$env:ProgramFiles\CreativeField\CreativeField.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-  $oldVersion = (Get-Item $exe).VersionInfo.ProductVersion
+  $oldVersion = Get-ExeVersion $exe
   Write-Log "old version running: $oldVersion"
   if ($oldVersion -eq $NewVersion) { Finish "FAIL" "the old installer already is $NewVersion; nothing to update from" }
 
   $watch = [Diagnostics.Stopwatch]::StartNew()
-  $pending = Wait-Until { Get-ChildItem -Path "$env:LOCALAPPDATA\*-updater\pending" -Filter "*$NewVersion*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 } $DownloadLimitSeconds
+  $pending = Wait-Until { Get-Downloaded } $DownloadLimitSeconds
   if (-not $pending) { Finish "FAIL" "the app did not download $NewVersion within $DownloadLimitSeconds s (update folder: $(@(Get-ChildItem "$env:LOCALAPPDATA\*-updater" -Recurse -ErrorAction SilentlyContinue | ForEach-Object Name) -join ', '))" }
-  # electron-updater writes the file under a temporary name and renames it when the checksum is right.
-  Start-Sleep -Seconds 5
   Write-Log ("downloaded by the app: {0} ({1:N0} MB) after {2}s" -f $pending.Name, ($pending.Length / 1MB), [int]$watch.Elapsed.TotalSeconds)
 
   $watch.Restart()
@@ -62,8 +72,8 @@ try {
   Write-Log "closed after $([int]$watch.Elapsed.TotalSeconds)s"
 
   $watch.Restart()
-  $updated = Wait-Until { (Test-Path $exe) -and ((Get-Item $exe).VersionInfo.ProductVersion -eq $NewVersion) -and -not (Get-Process | Where-Object { $_.ProcessName -like "CreativeField-Setup*" }) } $InstallLimitSeconds
-  if (-not $updated) { Finish "FAIL" "after closing, CreativeField.exe is still $((Get-Item $exe -ErrorAction SilentlyContinue).VersionInfo.ProductVersion), expected $NewVersion" }
+  $updated = Wait-Until { ((Get-ExeVersion $exe) -eq $NewVersion) -and -not (Get-Process | Where-Object { $_.ProcessName -like "CreativeField-Setup*" -or $_.ProcessName -eq "installer" }) } $InstallLimitSeconds
+  if (-not $updated) { Finish "FAIL" "after closing, CreativeField.exe is still $(Get-ExeVersion $exe), expected $NewVersion" }
   Write-Log "installed $NewVersion after $([int]$watch.Elapsed.TotalSeconds)s"
 
   $watch.Restart()

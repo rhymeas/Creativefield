@@ -168,7 +168,7 @@ function manifestMediaType(manifest:CapabilityBundle["manifest"]):"video"|"image
   return manifest.outputs.some(output=>output.required&&output.type==="image")?"image":"video";
 }
 
-import {imageArtifactLimit} from "./image-artifact-limit";export {imageArtifactLimit};import {runWaiting} from "./run-waiting";
+import {imageArtifactLimit} from "./image-artifact-limit";export {imageArtifactLimit};import {foundNothing,finishFoundNothing} from "./empty-detection";import {runWaiting} from "./run-waiting";
 
 /** Resolve worker artifacts from the pinned contract. Source-linked masks have one
  * explicitly declared artifact; ordinary video workflows retain SaveVideo discovery. */
@@ -894,14 +894,14 @@ export class ExecutionService {
     if(outOfMemory&&workerKind(worker)==="local")await this.fetch(worker,"/free",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({unload_models:true,free_memory:true})}).catch(()=>undefined);
     if(entry?.status?.completed) {
       if(entry.status.status_str!=="success") {
-        if(outOfMemory){await this.finish(run,"failed",failure!);return;}
+        if(outOfMemory){await this.finish(run,"failed",failure!);return;}if(foundNothing(run,failure)&&await finishFoundNothing(this.pool,run)){this.clearDevelop(run.id,true);return;}
         const revision=(await this.pool.query("SELECT manifest FROM workflow_revisions WHERE workspace_id=$1 AND id=$2",[run.workspace_id,run.workflow_revision_id])).rows[0];
         const media=revision?manifestMediaType(revision.manifest as CapabilityBundle["manifest"]):"output";
         await this.finish(run,"failed",`Worker did not complete the ${media}`);return;
       }
       await this.ingest(run,worker,entry);return;
     }
-    if(entry?.status?.status_str==="error") {const after=await afterWorkerError(this.pool,run,worker,failure,onThisComputer(worker),()=>this.fetch(worker,"/free",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({unload_models:true,free_memory:true})}));if(after.retried){this.clearDevelop(run.id);return;}await this.finish(run,"failed",after.error??"Worker execution failed");return;}  // a first computer-memory failure (commit-need.ts) or broken worker (broken-worker.ts) is retried once
+    if(entry?.status?.status_str==="error") {if(foundNothing(run,failure)&&await finishFoundNothing(this.pool,run)){this.clearDevelop(run.id,true);return;}const after=await afterWorkerError(this.pool,run,worker,failure,onThisComputer(worker),()=>this.fetch(worker,"/free",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({unload_models:true,free_memory:true})}));if(after.retried){this.clearDevelop(run.id);return;}await this.finish(run,"failed",after.error??"Worker execution failed");return;}  // a first computer-memory failure (commit-need.ts) or broken worker (broken-worker.ts) is retried once
     const pending=queue.queue_pending.some(x=>x[1]===run.remote_id),running=queue.queue_running.some(x=>x[1]===run.remote_id);
     if(run.state==="cancel_requested") {
       // Not queued, not running and not in history: the worker no longer has this prompt (for example after a
