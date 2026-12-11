@@ -361,6 +361,41 @@ class OnnxPartEngine:
         obj_logit = float(outs["object_score_logits"].reshape(-1)[0]) if "object_score_logits" in outs else 10.0
         return masks, iou_prob, obj_logit
 
+    def _decode_box(self, feats_f32: dict[str, np.ndarray], box: tuple[float, float, float, float]) -> tuple[np.ndarray, np.ndarray]:
+        """One box-prompt decoder pass (box as 0..1 of the picture) -> `(masks_256 [3,256,256] f32, iou_prob [3] f32)`."""
+        x0, y0, x1, y1 = box
+        feed = {
+            "input_points": np.zeros((1, 1, 0, 2), dtype=np.float32),
+            "input_labels": np.zeros((1, 1, 0), dtype=np.int64),
+            "input_boxes": np.array([[[x0 * SIZE, y0 * SIZE, x1 * SIZE, y1 * SIZE]]], dtype=np.float32),
+        }
+        for k, val in feats_f32.items():
+            if k in self._dec_in_names:
+                feed[k] = val
+        outs = dict(zip(self._dec_out_names, self._dec_sess.run(None, feed)))
+        raw_iou = outs["iou_scores"][0, 0].astype(np.float32).reshape(-1)
+        iou_prob = 1.0 / (1.0 + np.exp(-raw_iou)) if (raw_iou.min() < 0.0 or raw_iou.max() > 1.0) else raw_iou
+        return outs["pred_masks"][0, 0].astype(np.float32), iou_prob
+
+    def box_parts_rgb(self, enc: dict, box: tuple[float, float, float, float], size: int = 1024,
+                      feats_f32: dict[str, np.ndarray] | None = None) -> np.ndarray:
+        """The one object a rough box around it means (user 2026-12-11: the pole in front of the tram): SAM's best-scoring
+        mask for the box, cleaned like a point's, packed as a one-part map at `size` x `size`."""
+        self.ensure_loaded()
+        if "input_boxes" not in self._dec_in_names:
+            return np.zeros((size, size, 3), dtype=np.uint8)
+        if feats_f32 is None:
+            feats_f32 = self._feats_f32(enc)
+        masks_256, ious = self._decode_box(feats_f32, box)
+        for i in np.argsort(-ious):
+            area = float((masks_256[i] > 0.0).mean())
+            if 0.0002 <= area <= 0.98:
+                up = (cv2.resize(masks_256[i], (size, size), interpolation=cv2.INTER_LINEAR) > 0.0)[None]
+                cleaned, _ = _smooth_and_tidy(up)
+                if cleaned.shape[0]:
+                    return pack_bits_numpy(cleaned[:1], size, size)
+        return np.zeros((size, size, 3), dtype=np.uint8)
+
     def part_grid_rgb(self, rgb_uint8: np.ndarray, max_evals: int = 24, pred_iou_thresh: float = 0.62,
                       stability_thresh: float = 0.78, enc: dict | None = None,
                       feats_f32: dict[str, np.ndarray] | None = None,

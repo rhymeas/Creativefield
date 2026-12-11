@@ -27,3 +27,10 @@ export class TickGate{
     if(failed)throw failure;
   }
 }
+
+/** A run that was just saved as pending gets a pass now instead of at the next timer tick (up to 2 s later, about
+ *  1 s on average; a Decompose makes 4-14 runs, user 2026-12-11 "faster"). Returns the run unchanged. */
+export function startSoon<T>(gate:{request():Promise<void>},run:T):T{
+  if((run as {state?:unknown}|null)?.state==="pending")void gate.request().catch(()=>{});
+  return run;
+}

@@ -75,7 +75,7 @@ import {isObjectSwapWorkflow,isOpenJutsuSingleSwap} from "../src/capabilities/ta
 import {hyperflowStillReference} from "./hyperflow-reference";
 import {withSourceAudio,withUpscaledH3Audio} from "./h3-audio-polish";
 import {finishVideo,localComfyOrigins,startFinishReads} from "./video-finish";
-import {finishStill} from "./image-finish";import {FACE_REFINE_PENDING,faceRefineFor,refineFacesAfterPublish} from "./face-refine-later";import {TickGate} from "./tick-gate";
+import {finishStill} from "./image-finish";import {FACE_REFINE_PENDING,faceRefineFor,refineFacesAfterPublish} from "./face-refine-later";import {TickGate,startSoon} from "./tick-gate";
 import {squareReference} from "./square-reference";
 /** Input roles whose wide or tall pictures go on a square canvas before upload (manifest `squareReference`). */
 const squareReferenceRoles=(manifest:{inputs:Array<{id:string;squareReference?:boolean}>})=>new Set(manifest.inputs.filter(port=>port.squareReference).map(port=>port.id));
@@ -311,7 +311,7 @@ export class ExecutionService {
     });
   }
   /** One reconcile pass at a time; a job ComfyUI just finished always gets a pass right away (tick-gate.ts,). */
-  private readonly ticks=new TickGate(()=>this.reconcileAll(),()=>this.stopped);
+  readonly ticks=new TickGate(()=>this.reconcileAll(),()=>this.stopped);
   private stopped=false;
   private readonly idle=new IdleUnloader();
   private readonly memoryWaiting=new Set<string>();
@@ -1409,7 +1409,7 @@ export async function executionRoutes(app:FastifyInstance,pool:Pool,store:DiskSt
     /* A guest with no Comfy credits left gets one plain sentence here instead of a run Comfy refuses. */
     const guestKey=guestRouterKey(workspaceId),direct=scopedCatalogue.find(b=>b.manifest.id===body.capabilityId)?.manifest.routes.find(r=>r.id===body.routeId)?.execution==="direct_provider";
     if(guestKey&&direct){const account=await cloudAccountFor(pool,workspaceId,guestKey).catch(()=>undefined);if(typeof account?.credits==="number"&&account.credits<=0)throw new HttpError(402,"Your Comfy credits are used up. Add credits in your Comfy account, then try again.");}
-    return transaction(pool,async client=>{
+    return startSoon(service.ticks,await transaction(pool,async client=>{
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[`${workspaceId}/${body.idempotencyKey}`]);
       const old=(await client.query(`SELECT ${publicColumns},request_hash FROM runs WHERE workspace_id=$1 AND idempotency_key=$2`,[workspaceId,body.idempotencyKey])).rows[0];
       if(old){if(old.request_hash!==requestHash)throw new HttpError(409,"Idempotency key was already used for a different request");delete old.request_hash;if(!old.worker_id)old.remote_id=null;return old;}
@@ -1430,7 +1430,7 @@ export async function executionRoutes(app:FastifyInstance,pool:Pool,store:DiskSt
       }
       const prepared=await prepareInvocation(client,scopedCatalogue,workspaceId,requestSchema.parse(body),store);
       return linkThread(client,workspaceId,threadId,await enqueuePreparedRun(client,workspaceId,user.id,prepared,body.idempotencyKey,requestHash));
-    });
+    }));
   });
   app.get(`${base}/runs`,async request=>{const {workspaceId}=ws.parse(request.params);await member(pool,request,workspaceId);const query=z.object({projectId:z.uuid().optional()}).strict().parse(request.query);return listRuns(pool,workspaceId,{projectId:query.projectId});});
   app.get(`${base}/runs/:id`,async request=>{const {workspaceId,id}=item.parse(request.params);await member(pool,request,workspaceId);const row=(await pool.query(`SELECT ${publicColumns},invocation FROM runs WHERE workspace_id=$1 AND id=$2`,[workspaceId,id])).rows[0];if(!row)throw new HttpError(404,"Run not found");if(!row.worker_id)row.remote_id=null;Object.assign(row,runWaiting(service,id,row.state));

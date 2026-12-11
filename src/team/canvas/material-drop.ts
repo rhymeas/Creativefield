@@ -21,6 +21,7 @@ import {guideFromUrl,guideKeyOf,partAlpha,partBox,partPixels,type PartMap} from 
 import type {BakedPartMap} from "../../image/part-bake";
 import {splitByValue} from "../../image/part-split";
 import {snapEdge} from "../../image/part-edge";
+import {keepPictureEncoded} from "../../image/editor/part-select";
 /** The picture at 1024, where the value layer finds thin lines (seams) for a 512 part map (part-lines.ts). */
 const detailOf=async(url:string)=>{const rgba=await guideFromUrl(url,1024);return rgba?{rgba,size:1024}:undefined;};
 import {pictureFeatures} from "../../image/part-edges";
@@ -98,6 +99,11 @@ export function warmParts(context:DropContext){
   if(!route||Date.now()-warmedAt<20_000)return;
   warmedAt=Date.now();
   void fetch(`/api/v1${workspacePath(context.workspaceId,"part-grid/warm")}`,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({workerId:route.workerId})}).catch(()=>undefined);
+}
+/** The picture the pointer will most likely reach first, read by the worker ahead of it (part-select.ts). */
+export function keepEncoded(context:DropContext,assetId:string){
+  const route=dropRoute("parts",context.ready,context.workers);
+  if(route)keepPictureEncoded({workspaceId:context.workspaceId,projectId:context.projectId,workerId:route.workerId},assetId);
 }
 /** Every part of a picture: one run of the part grid (keyed per picture, so reading it again reuses that run). */
 export async function readParts(

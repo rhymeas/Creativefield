@@ -20,12 +20,24 @@ export const isUuid=(value:string|undefined):value is string=>!!value&&UUID_RE.t
 const TRANSIENT_STATUS=new Set([409,502,503]);
 
 type PartScope={workspaceId:string;projectId:string;workerId:string};
-async function readMap(scope:PartScope,path:"part-grid"|"part-grid/point",body:Record<string,unknown>,fetcher:typeof fetch=fetch,signal?:AbortSignal):Promise<{map?:PartMap;status:number}>{
+async function readMap(scope:PartScope,path:"part-grid"|"part-grid/point"|"part-grid/box",body:Record<string,unknown>,fetcher:typeof fetch=fetch,signal?:AbortSignal):Promise<{map?:PartMap;status:number}>{
   const response=await fetcher(`/api/v1${workspacePath(scope.workspaceId,path)}`,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({projectId:scope.projectId,workerId:scope.workerId,...body}),...(signal?{signal}:{})}).catch(()=>undefined);
   if(!response)return {status:0};
   if(!response.ok)return {status:response.status};
   return {map:await workMapFromBlob(await response.blob()).catch(()=>undefined),status:response.status};
+}
+/* Asked to keep each picture's encoding at most once a minute: the worker keeps about 6 pictures, so asking again later
+   brings back one that was dropped meanwhile. */
+const encodedAsked=new Map<string,number>();
+/** Has the worker read a picture before the pointer rests on it (server part-grid/warm with the asset). A part map from a
+ *  cache never reached the worker, so the first resting point read the picture then: 2-2.8 s (2026-12-11). Nothing waits. */
+export function keepPictureEncoded(scope:PartScope,assetId:string,fetcher:typeof fetch=fetch,now=Date.now()){
+  if(!isUuid(assetId)||now-(encodedAsked.get(assetId)??-Infinity)<60_000)return false;
+  encodedAsked.set(assetId,now);
+  void fetcher(`/api/v1${workspacePath(scope.workspaceId,"part-grid/warm")}`,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({workerId:scope.workerId,projectId:scope.projectId,assetId})}).catch(()=>undefined);
+  return true;
 }
 /** Fetches the full part grid once, retrying once on transient 409/502/503 (sidecar busy or restarting) so temporary hiccups do not fall back to slow concept scans. */
 export async function readPartGrid(
@@ -73,7 +85,7 @@ function fullPictureOf(url:string):Promise<FullPicture|undefined>{
    pointer has left stops at once, its request is cancelled and its map is not split or drawn. */
 let newestPoint=0,pointRequest:AbortController|undefined;
 /* The point being read now, for the "analysing" sheen on the section under the pointer (hover-feedback.ts). */
-let pending:{u:number;v:number;since:number;ask:number}|undefined;
+let pending:{u:number;v:number;since:number;ask:number;box?:QuickBox}|undefined;
 export const pendingPoint=()=>pending;
 /** SAM's precise levels where the pointer rests (0..1 of the picture), as regions; undefined when the worker cannot say
  *  or a newer point was asked about meanwhile. */
@@ -82,6 +94,24 @@ export async function pointRegions(scope:PartScope,assetId:string,u:number,v:num
   const ask=++newestPoint;
   pending={u,v,since:performance.now(),ask};
   try{return await readPoint(scope,assetId,u,v,width,height,ask);}finally{if(pending?.ask===ask)pending=undefined;}
+}
+/** A box drawn with Quick select, as 0..1 of the picture. */
+export type QuickBox={u0:number;v0:number;u1:number;v1:number};
+/** The one object a rough box around it means (user 2026-12-11: the pole in front of the tram, which a point missed), as a
+ *  region; undefined when the worker cannot say or a newer point or box was asked about meanwhile. */
+export async function boxRegions(scope:PartScope,assetId:string,box:QuickBox,width:number,height:number){
+  if(!isUuid(assetId))return undefined;
+  const ask=++newestPoint;
+  pending={u:(box.u0+box.u1)/2,v:(box.v0+box.v1)/2,since:performance.now(),ask,box};
+  try{
+    pointRequest?.abort();const request=pointRequest=new AbortController();
+    const url=assetUrl(scope.workspaceId,assetId),full=fullPictureOf(url);
+    const {map}=await readMap(scope,"part-grid/box",{assetId,box:[box.u0,box.v0,box.u1,box.v1]},fetch,request.signal);
+    if(!map?.count||ask!==newestPoint)return undefined;
+    map.guide=await guideFromUrl(url,map.size);
+    const picture=await full;
+    return ask===newestPoint?regionsOf(map,width,height,"object",picture):undefined;
+  }finally{if(pending?.ask===ask)pending=undefined;}
 }
 async function readPoint(scope:PartScope,assetId:string,u:number,v:number,width:number,height:number,ask:number){
   const stale=()=>ask!==newestPoint;
@@ -131,7 +161,9 @@ export async function analyseRegions(o:{
     if(cached?.count&&o.current()){
       const hydrated:PartMap=splitByValue({...cached,guide:guideFromSource(flat,cached.size)},{rgba:guideFromSource(flat,1024),size:1024});
       o.regions.push(...regionsOf(hydrated,snapshot.width,snapshot.height,undefined,pictureOf(flat)));
-      return {regions:o.regions,sourceId:isUuid(o.sourceAssetId)?o.sourceAssetId:isUuid(key)?key:""};
+      const sourceId=isUuid(o.sourceAssetId)?o.sourceAssetId:isUuid(key)?key:"";
+      keepPictureEncoded({workspaceId:o.workspaceId,projectId:o.projectId,workerId:o.partGridWorkerId??o.segment.workerId},sourceId);
+      return {regions:o.regions,sourceId};
     }
   }
   const source=await o.uploadPng(flat,"image",`objects-source-${Date.now()}.png`);

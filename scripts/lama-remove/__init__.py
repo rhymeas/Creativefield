@@ -89,6 +89,9 @@ class CreativeFieldRemove:
     def run(self, image, mask, model_name):
         device = comfy.model_management.get_torch_device()
         descriptor = load_lama(model_name)
+        # The big edit model now stays loaded across a Decompose (server/gpu-lane.ts isLightPack): ask ComfyUI for just
+        # enough room for LaMa (0.2 GB weights + work at 1024 px) instead of the old full unload.
+        comfy.model_management.free_memory(2 * 1024 ** 3, device)
         descriptor.to(device)
         try:
             masks = mask if mask.dim() == 3 else mask[None]

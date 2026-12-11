@@ -17,7 +17,7 @@ import {bakedPartIndexAt,hasSubPartAt,wordAt} from "../../image/part-bake";
 import {loadPartMap,savePartMap} from "../../image/part-cache";
 import {forgetRun,isMedia,itemById,placeResults,sideBySideSpot,updateItem,type Board,type DropRecord,type MediaItem} from "./board";
 import {uploadAsset} from "./boards-api";
-import {applySwatchToPart,askAgainLater,bakeParts,bakedPartsOf,dropRoute,partMaskReady,partMaskUrl,partsAt,prepareDrop,readParts,readPoint,readPointFast,restingAt,sendDrop,warmParts,type DropContext,type PartMap,type PointerSpot,type PreparedDrop} from "./material-drop";
+import {applySwatchToPart,askAgainLater,bakeParts,bakedPartsOf,dropRoute,partMaskReady,partMaskUrl,partsAt,prepareDrop,readParts,readPoint,readPointFast,restingAt,sendDrop,warmParts,keepEncoded,type DropContext,type PartMap,type PointerSpot,type PreparedDrop} from "./material-drop";
 import {markedDrops,preparedOf,stitchRun,unmarkDrop} from "./drop-resume";
 import {waitForRun} from "./subject";
 import {dropStageText,stageOfRun,type DropStage} from "./drop-stage";
@@ -220,7 +220,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
   const warm=()=>{if(canParts)warmParts(context);};
   /** Stage the part model and read these pictures in the background, in the order given (nearest first): called when a
    *  board opens (the pictures in view), when a picture is selected, and when the material tray is reached. */
-  const prime=(items:readonly MediaItem[])=>{if(!canParts)return;warmParts(context);if(items.length)prefetch(items);};
+  const prime=(items:readonly MediaItem[])=>{if(!canParts)return;warmParts(context);if(items.length){keepEncoded(context,items[0].assetId);prefetch(items);}};
   function coldProbe(target:MediaItem,pu:number,pv:number){
     coldProbing.current.add(target.assetId);
     const startedAt=startHint(target.assetId);

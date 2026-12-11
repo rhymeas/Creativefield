@@ -34,7 +34,8 @@ import {
 import { maskBox } from "../team/canvas/crop-stitch";
 import { fillFromSurroundings, holeDepth, matchToneAround } from "./hole-fill";
 import { completionCrop, hiddenPart, takeCompleted } from "./layer-complete";
-import { alphaMask, apartObjects, layerNames, objectKinds, leftoverShare, markShare, paintMask, meanChange, standingFinds, distinctObjects, matteInsideMask, nearestOwner, roomOfOwner, settleOnUnder, solidUnderNeighbours, textApartFromObjects } from "./layer-objects";
+import { timedRunner, timingSummary, type StepTime } from "./decompose-timing";
+import { alphaMask, apartObjects, dropSpecks, layerNames, objectKinds, leftoverShare, markShare, paintMask, softenHardEdge, meanChange, standingFinds, distinctObjects, matteInsideMask, nearestOwner, roomOfOwner, settleOnUnder, solidUnderNeighbours, textApartFromObjects } from "./layer-objects";
 
 export type DecomposeRunner = {
   uploadPng: (canvas: HTMLCanvasElement, kind: "image" | "mask", name: string) => Promise<{ id: string }>;
@@ -62,9 +63,38 @@ export type DecomposedLayers = {
   text: HTMLCanvasElement | null;
   /** One name per object layer ("Person", "Person 2", "Vehicle", "Foreground cutout"). */
   names: string[];
-  /** The text layer lies under the objects: one of them covers it (a hand on a poster), and its covered part was drawn. */
+  /** The text layer lies under the objects: one of them covers it (a hand on a poster). */
   textBelow?: boolean;
+  /** Layers partly covered by ones in front, with what draws the covered part when it is uncovered. */
+  covered?: CoveredLayer[];
+  /** The background redrawn by the image model, when the layers came back with the fast fill first: it resolves to
+   *  the better plate, or null when the fill stays. */
+  improvedPlate?: Promise<HTMLCanvasElement | null>;
+  /** Every model call of this split with its start and length (ms), and the whole split's length. */
+  timings?: { total: number; steps: StepTime[] };
 };
+
+/** A layer partly covered by the object layers in front of it (`front`, by index). `complete` asks the edit model for
+ *  the covered part: it resolves to a picture holding only that part (transparent elsewhere), to lay under the layer's
+ *  own pixels, or null when the model did not draw it. */
+export type CoveredLayer = { layer: number | "text"; front: number[]; complete: () => Promise<HTMLCanvasElement | null> };
+
+/** The covered part drawn on its own crop on grey with the part marked magenta; two tries. */
+async function completeCovered(runner: DecomposeRunner, crop: Uint8ClampedArray, hidden: Uint8ClampedArray, box: { x: number; y: number; w: number; h: number }, w: number, h: number): Promise<HTMLCanvasElement | null> {
+  const cropCanvas = canvasFromRgba(crop, box.w, box.h);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const id = await runner.runCleanPlate((await runner.uploadPng(cropCanvas, "image", `decompose-complete-${Date.now()}.png`)).id, completeHiddenPrompt());
+      if (!id) continue;
+      const part = new Uint8ClampedArray(w * h * 4);
+      if (takeCompleted(part, await runner.loadRgba(id, box.w, box.h), hidden, box, w) < 0) continue;
+      return canvasFromRgba(part, w, h);
+    } catch {
+      // Completion is an enhancement: the layer keeps its hole, as before.
+    }
+  }
+  return null;
+}
 
 function canvasFromRgba(rgba: Uint8ClampedArray, w: number, h: number): HTMLCanvasElement {
   const out = blankCanvas(w, h);
@@ -75,17 +105,23 @@ function canvasFromRgba(rgba: Uint8ClampedArray, w: number, h: number): HTMLCanv
 }
 
 /** What a tool keeps of the split. `objects: false` (Canvas, which places the plate, the foreground and the text only)
- *  skips what only the object layers use: their soft edges, their names and their completed hidden parts. The plate,
- *  the foreground and the text layer (with its completion) are the same either way. */
-export type DecomposeOptions = { objects?: boolean };
+ *  skips what only separate object layers need: their names and their completed hidden parts. The soft edges stay:
+ *  the foreground is built from the object layers (user 2026-12-11: stair-step edges on the Canvas cutout). */
+export type DecomposeOptions = {
+  objects?: boolean; polish?: boolean;
+  /** The stored picture the flat canvas was drawn from, at its full size: used as is instead of a new upload. */
+  sourceId?: string;
+};
 
 /** Shared DOM orchestrator for flat-image decomposition across FotoField and Canvas. */
 export async function decomposeImageToCanvases(
   flatCanvas: HTMLCanvasElement,
-  runner: DecomposeRunner,
+  untimed: DecomposeRunner,
   options: DecomposeOptions = {},
 ): Promise<DecomposedLayers> {
   const wantObjects = options.objects !== false;
+  const t0 = performance.now(), steps: StepTime[] = [];
+  const runner = timedRunner(untimed, steps, t0);
   const w = flatCanvas.width;
   const h = flatCanvas.height;
   if (w <= 0 || h <= 0) throw new Error("Source picture is empty.");
@@ -93,7 +129,10 @@ export async function decomposeImageToCanvases(
   const srcCtx = flatCanvas.getContext("2d", { willReadFrequently: true })!;
   const origRgba = new Uint8ClampedArray(srcCtx.getImageData(0, 0, w, h).data);
 
-  const srcAsset = await runner.uploadPng(flatCanvas, "image", `decompose-src-${Date.now()}.png`);
+  /* A picture already stored at this size (a Canvas tile) is not encoded and sent again. */
+  const srcAsset = options.sourceId ? { id: options.sourceId } : await runner.uploadPng(flatCanvas, "image", `decompose-src-${Date.now()}.png`);
+  /* The lettering search runs while the objects are looked for: it needs only the picture. */
+  const textSearch = runner.runSegment(srcAsset.id, DECOMPOSE_TEXT_PROMPT).catch(() => null);
   const instanceIds = (await runner.runInstances?.(srcAsset.id, DECOMPOSE_FG_PROMPT)) ?? [];
   const instances = apartObjects(distinctObjects(await Promise.all(instanceIds.slice(0, 12).map(id => runner.loadRgba(id, w, h)))), w, h);
   let mFg: Uint8ClampedArray;
@@ -110,7 +149,7 @@ export async function decomposeImageToCanvases(
   let mText: Uint8ClampedArray | null = null;
   let hasText = false;
   try {
-    const textMaskId = await runner.runSegment(srcAsset.id, DECOMPOSE_TEXT_PROMPT);
+    const textMaskId = await textSearch;
     if (textMaskId) {
       const found = await runner.loadRgba(textMaskId, w, h);
       // With separate objects, a text patch inside one of them stays part of that object.
@@ -135,22 +174,35 @@ export async function decomposeImageToCanvases(
   const objectRgba: Uint8ClampedArray[] = [];
   let shown: Uint8ClampedArray = hasText && mText ? unionMasks(mFg, mText) : mFg;
   const masks = (instances.length ? instances : [mFg]).map(instance => hasText && mText ? subtractMask(instance, mText) : instance);
-  const owner = wantObjects && runner.runMatte ? nearestOwner(hasText && mText ? [...masks, mText] : masks, w, h) : null;
+  const owner = runner.runMatte ? nearestOwner(hasText && mText ? [...masks, mText] : masks, w, h) : null;
+  /* All objects' edges are asked for at once: each is its own small job, and queued one after another they added up. */
+  const mattes = await Promise.all(masks.map(async (mask, index) => {
+    const box = runner.runMatte ? maskBox(mask, w, h, reach) : null;
+    if (!box || !owner || !runner.runMatte) return null;
+    try {
+      const crop = blankCanvas(box.w, box.h);
+      crop.getContext("2d")!.drawImage(flatCanvas, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
+      const cropAsset = await runner.uploadPng(crop, "image", `decompose-object-${Date.now()}-${index}.png`);
+      const matteId = await runner.runMatte(cropAsset.id);
+      const room = roomOfOwner(mask, dilateMask(mask, w, h, reach), owner, index);
+      const matted = matteId ? matteInsideMask(await runner.loadRgba(matteId, box.w, box.h), box, mask, room, w, h) : null;
+      /* A loose speck the edge model kept beside the object (seen next to an ear) stays in the background. */
+      if (matted) dropSpecks(matted, w, h);
+      return matted;
+    } catch {
+      return null; // Edge refinement is an enhancement; the hard mask still gives a usable layer.
+    }
+  }));
   for (const [index, mask] of masks.entries()) {
     let rgba = instances.length ? extractMaskedPixels(origRgba, mask, w, h) : fgRgba;
-    const box = wantObjects && runner.runMatte ? maskBox(mask, w, h, reach) : null;
-    if (box && owner && runner.runMatte) {
-      try {
-        const crop = blankCanvas(box.w, box.h);
-        crop.getContext("2d")!.drawImage(flatCanvas, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
-        const cropAsset = await runner.uploadPng(crop, "image", `decompose-object-${Date.now()}.png`);
-        const matteId = await runner.runMatte(cropAsset.id);
-        const room = roomOfOwner(mask, dilateMask(mask, w, h, reach), owner, index);
-        const matted = matteId ? matteInsideMask(await runner.loadRgba(matteId, box.w, box.h), box, mask, room, w, h) : null;
-        if (matted) { rgba = matted; shown = unionMasks(shown, alphaMask(matted)); }
-      } catch {
-        // Edge refinement is an enhancement; the hard mask still gives a usable layer.
-      }
+    let matteDone = false;
+    const matted = mattes[index];
+    if (matted) { rgba = matted; shown = unionMasks(shown, alphaMask(matted)); matteDone = true; }
+    /* No matte: the hard mask's stair steps are softened and laid onto the picture's edges instead. */
+    if (!matteDone) {
+      rgba = new Uint8ClampedArray(rgba);
+      softenHardEdge(rgba, origRgba, w, h);
+      shown = unionMasks(shown, alphaMask(rgba));
     }
     /* Seamless with everything stacked above it: the later objects and the text layer. */
     const above = hasText && mText ? [...masks.slice(index + 1), mText] : masks.slice(index + 1);
@@ -173,37 +225,26 @@ export async function decomposeImageToCanvases(
     }
   }
 
-  /* Hidden parts completed: a layer that one in front of it covers gets the covered part drawn by the edit
-     model, on its own crop on grey with the part marked magenta, so it moves without a hole. A text layer that an
-     object covers (a hand on a poster) then lies under the objects. Two tries each, at most three layers. */
+  /* Hidden parts (,): a layer that one in front of it covers keeps that part empty, and gets it drawn
+     by the edit model only when asked, when the layer is uncovered (moved, hidden, deleted). Drawn during the split,
+     the completions made it 16 to 96 s slower for parts most people never see. A text layer that an object covers (a
+     hand on a poster) lies under the objects. At most three layers. */
   const objectAlphas = objectRgba.map(rgba => alphaMask(rgba));
-  const hiddenOf = new Map<Uint8ClampedArray, Uint8ClampedArray>();
-  let completions = 0;
-  const completeHidden = async (layer: Uint8ClampedArray, front: Uint8ClampedArray | undefined) => {
-    if (!front || completions >= 3) return;
-    const own = alphaMask(layer), hidden = hiddenPart(own, front, w, h, reach);
+  const covered: CoveredLayer[] = [];
+  const coverOf = (layer: number | "text", rgba: Uint8ClampedArray, fronts: number[]) => {
+    if (!fronts.length || covered.length >= 3) return;
+    const own = alphaMask(rgba), hidden = hiddenPart(own, fronts.map(i => objectAlphas[i]).reduce((all, one) => unionMasks(all, one)), w, h, reach);
     const box = hidden ? maskBox(unionMasks(own, hidden), w, h, border * 4) : undefined;
     if (!hidden || !box) return;
-    completions++;
-    const crop = canvasFromRgba(completionCrop(layer, hidden, box, w), box.w, box.h);
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const id = await runner.runCleanPlate((await runner.uploadPng(crop, "image", `decompose-complete-${Date.now()}.png`)).id, completeHiddenPrompt());
-        if (!id) continue;
-        const trial = new Uint8ClampedArray(layer);
-        if (takeCompleted(trial, await runner.loadRgba(id, box.w, box.h), hidden, box, w) < 0) continue;
-        layer.set(trial);
-        hiddenOf.set(layer, hidden);
-        return;
-      } catch {
-        // Completion is an enhancement: the layer keeps its hole, as before.
-      }
-    }
+    const crop = completionCrop(rgba, hidden, box, w);
+    /* The layers in front that actually lie over the part: only moving, hiding or deleting one of them uncovers it. */
+    const near = dilateMask(hidden, w, h, 2);
+    const by = fronts.filter(i => { const a = objectAlphas[i]; for (let p = 0; p < a.length; p += 4) if (a[p] > 127 && near[p] > 127) return true; return false; });
+    covered.push({ layer, front: by.length ? by : fronts, complete: () => completeCovered(runner, crop, hidden, box, w, h) });
   };
-  const union = (masks: Uint8ClampedArray[]) => masks.length ? masks.reduce((all, one) => unionMasks(all, one)) : undefined;
-  if (textRgba) await completeHidden(textRgba, union(objectAlphas));
-  const textBelow = !!textRgba && hiddenOf.has(textRgba);
-  if (wantObjects) for (const [index, rgba] of objectRgba.entries()) await completeHidden(rgba, union(objectAlphas.slice(index + 1)));
+  if (textRgba) coverOf("text", textRgba, objectAlphas.map((_, i) => i));
+  const textBelow = covered.some(one => one.layer === "text");
+  if (wantObjects) for (const index of objectRgba.keys()) coverOf(index, objectRgba[index], objectAlphas.map((_, i) => i).slice(index + 1));
 
   /* The plate is redrawn wherever a layer shows something, so loose hair the masks missed does not stay behind. */
   const dilated = dilateMask(shown, w, h, 6);
@@ -214,12 +255,19 @@ export async function decomposeImageToCanvases(
      its surroundings (no outline left for it to fill with a figure); the edit model on the picture itself. When every
      model plate still shows something, the wash itself is the plate: soft, but nothing stands in it. */
   let washed: string | undefined, washPixels: Uint8ClampedArray | undefined, washByRemover = false;
+  /* The hole goes up once, and a whole picture is fetched once: the fill, the masked way and the checks share them. */
+  let holeMask: Promise<string> | undefined;
+  const holeMaskId = () => (holeMask ??= runner.uploadPng(canvasFromRgba(dilated, w, h), "mask", `decompose-hole-${Date.now()}.png`).then(asset => asset.id));
+  const fetched = new Map<string, Promise<Uint8ClampedArray>>();
+  const loadFull = (id: string) => {
+    if (!fetched.has(id)) fetched.set(id, runner.loadRgba(id, w, h));
+    return fetched.get(id)!;
+  };
   const washedId = async () => {
     if (washed) return washed;
     if (runner.runRemove) {
-      const maskAsset = await runner.uploadPng(canvasFromRgba(dilated, w, h), "mask", `decompose-remove-mask-${Date.now()}.png`);
-      const removed = await runner.runRemove(srcAsset.id, maskAsset.id).catch(() => null);
-      if (removed) { washPixels = await runner.loadRgba(removed, w, h); washByRemover = true; return (washed = removed); }
+      const removed = await runner.runRemove(srcAsset.id, await holeMaskId()).catch(() => null);
+      if (removed) { washPixels = await loadFull(removed); washByRemover = true; return (washed = removed); }
     }
     return surroundWash();
   };
@@ -255,8 +303,7 @@ export async function decomposeImageToCanvases(
     return runner.runCleanPlate((await runner.uploadPng(canvas, "image", `decompose-marked-${Date.now()}.png`)).id, markedPatchPrompt());
   };
   const masked = async () => {
-    const maskAsset = await runner.uploadPng(canvasFromRgba(dilated, w, h), "mask", `decompose-plate-mask-${Date.now()}.png`);
-    return runner.runMaskedPlate!(await washedId(), maskAsset.id, cleanPlatePrompt());
+    return runner.runMaskedPlate!(await washedId(), await holeMaskId(), cleanPlatePrompt());
   };
   const run: Record<PlateWay, () => Promise<string | null>> = {
     surround: surroundWash, remover: washedId, marked, masked, refine: refineWash,
@@ -278,90 +325,119 @@ export async function decomposeImageToCanvases(
   const textRegion = hasText && mText ? dilateMask(mText, w, h, border) : null;
   const objectMasks = hasText && mText ? [...masks, mText] : masks;
   const judge = async (plateId: string) => {
-    const found = (await runner.runInstances?.(plateId, PLATE_CHECK_PROMPT, PLATE_CHECK_THRESHOLD).catch(() => null)) ?? [];
-    const masks = await Promise.all(found.slice(0, 12).map(id => runner.loadRgba(id, w, h)));
-    const plate = await runner.loadRgba(plateId, w, h);
+    const plate = await loadFull(plateId);
     /* Redrawn: the area moved away from the wash. */
     const change = washPixels ? meanChange(plate, washPixels, dilated) : 255;
-    /* Lettering is judged like figures: only a sure find lying mostly inside the old text area counts (a brick wall
-       read as "letters" around it does not). */
-    const textFound = textRegion ? (await runner.runInstances?.(plateId, DECOMPOSE_TEXT_PROMPT, PLATE_CHECK_THRESHOLD).catch(() => null)) ?? [] : [];
-    const textLeft = textRegion ? leftoverShare(await Promise.all(textFound.slice(0, 12).map(id => runner.loadRgba(id, w, h))), textRegion) : 0;
-    /* A plate that kept a removed object where it was (barely changed there) still shows it, whatever the search finds. */
-    /* Paint of the marked try left in it is a hole, as bad as a figure. */
-    const kept = objectMasks.some(mask => meanChange(plate, origRgba, mask) < PLATE_REDRAW_MIN) || markShare(plate, dilated, origRgba) > 0.02 ? 1 : 0;
+    /* A plate that kept a removed object where it was (barely changed there) still shows it, whatever the search finds.
+       Paint of the marked try left in it is a hole, as bad as a figure. Either fails it fully: no search is asked. */
+    const kept = objectMasks.some(mask => meanChange(plate, origRgba, mask) < PLATE_REDRAW_MIN) || markShare(plate, dilated, origRgba) > 0.02;
+    if (kept) return { leftover: 1, change };
+    /* Figures and lettering are looked for at once. Lettering is judged like figures: only a sure find lying mostly
+       inside the old text area counts (a brick wall read as "letters" around it does not). */
+    const search = async (prompt: string) => {
+      const ids = (await runner.runInstances?.(plateId, prompt, PLATE_CHECK_THRESHOLD).catch(() => null)) ?? [];
+      return Promise.all(ids.slice(0, 12).map(id => runner.loadRgba(id, w, h)));
+    };
+    const [masks, textFinds] = await Promise.all([search(PLATE_CHECK_PROMPT), textRegion ? search(DECOMPOSE_TEXT_PROMPT) : Promise.resolve([])]);
+    const textLeft = textRegion ? leftoverShare(textFinds, textRegion) : 0;
     /* Any sure figure standing in the area fails it, however small (an invented passer-by on the tram picture). */
     const figure = standingFinds(masks, dilated) ? 1 : 0;
-    return { leftover: Math.max(leftoverShare(masks, dilated), figure, textLeft, kept), change };
+    return { leftover: Math.max(leftoverShare(masks, dilated), figure, textLeft), change };
   };
   /* Best first: no figure left, then the stronger redraw. */
   const better = (a: { leftover: number; change: number }, b: { leftover: number; change: number }) =>
     (a.leftover < PLATE_LEFTOVER_MAX) !== (b.leftover < PLATE_LEFTOVER_MAX) ? a.leftover < PLATE_LEFTOVER_MAX : a.change > b.change;
-  let cleanId: string | null = null, best: { leftover: number; change: number } | null = null;
+  let cleanId: string | null = null;
   /* A plain surrounding is filled from itself, with no model asked. */
   if (plateOrder.direct) {
     const id = await run[plateOrder.direct]().catch(() => null);
-    if (id) { cleanId = id; best = { leftover: 0, change: 255 }; }
+    if (id) cleanId = id;
   }
   /* A narrow hole is filled believably by the fast remover alone: when its fill passes the same check (nothing
      standing, no lettering or object left), it is the plate and the edit model is not asked at all. */
   if (!cleanId && plateOrder.trial) {
     const id = await run[plateOrder.trial]().catch(() => null);
     const score = id && washByRemover ? await judge(id).catch(() => null) : null;
-    if (id && score && score.leftover < PLATE_LEFTOVER_MAX) { cleanId = id; best = score; }
+    if (id && score && score.leftover < PLATE_LEFTOVER_MAX) cleanId = id;
   }
-  for (const way of cleanId ? [] : ways) {
-    const id = await way().catch(() => null);
-    if (!id) continue;
-    const score = await judge(id).catch(() => ({ leftover: 0, change: 255 }));
-    if (!best || better(score, best)) { cleanId = id; best = score; }
-    if (score.leftover < PLATE_LEFTOVER_MAX && score.change >= PLATE_REDRAW_MIN) break;
-  }
-  /* No plate passed: the soft wash is one more candidate, judged the same way, and the plate with the least left
-     standing wins (a plate that removed the person but kept a poster beats a wash the check still reads as a figure). */
-  if (!best || best.leftover >= PLATE_LEFTOVER_MAX) {
-    const wash = await washedId().catch(() => null);
-    const washLeft = wash ? (await judge(wash).catch(() => null))?.leftover ?? Infinity : Infinity;
-    if (wash && washLeft < (best?.leftover ?? Infinity)) cleanId = wash;
+  /* The model chain, tried in turn until a plate passes. No plate passed: the fill is one more candidate, judged the
+     same way, and the plate with the least left standing wins (a plate that removed the person but kept a poster
+     beats a fill the check still reads as a figure). Answers the fill's own id when nothing beats it. */
+  const polish = async (): Promise<string | null> => {
+    let pick: string | null = null, top: { leftover: number; change: number } | null = null;
+    for (const way of ways) {
+      const id = await way().catch(() => null);
+      if (!id) continue;
+      const score = await judge(id).catch(() => ({ leftover: 0, change: 255 }));
+      if (!top || better(score, top)) { pick = id; top = score; }
+      if (score.leftover < PLATE_LEFTOVER_MAX && score.change >= PLATE_REDRAW_MIN) break;
+    }
+    if (!top || top.leftover >= PLATE_LEFTOVER_MAX) {
+      const wash = await washedId().catch(() => null);
+      const washLeft = wash ? (await judge(wash).catch(() => null))?.leftover ?? Infinity : Infinity;
+      if (wash && washLeft < (top?.leftover ?? Infinity)) pick = wash;
+    }
+    return pick;
+  };
+  /* A chosen plate made whole: small paint the marked try left (it passed the check, so under 2 % of the removed
+     area) is filled from the fill there, the redraw is brought to the tone around it (no lighter strip where
+     an object stood), and only the removed area is taken from it. */
+  const toPlate = async (id: string) => {
+    const raw = new Uint8ClampedArray(await loadFull(id));
+    const paint = id === washed ? null : paintMask(raw, dilated, origRgba);
+    if (paint && (await washedId().catch(() => null)) && washPixels) {
+      const spots = dilateMask(paint, w, h, 3);
+      for (let i = 0; i < spots.length; i += 4) if (spots[i] > 127 && dilated[i] > 127) for (let c = 0; c < 3; c++) raw[i + c] = washPixels[i + c];
+    }
+    return compositeCleanPlate(origRgba, id === washed ? raw : matchToneAround(raw, origRgba, dilated, w, h), dilated, w, h, 4);
+  };
+  /* Layers first, the redraw after (user 2026-12-11, "50x faster"): the image model's tries took 38 of 53 s on the
+     bench. Without a plate yet, the fast fill is the plate the layers come back with, and the model chain runs on;
+     `improvedPlate` brings its plate when one beats the fill. `polish: false` waits for the chain as before. */
+  let improvedPlate: Promise<HTMLCanvasElement | null> | undefined;
+  if (!cleanId && options.polish === false) cleanId = await polish();
+  else if (!cleanId) {
+    cleanId = await washedId();
+    const draft = cleanId;
+    improvedPlate = polish()
+      .then(async id => {
+        const plate = id && id !== draft ? canvasFromRgba(await toPlate(id), w, h) : null;
+        console.info(`[decompose] plate ${plate ? "improved" : "kept"} after ${Math.round(performance.now() - t0)} ms`, timingSummary(steps));
+        return plate;
+      })
+      .catch(() => null);
   }
   if (!cleanId) throw new Error("Clean-plate background reconstruction did not finish.");
-  const rawCleanRgba = await runner.loadRgba(cleanId, w, h);
-  /* Small paint the marked try left (it passed the check, so under 2 % of the removed area) is filled from the
-     remover's fill or the wash there, instead of staying pink in an otherwise good plate. */
-  const paint = cleanId === washed ? null : paintMask(rawCleanRgba, dilated, origRgba);
-  if (paint && (await washedId().catch(() => null)) && washPixels) {
-    const spots = dilateMask(paint, w, h, 3);
-    for (let i = 0; i < spots.length; i += 4) if (spots[i] > 127 && dilated[i] > 127) for (let c = 0; c < 3; c++) rawCleanRgba[i + c] = washPixels[i + c];
-  }
-
-  /* The redraw brought to the tone around it first: no lighter strip where a removed object stood. */
-  const cleanPlateRgba = compositeCleanPlate(origRgba, cleanId === washed ? rawCleanRgba : matchToneAround(rawCleanRgba, origRgba, dilated, w, h), dilated, w, h, 4);
+  const cleanPlateRgba = await toPlate(cleanId);
 
   /* Bottom to top, every layer is settled on what lies under it: all layers together show the picture exactly. A
      completed part is left as drawn: it lies under the layer in front, and is what shows under that layer's soft edge. */
   const under = new Uint8ClampedArray(cleanPlateRgba);
   const objectText = textRgba ? new Uint8ClampedArray(textRgba) : null;
-  if (objectText && textRgba && hiddenOf.has(textRgba)) hiddenOf.set(objectText, hiddenOf.get(textRgba)!);
-  const settle = (rgba: Uint8ClampedArray) => {
-    const hidden = hiddenOf.get(rgba);
-    const drawn = hidden ? new Uint8ClampedArray(rgba) : null;
-    if (hidden) for (let i = 0; i < rgba.length; i += 4) if (hidden[i] > 127) rgba[i + 3] = 0;
-    settleOnUnder(rgba, origRgba, under);
-    if (hidden && drawn) for (let i = 0; i < rgba.length; i += 4) if (hidden[i] > 127 && drawn[i + 3]) {
-      for (let c = 0; c < 4; c++) rgba[i + c] = drawn[i + c];
-      for (let c = 0; c < 3; c++) under[i + c] = drawn[i + c];
-    }
-  };
   const order = textBelow && objectText ? [objectText, ...objectRgba] : objectText ? [...objectRgba, objectText] : objectRgba;
-  for (const rgba of order) settle(rgba);
+  for (const rgba of order) settleOnUnder(rgba, origRgba, under);
+
+  /* The foreground is the finished object layers drawn bottom to top: their soft, colour-cleaned edges reach every
+     tool, the Canvas included, which places only this one (it used to get the hard mask's cut, with stair steps). */
+  const foreground = blankCanvas(w, h);
+  const fgCtx = foreground.getContext("2d")!;
+  const finish = () => {
+    const total = Math.round(performance.now() - t0);
+    console.info(`[decompose] ${total} ms`, timingSummary(steps), steps);
+    return { total, steps };
+  };
+  for (const rgba of objectRgba) fgCtx.drawImage(canvasFromRgba(rgba, w, h), 0, 0);
 
   return {
     cleanPlate: canvasFromRgba(cleanPlateRgba, w, h),
-    foreground: canvasFromRgba(fgRgba, w, h),
+    foreground,
     objects: objectRgba.map(rgba => canvasFromRgba(rgba, w, h)),
-    text: objectText ? canvasFromRgba(objectText, w, h) : textRgba ? canvasFromRgba(textRgba, w, h) : null,
+    text: objectText ? canvasFromRgba(objectText, w, h) : null,
     textBelow,
+    covered,
     names: layerNames(kinds),
+    timings: finish(),
+    improvedPlate,
   };
 }
 

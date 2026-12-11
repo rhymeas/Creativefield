@@ -2,8 +2,11 @@
    While the whole picture is read, a light band sweeps all of it; while SAM reads the point under the resting pointer
    (0.1 s to a few seconds), the same band sweeps only that section: the part lit there now, or a small round patch at
    the pointer until a part is known. Answers that come back at once show nothing (no flicker). Drawn on the overlay. */
-import {pendingPoint} from "./part-select";
+import {pendingPoint,tintedRegion} from "./part-select";
 import type {ObjectRegion} from "./region-tools";
+import {drawSelectionShimmer} from "./mask-outline";
+import {prepareOverlay} from "./stage-overlay";
+import {drawQuickBox} from "./quick-box";
 
 /** A point answer shorter than this shows no light. */
 const SHOW_AFTER_MS=150;
@@ -42,7 +45,12 @@ export function drawPointAnalysing(ctx:CanvasRenderingContext2D,area:Area,region
   const s=scratch.getContext("2d")!;
   s.setTransform(1,0,0,1,0,0);s.clearRect(0,0,scratch.width,scratch.height);s.setTransform(ctx.getTransform());
   let section:Area;
-  if(region){
+  if(point.box){
+    /* A drawn box: the sheen sweeps the box itself while its object is found. */
+    const box=point.box;
+    section={left:area.left+box.u0*area.width,top:area.top+box.v0*area.height,width:(box.u1-box.u0)*area.width,height:(box.v1-box.v0)*area.height};
+    s.fillStyle="rgba(255,255,255,.55)";s.fillRect(section.left,section.top,section.width,section.height);
+  }else if(region){
     s.drawImage(region.canvas,area.left,area.top,area.width,area.height);
     const box=boxOf(region);
     section={left:area.left+box.u0*area.width,top:area.top+box.v0*area.height,width:(box.u1-box.u0)*area.width,height:(box.v1-box.v0)*area.height};
@@ -57,4 +65,22 @@ export function drawPointAnalysing(ctx:CanvasRenderingContext2D,area:Area,region
   drawAnalysingSheen(s,section,now,.5,.1,Math.max(18,section.width*.22));
   s.globalCompositeOperation="source-over";
   ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(scratch,0,0);ctx.restore();
+}
+
+/** One frame of Quick select's overlay: the whole-picture sheen while it is read, the hovered part tinted (with the
+ *  material-drop shimmer while a material is dragged), the point's analysing light and a box being drawn. */
+export function drawQuickOverlay(o:{overlay:HTMLCanvasElement;stage:HTMLElement;canvas:HTMLElement;doc:{width:number;height:number};hovered:ObjectRegion|undefined;analysing:boolean;dragging:boolean;now:number}){
+  const {ctx,canvasRect,left,top}=prepareOverlay(o.overlay,o.stage,o.canvas),scale=canvasRect.width/Math.max(1,o.doc.width);
+  const area={left,top,width:canvasRect.width,height:canvasRect.height};
+  if(o.analysing)drawAnalysingSheen(ctx,area,o.now);
+  if(o.hovered){
+    const accent=getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()||"#2fa8ff";
+    ctx.save();ctx.translate(left,top);ctx.scale(scale,scale);
+    ctx.globalAlpha=o.dragging?.2:.42;
+    ctx.drawImage(tintedRegion(o.hovered,accent),0,0);
+    if(o.dragging)drawSelectionShimmer(ctx,o.hovered.canvas,0,o.doc.width/Math.max(1,canvasRect.width),accent);
+    ctx.restore();
+  }
+  if(!o.analysing&&!o.dragging)drawPointAnalysing(ctx,area,o.hovered,o.now);
+  drawQuickBox(ctx,area);
 }

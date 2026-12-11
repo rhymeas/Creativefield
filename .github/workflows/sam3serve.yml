@@ -1,0 +1,130 @@
+# Builds the part grid's word search helper (scripts/part-grid/sam3serve,) for Windows (NVIDIA, CUDA 13)
+# and Mac (Apple Silicon, Metal), and publishes both as one GitHub release with SHA256SUMS. The app downloads them
+# through its download manager (server/model-install.ts); native-workflows/model-sources.json pins their addresses
+# and hashes. Started by hand (Actions > Build sam3serve > Run workflow) when the helper's source changes.
+#
+# The tag is v0.0.0-sam3serve.<n>, marked prerelease and never "latest": the app's update check reads only the
+# latest full release, and the desktop updater's beta channel skips a prerelease named after another channel, so
+# this release is never offered as an app update. release.yml ignores v0.0.0-* tags.
+#
+# Windows links cudart64_13 / cublas64_13 dynamically and ships none of them: the engine's PyTorch (cu130) has
+# them in torch/lib, which concepts.py puts on the helper's PATH. ggml is linked statically, so each platform is
+# one file. Built for no particular processor (GGML_NATIVE=OFF): AVX2 on Windows, any Apple Silicon on the Mac.
+name: Build sam3serve
+on:
+  workflow_dispatch:
+    inputs:
+      number:
+        description: "Release number n in v0.0.0-sam3serve.<n> (one higher than the last)"
+        required: true
+permissions:
+  contents: write
+concurrency:
+  group: sam3serve
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: Windows (CUDA 13)
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/part-grid/sam3serve
+      - name: CUDA 13.0 compiler and libraries
+        shell: pwsh
+        run: |
+          $root = "$env:RUNNER_TEMP\cuda"
+          $base = "https://developer.download.nvidia.com/compute/cuda/redist"
+          $index = Invoke-RestMethod "$base/redistrib_13.0.2.json"
+          New-Item -ItemType Directory -Force $root | Out-Null
+          foreach ($part in "cuda_cccl","cuda_crt","cuda_cudart","cuda_nvcc","libcublas","libnvvm","cuda_nvrtc","cuda_profiler_api","cuda_nvml_dev","visual_studio_integration") {
+            $entry = $index.$part."windows-x86_64"
+            $zip = "$env:RUNNER_TEMP\$part.zip"
+            Invoke-WebRequest "$base/$($entry.relative_path)" -OutFile $zip
+            if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -ne $entry.sha256) { throw "Checksum mismatch: $part" }
+            Expand-Archive $zip "$env:RUNNER_TEMP\x\$part"
+            $inner = (Get-ChildItem "$env:RUNNER_TEMP\x\$part" -Directory)[0].FullName
+            robocopy $inner $root /E /NFL /NDL /NJH /NJS | Out-Null
+            if ($LASTEXITCODE -ge 8) { throw "Copy failed: $part" }
+          }
+          "$root\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "$root\bin\x64" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "CUDA_PATH=$root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $global:LASTEXITCODE = 0
+      - uses: ilammy/msvc-dev-cmd@a102174a2b586eec2ea151a69e6fd14404a8ce7c # v1.13.0
+      - name: Build
+        shell: pwsh
+        run: |
+          cmake -S scripts/part-grid/sam3serve -B build -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_CCACHE=OFF `
+            -DSAM3_CUDA=ON -DSAM3_BUILD_EXAMPLES=OFF `
+            -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
+            -DCMAKE_CUDA_COMPILER="$env:CUDA_PATH\bin\nvcc.exe" -DCUDAToolkit_ROOT="$env:CUDA_PATH" `
+            -DCMAKE_CUDA_ARCHITECTURES="75-real;80-real;86-real;89-real;120-real;120-virtual"
+          if ($LASTEXITCODE) { throw "configure failed" }
+          cmake --build build --config Release --parallel
+          if ($LASTEXITCODE) { throw "build failed" }
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item build\sam3serve.exe out\sam3serve-windows-x64-cuda13.exe
+      - name: Check
+        shell: pwsh
+        run: |
+          dumpbin /dependents out\sam3serve-windows-x64-cuda13.exe
+          $deps = (dumpbin /dependents out\sam3serve-windows-x64-cuda13.exe) -join "`n"
+          if ($deps -match "ggml|msvcp140|vcruntime140") { throw "The helper must carry ggml and the C++ runtime inside itself." }
+          # The CUDA libraries it needs are exactly the ones PyTorch cu130 ships (torch/lib); nvcuda.dll comes with
+          # the graphics driver. The runner has no driver, so the helper is started on the Mac only.
+          if ($deps -notmatch "cudart64_13\.dll" -or $deps -notmatch "cublas64_13\.dll") { throw "The helper must use the CUDA 13 libraries." }
+          $global:LASTEXITCODE = 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sam3serve-windows
+          path: out/*
+
+  mac:
+    name: Mac (Apple Silicon, Metal)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/part-grid/sam3serve
+      - name: Build
+        run: |
+          cmake -S scripts/part-grid/sam3serve -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+            -DGGML_NATIVE=OFF -DGGML_CCACHE=OFF -DSAM3_BUILD_EXAMPLES=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0
+          cmake --build build --config Release --parallel
+          mkdir -p out && cp build/sam3serve out/sam3serve-macos-arm64
+      - name: Check
+        run: |
+          otool -L out/sam3serve-macos-arm64
+          if otool -L out/sam3serve-macos-arm64 | grep -q -E "ggml|@rpath"; then echo "The helper must carry ggml inside itself."; exit 1; fi
+          codesign --verify out/sam3serve-macos-arm64
+          out/sam3serve-macos-arm64 2>&1 | grep -q "usage: sam3serve"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sam3serve-mac
+          path: out/*
+
+  publish:
+    name: Publish
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ inputs.number }}
+        run: |
+          case "$NUMBER" in (*[!0-9]*|'') echo "number must be digits"; exit 1;; esac
+          tag="v0.0.0-sam3serve.$NUMBER"
+          cd out && sha256sum sam3serve-* > SHA256SUMS && cat SHA256SUMS
+          notes="Word search helper for the part grid (not an app update). Built from scripts/part-grid/sam3serve at ${GITHUB_SHA} with sam3.cpp by Pierre-Antoine Bannier (MIT) and ggml (MIT). The app downloads these files itself."
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "sam3serve $NUMBER" \
+            --notes "$notes" --prerelease --latest=false sam3serve-* SHA256SUMS

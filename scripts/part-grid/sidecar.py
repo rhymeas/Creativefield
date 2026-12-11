@@ -191,6 +191,31 @@ if ONNX_SUB_DIR:
         finally:
             lock.release()
 
+    def read_box_image(data, box):
+        key = hashlib.sha1(data).hexdigest()
+        _enter_point_wait()
+        try:
+            lock.acquire()
+        finally:
+            _leave_point_wait()
+        try:
+            state["used"] = time.time()
+            enc = encodings.get(key)
+            feats_f32 = None
+            if enc is None:
+                try:
+                    rgb = np.asarray(Image.open(io.BytesIO(data)).convert("RGB"), dtype=np.uint8)
+                except (UnidentifiedImageError, OSError, ValueError) as error:
+                    raise UnreadablePictureError("unreadable picture") from error
+                enc, feats_f32 = engine.encode_with_f32(rgb)
+                encodings[key] = enc
+            encodings.move_to_end(key)
+            while len(encodings) > KEEP:
+                encodings.popitem(last=False)
+            return png_of_rgb(engine.box_parts_rgb(enc, box, feats_f32=feats_f32)), key
+        finally:
+            lock.release()
+
     def warm():
         with lock:
             state["used"] = time.time()
@@ -427,6 +452,9 @@ else:
         return web.json_response({"ok": True, "loaded": state["model"] is not None, "kept": len(encodings), "on_gpu": state["on_gpu"], "gpu_mb": round(gpu_mb), "backend": "pytorch-sam3.1"})
 
 
+BOX_READER = globals().get("read_box_image")  # the ONNX SAM 2.1 mode only
+
+
 async def run_in_worker(fn, *args):
     return await asyncio.get_running_loop().run_in_executor(executor, fn, *args)
 
@@ -464,6 +492,23 @@ async def point_image(request):
     if not data or len(data) > 40 * 1024 * 1024:
         return web.json_response({"error": "picture missing or too large"}, status=400)
     png, key = await run_in_worker(read_point_image, data, x, y)
+    return web.Response(body=png, content_type="image/png", headers={"X-Part-Key": key})
+
+
+async def box_image(request):
+    """The object inside a rough box (0..1 of the picture), from the picture's kept encoding or a fresh read."""
+    if not BOX_READER:
+        return web.json_response({"error": "no box search here"}, status=404)
+    try:
+        box = tuple(float(request.query.get(k, -1)) for k in ("x0", "y0", "x1", "y1"))
+    except (TypeError, ValueError):
+        return web.json_response({"error": "bad box"}, status=400)
+    if not (0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1):
+        return web.json_response({"error": "bad box"}, status=400)
+    data = await request.read()
+    if not data or len(data) > 40 * 1024 * 1024:
+        return web.json_response({"error": "picture missing or too large"}, status=400)
+    png, key = await run_in_worker(BOX_READER, data, box)
     return web.Response(body=png, content_type="image/png", headers={"X-Part-Key": key})
 
 
@@ -541,7 +586,7 @@ if __name__ == "__main__":
     threading.Thread(target=analysis.rest_forever, daemon=True).start()
     threading.Thread(target=words.rest_forever, daemon=True).start()
     app = web.Application(middlewares=[failures], client_max_size=400 * 1024 * 1024)
-    app.add_routes([web.post("/part-grid", part_grid), web.post("/point", point), web.post("/point-image", point_image), web.post("/warm", warm_route), web.get("/health", health),
+    app.add_routes([web.post("/part-grid", part_grid), web.post("/point", point), web.post("/point-image", point_image), web.post("/box-image", box_image), web.post("/warm", warm_route), web.get("/health", health),
                     web.post("/analyze", analyze), web.get("/analyze", analyze_status), web.post("/concepts", concepts_route)])
     try:
         web.run_app(app, host="127.0.0.1", port=cli.port, print=None)

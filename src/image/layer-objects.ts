@@ -6,6 +6,7 @@
 import {sameRegion} from "./editor/region-tools";
 import {DECOMPOSE_MAX_COVERAGE, DECOMPOSE_MIN_COVERAGE, subtractMask} from "./layer-decompose";
 import {filterComponents} from "./part-clean";
+import {snapSmooth} from "./part-smooth";
 import type {Box} from "../team/canvas/crop-stitch";
 
 export const MAX_OBJECT_LAYERS = 6;
@@ -251,4 +252,59 @@ export function paintMask(rgba: Uint8ClampedArray, region: Uint8ClampedArray, pi
     }
   }
   return any ? out : null;
+}
+
+/** A layer cut with a hard on/off mask, given a soft edge when no matte model is there: the alpha is softened twice
+ *  with a 3 x 3 box (its one-half line runs through the stair steps' middles, a curve), pixels it newly reaches take
+ *  the picture's colour, then the edge is laid onto the picture's own edges (snapSmooth, as quick select does). */
+export function softenHardEdge(rgba: Uint8ClampedArray, picture: Uint8ClampedArray, w: number, h: number): void {
+  const n = w * h, a = new Float32Array(n), b = new Float32Array(n);
+  for (let k = 0; k < n; k++) a[k] = rgba[k * 4 + 3] / 255;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const k = y * w + x;
+      b[k] = (a[x > 0 ? k - 1 : k] + a[k] + a[x < w - 1 ? k + 1 : k]) / 3;
+    }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const k = y * w + x;
+      a[k] = (b[y > 0 ? k - w : k] + b[k] + b[y < h - 1 ? k + w : k]) / 3;
+    }
+  }
+  for (let k = 0; k < n; k++) {
+    const i = k * 4, alpha = Math.round(a[k] * 255);
+    if (alpha && !rgba[i + 3]) for (let c = 0; c < 3; c++) rgba[i + c] = picture[i + c];
+    rgba[i + 3] = alpha;
+  }
+  snapSmooth(rgba, picture, w, h);
+}
+
+/** Drops loose specks from a soft cutout: every patch of the layer that does not touch its biggest piece and is under
+ *  `minShare` of that piece's size is made transparent (a bit of a chair next to an ear, a fleck of the backdrop the
+ *  edge model kept). Faint hair stays: pixels from `faint` alpha up count as connected. Returns how many pixels went. */
+export function dropSpecks(rgba: Uint8ClampedArray, w: number, h: number, minShare = 0.01, faint = 8): number {
+  const label = new Int32Array(w * h).fill(-1), sizes: number[] = [];
+  const stack: number[] = [];
+  for (let start = 0; start < w * h; start++) {
+    if (label[start] >= 0 || rgba[start * 4 + 3] < faint) continue;
+    const id = sizes.length;
+    let size = 0;
+    label[start] = id; stack.push(start);
+    while (stack.length) {
+      const p = stack.pop()!, x = p % w;
+      size++;
+      for (const q of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w]) {
+        if (q < 0 || q >= w * h || label[q] >= 0 || rgba[q * 4 + 3] < faint) continue;
+        label[q] = id; stack.push(q);
+      }
+    }
+    sizes.push(size);
+  }
+  if (sizes.length < 2) return 0;
+  const biggest = Math.max(...sizes);
+  let dropped = 0;
+  for (let p = 0; p < w * h; p++) {
+    const id = label[p];
+    if (id >= 0 && sizes[id] < minShare * biggest) { rgba[p * 4 + 3] = 0; dropped++; }
+  }
+  return dropped;
 }

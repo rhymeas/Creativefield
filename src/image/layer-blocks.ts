@@ -103,9 +103,19 @@ export function layerRunner<R extends BlockRoute>(deps: LayerRunDeps<R>): LayerM
         runMaskedRemove({ precision: plate, workspaceId: deps.workspaceId, call: deps.call, runAndWait: deps.runAndWait }, prefillId, maskId, prompt),
     } : {}),
     runCleanPlate: (prefillId, prompt) => {
-      const needsRef = draw.manifest.inputs.some(input => input.id === "reference_image" && input.required);
-      const controls: Record<string, unknown> = { prompt, ...(has(draw, "improve_prompt") ? { improve_prompt: false } : {}) };
-      return first(draw, { source_image: prefillId, ...(needsRef ? { reference_image: prefillId } : {}) }, controls);
+      const call = drawCall(draw, prefillId, prompt);
+      return first(draw, call.inputs, call.controls);
     },
+  };
+}
+
+/** One redraw on the draw block, as Decompose's plate and Modify's remove send it (src/image/editor/remove-selection.ts). */
+export function drawCall(draw: BlockRoute, sourceId: string, prompt: string): { inputs: Record<string, string>; controls: Record<string, unknown> } {
+  const has = (control: string) => draw.manifest.controls.some(one => one.id === control);
+  const needsRef = draw.manifest.inputs.some(input => input.id === "reference_image" && input.required);
+  /* No face pass: a background or a hidden part has no face to refine, and the search for one only cost time. */
+  return {
+    inputs: { source_image: sourceId, ...(needsRef ? { reference_image: sourceId } : {}) },
+    controls: { prompt, ...(has("improve_prompt") ? { improve_prompt: false } : {}), ...(has("refine_faces") ? { refine_faces: false } : {}) },
   };
 }

@@ -270,7 +270,7 @@ export async function picturePartsRoutes(app: FastifyInstance, pool: Pool, store
   app.post("/api/v1/workspaces/:workspaceId/part-grid/warm", async (request) => {
     const {workspaceId} = z.object({workspaceId: z.uuid()}).parse(request.params);
     await member(pool, request, workspaceId, "creator");
-    const {workerId} = z.object({workerId: z.uuid()}).strict().parse(request.body ?? {});
+    const {workerId, projectId, assetId} = z.object({workerId: z.uuid(), projectId: z.uuid().optional(), assetId: z.uuid().optional()}).strict().parse(request.body ?? {});
     const worker = (await pool.query("SELECT origin,api_prefix FROM workers WHERE workspace_id=$1 AND id=$2 AND enabled=true AND kind='local' AND inventory->'nodes' ? 'CreativeFieldPartGrid'", [workspaceId, workerId])).rows[0] as {origin: string; api_prefix: string} | undefined;
     if (!worker) return {warm: false};
     const side = await sidecarOf(worker);
@@ -281,7 +281,50 @@ export async function picturePartsRoutes(app: FastifyInstance, pool: Pool, store
       void sidecarOf(worker);
       return {warm: false};
     }
+    /* With a picture: keep its encoding on the worker before the pointer arrives. A part map from a cache never reaches
+       the worker, so the first resting point used to read the picture then (2-2.8 s, 2026-12-11). */
+    if (assetId && projectId && response.status === 200) return {warm: true, encoded: await keepEncoded(workspaceId, projectId, assetId, worker)};
     return {warm: response.status === 200};
+  });
+  /** Reads a picture into the worker's kept encodings unless it already holds it; true when it holds it afterwards. */
+  async function keepEncoded(workspaceId: string, projectId: string, assetId: string, worker: {origin: string; api_prefix: string}) {
+    const asset = (await pool.query("SELECT storage_key,content_type FROM assets WHERE workspace_id=$1 AND project_id=$2 AND id=$3", [workspaceId, projectId, assetId])).rows[0];
+    if (!asset || !["image/png", "image/jpeg", "image/webp"].includes(asset.content_type)) return false;
+    let bytes: Buffer | undefined;
+    const loadBytes = async () => bytes ??= await readFile(await store.file(workspaceId, asset.storage_key));
+    const cachedKey = assetSha1.get(`${workspaceId}|${assetId}`);
+    let key = cachedKey && cachedKey.storageKey === asset.storage_key ? cachedKey.sha1 : undefined;
+    if (!key) {
+      key = createHash("sha1").update(await loadBytes()).digest("hex");
+      cacheAssetSha1(workspaceId, assetId, asset.storage_key, key);
+    }
+    const held = await askSidecar(worker, "/point", () => ({method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({key, x: 0.5, y: 0.5}), signal: AbortSignal.timeout(10_000), redirect: "error"}));
+    if (held?.ok) return true;
+    if (held?.status !== 404) return false;
+    const picture = await loadBytes();
+    const read = await askSidecar(worker, "/point-image?x=0.5&y=0.5", () => ({method: "POST", body: picture, headers: {"Content-Type": "application/octet-stream"}, signal: AbortSignal.timeout(30_000), redirect: "error"}));
+    return !!read?.ok;
+  }
+  /* The object inside a rough box drawn with Quick select (user 2026-12-11: the pole in front of the tram, which a point
+     missed): SAM's best mask for the box, one part, from the worker's kept encoding or a fresh read. */
+  const boxSchema = z.object({projectId: z.uuid(), assetId: z.uuid(), workerId: z.uuid(), box: z.tuple([z.number().min(0).max(1), z.number().min(0).max(1), z.number().min(0).max(1), z.number().min(0).max(1)])}).strict();
+  app.post("/api/v1/workspaces/:workspaceId/part-grid/box", async (request, reply) => {
+    const {workspaceId} = z.object({workspaceId: z.uuid()}).parse(request.params);
+    await member(pool, request, workspaceId, "creator");
+    const body = boxSchema.parse(request.body ?? {});
+    const [x0, y0, x1, y1] = body.box;
+    if (!(x1 > x0 && y1 > y0)) throw new HttpError(400, "Draw a box around the object");
+    const worker = (await pool.query("SELECT origin,api_prefix FROM workers WHERE workspace_id=$1 AND id=$2 AND enabled=true AND kind='local' AND inventory->'nodes' ? 'CreativeFieldPartGrid'", [workspaceId, body.workerId])).rows[0] as {origin: string; api_prefix: string} | undefined;
+    if (!worker) throw new HttpError(404, "No worker here can find a picture's parts");
+    const asset = (await pool.query("SELECT storage_key,content_type FROM assets WHERE workspace_id=$1 AND project_id=$2 AND id=$3", [workspaceId, body.projectId, body.assetId])).rows[0];
+    if (!asset || !["image/png", "image/jpeg", "image/webp"].includes(asset.content_type)) throw new HttpError(404, "Picture not found");
+    const picture = await readFile(await store.file(workspaceId, asset.storage_key));
+    const query = new URLSearchParams({x0: String(x0), y0: String(y0), x1: String(x1), y1: String(y1)});
+    const response = await askSidecar(worker, `/box-image?${query}`, () => ({method: "POST", body: picture, headers: {"Content-Type": "application/octet-stream"}, signal: AbortSignal.timeout(30_000), redirect: "error"}));
+    if (response?.status === 404) throw new HttpError(404, "This worker cannot search a box");
+    if (response?.status === 409) throw new HttpError(409, "The worker is busy");
+    if (!response?.ok || response.headers.get("content-type") !== "image/png") throw new HttpError(502, "The worker could not find the object");
+    return reply.type("image/png").header("X-Part-Kind", "box").send(Buffer.from(await response.arrayBuffer()));
   });
   /* The parts at one point (the pointer rests on a picture): the worker decodes SAM's three levels there from the
      picture's kept encoding (~0.1 s). A worker that no longer keeps it reads the picture again first. */

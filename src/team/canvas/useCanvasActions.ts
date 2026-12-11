@@ -228,19 +228,38 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
         /* A mask goes up as a mask: the fill block's edit_mask input takes nothing else. */
         uploadPng:async(canvas,kind,name)=>uploadAsset(call,workspaceId,projectId,await canvasToPngFile(canvas,name),{kind}),
         loadRgba,
-      },{objects:false}); /* The board gets the plate, the foreground and the text: no object edges, names or completions. */
+      },{objects:false,sourceId:owner.assetId}); /* The board gets the plate, the foreground and the text: no object edges, names or completions. */
 
       const uploaded:Array<{assetId:string;label:string}>=[];
       const plateAsset=await uploadAsset(call,workspaceId,projectId,await canvasToPngFile(out.cleanPlate,"clean-plate.png"));
       uploaded.push({assetId:plateAsset.id,label:"Clean plate"});
       const fgAsset=await uploadAsset(call,workspaceId,projectId,await canvasToPngFile(out.foreground,"foreground-cutout.png"));
       uploaded.push({assetId:fgAsset.id,label:"Foreground cutout"});
+      let txtAsset:{id:string}|null=null;
       if(out.text){
-        const txtAsset=await uploadAsset(call,workspaceId,projectId,await canvasToPngFile(out.text,"text-layer.png"));
+        txtAsset=await uploadAsset(call,workspaceId,projectId,await canvasToPngFile(out.text,"text-layer.png"));
         uploaded.push({assetId:txtAsset.id,label:"Text layer"});
       }
       const aspect=flat.width/Math.max(1,flat.height);
       change(b=>placeResults(b,uploaded.map(u=>({runId:`decompose-${u.assetId}`,blockId:owner.id,assetId:u.assetId,kind:"image" as const,aspect,name:u.label}))));
+      /* A tile's picture replaced when a better one is ready, the tile staying where it is. */
+      const swapTile=async(from:{id:string},to:HTMLCanvasElement,name:string)=>{
+        const redrawn=await uploadAsset(call,workspaceId,projectId,await canvasToPngFile(to,name));
+        const runId=`decompose-${from.id}`;
+        change(b=>({...b,items:b.items.map(item=>"runId" in item&&item.runId===runId?{...item,assetId:redrawn.id}:item)}));
+      };
+      /* A text tile stands on its own on the board: the part a person covered is drawn now, in the background. */
+      const textCover=out.covered?.find(one=>one.layer==="text");
+      const textDone=out.text&&txtAsset&&textCover?textCover.complete().then(async part=>{
+        if(!part||!out.text||!txtAsset)return;
+        const whole=document.createElement("canvas");whole.width=out.text.width;whole.height=out.text.height;
+        const cx=whole.getContext("2d")!;cx.drawImage(out.text,0,0);cx.globalCompositeOperation="destination-over";cx.drawImage(part,0,0);
+        await swapTile(txtAsset,whole,"text-layer.png");
+      }).catch(()=>undefined):undefined;
+      /* The layers came back with the fast fill: the redrawn background replaces that tile's picture when it is ready. */
+      const better=await out.improvedPlate;
+      if(better)await swapTile(plateAsset,better,"clean-plate.png");
+      await textDone;
     }catch(e){onError((e as Error).message);}
   }
 

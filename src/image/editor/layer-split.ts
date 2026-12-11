@@ -14,6 +14,7 @@ import type {AiMode} from "./ai";
 import type {InpaintRoute} from "./ImageEditor";
 import {layerRunner} from "../layer-blocks";
 import {conceptAsker} from "../concepts-client";
+import {useUncoverCompletion} from "./uncover-complete";
 
 export type LayerSplitDeps={
   doc:Doc|null;layer:Layer|null|undefined;liveDoc:MutableRefObject<Doc|null>;alive:MutableRefObject<boolean>;workspaceId:string;
@@ -32,8 +33,9 @@ export type LayerSplitDeps={
   clearThumbs:()=>void;refreshBitmaps:()=>void;toast:(text:string)=>void;
 };
 
-export function layerSplitActions(deps:LayerSplitDeps){
+export function useLayerSplitActions(deps:LayerSplitDeps){
   const {liveDoc,alive,workspaceId,matte,uploadPng,runAndWait,toast}=deps;
+  const watchCovered=useUncoverCompletion(deps);
   const finished=async(route:InpaintRoute,inputs:Record<string,string>,extra:Record<string,unknown>={})=>{
     const done=await runAndWait(route,inputs,extra);
     return !done||!alive.current||done.state!=="succeeded"?null:done.output_ids[0]??null;
@@ -85,14 +87,31 @@ export function layerSplitActions(deps:LayerSplitDeps){
     deps.setAiBusy("modify");
     try{
       const out=await decomposeDoc(snapshot,assetId=>assetUrl(workspaceId,assetId),{...runner,uploadPng:(canvas,kind,name)=>uploadPng(canvas,kind,name)});
+      const plateKey=stored("decomp-plate",out.cleanPlate);
+      const textKey=out.text?stored("decomp-text",out.text):null,objectKeys=out.objects.map(object=>stored("decomp-fg",object));
       const landed=land(signature,live=>{
-        let next=addAiResultLayer(live,stored("decomp-plate",out.cleanPlate),"Clean plate");
-        /* A text layer an object covers (a hand on a poster) lies under the objects, whole. */
-        if(out.text&&out.textBelow)next=addAiResultLayer(next,stored("decomp-text",out.text),"Text / graphics");
-        out.objects.forEach((object,index)=>{next=addAiResultLayer(next,stored("decomp-fg",object),out.names[index]??`Object ${index+1}`);});
-        return out.text&&!out.textBelow?addAiResultLayer(next,stored("decomp-text",out.text),"Text / graphics"):next;
+        let next=addAiResultLayer(live,plateKey,"Clean plate");
+        /* A text layer an object covers (a hand on a poster) lies under the objects. */
+        if(textKey&&out.textBelow)next=addAiResultLayer(next,textKey,"Text / graphics");
+        objectKeys.forEach((key,index)=>{next=addAiResultLayer(next,key,out.names[index]??`Object ${index+1}`);});
+        return textKey&&!out.textBelow?addAiResultLayer(next,textKey,"Text / graphics"):next;
       });
+      /* Covered parts are drawn when a layer in front moves away, not now (src/image/editor/uncover-complete.ts). */
+      if(landed)watchCovered((out.covered??[]).flatMap(one=>{
+        const covered=one.layer==="text"?textKey:objectKeys[one.layer];
+        return covered?[{covered,front:one.front.map(index=>objectKeys[index]),complete:one.complete}]:[];
+      }));
       toast(!landed?"The image changed while decomposing. Please run again.":`Decomposed into Clean plate, ${out.names.join(", ")}${out.text?" and Text":""}`);
+      /* The layers came back with the fast fill: the redrawn background follows by itself, as one more undo step,
+         while that Clean plate layer is still there. */
+      if(landed&&out.improvedPlate)void out.improvedPlate.then(better=>{
+        if(!better||!alive.current||!liveDoc.current)return;
+        const plate=liveDoc.current.layers.find(layer=>layer.src===plateKey);
+        if(!plate)return;
+        const key=stored("decomp-plate",better);
+        deps.clearThumbs();deps.setHist(h=>h&&h.present.layers.some(layer=>layer.id===plate.id)?commit(h,updateLayer(h.present,plate.id,{src:key})):h);deps.refreshBitmaps();
+        toast("Clean plate redrawn.");
+      });
     }catch(error){toast((error as Error).message);}
     finally{if(alive.current){deps.setAiBusy(null);deps.clearOverlay();}}
   }

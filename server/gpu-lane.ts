@@ -67,6 +67,18 @@ export function modelFamily(manifest: { id: string; engine?: string; routes: Arr
   return manifest.engine ? `${manifest.engine}:${weights}` : weights;
 }
 
+/** Small helper models ComfyUI loads next to a resident big model: background removal (BiRefNet, about 0.4 GB) and
+ *  inpaint (LaMa, about 0.2 GB). Switching to them used to unload the big model and reload it right after, several
+ *  seconds per switch in a Decompose (user 2026-12-11 "faster"). */
+const LIGHT_LOCATIONS = new Set(["background_removal", "inpaint"]);
+
+/** A pack whose model files are all small helpers (LIGHT_LOCATIONS): it neither unloads the resident family nor
+ *  replaces it, so the big model stays warm for the next job. */
+export function isLightPack(manifest: Parameters<typeof modelFamily>[0]): boolean {
+  const models = manifest.routes.flatMap((r) => r.requirements).filter((r) => r.kind === "model");
+  return models.length > 0 && models.every((r) => !!r.location && LIGHT_LOCATIONS.has(r.location));
+}
+
 /** Whether a ComfyUI should unload before this job. It does when it last ran a different loader set, and also when
  *  nothing is known about what it holds (the app restarted, or someone used the worker directly): a resident model of
  *  another family fills the card and turns 8 s/it into 60-590 s/it. ComfyUI applies /free between prompts, so a job

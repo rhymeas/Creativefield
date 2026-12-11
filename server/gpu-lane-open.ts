@@ -3,7 +3,7 @@
    model family differs from the last one on its ComfyUI unloads that family first, once the worker has drained. */
 import type {Pool} from "pg";
 import type {CapabilityBundle} from "../src/capabilities/types";
-import {onThisComputer,usesGraphicsCard,laneDecision,localQueueState,modelFamily,familyChanged,GPU_BUSY_STATES,GPU_BUSY_STALE_MINUTES} from "./gpu-lane";
+import {onThisComputer,usesGraphicsCard,laneDecision,localQueueState,modelFamily,familyChanged,isLightPack,GPU_BUSY_STATES,GPU_BUSY_STALE_MINUTES} from "./gpu-lane";
 import {commitBook} from "./memory-guard";
 import {faceRefineHolding} from "./face-refine-later";
 
@@ -32,7 +32,7 @@ export async function gpuLaneOpen(lane:GpuLaneState,run:any,worker:any):Promise<
   const busyIds=new Set((await lane.pool.query("SELECT DISTINCT worker_id FROM runs WHERE state = ANY($1) AND updated_at > now() - make_interval(mins => $2)",[[...GPU_BUSY_STATES],GPU_BUSY_STALE_MINUTES])).rows.map((r:any)=>r.worker_id as string));
   const busy=[...new Set(local.filter((w:any)=>busyIds.has(w.id)).map((w:any)=>w.origin as string))];
   const bundle=lane.catalogue.find(b=>b.manifest.id===run.capability_id);
-  const family=bundle?modelFamily(bundle.manifest):undefined;
+  const family=bundle&&!isLightPack(bundle.manifest)?modelFamily(bundle.manifest):undefined;
   const needUnload=family!==undefined&&familyChanged(lane.gpuFamily.get(worker.origin),family);
   const decision=laneDecision(worker.origin,origins,busy,lane.gpuOwner,!needUnload);
   // Other local clients may submit straight to ComfyUI without creating a run
