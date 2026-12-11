@@ -180,7 +180,7 @@
           "location": "sams",
           "optional": true,
           "version": "sha256:c4fd4fad75f1e30a97aace46276733cd79c17a21869bd7471ef3a48749f8a9ab",
-          "source": "https://github.com/rhymeas/Creativefield/releases/tag/v0.0.0-sam3serve.1",
+          "source": "https://github.com/rhymeas/Creativefield/releases/download/v0.0.0-sam3serve.1/sam3serve-windows-x64-cuda13.exe",
           "instructions": "Optional word search helper (scripts/part-grid/concepts.py): quick select, the material drop and Decompose ask it for words in about 0.2 s; without it they keep the queued SAM 3.1 route. Its program for Windows with an NVIDIA card (CUDA 13, built by .github/workflows/sam3serve.yml); downloaded into models/sams/sam3cpp/bin."
         },
         {
@@ -190,7 +190,7 @@
           "location": "sams",
           "optional": true,
           "version": "sha256:5efe67e2b6b9fea5f5535641b4e0f7e86486459742b75e58709c3b3ad885fc5d",
-          "source": "https://github.com/rhymeas/Creativefield/releases/tag/v0.0.0-sam3serve.1",
+          "source": "https://github.com/rhymeas/Creativefield/releases/download/v0.0.0-sam3serve.1/sam3serve-macos-arm64",
           "instructions": "Optional word search helper (scripts/part-grid/concepts.py): quick select, the material drop and Decompose ask it for words in about 0.2 s; without it they keep the queued SAM 3.1 route. Its program for Macs with Apple Silicon (Metal, built by .github/workflows/sam3serve.yml); downloaded into models/sams/sam3cpp/bin."
         }
       ],

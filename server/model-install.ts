@@ -82,7 +82,8 @@ export function installPlan(bundle: CapabilityBundle, inventory: WorkerInventory
      computer; without one they are left out quietly and the tool runs its slower way. When the optional files
      include programs built per system, they decide: no program for this computer, no data files for it either. */
   const route = bundle.manifest.routes.find(found => found.id === routeId);
-  const optional = (route?.requirements ?? []).filter(need => need.optional && need.kind === "model" && sources.models[need.name]);
+  const optional = (route?.requirements ?? []).filter(need => need.optional && need.kind === "model" && sources.models[need.name]
+    && (!sources.models[need.name].executable || /^[0-9a-f]{64}$/.test(sources.models[need.name].sha256 ?? "")));
   const programs = optional.filter(need => sources.models[need.name].platform);
   const usable = !programs.length || programs.some(need => sources.models[need.name].platform === platform);
   for (const need of usable ? optional : []) {
@@ -162,6 +163,8 @@ function sourceHeaders(url: string): Record<string, string> {
     files come in several parts at once (server/segmented-download.ts); small ones, or a server that does not send
     parts, in one stream. */
 export async function download(item: InstallItem, dest: string, signal: AbortSignal, silentMs = DOWNLOAD_SILENT_MS) {
+  /* A program is run once it is here: without a checksum to prove it is the published build, it is never fetched. */
+  if (item.executable && !/^[0-9a-f]{64}$/.test(item.sha256 ?? "")) throw Object.assign(new Error("This program has no checksum, so it was not downloaded."), {final: true});
   if (existsSync(dest)) { item.done = item.bytes; return; }
   const part = `${dest}.part`;
   await mkdir(path.dirname(dest), {recursive: true});
