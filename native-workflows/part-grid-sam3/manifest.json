@@ -162,6 +162,36 @@
           "version": "sha256:f9e59a584ab8ced21fa812c211bc01084204db1c9e92a5ef4fb3a49972b4e864",
           "source": "https://huggingface.co/onnx-community/sam2.1-hiera-small-ONNX/blob/main/onnx/prompt_encoder_mask_decoder.onnx_data",
           "instructions": "SAM 2.1 small as ONNX (Apache-2.0, ONNX export by onnx-community) for the canvas's fast part finder on the processor; downloaded into models/sams/sam2.1-hiera-small-onnx/onnx."
+        },
+        {
+          "id": "model:sam3cpp-q4-0",
+          "kind": "model",
+          "name": "sam3cpp/sam3-q4_0.ggml",
+          "location": "sams",
+          "optional": true,
+          "version": "sha256:5dafc790c8493319f542f575e718084f4e0a452fd7e483c64853d33ffe3f1889",
+          "source": "https://huggingface.co/PABannier/sam3.cpp/blob/main/sam3-q4_0.ggml",
+          "instructions": "Optional word search helper (scripts/part-grid/concepts.py): quick select, the material drop and Decompose ask it for words in about 0.2 s; without it they keep the queued SAM 3.1 route. SAM 3 quantized for sam3.cpp (Meta SAM License); downloaded into models/sams/sam3cpp."
+        },
+        {
+          "id": "model:sam3serve-windows",
+          "kind": "model",
+          "name": "sam3cpp/bin/sam3serve.exe",
+          "location": "sams",
+          "optional": true,
+          "version": "sha256:c4fd4fad75f1e30a97aace46276733cd79c17a21869bd7471ef3a48749f8a9ab",
+          "source": "https://github.com/rhymeas/Creativefield/releases/tag/v0.0.0-sam3serve.1",
+          "instructions": "Optional word search helper (scripts/part-grid/concepts.py): quick select, the material drop and Decompose ask it for words in about 0.2 s; without it they keep the queued SAM 3.1 route. Its program for Windows with an NVIDIA card (CUDA 13, built by .github/workflows/sam3serve.yml); downloaded into models/sams/sam3cpp/bin."
+        },
+        {
+          "id": "model:sam3serve-mac",
+          "kind": "model",
+          "name": "sam3cpp/bin/sam3serve",
+          "location": "sams",
+          "optional": true,
+          "version": "sha256:5efe67e2b6b9fea5f5535641b4e0f7e86486459742b75e58709c3b3ad885fc5d",
+          "source": "https://github.com/rhymeas/Creativefield/releases/tag/v0.0.0-sam3serve.1",
+          "instructions": "Optional word search helper (scripts/part-grid/concepts.py): quick select, the material drop and Decompose ask it for words in about 0.2 s; without it they keep the queued SAM 3.1 route. Its program for Macs with Apple Silicon (Metal, built by .github/workflows/sam3serve.yml); downloaded into models/sams/sam3cpp/bin."
         }
       ],
       "evidence": [

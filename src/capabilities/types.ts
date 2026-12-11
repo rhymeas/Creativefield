@@ -18,7 +18,9 @@ export type Port = { id: string; label: string; type: MediaType; required: boole
    *  original outputs again and the `remove` nodes (the loader and its splice) are dropped. */
   bypassWhenMissing?: { relink: Record<string, [string, number]>; remove: string[] };
   /** An image input that can be filled from frame 1 of this video input ("Edit first frame"). */
-  frameOf?: string };
+  frameOf?: string;
+  /** A 3D model output that carries its own colour texture (not a grey shape with only detail maps). */
+  textured?: boolean };
 export type MaskSequenceSnapshot = {
   validationVersion: 1; sourceAssetId: string; sourceSha256: string; maskSha256: string;
   width: number; height: number; fps: 16; frames: number; timingDigest: string;
@@ -135,7 +137,9 @@ export type Control = {
    * tuned for high resolution, where the workflow default is too small for some uses. */
   sizeChoice?: boolean;
 };
-export type Requirement = { id: string; kind: "node" | "model" | "credential" | "software"; name: string; location?: string; version?: string; source?: string; sourceRevision?: string; bytes?: number; instructions: string };
+export type Requirement = { id: string; kind: "node" | "model" | "credential" | "software"; name: string; location?: string; version?: string; source?: string; sourceRevision?: string; bytes?: number; instructions: string;
+  /** A speed-up the tool works without: installed with it where a source for this computer exists, never counted as missing. */
+  optional?: boolean };
 export type RouteDefinition = {
   id: string; execution: ExecutionRoute; provider: string; upstreamProviders: string[];
   implementation: Implementation; workflowId?: string; endpointOrigin?: string;

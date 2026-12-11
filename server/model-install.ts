@@ -13,7 +13,7 @@
 import {createHash} from "node:crypto";
 import {execFile} from "node:child_process";
 import {createReadStream, createWriteStream, existsSync, readFileSync} from "node:fs";
-import {mkdir, rename, rm, stat, truncate} from "node:fs/promises";
+import {chmod, mkdir, rename, rm, stat, truncate} from "node:fs/promises";
 import path from "node:path";
 import {promisify} from "node:util";
 import type {FastifyInstance, FastifyRequest} from "fastify";
@@ -33,12 +33,24 @@ import {forgetRanges, RangesUnsupported, SEGMENT_MIN_BYTES, segmentedDownload} f
 import type {CapabilityBundle, WorkerInventory} from "../src/capabilities/types";
 
 const run = promisify(execFile);
-type Sources = {models: Record<string, {url: string; bytes: number; sha256?: string}>; nodes: Record<string, {repo: string; with?: string[]}>};
+/** A model file's source. `platform` ("win32-x64", "darwin-arm64") marks a program built for one system (the word
+    search helper, .github/workflows/sam3serve.yml); `executable` files are made runnable after the download. */
+type Source = {url: string; bytes: number; sha256?: string; platform?: string; executable?: boolean};
+type Sources = {models: Record<string, Source>; nodes: Record<string, {repo: string; with?: string[]}>};
+/** Where downloads may come from: the publishers' Hugging Face repositories, and our own helper releases on GitHub. */
+export function allowedSource(url: string) {
+  try {
+    const source = new URL(url);
+    return source.protocol === "https:" && (source.hostname === "huggingface.co"
+      || (source.hostname === "github.com" && source.pathname.startsWith("/rhymeas/Creativefield/releases/download/")));
+  } catch { return false; }
+}
+const thisPlatform = `${process.platform}-${process.arch}`;
 export const sources: Sources = (() => {
   try {
     const loaded = JSON.parse(readFileSync(path.resolve("native-workflows", "model-sources.json"), "utf8")) as Sources;
-    /* Only HTTPS downloads from Hugging Face; anything else in the file is ignored. */
-    loaded.models = Object.fromEntries(Object.entries(loaded.models ?? {}).filter(([, source]) => { try { const url = new URL(source.url); return url.protocol === "https:" && url.hostname === "huggingface.co"; } catch { return false; } }));
+    /* Only HTTPS downloads from the allowed places; anything else in the file is ignored. */
+    loaded.models = Object.fromEntries(Object.entries(loaded.models ?? {}).filter(([, source]) => allowedSource(source.url)));
     return loaded;
   }
   catch { return {models: {}, nodes: {}}; }
@@ -50,7 +62,9 @@ export const FOLDER_FALLBACK: Record<string, string> = {unet_gguf: "diffusion_mo
 export type InstallItem = {kind: "model" | "node"; name: string; bytes: number; done: number; state: "queued" | "working" | "done" | "failed"; error?: string;
   url?: string; sha256?: string; repo?: string; commit?: string; location?: string;
   /** One of CreativeField's own packs (engine/own-packs.ts): copied from the app, not downloaded. */
-  own?: boolean};
+  own?: boolean;
+  /** A program: made runnable once it is downloaded (Mac and Linux). */
+  executable?: boolean};
 export type InstallJob = {capabilityId: string; workerId: string; title: string;
   state: "installing" | "restart" | "restarting" | "done" | "failed" | "stopped"; items: InstallItem[]; error?: string;
   /** Bytes per second over the last 10 s while downloading; absent while unknown. */
@@ -61,14 +75,26 @@ export const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const LOOPBACK_IPS = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 
 /** What the tool still needs on this worker, split into what can be installed and what stays manual. */
-export function installPlan(bundle: CapabilityBundle, inventory: WorkerInventory): InstallPlan {
+export function installPlan(bundle: CapabilityBundle, inventory: WorkerInventory, platform = thisPlatform): InstallPlan {
   const routeId = bundle.manifest.routes.find(route => route.execution === "local_comfy")?.id ?? "local";
   const missing = capabilityReadiness(bundle.manifest, routeId, inventory).missing ?? [];
+  /* Optional files (a speed-up such as the word search helper) come along when they have a source for this
+     computer; without one they are left out quietly and the tool runs its slower way. When the optional files
+     include programs built per system, they decide: no program for this computer, no data files for it either. */
+  const route = bundle.manifest.routes.find(found => found.id === routeId);
+  const optional = (route?.requirements ?? []).filter(need => need.optional && need.kind === "model" && sources.models[need.name]);
+  const programs = optional.filter(need => sources.models[need.name].platform);
+  const usable = !programs.length || programs.some(need => sources.models[need.name].platform === platform);
+  for (const need of usable ? optional : []) {
+    const source = sources.models[need.name];
+    if ((!source.platform || source.platform === platform) && !inventory.models.includes(`${need.location}/${need.name}`)) missing.push(need);
+  }
   const items: InstallItem[] = [], manual: string[] = [], repos = new Set<string>(), own = new Set<string>(), packs = ownPacks();
   for (const need of missing) {
     if (need.kind === "model") {
       const source = sources.models[need.name];
-      if (source) items.push({kind: "model", name: need.name, bytes: source.bytes, done: 0, state: "queued", url: source.url, sha256: source.sha256, location: need.location});
+      if (source) items.push({kind: "model", name: need.name, bytes: source.bytes, done: 0, state: "queued", url: source.url, sha256: source.sha256, location: need.location,
+        ...(source.executable ? {executable: true} : {})});
       else manual.push(need.name);
     } else if (need.kind === "node") {
       const source = sources.nodes[need.name], pack = ownPackProviding(need.name, packs);
@@ -183,6 +209,7 @@ export async function download(item: InstallItem, dest: string, signal: AbortSig
         throw new Error("The downloaded file did not match its checksum, so it was discarded.");
       }
       await rename(part, dest);
+      if (item.executable && process.platform !== "win32") await chmod(dest, 0o755);
       item.done = item.bytes;
       return;
     } catch (error) {
@@ -205,6 +232,7 @@ async function downloadInParts(item: InstallItem, dest: string, part: string, si
     await segmentedDownload({url: item.url!, bytes: item.bytes, part, headers: sourceHeaders(item.url!), signal, silentMs, onProgress: done => { item.done = done; }});
     if (!item.sha256 || await sha256Of(part, signal) === item.sha256) {
       await rename(part, dest);
+      if (item.executable && process.platform !== "win32") await chmod(dest, 0o755);
       await forgetRanges(part);
       item.done = item.bytes;
       return;

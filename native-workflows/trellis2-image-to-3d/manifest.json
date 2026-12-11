@@ -21,6 +21,7 @@
     {
       "id": "model",
       "label": "Textured 3D model (GLB)",
+      "textured": true,
       "type": "model3d",
       "required": true
     }

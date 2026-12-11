@@ -27,10 +27,16 @@ try:  # Not inside ComfyUI (the tests): no folder list to extend.
 except ImportError:
     folder_paths = None
 
-# The SAM 2.1 ONNX files the canvas's fast path reads (onnx_engine.py) live in <models>/sams. Registering the folder
-# lets ComfyUI list them, so CreativeField sees them and downloads what is missing into the same place.
-if folder_paths is not None and "sams" not in folder_paths.folder_names_and_paths:
-    folder_paths.folder_names_and_paths["sams"] = ([os.path.join(folder_paths.models_dir, "sams")], {".onnx", ".onnx_data"})
+# The SAM 2.1 ONNX files the canvas's fast path reads (onnx_engine.py) and the word search helper (concepts.py:
+# sam3cpp/sam3-q4_0.ggml and its program, sam3serve.exe or sam3serve without an extension) live in <models>/sams.
+# Registering the folder lets ComfyUI list them, so CreativeField sees them and downloads what is missing into the
+# same place. A folder another pack registered first gets these kinds added (an empty set already lists everything).
+SAMS_FILES = {".onnx", ".onnx_data", ".ggml", ".exe", ""}
+if folder_paths is not None:
+    if "sams" not in folder_paths.folder_names_and_paths:
+        folder_paths.folder_names_and_paths["sams"] = ([os.path.join(folder_paths.models_dir, "sams")], set(SAMS_FILES))
+    elif folder_paths.folder_names_and_paths["sams"][1]:
+        folder_paths.folder_names_and_paths["sams"][1].update(SAMS_FILES)
 
 SIZE = 1008          # SAM 3's input size
 OUT = 512            # the packed picture's size

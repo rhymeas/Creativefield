@@ -281,6 +281,25 @@
       "bytes": 1745546848,
       "sha256": "9ba99c92703c2e8b4f47de2d34a539bb8e18923049e238b780d70dbe6368eb03"
     },
+    "sam3cpp/bin/sam3serve": {
+      "url": "https://github.com/rhymeas/Creativefield/releases/download/v0.0.0-sam3serve.1/sam3serve-macos-arm64",
+      "bytes": 8343960,
+      "sha256": "5efe67e2b6b9fea5f5535641b4e0f7e86486459742b75e58709c3b3ad885fc5d",
+      "platform": "darwin-arm64",
+      "executable": true
+    },
+    "sam3cpp/bin/sam3serve.exe": {
+      "url": "https://github.com/rhymeas/Creativefield/releases/download/v0.0.0-sam3serve.1/sam3serve-windows-x64-cuda13.exe",
+      "bytes": 163421184,
+      "sha256": "c4fd4fad75f1e30a97aace46276733cd79c17a21869bd7471ef3a48749f8a9ab",
+      "platform": "win32-x64",
+      "executable": true
+    },
+    "sam3cpp/sam3-q4_0.ggml": {
+      "url": "https://huggingface.co/PABannier/sam3.cpp/resolve/main/sam3-q4_0.ggml",
+      "bytes": 706606590,
+      "sha256": "5dafc790c8493319f542f575e718084f4e0a452fd7e483c64853d33ffe3f1889"
+    },
     "sdpose_wholebody_fp16.safetensors": {
       "url": "https://huggingface.co/Comfy-Org/SDPose/resolve/main/checkpoints/sdpose_wholebody_fp16.safetensors",
       "bytes": 1916645792,

@@ -52,7 +52,9 @@ export function capabilityReadiness(manifest: CapabilityManifestV2, routeId: str
     ? !cloudFiles || cloudFiles.includes(r.name) || inventory.models.includes(r.name) || inventory.models.includes(`${r.location}/${r.name}`)
     : inventory.models.includes(`${r.location}/${r.name}`) || hasH3Encoder(r, inventory.models);
   // The H3 effect embeddings are alternatives, not a bundle used by every run.
-  const required=isEffectClips(manifest.id)?route.requirements.filter(r=>!r.id.startsWith("model:h3-effect-")||r.id===`model:h3-effect-${presetId}`):route.requirements;
+  // Optional files only speed a tool up (the word search helper): never what makes it ready or not.
+  const needed=route.requirements.filter(r=>!r.optional);
+  const required=isEffectClips(manifest.id)?needed.filter(r=>!r.id.startsWith("model:h3-effect-")||r.id===`model:h3-effect-${presetId}`):needed;
   const missing = required.filter(r => r.kind === "node" ? !inventory.nodes.includes(r.name)
     : r.kind === "model" ? !hasModel(r)
     : r.kind === "credential" ? !inventory.credentials.includes(r.name) : true);

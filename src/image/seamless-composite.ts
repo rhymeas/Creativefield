@@ -326,6 +326,10 @@ function solve3x3(a: number[][], b: number[]): [number, number, number] | null {
 }
 
 /** Per-channel gain (texture only, 1 on flat backdrops) + ridge-regularized spatial offset plane over the unchanged ring. */
+/** A ring pixel counts as unchanged (a reference for the model's colour drift) within this many levels per channel. At 40,
+ *  oak next to a gilded frame (196,140,82 vs 214,176,40) still counted and pulled the part toward lilac. */
+export const TONE_INLIER = 24;
+
 export function matchRingTone(
   generated: Uint8ClampedArray,
   original: Uint8ClampedArray,
@@ -340,17 +344,14 @@ export function matchRingTone(
     const dr = Math.abs(original[p] - generated[p]);
     const dg = Math.abs(original[p + 1] - generated[p + 1]);
     const db = Math.abs(original[p + 2] - generated[p + 2]);
-    if (Math.max(dr, dg, db) <= 40) inliers.push(idx);
+    if (Math.max(dr, dg, db) <= TONE_INLIER) inliers.push(idx);
   }
 
-  let sample: ArrayLike<number>;
-  if (inliers.length >= 300) {
-    sample = inliers;
-  } else if (ringIndices.length >= 400) {
-    sample = ringIndices;
-  } else {
-    return null;
-  }
+  // Too few unchanged pixels around the part: the model changed its surroundings on purpose (a gold drop gilded the
+  // whole frame next to the seat), so there is no reference left. Matching against the changed ring "corrected" the new
+  // material back toward the old one and tinted the part lilac (2026-12-11); no tone match is safer.
+  if (inliers.length < 300 || inliers.length < 0.3 * ringIndices.length) return null;
+  const sample: ArrayLike<number> = inliers;
 
   const n = sample.length;
   const halfW = width / 2;

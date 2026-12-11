@@ -25,8 +25,12 @@ export function threeDContinuationHash(action:ThreeDContinuation,assetId:string)
 /** Tools with a native generation contract or an existing model viewer. */
 export const NATIVE_THREE_D_TOOLS=THREE_D_TOOLS;
 
+/** Local picture-to-3D workflows, the ones whose model comes out coloured first: Make 3D on the pink pony chair had
+ *  taken the first in the catalogue, a grey shape-only route, and the chair came out white (2026-12-11). */
 export function imageTo3DWorkflows(catalogue:CapabilityManifestV2[]){
+  const textured=(manifest:CapabilityManifestV2)=>manifest.outputs.some(port=>port.type==="model3d"&&port.textured)?0:1;
   return catalogue.filter(manifest=>manifest.category==="3d"&&manifest.inputs.some(port=>port.type==="image")
     &&manifest.outputs.some(port=>port.type==="model3d")
-    &&manifest.routes.some(route=>route.execution==="local_comfy"&&route.implementation==="implemented"));
+    &&manifest.routes.some(route=>route.execution==="local_comfy"&&route.implementation==="implemented"))
+    .sort((a,b)=>textured(a)-textured(b));
 }
