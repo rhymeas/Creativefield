@@ -13,6 +13,7 @@ import type {Call,Run} from "../team/api";
 import {runMaskedRemove} from "./editor/remove-run";
 import type {DecomposeRunner} from "./layer-decompose-dom";
 import type {ConceptAsker} from "./concepts-client";
+import {chosenPacks} from "./layer-block-choice";
 
 export const LAYER_BLOCKS = {
   objects: "image.layers.objects",
@@ -39,11 +40,18 @@ export function blockPacks(block: LayerBlock, catalogue: readonly Pack[]): strin
 
 export type LayerBlocks<R> = Partial<Record<LayerBlock, R>>;
 
-/** The ready route of every block on this computer; `routeFor` turns a pack id into a route or undefined. */
-export function layerBlocks<R>(catalogue: readonly Pack[], routeFor: (id: string) => R | undefined): LayerBlocks<R> {
+/** The packs of a block that are ready on this computer, best first. */
+export function readyBlockPacks(block: LayerBlock, catalogue: readonly Pack[], routeFor: (id: string) => unknown): string[] {
+  return blockPacks(block, catalogue).filter(id => routeFor(id) !== undefined);
+}
+
+/** The ready route of every block on this computer; `routeFor` turns a pack id into a route or undefined. A pack
+ *  chosen for a block in Developer Mode (layer-block-choice.ts) comes first while it is ready; otherwise the list. */
+export function layerBlocks<R>(catalogue: readonly Pack[], routeFor: (id: string) => R | undefined, chosen: Partial<Record<LayerBlock, string>> = chosenPacks()): LayerBlocks<R> {
   const blocks: LayerBlocks<R> = {};
   for (const block of Object.keys(LAYER_BLOCKS) as LayerBlock[]) {
-    for (const id of blockPacks(block, catalogue)) {
+    const listed = blockPacks(block, catalogue), pick = chosen[block];
+    for (const id of pick && listed.includes(pick) ? [pick, ...listed.filter(one => one !== pick)] : listed) {
       const route = routeFor(id);
       if (route) { blocks[block] = route; break; }
     }
@@ -66,6 +74,10 @@ export type LayerRunDeps<R extends BlockRoute> = {
    *  queued SAM 3 run per prompt, and uses its route only when no worker here has it. */
   concepts?: ConceptAsker;
 };
+
+/** The word search answers for the objects block only while no other model was chosen for it: a chosen model is
+ *  asked itself. */
+export const usesWordSearch = (chosen: Partial<Record<LayerBlock, string>> = chosenPacks()): boolean => !chosen.objects;
 
 /** Can this computer split a picture: something finds the objects and something draws the background. */
 export const canSplit = <R>(blocks: LayerBlocks<R>): boolean => !!blocks.objects && !!blocks.draw;

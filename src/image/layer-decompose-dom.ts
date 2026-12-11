@@ -108,7 +108,9 @@ function canvasFromRgba(rgba: Uint8ClampedArray, w: number, h: number): HTMLCanv
  *  skips what only separate object layers need: their names and their completed hidden parts. The soft edges stay:
  *  the foreground is built from the object layers (user 2026-12-11: stair-step edges on the Canvas cutout). */
 export type DecomposeOptions = {
-  objects?: boolean; polish?: boolean;
+  objects?: boolean;
+  /** The image model's background: after the layers (default), before them (false), or not at all ("skip"). */
+  polish?: boolean | "skip";
   /** The stored picture the flat canvas was drawn from, at its full size: used as is instead of a new upload. */
   sourceId?: string;
 };
@@ -393,9 +395,11 @@ export async function decomposeImageToCanvases(
   };
   /* Layers first, the redraw after (user 2026-12-11, "50x faster"): the image model's tries took 38 of 53 s on the
      bench. Without a plate yet, the fast fill is the plate the layers come back with, and the model chain runs on;
-     `improvedPlate` brings its plate when one beats the fill. `polish: false` waits for the chain as before. */
+     `improvedPlate` brings its plate when one beats the fill. `polish: false` waits for the chain as before; "skip"
+     keeps the fill and asks no model (a comparison of fill models). */
   let improvedPlate: Promise<HTMLCanvasElement | null> | undefined;
   if (!cleanId && options.polish === false) cleanId = await polish();
+  else if (!cleanId && options.polish === "skip") cleanId = await washedId();
   else if (!cleanId) {
     cleanId = await washedId();
     const draft = cleanId;

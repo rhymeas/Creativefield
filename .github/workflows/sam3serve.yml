@@ -26,7 +26,8 @@ concurrency:
 jobs:
   windows:
     name: Windows (CUDA 13)
-    runs-on: windows-latest
+    # VS 2022: CUDA 13.0 does not accept the newer compiler of windows-latest (VS 2026).
+    runs-on: windows-2022
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4

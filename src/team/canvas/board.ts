@@ -226,6 +226,15 @@ export function resultSpot(board:Board,blockId:string,size:{w:number;h:number}){
   return spotOverlaps(board,spot,blockId)?free(board,spot,new Set([blockId])):spot;
 }
 
+/** Keeps one run's results in a row of their own (a model comparison,): the first free spot beside the owner
+ *  wide enough for all of them becomes the run's spot, so each result lands right of the one before. */
+export function reserveRow(board:Board,runId:string,ownerId:string,aspect:number,count:number):Board{
+  if(board.spots?.[runId])return board;
+  const size=mediaSize(aspect),first=resultSpot(board,ownerId,size),row={...first,w:count*size.w+(count-1)*RESULT_GAP};
+  const spot=spotOverlaps(board,row,ownerId)?free(board,row,new Set([ownerId])):row;
+  return moveSpot(board,runId,spot.x,spot.y);
+}
+
 /** The run results a board has not placed yet: one media item per output, beside the block that sent the run. */
 /** `blockId`: the block or picture that sent the run. */
 export type RunOutput={runId:string;blockId:string;assetId:string;kind:MediaKind;aspect?:number;size?:{w:number;h:number};prompt?:string;name?:string};

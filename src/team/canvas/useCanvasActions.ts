@@ -4,7 +4,9 @@
  *  - Key frames with 3-4 pictures send one clip per pair, then join them in order.
  *  Joins follow the block's `chain`: each step is a normal run of the two-clip join, sent once both clips exist and
  *  keyed by block and step, so a repeat never makes a second run. */
-import {canSplit,layerBlocks,layerRunner} from "../../image/layer-blocks";
+import {canSplit,layerBlocks,layerRunner,readyBlockPacks,usesWordSearch,type LayerBlocks} from "../../image/layer-blocks";
+import {takeCompare} from "../../image/layer-block-choice";
+import {compareSplit} from "./decompose-compare";
 import {conceptAsker} from "../../image/concepts-client";
 import {canvasToPngFile,decomposeImageToCanvases} from "../../image/layer-decompose-dom";
 import {makeSeamlessTile} from "../../image/seamless-tile";
@@ -14,7 +16,7 @@ import {useCallback,useEffect,useRef} from "react";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {assetUrl,postRun,type Call,type Run,type Worker} from "../api";
 import {composerReadyWorker} from "../state";
-import {isBlock,isMedia,itemById,placeResults,updateItem,type BlockItem,type Board,type MediaItem} from "./board";
+import {forgetRun,isBlock,isMedia,itemById,placeResults,reserveRow,updateItem,type BlockItem,type Board,type MediaItem} from "./board";
 import {blockModel,joinModel,joinRunBody,nextJoin,pictureRunBodies,pictureTask,type PictureAction,type RunScope} from "./blocks";
 import {uploadAsset} from "./boards-api";
 import {photoSheetFile} from "../../image/useSheetSource";
@@ -191,10 +193,11 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
   },[board,runs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* The shared layer blocks (src/image/layer-blocks.ts): the same models FotoField's Decompose uses. */
-  const splitBlocks=layerBlocks(ready,id=>{
+  const splitRoute=(id:string)=>{
     const manifest=ready.find(m=>m.id===id),workerId=manifest?composerReadyWorker(manifest,workers):"";
     return manifest&&workerId?{manifest,workerId}:undefined;
-  });
+  };
+  const splitBlocks=layerBlocks(ready,splitRoute);
   const canDecompose=canSplit(splitBlocks);
 
   /** Split one flat Canvas image into Clean plate, Foreground cutout, and optional Text layer via shared AI + math. */
@@ -221,14 +224,33 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
         });
         return waitForRun(call,workspaceId,sent,RUN_POLL_MS);
       };
-      const models=layerRunner({blocks:splitBlocks,runAndWait,workspaceId,call,concepts:conceptAsker(workspaceId,splitBlocks.objects?.workerId)});
+      /* A mask goes up as a mask: the fill block's edit_mask input takes nothing else. */
+      const uploadPng=async(canvas:HTMLCanvasElement,kind:"image"|"mask",name:string)=>uploadAsset(call,workspaceId,projectId,await canvasToPngFile(canvas,name),{kind});
+      const aspect=flat.width/Math.max(1,flat.height);
+      /* Developer Mode asked to compare one block's models: one split per ready model, each result named on the board. */
+      const compare=takeCompare(),candidates=compare?readyBlockPacks(compare,ready,splitRoute).map(id=>splitRoute(id)!):[];
+      if(compare&&candidates.length>1){
+        const runId=`compare-${owner.id}-${Date.now()}`;
+        change(b=>reserveRow(b,runId,owner.id,aspect,candidates.length));
+        const failed=await compareSplit({block:compare,blocks:splitBlocks,candidates,
+          split:async(blocks:LayerBlocks<{manifest:Manifest;workerId:string}>,polish)=>{
+            const words=compare!=="objects"&&usesWordSearch()?conceptAsker(workspaceId,blocks.objects?.workerId):undefined;
+            const models=layerRunner({blocks,runAndWait,workspaceId,call,concepts:words});
+            if(!models)throw new Error("This model cannot split a picture.");
+            return decomposeImageToCanvases(flat,{...models,uploadPng,loadRgba},{objects:false,sourceId:owner.assetId,polish});
+          },
+          place:async(picture,label)=>{
+            const asset=await uploadAsset(call,workspaceId,projectId,await canvasToPngFile(picture,"compare.png"));
+            change(b=>placeResults(b,[{runId,blockId:owner.id,assetId:asset.id,kind:"image",aspect,name:label}]));
+          }});
+        change(b=>forgetRun(b,runId));
+        if(failed.length)onError(`These models did not finish the comparison: ${failed.join(", ")}.`);
+        return;
+      }
+      const models=layerRunner({blocks:splitBlocks,runAndWait,workspaceId,call,concepts:usesWordSearch()?conceptAsker(workspaceId,splitBlocks.objects?.workerId):undefined});
       if(!models)return;
-      const out=await decomposeImageToCanvases(flat,{
-        ...models,
-        /* A mask goes up as a mask: the fill block's edit_mask input takes nothing else. */
-        uploadPng:async(canvas,kind,name)=>uploadAsset(call,workspaceId,projectId,await canvasToPngFile(canvas,name),{kind}),
-        loadRgba,
-      },{objects:false,sourceId:owner.assetId}); /* The board gets the plate, the foreground and the text: no object edges, names or completions. */
+      const out=await decomposeImageToCanvases(flat,{...models,uploadPng,loadRgba},
+        {objects:false,sourceId:owner.assetId}); /* The board gets the plate, the foreground and the text: no object edges, names or completions. */
 
       const uploaded:Array<{assetId:string;label:string}>=[];
       const plateAsset=await uploadAsset(call,workspaceId,projectId,await canvasToPngFile(out.cleanPlate,"clean-plate.png"));
@@ -240,7 +262,6 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
         txtAsset=await uploadAsset(call,workspaceId,projectId,await canvasToPngFile(out.text,"text-layer.png"));
         uploaded.push({assetId:txtAsset.id,label:"Text layer"});
       }
-      const aspect=flat.width/Math.max(1,flat.height);
       change(b=>placeResults(b,uploaded.map(u=>({runId:`decompose-${u.assetId}`,blockId:owner.id,assetId:u.assetId,kind:"image" as const,aspect,name:u.label}))));
       /* A tile's picture replaced when a better one is ready, the tile staying where it is. */
       const swapTile=async(from:{id:string},to:HTMLCanvasElement,name:string)=>{

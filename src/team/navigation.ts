@@ -57,7 +57,8 @@ export type SettingsNavigation={tabs:SettingsTab[];canSignOut:boolean;workerSetu
   /** Developer Mode on this computer: the engine's Update and Go back buttons in the Workers tab. */engineControls:boolean;
   /** Developer Mode on this computer: the live app and engine logs in the Workers tab. */logs:boolean;
   /** Developer Mode on this computer: the Stable / Beta update choice in the Workers tab; drawn only where the
-   *  desktop shell can update itself (platform.update.channel()). */updateChannel:boolean};
+   *  desktop shell can update itself (platform.update.channel()). */updateChannel:boolean;
+  /** Developer Mode on this computer: the model of each layer split block and its comparison. */layerModels:boolean};
 const accountTab={id:"account",label:"Account"} as const;
 const workersTab={id:"workers",label:"Workers"} as const;
 const routerImageTools=[
@@ -362,7 +363,7 @@ function resolveMenu(input:NavigationInput,models:Models,router:RouterAvailabili
   }
   const ownComputerDeveloper=workerSetup&&developer&&input.localSingleUser===true;
   const settings:SettingsNavigation={
-    tabs:settingsTabs,workerSetup,engineControls:ownComputerDeveloper,logs:ownComputerDeveloper,updateChannel:ownComputerDeveloper,canSignOut:account.kind==="menu"&&account.items.includes("sign-out"),
+    tabs:settingsTabs,workerSetup,engineControls:ownComputerDeveloper,logs:ownComputerDeveloper,updateChannel:ownComputerDeveloper,layerModels:ownComputerDeveloper,canSignOut:account.kind==="menu"&&account.items.includes("sign-out"),
   };
   /* No free input in the top bar: Simple and Canvas are the free-input workspaces (user 2026-12-01). */
   const topBar={jobs,workspacePicker:(input.workspaceCount??0)>1,addProject:input.canCreate};

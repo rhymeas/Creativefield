@@ -12,7 +12,7 @@ import {imageSignature} from "./region-tools";
 import {keepSourceAlpha} from "./matting";
 import type {AiMode} from "./ai";
 import type {InpaintRoute} from "./ImageEditor";
-import {layerRunner} from "../layer-blocks";
+import {layerRunner,usesWordSearch} from "../layer-blocks";
 import {conceptAsker} from "../concepts-client";
 import {useUncoverCompletion} from "./uncover-complete";
 
@@ -81,7 +81,7 @@ export function useLayerSplitActions(deps:LayerSplitDeps){
     if(!doc||deps.locked)return;
     /* The shared layer blocks (src/image/layer-blocks.ts): the same models Canvas splits a picture with. */
     const runner=layerRunner({blocks:{objects:deps.segment,edges:deps.edges,fill:deps.remove,plate:deps.precision,draw:deps.draw},
-      runAndWait,alive:()=>alive.current,workspaceId,call:deps.call,concepts:conceptAsker(workspaceId,deps.segment?.workerId)});
+      runAndWait,alive:()=>alive.current,workspaceId,call:deps.call,concepts:usesWordSearch()?conceptAsker(workspaceId,deps.segment?.workerId):undefined});
     if(!runner)return;
     const snapshot=doc,signature=imageSignature(snapshot);
     deps.setAiBusy("modify");
