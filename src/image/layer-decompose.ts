@@ -1,7 +1,6 @@
 /** Shared O(n) flat-image layer decomposition helpers (FotoField + Canvas).
  *  Splits a flat image into a cutout foreground mask, optional text/logo mask,
  *  and pixel-preserving clean-plate composite using separable 1D box operations. */
-import type { CapabilityManifestV2 } from "../capabilities/types";
 
 export const DECOMPOSE_MIN_COVERAGE = 0.0015;
 /** A find covering more than this share of the picture is the scene, not an object: a shop front read as one
@@ -46,12 +45,11 @@ export function completeHiddenPrompt(): string {
 /** The colour a removed area is painted in for the marked try: a flat, unnatural patch an edit model reads as a hole
  *  to fill, where it may keep a soft wash as part of the picture. */
 export const PLATE_MARK_RGB = [255, 0, 255] as const;
-/** The plate asked for on a picture whose removed area is painted flat magenta (PLATE_MARK_RGB). */
+/** The plate asked for on a picture whose removed area is painted flat magenta (PLATE_MARK_RGB). Short on purpose: on
+ *  the bench picture (2026-12-11,) this one sentence redrew three clean seats where the long instruction
+ *  left one half missing; no instruction at all leaves the paint unchanged. */
 export function markedPatchPrompt(): string {
-  return (
-    "The flat magenta area in this picture is a hole. Fill it completely with the background that continues around it: " +
-    "the same surfaces, lines, textures, lighting and perspective. No magenta may remain. Do not add any person, animal or object; keep everything else exactly as it is."
-  );
+  return "Fill in the background.";
 }
 /** What the plate check looks for: the figures an edit model invents in a removed area. Background it rightly
  *  restores there (a window frame, a pole behind a person) is not a leftover. */
@@ -74,30 +72,49 @@ export const PLATE_REDRAW_MIN = 8;
  *  LaMa's own fills: a shop sign and sticker at 0.043 and a board at 0.052 came back clean; two people at 0.057 left a
  *  ghost bicycle and a smeared facade, a woman at 0.27 a smeared column. Deeper holes go on to the edit model. */
 export const LAMA_ALONE_DEPTH = 0.05;
+/** One way to the plate: the fill from the surroundings, the fast remover's fill, the edit model on the marked hole,
+ *  the masked plate model on the remover's fill, the edit model refining that fill, or the edit model asked for the
+ *  empty scene on the whole picture. */
+export type PlateWay = "surround" | "remover" | "marked" | "masked" | "refine" | "empty";
+/** The order the plate is looked for in (, 2026-12-11).
+ *  - `direct`: taken as the plate with no model asked. A plain surrounding is filled from itself: an edit model reads
+ *    the hole's outline as the object and draws it again (car on white).
+ *  - `trial`: taken when it passes the plate check. The fast remover's fill of a narrow hole (LAMA_ALONE_DEPTH).
+ *  - `ways`: the models, tried in turn until a plate passes. The marked hole comes first: on a deep hole the remover's
+ *    rough fill handed to the edit model gave a see-through seat and a grey patch, the marked hole three clean seats. */
+export function plateWays(o: { plain: boolean; narrow: boolean; remover: boolean; masked: boolean }): { direct: PlateWay | null; trial: PlateWay | null; ways: PlateWay[] } {
+  return {
+    direct: o.plain ? "surround" : null,
+    trial: !o.plain && o.remover && o.narrow ? "remover" : null,
+    ways: ["marked", ...(o.masked ? ["masked" as const] : []), ...(o.remover ? ["refine" as const] : ["marked" as const, "refine" as const, "marked" as const, "empty" as const])],
+  };
+}
+/** Width of the ring around a removed area that decides whether the background is plain. */
+export const PLAIN_RING = 16;
+/** Share of ring pixels that must be smooth (no edge or texture) for the background to count as plain. */
+export const PLAIN_SMOOTH_SHARE = 0.95;
 
-/** Discover segmentation and image-edit capabilities purely from manifest shape (zero app-id checks). */
-export function findDecomposeWorkflows<T extends { manifest: CapabilityManifestV2 }>(
-  ready: readonly T[],
-): { segment: T | null; edit: T | null } {
-  const segment =
-    ready.find(
-      entry =>
-        entry.manifest.outputs.some(o => o.id === "mask") &&
-        entry.manifest.inputs.some(i => i.type === "image") &&
-        entry.manifest.controls.some(c => c.id === "prompt"),
-    ) ?? null;
-
-  const edit =
-    ready.find(
-      entry =>
-        entry.manifest.category === "image" &&
-        entry.manifest.inputs.some(i => i.required && i.type === "image") &&
-        entry.manifest.outputs.some(o => o.type === "image") &&
-        entry.manifest.controls.some(c => c.id === "prompt") &&
-        entry.manifest.outputs.every(o => o.id !== "mask"),
-    ) ?? null;
-
-  return { segment, edit };
+/** True when what surrounds the removed area is plain: a studio white, a sky, a soft gradient. There a fill from the
+ *  surroundings is the right plate, and an edit model is wrong: it reads the hole's outline as the object and draws a
+ *  new one (car on white, 2026-12-11,). A pixel is smooth when it differs from its neighbours 3 px away by
+ *  at most a few levels in every channel. */
+export function plainSurround(rgba: Uint8ClampedArray, hole: Uint8ClampedArray, w: number, h: number, ring = PLAIN_RING): boolean {
+  const around = dilateMask(hole, w, h, ring);
+  const step = 3, limit = 6;
+  let inRing = 0, smooth = 0;
+  const close = (i: number, j: number) =>
+    Math.abs(rgba[i] - rgba[j]) <= limit && Math.abs(rgba[i + 1] - rgba[j + 1]) <= limit && Math.abs(rgba[i + 2] - rgba[j + 2]) <= limit;
+  /* The neighbour is taken on the side away from the hole: what stands in the hole says nothing about the background. */
+  const outside = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && hole[(y * w + x) * 4] <= 127;
+  const along = (i: number, x: number, y: number, dx: number, dy: number) =>
+    outside(x + dx, y + dy) ? close(i, ((y + dy) * w + x + dx) * 4) : outside(x - dx, y - dy) ? close(i, ((y - dy) * w + x - dx) * 4) : true;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4;
+    if (around[i] <= 127 || hole[i] > 127) continue;
+    inRing++;
+    if (along(i, x, y, step, 0) && along(i, x, y, 0, step)) smooth++;
+  }
+  return inRing > 0 && smooth / inRing >= PLAIN_SMOOTH_SHARE;
 }
 
 /** Measure bright mask coverage [0..1] from RGBA mask pixels (uses R/L channel). */

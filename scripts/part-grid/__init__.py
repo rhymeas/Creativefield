@@ -14,12 +14,23 @@ with its address; no model work ever runs inside ComfyUI's server. Credit: Meta'
 "segment everything" method of SAM's automatic mask generator.
 """
 import logging
+import os
 import time
 import numpy as np
 import torch
 import torch.nn.functional as F
 import comfy.model_management
 import comfy.utils
+
+try:  # Not inside ComfyUI (the tests): no folder list to extend.
+    import folder_paths
+except ImportError:
+    folder_paths = None
+
+# The SAM 2.1 ONNX files the canvas's fast path reads (onnx_engine.py) live in <models>/sams. Registering the folder
+# lets ComfyUI list them, so CreativeField sees them and downloads what is missing into the same place.
+if folder_paths is not None and "sams" not in folder_paths.folder_names_and_paths:
+    folder_paths.folder_names_and_paths["sams"] = ([os.path.join(folder_paths.models_dir, "sams")], {".onnx", ".onnx_data"})
 
 SIZE = 1008          # SAM 3's input size
 OUT = 512            # the packed picture's size

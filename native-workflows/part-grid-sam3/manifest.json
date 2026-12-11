@@ -110,7 +110,7 @@
           "id": "node:CreativeFieldPartGrid",
           "kind": "node",
           "name": "CreativeFieldPartGrid",
-          "instructions": "Install the CreativeField Part Grid node (scripts/part-grid) into ComfyUI custom_nodes."
+          "instructions": "Comes with CreativeField: Install adds it to ComfyUI."
         },
         {
           "id": "node:SaveImage",
@@ -126,6 +126,42 @@
           "version": "sha256:9ba99c92703c2e8b4f47de2d34a539bb8e18923049e238b780d70dbe6368eb03",
           "source": "https://huggingface.co/Comfy-Org/sam3.1/blob/main/checkpoints/sam3.1_multiplex_fp16.safetensors",
           "instructions": "Install the SAM 3.1 multiplex FP16 checkpoint into models/checkpoints and verify its SHA-256; review the Meta SAM license before use."
+        },
+        {
+          "id": "model:sam2.1-small-onnx-vision-encoder",
+          "kind": "model",
+          "name": "sam2.1-hiera-small-onnx/onnx/vision_encoder_int8.onnx",
+          "location": "sams",
+          "version": "sha256:7100280540d274d3b05551b452f8ee09254fcd98e0ec10f0696bf704a147291b",
+          "source": "https://huggingface.co/onnx-community/sam2.1-hiera-small-ONNX/blob/main/onnx/vision_encoder_int8.onnx",
+          "instructions": "SAM 2.1 small as ONNX (Apache-2.0, ONNX export by onnx-community) for the canvas's fast part finder on the processor; downloaded into models/sams/sam2.1-hiera-small-onnx/onnx."
+        },
+        {
+          "id": "model:sam2.1-small-onnx-vision-encoder-data",
+          "kind": "model",
+          "name": "sam2.1-hiera-small-onnx/onnx/vision_encoder_int8.onnx_data",
+          "location": "sams",
+          "version": "sha256:95f8bf65fb498976bd76e7dc2fd3c7fc0dd1bd2dd38b939fbad2621666cb0967",
+          "source": "https://huggingface.co/onnx-community/sam2.1-hiera-small-ONNX/blob/main/onnx/vision_encoder_int8.onnx_data",
+          "instructions": "SAM 2.1 small as ONNX (Apache-2.0, ONNX export by onnx-community) for the canvas's fast part finder on the processor; downloaded into models/sams/sam2.1-hiera-small-onnx/onnx."
+        },
+        {
+          "id": "model:sam2.1-small-onnx-decoder",
+          "kind": "model",
+          "name": "sam2.1-hiera-small-onnx/onnx/prompt_encoder_mask_decoder.onnx",
+          "location": "sams",
+          "version": "sha256:079c59b261f723ff5c6a125e69b0170a957b21c58738c28d2b0394ecd0587d7f",
+          "source": "https://huggingface.co/onnx-community/sam2.1-hiera-small-ONNX/blob/main/onnx/prompt_encoder_mask_decoder.onnx",
+          "instructions": "SAM 2.1 small as ONNX (Apache-2.0, ONNX export by onnx-community) for the canvas's fast part finder on the processor; downloaded into models/sams/sam2.1-hiera-small-onnx/onnx."
+        },
+        {
+          "id": "model:sam2.1-small-onnx-decoder-data",
+          "kind": "model",
+          "name": "sam2.1-hiera-small-onnx/onnx/prompt_encoder_mask_decoder.onnx_data",
+          "location": "sams",
+          "version": "sha256:f9e59a584ab8ced21fa812c211bc01084204db1c9e92a5ef4fb3a49972b4e864",
+          "source": "https://huggingface.co/onnx-community/sam2.1-hiera-small-ONNX/blob/main/onnx/prompt_encoder_mask_decoder.onnx_data",
+          "instructions": "SAM 2.1 small as ONNX (Apache-2.0, ONNX export by onnx-community) for the canvas's fast part finder on the processor; downloaded into models/sams/sam2.1-hiera-small-onnx/onnx."
         }
       ],
       "evidence": [

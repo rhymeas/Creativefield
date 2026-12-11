@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <rect width="800" height="500" fill="#0f1113"/>
+  <rect x="70" y="150" width="250" height="200" rx="22" fill="#1c1e20"/>
+  <text x="195" y="238" fill="#f7f7f8" font-size="26" font-weight="700" text-anchor="middle">CreativeField</text>
+  <text x="195" y="278" fill="#898a8b" font-size="18" text-anchor="middle">7 add-ons inside</text>
+  <path d="M330,250 L462,250" stroke="#2fa8ff" stroke-width="4" fill="none"/>
+  <path d="M462,236 L486,250 L462,264 z" fill="#2fa8ff"/>
+  <rect x="496" y="150" width="234" height="200" rx="22" fill="#1c1e20" stroke="#fdd100" stroke-width="3"/>
+  <text x="613" y="238" fill="#fdd100" font-size="26" font-weight="700" text-anchor="middle">Engine</text>
+  <text x="613" y="278" fill="#898a8b" font-size="18" text-anchor="middle">ready, no copying</text>
+</svg>

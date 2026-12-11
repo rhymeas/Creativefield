@@ -22,6 +22,11 @@ const GATED_SHA256 = {
   "ideogram_4.6_int8_convrot.safetensors": "065b12b2ccd96cf7a79a89d8bb8bd932e7fd756b24ed249c980d1a712042d5af",
   "qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors": "6619532aa6cd3ee869a5efeb7f808b35fbdf48c0e96e52bcba24fdcedf2670c0",
 };
+/* Files a workflow names with their folder (a model kept as several files, read by our own pack): the requirement
+   name -> the repository and the path inside it. SAM 2.1 small as ONNX for the part grid (scripts/part-grid/onnx_engine.py). */
+const SAM21_ONNX = "onnx-community/sam2.1-hiera-small-ONNX";
+const EXACT = Object.fromEntries(["vision_encoder_int8.onnx", "vision_encoder_int8.onnx_data", "prompt_encoder_mask_decoder.onnx", "prompt_encoder_mask_decoder.onnx_data"]
+  .map((file) => [`sam2.1-hiera-small-onnx/onnx/${file}`, { repo: SAM21_ONNX, path: `onnx/${file}` }]));
 /* Custom node packs by the node class names they provide; installed with git into ComfyUI's custom_nodes.
    WITH lists packs a pack needs beside it (HyperFlow loads GGUF files through ComfyUI-GGUF). */
 const WITH = { "https://github.com/Video-Rebirth/ComfyUI-HyperFlow-Flash": ["https://github.com/city96/ComfyUI-GGUF"] };
@@ -70,6 +75,11 @@ for (const repo of repos) {
       ...(/^[0-9a-f]{64}$/.test(entry.lfs?.oid ?? "") ? { sha256: entry.lfs.oid } : GATED_SHA256[name] ? { sha256: GATED_SHA256[name] } : {}),
     };
   }
+}
+for (const [name, { repo, path: file }] of Object.entries(EXACT)) {
+  if (!files.has(name)) continue;
+  const entry = (await api(`https://huggingface.co/api/models/${repo}/tree/main/${path.posix.dirname(file)}`)).find?.((item) => item.path === file);
+  if (entry) models[name] = { url: `https://huggingface.co/${repo}/resolve/main/${file}`, bytes: entry.size, ...(/^[0-9a-f]{64}$/.test(entry.lfs?.oid ?? "") ? { sha256: entry.lfs.oid } : {}) };
 }
 const nodeSources = {};
 for (const [repo, classes] of Object.entries(NODE_PACKS)) for (const name of classes) if (nodes.has(name)) nodeSources[name] = { repo, ...(WITH[repo] ? { with: WITH[repo] } : {}) };

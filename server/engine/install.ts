@@ -4,6 +4,7 @@
 // States (Current state: desktop-install):
 //   idle | failed | ready --install--> installing(uv -> python -> source -> packages -> check)
 //   installing(check) --ComfyUI answers and no node pack failed to load--> ready
+//   (source places the pinned packs, then CreativeField's own packs from the app: own-packs.ts)
 //   installing(any)   --error, no sign of life for 10 min, 2 h in total, or stop--> failed
 // Folders (<engine> = server/paths.ts engineRoot):
 //   tools/uv, python/ (uv's own Pythons), cache/, data/{input,output,user} (kept across engine versions)
@@ -21,6 +22,7 @@ import {rm} from "node:fs/promises";
 import {UTF8_PYTHON} from "../comfy-install";
 import type {Gpu} from "./hardware";
 import type {EngineManifest, TorchTarget} from "./manifest";
+import {placeOwnPacks} from "./own-packs";
 import {afterInstall, staleRuntimes, type Pointer} from "./pointer";
 
 export type EngineStep = "uv" | "python" | "source" | "packages" | "check";
@@ -54,6 +56,22 @@ export function enginePaths(root: string, engine: string) {
     root, runtime, partial, python, data: path.join(root, "data"), cache: path.join(root, "cache"), pythons: path.join(root, "python"),
     uv: path.join(root, "tools", process.platform === "win32" ? "uv.exe" : "uv"), state: path.join(root, "engine.json"),
   };
+}
+
+/** uv's surroundings: its Pythons and cache stay inside the engine folder. */
+export const uvEnv = (paths: ReturnType<typeof enginePaths>): NodeJS.ProcessEnv =>
+  ({...process.env, UV_PYTHON_INSTALL_DIR: paths.pythons, UV_CACHE_DIR: paths.cache, UV_PYTHON_PREFERENCE: "only-managed", UV_NO_PROGRESS: "1"});
+
+/** How to install Python packages into a runtime: with uv (the engine's venv has no pip), under its constraints. */
+export function runtimePython(root: string, engine: string) {
+  const paths = enginePaths(root, engine);
+  return {python: paths.python(paths.runtime), uv: paths.uv, env: uvEnv(paths), constraints: path.join(paths.runtime, "constraints.txt")};
+}
+
+/** The engine runtime a ComfyUI folder belongs to (<root>/runtimes/<engine>/ComfyUI), if it is one. */
+export function runtimeOf(root: string, comfyFolder: string): string | undefined {
+  const relative = path.relative(path.join(root, "runtimes"), path.resolve(comfyFolder)).split(path.sep);
+  return relative.length === 2 && relative[1] === "ComfyUI" && relative[0] && !relative[0].startsWith("..") && !relative[0].endsWith(".partial") ? relative[0] : undefined;
 }
 
 export const readPointer = (file: string): Pointer => { try { return JSON.parse(readFileSync(file, "utf8")) as Pointer; } catch { return {}; } };
@@ -161,7 +179,7 @@ export type InstallOptions = {root: string; modelRoot: string; manifest: EngineM
 /** Installs the engine of the manifest; resolves with the runtime folder, or throws a StepError with a plain reason. */
 export async function installEngine({root, modelRoot, manifest, target, signal, onState, log}: InstallOptions): Promise<string> {
   const paths = enginePaths(root, manifest.engine), at = (step: EngineStep, detail = stepText(step)) => onState({state: "installing", step, detail, engine: manifest.engine});
-  const env = {...process.env, UV_PYTHON_INSTALL_DIR: paths.pythons, UV_CACHE_DIR: paths.cache, UV_PYTHON_PREFERENCE: "only-managed", UV_NO_PROGRESS: "1"};
+  const env = uvEnv(paths);
   const run = (args: string[], cwd?: string, onLine?: (line: string) => void) => watched(paths.uv, args, {cwd, env, signal, log, onLine});
   const downloads = path.join(root, "downloads");
   await removeQuietly(paths.partial, log);
@@ -194,6 +212,13 @@ export async function installEngine({root, modelRoot, manifest, target, signal, 
     at("source", `${stepText("source")} (${index + 1} of ${packs.length})`);
     await fetchSource(node.repo, node.commit, path.join(comfy, "custom_nodes", node.name));
   }
+  // CreativeField's own packs ship inside the app (own-packs.ts); placed here so the requirements step and the
+  // start check below cover them too.
+  const own = manifest.ownNodes;
+  if (own.length) {
+    at("source", `${stepText("source")} (CreativeField's own add-ons)`);
+    await placeOwnPacks(own, path.join(comfy, "custom_nodes"), {log, replaceUnstamped: true});
+  }
   // Models live in the shared folder: keep ComfyUI's folder layout there, then link it in.
   const models = path.join(comfy, "models");
   for (const folder of readdirSync(models)) if (statSync(path.join(models, folder)).isDirectory()) mkdirSync(path.join(modelRoot, folder), {recursive: true});
@@ -208,7 +233,7 @@ export async function installEngine({root, modelRoot, manifest, target, signal, 
   await run(["pip", "install", "--python", python, ...torch.packages, ...(torch.index ? ["--index-url", torch.index] : [])], undefined, line => { if (/Downloading|Prepared|Installed/.test(line)) at("packages", `${stepText("packages")}: ${line.trim().slice(0, 80)}`); });
   const constraints = path.join(paths.partial, "constraints.txt");
   writeFileSync(constraints, torch.packages.join("\n") + "\n");
-  const requirements = [path.join(comfy, "requirements.txt"), ...packs.map(node => path.join(comfy, "custom_nodes", node.name, "requirements.txt"))].filter(file => existsSync(file));
+  const requirements = [path.join(comfy, "requirements.txt"), ...[...packs, ...own].map(node => path.join(comfy, "custom_nodes", node.name, "requirements.txt"))].filter(file => existsSync(file));
   await run(["pip", "install", "--python", python, ...requirements.flatMap(file => ["-r", file]), "-c", constraints]);
 
   at("check");

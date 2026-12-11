@@ -225,25 +225,25 @@
           "id": "node:CreativeFieldDetailBox",
           "kind": "node",
           "name": "CreativeFieldDetailBox",
-          "instructions": "Copy scripts/detail-pass to the worker's custom_nodes as creativefield_detail_pass (CreativeField, torch only)."
+          "instructions": "Comes with CreativeField: Install adds it to ComfyUI."
         },
         {
           "id": "node:CreativeFieldDetailPaste",
           "kind": "node",
           "name": "CreativeFieldDetailPaste",
-          "instructions": "Part of creativefield_detail_pass (scripts/detail-pass)."
+          "instructions": "Comes with CreativeField: Install adds it to ComfyUI."
         },
         {
           "id": "node:CreativeFieldDetailAtlas",
           "kind": "node",
           "name": "CreativeFieldDetailAtlas",
-          "instructions": "Part of creativefield_detail_pass (scripts/detail-pass)."
+          "instructions": "Comes with CreativeField: Install adds it to ComfyUI."
         },
         {
           "id": "node:CreativeFieldDetailAtlasPaste",
           "kind": "node",
           "name": "CreativeFieldDetailAtlasPaste",
-          "instructions": "Part of creativefield_detail_pass (scripts/detail-pass)."
+          "instructions": "Comes with CreativeField: Install adds it to ComfyUI."
         },
         {
           "id": "node:RH_DLSS5Enhance",

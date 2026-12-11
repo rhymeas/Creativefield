@@ -6,13 +6,14 @@ import type {FastifyInstance} from "fastify";
 import type {Pool} from "pg";
 import {z} from "zod";
 import {HttpError, member} from "../auth";
-import {rememberInstall, type ComfyInstall} from "../comfy-install";
+import {rememberedInstalls, rememberInstall, type ComfyInstall} from "../comfy-install";
 import type {ServerConfig} from "../config";
 import {engineRoot, logsDir, modelRoot} from "../paths";
-import {sources} from "../model-install";
+import {comfyPython, sources} from "../model-install";
 import {pickTier, scanHardware} from "./hardware";
-import {engineArgs, enginePaths, failure, installEngine, readPointer, removeQuietly, TOTAL_MS, torchTarget, type EngineState, type EngineStep} from "./install";
+import {engineArgs, enginePaths, failure, installEngine, readPointer, removeQuietly, runtimePython, TOTAL_MS, torchTarget, type EngineState, type EngineStep} from "./install";
 import {loadEngineManifest, loadModelCatalog} from "./manifest";
+import {syncOwnPacks, type SyncTarget} from "./own-packs";
 import {updateOffer} from "./pointer";
 import {canGoBack, engineRestartNeeded, rollbackEngine, rollbackRunning, rollbackState, switchAfterUpdate} from "./rollback";
 import {chooseStarterPacks, continueFirstSetup, firstSetup} from "./first-setup";
@@ -38,6 +39,22 @@ function offeredUpdate(root = engineRoot()) {
   return updateOffer({active: readPointer(enginePaths(root, "").state).active, previous: canGoBack(root)}, loadEngineManifest());
 }
 
+/** Where the app start brings CreativeField's own packs up to this app version (own-packs.ts): every runtime of the
+    engine (active and the one kept for going back), and a person's own ComfyUI for packs the app placed there. */
+export function ownPackTargets(root = engineRoot()): SyncTarget[] {
+  const pointer = readPointer(enginePaths(root, "").state), targets: SyncTarget[] = [];
+  for (const engine of [pointer.active, pointer.previous].filter((id): id is string => !!id)) {
+    targets.push({customNodes: path.join(enginePaths(root, engine).runtime, "ComfyUI", "custom_nodes"), engine: true, python: runtimePython(root, engine)});
+  }
+  const engineHomes = new Set(targets.map(target => path.dirname(target.customNodes).toLowerCase()));
+  for (const install of rememberedInstalls()) {
+    if (engineHomes.has(path.resolve(install.home).toLowerCase())) continue;
+    const customNodes = path.join(install.home, "custom_nodes"), python = install.kind === "portable" ? install.python : comfyPython(install.home);
+    targets.push({customNodes, engine: false, ...(python ? {python: {python}} : {})});
+  }
+  return targets;
+}
+
 let state: EngineState | undefined;
 let running: AbortController | undefined;
 export function engineState(): EngineState {
@@ -57,6 +74,12 @@ const installBody = z.object({
 
 export async function engineRoutes(app: FastifyInstance, pool: Pool, config: ServerConfig, catalogue: CapabilityBundle[] = []) {
   const base = "/api/v1/workspaces/:workspaceId/engine";
+  /* An app update may bring new own-pack files: bring them to the engine now; ComfyUI loads them at its next start. */
+  if (config.localSingleUser) {
+    const logFile = path.join(logsDir(), "engine-install.log");
+    void syncOwnPacks(ownPackTargets(), {log: line => { try { mkdirSync(logsDir(), {recursive: true}); appendFileSync(logFile, `${line}
+`); } catch { /* logging never stops it */ } }});
+  }
   const local = (ip: string) => { if (!config.localSingleUser || !LOOPBACK.has(ip)) throw new HttpError(403, "The engine can only be installed from the app on this computer."); };
 
   app.get(base, async request => {

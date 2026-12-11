@@ -66,7 +66,7 @@
           "id": "node:CreativeFieldRemove",
           "kind": "node",
           "name": "CreativeFieldRemove",
-          "instructions": "Install the CreativeField Remove node (scripts/lama-remove) into ComfyUI custom_nodes as creativefield-lama-remove."
+          "instructions": "Comes with CreativeField: Install adds it to ComfyUI."
         },
         {
           "id": "node:SaveImage",

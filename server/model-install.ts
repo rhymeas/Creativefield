@@ -22,7 +22,9 @@ import {z} from "zod";
 import {HttpError, member} from "./auth";
 import type {ServerConfig} from "./config";
 import {capabilityReadiness} from "../src/capabilities/readiness";
-import {fetchRepoAt} from "./engine/install";
+import {fetchRepoAt, runtimeOf, runtimePython} from "./engine/install";
+import {engineRoot} from "./paths";
+import {installRequirements, ownPackFolder, ownPackProviding, ownPacks, placeOwnPack} from "./engine/own-packs";
 import {forgetPending, readPending, writePending} from "./pending-install";
 import {addSample, bytesPerSecond, type RateSample} from "./download-rate";
 import {answerError, giveUp, retryDelay, type DownloadError} from "./download-retry";
@@ -46,7 +48,9 @@ export const sources: Sources = (() => {
 export const FOLDER_FALLBACK: Record<string, string> = {unet_gguf: "diffusion_models", unet: "diffusion_models", clip_gguf: "text_encoders", clip: "text_encoders"};
 
 export type InstallItem = {kind: "model" | "node"; name: string; bytes: number; done: number; state: "queued" | "working" | "done" | "failed"; error?: string;
-  url?: string; sha256?: string; repo?: string; commit?: string; location?: string};
+  url?: string; sha256?: string; repo?: string; commit?: string; location?: string;
+  /** One of CreativeField's own packs (engine/own-packs.ts): copied from the app, not downloaded. */
+  own?: boolean};
 export type InstallJob = {capabilityId: string; workerId: string; title: string;
   state: "installing" | "restart" | "restarting" | "done" | "failed" | "stopped"; items: InstallItem[]; error?: string;
   /** Bytes per second over the last 10 s while downloading; absent while unknown. */
@@ -60,20 +64,22 @@ const LOOPBACK_IPS = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 export function installPlan(bundle: CapabilityBundle, inventory: WorkerInventory): InstallPlan {
   const routeId = bundle.manifest.routes.find(route => route.execution === "local_comfy")?.id ?? "local";
   const missing = capabilityReadiness(bundle.manifest, routeId, inventory).missing ?? [];
-  const items: InstallItem[] = [], manual: string[] = [], repos = new Set<string>();
+  const items: InstallItem[] = [], manual: string[] = [], repos = new Set<string>(), own = new Set<string>(), packs = ownPacks();
   for (const need of missing) {
     if (need.kind === "model") {
       const source = sources.models[need.name];
       if (source) items.push({kind: "model", name: need.name, bytes: source.bytes, done: 0, state: "queued", url: source.url, sha256: source.sha256, location: need.location});
       else manual.push(need.name);
     } else if (need.kind === "node") {
-      const source = sources.nodes[need.name];
-      if (source) for (const repo of [...(source.with ?? []), source.repo]) repos.add(repo);
+      const source = sources.nodes[need.name], pack = ownPackProviding(need.name, packs);
+      if (pack) own.add(pack.name);
+      else if (source) for (const repo of [...(source.with ?? []), source.repo]) repos.add(repo);
       else manual.push(need.name);
     }
   }
   /* Node packs first, in the order their dependencies need (a pack's helpers before the pack), then the files. */
-  const nodeItems: InstallItem[] = [...repos].map(repo => ({kind: "node", name: repo.split("/").pop() ?? repo, bytes: 0, done: 0, state: "queued", repo}));
+  const nodeItems: InstallItem[] = [...[...own].map(name => ({kind: "node" as const, name, bytes: 0, done: 0, state: "queued" as const, own: true})),
+    ...[...repos].map(repo => ({kind: "node" as const, name: repo.split("/").pop() ?? repo, bytes: 0, done: 0, state: "queued" as const, repo}))];
   const all = [...nodeItems, ...items];
   return {items: all, bytes: all.reduce((sum, item) => sum + item.bytes, 0), manual};
 }
@@ -93,6 +99,13 @@ export async function comfyFolders(origin: string) {
 export function comfyPython(base: string) {
   return [path.join(base, "..", "python_embeded", "python.exe"), path.join(base, ".venv", "Scripts", "python.exe"), path.join(base, "venv", "Scripts", "python.exe"), path.join(base, ".venv", "bin", "python")]
     .find(candidate => existsSync(candidate));
+}
+
+/** How to install a node pack's Python packages for the ComfyUI in `base`: CreativeField's engine with uv (its venv
+    has no pip), any other ComfyUI with pip and its own Python. */
+export function requirementsPython(base: string, python: string | undefined) {
+  const root = engineRoot(), engine = runtimeOf(root, base);
+  return engine ? runtimePython(root, engine) : python ? {python} : undefined;
 }
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -204,6 +217,18 @@ async function downloadInParts(item: InstallItem, dest: string, part: string, si
 /** Clones a node pack into custom_nodes and installs its Python requirements with ComfyUI's own Python. */
 export async function installNodePack(item: InstallItem, customNodes: string, python: string | undefined, signal?: AbortSignal) {
   const dir = path.join(customNodes, item.name);
+  /* CreativeField's own pack: copied from the app (a broken or hand-made copy of the same name is replaced). */
+  const pack = item.own ? ownPacks().find(entry => entry.name === item.name) : undefined;
+  if (item.own) {
+    if (!pack) throw new Error(`This app version does not ship ${item.name}.`);
+    const {requirements} = await placeOwnPack(pack, customNodes, {replaceUnstamped: true});
+    if (requirements) {
+      const tool = requirementsPython(path.dirname(customNodes), python);
+      if (!tool) throw new Error(`Could not find ComfyUI's Python to install what ${item.name} needs.`);
+      await installRequirements([requirements], tool);
+    }
+    return;
+  }
   /* A pinned commit (setup files) comes as GitHub's archive of that commit: no git needed, exactly that code. */
   if (!existsSync(dir) && item.commit) {
     const downloads = path.join(customNodes, ".creativefield-downloads");
@@ -217,8 +242,9 @@ export async function installNodePack(item: InstallItem, customNodes: string, py
   }
   const requirements = path.join(dir, "requirements.txt");
   if (existsSync(requirements)) {
-    if (!python) throw new Error(`Could not find ComfyUI's Python to install what ${item.name} needs.`);
-    await run(python, ["-s", "-m", "pip", "install", "-r", requirements], {timeout: 20 * 60_000, maxBuffer: 1 << 26});
+    const tool = requirementsPython(path.dirname(customNodes), python);
+    if (!tool) throw new Error(`Could not find ComfyUI's Python to install what ${item.name} needs.`);
+    await installRequirements([requirements], tool);
   }
 }
 
@@ -289,7 +315,10 @@ export async function beginInstall(input: {capabilityId: string; workerId: strin
   if (!folders.base || !folders.customNodes) throw new HttpError(409, "ComfyUI did not say where its folders are. Update ComfyUI, then try again.");
   const targets = new Map<InstallItem, string>();
   for (const item of input.items.filter(entry => entry.kind === "model")) {
-    const folder = folders.first(item.location ?? "") ?? folders.first(FOLDER_FALLBACK[item.location ?? ""] ?? "");
+    /* A folder one of our own packs registers (sams, inpaint) is not listed until that pack has loaded: it is
+       <ComfyUI>/models/<folder>, where the pack looks. */
+    const folder = folders.first(item.location ?? "") ?? folders.first(FOLDER_FALLBACK[item.location ?? ""] ?? "")
+      ?? (item.location && ownPackFolder(item.location) ? path.join(folders.base, "models", item.location) : undefined);
     if (!folder || item.name.split(/[\\/]/).includes("..")) throw new HttpError(409, `ComfyUI has no folder for ${item.name}.`);
     targets.set(item, path.join(folder, item.name));
   }

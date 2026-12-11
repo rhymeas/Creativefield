@@ -47,5 +47,14 @@
     { "name": "ComfyUI_Nvidia_VFX_Nodes", "repo": "https://github.com/Comfy-Org/ComfyUI_Nvidia_VFX_Nodes", "commit": "38d790ded00650681fa3645362efe28c8560cf40", "only": ["win32-nvidia", "linux-nvidia"] },
     { "name": "comfyui-crop-and-stitch", "repo": "https://github.com/comfyorg/comfyui-crop-and-stitch", "commit": "2abf837822d761110ac383d9a1cdffcc7ebfab36" },
     { "name": "comfyui-klein-edit-composite", "repo": "https://github.com/supermansundies/comfyui-klein-edit-composite", "commit": "1505bc58d38abf5411457804ed4923e83f986eee" }
+  ],
+  "ownNodes": [
+    { "name": "creativefield-part-grid", "path": "scripts/part-grid", "provides": ["CreativeFieldPartGrid"], "folders": ["sams"] },
+    { "name": "creativefield-lama-remove", "path": "scripts/lama-remove", "provides": ["CreativeFieldRemove"], "folders": ["inpaint"] },
+    { "name": "creativefield_detail_pass", "path": "scripts/detail-pass", "provides": ["CreativeFieldDetailBox", "CreativeFieldDetailPaste", "CreativeFieldDetailAtlas", "CreativeFieldDetailAtlasPaste", "CreativeFieldReferenceLayout"] },
+    { "name": "creativefield_h3_engine", "path": "scripts/h3-engine", "provides": ["CreativeFieldH3Engine"] },
+    { "name": "creativefield_nag_h3", "path": "scripts/nag-h3", "provides": ["CreativeFieldNAGH3"] },
+    { "name": "creativefield_pp_refine", "path": "scripts/pp-refine", "provides": ["CreativeFieldPPRefineSampler"] },
+    { "name": "creativefield_openjutsu_track_roles", "path": "scripts/openjutsu-track-roles", "provides": ["CreativeFieldOpenJutsuResolveRoles"] }
   ]
 }

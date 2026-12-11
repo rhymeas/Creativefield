@@ -33,6 +33,9 @@ export function savedInstall(origin: string): Saved | undefined {
   return install?.home ? {origin, install} : undefined;
 }
 
+/** Every remembered install (one per address). */
+export const rememberedInstalls = (): ComfyInstall[] => Object.values(store()).filter(install => install?.home);
+
 export async function rememberInstall(origin: string, install: ComfyInstall) {
   await mkdir(path.dirname(file()), {recursive: true});
   await writeFile(file(), JSON.stringify({...store(), [key(origin)]: install}, null, 2));

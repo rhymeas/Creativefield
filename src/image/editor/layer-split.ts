@@ -3,7 +3,6 @@
    (src/image/editor/edit-routes.ts) and never name a model; each lands as one undo step and keeps the original. */
 import type {Dispatch,MutableRefObject,SetStateAction} from "react";
 import {assetUrl,type Asset,type Call,type Run} from "../../team/api";
-import {runMaskedRemove} from "./remove-run";
 import {commit,updateLayer,type Doc,type History,type Layer} from "./doc";
 import {blankCanvas,loadBitmap,setBitmap} from "./bitmaps";
 import {layerCanvas} from "./render";
@@ -13,10 +12,14 @@ import {imageSignature} from "./region-tools";
 import {keepSourceAlpha} from "./matting";
 import type {AiMode} from "./ai";
 import type {InpaintRoute} from "./ImageEditor";
+import {layerRunner} from "../layer-blocks";
+import {conceptAsker} from "../concepts-client";
 
 export type LayerSplitDeps={
   doc:Doc|null;layer:Layer|null|undefined;liveDoc:MutableRefObject<Doc|null>;alive:MutableRefObject<boolean>;workspaceId:string;
-  segment?:InpaintRoute;edit?:InpaintRoute;matte?:InpaintRoute;
+  segment?:InpaintRoute;matte?:InpaintRoute;
+  /** Decompose's soft object edges and its redraw (layer blocks `edges` and `draw`, src/image/layer-blocks.ts). */
+  edges?:InpaintRoute;draw?:InpaintRoute;
   /** The masked Remove route: with it the clean plate is made the way Remove works, the edit route as fallback. */
   precision?:InpaintRoute;
   /** Fills a masked area from its surroundings with no prompt (LaMa): the background's first fill. */
@@ -30,15 +33,10 @@ export type LayerSplitDeps={
 };
 
 export function layerSplitActions(deps:LayerSplitDeps){
-  const {liveDoc,alive,workspaceId,segment,edit,matte,uploadPng,runAndWait,toast}=deps;
+  const {liveDoc,alive,workspaceId,matte,uploadPng,runAndWait,toast}=deps;
   const finished=async(route:InpaintRoute,inputs:Record<string,string>,extra:Record<string,unknown>={})=>{
     const done=await runAndWait(route,inputs,extra);
     return !done||!alive.current||done.state!=="succeeded"?null:done.output_ids[0]??null;
-  };
-  /** Every output of a run: one mask per object from a segment model that can separate them. */
-  const everyOutput=async(route:InpaintRoute,inputs:Record<string,string>,extra:Record<string,unknown>)=>{
-    const done=await runAndWait(route,inputs,extra);
-    return !done||!alive.current||done.state!=="succeeded"?null:done.output_ids;
   };
   /** Put the new layers in as one undo step, unless the picture changed while the model ran. */
   const land=(signature:string,make:(live:Doc)=>Doc):boolean=>{
@@ -78,23 +76,15 @@ export function layerSplitActions(deps:LayerSplitDeps){
    *  ready), and optional Text layers, in one undoable step. */
   async function decomposeLayers(){
     const {doc}=deps;
-    if(!doc||!segment||!edit||deps.locked)return;
+    if(!doc||deps.locked)return;
+    /* The shared layer blocks (src/image/layer-blocks.ts): the same models Canvas splits a picture with. */
+    const runner=layerRunner({blocks:{objects:deps.segment,edges:deps.edges,fill:deps.remove,plate:deps.precision,draw:deps.draw},
+      runAndWait,alive:()=>alive.current,workspaceId,call:deps.call,concepts:conceptAsker(workspaceId,deps.segment?.workerId)});
+    if(!runner)return;
     const snapshot=doc,signature=imageSignature(snapshot);
     deps.setAiBusy("modify");
     try{
-      const out=await decomposeDoc(snapshot,assetId=>assetUrl(workspaceId,assetId),{
-        uploadPng:(canvas,kind,name)=>uploadPng(canvas,kind,name),
-        runSegment:(sourceId,prompt)=>finished(segment,{source_image:sourceId},{prompt}),
-        ...(segment.manifest.controls.some(control=>control.id==="individual_masks")?{runInstances:(sourceId:string,prompt:string,threshold?:number)=>everyOutput(segment,{source_image:sourceId},{prompt,individual_masks:true,...(threshold!==undefined&&segment.manifest.controls.some(control=>control.id==="threshold")?{threshold}:{})})}:{}),
-        ...(matte?{runMatte:(sourceId:string)=>finished(matte,{source_image:sourceId})}:{}),
-        ...(deps.remove?{runRemove:(sourceId:string,maskId:string)=>finished(deps.remove!,{source_image:sourceId,edit_mask:maskId})}:{}),
-        ...(deps.precision?{runMaskedPlate:(prefillId:string,maskId:string,prompt:string)=>runMaskedRemove({precision:deps.precision!,workspaceId,call:deps.call,runAndWait},prefillId,maskId,prompt)}:{}),
-        runCleanPlate:(prefillId,prompt)=>{
-          const needsRef=edit.manifest.inputs.some(input=>input.id==="reference_image"&&input.required);
-          const controls:Record<string,unknown>={prompt,...(edit.manifest.controls.some(control=>control.id==="improve_prompt")?{improve_prompt:false}:{})};
-          return finished(edit,{source_image:prefillId,...(needsRef?{reference_image:prefillId}:{})},controls);
-        },
-      });
+      const out=await decomposeDoc(snapshot,assetId=>assetUrl(workspaceId,assetId),{...runner,uploadPng:(canvas,kind,name)=>uploadPng(canvas,kind,name)});
       const landed=land(signature,live=>{
         let next=addAiResultLayer(live,stored("decomp-plate",out.cleanPlate),"Clean plate");
         /* A text layer an object covers (a hand on a poster) lies under the objects, whole. */

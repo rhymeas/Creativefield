@@ -6,7 +6,8 @@
   "tasks": [
     "image.edit",
     "image.modify",
-    "image.detail-upscale"
+    "image.detail-upscale",
+    "image.layers.draw"
   ],
   "title": "Ideogram 4.6 image edit",
   "category": "image",

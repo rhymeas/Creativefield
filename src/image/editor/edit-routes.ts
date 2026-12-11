@@ -6,6 +6,7 @@
 import {taskPacks} from "../../capabilities/tasks";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {editsThroughCrop} from "../crop-edit";
+import {layerBlocks} from "../layer-blocks";
 
 type Provided = NonNullable<CapabilityManifestV2["provides"]>[number];
 type Pack = {id:string;provides?:readonly string[];trial?:boolean;mask?:string;tasks?:readonly string[];role?:{task:string}};
@@ -25,15 +26,21 @@ export function fotoFieldRoutes<R>(catalogue:readonly Pack[],routeFor:(id:string
   const all=(ids:readonly string[])=>ids.map(id=>routeFor(id)).filter((route):route is R=>!!route);
   const first=(ids:readonly string[]):R|undefined=>all(ids)[0];
   const editOptions=all(taskPacks("image.modify",catalogue));
+  /* Finding, cutting, filling and redrawing parts are the shared layer blocks (src/image/layer-blocks.ts). */
+  const blocks=layerBlocks(catalogue,routeFor);
   return {
     inpaint:first(providing(catalogue,"inpaint")),
     edit:editOptions[0] as R|undefined,
     editOptions,
-    segment:first(providing(catalogue,"segment")),
-    precision:first(providing(catalogue,"precision-edit")),
+    segment:blocks.objects,
+    precision:blocks.plate,
     maskedEdit:first(providing(catalogue,"masked-edit")),
     /** Fills a masked area from its surroundings with no prompt (LaMa): Decompose's first clean plate. */
-    remove:first(providing(catalogue,"remove")),
+    remove:blocks.fill,
+    /** Soft edges for one object in Decompose (layer block `edges`). */
+    edges:blocks.edges,
+    /** Redraws the plate and completes hidden parts in Decompose (layer block `draw`). */
+    draw:blocks.draw,
     /** Subject with soft alpha (extract_alpha): the cut-out task's best ready model. */
     matte:first(taskPacks("image.cutout",catalogue)),
     upscale:first(providing(catalogue,"tile-upscale")),

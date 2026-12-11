@@ -50,4 +50,19 @@ while [ -z "$answered" ] && [ $((SECONDS - began)) -lt "$LIMIT" ]; do
 done
 START=$((SECONDS - began))
 [ -n "$answered" ] || finish FAIL "the app did not answer on 127.0.0.1:8787-8797 within $LIMIT s"
+# CreativeField's own node packs ship inside the app; the engine install copies them into ComfyUI from here
+# (server/engine/own-packs.ts). Every pack the engine manifest lists must be there.
+PACKS="$(python3 - "$APP/Contents/Resources/app" <<'PY'
+import json, os, sys
+app = sys.argv[1]
+packs = json.load(open(os.path.join(app, "engine", "engine-manifest.json"))).get("ownNodes", [])
+absent = [p["name"] for p in packs if not os.path.isfile(os.path.join(app, p["path"], "__init__.py"))]
+print(("ABSENT " + ", ".join(absent)) if absent else ("FEW %d" % len(packs)) if len(packs) < 7 else ("OK %d (%s)" % (len(packs), ", ".join(p["name"] for p in packs))))
+PY
+)"
+case "$PACKS" in
+  OK*) log "own node packs: ${PACKS#OK }" ;;
+  ABSENT*) finish FAIL "own node packs missing from the app: ${PACKS#ABSENT }" ;;
+  *) finish FAIL "the engine manifest lists too few own node packs (${PACKS:-unreadable})" ;;
+esac
 finish PASS "the app answers at $answered"

@@ -256,6 +256,26 @@
       "bytes": 5163295248,
       "sha256": "240e75e0c17cf2845d559b25254a230ff7458f81449d7a8c5e7e3fb8275c7b3c"
     },
+    "sam2.1-hiera-small-onnx/onnx/prompt_encoder_mask_decoder.onnx": {
+      "url": "https://huggingface.co/onnx-community/sam2.1-hiera-small-ONNX/resolve/main/onnx/prompt_encoder_mask_decoder.onnx",
+      "bytes": 213114,
+      "sha256": "079c59b261f723ff5c6a125e69b0170a957b21c58738c28d2b0394ecd0587d7f"
+    },
+    "sam2.1-hiera-small-onnx/onnx/prompt_encoder_mask_decoder.onnx_data": {
+      "url": "https://huggingface.co/onnx-community/sam2.1-hiera-small-ONNX/resolve/main/onnx/prompt_encoder_mask_decoder.onnx_data",
+      "bytes": 20958208,
+      "sha256": "f9e59a584ab8ced21fa812c211bc01084204db1c9e92a5ef4fb3a49972b4e864"
+    },
+    "sam2.1-hiera-small-onnx/onnx/vision_encoder_int8.onnx": {
+      "url": "https://huggingface.co/onnx-community/sam2.1-hiera-small-ONNX/resolve/main/onnx/vision_encoder_int8.onnx",
+      "bytes": 577249,
+      "sha256": "7100280540d274d3b05551b452f8ee09254fcd98e0ec10f0696bf704a147291b"
+    },
+    "sam2.1-hiera-small-onnx/onnx/vision_encoder_int8.onnx_data": {
+      "url": "https://huggingface.co/onnx-community/sam2.1-hiera-small-ONNX/resolve/main/onnx/vision_encoder_int8.onnx_data",
+      "bytes": 59730848,
+      "sha256": "95f8bf65fb498976bd76e7dc2fd3c7fc0dd1bd2dd38b939fbad2621666cb0967"
+    },
     "sam3.1_multiplex_fp16.safetensors": {
       "url": "https://huggingface.co/Comfy-Org/sam3.1/resolve/main/checkpoints/sam3.1_multiplex_fp16.safetensors",
       "bytes": 1745546848,

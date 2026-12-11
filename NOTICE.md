@@ -42,6 +42,11 @@ Elizaveta Logacheva, Anton Mashikhin and colleagues (Samsung AI Center, Apache-2
 https://github.com/advimman/lama), through spandrel's LaMa architecture (MIT). The
 weights are downloaded separately and are not included.
 
+The word search behind Decompose, quick select and the canvas material drop (scripts/part-grid/concepts.py and
+scripts/part-grid/sam3serve) runs Meta's SAM 3, "Segment Anything with Concepts" (Meta AI, SAM License), through
+sam3.cpp by Pierre-Antoine Bannier (MIT, https://github.com/PABannier/sam3.cpp, commit f7ff7d0) and Georgi
+Gerganov's ggml (MIT). The quantized weights (sam3-q4_0.ggml) are downloaded separately and are not included.
+
 Face and eye analysis (video eye detail, the analysis sidecar) uses MediaPipe
 Face Landmarker by Google (Apache-2.0): BlazeFace and FaceMesh v2, exported to
 ONNX on the user's own computer from the weights that ship with ComfyUI through

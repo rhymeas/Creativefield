@@ -1,7 +1,8 @@
 /* The two files that define what a CreativeField version installs (, rule 3 of the
    creativefield-architecture skill):
 
-   engine/engine-manifest.json   the engine: Python, PyTorch, one pinned ComfyUI commit, pinned node packs.
+   engine/engine-manifest.json   the engine: Python, PyTorch, one pinned ComfyUI commit, pinned node packs,
+                                 and CreativeField's own packs (shipped in scripts/, pinned by the app version).
    engine/model-catalog.json     hardware tiers and starter packs. A pack names native workflows per tier;
                                  the files, sizes and hashes come from native-workflows/model-sources.json
                                  through the workflows' own manifests, so a file is described in one place.
@@ -38,8 +39,17 @@ export const engineManifestSchema = z.object({
     /** Only these systems get the pack (NVIDIA-only packs must not break a Mac). Unset: all. */
     only: z.array(z.enum(TORCH_TARGETS)).min(1).optional(),
   }).strict()),
+  /** CreativeField's own node packs. They ship inside the app (scripts/<pack>), so the app version is their pin;
+      server/engine/own-packs.ts places them into custom_nodes under `name` and re-places them when their files
+      change. `provides`: the node classes the pack registers; `folders`: model folders it registers. */
+  ownNodes: z.array(z.object({
+    name: z.string().regex(/^[\w.-]+$/),
+    path: z.string().regex(/^scripts\/[a-z0-9-]+$/, "a folder under scripts/"),
+    provides: z.array(z.string().regex(/^CreativeField\w+$/)).min(1),
+    folders: z.array(z.string().regex(/^[a-z0-9_]+$/)).optional(),
+  }).strict()).default([]),
 }).strict().superRefine((value, context) => {
-  const names = value.nodes.map(node => node.name.toLowerCase());
+  const names = [...value.nodes, ...value.ownNodes].map(node => node.name.toLowerCase());
   names.forEach((name, index) => { if (names.indexOf(name) !== index) context.addIssue({code: "custom", path: ["nodes", index, "name"], message: `Node pack ${name} is listed twice.`}); });
 });
 export type EngineManifest = z.infer<typeof engineManifestSchema>;

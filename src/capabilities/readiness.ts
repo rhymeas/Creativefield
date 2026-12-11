@@ -59,7 +59,9 @@ export function capabilityReadiness(manifest: CapabilityManifestV2, routeId: str
   if (!inventory.online) return { state: "offline", reasons: ["The selected execution service is not reachable."], missing };
   if(inventory.objectInfoChecked===false)return {state:"incompatible",reasons:["The worker responded without a verified node inventory."],missing};
   const unverifiedFolders=cloudModels?[]:[...new Set(missing.filter(r=>r.kind==="model"&&r.location&&inventory.checkedModelFolders!==undefined&&!inventory.checkedModelFolders.includes(r.location)).map(r=>r.location!))];
-  if(unverifiedFolders.length)return {state:"incompatible",reasons:unverifiedFolders.map(folder=>`Model folder ${folder} could not be inventoried; missing files are not confirmed.`),missing};
+  /* A missing node pack may be the one that registers the folder (CreativeField's part grid adds `sams`):
+     installing it comes first, so the unlisted folder does not block Install. */
+  if(unverifiedFolders.length&&!missing.some(r=>r.kind==="node"))return {state:"incompatible",reasons:unverifiedFolders.map(folder=>`Model folder ${folder} could not be inventoried; missing files are not confirmed.`),missing};
   if (missing.some(r => r.kind === "credential")) return { state: "credentials_required", reasons: ["Add the selected independent provider credential in workspace settings."], missing };
   /* A file is not something a person installs on Comfy Cloud, and nothing here would bring it: say
      which file Cloud lacks, and name the computer only for a node Cloud does not have. */

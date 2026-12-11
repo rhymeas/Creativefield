@@ -235,3 +235,20 @@ export function markShare(rgba: Uint8ClampedArray, region: Uint8ClampedArray, pi
   }
   return inside ? painted / inside : 0;
 }
+
+/** Where paint of the marked try is left in a plate, inside the removed area: the same test as markShare, as a mask.
+ *  A small spot (a headrest,) is filled from the remover's fill there instead of losing an otherwise good plate. */
+export function paintMask(rgba: Uint8ClampedArray, region: Uint8ClampedArray, picture?: Uint8ClampedArray): Uint8ClampedArray | null {
+  const pink = (px: Uint8ClampedArray, i: number) => Math.min(px[i], px[i + 2]) > 90 && Math.min(px[i], px[i + 2]) - px[i + 1] > 40;
+  const out = new Uint8ClampedArray(rgba.length);
+  let any = false;
+  for (let i = 0; i < region.length; i += 4) {
+    out[i + 3] = 255;
+    if (region[i] <= 127) continue;
+    if ((rgba[i] > 200 && rgba[i + 1] < 70 && rgba[i + 2] > 200) || (picture && pink(rgba, i) && !pink(picture, i))) {
+      out[i] = out[i + 1] = out[i + 2] = 255;
+      any = true;
+    }
+  }
+  return any ? out : null;
+}

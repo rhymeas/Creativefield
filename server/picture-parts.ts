@@ -15,6 +15,7 @@ import {HttpError, member} from "./auth";
 import type {DiskStore} from "./storage";
 import {askPicture, visionWorker} from "./reference-describe";
 import { projectOrLibraryAsset } from "./library-assets";
+import {pictureConceptsRoutes} from "./picture-concepts";
 
 /* No example parts: "for a chair: seat cushion, backrest" made a small reader name a footballer's training vest
    "backrest" because a chair stood behind him (user 2026-12-11). The blue is a marker, not the part's colour. */
@@ -263,6 +264,7 @@ export async function askSidecar(
 const gridSchema = z.object({projectId: z.uuid(), assetId: z.uuid(), workerId: z.uuid()}).strict();
 
 export async function picturePartsRoutes(app: FastifyInstance, pool: Pool, store: DiskStore) {
+  await pictureConceptsRoutes(app, pool, store);
   /* Stage SAM 3.1 on a worker's GPU before a picture is read (a carry started, an edit just finished). The worker skips it
      while a render runs (202); nothing waits on the answer. */
   app.post("/api/v1/workspaces/:workspaceId/part-grid/warm", async (request) => {

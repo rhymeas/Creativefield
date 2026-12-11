@@ -4,7 +4,8 @@
  *  - Key frames with 3-4 pictures send one clip per pair, then join them in order.
  *  Joins follow the block's `chain`: each step is a normal run of the two-clip join, sent once both clips exist and
  *  keyed by block and step, so a repeat never makes a second run. */
-import {findDecomposeWorkflows} from "../../image/layer-decompose";
+import {canSplit,layerBlocks,layerRunner} from "../../image/layer-blocks";
+import {conceptAsker} from "../../image/concepts-client";
 import {canvasToPngFile,decomposeImageToCanvases} from "../../image/layer-decompose-dom";
 import {makeSeamlessTile} from "../../image/seamless-tile";
 import {waitForRun} from "./subject";
@@ -189,19 +190,16 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
     }
   },[board,runs]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const decomposePair=findDecomposeWorkflows(ready.map(manifest=>({manifest})));
-  const decomposeWorkers=decomposePair.segment&&decomposePair.edit?{
-    segment:decomposePair.segment.manifest,
-    segmentWorker:composerReadyWorker(decomposePair.segment.manifest,workers),
-    edit:decomposePair.edit.manifest,
-    editWorker:composerReadyWorker(decomposePair.edit.manifest,workers),
-  }:null;
-  const canDecompose=Boolean(decomposeWorkers?.segmentWorker&&decomposeWorkers?.editWorker);
+  /* The shared layer blocks (src/image/layer-blocks.ts): the same models FotoField's Decompose uses. */
+  const splitBlocks=layerBlocks(ready,id=>{
+    const manifest=ready.find(m=>m.id===id),workerId=manifest?composerReadyWorker(manifest,workers):"";
+    return manifest&&workerId?{manifest,workerId}:undefined;
+  });
+  const canDecompose=canSplit(splitBlocks);
 
   /** Split one flat Canvas image into Clean plate, Foreground cutout, and optional Text layer via shared AI + math. */
   async function decomposePicture(owner:MediaItem){
-    if(!decomposeWorkers?.segmentWorker||!decomposeWorkers.editWorker){onError("Layer decomposition needs both a segmentation model and an image edit model.");return;}
-    const {segment,segmentWorker,edit,editWorker}=decomposeWorkers;
+    if(!canSplit(splitBlocks)){onError("Layer decomposition needs both a segmentation model and an image edit model.");return;}
     try{
       const img=await new Promise<HTMLImageElement>((resolve,reject)=>{
         const el=new Image();el.crossOrigin="anonymous";el.onload=()=>resolve(el);el.onerror=()=>reject(new Error("Could not load picture."));el.src=assetUrl(workspaceId,owner.assetId);
@@ -216,25 +214,21 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
         const c=document.createElement("canvas");c.width=w;c.height=h;const cx=c.getContext("2d")!;
         cx.drawImage(im,0,0,w,h);return new Uint8ClampedArray(cx.getImageData(0,0,w,h).data);
       };
-      const submitAndWait=async(manifest:Manifest,workerId:string,inputs:Record<string,string>,controls:Record<string,unknown>)=>{
+      const runAndWait=async({manifest,workerId}:{manifest:Manifest;workerId:string},inputs:Record<string,string>,controls:Record<string,unknown>)=>{
         const sent=await postRun(call,workspaceId,{
           projectId,workerId,capabilityId:manifest.id,version:manifest.version,routeId:"local",
           idempotencyKey:crypto.randomUUID(),inputs,controls:{...Object.fromEntries(manifest.controls.map(c=>[c.id,c.default])),...controls},audioPolicy:"mute",
         });
-        const done=await waitForRun(call,workspaceId,sent,RUN_POLL_MS);
-        if(done.state!=="succeeded"||!done.output_ids[0])throw new Error(done.error||`${manifest.title} did not finish.`);
-        return done.output_ids[0];
+        return waitForRun(call,workspaceId,sent,RUN_POLL_MS);
       };
+      const models=layerRunner({blocks:splitBlocks,runAndWait,workspaceId,call,concepts:conceptAsker(workspaceId,splitBlocks.objects?.workerId)});
+      if(!models)return;
       const out=await decomposeImageToCanvases(flat,{
-        uploadPng:async(canvas,_kind,name)=>uploadAsset(call,workspaceId,projectId,await canvasToPngFile(canvas,name)),
-        runSegment:(sourceId,prompt)=>submitAndWait(segment,segmentWorker,{source_image:sourceId},{prompt}),
-        runCleanPlate:(prefillId,prompt)=>{
-          const needsRef=edit.inputs.some(i=>i.id==="reference_image"&&i.required);
-          const ctrls:Record<string,unknown>={prompt,...(edit.controls.some(c=>c.id==="improve_prompt")?{improve_prompt:false}:{})};
-          return submitAndWait(edit,editWorker,{source_image:prefillId,...(needsRef?{reference_image:prefillId}:{})},ctrls);
-        },
+        ...models,
+        /* A mask goes up as a mask: the fill block's edit_mask input takes nothing else. */
+        uploadPng:async(canvas,kind,name)=>uploadAsset(call,workspaceId,projectId,await canvasToPngFile(canvas,name),{kind}),
         loadRgba,
-      });
+      },{objects:false}); /* The board gets the plate, the foreground and the text: no object edges, names or completions. */
 
       const uploaded:Array<{assetId:string;label:string}>=[];
       const plateAsset=await uploadAsset(call,workspaceId,projectId,await canvasToPngFile(out.cleanPlate,"clean-plate.png"));

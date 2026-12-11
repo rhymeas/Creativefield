@@ -67,6 +67,10 @@ const SUBMIT_ACCESS_MS=60*60*1000;
 /** The answers already known, by cloud origin, prefix and a hash of the key (never the key). */
 const submitAccessCache=new Map<string,{at:number;access:CloudSubmitAccess}>();
 
+/** ComfyUI on Windows lists a file in a subfolder with backslashes (sam2.1-hiera-small-onnx\onnx\x.onnx, seen
+    2026-12-10); manifests name it with "/". One spelling, so a file in a subfolder counts as present. */
+export const modelName = (file: string) => file.replace(/\\/g, "/");
+
 /**
  * Whether this key's account may SUBMIT a run at all. A free-tier Comfy Cloud account reads,
  * uploads and probes fine (the node probe says ready) and answers every submitted run with a
@@ -130,7 +134,7 @@ export async function probeWorker(pool:Pool,catalogue:CapabilityBundle[],worker:
           const response=await fetch(`${worker.origin}${worker.api_prefix}/models/${encodeURIComponent(folder)}`,{signal:AbortSignal.timeout(15000),redirect:"error"});
           if(!response.ok)throw new Error("request_failed");const files:unknown=await response.json();
           if(!Array.isArray(files)||!files.every(f=>typeof f==="string"))throw new Error("invalid_response");
-          inventory.checkedModelFolders!.push(folder);inventory.models.push(...files.map(file=>`${folder}/${file}`));
+          inventory.checkedModelFolders!.push(folder);inventory.models.push(...files.map(file=>`${folder}/${modelName(file)}`));
         }catch(error){inventory.inventoryIssues!.push({scope:"models",folder,code:error instanceof Error&&error.message==="invalid_response"?"invalid_response":"request_failed"});}
       }
     }else{

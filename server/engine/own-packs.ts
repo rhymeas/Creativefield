@@ -1,0 +1,167 @@
+// CreativeField's own ComfyUI node packs (part grid, LaMa remove, detail pass, H3 engine, NAG, P&P refine, OpenJutsu
+// roles). They ship inside the app under scripts/<pack> and are listed in engine/engine-manifest.json `ownNodes`;
+// nobody copies them by hand.
+//
+// Placing one: copy its files (no tests, caches or acceptance kits) into custom_nodes/<name>.new.disabled, write a stamp
+// (.creativefield-pack.json: the SHA-256 of the shipped files), then swap it in for the old folder (moved aside first).
+//   absent                      -> placed
+//   stamped, same files         -> current (nothing copied)
+//   stamped, files changed      -> placed  (an app update brought new pack files)
+//   unstamped folder            -> placed only when `replaceUnstamped` (engine install, a tool's Install); kept
+//                                  otherwise, because it is a hand copy in the person's own ComfyUI
+//   link or junction            -> kept: a developer linked it on purpose; deleting through it would delete the source
+// Where: the engine install (install.ts, before its requirements step), a tool's Install on a connected ComfyUI
+// (model-install.ts installNodePack), and every app start for the engine's runtimes and for packs the app placed
+// before (syncOwnPacks, called from engine/routes.ts).
+import {execFile} from "node:child_process";
+import {createHash} from "node:crypto";
+import {existsSync, lstatSync, readdirSync, readFileSync} from "node:fs";
+import {cp, mkdir, rename, rm, writeFile} from "node:fs/promises";
+import path from "node:path";
+import {fileURLToPath} from "node:url";
+import {promisify} from "node:util";
+import {loadEngineManifest, type EngineManifest} from "./manifest";
+
+export type OwnPack = EngineManifest["ownNodes"][number];
+export type PlaceResult = "placed" | "current" | "kept";
+export const STAMP_FILE = ".creativefield-pack.json";
+type Stamp = {pack: string; source: string; sha256: string; requirements?: string};
+
+/** The app's own folder (scripts/ lives there in a checkout and in the installed app). */
+export const appRoot = () => fileURLToPath(new URL("../../", import.meta.url));
+
+/** The own packs this app version ships; empty when the manifest cannot be read. */
+export function ownPacks(): OwnPack[] {
+  try { return loadEngineManifest().ownNodes; } catch { return []; }
+}
+
+/** The own pack that registers this node class, if any. */
+export const ownPackProviding = (nodeClass: string, packs = ownPacks()) => packs.find(pack => pack.provides.includes(nodeClass));
+
+/** The own pack that registers this model folder (sams, inpaint), if any. */
+export const ownPackFolder = (folder: string, packs = ownPacks()) => packs.find(pack => pack.folders?.includes(folder));
+
+const SKIP = (name: string) => name === "__pycache__" || name === "acceptance" || name.endsWith(".pyc") || /^test_.*\.py$/.test(name) || name === STAMP_FILE;
+
+/** The files a pack ships, relative and sorted ("/" separated). */
+export function packFiles(source: string): string[] {
+  const out: string[] = [];
+  const walk = (dir: string, prefix: string) => {
+    for (const entry of readdirSync(dir, {withFileTypes: true})) {
+      if (SKIP(entry.name)) continue;
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(path.join(dir, entry.name), rel);
+      else if (entry.isFile()) out.push(rel);
+    }
+  };
+  walk(source, "");
+  return out.sort();
+}
+
+/** SHA-256 over the shipped files' names and contents; line endings normalised, so a checkout with CRLF and the
+    installed app agree. */
+export function packHash(source: string): string {
+  const hash = createHash("sha256");
+  for (const rel of packFiles(source)) {
+    const bytes = readFileSync(path.join(source, rel));
+    hash.update(rel).update("\0").update(/\.(py|json|txt|md)$/.test(rel) ? bytes.toString("utf8").replace(/\r\n/g, "\n") : bytes).update("\0");
+  }
+  return hash.digest("hex");
+}
+
+const requirementsText = (folder: string) => { try { return readFileSync(path.join(folder, "requirements.txt"), "utf8").replace(/\r\n/g, "\n").trim(); } catch { return undefined; } };
+
+export function readStamp(target: string): Stamp | undefined {
+  try { const stamp = JSON.parse(readFileSync(path.join(target, STAMP_FILE), "utf8")) as Stamp; return typeof stamp?.sha256 === "string" ? stamp : undefined; }
+  catch { return undefined; }
+}
+
+const isLink = (target: string) => { try { return lstatSync(target).isSymbolicLink(); } catch { return false; } };
+
+/** Deletes a folder, retrying while Windows (virus scanner, a running ComfyUI's cache) holds a file in it. */
+async function removeFolder(folder: string) { await rm(folder, {recursive: true, force: true, maxRetries: 10, retryDelay: 500}); }
+
+async function renameWhenFree(from: string, to: string) {
+  for (let attempt = 0; ; attempt++) {
+    try { await rename(from, to); return; }
+    catch (error) {
+      if (attempt >= 20 || !["EPERM", "EBUSY", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+  }
+}
+
+export type PlaceOptions = {root?: string; log?: (line: string) => void; replaceUnstamped?: boolean};
+
+/** Puts one own pack into `customNodes`. Says whether its requirements must be installed (`requirements`). */
+export async function placeOwnPack(pack: OwnPack, customNodes: string, {root = appRoot(), log = () => undefined, replaceUnstamped = false}: PlaceOptions = {}):
+  Promise<{result: PlaceResult; requirements?: string}> {
+  const source = path.join(root, pack.path), target = path.join(customNodes, pack.name);
+  if (!existsSync(path.join(source, "__init__.py"))) throw new Error(`The app is missing its ${pack.name} add-on (${pack.path}). Reinstall CreativeField.`);
+  if (isLink(target)) { log(`own pack ${pack.name}: linked by hand, left as it is`); return {result: "kept"}; }
+  const sha256 = packHash(source), stamp = existsSync(target) ? readStamp(target) : undefined;
+  if (stamp?.sha256 === sha256) return {result: "current"};
+  if (existsSync(target) && !stamp && !replaceUnstamped) { log(`own pack ${pack.name}: a copy not placed by the app, left as it is`); return {result: "kept"}; }
+  /* ComfyUI skips folders ending in .disabled: a swap that stops half way never leaves a second copy it would load.
+     The old folder is moved aside first (a move fails whole while a running ComfyUI or helper holds it), never
+     emptied in place. */
+  const fresh = `${target}.new.disabled`, aside = `${target}.old.disabled`;
+  await removeFolder(fresh);
+  await removeFolder(aside).catch(() => undefined);
+  await mkdir(fresh, {recursive: true});
+  for (const rel of packFiles(source)) await cp(path.join(source, rel), path.join(fresh, rel), {force: true});
+  const requirements = requirementsText(source);
+  await writeFile(path.join(fresh, STAMP_FILE), `${JSON.stringify({pack: pack.name, source: pack.path, sha256, ...(requirements ? {requirements: createHash("sha256").update(requirements).digest("hex")} : {})} satisfies Stamp, null, 2)}\n`);
+  if (existsSync(target)) {
+    try { await renameWhenFree(target, aside); }
+    catch (error) {
+      await removeFolder(fresh).catch(() => undefined);
+      throw new Error(`${pack.name} is in use by a running program, so it was left as it is; it is updated at the next start. (${(error as NodeJS.ErrnoException).code ?? (error as Error).message})`);
+    }
+  }
+  await renameWhenFree(fresh, target);
+  await removeFolder(aside).catch(error => log(`own pack ${pack.name}: the old copy stays in ${aside} for now (${(error as Error).message})`));
+  log(`own pack ${pack.name}: ${stamp ? "updated" : "placed"}`);
+  /* Requirements only when they are new or changed: an update that touched only code installs nothing. */
+  const needsRequirements = requirements && (!stamp || stamp.requirements !== createHash("sha256").update(requirements).digest("hex"));
+  return {result: "placed", requirements: needsRequirements ? path.join(target, "requirements.txt") : undefined};
+}
+
+/** Places every pack in `packs`; returns the requirements files that still need installing. */
+export async function placeOwnPacks(packs: OwnPack[], customNodes: string, options: PlaceOptions = {}) {
+  const requirements: string[] = [], placed: string[] = [];
+  for (const pack of packs) {
+    const outcome = await placeOwnPack(pack, customNodes, options);
+    if (outcome.result === "placed") placed.push(pack.name);
+    if (outcome.requirements) requirements.push(outcome.requirements);
+  }
+  return {placed, requirements};
+}
+
+const run = promisify(execFile);
+
+/** Installs requirements files with the Python of a ComfyUI: uv for CreativeField's engine (its venv has no pip),
+    pip for any other ComfyUI. */
+export async function installRequirements(files: string[], python: {python: string; uv?: string; env?: NodeJS.ProcessEnv; constraints?: string}) {
+  if (!files.length) return;
+  const args = files.flatMap(file => ["-r", file]);
+  if (python.uv) await run(python.uv, ["pip", "install", "--python", python.python, ...args, ...(python.constraints && existsSync(python.constraints) ? ["-c", python.constraints] : [])], {env: python.env ?? process.env, timeout: 20 * 60_000, maxBuffer: 1 << 26, windowsHide: true});
+  else await run(python.python, ["-s", "-m", "pip", "install", ...args], {timeout: 20 * 60_000, maxBuffer: 1 << 26, windowsHide: true});
+}
+
+export type SyncTarget = {customNodes: string; python?: {python: string; uv?: string; env?: NodeJS.ProcessEnv; constraints?: string};
+  /** The engine's own runtimes get every pack; a person's own ComfyUI only gets updates of packs the app placed. */
+  engine: boolean};
+
+/** At app start: brings the shipped own packs to every target. Never throws; says what it did in the log. */
+export async function syncOwnPacks(targets: SyncTarget[], {packs = ownPacks(), root = appRoot(), log = () => undefined}: {packs?: OwnPack[]; root?: string; log?: (line: string) => void} = {}) {
+  for (const target of targets) {
+    if (!existsSync(target.customNodes)) continue;
+    try {
+      const chosen = target.engine ? packs : packs.filter(pack => readStamp(path.join(target.customNodes, pack.name)));
+      const {placed, requirements} = await placeOwnPacks(chosen, target.customNodes, {root, log, replaceUnstamped: target.engine});
+      if (placed.length) log(`own packs in ${target.customNodes}: ${placed.join(", ")}; they load at the next ComfyUI start`);
+      if (requirements.length && target.python) await installRequirements(requirements, target.python);
+    } catch (error) { log(`own packs in ${target.customNodes}: ${(error as Error).message}`); }
+  }
+}

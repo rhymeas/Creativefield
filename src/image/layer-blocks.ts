@@ -1,0 +1,111 @@
+/* The layer split's building blocks. Each block is one job on a picture, done by whichever model its task
+   in the shared router (src/capabilities/tasks.ts, `image.layers.*`) lists first and is ready here:
+     objects  find people, things and lettering as masks          (SAM 3)
+     edges    soft edges for one object                          (BiRefNet)
+     fill     fill a hole from its surroundings, no prompt        (LaMa)
+     plate    remove inside a mask, aligned to the source        (FLUX 3 Klein preserve edit)
+     draw     redraw the background, complete hidden parts       (the edit model)
+   Every tool that splits a picture (FotoField's Decompose, Canvas) builds its runner here, so swapping the model behind
+   one block changes it everywhere and nothing else. A pack can also join a block by declaring the block's function in
+   its manifest `provides` (segment, remove, precision-edit): it then follows the router's list. */
+import {taskPacks,type TaskId} from "../capabilities/tasks";
+import type {Call,Run} from "../team/api";
+import {runMaskedRemove} from "./editor/remove-run";
+import type {DecomposeRunner} from "./layer-decompose-dom";
+import type {ConceptAsker} from "./concepts-client";
+
+export const LAYER_BLOCKS = {
+  objects: "image.layers.objects",
+  edges: "image.layers.edges",
+  fill: "image.layers.fill",
+  plate: "image.layers.plate",
+  draw: "image.layers.draw",
+} as const satisfies Record<string, TaskId>;
+export type LayerBlock = keyof typeof LAYER_BLOCKS;
+
+/** The manifest `provides` value that also puts a pack into a block, after the router's own list. */
+const PROVIDES: Partial<Record<LayerBlock, string>> = { objects: "segment", fill: "remove", plate: "precision-edit" };
+
+type Pack = { id: string; provides?: readonly string[]; trial?: boolean; tasks?: readonly string[]; role?: { task: string } };
+
+/** Every pack a block may use, best first: the router's list (the pack under trial first, where it qualifies), then
+ *  packs that declare the block's function. */
+export function blockPacks(block: LayerBlock, catalogue: readonly Pack[]): string[] {
+  const listed = [...taskPacks(LAYER_BLOCKS[block], catalogue)];
+  const what = PROVIDES[block];
+  const declared = what ? catalogue.filter(pack => pack.provides?.includes(what) && !listed.includes(pack.id)).map(pack => pack.id) : [];
+  return [...listed, ...declared];
+}
+
+export type LayerBlocks<R> = Partial<Record<LayerBlock, R>>;
+
+/** The ready route of every block on this computer; `routeFor` turns a pack id into a route or undefined. */
+export function layerBlocks<R>(catalogue: readonly Pack[], routeFor: (id: string) => R | undefined): LayerBlocks<R> {
+  const blocks: LayerBlocks<R> = {};
+  for (const block of Object.keys(LAYER_BLOCKS) as LayerBlock[]) {
+    for (const id of blockPacks(block, catalogue)) {
+      const route = routeFor(id);
+      if (route) { blocks[block] = route; break; }
+    }
+  }
+  return blocks;
+}
+
+/** A route as the runner reads it: the manifest's controls and inputs. */
+export type BlockRoute = { manifest: { controls: readonly { id: string }[]; inputs: readonly { id: string; required?: boolean }[] } };
+
+export type LayerRunDeps<R extends BlockRoute> = {
+  blocks: LayerBlocks<R>;
+  /** Runs one route and waits; null when the wait was abandoned. */
+  runAndWait: (route: R, inputs: Record<string, string>, controls: Record<string, unknown>) => Promise<Run | null>;
+  /** False once the screen closed: results that arrive later are dropped. */
+  alive?: () => boolean;
+  workspaceId: string;
+  call: Call;
+  /** The worker's word search (concepts-client.ts): the objects block asks it first, about 0.2 s a word instead of one
+   *  queued SAM 3 run per prompt, and uses its route only when no worker here has it. */
+  concepts?: ConceptAsker;
+};
+
+/** Can this computer split a picture: something finds the objects and something draws the background. */
+export const canSplit = <R>(blocks: LayerBlocks<R>): boolean => !!blocks.objects && !!blocks.draw;
+
+/** The model calls of a Decompose runner; each tool adds how it uploads and loads pictures. */
+export type LayerModels = Omit<DecomposeRunner, "uploadPng" | "loadRgba">;
+
+/** Decompose's model calls from the blocks that are ready; null when objects or draw is missing. Optional blocks
+ *  (edges, fill, plate) are left out when missing, and Decompose works without them, as before. */
+export function layerRunner<R extends BlockRoute>(deps: LayerRunDeps<R>): LayerModels | null {
+  const { objects, edges, fill, plate, draw } = deps.blocks;
+  if (!objects || !draw) return null;
+  const outputs = async (route: R, inputs: Record<string, string>, controls: Record<string, unknown> = {}) => {
+    const done = await deps.runAndWait(route, inputs, controls);
+    return !done || (deps.alive && !deps.alive()) || done.state !== "succeeded" ? null : done.output_ids;
+  };
+  const first = async (route: R, inputs: Record<string, string>, controls: Record<string, unknown> = {}) =>
+    (await outputs(route, inputs, controls))?.[0] ?? null;
+  const has = (route: R, control: string) => route.manifest.controls.some(one => one.id === control);
+  return {
+    runSegment: async (sourceId, prompt) =>
+      (await deps.concepts?.(sourceId, prompt, { union: true }))?.[0] ?? first(objects, { source_image: sourceId }, { prompt }),
+    ...(deps.concepts || has(objects, "individual_masks") ? {
+      runInstances: async (sourceId: string, prompt: string, threshold?: number) => {
+        const found = await deps.concepts?.(sourceId, prompt, threshold !== undefined ? { threshold } : {});
+        if (found) return found;
+        return has(objects, "individual_masks") ? outputs(objects, { source_image: sourceId },
+          { prompt, individual_masks: true, ...(threshold !== undefined && has(objects, "threshold") ? { threshold } : {}) }) : null;
+      },
+    } : {}),
+    ...(edges ? { runMatte: (sourceId: string) => first(edges, { source_image: sourceId }) } : {}),
+    ...(fill ? { runRemove: (sourceId: string, maskId: string) => first(fill, { source_image: sourceId, edit_mask: maskId }) } : {}),
+    ...(plate ? {
+      runMaskedPlate: (prefillId: string, maskId: string, prompt: string) =>
+        runMaskedRemove({ precision: plate, workspaceId: deps.workspaceId, call: deps.call, runAndWait: deps.runAndWait }, prefillId, maskId, prompt),
+    } : {}),
+    runCleanPlate: (prefillId, prompt) => {
+      const needsRef = draw.manifest.inputs.some(input => input.id === "reference_image" && input.required);
+      const controls: Record<string, unknown> = { prompt, ...(has(draw, "improve_prompt") ? { improve_prompt: false } : {}) };
+      return first(draw, { source_image: prefillId, ...(needsRef ? { reference_image: prefillId } : {}) }, controls);
+    },
+  };
+}

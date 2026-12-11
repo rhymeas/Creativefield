@@ -8,6 +8,8 @@
     install   CreativeField-Setup-*.exe /S (NSIS silent), at most 5 minutes
     start     the installed CreativeField.exe is started if the installer did not start it
     answer    /api/v1/health says ready on 127.0.0.1:8787 (or the next ports up to 8797), at most 5 minutes
+    packs     the installed app carries every own ComfyUI node pack its engine manifest lists (ownNodes), which
+              the engine install places into custom_nodes (server/engine/own-packs.ts)
 #>
 param(
   [Parameter(Mandatory = $true)][string]$InstallerFolder,
@@ -56,6 +58,14 @@ try {
   }
   $startSeconds = [int]$watch.Elapsed.TotalSeconds
   if (-not $answered) { Finish "FAIL" "the app did not answer on 127.0.0.1:8787-8797 within $StartLimitSeconds s" $installSeconds $startSeconds }
+  # CreativeField's own node packs ship inside the app; the engine install copies them into ComfyUI from here.
+  $appFolder = Join-Path (Split-Path $exe -Parent) 'resources\app'
+  $manifest = Get-Content (Join-Path $appFolder "engine\engine-manifest.json") -Raw | ConvertFrom-Json
+  $packs = @($manifest.ownNodes)
+  $absent = @($packs | Where-Object { -not (Test-Path (Join-Path $appFolder (Join-Path $_.path "__init__.py"))) } | ForEach-Object { $_.name })
+  if ($packs.Count -lt 7) { Finish "FAIL" "the engine manifest lists $($packs.Count) own node packs, expected 7" $installSeconds $startSeconds }
+  if ($absent.Count) { Finish "FAIL" "own node packs missing from the app: $($absent -join ', ')" $installSeconds $startSeconds }
+  Write-Log "own node packs: $($packs.Count) shipped ($(@($packs | ForEach-Object { $_.name }) -join ', '))"
   Finish "PASS" "the app answers at $answered" $installSeconds $startSeconds
 } catch {
   Finish "FAIL" "unexpected error: $($_.Exception.Message)" $installSeconds $startSeconds

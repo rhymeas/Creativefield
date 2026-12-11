@@ -13,6 +13,8 @@ Otherwise it falls back to slimmed PyTorch SAM 3.1. Answers over HTTP on 127.0.0
   POST /analyze    the analysis service (analyzers.py,): picture or clip bytes in, ?analyzers=face&width=640
                    &points=eyes&smooth=2, JSON out (one result per frame, full-size pixels); 404 names absent analyzers
   GET  /analyze    which analyzers exist, are ready (their ONNX files are there) and are loaded
+  POST /concepts   picture bytes in, ?prompts=person|wheel&threshold=0.4: each word's instance masks (concepts.py,);
+                   404 when the word-search helper is not installed here
 """
 import argparse
 import asyncio
@@ -38,6 +40,7 @@ from PIL import Image, UnidentifiedImageError  # noqa: E402
 from aiohttp import web  # noqa: E402
 import onnx_engine  # noqa: E402
 import analyzers  # noqa: E402
+import concepts  # noqa: E402
 
 options = argparse.ArgumentParser()
 options.add_argument("--comfy", required=True)
@@ -491,6 +494,29 @@ async def analyze_status(_request):
     return web.json_response(analysis.status())
 
 
+words = concepts.Concepts(cli.comfy)
+
+
+async def concepts_route(request):
+    if not words.available():
+        return web.json_response({"error": "no word search here"}, status=404)
+    data = await request.read()
+    if not data or len(data) > 40 * 1024 * 1024:
+        return web.json_response({"error": "picture missing or too large"}, status=400)
+    prompts = [p.strip() for p in request.query.get("prompts", "").split("|") if p.strip()][:16]
+    if not prompts:
+        return web.json_response({"error": "no prompts"}, status=400)
+    try:
+        threshold = min(0.95, max(0.05, float(request.query.get("threshold", 0.4))))
+    except ValueError:
+        return web.json_response({"error": "bad threshold"}, status=400)
+    started = time.time()
+    found = await asyncio.get_running_loop().run_in_executor(concepts_pool, words.ask, data, prompts, threshold)
+    if found is None:
+        return web.json_response({"error": "the word search failed"}, status=502)
+    return web.json_response({"concepts": found, "ms": round((time.time() - started) * 1000)})
+
+
 @web.middleware
 async def failures(request, handler):
     try:
@@ -510,11 +536,13 @@ if __name__ == "__main__":
     from concurrent.futures import ThreadPoolExecutor
     executor = ThreadPoolExecutor(max_workers=2)  # point requests preempt background grid passes via _yield_for_point
     analysis_pool = ThreadPoolExecutor(max_workers=1)  # analysis has its own lane: a clip never holds up a hover
+    concepts_pool = ThreadPoolExecutor(max_workers=1)  # word search has its own lane and its own process
     threading.Thread(target=rest, daemon=True).start()
     threading.Thread(target=analysis.rest_forever, daemon=True).start()
+    threading.Thread(target=words.rest_forever, daemon=True).start()
     app = web.Application(middlewares=[failures], client_max_size=400 * 1024 * 1024)
     app.add_routes([web.post("/part-grid", part_grid), web.post("/point", point), web.post("/point-image", point_image), web.post("/warm", warm_route), web.get("/health", health),
-                    web.post("/analyze", analyze), web.get("/analyze", analyze_status)])
+                    web.post("/analyze", analyze), web.get("/analyze", analyze_status), web.post("/concepts", concepts_route)])
     try:
         web.run_app(app, host="127.0.0.1", port=cli.port, print=None)
     except OSError as error:
