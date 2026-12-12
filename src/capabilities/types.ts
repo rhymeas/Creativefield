@@ -196,7 +196,7 @@ export type CapabilityManifestV2 = {
    *  whose small faces come out soft declare it; the others keep their still as made (user 2026-12-10: of about 170
    *  refines, one redraw was kept, none for Ideogram, Fibo or Flux). "head": each small face's head is redrawn at 2048 px
    *  by the model's own edit graph and only its fine detail kept (server/face-head-pass.ts; user 2026-12-10: Ideogram
-   *  faces fall flat at 832 x 1248). "head-light": the same with the light edit graph (Ideogram 4.6 CreativeField), so a light
+   *  faces fall flat at 832 x 1248). "head-light": the same with the Slim edit graph (Ideogram 4.6 CreativeField Slim), so a Slim
    *  picture never loads the 8B reader. */
   faceRefine?: FaceRefineMode;
   /** "hold_toe": the server holds the shadows of a finished clip made on this computer at its opening's (server/video-toe-hold.ts),

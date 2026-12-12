@@ -220,12 +220,14 @@ const HUNYUAN_FOLEY_CLASSES = new Set(["HunyuanModelLoader", "HunyuanDependencie
  *  ControlNetLama.pth from models/inpaint with safe_load (plain tensors) into spandrel's LaMa and fills a mask on the
  *  graphics card; no network, process or eval. */
 const LAMA_REMOVE_CLASSES = new Set(["CreativeFieldRemove"]);
-/** CreativeField Ideogram light (scripts/ideogram-slim, this repository, 2026-12-11,): CreativeFieldIdeogramSlimModel
- *  re-stores Ideogram's int8 picture network with 3-bit weights and CreativeFieldIdeogramLightText (2026-12-12) its int8
+/** CreativeField Slim for Ideogram 4.6 (scripts/ideogram-slim, this repository, 2026-12-11,): CreativeFieldIdeogramSlimModel
+ *  re-stores Ideogram's int8 picture network with 3-bit weights and CreativeFieldIdeogramSlimTextEncoder (2026-12-12; old id
+ *  CreativeFieldIdeogramLightText, kept for saved graphs) its int8
  *  text model with 4-bit weights, both through ComfyUI's own comfy_kitchen into the same model folder once, then loads them
  *  with comfy.sd. CreativeFieldIdeogramSlimText (the older small reader: a Qwen3 from models/ideogram_slim through
  *  transformers, safetensors, no remote code) hooks llm_cond_proj only during each model call. No network, process or eval. */
-const IDEOGRAM_SLIM_CLASSES = new Set(["CreativeFieldIdeogramSlimText", "CreativeFieldIdeogramSlimModel", "CreativeFieldIdeogramLightText"]);
+const IDEOGRAM_SLIM_CLASSES = new Set(["CreativeFieldIdeogramSlimText", "CreativeFieldIdeogramSlimModel", "CreativeFieldIdeogramSlimTextEncoder",
+  "CreativeFieldIdeogramLightText"]);
 const AUTHORED_WORKFLOW_CLASSES: Readonly<Record<string, ReadonlySet<string>>> = {
   "ideogram46-slim": IDEOGRAM_SLIM_CLASSES,
   "ideogram46-slim-edit": IDEOGRAM_SLIM_CLASSES,

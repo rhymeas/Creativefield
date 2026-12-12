@@ -9,9 +9,9 @@
     "inputs": {
       "clip_name": "qwen3vl_8b_int8_convrot.safetensors"
     },
-    "class_type": "CreativeFieldIdeogramLightText",
+    "class_type": "CreativeFieldIdeogramSlimTextEncoder",
     "_meta": {
-      "title": "CreativeField Ideogram light text model (4 bit)"
+      "title": "CreativeField Slim: Ideogram text model (4 bit)"
     }
   },
   "3": {

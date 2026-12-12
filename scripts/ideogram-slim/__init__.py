@@ -1,4 +1,10 @@
-"""CreativeField Ideogram slim reader (2026-12-11, "Tiny Ideogram").
+"""CreativeField Slim for Ideogram 4.6 (2026-12-11, "Tiny Ideogram").
+
+CreativeField Slim builds smaller copies of Ideogram 4.6's own files on this computer, in Comfy's existing low-bit
+formats (w3a8_int8 picture network, asym_w4a8_int8 text model). It does not ship model weights. Until 2026-12-12 the
+product was called "Ideogram 4.6 light"; the old node id CreativeFieldIdeogramLightText still loads saved workflows.
+
+The older small reader:
 
 Ideogram 4.6 dev reads the prompt with Qwen3-VL 8B (9.4 GB int8) and taps 13 of its layers (53248 numbers per token);
 llm_cond_norm + llm_cond_proj turn those into the 4608-wide text rows the picture network attends to. A small Qwen3
@@ -14,8 +20,8 @@ Reader folder: ComfyUI models/ideogram_slim/<name>/ holds the Qwen3 base in Hugg
 files, *.safetensors) and adapter.safetensors (adapter.* weights, mu and sd: the per-channel mean and spread the adapter
 was trained to predict in). Trained in ideogram-lab experiments/s2_readers.py / s4_smaller.py.
 
-Since 2026-12-12 the light workflows read the prompt with Ideogram's own 8B text model at 4 bits
-(CreativeFieldIdeogramLightText, built once from the int8 file beside it) instead of the small reader: the 1.7B reader
+Since 2026-12-12 the Slim workflows read the prompt with Ideogram's own 8B text model at 4 bits
+(CreativeFieldIdeogramSlimTextEncoder, built once from the int8 file beside it) instead of the small reader: the 1.7B reader
 lost what an object is on long product prompts (a vacuum drawn as a hair dryer, 0 of 3) and dropped material edits
 (0 of 3); the 4-bit 8B got both right 3 of 3 (ideogram-lab experiments/s13_text_bits.py). The small reader node stays
 for graphs that still use it.
@@ -234,19 +240,19 @@ class CreativeFieldIdeogramSlimModel:
 
     def load(self, unet_name):
         src = folder_paths.get_full_path_or_raise("diffusion_models", unet_name)
-        return (comfy.sd.load_diffusion_model(light_copy(src, "_cf_w3a8.safetensors", convert_picture_network)),)
+        return (comfy.sd.load_diffusion_model(slim_copy(src, "_cf_w3a8.safetensors", convert_picture_network)),)
 
 
-def light_copy(src: str, suffix: str, build) -> str:
+def slim_copy(src: str, suffix: str, build) -> str:
     """The smaller copy beside an int8 file, built once (and again when the int8 file is newer)."""
     dest = os.path.join(os.path.dirname(src), os.path.splitext(os.path.basename(src))[0] + suffix)
     if not os.path.isfile(dest) or os.path.getmtime(dest) < os.path.getmtime(src):
-        logging.info("CreativeField Ideogram light: building %s once from %s", os.path.basename(dest), os.path.basename(src))
+        logging.info("CreativeField Slim: building %s once from %s", os.path.basename(dest), os.path.basename(src))
         build(src, dest)
     return dest
 
 
-class CreativeFieldIdeogramLightText:
+class CreativeFieldIdeogramSlimTextEncoder:
     """Loads Ideogram's 8B text model with 4-bit weights, built once from the int8 file next to it. Use it with the
     normal CLIP Text Encode node."""
 
@@ -263,14 +269,23 @@ class CreativeFieldIdeogramLightText:
 
     def load(self, clip_name):
         src = folder_paths.get_full_path_or_raise("text_encoders", clip_name)
-        dest = light_copy(src, "_cf_w4a8.safetensors", convert_text_model)
+        dest = slim_copy(src, "_cf_w4a8.safetensors", convert_text_model)
         return (comfy.sd.load_clip(ckpt_paths=[dest], embedding_directory=folder_paths.get_folder_paths("embeddings"),
                                    clip_type=comfy.sd.CLIPType.IDEOGRAM4),)
 
 
+class CreativeFieldIdeogramLightText(CreativeFieldIdeogramSlimTextEncoder):
+    """The same node under its name before the rename to CreativeField Slim (2026-12-12), so saved workflows still load.
+    Hidden from the node menu."""
+
+    DEPRECATED = True
+
+
 NODE_CLASS_MAPPINGS = {"CreativeFieldIdeogramSlimText": CreativeFieldIdeogramSlimText,
                        "CreativeFieldIdeogramSlimModel": CreativeFieldIdeogramSlimModel,
+                       "CreativeFieldIdeogramSlimTextEncoder": CreativeFieldIdeogramSlimTextEncoder,
                        "CreativeFieldIdeogramLightText": CreativeFieldIdeogramLightText}
-NODE_DISPLAY_NAME_MAPPINGS = {"CreativeFieldIdeogramSlimText": "CreativeField Ideogram slim reader",
-                              "CreativeFieldIdeogramSlimModel": "CreativeField Ideogram light picture network",
-                              "CreativeFieldIdeogramLightText": "CreativeField Ideogram light text model"}
+NODE_DISPLAY_NAME_MAPPINGS = {"CreativeFieldIdeogramSlimText": "CreativeField Ideogram small reader (older)",
+                              "CreativeFieldIdeogramSlimModel": "CreativeField Slim: Ideogram picture network (3 bit)",
+                              "CreativeFieldIdeogramSlimTextEncoder": "CreativeField Slim: Ideogram text model (4 bit)",
+                              "CreativeFieldIdeogramLightText": "CreativeField Slim: Ideogram text model (old name)"}

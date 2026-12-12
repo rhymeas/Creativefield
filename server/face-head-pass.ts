@@ -37,7 +37,7 @@ export const HEAD_MODELS = {
   unet: String((graph["1"].inputs as Record<string, unknown>).unet_name),
   clip: String((graph["2"].inputs as Record<string, unknown>).clip_name),
 };
-/** "head-light" (Ideogram 4.6 CreativeField): the light edit pack redraws the heads, so a light picture never loads the 8B reader. */
+/** "head-light" (Ideogram 4.6 CreativeField Slim; the mode id keeps its old name): the Slim edit pack redraws the heads, so a Slim picture never loads the 8B reader. */
 export const HEAD_LIGHT_LOADER = { node: String(lightGraph["1"].class_type), unet: String((lightGraph["1"].inputs as Record<string, unknown>).unet_name) };
 
 /** The edit pack's graph with one source picture, no references, no prompt rewrite and no snapback (the paste

@@ -83,9 +83,13 @@ q, scale = torch.ops.comfy_kitchen.quantize_int8_convrot_weight(w, 256)
 conf = torch.tensor(list(json.dumps({"format": "int8_tensorwise", "convrot": True, "convrot_groupsize": 256}).encode()), dtype=torch.uint8)
 tmp = tempfile.mkdtemp()
 save_file({"layers.0.ff.weight": q.cpu().contiguous(), "layers.0.ff.weight_scale": scale.cpu().contiguous(), "layers.0.ff.comfy_quant": conf,
-           "llm_cond_proj.weight": torch.randn(256, 512, dtype=torch.bfloat16), "norm.weight": torch.ones(8)}, os.path.join(tmp, "src.safetensors"))
+           "llm_cond_proj.weight": torch.randn(256, 512, dtype=torch.bfloat16), "norm.weight": torch.ones(8)}, os.path.join(tmp, "src.safetensors"),
+          metadata={"config": '{"transformer": {"pdd_steps": 6}}'})
 quant.convert_picture_network(os.path.join(tmp, "src.safetensors"), os.path.join(tmp, "out.safetensors"))
 got = load_file(os.path.join(tmp, "out.safetensors"))
+from safetensors import safe_open  # noqa: E402
+with safe_open(os.path.join(tmp, "out.safetensors"), "pt") as fh:  # the source's model settings survive (MiniMax H3 Image's pdd_sigmas)
+    assert fh.metadata()["config"] == '{"transformer": {"pdd_steps": 6}}' and fh.metadata()["creativefield_plan"] == "w3a8"
 for layer in ("layers.0.ff", "llm_cond_proj"):
     assert json.loads(bytes(got[f"{layer}.comfy_quant"].tolist()))["format"] == "w3a8_int8"
     assert got[f"{layer}.weight"].shape == (256, 512 * 3 // 8) and f"{layer}.weight_codebook" in got

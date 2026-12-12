@@ -1,4 +1,4 @@
-"""Fewer bits for Ideogram 4.6 light ( stage 5), with ComfyUI's own comfy_kitchen quantizers and kernels.
+"""Fewer bits for CreativeField Slim for Ideogram 4.6 ( stage 5), with ComfyUI's own comfy_kitchen quantizers and kernels.
 
 - The reader (Qwen3 1.7B) runs its Linear layers as 6-bit grouped weights with int8 activations (QuantLinear): its rows
   stay at cosine 0.9993 to the bf16 reader's (ideogram-lab results/s5/reader_bits.json; 4 bit 0.992, 3 bit 0.948).
@@ -133,6 +133,9 @@ def convert_picture_network(src: str, dest: str, plan: str = "w3a8") -> None:
     code = _INT8_DEQUANT_DTYPE_TO_CODE[torch.bfloat16]
     out: dict[str, torch.Tensor] = {}
     with safe_open(src, "pt", device="cpu") as s:
+        # The source's metadata carries model settings some loaders need (MiniMax H3 Image keeps its sampling grid,
+        # pdd_sigmas, in "config"); keep it all and add ours.
+        source_meta = dict(s.metadata() or {})
         keys = list(s.keys())
         layers = [k[: -len(".comfy_quant")] for k in keys if k.endswith(".comfy_quant")]
         # llm_cond_proj (bf16 in the source) at 3 bits as well: measured with the full text model (s13, copper edit
@@ -173,7 +176,7 @@ def convert_picture_network(src: str, dest: str, plan: str = "w3a8") -> None:
             if k not in done and k not in out:
                 out[k] = s.get_tensor(k)
     part = dest + ".part"
-    save_file(out, part, metadata={"format": "pt", "source": os.path.basename(src), "creativefield_plan": plan})
+    save_file(out, part, metadata={**source_meta, "format": "pt", "source": os.path.basename(src), "creativefield_plan": plan})
     os.replace(part, dest)
-    logging.info("[CreativeField] Ideogram light: built %s (%.2f GB) in %.0f s", os.path.basename(dest),
+    logging.info("[CreativeField] Slim: built %s (%.2f GB) in %.0f s", os.path.basename(dest),
                  os.path.getsize(dest) / 1e9, time.time() - start)

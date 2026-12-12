@@ -6,7 +6,7 @@
   "tasks": [
     "image.create"
   ],
-  "title": "Ideogram 4.6 CreativeField",
+  "title": "Ideogram 4.6 CreativeField Slim",
   "category": "image",
   "description": "Create an image from words with Ideogram 4.6, made small: Ideogram's own text model at 4 bits and a 3-bit picture network, both built on this computer from the int8 files (they load as about 10 GB instead of 19). Runs on an 8 GB graphics card, lettering as exact, 12 steps.",
   "inputs": [
@@ -158,9 +158,9 @@
           "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
         },
         {
-          "id": "node:CreativeFieldIdeogramLightText",
+          "id": "node:CreativeFieldIdeogramSlimTextEncoder",
           "kind": "node",
-          "name": "CreativeFieldIdeogramLightText",
+          "name": "CreativeFieldIdeogramSlimTextEncoder",
           "instructions": "Comes with CreativeField: Install adds it to ComfyUI."
         },
         {
@@ -279,7 +279,8 @@
         "2026-12-11 stage 6 (ideogram-lab experiments/s6_edit_reader.py, results/s6): the q1.7s adapter could not follow edit instructions (with 'remove the person' the 3-bit network removed her when the 8B reader read the prompt and redrew her with the small reader, 4/4 each). Adapter q1.7e = q1.7s trained 3000 more steps on 5.8k edit instructions (incl. CreativeField's own Decompose, remove, extend and head prompts) plus 6k replayed description captions, against ComfyUI's Qwen3-VL 8B int8 rows: held-out cosine on edit prompts 0.883 -> 0.986, on descriptions 0.980 -> 0.980. 7 edit cases x 2 seeds: q1.7e behaves as the full route (person and chopsticks removed, text changed, colour, replace); lettering 10/10 clean as before (results/s6/check).",
         "2026-12-11 stage 7 (ideogram-lab experiments/s7_text_reader.py, results/s7): q1.7e spelled 'PLAIN COMFYUI TEST' as PLAAN 3 of 4 on the 3-bit network (right with the 8B reader). Adapter q1.7t = q1.7e trained 1000 more steps on 4k quoted-text prompts with a wide word mix (made-up words, rare letter pairs; PLAIN and COMFYUI held out) plus 1.2k replayed edit and description prompts: held-out cosine text 0.948 -> 0.976, edits 0.984 -> 0.983, descriptions 0.983 -> 0.980. Read back by Qwen3-VL-2B: PLAIN 4/4 (was 1/4), 12 unseen phrases 24/24 (was 22/24); removal, replace, colour and look edits unchanged (results/s7/check/sheet.jpg).",
         "2026-12-12: the small reader (q1.7t) replaced by Ideogram's own 8B text model re-stored at 4 bits (CreativeFieldIdeogramLightText + CLIPTextEncode, built once from qwen3vl_8b_int8_convrot.safetensors, 6.0 GB). The 1.7B reader drew the AURA vacuum prompt as another object 0 of 3 and dropped material edits 0 of 3; the 4-bit 8B got both 3 of 3, peak 6.4 GB on a card limited to 8 GB (ideogram-lab experiments/s13_text_bits.py, results/s13, s9).",
-        "2026-12-12: benchmarked against ideogram46-create/-edit (same seed, paired bootstrap 95 % CI): 239 PartiPrompts CLIPScore -0.22 [-0.48, 0.04], PickScore -0.01 [-0.07, 0.05], blind Qwen3-VL judge 12/12/215 ties, exact lettering 61.4 vs 63.6 % [-9.1, 4.5]; 165 GEdit-Bench EN edits overall -0.03 [-0.27, 0.22] on 0-10. Report and nodes: huggingface.co/rhymeas/creativefield-light-for-ideogram46."
+        "2026-12-12: benchmarked against ideogram46-create/-edit (same seed, paired bootstrap 95 % CI): 239 PartiPrompts CLIPScore -0.22 [-0.48, 0.04], PickScore -0.01 [-0.07, 0.05], blind Qwen3-VL judge 12/12/215 ties, exact lettering 61.4 vs 63.6 % [-9.1, 4.5]; 165 GEdit-Bench EN edits overall -0.03 [-0.27, 0.22] on 0-10. Report and nodes: huggingface.co/rhymeas/CreativeField-Slim-for-Ideogram-4.6-dev.",
+        "2026-12-12: renamed from \"Ideogram 4.6 light\" to CreativeField Slim; the text model node is now CreativeFieldIdeogramSlimTextEncoder (the old id CreativeFieldIdeogramLightText still loads saved graphs)."
       ]
     }
   ],
