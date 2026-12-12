@@ -1,10 +1,5 @@
 import { blankCanvas } from "./editor/bitmaps";
-
-function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(b => (b ? resolve(b) : reject(new Error("Could not encode PNG."))), "image/png");
-  });
-}
+import { canvasPng as canvasToPngBlob } from "./fast-png";
 import {
   cleanPlatePrompt,
   completeHiddenPrompt,
@@ -46,6 +41,9 @@ export type DecomposeRunner = {
   runInstances?: (sourceAssetId: string, prompt: string, threshold?: number) => Promise<string[] | null>;
   /** A cut-out with soft alpha of one picture, when a matte model is ready: object edges are refined with it. */
   runMatte?: (sourceAssetId: string) => Promise<string | null>;
+  /** The same for a box of the stored picture, cut where the model runs (the warm helper); null sends a crop to
+   *  `runMatte` instead. */
+  runMatteIn?: (sourceAssetId: string, box: { x: number; y: number; w: number; h: number }) => Promise<string | null>;
   runCleanPlate: (prefilledAssetId: string, prompt: string) => Promise<string | null>;
   /** The app's masked Remove, when it is ready: it gets the real mask (white = remove) and is tried first. The
    *  unmasked edit above is the fallback when it fails or is missing. */
@@ -125,6 +123,13 @@ export async function decomposeImageToCanvases(
   const wantObjects = options.objects !== false;
   const t0 = performance.now(), steps: StepTime[] = [];
   const runner = timedRunner(untimed, steps, t0);
+  /* The browser's own work between model calls, as steps named "browser: ...": how long since the last mark. */
+  let lastMark = performance.now();
+  const mark = (what: string, from = lastMark) => {
+    const now = performance.now();
+    steps.push({ step: `browser: ${what}`, startMs: Math.round(from - t0), ms: Math.round(now - from), ok: true });
+    lastMark = now;
+  };
   const w = flatCanvas.width;
   const h = flatCanvas.height;
   if (w <= 0 || h <= 0) throw new Error("Source picture is empty.");
@@ -134,9 +139,11 @@ export async function decomposeImageToCanvases(
 
   /* A picture already stored at this size (a Canvas tile) is not encoded and sent again. */
   const srcAsset = options.sourceId ? { id: options.sourceId } : await runner.uploadPng(flatCanvas, "image", `decompose-src-${Date.now()}.png`);
-  /* The lettering search runs while the objects are looked for: it needs only the picture. */
+  /* The lettering search runs while the objects are looked for: it needs only the picture. The objects are asked
+     first: the word search answers in turn, and the objects are waited for first. */
+  const objectSearch = runner.runInstances?.(srcAsset.id, DECOMPOSE_FG_PROMPT);
   const textSearch = runner.runSegment(srcAsset.id, DECOMPOSE_TEXT_PROMPT).catch(() => null);
-  const instanceIds = (await runner.runInstances?.(srcAsset.id, DECOMPOSE_FG_PROMPT)) ?? [];
+  const instanceIds = (await objectSearch) ?? [];
   const instances = apartObjects(distinctObjects(await Promise.all(instanceIds.slice(0, 12).map(id => runner.loadRgba(id, w, h)))), w, h);
   let mFg: Uint8ClampedArray;
   if (instances.length) mFg = instances.reduce((all, one) => unionMasks(all, one));
@@ -148,6 +155,32 @@ export async function decomposeImageToCanvases(
   if (maskCoverage(mFg) < DECOMPOSE_MIN_COVERAGE) {
     throw new Error("No clear foreground subject was detected to separate.");
   }
+
+  /* Each object's edges and the layer names are asked for now, while the lettering is still being looked for: edges run on their own helper beside the word search. The box comes from the object as found; taking
+     the lettering away later only makes the object smaller, so it still fits. */
+  const reach = Math.max(8, Math.round(Math.min(w, h) * 0.06));
+  const edgesIn = async (box: { x: number; y: number; w: number; h: number }, index: number) => {
+    let matteId = (await runner.runMatteIn?.(srcAsset.id, box).catch(() => null)) ?? null;
+    if (!matteId && runner.runMatte) {
+      const crop = blankCanvas(box.w, box.h);
+      crop.getContext("2d")!.drawImage(flatCanvas, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
+      matteId = await runner.runMatte((await runner.uploadPng(crop, "image", `decompose-object-${Date.now()}-${index}.png`)).id);
+    }
+    return matteId ? runner.loadRgba(matteId, box.w, box.h) : null;
+  };
+  const edgeJobs = (instances.length ? instances : [mFg]).map((mask, index) => {
+    const box = runner.runMatte ? maskBox(mask, w, h, reach) : null;
+    return box ? { box, rgba: edgesIn(box, index).catch(() => null) } : null;
+  });
+  /* Names: the same search asked kind by kind (person, animal, vehicle) until every object has one. */
+  const labelled: { label: string; masks: Uint8ClampedArray[] }[] = [];
+  const naming = wantObjects && instances.length && runner.runInstances ? (async () => {
+    for (const kind of LAYER_KINDS) {
+      if (objectKinds(instances, labelled).every(Boolean)) break;
+      const ids = (await runner.runInstances!(srcAsset.id, kind.prompt, PLATE_CHECK_THRESHOLD).catch(() => null)) ?? [];
+      labelled.push({ label: kind.label, masks: await Promise.all(ids.slice(0, 12).map(id => runner.loadRgba(id, w, h))) });
+    }
+  })().catch(() => undefined) : undefined;
 
   let mText: Uint8ClampedArray | null = null;
   let hasText = false;
@@ -166,29 +199,28 @@ export async function decomposeImageToCanvases(
     // Text/logo detection is optional enhancement; foreground + clean plate proceed cleanly.
   }
 
+  mark("lettering mask", performance.now());
   const fgOnlyMask = hasText && mText ? subtractMask(mFg, mText) : mFg;
   const fgRgba = extractMaskedPixels(origRgba, fgOnlyMask, w, h);
   const textRgba = hasText && mText ? extractMaskedPixels(origRgba, mText, w, h) : null;
 
   /* Each object on its own crop through the matte model. Towards the background the matte decides the edge, with
      room for loose hair; towards another object the segment mask does. The hard mask on any failure. */
-  const reach = Math.max(8, Math.round(Math.min(w, h) * 0.06));
   const border = Math.max(3, Math.round(Math.min(w, h) * 0.004));
   const objectRgba: Uint8ClampedArray[] = [];
   let shown: Uint8ClampedArray = hasText && mText ? unionMasks(mFg, mText) : mFg;
   const masks = (instances.length ? instances : [mFg]).map(instance => hasText && mText ? subtractMask(instance, mText) : instance);
+  mark("masks");
   const owner = runner.runMatte ? nearestOwner(hasText && mText ? [...masks, mText] : masks, w, h) : null;
-  /* All objects' edges are asked for at once: each is its own small job, and queued one after another they added up. */
+  /* The edges asked for above, laid inside each object's final mask. */
   const mattes = await Promise.all(masks.map(async (mask, index) => {
-    const box = runner.runMatte ? maskBox(mask, w, h, reach) : null;
-    if (!box || !owner || !runner.runMatte) return null;
+    const job = edgeJobs[index];
+    if (!job || !owner || !maskBox(mask, w, h, reach)) return null;
     try {
-      const crop = blankCanvas(box.w, box.h);
-      crop.getContext("2d")!.drawImage(flatCanvas, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
-      const cropAsset = await runner.uploadPng(crop, "image", `decompose-object-${Date.now()}-${index}.png`);
-      const matteId = await runner.runMatte(cropAsset.id);
+      const crop = await job.rgba;
+      if (!crop) return null;
       const room = roomOfOwner(mask, dilateMask(mask, w, h, reach), owner, index);
-      const matted = matteId ? matteInsideMask(await runner.loadRgba(matteId, box.w, box.h), box, mask, room, w, h) : null;
+      const matted = matteInsideMask(crop, job.box, mask, room, w, h);
       /* A loose speck the edge model kept beside the object (seen next to an ear) stays in the background. */
       if (matted) dropSpecks(matted, w, h);
       return matted;
@@ -196,6 +228,7 @@ export async function decomposeImageToCanvases(
       return null; // Edge refinement is an enhancement; the hard mask still gives a usable layer.
     }
   }));
+  mark("edges inside masks");
   for (const [index, mask] of masks.entries()) {
     let rgba = instances.length ? extractMaskedPixels(origRgba, mask, w, h) : fgRgba;
     let matteDone = false;
@@ -216,22 +249,15 @@ export async function decomposeImageToCanvases(
     objectRgba.push(rgba === fgRgba ? new Uint8ClampedArray(rgba) : rgba);
   }
 
-  /* Names: the same search asked kind by kind (person, animal, vehicle) until every object has one. */
-  const labelled: { label: string; masks: Uint8ClampedArray[] }[] = [];
+  /* The names are waited for only at the end (and by the named plate): the background does not need them. */
   let kinds: (string | null)[] = masks.map(() => null);
-  if (wantObjects && instances.length && runner.runInstances) {
-    for (const kind of LAYER_KINDS) {
-      if (kinds.every(Boolean)) break;
-      const ids = (await runner.runInstances(srcAsset.id, kind.prompt, PLATE_CHECK_THRESHOLD).catch(() => null)) ?? [];
-      labelled.push({ label: kind.label, masks: await Promise.all(ids.slice(0, 12).map(id => runner.loadRgba(id, w, h))) });
-      kinds = objectKinds(masks, labelled);
-    }
-  }
+  const kindsKnown = Promise.resolve(naming).then(() => { if (labelled.length) kinds = objectKinds(masks, labelled); });
 
   /* Hidden parts (,): a layer that one in front of it covers keeps that part empty, and gets it drawn
      by the edit model only when asked, when the layer is uncovered (moved, hidden, deleted). Drawn during the split,
      the completions made it 16 to 96 s slower for parts most people never see. A text layer that an object covers (a
      hand on a poster) lies under the objects. At most three layers. */
+  mark("object layers");
   const objectAlphas = objectRgba.map(rgba => alphaMask(rgba));
   const covered: CoveredLayer[] = [];
   const coverOf = (layer: number | "text", rgba: Uint8ClampedArray, fronts: number[]) => {
@@ -250,6 +276,7 @@ export async function decomposeImageToCanvases(
   if (wantObjects) for (const index of objectRgba.keys()) coverOf(index, objectRgba[index], objectAlphas.map((_, i) => i).slice(index + 1));
 
   /* The plate is redrawn wherever a layer shows something, so loose hair the masks missed does not stay behind. */
+  mark("hidden parts");
   const dilated = dilateMask(shown, w, h, 6);
 
   /* The plate, as a chain with a check. Each way is tried in turn; after each, the same object search looks at the
@@ -312,6 +339,7 @@ export async function decomposeImageToCanvases(
     surround: surroundWash, remover: washedId, marked, masked, refine: refineWash,
     empty: () => runner.runCleanPlate(srcAsset.id, emptyScenePrompt(hasText)),
     named: async () => {
+      await kindsKnown;
       /* Canvas skips the layer names; the sentence needs them, so the kinds are looked up here when missing. */
       if (instances.length && runner.runInstances && kinds.every(kind => !kind)) {
         for (const kind of LAYER_KINDS) {
@@ -342,6 +370,7 @@ export async function decomposeImageToCanvases(
     masked: !!runner.runMaskedPlate,
   });
   const ways = plateOrder.ways.map(way => run[way]);
+  mark("plate plan");
   /* A plate is judged twice: nothing standing in the removed area (a figure found there, lettering when there is a text
      layer, an object kept where it was, paint of the marked try), and the area really redrawn, not the wash handed back. */
   const textRegion = hasText && mText ? dilateMask(mText, w, h, border) : null;
@@ -432,7 +461,9 @@ export async function decomposeImageToCanvases(
       .catch(() => null);
   }
   if (!cleanId) throw new Error("Clean-plate background reconstruction did not finish.");
+  const plateFrom = performance.now();
   const cleanPlateRgba = await toPlate(cleanId);
+  mark("plate", plateFrom);
 
   /* Bottom to top, every layer is settled on what lies under it: all layers together show the picture exactly. A
      completed part is left as drawn: it lies under the layer in front, and is what shows under that layer's soft edge. */
@@ -445,12 +476,14 @@ export async function decomposeImageToCanvases(
      tool, the Canvas included, which places only this one (it used to get the hard mask's cut, with stair steps). */
   const foreground = blankCanvas(w, h);
   const fgCtx = foreground.getContext("2d")!;
+  mark("settle layers");
   const finish = () => {
     const total = Math.round(performance.now() - t0);
     console.info(`[decompose] ${total} ms`, timingSummary(steps), steps);
     return { total, steps };
   };
   for (const rgba of objectRgba) fgCtx.drawImage(canvasFromRgba(rgba, w, h), 0, 0);
+  await kindsKnown;
 
   return {
     cleanPlate: canvasFromRgba(cleanPlateRgba, w, h),

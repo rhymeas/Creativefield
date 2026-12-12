@@ -10,7 +10,10 @@ export type MediaType = "image" | "video" | "audio" | "mask" | "layer" | "refere
 export type ExecutionRoute = "local_comfy" | "comfy_cloud" | "comfy_partner" | "direct_provider";
 export type ReadinessState = "ready" | "install_required" | "download_required" | "credentials_required" | "incompatible" | "offline" | "unsupported";
 export type Implementation = "implemented" | "experimental" | "planned";
-export type Binding = { node: string; field: string; transform?: "seconds_to_wan_frames" | "divide_native_scale" | "seconds_to_loader_frames" | "style_lora_prefix" | "style_lora_file" };
+export type Binding = { node: string; field: string; transform?: "seconds_to_wan_frames" | "divide_native_scale" | "seconds_to_loader_frames" | "style_lora_prefix" | "style_lora_file";
+  /** Numbers only, applied in this order: at least `min`, at most `max`, then times `scale` (shapeBound in compile.ts).
+   *  One size feeds a draw step capped at the model's tuned size and a finishing step that goes larger (Ideogram 4.6 native 4K). */
+  min?: number; max?: number; scale?: number };
 export type Port = { id: string; label: string; type: MediaType; required: boolean; binding?: Binding; representation?: "image" | "video"; omitWhenMissing?: boolean;
   /** A wide or tall reference picture goes on a square canvas before upload (H3 scales every picture to a 1024 px short edge). */
   squareReference?: boolean;
@@ -136,6 +139,9 @@ export type Control = {
   /** A megapixels select that image apps show as a Size choice in the main row (DS rule 66): only for models
    * tuned for high resolution, where the workflow default is too small for some uses. */
   sizeChoice?: boolean;
+  /** The size select's largest option is a native 4K finish of the model's own graph (Ideogram 4.6: draw at 4 MP, finish
+   *  at 12 MP). The canvas shows it as its single 4K choice instead of a 4K upscale (src/team/canvas/four-k.ts). */
+  nativeFourK?: boolean;
 };
 export type Requirement = { id: string; kind: "node" | "model" | "credential" | "software"; name: string; location?: string; version?: string; source?: string; sourceRevision?: string; bytes?: number; instructions: string;
   /** A speed-up the tool works without: installed with it where a source for this computer exists, never counted as missing. */
@@ -190,7 +196,8 @@ export type CapabilityManifestV2 = {
    *  whose small faces come out soft declare it; the others keep their still as made (user 2026-12-10: of about 170
    *  refines, one redraw was kept, none for Ideogram, Fibo or Flux). "head": each small face's head is redrawn at 2048 px
    *  by the model's own edit graph and only its fine detail kept (server/face-head-pass.ts; user 2026-12-10: Ideogram
-   *  faces fall flat at 832 x 1248). */
+   *  faces fall flat at 832 x 1248). "head-light": the same with the light edit graph (Ideogram 4.6 CreativeField), so a light
+   *  picture never loads the 8B reader. */
   faceRefine?: FaceRefineMode;
   /** "hold_toe": the server holds the shadows of a finished clip made on this computer at its opening's (server/video-toe-hold.ts),
    *  so blacks do not sink back over the clip. Every H3 pack gets it without the field; finish passes (video upscalers) declare it. */
@@ -291,7 +298,7 @@ export type InventoryIssue = {
   folder?: string;
 };
 /** How a model's small faces are refined after a still is made (manifest `faceRefine`). */
-export type FaceRefineMode = boolean | "head";
+export type FaceRefineMode = boolean | "head" | "head-light";
 export type WorkerInventory = {
   online: boolean; nodes: string[]; models: string[]; credentials: string[];
   /** Optional for records written before probe evidence was introduced. */

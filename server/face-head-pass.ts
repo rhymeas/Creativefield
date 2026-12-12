@@ -13,6 +13,7 @@
    - gain: energy of the 0.6-2 px band, redraw over original. The kept redraws measured 1.21 and 1.34. */
 import sharp from "sharp";
 import template from "../native-workflows/ideogram46-edit/template.api.json";
+import lightTemplate from "../native-workflows/ideogram46-slim-edit/template.api.json";
 import type { ApiGraph } from "../src/workflow/build";
 
 export const HEAD_SIDE = 2048;
@@ -30,16 +31,19 @@ export const HEAD_PROMPT =
 export const HEAD_OUTPUT_NODE = "18";
 
 const graph = template as unknown as ApiGraph;
+const lightGraph = lightTemplate as unknown as ApiGraph;
 /** The model files the redraw needs on a worker (from the edit pack, so a model update changes data only). */
 export const HEAD_MODELS = {
   unet: String((graph["1"].inputs as Record<string, unknown>).unet_name),
   clip: String((graph["2"].inputs as Record<string, unknown>).clip_name),
 };
+/** "head-light" (Ideogram 4.6 CreativeField): the light edit pack redraws the heads, so a light picture never loads the 8B reader. */
+export const HEAD_LIGHT_LOADER = { node: String(lightGraph["1"].class_type), unet: String((lightGraph["1"].inputs as Record<string, unknown>).unet_name) };
 
 /** The edit pack's graph with one source picture, no references, no prompt rewrite and no snapback (the paste
  *  below decides what is kept). */
-export function buildHeadPassGraph(imageName: string, prefix: string, seed = 42, steps = HEAD_STEPS): ApiGraph {
-  const g = structuredClone(graph) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+export function buildHeadPassGraph(imageName: string, prefix: string, seed = 42, steps = HEAD_STEPS, light = false): ApiGraph {
+  const g = structuredClone(light ? lightGraph : graph) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
   const missing = (value: unknown) => Array.isArray(value) && typeof value[0] === "string" && !(value[0] in g);
   for (const [id, node] of Object.entries(g)) if (node.class_type === "LoadImage" && id !== "55") delete g[id];
   // Remove the reference slots first, then every node left pointing at a removed one (the reference resizers).
@@ -49,10 +53,13 @@ export function buildHeadPassGraph(imageName: string, prefix: string, seed = 42,
       if (key.startsWith("images.") && missing(value)) { delete node.inputs[key]; changed = true; }
     for (const [id, node] of Object.entries(g)) if (Object.values(node.inputs).some(missing)) { delete g[id]; changed = true; }
   }
-  delete g["7"];
-  g["8"].inputs.on_true = ["5", 0];
-  g["5"].inputs.value = HEAD_PROMPT;
-  g["6"].inputs.value = false;
+  if (light) g["9"].inputs.text = HEAD_PROMPT;
+  else {
+    delete g["7"];
+    g["8"].inputs.on_true = ["5", 0];
+    g["5"].inputs.value = HEAD_PROMPT;
+    g["6"].inputs.value = false;
+  }
   g["55"].inputs.image = imageName;
   g["54"].inputs["resize_type.megapixels"] = (HEAD_SIDE * HEAD_SIDE) / 1_000_000;
   g["15"].inputs.steps = steps;

@@ -44,11 +44,17 @@ export function seamlessTileLayer(doc: Doc, layer: Layer): HTMLCanvasElement | s
   return toCanvas(makeSeamlessTile(data.data, doc.width, doc.height), doc.width, doc.height);
 }
 
-/** Split the flattened picture into Clean plate, Foreground cutout and, when it has any, Text / graphics. */
-export async function decomposeDoc(doc: Doc, assetUrl: (assetId: string) => string, runner: Omit<DecomposeRunner, "loadRgba">): Promise<DecomposedLayers> {
+/** The picture as Decompose sees it: every visible layer on the background, without the selection outline. */
+export function flatDoc(doc: Doc): HTMLCanvasElement {
   const flat = blankCanvas(doc.width, doc.height);
   renderDoc(flat.getContext("2d")!, { ...doc, selection: null }, { background: true });
-  return decomposeImageToCanvases(flat, {
+  return flat;
+}
+
+/** Split the flattened picture into Clean plate, Foreground cutout and, when it has any, Text / graphics. `sourceId`
+ *  is that picture already stored (asked ahead, decompose-ahead.ts). */
+export async function decomposeDoc(doc: Doc, assetUrl: (assetId: string) => string, runner: Omit<DecomposeRunner, "loadRgba">, sourceId?: string): Promise<DecomposedLayers> {
+  return decomposeImageToCanvases(flatDoc(doc), {
     ...runner,
     loadRgba: async (assetId, width, height) => {
       const { bitmap } = await loadBitmap(assetUrl(assetId));
@@ -56,5 +62,5 @@ export async function decomposeDoc(doc: Doc, assetUrl: (assetId: string) => stri
       context.drawImage(bitmap, 0, 0, width, height);
       return new Uint8ClampedArray(context.getImageData(0, 0, width, height).data);
     },
-  });
+  }, sourceId ? { sourceId } : {});
 }

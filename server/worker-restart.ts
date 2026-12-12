@@ -90,8 +90,15 @@ export async function restartFrozenWorker(origin: string, env: NodeJS.ProcessEnv
   const port = url.port || "80", found = await workerProcess(port);
   if (!found) return "not restarted: nothing listens there any more";
   restarted.set(url.origin, now);
-  await stopGracefully(url.origin, found.pid);
-  if (managedLocalComfyFamily(url.origin, env) === "hyperflow") { await startLocalComfy(url.origin); return "restarted with its start script"; }
+  return relaunchWorker(url.origin, found, env);
+}
+
+/** Stops the worker found by workerProcess and starts it again: the managed HyperFlow worker through its start script,
+ *  any other with the command line it ran with (for a venv, the venv's own python.exe, not the interpreter it spawned:
+ *  started without the venv, ComfyUI could not import its packages). Used for a frozen worker and by a tool's Install. */
+export async function relaunchWorker(origin: string, found: { pid: number; commandLine: string; exe: string }, env: NodeJS.ProcessEnv = process.env): Promise<string> {
+  await stopGracefully(origin, found.pid);
+  if (managedLocalComfyFamily(origin, env) === "hyperflow") { await startLocalComfy(origin); return "restarted with its start script"; }
   const [exe, ...args] = splitCommandLine(found.commandLine);
   await launchOutsideServer(exe || found.exe, found.commandLine.slice(found.commandLine.indexOf(exe) + exe.length).replace(/^"/, "").trim(), launchFolder(found.exe, args));
   return "restarted with the command line it ran with";

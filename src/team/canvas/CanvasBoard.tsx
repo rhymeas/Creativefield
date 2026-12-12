@@ -46,6 +46,8 @@ import {clipSeconds,useCanvasActions} from "./useCanvasActions";
 import {useSheetSource} from "../../image/useSheetSource";
 import {RunDevelop} from "../RunDevelop";
 import type {DropperAspect} from "./blocks";
+import {FOUR_K,nativeFourK,offersFourK} from "./four-k";
+import {useFourK} from "./useFourK";
 
 const DROPPER_LABELS:Record<DropperAspect,string>={style:"Style",colors:"Colours",environment:"Setting"};
 
@@ -101,6 +103,9 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
   const titles=useMemo(()=>Object.fromEntries(catalogue.map(m=>[m.id,m.title])),[catalogue]);
   const {starting,begin}=useStarting();/* a placeholder the moment a run is asked for (starting.ts) */
   const actions=useCanvasActions({board,change,runs,ready,catalogue,workers,call,workspaceId:workspace.id,projectId:project.id,boardId,onError:message=>setError(message),begin});
+  /* Resolution 4K: the canvas upscaler enlarges each result of a 4K card once it lands (four-k.ts). */
+  const upscaler=actions.pictureModel("upscale",[]);
+  useFourK({board,change,runPicture:actions.runPicture,upscaler,canEdit});
   const sheetSource=useSheetSource({call,workspaceId:workspace.id});
   /* Keyframes node: Studio's Keyframes pipeline on the canvas (useKeyframeNode.ts). */
   const keyframeNode=useKeyframeNode({board,change,place,call,workspaceId:workspace.id,projectId:project.id,workers,onError:message=>setError(message)});
@@ -358,6 +363,11 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
     if(!board||sending.includes(block.id))return;
     const wired=inputsOf(board,block.id),listed=styleInputs(block,pictureInputs(block,wired),styles),task=blockTask(block,listed),model=modelFor(block,listed);
     if(blockProblemDetail(block,listed,model,catalogue))return;
+    /* 4K on a model that offers it now; a card left on 4K after switching to a model that does not draws at that model's default. */
+    /* 4K sends the model's largest size (blockRunBodies). A model that finishes at 4K itself is done then; the others'
+       pictures go through the upscaler afterwards (fourK). */
+    const wantsFourK=block.params.megapixels===FOUR_K&&offersFourK(model,upscaler),fourK=wantsFourK&&nativeFourK(model)===undefined;
+    if(block.params.megapixels===FOUR_K&&!wantsFourK){const {megapixels:_,...params}=block.params;block={...block,params};}
     setSending(s=>[...s,block.id]);setBlockError(block.id,null);
     const end=task==="palette"||task==="video.keyframes"?undefined:begin(block.id,expectedRuns(block,listed,model,catalogue),resultKind(block),pendingAspect(board,block));
     try{
@@ -424,7 +434,7 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
       /* Extract › Material: each result is named after the material it shows. */
       const parts=block.block==="extract"&&block.params.tab==="material"?materialParts(block.prompt):[];
       const labels=parts.length===made.length?Object.fromEntries(made.map((id,index)=>[id,parts[index]])):{};
-      change(b=>{const current=itemById(b,block.id);return isBlock(current)?updateItem<BlockItem>(b,block.id,{runs:[...current.runs,...made],labels:{...current.labels,...labels}}):b;},false);
+      change(b=>{const current=itemById(b,block.id);return isBlock(current)?updateItem<BlockItem>(b,block.id,{runs:[...current.runs,...made],labels:{...current.labels,...labels},...(fourK?{fourK:[...current.fourK??[],...made]}:{})}):b;},false);
     }catch(e){setBlockError(block.id,(e as Error).message);}
     finally{setSending(s=>s.filter(id=>id!==block.id));end?.();}
   }
@@ -849,7 +859,7 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
           return <div key={item.id} data-item={item.id}><WorkbenchFrame {...common} kind="block" label={BLOCKS.find(d=>d.type===item.block)?.label??item.block}
             onHeight={height=>{if(Math.abs(height-item.h)>8)change(x=>growBlock(x,item.id,Math.round(height)),false);}}>
             <CanvasBlockCard block={item} inputs={wired} thumb={input=>pictureSrc(input.kind==="video"&&input.at?`${url(input)}?t=${input.at.toFixed(1)}`:url(input),96)} models={models}
-              onPorts={next=>setPorts(old=>JSON.stringify(old[item.id])===JSON.stringify(next)?old:{...old,[item.id]:next})} model={model} busy={busy}
+              onPorts={next=>setPorts(old=>JSON.stringify(old[item.id])===JSON.stringify(next)?old:{...old,[item.id]:next})} model={model} busy={busy} fourK={offersFourK(model,upscaler)}
               missing={problem?.text??null} missingTone={problem?.tone} message={blockMessage}
               onChange={patch=>{setBlockError(item.id,null);change(x=>updateItem<BlockItem>(x,item.id,patch));}} onSend={()=>void send(item)} onFocusInput={input=>setSelected([input.id])}
               onRemoveInput={canEdit?(input=>change(x=>{const edge=x.edges.find(e=>e.from===input.id&&e.to===item.id);return edge?disconnect(x,edge.id):x;})):undefined}

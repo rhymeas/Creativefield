@@ -52,8 +52,105 @@ def crop_box(mask, w, h):
     return max(0, x0 - grow), max(0, y0 - grow), min(w, x1 + grow), min(h, y1 + grow)
 
 
+SHADOW_REACH = 0.06  # how far an object's own shadow is looked for, as a share of the hole's long side
+SHADOW_DROP = 3 / 255  # darker than the surrounding background by more than this counts as its shadow
+SHADOW_CAP = 96  # pixels at LaMa's working size
+
+
+def _grow(m, r):
+    """Square dilation by r pixels, separable so a wide reach stays cheap."""
+    if r < 1:
+        return m
+    k = 2 * r + 1
+    return F.max_pool2d(F.max_pool2d(m, (k, 1), 1, (r, 0)), (1, k), 1, (0, r))
+
+
+def _blur(m, r):
+    k = 2 * r + 1
+    return F.avg_pool2d(F.avg_pool2d(m, (k, 1), 1, (r, 0), count_include_pad=False), (1, k), 1, (0, r), count_include_pad=False)
+
+
+def with_shadow(x, m):
+    """The hole grown into the removed object's own shadow: the soft darkening it casts on the background next to it.
+    Left outside the hole, that ring is what LaMa continues inward, and the plate keeps a pale outline of the object
+    (a product on a studio sweep, 2026-12-11). Pixels within reach that are darker than the background around them,
+    and connected to the hole, join it. x [1,3,h,w] 0..1, m [1,1,h,w] 0/1, on any device."""
+    ys, xs = torch.nonzero(m[0, 0] > 0.5, as_tuple=True)
+    if not len(ys):
+        return m
+    reach = int(min(SHADOW_CAP, max(8, SHADOW_REACH * max(int(ys.max() - ys.min()), int(xs.max() - xs.min())))))
+    lum = (0.299 * x[:, 0:1] + 0.587 * x[:, 1:2] + 0.114 * x[:, 2:3])
+    near = _grow(m, reach)
+    free = 1 - _grow(m, 2 * reach)  # background clear of the object and its shadow
+    background = _blur(lum * free, 3 * reach) / _blur(free, 3 * reach).clamp_min(1e-3)
+    dark = ((lum < background - SHADOW_DROP) & (near > 0) & (m < 0.5)).float()
+    hole, allowed = m.clone(), torch.maximum(m, dark)
+    for _ in range(reach // 4 + 1):  # grown from the hole outward only through dark pixels
+        hole = _grow(hole, 4) * allowed
+    return _grow(hole, 2)
+
+
+PLAIN_TEXTURE = 0.002  # mean fine detail around the hole below this: a plain background (studio sweep, wall, sky)
+BUSY_TEXTURE = 0.004  # above this LaMa's own tones are kept as they are
+PLAIN_HALO = 0.12  # on a plain background the hole grows by this share of its long side, over the soft shadow
+PLAIN_HALO_CAP = 160  # pixels at LaMa's working size
+
+
+_NEIGHBOURS = torch.tensor([[0.0, 0.25, 0.0], [0.25, 0.0, 0.25], [0.0, 0.25, 0.0]])
+
+
+def _membrane(x, m, size=None, iters=60):
+    """The hole filled by the smoothest surface through its edge (Laplace's equation, solved coarse to fine): the tone
+    a plain background has behind a removed object, gradients included. x [1,C,h,w], m [1,1,h,w] 1 = hole."""
+    h, w = x.shape[-2:]
+    if min(h, w) > 32:
+        small = (max(16, h // 2), max(16, w // 2))
+        xs = F.interpolate(x, size=small, mode="area")
+        ms = (F.interpolate(m, size=small, mode="area") > 0).float()
+        start = F.interpolate(_membrane(xs, ms, iters=iters), size=(h, w), mode="bilinear", align_corners=False)
+    else:
+        start = (x * (1 - m)).sum((2, 3), keepdim=True) / (1 - m).sum((2, 3), keepdim=True).clamp_min(1)
+        start = start.expand_as(x)
+    known = x * (1 - m)
+    kernel = _NEIGHBOURS.to(x)[None, None].expand(x.shape[1], 1, 3, 3)
+    v = known + start * m
+    for _ in range(iters):
+        v = known + m * F.conv2d(F.pad(v, (1, 1, 1, 1), mode="replicate"), kernel, groups=x.shape[1])
+    return v
+
+
+def _long_side(m):
+    ys, xs = torch.nonzero(m[0, 0] > 0.5, as_tuple=True)
+    return max(int(ys.max() - ys.min()), int(xs.max() - xs.min())) if len(ys) else 0
+
+
+def plainness(x, m):
+    """1 when the background right around the hole is plain (studio sweep, wall, sky), 0 when it is busy, in between
+    when it is between: the mean fine detail in a ring around the hole. x [1,3,h,w], m [1,1,h,w] 1 = hole."""
+    r = max(4, _long_side(m) // 16)
+    ring = (_grow(m, 2 * r) - _grow(m, 3)).clamp(0, 1)  # clear of the hole edge, which a tight mask still touches
+    detail = (x - _blur(x, 2)).abs().mean(1, keepdim=True)
+    texture = float((detail * ring).sum() / ring.sum().clamp_min(1))
+    weight = min(1.0, max(0.0, (BUSY_TEXTURE - texture) / (BUSY_TEXTURE - PLAIN_TEXTURE)))
+    if os.environ.get("CREATIVEFIELD_REMOVE_DEBUG"):
+        print(f"plainness: texture {texture:.4f} weight {weight:.2f}")
+    return weight
+
+
+def even_tone(x, out, m, weight):
+    """LaMa fills a large hole on a plain light background with a lighter core and a darker rim along the old outline,
+    so the plate keeps a pale ghost of the object. On a plain background the fill is the smoothest surface through the
+    hole's edge (there is no detail to invent); the busier the background, the more of LaMa's own fill stays, all of
+    it around busy backgrounds. x, out [1,3,h,w], m [1,1,h,w] 1 = hole, weight from plainness."""
+    if weight == 0:
+        return out
+    return (out + weight * m * (_membrane(x, m) - out)).clamp(0, 1)
+
+
 def remove(descriptor, image, mask, device):
-    """image [3,H,W] 0..1, mask [H,W] 0..1 (white is removed) -> image [3,H,W] with the masked pixels filled."""
+    """image [3,H,W] 0..1, mask [H,W] 0..1 (white is removed) -> image [3,H,W] with the masked pixels filled. The hole
+    on a plain background also takes in the removed thing's own shadow (with_shadow) and is filled smooth (even_tone);
+    around a busy background LaMa fills it as it always did."""
     _, h, w = image.shape
     box = crop_box(mask, w, h)
     if box is None:
@@ -66,7 +163,13 @@ def remove(descriptor, image, mask, device):
     x = F.interpolate(crop[None], size=(sh, sw), mode="area" if scale < 1 else "bilinear", align_corners=None if scale < 1 else False)
     m = (F.interpolate(hole[None, None], size=(sh, sw), mode="bilinear", align_corners=False) > 0.01).float()
     with torch.no_grad():
-        out = descriptor(x.to(device), m.to(device)).float().cpu()
+        x, m = x.to(device), m.to(device)
+        plain = plainness(x, m)
+        if plain > 0:  # only a plain background tells an object's shadow apart, and loses nothing to a larger hole
+            m = with_shadow(x, m)
+            m = _grow(m, int(plain * min(PLAIN_HALO_CAP, PLAIN_HALO * _long_side(m))))
+        hole = torch.maximum(hole, (F.interpolate(m.float().cpu(), size=(ch, cw), mode="bilinear", align_corners=False)[0, 0] > 0.5).float())
+        out = even_tone(x, descriptor(x, m).float(), m, plain).cpu()
     out = F.interpolate(out, size=(ch, cw), mode="bicubic", align_corners=False).clamp(0, 1)[0]
     result = image.clone()
     result[:, y0:y1, x0:x1] = out * hole + crop * (1 - hole)

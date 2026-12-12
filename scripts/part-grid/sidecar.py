@@ -15,6 +15,10 @@ Otherwise it falls back to slimmed PyTorch SAM 3.1. Answers over HTTP on 127.0.0
   GET  /analyze    which analyzers exist, are ready (their ONNX files are there) and are loaded
   POST /concepts   picture bytes in, ?prompts=person|wheel&threshold=0.4: each word's instance masks (concepts.py,);
                    404 when the word-search helper is not installed here
+  POST /quick/matte picture bytes in, the picture with BiRefNet's soft edges as alpha out (quick_edit.py,)
+  POST /quick/fill  multipart "picture" and "mask" in, LaMa's fill of the mask's white out; both answer 503 while the
+                   warm helper starts (the caller then runs its queued workflow), 404 when neither model is installed
+  POST /quick/warm  start that helper ahead of the first question
 """
 import argparse
 import asyncio
@@ -41,6 +45,7 @@ from aiohttp import web  # noqa: E402
 import onnx_engine  # noqa: E402
 import analyzers  # noqa: E402
 import concepts  # noqa: E402
+import quick_edit  # noqa: E402
 
 options = argparse.ArgumentParser()
 options.add_argument("--comfy", required=True)
@@ -562,6 +567,33 @@ async def concepts_route(request):
     return web.json_response({"concepts": found, "ms": round((time.time() - started) * 1000)})
 
 
+quick = quick_edit.QuickEdit(cli.comfy)
+
+
+async def quick_route(request):
+    if not quick.available():
+        return web.json_response({"error": "no warm edges or fill here"}, status=404)
+    verb = request.match_info["verb"]
+    if verb == "warm":
+        # The word search is woken with it: Decompose asks it first (concepts.py,).
+        if words.available():
+            concepts_pool.submit(words.warm)
+        return web.json_response({"state": quick.warm()})
+    if verb == "matte":
+        inputs = [await request.read()]
+    else:
+        form = await request.post()
+        inputs = [getattr(form.get(name), "file", None) for name in ("picture", "mask")]
+        inputs = [part.read() if part is not None else b"" for part in inputs]
+    if not all(inputs) or sum(len(one) for one in inputs) > 80 * 1024 * 1024:
+        return web.json_response({"error": "picture missing or too large"}, status=400)
+    started = time.time()
+    png = await asyncio.get_running_loop().run_in_executor(quick_pool, quick.matte if verb == "matte" else quick.fill, *inputs)
+    if png is None:
+        return web.json_response({"error": "not ready"}, status=503)
+    return web.Response(body=png, content_type="image/png", headers={"X-Ms": str(round((time.time() - started) * 1000))})
+
+
 @web.middleware
 async def failures(request, handler):
     try:
@@ -584,10 +616,13 @@ if __name__ == "__main__":
     concepts_pool = ThreadPoolExecutor(max_workers=1)  # word search has its own lane and its own process
     threading.Thread(target=rest, daemon=True).start()
     threading.Thread(target=analysis.rest_forever, daemon=True).start()
+    quick_pool = ThreadPoolExecutor(max_workers=1)  # warm edges and fill: one job at a time, own lane
     threading.Thread(target=words.rest_forever, daemon=True).start()
+    threading.Thread(target=quick.rest_forever, daemon=True).start()
     app = web.Application(middlewares=[failures], client_max_size=400 * 1024 * 1024)
     app.add_routes([web.post("/part-grid", part_grid), web.post("/point", point), web.post("/point-image", point_image), web.post("/box-image", box_image), web.post("/warm", warm_route), web.get("/health", health),
-                    web.post("/analyze", analyze), web.get("/analyze", analyze_status), web.post("/concepts", concepts_route)])
+                    web.post("/analyze", analyze), web.get("/analyze", analyze_status), web.post("/concepts", concepts_route),
+                    web.post(r"/quick/{verb:matte|fill|warm}", quick_route)])
     try:
         web.run_app(app, host="127.0.0.1", port=cli.port, print=None)
     except OSError as error:

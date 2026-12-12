@@ -13,6 +13,7 @@ import type {Call,Run} from "../team/api";
 import {runMaskedRemove} from "./editor/remove-run";
 import type {DecomposeRunner} from "./layer-decompose-dom";
 import type {ConceptAsker} from "./concepts-client";
+import type {Box,QuickEditor} from "./quick-edit-client";
 import {chosenPacks} from "./layer-block-choice";
 
 export const LAYER_BLOCKS = {
@@ -60,7 +61,7 @@ export function layerBlocks<R>(catalogue: readonly Pack[], routeFor: (id: string
 }
 
 /** A route as the runner reads it: the manifest's controls and inputs. */
-export type BlockRoute = { manifest: { controls: readonly { id: string }[]; inputs: readonly { id: string; required?: boolean }[] } };
+export type BlockRoute = { manifest: { id?: string; controls: readonly { id: string }[]; inputs: readonly { id: string; required?: boolean }[] } };
 
 export type LayerRunDeps<R extends BlockRoute> = {
   blocks: LayerBlocks<R>;
@@ -73,7 +74,13 @@ export type LayerRunDeps<R extends BlockRoute> = {
   /** The worker's word search (concepts-client.ts): the objects block asks it first, about 0.2 s a word instead of one
    *  queued SAM 3 run per prompt, and uses its route only when no worker here has it. */
   concepts?: ConceptAsker;
+  /** The worker's warm edges and fill (quick-edit-client.ts,): asked first while the edges block is BiRefNet and
+   *  the fill block LaMa (the models the helper holds), about 0.4 s instead of a 4-5 s queued run each. */
+  quick?: QuickEditor;
 };
+
+/** The packs whose work the warm helper does with the same model, loader and code. */
+export const QUICK_PACKS = { edges: "bg-remove-birefnet", fill: "remove-lama" } as const;
 
 /** The word search answers for the objects block only while no other model was chosen for it: a chosen model is
  *  asked itself. */
@@ -97,6 +104,9 @@ export function layerRunner<R extends BlockRoute>(deps: LayerRunDeps<R>): LayerM
   const first = async (route: R, inputs: Record<string, string>, controls: Record<string, unknown> = {}) =>
     (await outputs(route, inputs, controls))?.[0] ?? null;
   const has = (route: R, control: string) => route.manifest.controls.some(one => one.id === control);
+  const quickEdges = edges?.manifest.id === QUICK_PACKS.edges ? deps.quick : undefined;
+  const quickFill = fill?.manifest.id === QUICK_PACKS.fill ? deps.quick : undefined;
+  if (quickEdges || quickFill) deps.quick?.warm();
   return {
     runSegment: async (sourceId, prompt) =>
       (await deps.concepts?.(sourceId, prompt, { union: true }))?.[0] ?? first(objects, { source_image: sourceId }, { prompt }),
@@ -108,8 +118,12 @@ export function layerRunner<R extends BlockRoute>(deps: LayerRunDeps<R>): LayerM
           { prompt, individual_masks: true, ...(threshold !== undefined && has(objects, "threshold") ? { threshold } : {}) }) : null;
       },
     } : {}),
-    ...(edges ? { runMatte: (sourceId: string) => first(edges, { source_image: sourceId }) } : {}),
-    ...(fill ? { runRemove: (sourceId: string, maskId: string) => first(fill, { source_image: sourceId, edit_mask: maskId }) } : {}),
+    ...(edges ? { runMatte: async (sourceId: string) =>
+      (await quickEdges?.matte(sourceId)) ?? first(edges, { source_image: sourceId }) } : {}),
+    /* The warm helper cuts the box from the stored picture itself: no crop is encoded and sent. */
+    ...(quickEdges ? { runMatteIn: (sourceId: string, box: Box) => quickEdges.matte(sourceId, box) } : {}),
+    ...(fill ? { runRemove: async (sourceId: string, maskId: string) =>
+      (await quickFill?.fill(sourceId, maskId)) ?? first(fill, { source_image: sourceId, edit_mask: maskId }) } : {}),
     ...(plate ? {
       runMaskedPlate: (prefillId: string, maskId: string, prompt: string) =>
         runMaskedRemove({ precision: plate, workspaceId: deps.workspaceId, call: deps.call, runAndWait: deps.runAndWait }, prefillId, maskId, prompt),

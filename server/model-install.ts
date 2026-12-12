@@ -24,8 +24,9 @@ import type {ServerConfig} from "./config";
 import {capabilityReadiness} from "../src/capabilities/readiness";
 import {fetchRepoAt, runtimeOf, runtimePython} from "./engine/install";
 import {engineRoot} from "./paths";
-import {installRequirements, ownPackFolder, ownPackProviding, ownPacks, placeOwnPack} from "./engine/own-packs";
+import {installRequirements, ownPackFolder, ownPackProviding, ownPacks, placeOwnPack, rememberPackFolder} from "./engine/own-packs";
 import {forgetPending, readPending, writePending} from "./pending-install";
+import {relaunchWorker, workerProcess} from "./worker-restart";
 import {addSample, bytesPerSecond, type RateSample} from "./download-rate";
 import {answerError, giveUp, retryDelay, type DownloadError} from "./download-retry";
 import {roomProblem} from "./download-room";
@@ -253,11 +254,13 @@ export async function installNodePack(item: InstallItem, customNodes: string, py
   if (item.own) {
     if (!pack) throw new Error(`This app version does not ship ${item.name}.`);
     const {requirements} = await placeOwnPack(pack, customNodes, {replaceUnstamped: true});
+    const tool = requirementsPython(path.dirname(customNodes), python);
     if (requirements) {
-      const tool = requirementsPython(path.dirname(customNodes), python);
       if (!tool) throw new Error(`Could not find ComfyUI's Python to install what ${item.name} needs.`);
       await installRequirements([requirements], tool);
     }
+    /* App updates bring new pack files to this folder too (engine/routes.ts ownPackTargets). */
+    await rememberPackFolder(customNodes, tool?.python);
     return;
   }
   /* A pinned commit (setup files) comes as GitHub's archive of that commit: no git needed, exactly that code. */
@@ -279,18 +282,13 @@ export async function installNodePack(item: InstallItem, customNodes: string, py
   }
 }
 
-/** Restarts ComfyUI with exactly the command line it runs with now, so the person's own start options stay. */
-export async function restartComfy(origin: string, base: string) {
+/** Restarts ComfyUI with the command line it runs with now, so the person's own start options stay
+    (worker-restart.ts: the venv's python.exe for a venv, the start script for the managed HyperFlow worker). */
+export async function restartComfy(origin: string) {
   if (process.platform !== "win32") throw new Error("Restart ComfyUI yourself to load the new nodes.");
-  const port = new URL(origin).port || "80";
-  const script = `$c = Get-NetTCPConnection -LocalPort ${Number(port)} -State Listen -ErrorAction Stop | Select-Object -First 1;
-$p = Get-CimInstance Win32_Process -Filter "ProcessId=$($c.OwningProcess)";
-if (-not $p.CommandLine -or $p.CommandLine -notmatch 'main\\.py') { throw 'not-comfy' }
-$dir = Split-Path -Parent $p.ExecutablePath; $cmd = $p.CommandLine; $cwd = $env:COMFY_CWD;
-Stop-Process -Id $p.ProcessId -Force; Start-Sleep -Seconds 2;
-Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', ('start "ComfyUI" ' + $cmd) -WorkingDirectory $cwd`;
-  await run("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script], {env: {...process.env, COMFY_CWD: path.dirname(base)}, timeout: 30_000})
-    .catch(() => { throw new Error("CreativeField could not restart ComfyUI. Close its window and start it again to load the new nodes."); });
+  const url = new URL(origin), found = await workerProcess(url.port || "80").catch(() => undefined);
+  if (!found || !/main\.py/i.test(found.commandLine)) throw new Error("CreativeField could not restart ComfyUI. Close its window and start it again to load the new nodes.");
+  await relaunchWorker(url.origin, found).catch(() => { throw new Error("CreativeField could not restart ComfyUI. Close its window and start it again to load the new nodes."); });
 }
 
 let job: InstallJob | undefined;
@@ -399,7 +397,7 @@ export async function beginInstall(input: {capabilityId: string; workerId: strin
     if (nodesAdded) {
       current.state = "restarting";
       try {
-        await restartComfy(input.origin, folders.base!);
+        await restartComfy(input.origin);
         for (let tries = 0; tries < 60; tries++) {
           await pause(3000);
           if (await fetch(`${input.origin}/system_stats`, {signal: AbortSignal.timeout(2000)}).then(r => r.ok, () => false)) { current.state = "done"; return; }

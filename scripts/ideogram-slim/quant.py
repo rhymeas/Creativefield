@@ -1,0 +1,179 @@
+"""Fewer bits for Ideogram 4.6 light ( stage 5), with ComfyUI's own comfy_kitchen quantizers and kernels.
+
+- The reader (Qwen3 1.7B) runs its Linear layers as 6-bit grouped weights with int8 activations (QuantLinear): its rows
+  stay at cosine 0.9993 to the bf16 reader's (ideogram-lab results/s5/reader_bits.json; 4 bit 0.992, 3 bit 0.948).
+- The picture network is re-stored from Ideogram's int8 ConvRot file as 3-bit codebook weights (w3a8_int8, a format
+  ComfyUI loads natively): 9.59 GB -> 4.15 GB, text read back as well as int8 on the stage 5 set (results/s5/s5.json).
+  Each computer builds the file once from the int8 file it already has, so no derived weights are distributed.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import time
+
+import torch
+from torch import nn
+
+GROUP = 16      # weights per scale
+ROTATION = 256  # ConvRot block size (the int8 file's and the kernels' default)
+
+
+class QuantLinear(nn.Module):
+    """A Linear stored as grouped low-bit weights; runs on comfy_kitchen's W4A8/W6A8 kernel."""
+
+    def __init__(self, linear: nn.Linear, bits: int, device: torch.device):
+        super().__init__()
+        import comfy_kitchen as ck
+        w = linear.weight.data.to(device=device, dtype=torch.bfloat16)
+        q, s_rel, s_ch, corr, book = ck.quantize_w4a8_int8_weight(w, group_size=GROUP, convrot_groupsize=ROTATION,
+                                                                 codebook=bits in (3, 4), bits=bits)
+        self.out_features, self.in_features = w.shape
+        self.register_buffer("qdata", q)
+        self.register_buffer("s_rel", s_rel)
+        self.register_buffer("s_channel", s_ch)
+        self.register_buffer("codebook", book if book is not None else torch.empty(0, device=device))
+        self.register_buffer("correction", corr if corr is not None else torch.empty(0, device=device))
+        self.register_buffer("bias", linear.bias.data.to(device=device, dtype=torch.bfloat16) if linear.bias is not None
+                             else torch.empty(0, device=device))
+
+    @classmethod
+    def shell(cls, in_features: int, shapes: dict[str, tuple[torch.Size, torch.dtype]]) -> "QuantLinear":
+        """An empty QuantLinear with the buffer shapes of a saved one, filled by load_state_dict(assign=True)."""
+        self = nn.Module.__new__(cls)
+        nn.Module.__init__(self)
+        for name, (shape, dtype) in shapes.items():
+            self.register_buffer(name, torch.empty(shape, dtype=dtype, device="meta"))
+        self.out_features, self.in_features = shapes["qdata"][0][0], in_features
+        return self
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        import comfy_kitchen as ck
+        flat = x.reshape(-1, self.in_features).to(torch.bfloat16)
+        y = ck.w4a8_int8_linear(flat, self.qdata, self.s_rel, self.s_channel,
+                                codebook=self.codebook if self.codebook.numel() else None,
+                                correction=self.correction if self.correction.numel() else None,
+                                bias=self.bias if self.bias.numel() else None,
+                                group_size=GROUP, convrot_groupsize=ROTATION, out_dtype=torch.bfloat16)
+        return y.reshape(*x.shape[:-1], self.out_features)
+
+
+def quantize_linears(model: nn.Module, bits: int, device: torch.device, offload: torch.device) -> int:
+    """Swap every Linear whose input width the kernel supports; returns how many were swapped."""
+    count = 0
+    for parent in list(model.modules()):
+        for name, child in list(parent.named_children()):
+            if isinstance(child, nn.Linear) and child.in_features % ROTATION == 0:
+                setattr(parent, name, QuantLinear(child, bits, device).to(offload))
+                count += 1
+    return count
+
+
+def save_quantized(model: nn.Module, path: str, bits: int) -> None:
+    """Store a model whose Linears are QuantLinear (weights, buffers, the swapped layers' input widths). Atomic."""
+    from safetensors.torch import save_file
+
+    layers = {n: m.in_features for n, m in model.named_modules() if isinstance(m, QuantLinear)}
+    state = {k: v.detach().cpu().contiguous() for k, v in model.state_dict().items()}
+    part = path + ".part"
+    save_file(state, part, metadata={"format": "pt", "creativefield_bits": str(bits), "quant_layers": json.dumps(layers)})
+    os.replace(part, path)
+
+
+def load_quantized(model: nn.Module, path: str) -> int:
+    """Fill a model built on the meta device from save_quantized's file: QuantLinear shells take the listed Linears'
+    places, then every tensor is assigned from the file (no bf16 copy of the weights is ever made)."""
+    from safetensors import safe_open
+
+    with safe_open(path, "pt", device="cpu") as f:
+        layers = json.loads(f.metadata()["quant_layers"])
+        state = {k: f.get_tensor(k) for k in f.keys()}
+    for name, width in layers.items():
+        parent_name, _, child = name.rpartition(".")
+        parent = model.get_submodule(parent_name) if parent_name else model
+        prefix = name + "."
+        shapes = {k[len(prefix):]: (v.shape, v.dtype) for k, v in state.items() if k.startswith(prefix)}
+        setattr(parent, child, QuantLinear.shell(width, shapes))
+    missing, unexpected = model.load_state_dict(state, strict=False, assign=True)
+    if unexpected or any(not k.endswith("inv_freq") for k in missing):
+        raise RuntimeError(f"{os.path.basename(path)}: missing {missing[:3]}, unexpected {unexpected[:3]}")
+    return len(layers)
+
+
+def _layer_bits(name: str, plan: str) -> int | None:
+    """Bits for one quantized layer; None keeps it as it is.
+    w3a8: the picture network, every layer at 3 bits.
+    text_w4a8: Ideogram's 8B text model at 4 bits (s13: at 3 bits it drops edit instructions such as a material
+    change, 0 of 3; at 4 bits 3 of 3 like int8). Its word table stays int8: ComfyUI reads the model size from it."""
+    if plan == "w3a8":
+        return 3
+    if plan == "text_w4a8":
+        return None if "embed" in name else 4
+    raise ValueError(f"unknown plan {plan}")
+
+
+_FORMATS = {3: "w3a8_int8", 4: "asym_w4a8_int8", 5: "w5a8_int8", 6: "w6a8_int8"}
+
+
+def convert_text_model(src: str, dest: str) -> None:
+    """Re-store Ideogram's int8 ConvRot 8B text model (9.4 GB) at 4 bits (6.0 GB). Writes dest atomically."""
+    convert_picture_network(src, dest, "text_w4a8")
+
+
+def convert_picture_network(src: str, dest: str, plan: str = "w3a8") -> None:
+    """Re-store an int8 ConvRot file of Ideogram (picture network, or the text model with plan text_w4a8) with fewer
+    bits per layer. Writes dest atomically."""
+    import comfy_kitchen as ck  # noqa: F401  (registers torch.ops.comfy_kitchen)
+    from comfy_kitchen.tensor.int8 import _INT8_DEQUANT_DTYPE_TO_CODE
+    from safetensors import safe_open
+    from safetensors.torch import save_file
+
+    start = time.time()
+    code = _INT8_DEQUANT_DTYPE_TO_CODE[torch.bfloat16]
+    out: dict[str, torch.Tensor] = {}
+    with safe_open(src, "pt", device="cpu") as s:
+        keys = list(s.keys())
+        layers = [k[: -len(".comfy_quant")] for k in keys if k.endswith(".comfy_quant")]
+        # llm_cond_proj (bf16 in the source) at 3 bits as well: measured with the full text model (s13, copper edit
+        # 3 of 3, vacuum prompt 3 of 3), so it costs nothing visible.
+        if plan == "w3a8" and "llm_cond_proj.weight" in keys:
+            layers.append("llm_cond_proj")
+        done: set[str] = set()
+        for layer in layers:
+            bits = _layer_bits(layer, plan)
+            if bits is None:
+                continue
+            if f"{layer}.comfy_quant" in keys:
+                conf = json.loads(bytes(s.get_tensor(f"{layer}.comfy_quant").tolist()))
+                if conf.get("format") != "int8_tensorwise":
+                    continue
+                q = s.get_tensor(f"{layer}.weight").cuda()
+                scale = s.get_tensor(f"{layer}.weight_scale").cuda()
+                if conf.get("convrot"):
+                    w = torch.ops.comfy_kitchen.dequantize_int8_convrot_weight_dtype(q, scale, int(conf.get("convrot_groupsize", ROTATION)), code)
+                else:
+                    w = torch.ops.comfy_kitchen.dequantize_int8_simple_dtype(q, scale, code)
+            else:
+                w = s.get_tensor(f"{layer}.weight").cuda()
+            w = w.to(torch.bfloat16)
+            qd, s_rel, s_ch, corr, book = ck.quantize_w4a8_int8_weight(w, group_size=GROUP, convrot_groupsize=ROTATION,
+                                                                      codebook=bits in (3, 4), bits=bits)
+            if corr is not None:
+                raise RuntimeError(f"{layer}: unexpected correction tensor")
+            out[f"{layer}.weight"] = qd.cpu()
+            out[f"{layer}.weight_s_rel"] = s_rel.cpu()
+            out[f"{layer}.weight_s_channel"] = s_ch.cpu()
+            if book is not None:
+                out[f"{layer}.weight_codebook"] = book.cpu()
+            meta = {"format": _FORMATS[bits], "group_size": GROUP, "convrot_groupsize": ROTATION}
+            out[f"{layer}.comfy_quant"] = torch.tensor(list(json.dumps(meta).encode()), dtype=torch.uint8)
+            done |= {f"{layer}.weight", f"{layer}.weight_scale", f"{layer}.comfy_quant"}
+        for k in keys:
+            if k not in done and k not in out:
+                out[k] = s.get_tensor(k)
+    part = dest + ".part"
+    save_file(out, part, metadata={"format": "pt", "source": os.path.basename(src), "creativefield_plan": plan})
+    os.replace(part, dest)
+    logging.info("[CreativeField] Ideogram light: built %s (%.2f GB) in %.0f s", os.path.basename(dest),
+                 os.path.getsize(dest) / 1e9, time.time() - start)

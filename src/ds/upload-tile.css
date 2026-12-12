@@ -1,0 +1,4 @@
+/* A tall picture keeps its top in a square upload tile (Image edit's @1/@2, reference slots): a person's face, not
+   their jacket (seen 2026-12-11 with a character's views). Wide pictures crop only their sides, so they are unchanged.
+   Kept out of components.css, which is over the line limit; components.css sets no object-position, so order is free. */
+.ds-upload--tile.ds-upload--filled img, .ds-upload--tile.ds-upload--filled video { object-position: center 5%; }

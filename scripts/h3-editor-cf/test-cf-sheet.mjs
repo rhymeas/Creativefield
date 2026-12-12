@@ -1,7 +1,7 @@
 // The Film Studio's frame pictures use the app's shot sheet word for word. Run with node: node scripts/h3-editor-cf/test-cf-sheet.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { SHOT_SHEET_LOOK, referenceRole, clipSheet, sheetRequest, finishSheet, writeSheet, SHEET_DIRECTIONS, pictureWords } from "./editor/cf-sheet.js";
+import { SHOT_SHEET_LOOK, referenceRole, clipSheet, sheetRequest, finishSheet, writeSheet, SHEET_DIRECTIONS, pictureWords, onePersonOnce } from "./editor/cf-sheet.js";
 
 const app = readFileSync(new URL("../../server/cinematography.ts", import.meta.url), "utf8");
 assert.ok(app.includes('export const SHOT_SHEET_LOOK = "' + SHOT_SHEET_LOOK + '"'), "SHOT_SHEET_LOOK differs from server/cinematography.ts");
@@ -39,6 +39,23 @@ for (const head of ["References:", "**References:**", "- reference:", "## Refere
     head + " A low-angle shot through a rain-streaked car window, the driver's shoulder"].join("\n"), [{ name: "Ingrid", kind: "person" }]);
   assert.ok(!mixed.includes("car window") && mixed.includes("- Near: console") && mixed.includes("<Picture 1> gives only Ingrid's"), head);
 }
+// A pictured person without a description keeps the clothes of their picture (2026-12-11: "wearing a muted grey knit
+// sweater" replaced her yellow jacket); with a description the writer's words stay.
+const dressed = ["FILM STILL from a feature film, low.", "FRAME, near to far:", "- Middle: Person 1 seated, soft smile forming, wearing a muted grey knit sweater.", "LOOK: x"].join("\n");
+assert.ok(finishSheet(dressed, [{ name: "Person 1", kind: "person" }]).includes("- Middle: Person 1 seated, soft smile forming."));
+assert.ok(finishSheet(dressed, [{ name: "Person 1", kind: "person", description: "A woman in a grey sweater" }]).includes("wearing a muted grey knit sweater"));
+assert.ok(sheetRequest({ camera: "Low", action: "@P waits.", refs: [{ name: "P", kind: "person" }] }).includes("- P (person): looks exactly as in their reference picture; do not describe their clothes or hair."));
+assert.ok(SHEET_DIRECTIONS.includes("never name or invent garments"));
+// One person, one layer (2026-12-11: an over-the-shoulder of herself drew her twice); someone else's shoulder stays.
+const twice = ["SHOT: Medium Close-Up, Over-The-Shoulder Shot, Soft Window Rim Light; warm", "FILM STILL from a feature film, 85mm.", "FRAME, near to far:",
+  "- Near, right 35 percent | Back of Person 1's head and left shoulder: large, soft.", "- Middle, left 60 percent | Person 1's face in 3/4 profile, smiling.", "- Far | The window."].join("\n");
+const once = onePersonOnce(twice, [{ name: "Person 1", kind: "person" }]);
+assert.ok(!once.includes("Back of Person 1's head") && once.includes("- Middle, left 60 percent | Person 1's face") && once.includes("- Far | The window."));
+assert.ok(once.startsWith("SHOT: Medium Close-Up, Soft Window Rim Light; warm"));
+const other = twice.replace("Back of Person 1's head", "Back of Theo's head");
+assert.equal(onePersonOnce(other, [{ name: "Person 1", kind: "person" }, { name: "Theo", kind: "person" }]), other);
+assert.ok(!finishSheet(twice + "\nLOOK: x", [{ name: "Person 1", kind: "person" }]).includes("Back of Person 1's head"));
+assert.ok(SHEET_DIRECTIONS.includes("Every person is in the frame once"));
 // A word "reference" inside a line stays.
 assert.ok(finishSheet("FILM STILL.\nFRAME, near to far:\n- Near: a reference chart: pinned", []).includes("a reference chart: pinned"));
 assert.ok(sheetRequest({ camera: "Low", action: "Rain.", refs: [], placePicture: true }).includes("Picture 1 shows the place as it really is"));

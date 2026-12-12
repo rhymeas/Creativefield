@@ -5,7 +5,7 @@ import type { Pool } from "pg";
 import sharp from "sharp";
 import type { ApiGraph } from "../src/workflow/build";
 import type { FaceRefineMode } from "../src/capabilities/types";
-import { HEAD_MAX_FACE_PX, HEAD_MODELS, HEAD_OUTPUT_NODE, HEAD_SIDE, buildHeadPassGraph, headDetailTransfer, headPassCheck, type HeadCheck } from "./face-head-pass";
+import { HEAD_LIGHT_LOADER, HEAD_MAX_FACE_PX, HEAD_MODELS, HEAD_OUTPUT_NODE, HEAD_SIDE, buildHeadPassGraph, headDetailTransfer, headPassCheck, type HeadCheck } from "./face-head-pass";
 
 export const EYE_REFINE_SIGMAS = "0.62, 0.39, 0.16, 0";
 export const EYE_REFINE_PROMPT =
@@ -353,6 +353,7 @@ type Need = Array<[string, string, string]>;
 const EYES_NEED: Need = [["CheckpointLoaderSimple", "ckpt_name", SAM3_CHECKPOINT], ["UNETLoader", "unet_name", H3_UNET], ["CLIPLoader", "clip_name", H3_CLIP]];
 const DETECT_NEED: Need = [["CheckpointLoaderSimple", "ckpt_name", SAM3_CHECKPOINT]];
 const HEAD_NEED: Need = [["UNETLoader", "unet_name", HEAD_MODELS.unet], ["CLIPLoader", "clip_name", HEAD_MODELS.clip]];
+const HEAD_LIGHT_NEED: Need = [[HEAD_LIGHT_LOADER.node, "unet_name", HEAD_LIGHT_LOADER.unet]];
 
 async function hasModels(fetchImpl: typeof fetch, worker: WorkerRow, need: Need = EYES_NEED): Promise<boolean> {
   const base = workerBase(worker);
@@ -489,13 +490,13 @@ export async function withRefinedFaces<T>(
 
   const fetchImpl = deps.fetchImpl ?? fetch;
   /* "head": SAM searches on its worker, the model's own worker redraws each head at 2048 px (face-head-pass.ts). */
-  const head = meta.faceRefine === "head";
+  const light = meta.faceRefine === "head-light", head = meta.faceRefine === "head" || light;
   const totalBudgetMs = Math.max(15_000, Number(process.env.CREATIVEFIELD_EYE_REFINE_TIMEOUT_MS ?? (head ? 200_000 : 120_000)));
   const overallDeadline = Date.now() + totalBudgetMs;
 
   try {
     const worker = await findRefineWorker(deps.pool, deps.workspaceId, head ? undefined : deps.preferredWorkerId, fetchImpl, head ? DETECT_NEED : EYES_NEED);
-    const redrawer = head ? await findRefineWorker(deps.pool, deps.workspaceId, deps.preferredWorkerId, fetchImpl, HEAD_NEED) : worker;
+    const redrawer = head ? await findRefineWorker(deps.pool, deps.workspaceId, deps.preferredWorkerId, fetchImpl, light ? HEAD_LIGHT_NEED : HEAD_NEED) : worker;
     if (!worker || !redrawer) return { faceEyeRefine: { applied: false, reason: "no_worker" } };
     const base = workerBase(worker), redrawBase = workerBase(redrawer);
     if (!(await isWorkerIdle(fetchImpl, base)) || (redrawBase !== base && !(await isWorkerIdle(fetchImpl, redrawBase)))) {
@@ -559,7 +560,7 @@ export async function withRefinedFaces<T>(
       const refined1024 = await runSingleOutputGraph(
         fetchImpl,
         redrawBase,
-        head ? buildHeadPassGraph(roiName, prefix, baseSeed) : buildH3EyeRefineGraph(roiName, prefix, baseSeed),
+        head ? buildHeadPassGraph(roiName, prefix, baseSeed, undefined, light) : buildH3EyeRefineGraph(roiName, prefix, baseSeed),
         head ? HEAD_OUTPUT_NODE : "12",
         head ? remaining : Math.min(H3_REFINE_TIMEOUT_MS, remaining),
       );

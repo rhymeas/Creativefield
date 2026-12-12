@@ -10,6 +10,15 @@ const TASKS:Record<string,string>={i2v:"Picture to video",t2v:"Text to video",fl
 export const modelChoice=(m:Named,note?:string)=>({value:m.id,label:modelName(m.title),note,icon:<ModelMark name={modelName(m.title)} size="sm"/>});
 /** For `InlineSelect` (value/label/icon). */
 export const modelSelect=(m:Named)=>({value:m.id,label:modelName(m.title),icon:<ModelMark name={modelName(m.title)} size="sm"/>});
+/** A whole `InlineSelect` list: a model listed twice (its camera-angles pack and its editor, New view 2026-12-12) adds
+ *  what each entry does, "FLUX 3 Klein · camera angles", so no two entries read the same. */
+export function modelSelects(models:readonly Named[]){
+  const names=models.map(m=>modelName(m.title)),twice=new Set(names.filter((name,index)=>names.indexOf(name)!==index));
+  return models.map((m,index)=>{
+    const entry=modelSelect(m),{rest}=splitModelTitle(m.title);
+    return twice.has(names[index])&&rest?{...entry,label:`${names[index]} · ${rest}`}:entry;
+  });
+}
 /** For `PillMenu` items (id/label/icon). */
 export const modelItem=(m:Named)=>({id:m.id,label:modelName(m.title),icon:<ModelMark name={modelName(m.title)} size="sm"/>});
 /** A workflow as a choice: what it does as the label ("Text to video"), the model under it, the model's mark. */

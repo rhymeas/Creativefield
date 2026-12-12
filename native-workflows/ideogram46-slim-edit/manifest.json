@@ -1,0 +1,333 @@
+{
+  "schemaVersion": 2,
+  "id": "ideogram46-slim-edit",
+  "faceRefine": "head-light",
+  "version": "0.2.0",
+  "tasks": [
+    "image.edit",
+    "image.modify",
+    "image.detail-upscale",
+    "image.layers.draw"
+  ],
+  "title": "Ideogram 4.6 CreativeField edit",
+  "category": "image",
+  "editFrame": "source",
+  "mask": "crop",
+  "editPrompt": "direct",
+  "description": "Change a picture by saying what to change, with the small Ideogram 4.6: Ideogram's own text model at 4 bits and the 3-bit picture network, both built on this computer from the int8 files (they load as about 10 GB instead of 19). Pixels you did not ask to change are restored (Ideogram's snapback). Up to three reference pictures: the prompt calls the picture being edited image 1 and the references image 2 to 4. Runs on this computer in 12 steps at the chosen size.",
+  "inputs": [
+    {
+      "id": "source_image",
+      "label": "Image to edit",
+      "type": "image",
+      "required": true,
+      "binding": {
+        "node": "55",
+        "field": "image"
+      }
+    },
+    {
+      "id": "reference_image",
+      "label": "Reference image (optional)",
+      "type": "image",
+      "required": false,
+      "omitWhenMissing": true,
+      "binding": {
+        "node": "71",
+        "field": "image"
+      }
+    },
+    {
+      "id": "reference_image_2",
+      "label": "Second reference (optional)",
+      "type": "image",
+      "required": false,
+      "omitWhenMissing": true,
+      "binding": {
+        "node": "73",
+        "field": "image"
+      }
+    },
+    {
+      "id": "reference_image_3",
+      "label": "Third reference (optional)",
+      "type": "image",
+      "required": false,
+      "omitWhenMissing": true,
+      "binding": {
+        "node": "75",
+        "field": "image"
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "id": "image",
+      "label": "Edited image",
+      "type": "image",
+      "required": true
+    }
+  ],
+  "controls": [
+    {
+      "id": "megapixels",
+      "label": "Size",
+      "type": "select",
+      "options": [
+        1,
+        2,
+        4
+      ],
+      "sizeChoice": true,
+      "default": 2,
+      "binding": {
+        "node": "54",
+        "field": "resize_type.megapixels"
+      }
+    },
+    {
+      "id": "prompt",
+      "label": "Prompt",
+      "type": "string",
+      "default": "",
+      "binding": {
+        "node": "9",
+        "field": "text"
+      }
+    },
+    {
+      "id": "steps",
+      "label": "Steps",
+      "type": "integer",
+      "min": 6,
+      "max": 30,
+      "default": 12,
+      "binding": {
+        "node": "15",
+        "field": "steps"
+      }
+    },
+    {
+      "id": "seed",
+      "label": "Seed",
+      "type": "integer",
+      "min": 0,
+      "max": 2147483647,
+      "default": 42,
+      "binding": {
+        "node": "11",
+        "field": "noise_seed"
+      }
+    },
+    {
+      "id": "keep_unchanged",
+      "label": "Keep unchanged areas",
+      "type": "number",
+      "min": 0,
+      "max": 60,
+      "step": 0.5,
+      "default": 15,
+      "binding": {
+        "node": "61",
+        "field": "change_threshold"
+      }
+    },
+    {
+      "id": "refine_faces",
+      "label": "Sharpen small faces",
+      "type": "boolean",
+      "default": true,
+      "binding": {
+        "node": "90",
+        "field": "value"
+      }
+    }
+  ],
+  "presets": [],
+  "routes": [
+    {
+      "id": "local",
+      "execution": "local_comfy",
+      "provider": "comfy-local",
+      "upstreamProviders": [],
+      "implementation": "implemented",
+      "workflowId": "ideogram46-slim-edit",
+      "requirements": [
+        {
+          "id": "node:BasicGuider",
+          "kind": "node",
+          "name": "BasicGuider",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:UNETLoader",
+          "kind": "node",
+          "name": "CreativeFieldIdeogramSlimModel",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:CreativeFieldIdeogramLightText",
+          "kind": "node",
+          "name": "CreativeFieldIdeogramLightText",
+          "instructions": "Comes with CreativeField: Install adds it to ComfyUI."
+        },
+        {
+          "id": "node:CLIPTextEncode",
+          "kind": "node",
+          "name": "CLIPTextEncode",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:GetImageSize",
+          "kind": "node",
+          "name": "GetImageSize",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:Ideogram46Snapback",
+          "kind": "node",
+          "name": "Ideogram46Snapback",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:Ideogram4Scheduler",
+          "kind": "node",
+          "name": "Ideogram4Scheduler",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:KSamplerSelect",
+          "kind": "node",
+          "name": "KSamplerSelect",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:LoadImage",
+          "kind": "node",
+          "name": "LoadImage",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:PrimitiveBoolean",
+          "kind": "node",
+          "name": "PrimitiveBoolean",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:RandomNoise",
+          "kind": "node",
+          "name": "RandomNoise",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:ReferenceMultiLatent",
+          "kind": "node",
+          "name": "ReferenceMultiLatent",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:ResizeImageMaskNode",
+          "kind": "node",
+          "name": "ResizeImageMaskNode",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:SamplerCustomAdvanced",
+          "kind": "node",
+          "name": "SamplerCustomAdvanced",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:SaveImage",
+          "kind": "node",
+          "name": "SaveImage",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:VAEDecode",
+          "kind": "node",
+          "name": "VAEDecode",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:VAELoader",
+          "kind": "node",
+          "name": "VAELoader",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "model:flux2-vae",
+          "kind": "model",
+          "name": "flux2-vae.safetensors",
+          "location": "vae",
+          "bytes": 336211292,
+          "source": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy",
+          "sourceRevision": "d93b2476272e07ca999f8931ed950b7d8691c2ac",
+          "instructions": "Install flux2-vae.safetensors into ComfyUI models/vae."
+        },
+        {
+          "id": "model:ideogram46-int8",
+          "kind": "model",
+          "name": "ideogram_4.6_int8_convrot.safetensors",
+          "location": "diffusion_models",
+          "bytes": 9588217306,
+          "source": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy",
+          "sourceRevision": "d93b2476272e07ca999f8931ed950b7d8691c2ac",
+          "instructions": "Install ideogram_4.6_int8_convrot.safetensors into ComfyUI models/diffusion_models."
+        },
+        {
+          "id": "model:qwen3vl-8b-int8",
+          "kind": "model",
+          "name": "qwen3vl_8b_int8_convrot.safetensors",
+          "location": "text_encoders",
+          "bytes": 9350798360,
+          "source": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy",
+          "sourceRevision": "d93b2476272e07ca999f8931ed950b7d8691c2ac",
+          "instructions": "Install qwen3vl_8b_int8_convrot.safetensors into ComfyUI models/text_encoders."
+        }
+      ],
+      "evidence": [
+        "2026-12-11: ideogram46-edit with the 8B reader, Magic Prompt and its LoRA replaced by CreativeFieldIdeogramSlimText and the int8 loader by CreativeFieldIdeogramSlimModel (3-bit re-store, scripts/ideogram-slim,); the edited picture still enters through ReferenceMultiLatent, the snapback is unchanged.",
+        "2026-12-11 stage 6 (ideogram-lab experiments/s6_edit_reader.py, results/s6): the q1.7s adapter could not follow edit instructions (with 'remove the person' the 3-bit network removed her when the 8B reader read the prompt and redrew her with the small reader, 4/4 each). Adapter q1.7e = q1.7s trained 3000 more steps on 5.8k edit instructions (incl. CreativeField's own Decompose, remove, extend and head prompts) plus 6k replayed description captions, against ComfyUI's Qwen3-VL 8B int8 rows: held-out cosine on edit prompts 0.883 -> 0.986, on descriptions 0.980 -> 0.980. 7 edit cases x 2 seeds: q1.7e behaves as the full route (person and chopsticks removed, text changed, colour, replace); lettering 10/10 clean as before (results/s6/check).",
+        "2026-12-11 stage 7 (ideogram-lab experiments/s7_text_reader.py, results/s7): q1.7e spelled 'PLAIN COMFYUI TEST' as PLAAN 3 of 4 on the 3-bit network (right with the 8B reader). Adapter q1.7t = q1.7e trained 1000 more steps on 4k quoted-text prompts with a wide word mix (made-up words, rare letter pairs; PLAIN and COMFYUI held out) plus 1.2k replayed edit and description prompts: held-out cosine text 0.948 -> 0.976, edits 0.984 -> 0.983, descriptions 0.983 -> 0.980. Read back by Qwen3-VL-2B: PLAIN 4/4 (was 1/4), 12 unseen phrases 24/24 (was 22/24); removal, replace, colour and look edits unchanged (results/s7/check/sheet.jpg).",
+        "2026-12-12: the small reader (q1.7t) replaced by Ideogram's own 8B text model re-stored at 4 bits (CreativeFieldIdeogramLightText + CLIPTextEncode, built once from qwen3vl_8b_int8_convrot.safetensors, 6.0 GB). The 1.7B reader drew the AURA vacuum prompt as another object 0 of 3 and dropped material edits 0 of 3; the 4-bit 8B got both 3 of 3, peak 6.4 GB on a card limited to 8 GB (ideogram-lab experiments/s13_text_bits.py, results/s13, s9).",
+        "2026-12-12: benchmarked against ideogram46-create/-edit (same seed, paired bootstrap 95 % CI): 239 PartiPrompts CLIPScore -0.22 [-0.48, 0.04], PickScore -0.01 [-0.07, 0.05], blind Qwen3-VL judge 12/12/215 ties, exact lettering 61.4 vs 63.6 % [-9.1, 4.5]; 165 GEdit-Bench EN edits overall -0.03 [-0.27, 0.22] on 0-10. Report and nodes: huggingface.co/rhymeas/creativefield-light-for-ideogram46."
+      ]
+    }
+  ],
+  "coverage": {
+    "local": "implemented",
+    "hosted": "planned"
+  },
+  "licenses": {
+    "software": "Workflow: Comfy-Org workflow_templates (MIT), image_ideogram_4_6_*.json at 3e8383770ee8e4e7fb0665a7184e149f78fb7a5c. ComfyUI core: GPL-3.0. Ideogram 4.6 reference code (github.com/ideogram-oss/ideogram4.6): Apache-2.0.",
+    "weights": [
+      {
+        "name": "Ideogram 4.6 dev int8, Qwen3-VL 8B int8 encoder, Ideogram 4.6 magic prompt LoRA, FLUX 2 VAE, Qwen3 1.7B base and CreativeField's slim reader adapter (in place of the Qwen3-VL 8B encoder and Magic Prompt)",
+        "license": "Ideogram 4.6 Non-Commercial license (model_licenses/LICENSE-IDEOGRAM-4-6-NON-COMMERCIAL): non-commercial use, commercial use only under US$1M total annual revenue; offering the model as an API or hosting service is not covered. Also governs use of generated images. Qwen3-VL 8B (Comfy-Org/Qwen3-VL): Apache-2.0. Qwen3 1.7B: Apache-2.0. The adapter is trained on Ideogram 4.6 dev's own reader outputs and is treated under the Ideogram 4.6 license.",
+        "source": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy"
+      }
+    ]
+  },
+  "sources": [
+    {
+      "url": "https://github.com/Comfy-Org/workflow_templates/blob/3e8383770ee8e4e7fb0665a7184e149f78fb7a5c/templates/image_ideogram_4_6_image_edit.json",
+      "observedAt": "2026-12-09",
+      "kind": "implementation"
+    },
+    {
+      "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy",
+      "observedAt": "2026-12-09",
+      "kind": "documentation"
+    },
+    {
+      "url": "https://huggingface.co/Qwen",
+      "observedAt": "2026-12-11",
+      "kind": "documentation"
+    }
+  ],
+  "tickets": [],
+  "audioPolicies": [
+    "mute"
+  ]
+}

@@ -55,6 +55,7 @@
     { "name": "creativefield_h3_engine", "path": "scripts/h3-engine", "provides": ["CreativeFieldH3Engine"] },
     { "name": "creativefield_nag_h3", "path": "scripts/nag-h3", "provides": ["CreativeFieldNAGH3"] },
     { "name": "creativefield_pp_refine", "path": "scripts/pp-refine", "provides": ["CreativeFieldPPRefineSampler"] },
-    { "name": "creativefield_openjutsu_track_roles", "path": "scripts/openjutsu-track-roles", "provides": ["CreativeFieldOpenJutsuResolveRoles"] }
+    { "name": "creativefield_openjutsu_track_roles", "path": "scripts/openjutsu-track-roles", "provides": ["CreativeFieldOpenJutsuResolveRoles"] },
+    { "name": "creativefield_ideogram_slim", "path": "scripts/ideogram-slim", "provides": ["CreativeFieldIdeogramSlimText", "CreativeFieldIdeogramSlimModel", "CreativeFieldIdeogramLightText"], "folders": ["ideogram_slim"] }
   ]
 }

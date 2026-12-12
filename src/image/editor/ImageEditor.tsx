@@ -62,14 +62,14 @@ import {drawAnnotationFrames,prepareOverlay} from "./stage-overlay";import {clea
 import type {PreservationRecord} from "../../capabilities/edit-preservation";
 import {PrecisionReview,type PrecisionResult} from "./PrecisionReview";
 import {cancelReferenceEdit,finishReferenceEdit,openIterationStack,referenceEditFor} from "./canvas-return";
-import {BLANKS,BRUSH_STYLES,COLORS,SHORTCUT_GROUPS,type BrushStyle} from "./editor-presets";import {BackgroundRow,ChannelRows} from "./LayerPanelRows";import {bucketFill} from "./fill-bucket";import {ownsKeyboard,railTools,toolKeys,SELECT_TOOLS,type Tool} from "./editor-tools";
+import {BLANKS,BRUSH_STYLES,COLORS,SHORTCUT_GROUPS,type BrushStyle} from "./editor-presets";import {BackgroundRow,ChannelRows} from "./LayerPanelRows";import {bucketFill} from "./fill-bucket";import {ownsKeyboard,railTools,toolKeys,SELECT_TOOLS,type Tool} from "./editor-tools";import {canvasPng} from "../fast-png";
 /** A document as the crop geometry sees it. */
 const dims = (d: Doc) => ({ w: d.width, h: d.height });
 
 /** The ComfyUI inpaint workflow, offered only when its route is implemented and a worker is ready. */
 export type InpaintRoute = { manifest: CapabilityManifestV2; workerId: string; routeId: string };
 const floor8 = (n: number) => Math.max(8, Math.floor(n / 8) * 8);
-const toPng = (canvas: HTMLCanvasElement) => new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("The image could not be exported."))), "image/png"));
+const toPng = canvasPng; // about 0.15 s for a photo instead of the browser's 1.1 s (src/image/fast-png.ts)
 
 const shortEditModelName=(title:string)=>title
   .replace(/^Qwen Image 2\.1 guided edit$/i,"Qwen Edit")
@@ -1509,7 +1509,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
   const recolorLayerOklab = () => { if (doc && layer) replaceLayerPixels(recolorLayer(doc, layer, colors.fg), "oklab", "Recoloured with OKLab (highlights preserved)"); };
   const makeLayerSeamlessTile = () => { if (doc && layer) replaceLayerPixels(seamlessTileLayer(doc, layer), "tile", "Converted layer into a seamless tile"); };
 
-  const {cutOutSubject,decomposeLayers}=useLayerSplitActions({doc,layer,liveDoc,alive,workspaceId:workspace.id,segment,edges,draw,matte,precision,remove,call,locked:!!aiBusy||!canEdit||!authorized,uploadPng,runAndWait,setAiBusy,clearOverlay:()=>setModifyOverlay(null),setHist,clearThumbs:()=>thumbs.current.clear(),refreshBitmaps,toast});
+  const {cutOutSubject,decomposeLayers,prepareDecompose}=useLayerSplitActions({doc,layer,liveDoc,alive,workspaceId:workspace.id,segment,edges,draw,matte,precision,remove,call,locked:!!aiBusy||!canEdit||!authorized,uploadPng,runAndWait,setAiBusy,clearOverlay:()=>setModifyOverlay(null),setHist,clearThumbs:()=>thumbs.current.clear(),refreshBitmaps,toast});
 
   /** Zoom as Photoshop shows it: 100% means one picture pixel per screen pixel. */
   const fitScale = () => {
@@ -2569,7 +2569,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
                 <DockPanel key={id} {...drag}
                   title={<DockTabs label="Layers panel" tabs={[{ id: "layers", label: "Layers" }, { id: "channels", label: "Channels" }]} value={panelTab} onChange={setPanelTab} />}
                   end={
-                <MenuButton label="Layers menu" icon={<MenuIcon size={18} />} items={[
+                <MenuButton label="Layers menu" icon={<MenuIcon size={18} />} onIntent={prepareDecompose} items={[
                   { id: "image", label: "Add image…", onSelect: () => setPicker(true) },
                   ...(upscale||detailUpscale?[{id:"upscale-image",label:"Upscale image 2×",onSelect:()=>void upscaleEditor("image")},...(layer?[{id:"upscale-layer",label:"Upscale selected layer 2×",onSelect:()=>void upscaleEditor("layer")}]:[])]:[]),
                   ...(layer&&layer.kind!=="adjust"&&canEdit&&authorized&&!aiBusy?[{id:"recolor-oklab",label:doc.selection?"Recolour selection (OKLab)":"Recolour layer (OKLab)",onSelect:()=>recolorLayerOklab()},{id:"seamless-tile",label:"Make seamless tile",onSelect:()=>makeLayerSeamlessTile()}]:[]),

@@ -18,6 +18,7 @@ import {restylePresentation,transformCandidates} from "../transform-video-state"
 import {videoImagePorts,videoRunBody} from "../video-request";
 import {inputsOf,isBlock,isMedia,type BlockItem,type BlockType,type Board,type MediaItem,type MediaKind} from "./board";
 import {TURN_NOTE} from "./turnaround";
+import {FOUR_K,fourKDrawSize} from "./four-k";
 
 type Manifest=CapabilityManifestV2;
 export type ExtractTab="color"|"material";
@@ -143,7 +144,11 @@ export function blockModels(task:BlockTask,ready:readonly Manifest[],inputs:read
   /* Key frames send one clip per pair of pictures, so a first-and-last model needs only two picture inputs. */
   const pictures=inputs.filter(item=>item.kind==="image").length,needed=task==="video.first-last"?Math.min(pictures,2):pictures;
   /* The router's list (a trial pack first, CREATIVEFIELD_IMAGE_TRIAL), then packs whose own manifest role names this task (a model this computer adds). */
-  const routed=taskPacks(task,ready),order=[...routed,...roleCandidates("create",task,ready).map(m=>m.id).filter(id=>!routed.includes(id))],fits=(m:Manifest)=>imagePorts(m).length>=needed;
+  /* New view from a picture (user 2026-12-12: "open it up ... other models if the user wants to (e.g. multi view)"): the
+     views models first as before, then the camera-angle packs (their own presets) and every other image editor (told the
+     camera moves, view-set.ts). The default stays the first. */
+  const widened=task==="image.views"?[...taskPacks("image.angles",ready),...taskPacks("image.edit",ready),...taskPacks("image.combine",ready),...taskPacks("image.modify",ready)]:[];
+  const routed=[...new Set([...taskPacks(task,ready),...widened])],order=[...routed,...roleCandidates("create",task,ready).map(m=>m.id).filter(id=>!routed.includes(id))],fits=(m:Manifest)=>imagePorts(m).length>=needed;
   const candidates=ready.filter(m=>order.includes(m.id)&&fits(m)).sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));
   const first=routeTask(task,candidates)?.pack;
   return first?[first,...candidates.filter(m=>m.id!==first.id)]:candidates;
@@ -286,10 +291,11 @@ export const segmentPrompt=(block:Pick<BlockItem,"prompt"|"params">,index:number
 /** New view of a 3D card: the angles it is rendered from (Studio's True angles views), four by default. */
 export const MODEL_VIEW_SETS:Record<string,readonly string[]>={four:["left-45","right-45","high","low"],eight:["high-left","high","high-right","left-45","right-45","low-left","low","low-right"]};
 
-/** A size in megapixels named in K (1 MP is about 1K, 4 MP 2K), with a word at either end of the model's range. */
-export function sizeLabel(megapixels:number,choices:readonly number[]){
+/** A size in megapixels named in K (1 MP is about 1K, 4 MP 2K), with a word at either end of the model's range.
+ *  `beyond`: a larger choice follows (4K), so the model's largest is not the most detail. */
+export function sizeLabel(megapixels:number,choices:readonly number[],beyond=false){
   const k=Math.round(Math.sqrt(megapixels)*10)/10,low=Math.min(...choices),high=Math.max(...choices);
-  return `${k}K${megapixels===low&&low!==high?" · fastest":megapixels===high&&low!==high?" · most detail, slower":""}`;
+  return `${k}K${megapixels===low&&low!==high?" · fastest":megapixels===high&&low!==high&&!beyond?" · most detail, slower":""}`;
 }
 /** Smart Dropper (key Y): copy the style, colours or setting of one picture onto another, with no prompt. */
 export type DropperAspect="style"|"colors"|"environment";
@@ -352,7 +358,9 @@ export function blockInputs(manifest:Manifest,inputs:readonly MediaItem[]){
 /** A `/runs` body as the blocks send it. */
 export type RunBody={projectId:string;workerId:string;idempotencyKey:string;capabilityId:string;threadId:string;inputs:Record<string,string>;controls:Record<string,unknown>;[key:string]:unknown};
 export function blockRunBodies(block:BlockItem,inputs:readonly MediaItem[],manifest:Manifest,catalogue:Manifest[],scope:RunScope):RunBody[]{
-  const task=blockTask(block,inputs),quick=Object.fromEntries(blockControls(manifest).map(c=>[c.id,block.params[c.id]??(block.block==="view"?controlDefault(block,c):undefined)]).filter(entry=>entry[1]!==undefined));
+  /* Resolution 4K draws at the model's largest size; the board enlarges the result afterwards (four-k.ts). */
+  const chosen=(c:Control)=>{const value=block.params[c.id]??(block.block==="view"?controlDefault(block,c):undefined);return c.id==="megapixels"&&value===FOUR_K?fourKDrawSize(c):value;};
+  const task=blockTask(block,inputs),quick=Object.fromEntries(blockControls(manifest).map(c=>[c.id,chosen(c)]).filter(entry=>entry[1]!==undefined));
   const wired=blockInputs(manifest,inputs),seedOf=(index:number)=>(scope.seed+index)%2147483647;
   const key=(index:number,count:number)=>count>1?`${scope.idempotencyKey}-${index+1}`:scope.idempotencyKey;
   const withThread=<T extends object>(body:T)=>({...body,threadId:scope.threadId});

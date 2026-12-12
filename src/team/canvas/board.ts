@@ -21,7 +21,8 @@ export type DropRecord={source:string;part:string;mask:string;/** Sent, its stit
   /** The edit got no mask: only the part is stitched back (PreparedDrop.strict). */strict?:boolean};
 export type BlockItem=Box&{kind:"block";block:BlockType;prompt:string;/** The block's own choices (tab, view, length…), by control id. */params:Record<string,string|number|boolean>;/** A model the person picked; otherwise the task's first ready one. */model?:string;/** Runs this block sent, oldest first. */runs:string[];/** A name for a run's result (Extract › Material: the material it shows), by run id. */labels?:Record<string,string>;
   /** Clips to join into one, in order (Key frames with 3-4 pictures, Continue): each part is a run id or "asset:<id>";
-   *  steps are the join runs sent so far, step i joining everything up to part i+1. */chain?:{parts:string[];steps:string[]}};
+   *  steps are the join runs sent so far, step i joining everything up to part i+1. */chain?:{parts:string[];steps:string[]};
+  /** Runs sent at Resolution 4K whose pictures still go through the upscaler (four-k.ts), by run id. */fourK?:string[]};
 /** A post-it: its words and its paper colour (DS NOTE_COLORS; yellow when unset). */
 export type NoteItem=Box&{kind:"note";text:string;color?:"yellow"|"peach"|"mint"|"sky"|"paper"};
 /** Free text on the board (key T): a title or a label, no paper behind it. */

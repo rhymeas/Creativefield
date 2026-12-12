@@ -74,3 +74,22 @@ if __name__ == "__main__":
         if name.startswith("test_"):
             test()
             print("ok", name)
+
+
+def test_warm_starts_the_helper_and_reads_a_blank_picture_that_is_nobodys():
+    folder = tempfile.mkdtemp()
+    command, log = stand_in(folder)
+    words = concepts.Concepts(folder, command=command)
+    assert words.warm() == "ready"
+    assert words.warm() == "ready"  # already running: nothing is sent again
+    words.ask(b"picture-a", ["person"])
+    sent = [line.split()[0] for line in open(log)]
+    assert sent == ["encode", "encode", "text"]
+    words._stop("test end")
+
+
+def test_the_blank_picture_is_a_valid_png():
+    from PIL import Image
+    import io
+    picture = Image.open(io.BytesIO(concepts.blank_png(8)))
+    assert picture.size == (8, 8) and picture.getpixel((3, 3)) == (128, 128, 128)

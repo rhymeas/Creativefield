@@ -8,6 +8,7 @@ import {canSplit,layerBlocks,layerRunner,readyBlockPacks,usesWordSearch,type Lay
 import {takeCompare} from "../../image/layer-block-choice";
 import {compareSplit} from "./decompose-compare";
 import {conceptAsker} from "../../image/concepts-client";
+import {quickEditor} from "../../image/quick-edit-client";
 import {canvasToPngFile,decomposeImageToCanvases} from "../../image/layer-decompose-dom";
 import {makeSeamlessTile} from "../../image/seamless-tile";
 import {waitForRun} from "./subject";
@@ -160,7 +161,7 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
   async function viewsFromClip(block:BlockItem,inputs:readonly MediaItem[]){
     const clip=inputs.find(item=>item.kind==="video")!;
     const times=viewTimes(await clipSeconds(assetUrl(workspaceId,clip.assetId)));
-    own(block.id,await clipViews({clip,times,context:viewContext()}));
+    own(block.id,await clipViews({clip,times,context:viewContext(),model:block.model}));
   }
   /** After a block's clips are sent: remember what to join (Continue joins the source clip first). */
   function startChain(block:BlockItem,parts:string[],labels:Record<string,string>={}){
@@ -235,7 +236,7 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
         const failed=await compareSplit({block:compare,blocks:splitBlocks,candidates,
           split:async(blocks:LayerBlocks<{manifest:Manifest;workerId:string}>,polish)=>{
             const words=compare!=="objects"&&usesWordSearch()?conceptAsker(workspaceId,blocks.objects?.workerId):undefined;
-            const models=layerRunner({blocks,runAndWait,workspaceId,call,concepts:words});
+            const models=layerRunner({blocks,runAndWait,workspaceId,call,concepts:words,quick:quickEditor(workspaceId,blocks.objects?.workerId)});
             if(!models)throw new Error("This model cannot split a picture.");
             return decomposeImageToCanvases(flat,{...models,uploadPng,loadRgba},{objects:false,sourceId:owner.assetId,polish});
           },
@@ -247,7 +248,8 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
         if(failed.length)onError(`These models did not finish the comparison: ${failed.join(", ")}.`);
         return;
       }
-      const models=layerRunner({blocks:splitBlocks,runAndWait,workspaceId,call,concepts:usesWordSearch()?conceptAsker(workspaceId,splitBlocks.objects?.workerId):undefined});
+      const models=layerRunner({blocks:splitBlocks,runAndWait,workspaceId,call,concepts:usesWordSearch()?conceptAsker(workspaceId,splitBlocks.objects?.workerId):undefined,
+        quick:quickEditor(workspaceId,splitBlocks.objects?.workerId)});
       if(!models)return;
       const out=await decomposeImageToCanvases(flat,{...models,uploadPng,loadRgba},
         {objects:false,sourceId:owner.assetId}); /* The board gets the plate, the foreground and the text: no object edges, names or completions. */

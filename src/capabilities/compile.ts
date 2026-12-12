@@ -1,6 +1,6 @@
 import { secondsToWanFrames, type ApiGraph } from "../workflow/build";
 import { styleLoraFile, styleLoraPrefix } from "./style-lora";
-import type { CapabilityBundle, Invocation } from "./types";
+import type { Binding, CapabilityBundle, Invocation } from "./types";
 import { assertCloudGraphPolicy, assertLocalGraphPolicy, assertRoutePolicy, localWorkflowClasses } from "./policy";
 import {applyGraphBuilder} from "./graph-builders";
 import {replacesH3HiresFinish} from "./image-graph-builders";
@@ -18,6 +18,13 @@ import {applySaid} from "./prompt-interpreter";
 import {isOpenJutsuAdvanced,OPENJUTSU_SCENE_GUIDE,prepareOpenJutsuAdvancedCharacters} from "./openjutsu-advanced";
 import {addOpenJutsuUserInstruction,experimentalOpenJutsuRoles} from "./openjutsu-user-instruction";
 import {addOpenJutsuSceneGuide} from "./openjutsu-scene-guide";
+
+/** A number bound with min / max / scale (types.ts Binding): clamped, then scaled. Other values pass unchanged. */
+export function shapeBound(value: unknown, binding: Pick<Binding, "min" | "max" | "scale">): unknown {
+  if (typeof value !== "number" || (binding.min === undefined && binding.max === undefined && binding.scale === undefined)) return value;
+  const clamped = Math.min(binding.max ?? Infinity, Math.max(binding.min ?? -Infinity, value));
+  return binding.scale === undefined ? clamped : clamped * binding.scale;
+}
 
 /** Compiles only server-owned templates. Asset filenames must have been resolved by
  * the server after workspace ownership checks, never supplied as browser paths. */
@@ -98,10 +105,10 @@ export function compileLocal(bundle: CapabilityBundle, invocation: Invocation,op
     /* Seconds of the source to load: the loader's own frame rate (force_rate) times the seconds, as its frame cap. */
     if (binding.transform === "seconds_to_loader_frames") value = Math.max(1, Math.round(Number(value) * Number(graph[binding.node].inputs.force_rate || 24)));
     if (!manifest.mediaContract && (control.id === "negative" || control.id === "motion_prompt") && typeof value === "string" && !value.trim()) continue;
-    graph[binding.node].inputs[binding.field] = value;
+    graph[binding.node].inputs[binding.field] = shapeBound(value, binding);
     for (const also of control.alsoBindings ?? []) {
       if (!graph[also.node] || !(also.field in graph[also.node].inputs)) throw new Error(`Unbound control: ${control.id}`);
-      graph[also.node].inputs[also.field] = value;
+      graph[also.node].inputs[also.field] = shapeBound(value, also);
     }
   }
   applyFluxEditCanvas(graph, values, manifest.controls, invocation.sourceSize);

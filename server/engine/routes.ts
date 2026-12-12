@@ -13,7 +13,7 @@ import {comfyPython, sources} from "../model-install";
 import {pickTier, scanHardware} from "./hardware";
 import {engineArgs, enginePaths, failure, installEngine, readPointer, removeQuietly, runtimePython, TOTAL_MS, torchTarget, type EngineState, type EngineStep} from "./install";
 import {loadEngineManifest, loadModelCatalog} from "./manifest";
-import {syncOwnPacks, type SyncTarget} from "./own-packs";
+import {rememberedPackFolders, syncOwnPacks, type SyncTarget} from "./own-packs";
 import {updateOffer} from "./pointer";
 import {canGoBack, engineRestartNeeded, rollbackEngine, rollbackRunning, rollbackState, switchAfterUpdate} from "./rollback";
 import {chooseStarterPacks, continueFirstSetup, firstSetup} from "./first-setup";
@@ -51,6 +51,12 @@ export function ownPackTargets(root = engineRoot()): SyncTarget[] {
     if (engineHomes.has(path.resolve(install.home).toLowerCase())) continue;
     const customNodes = path.join(install.home, "custom_nodes"), python = install.kind === "portable" ? install.python : comfyPython(install.home);
     targets.push({customNodes, engine: false, ...(python ? {python: {python}} : {})});
+  }
+  /* A ComfyUI the person runs themselves, where a tool's Install placed one of our packs. */
+  const listed = new Set(targets.map(target => path.resolve(target.customNodes).toLowerCase()));
+  for (const folder of rememberedPackFolders()) {
+    if (listed.has(path.resolve(folder.customNodes).toLowerCase())) continue;
+    targets.push({customNodes: folder.customNodes, engine: false, ...(folder.python ? {python: {python: folder.python}} : {})});
   }
   return targets;
 }

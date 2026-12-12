@@ -18,6 +18,8 @@ MARK = "CreativeField:"     # "# CreativeField: ..." in Python, "// CreativeFiel
 # (file, name, upstream text, replacement). The replacement carries MARK so a second run sees it.
 # Earlier versions of a hook's marked line, swapped for the current one on an editor that already has them.
 UPGRADES = {
+    # Its first form read titleOf(folder), which only knows the editor's own titles, not the app's project name.
+    "export file name from the project title": ['  $("exporterName").value = (titleOf(state.folder) || "").replace(/[\/:*?"<>|]+/g, " ").trim() || state.folder;  // CreativeField: the project title\n'],
     # A final from its draft is cut to what the cut shows and fitted to the card (cf_fromdraft.route); only a fresh final
     # is refused (user 2026-11-30: a trimmed, nested clip was refused).
     "a final too long for the GPU is refused": ['    if quality == "final":\n'
@@ -120,6 +122,12 @@ HOOKS = [
      '        typeof sound[key] === "number" ? sound[key] : 0, [0, Math.min(10, sound.frames / FPS)], 0, (v) => (live()[key] = v))];\n'
      '    }),\n'
      "    lane,\n    hint,\n  ]));\n}\n"),
+    # 2026-12-11, Film Studio promo take: Export suggested the project's folder id (cf-cd5df0e2-57e0-...) as the file
+    # name; the project's own title, as the Projects picker shows it (the app passes it as cf_name), is the name
+    # people expect.
+    ("editor/editor.js", "export file name from the project title",
+     '  $("exporterName").value = state.folder;\n',
+     '  $("exporterName").value = ($("projectName")?.textContent || "").replace(/[\/:*?"<>|]+/g, " ").trim() || state.folder;  // CreativeField: the project title, as the picker shows it\n'),
     ("editor/editor.js", "echo slider",
      '        typeof sound[key] === "number" ? sound[key] : 0, [0, Math.min(10, sound.frames / FPS)], 0, (v) => (live()[key] = v))];\n    }),\n    lane,\n',
      '        typeof sound[key] === "number" ? sound[key] : 0, [0, Math.min(10, sound.frames / FPS)], 0, (v) => (live()[key] = v))];\n    }),\n    ...(() => {  // CreativeField: echo fade-out (user 2026-11-29); the repeats follow echo_delay, one beat keeps them in time\n      const title = document.createElement("label");\n      title.className = "field";\n      const text = document.createElement("span");\n      text.textContent = "Echo out, seconds";\n      title.append(text);\n      return [title, strengthSlider("Sound echo_out", sound.name + " echo out",\n        typeof sound.echo_out === "number" ? sound.echo_out : 0, [0, 8], 0, (v) => (live().echo_out = v))];\n    })(),\n    lane,\n'),

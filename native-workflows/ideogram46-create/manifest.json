@@ -90,14 +90,25 @@
       "options": [
         1,
         2,
-        4
+        4,
+        12
       ],
       "sizeChoice": true,
       "default": 2,
       "binding": {
         "node": "16",
-        "field": "megapixels"
-      }
+        "field": "megapixels",
+        "max": 4
+      },
+      "alsoBindings": [
+        {
+          "node": "30",
+          "field": "megapixels",
+          "min": 4,
+          "scale": 1.048576
+        }
+      ],
+      "nativeFourK": true
     },
     {
       "id": "improve_prompt",

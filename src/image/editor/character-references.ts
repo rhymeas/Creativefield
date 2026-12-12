@@ -26,9 +26,11 @@ export function characterEditBindings(record:CharacterRecord,manifest:Capability
   if(record.projectId!==projectId)throw new Error("Choose a character from this project.");
   const references=[...record.referencePack.references].sort((a,b)=>a.ordinal-b.ordinal);
   if(record.referencePack.version!==1||!record.elementId||!references.length)throw new Error("This character has no usable reference pack.");
-  if(references.length>3)throw new Error("This edit supports up to three reference images. Choose a character with a smaller reference pack.");
   if(new Set(references.map(ref=>ref.assetId)).size!==references.length||references.some((ref,index)=>ref.ordinal!==index))throw new Error("This character's reference order is invalid.");
-  return Object.fromEntries(references.map((reference,index)=>{
+  /* A character may keep up to sixteen pictures; this edit takes three. It uses the first three in the pack's own order
+     (the first is the main picture) instead of refusing: refusing left "Create character images" a dead end for any
+     character made from four views (seen 2026-12-11). */
+  return Object.fromEntries(references.slice(0,3).map((reference,index)=>{
     const id=index===0?"reference_image":`reference_image_${index+1}`,port=manifest.inputs.find(port=>port.id===id);
     if(!port)throw new Error("The selected workflow cannot use this character's full reference pack.");
     if(reference.assetProjectId!==null&&reference.assetProjectId!==projectId)throw new Error("A character reference belongs to another project.");

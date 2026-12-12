@@ -100,18 +100,19 @@ export type Views3D={renders:Array<{assetId:string;label:string}>;runs:Array<{id
  *  rigid things (a lamp). "turnaround" (people): Grey-block to video follows the clay orbit with the picture's person;
  *  on a lamp it kept a frontal view and turned the shade see-through, so it is the person route only. */
 export type ViewsMethod="repaint"|"turnaround";
-export function views3DRoute(context:Pick<PipelineContext,"ready"|"workers">,picture:boolean,method:ViewsMethod="repaint"){
+/** `picked`: the model the New view card has chosen (its picker), else the first ready one. */
+export function views3DRoute(context:Pick<PipelineContext,"ready"|"workers">,picture:boolean,method:ViewsMethod="repaint",picked?:string){
   if(!picture)return undefined;
   if(method==="turnaround"){const turn=turnModel(context.ready),turnWorker=turn?composerReadyWorker(turn,context.workers):"";
     return turn&&turnWorker?{kind:"turnaround" as const,model:turn,workerId:turnWorker}:undefined;}
-  const painter=blockModel("model.views",context.ready,[]),workerId=painter?composerReadyWorker(painter,context.workers):"";
+  const painter=blockModel("model.views",context.ready,[],picked),workerId=painter?composerReadyWorker(painter,context.workers):"";
   return painter&&workerId?{kind:"repaint" as const,model:painter,workerId}:undefined;
 }
 export async function viewsFrom3D({modelUrl,pictureId,viewSet="four",method="repaint",block,context}:{modelUrl:string;pictureId?:string;viewSet?:string;
   method?:ViewsMethod;block?:BlockItem;context:PipelineContext}):Promise<Views3D>{
   const [{renderOrbitViews},{TRUE_VIEWS,PAINT_NOTE}]=await Promise.all([import("../../image/orbit-render"),import("../../image/true-angles")]);
   const ids=MODEL_VIEW_SETS[viewSet]??MODEL_VIEW_SETS.four,views=TRUE_VIEWS.filter(view=>ids.includes(view.id));
-  const route=views3DRoute(context,!!pictureId,method);
+  const route=views3DRoute(context,!!pictureId,method,block?.model);
   const scope=(workerId:string,index=0)=>({projectId:context.projectId,workerId,idempotencyKey:crypto.randomUUID(),threadId:context.threadId??"",seed:Math.floor(Math.random()*2147483647)+index});
   const post=async(body:{threadId?:string})=>(await postRun(context.call,context.workspaceId,context.threadId?body:{...body,threadId:undefined})).id;
   if(route?.kind==="turnaround"&&pictureId){

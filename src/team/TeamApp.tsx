@@ -726,7 +726,9 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   const page=(children:ReactNode,layout?:"fill"|"workspace",hero?:HeroKind)=>(
     <div className="cf-team__body">
       <section className={`cf-team__content ds-page${layout?` ds-page--${layout}`:""}`}>
-        {hero&&<div className="cf-team__pagehero"><ToolHero kind={hero}/></div>}
+        {/* Compact (rule 55): this banner sits above the panel, not beside it, so at full height it pushed the Scenes
+            panel and its buttons below a 900 px window. */}
+        {hero&&<div className="cf-team__pagehero"><ToolHero kind={hero} compact/></div>}
         {children}
       </section>
     </div>

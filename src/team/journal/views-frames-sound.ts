@@ -13,6 +13,9 @@ export const VIEWS_FRAMES_SOUND: JournalPost = {
   lead: "0.4.9 is a day of making the canvas answer faster and do more with what is already on it: New view turns the camera round a product in four directions at once, a paused clip feeds its frame into any picture block, a placeholder appears the moment you press, and clips get their own sound effects, made on your own computer.",
   thumb: m("thumb.webp"),
   blocks: [
+    // Source: the promo takes of 11 December 2026, project "Layers film": New view (MiniMax H3 Image, four runs, 151 s),
+    // Modify on a paused frame (Ideogram 4.6 image edit, 28 s; paused at 2.99 s, once she sits back: halfway down her knees overlap and read as crossed legs) and Clip SFX (HunyuanVideo-Foley, 27 s), all local.
+    {kind: "figure", wide: true, src: m("film.webp"), video: m("film.mp4"), film: true, alt: "The Views, frames and sound film: New view turns a picture of a woman in a yellow jacket into four views, front, side, back and the other side; her walk to an armchair is paused once she has sat down and Modify turns that frame into night with one table lamp on; Clip SFX gives the walk footsteps and a creaking chair, and the clip plays with its new sound", caption: "Three real runs on this computer, one after another. The waits are cut; their real times are in the film."},
     {kind: "figure", wide: true, src: m("views.webp"), alt: "A desk lamp with a felt shade and an orange base, shown five times: the original three-quarter view, then front, right side, back and back left", caption: "New view from one picture: front, right side, back and back left in one press (MiniMax H3 Image, 4 MP)."},
     {kind: "facts", items: [
       {value: "4", label: "views from one picture, in one press"},

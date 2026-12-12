@@ -12,6 +12,8 @@ asked in words.
 """
 import base64
 import hashlib
+import struct
+import zlib
 import logging
 import os
 import subprocess
@@ -48,6 +50,15 @@ def helper_env(program):
     key = "PATH" if os.name == "nt" else ("DYLD_LIBRARY_PATH" if sys.platform == "darwin" else "LD_LIBRARY_PATH")
     env[key] = os.pathsep.join(folders + [env.get(key, "")])
     return env
+
+
+def blank_png(size):
+    """A grey square as PNG bytes, written with the standard library only."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    rows = b"".join(b"\x00" + b"\x80" * (size * 3) for _ in range(size))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
 def parse_answer(line):
@@ -132,6 +143,23 @@ class Concepts:
             return False
         logging.info("concepts: helper ready")
         return True
+
+    def warm(self):
+        """Starts the helper and reads a small blank picture, so the first real question skips the start (about 1.2 s)
+        and the graphics card's first-run cost (about 0.5 s). "ready", or "missing" when it cannot start."""
+        with self.lock:
+            self.used = time.time()
+            if self.process is not None and self.process.poll() is None:
+                return "ready"
+            self.process = None
+            if not self._start():
+                return "missing"
+            path = os.path.join(self.work, "blank.png")
+            with open(path, "wb") as out:
+                out.write(blank_png(64))
+            answer = self._send("encode " + path, self.encode_timeout)
+            self.encoded = None  # the blank picture is nobody's: the next question reads its own
+            return "ready" if answer and answer.get("ok") else "missing"
 
     def ask(self, picture, prompts, threshold=0.4):
         """Each prompt's instances in `picture` (encoded bytes): [{"prompt", "found": [{"score", "box", "mask"}]}], masks as

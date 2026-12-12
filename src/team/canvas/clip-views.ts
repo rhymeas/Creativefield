@@ -25,8 +25,9 @@ const largest=(model:CapabilityManifestV2)=>{
 };
 
 /** Sends one redraw per moment; returns the runs with their labels (results land beside their owner). */
-export async function clipViews({clip,times,context}:{clip:MediaItem;times:number[];context:PipelineContext}):Promise<Array<{id:string;label:string}>>{
-  const painter=blockModel("model.views",context.ready,[]),painterWorker=painter?composerReadyWorker(painter,context.workers):"";
+/** `model`: the New view card's picked editor (its picker), else the first ready one. */
+export async function clipViews({clip,times,context,model}:{clip:MediaItem;times:number[];context:PipelineContext;model?:string}):Promise<Array<{id:string;label:string}>>{
+  const painter=blockModel("model.views",context.ready,[],model),painterWorker=painter?composerReadyWorker(painter,context.workers):"";
   const upscaler=blockModel("image.upscale",context.ready,[]),upscaleWorker=upscaler?composerReadyWorker(upscaler,context.workers):"";
   if(!(painter&&painterWorker)&&!(upscaler&&upscaleWorker))throw new Error("No image editor or upscaler is ready here. Open Models to set one up.");
   const scope=(workerId:string,index:number):RunScope=>({projectId:context.projectId,workerId,idempotencyKey:crypto.randomUUID(),threadId:context.threadId??"",seed:Math.floor(Math.random()*2147483647)+index});

@@ -22,6 +22,7 @@ const LINES:Record<string,{title:string;text:string}>={
   cast:{title:"Save a person once, use them everywhere",text:"A character keeps the same face across replacements, pictures and shots."},
   scenes:{title:"From a character to a scene",text:"Write the shot, make the frames, then bring them to life."},
   voice:{title:"Type the words, get a voice",text:"Speech from plain text, on your computer."},
+  sfx:{title:"Sound for every moment",text:"Add a clip and get footsteps, doors and rain right where they happen."},
   film:{title:"Write the shots, get one film",text:"Make each shot on its own, then join them into one video."},
   keyframes:{title:"Bring keyframes to life",text:"Choose the moments, describe each transition, and make one animation."},
   enhance:{title:"Sharper, bigger, smoother",text:"Add a clip, pick the steps, and they run one after the other."},

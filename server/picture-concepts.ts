@@ -13,6 +13,7 @@ import {z} from "zod";
 import {HttpError, member} from "./auth";
 import type {DiskStore} from "./storage";
 import {askSidecar} from "./picture-parts";
+import {pictureQuickRoutes} from "./picture-quick";
 
 const PICTURES = ["image/png", "image/jpeg", "image/webp"];
 const WORDS_TIMEOUT_MS = 90_000;
@@ -56,6 +57,7 @@ const bodySchema = z.object({
 }).strict();
 
 export async function pictureConceptsRoutes(app: FastifyInstance, pool: Pool, store: DiskStore) {
+  await pictureQuickRoutes(app, pool, store); // warm edges and fill ask the same sidecar
   app.post("/api/v1/workspaces/:workspaceId/part-grid/concepts", async request => {
     const {workspaceId} = z.object({workspaceId: z.uuid()}).parse(request.params);
     const user = await member(pool, request, workspaceId, "creator");

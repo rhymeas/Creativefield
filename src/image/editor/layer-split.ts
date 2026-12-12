@@ -1,19 +1,21 @@
 /* FotoField's two splitting actions of the Layers menu: Cut out subject (one RGBA layer from the matte model) and
    Decompose into layers (Clean plate, Foreground cutout, Text / graphics). Both read the routes they are given
    (src/image/editor/edit-routes.ts) and never name a model; each lands as one undo step and keeps the original. */
-import type {Dispatch,MutableRefObject,SetStateAction} from "react";
+import {useEffect,useRef,type Dispatch,type MutableRefObject,type SetStateAction} from "react";
 import {assetUrl,type Asset,type Call,type Run} from "../../team/api";
 import {commit,updateLayer,type Doc,type History,type Layer} from "./doc";
 import {blankCanvas,loadBitmap,setBitmap} from "./bitmaps";
 import {layerCanvas} from "./render";
 import {addAiResultLayer} from "./ai-layer";
-import {decomposeDoc} from "./layer-pixel-ops";
+import {decomposeDoc,flatDoc} from "./layer-pixel-ops";
+import {askAhead,withAnswers,type DecomposeAhead} from "../decompose-ahead";
 import {imageSignature} from "./region-tools";
 import {keepSourceAlpha} from "./matting";
 import type {AiMode} from "./ai";
 import type {InpaintRoute} from "./ImageEditor";
 import {layerRunner,usesWordSearch} from "../layer-blocks";
 import {conceptAsker} from "../concepts-client";
+import {quickEditor} from "../quick-edit-client";
 import {useUncoverCompletion} from "./uncover-complete";
 
 export type LayerSplitDeps={
@@ -74,19 +76,43 @@ export function useLayerSplitActions(deps:LayerSplitDeps){
     finally{if(alive.current){deps.setAiBusy(null);deps.clearOverlay();}}
   }
 
+  /* The shared layer blocks (src/image/layer-blocks.ts): the same models Canvas splits a picture with. */
+  const models=()=>layerRunner({blocks:{objects:deps.segment,edges:deps.edges,fill:deps.remove,plate:deps.precision,draw:deps.draw},
+    runAndWait,alive:()=>alive.current,workspaceId,call:deps.call,concepts:usesWordSearch()?conceptAsker(workspaceId,deps.segment?.workerId):undefined,
+    quick:quickEditor(workspaceId,deps.segment?.workerId)});
+  const ahead=useRef<DecomposeAhead|null>(null);
+  /* The warm edges and fill take about 9 s to start, longer than anyone takes to reach Decompose: they are woken when
+     the editor opens (building the runner wakes them) and end by themselves after 5 idle minutes. */
+  const quickPacks=`${deps.edges?.manifest.id}|${deps.remove?.manifest.id}`;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(()=>{if(!deps.locked)models();},[workspaceId,quickPacks,deps.segment?.workerId]);
+  /** Decompose asked ahead (src/image/decompose-ahead.ts): the Layers menu calls this when the pointer comes over it,
+   *  so the picture is stored and read before Decompose is clicked. Once per picture. */
+  function prepareDecompose(){
+    const {doc}=deps;
+    if(!doc||deps.locked)return;
+    const signature=imageSignature(doc);
+    if(ahead.current?.signature===signature)return;
+    const runner=models();
+    if(!runner)return;
+    const flat=flatDoc(doc);
+    ahead.current=askAhead(signature,runner,()=>uploadPng(flat,"image",`decompose-src-${Date.now()}.png`).then(asset=>asset.id));
+  }
+
   /** Split the current flat image into Clean plate, one layer per object (edges from the matte model when one is
    *  ready), and optional Text layers, in one undoable step. */
   async function decomposeLayers(){
     const {doc}=deps;
     if(!doc||deps.locked)return;
-    /* The shared layer blocks (src/image/layer-blocks.ts): the same models Canvas splits a picture with. */
-    const runner=layerRunner({blocks:{objects:deps.segment,edges:deps.edges,fill:deps.remove,plate:deps.precision,draw:deps.draw},
-      runAndWait,alive:()=>alive.current,workspaceId,call:deps.call,concepts:usesWordSearch()?conceptAsker(workspaceId,deps.segment?.workerId):undefined});
+    const runner=models();
     if(!runner)return;
     const snapshot=doc,signature=imageSignature(snapshot);
+    prepareDecompose();
+    const early=ahead.current?.signature===signature?ahead.current:undefined;
     deps.setAiBusy("modify");
     try{
-      const out=await decomposeDoc(snapshot,assetId=>assetUrl(workspaceId,assetId),{...runner,uploadPng:(canvas,kind,name)=>uploadPng(canvas,kind,name)});
+      const sourceId=(await early?.sourceId)??undefined;
+      const out=await decomposeDoc(snapshot,assetId=>assetUrl(workspaceId,assetId),{...withAnswers(runner,early),uploadPng:(canvas,kind,name)=>uploadPng(canvas,kind,name)},sourceId);
       const plateKey=stored("decomp-plate",out.cleanPlate);
       const textKey=out.text?stored("decomp-text",out.text):null,objectKeys=out.objects.map(object=>stored("decomp-fg",object));
       const landed=land(signature,live=>{
@@ -115,5 +141,5 @@ export function useLayerSplitActions(deps:LayerSplitDeps){
     }catch(error){toast((error as Error).message);}
     finally{if(alive.current){deps.setAiBusy(null);deps.clearOverlay();}}
   }
-  return {cutOutSubject,decomposeLayers};
+  return {cutOutSubject,decomposeLayers,prepareDecompose};
 }

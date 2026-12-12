@@ -72,10 +72,10 @@ async function run(what, work) {
 }
 
 // Every reference of the scope in the catalog; returns their catalog ids in order, or null when that failed.
-async function storeInCatalog(members) {
+// said: the one line shown when it is done.
+async function storeInCatalog(members, said = () => members.length + (members.length === 1 ? " reference" : " references") + " kept in the catalog.") {
   const t = tools();
-  const results = await t.catalogOps(members.map((p) => ({ op: "save_cast_to_catalog", cast: p.id })),
-    () => members.length + (members.length === 1 ? " reference" : " references") + " kept in the catalog.");
+  const results = await t.catalogOps(members.map((p) => ({ op: "save_cast_to_catalog", cast: p.id })), said);
   return results ? results.map((r) => r.catalog) : null;
 }
 
@@ -91,8 +91,11 @@ async function savePack(body, done) {
 
 // The project's references are packed on their own (user 2026-11-26): after references are added, every pictured
 // reference of the project is saved as a RefPack named after the project, overwriting that pack when it exists.
-// Quiet: one toast when it is done. Debounced, so a drop of several pictures packs once.
+// Quiet: one plain line when it is done, never the pack's internal name (2026-12-11: "References packed as the RefPack
+// Project cd5df0" followed "4 references kept in the catalog" after every drop). Debounced, so a drop of several
+// pictures packs once.
 let packTimer = 0;
+export const AUTO_SAVED = "Saved to your reference library.";
 export function autoPack() {
   clearTimeout(packTimer);
   packTimer = setTimeout(async () => {
@@ -103,11 +106,10 @@ export function autoPack() {
     try {
       const name = String(t.state.project.name || t.state.folder || "Project").replace(/^cf-[0-9a-f-]{8,}$/, "Project " + String(t.state.folder).slice(3, 9));
       const existing = (await load()).find((p) => p.name === name);
-      const ids = await storeInCatalog(members);
+      const ids = await storeInCatalog(members, () => AUTO_SAVED);
       if (!ids) return;
       const reply = await t.postJson("/ref-packs/save", existing ? { id: existing.id, name, members: ids, mode: "overwrite" } : { name, members: ids, mode: "new" });
       packs = reply.packs || packs;
-      t.toast("References packed as the RefPack " + name + ".");
     } catch (error) {
       t.toast("The references could not be packed: " + (error.message || error), true);
     }

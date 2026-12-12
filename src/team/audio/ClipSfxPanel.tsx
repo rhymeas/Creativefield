@@ -215,7 +215,7 @@ export function ClipSfxPanel({workspace,project,call,pack,worker,videos,assetCur
   }
 
   return <div className="cf-production">
-    <Panel footer={<><GenerateButton busy={working} aria-disabled={!canSubmit} onClick={()=>void submit()} label={working?"Generating":"Generate SFX"}/><Meta>{selectedVideo?"48 kHz local Foley from clip frames":"Choose a project video first."}</Meta></>}>
+    <Panel footer={<><GenerateButton busy={working} aria-disabled={!canSubmit} onClick={()=>void submit()} label={working?"Generating":"Generate SFX"}/><Meta>{selectedVideo?"Made on this computer, matched to the clip":"Choose a project video first."}</Meta></>}>
       {modeSwitch}
       <PanelSection label="Clip">
         <TeamMediaInput
@@ -258,7 +258,7 @@ export function ClipSfxPanel({workspace,project,call,pack,worker,videos,assetCur
       </Collapsible>
     </Panel>
     <ProductionContent>
-      <ToolHero kind="voice"/>
+      <ToolHero kind="sfx"/>
       {(error||filmError||working||resultAsset)&&<Block label="SFX result">
         {error&&<Notice priority={60} title="Clip SFX did not finish" actions={<Button variant="secondary" disabled={!canSubmit} onClick={()=>void submit()}>Try again</Button>} details={error}>Check the clip or worker and try again.</Notice>}
         {filmError&&<Notice priority={50} title="Could not send SFX to Film Studio" actions={<Button variant="secondary" disabled={sendingFilm||!sfxAsset} onClick={()=>void sendToFilmStudio()}>Try again</Button>} details={filmError}>Open Film Studio on this workspace first if no worker is running it.</Notice>}

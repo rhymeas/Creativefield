@@ -88,14 +88,26 @@ export const SHEET_DIRECTIONS = "You are the director of photography of a featur
   + " that thing's own walls, window frame and interior form the near layer, everything outside is seen through it, and the"
   + " thing itself cannot also be seen from outside. Doors, windows and frames are always part of a wall or a vehicle,"
   + " never standing alone. Compare sizes only with things that are really there."
-  + " Garments are already as they are (a hood down or up, a jacket closed or open): nobody handles their own clothing.";
+  + " Garments are already as they are (a hood down or up, a jacket closed or open): nobody handles their own clothing."
+  // 2026-12-11, Film Studio promo: a person with a reference picture and no description came out "wearing a muted grey
+  // knit sweater" instead of her yellow jacket; the writer does not see people's pictures, so it must not dress them.
+  + " A person's clothes, hair and colours come only from their description or their reference picture: never name or"
+  + " invent garments, hair or colours for them."
+  // 2026-12-11, same take: "Near: Back of Person 1's head and left shoulder" and "Middle: Person 1's face" drew her twice.
+  + " Every person is in the frame once, in one layer: an over-the-shoulder near layer is someone else than the person seen beyond it.";
+
+// Kinds whose look (clothes, hair, colours) comes from their reference picture.
+const PICTURED_LOOK = new Set(["person", "outfit"]);
+// "wearing a muted grey knit sweater", "dressed in a long coat": clothes the writer gave a person it cannot see.
+const INVENTED_CLOTHES = /,?[ \t]*\b(?:wearing|dressed in)\b[^,.;\n]*/gi;
 
 const KIND = { person: "person", item: "object", location: "location", outfit: "outfit", style: "look", frame: "the opening frame of this shot" };
 
 // What the writer is told: the cast with what each is, the look, the shot, the instant and the camera.
 export function sheetRequest({ view, camera, action, refs, sizes = {}, style = "", end = false, placePicture = false }) {
   const cast = refs.map((ref) => "- " + ref.name + " (" + (KIND[ref.kind] || "person") + ")"
-    + (ref.description ? ": " + String(ref.description).trim().replace(/\.$/, "") : "") + (sizes[ref.name] ? "; exactly " + sizes[ref.name].replace(/^exactly /, "") : "") + ".");
+    + (ref.description ? ": " + String(ref.description).trim().replace(/\.$/, "")
+      : PICTURED_LOOK.has(ref.kind || "person") ? ": looks exactly as in their reference picture; do not describe their clothes or hair" : "") + (sizes[ref.name] ? "; exactly " + sizes[ref.name].replace(/^exactly /, "") : "") + ".");
   return [
     "Cast and references:", ...cast, ...(style ? ["Look of the film: " + style + "."] : []), "",
     "The shot: " + String(action || "").replace(/@/g, "").replace(/\s+/g, " ").trim(),
@@ -108,6 +120,22 @@ export function sheetRequest({ view, camera, action, refs, sizes = {}, style = "
   ].join("\n");
 }
 
+// A person written into two FRAME layers (an over-the-shoulder of herself) loses the near one; the shot line loses
+// "over-the-shoulder" with it. Returns the sheet unchanged when everyone is in one layer.
+export function onePersonOnce(sheet, refs) {
+  const lines = sheet.split("\n");
+  const layer = (line) => /^\s*-\s/.test(line);
+  const near = (line) => /^\s*-\s*(near|foreground)/i.test(line);
+  let dropped = false;
+  for (const ref of refs.filter((r) => PICTURED_LOOK.has(r.kind || "person") && r.name)) {
+    const holding = lines.map((line, i) => (layer(line) && line.includes(ref.name) ? i : -1)).filter((i) => i >= 0);
+    if (holding.length < 2) continue;
+    for (const i of holding.filter((i) => near(lines[i]))) if (holding.some((j) => j !== i && !near(lines[j]))) { lines[i] = null; dropped = true; }
+  }
+  if (!dropped) return sheet;
+  return lines.filter((line) => line !== null).map((line) => /^SHOT:/.test(line) ? line.replace(/,?\s*over[- ]the[- ]shoulder( shot)?/i, "").replace(/:\s*,\s*/, ": ") : line).join("\n");
+}
+
 // The writer's answer made safe to draw: its own REFERENCES go (the picture numbers are ours), the LOOK line is the
 // app's, and the references are added in picture order.
 export function finishSheet(text, refs, style = "") {
@@ -116,6 +144,9 @@ export function finishSheet(text, refs, style = "") {
   // steering wheel and a dashboard into the wheelhouse). Found through the picture's own generation record.
   let sheet = String(text || "").trim().replace(/^```\w*\n?|```$/g, "").replace(/\n+[ \t*_#-]*references?[ \t*_]*:[\s\S]*$/i, "").trim();
   const look = "LOOK: " + [SHOT_SHEET_LOOK, ...(style ? [style] : [])].join(" ");
+  // A pictured person without a description wears what their picture shows, whatever the writer said.
+  if (refs.some((ref) => PICTURED_LOOK.has(ref.kind || "person") && !String(ref.description || "").trim())) sheet = sheet.replace(INVENTED_CLOTHES, "");
+  sheet = onePersonOnce(sheet, refs);
   sheet = /^LOOK:/m.test(sheet) ? sheet.replace(/^LOOK:.*$/m, look) : sheet + "\n" + look;
   return refs.length ? sheet + "\nREFERENCES:\n" + refs.map((ref, i) => referenceRole(ref, i + 1)).join("\n") : sheet;
 }

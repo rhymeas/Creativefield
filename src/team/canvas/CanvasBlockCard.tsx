@@ -5,14 +5,15 @@ import {memo,useRef,useState,type ReactNode} from "react";
 import {insertReferenceMention} from "../prompt-reference";
 import {IconButton,InlineSelect,WorkbenchAspectGrid,PromptField,SegmentedTabs,WorkbenchBlock,WorkbenchRow,type WorkbenchBlockMessage,type WorkbenchPorts} from "../../ds";
 import {KeyframeSegment} from "../../ds/KeyframeStrip";
-import type {CapabilityManifestV2} from "../../capabilities/types";
+import type {CapabilityManifestV2,Control} from "../../capabilities/types";
 import {KeyframesBody} from "./KeyframesCard";
 import {ORIGINAL_FORMAT,videoFormats} from "./video-format";
 import {ViewsBody} from "./ViewsBody";
 import {CAMERA_MOVES,DRAWING_INFLUENCE,RENDER_FINISH,FORMS,MESH_DETAIL,MESH_DETAIL_NAMES,sizeLabel,blockControls,blockDef,blockViews,controlDefault,controlChoices,segmentPrompt,variateCount,type ExtractTab} from "./blocks";
 import type {SavedStyle} from "./styles";
 import type {BlockItem,BlockType,MediaItem} from "./board";
-import {modelSelect} from "../model-option";
+import {modelSelects} from "../model-option";
+import {FOUR_K,nativeFourK} from "./four-k";
 import {modelName} from "../../capabilities/model-names";
 
 export const blockIcons:Record<BlockType,ReactNode>={
@@ -23,7 +24,8 @@ export const extraIcons={upload:<ImagePlus size={16}/>,phone:<Smartphone size={1
 
 const label=(value:string|number)=>typeof value==="number"?String(value):value.replace(/\s*\(.*\)$/,"");
 
-export const CanvasBlockCard=memo(function CanvasBlockCard({block,inputs,thumb,models,model,missing,missingTone,message,busy,onChange,onSend,onFocusInput,onRemoveInput,onSwap,onReorderInputs,styles=[],onSaveStyle,onPorts}:{
+export const CanvasBlockCard=memo(function CanvasBlockCard({block,inputs,thumb,models,model,missing,missingTone,message,busy,onChange,onSend,onFocusInput,onRemoveInput,onSwap,onReorderInputs,styles=[],onSaveStyle,onPorts,fourK=false}:{
+  /** Resolution offers 4K: the model's largest size, then the canvas upscaler (four-k.ts). */fourK?:boolean;
   /** Where its ports sit, for the wires. */onPorts?:(ports:WorkbenchPorts)=>void;
   /** Style: the workspace's saved styles, and saving the wired pictures as one. */styles?:SavedStyle[];onSaveStyle?:()=>void;
   /** Key frames with two pictures: swap start and end (⇄). */onSwap?:()=>void;
@@ -37,6 +39,8 @@ export const CanvasBlockCard=memo(function CanvasBlockCard({block,inputs,thumb,m
   const segmentLength=Number(block.params.length??model?.controls.find(c=>c.id==="length")?.default??5);
   const def=blockDef(block.block),tab:ExtractTab=block.params.tab==="material"?"material":"color";
   const setParam=(id:string,value:string|number|boolean)=>onChange({params:{...block.params,[id]:value}});
+  /* A card left on 4K after a switch to a model without it shows (and runs at) that model's default. */
+  const valueOf=(control:Control)=>{const value=block.params[control.id]??controlDefault(block,control);return control.id==="megapixels"&&value===FOUR_K&&!fourK?control.default:value;};
   const usesModel=!(block.block==="extract"&&tab==="color");
   /* Key frames are pictures only: a clip wired in makes it Replace subject, a 3D card a Turntable. */
   const keyframes=inputs.every(item=>item.kind==="image");
@@ -54,7 +58,7 @@ export const CanvasBlockCard=memo(function CanvasBlockCard({block,inputs,thumb,m
   /* The settings line holds only the settings (the model is named beside the title): the model's quick choices and the block's own. */
   /* A saved style that trained once says so where its steps stood: it loads that LoRA instead of training (styles.ts). */
   const trained=block.block==="style"&&!!styles.find(style=>style.id===block.params.style)?.trained;
-  const facts=blockControls(model).map(control=>{const value=block.params[control.id]??controlDefault(block,control);return value===undefined?undefined:control.id==="length"?`${value} s`:control.id==="megapixels"?`${Math.round(Math.sqrt(Number(value))*10)/10}K`:control.id==="strength"?`${Math.round(Number(value)*100)} %`:control.id==="train_steps"?(trained?"Trained":`${value} steps`):label(value as string|number);})
+  const facts=blockControls(model).map(control=>{const value=valueOf(control);return value===undefined?undefined:control.id==="length"?`${value} s`:control.id==="megapixels"?(value===FOUR_K?"4K":`${Math.round(Math.sqrt(Number(value))*10)/10}K`):control.id==="strength"?`${Math.round(Number(value)*100)} %`:control.id==="train_steps"?(trained?"Trained":`${value} steps`):label(value as string|number);})
     .concat(block.block==="animate"&&block.params.camera?[CAMERA_MOVES.find(m=>m.id===block.params.camera)?.label]:[])
     .concat(block.block==="animate"&&block.params.format&&block.params.format!==ORIGINAL_FORMAT?[String(block.params.format)]:[]).filter(Boolean).join(" · ");
   const formats=block.block==="animate"?videoFormats(model):[];
@@ -93,17 +97,19 @@ export const CanvasBlockCard=memo(function CanvasBlockCard({block,inputs,thumb,m
       <PromptField compact label={`Transition ${index+1}`} placeholder={block.prompt||"Describe this segment"} value={String(block.params[`segment_${index+1}`]??"")} onChange={value=>setParam(`segment_${index+1}`,value)}/>
     </KeyframeSegment>)}</div>}
     {/* Which ready model runs this block (the router's choice first); only when there is a choice. Key frames has its own. */}
-    {usesModel&&block.block!=="keyframes"&&models.length>1&&<WorkbenchRow label="Model"><InlineSelect label="Model" value={model?.id??""} onChange={value=>onChange({model:value})} options={models.map(modelSelect)}/></WorkbenchRow>}
+    {usesModel&&block.block!=="keyframes"&&models.length>1&&<WorkbenchRow label="Model"><InlineSelect label="Model" value={model?.id??""} onChange={value=>onChange({model:value})} options={modelSelects(models)}/></WorkbenchRow>}
     {usesModel&&block.block!=="keyframes"&&blockControls(model).map(control=>{
-      const choices=controlChoices(control);if(choices.length<2)return null;
-      const value=block.params[control.id]??controlDefault(block,control)??choices[0];
+      /* A native 4K size (Ideogram) is listed once, as the card's 4K choice, not also as "3.5K". */
+      const fourKHere=fourK&&control.id==="megapixels",native=fourKHere?nativeFourK(model):undefined;
+      const own=controlChoices(control).filter(choice=>native===undefined||Number(choice)!==native),sizes=own.map(Number),choices=fourKHere?[...own,FOUR_K]:own;if(choices.length<2)return null;
+      const value=valueOf(control)??choices[0];
       /* Rows say what they set in plain words, whatever a model's manifest calls the control. */
       const detail=control.id in MESH_DETAIL,name=detail?"Mesh detail":control.id==="aspect_ratio"?"Aspect ratio":control.id==="megapixels"?"Resolution":control.label;
       /* Aspect ratio as tiles of their shape. */
       if(control.id==="aspect_ratio")return <WorkbenchRow key={control.id} label={name}><WorkbenchAspectGrid label={name} value={String(value)} options={choices.map(String)} onChange={next=>setParam(control.id,next)}/></WorkbenchRow>;
       return <WorkbenchRow key={control.id} label={name}><InlineSelect label={name} value={String(value)}
-        onChange={next=>setParam(control.id,typeof choices[0]==="number"?Number(next):next)}
-        options={choices.map(choice=>({value:String(choice),label:detail?MESH_DETAIL_NAMES[MESH_DETAIL[control.id].indexOf(Number(choice))]??String(choice):control.id==="length"?`${choice} s`:control.id==="strength"?`${Math.round(Number(choice)*100)} %`:control.id==="train_steps"?`${choice} steps`:control.id==="megapixels"?sizeLabel(Number(choice),choices.map(Number)):label(choice)}))}/></WorkbenchRow>;
+        onChange={next=>setParam(control.id,next===FOUR_K?FOUR_K:typeof choices[0]==="number"?Number(next):next)}
+        options={choices.map(choice=>({value:String(choice),label:detail?MESH_DETAIL_NAMES[MESH_DETAIL[control.id].indexOf(Number(choice))]??String(choice):control.id==="length"?`${choice} s`:control.id==="strength"?`${Math.round(Number(choice)*100)} %`:control.id==="train_steps"?`${choice} steps`:control.id==="megapixels"?(choice===FOUR_K?(native===undefined?"4K · upscaled, slower":"4K · slower"):sizeLabel(Number(choice),sizes,fourKHere)):label(choice)}))}/></WorkbenchRow>;
     })}
   </WorkbenchBlock>;
 });

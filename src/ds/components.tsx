@@ -2268,14 +2268,14 @@ export function ActionBar({ label, children }: { label: string; children: ReactN
 }
 
 /* MenuButton: an icon (≡) that opens a short list of commands right under it. Commands learn whether Alt was held. */
-export function MenuButton({ label, icon, items, align = "right" }: { label: string; icon: ReactNode; align?: "left" | "right"; items: Array<{ id: string; label: string; icon?: ReactNode; onSelect: (alt: boolean) => void; disabled?: boolean }> }) {
+export function MenuButton({ label, icon, items, align = "right", onIntent }: { label: string; icon: ReactNode; align?: "left" | "right"; items: Array<{ id: string; label: string; icon?: ReactNode; onSelect: (alt: boolean) => void; disabled?: boolean }>; onIntent?: () => void }) {
   const [open, setOpen] = useState(false);
   const alt = useRef(false);
   const ref = useRef<HTMLSpanElement>(null);
   const enabled = items.filter((i) => !i.disabled);
   return (
     <span className="ds-popbtn" ref={ref}>
-      <IconButton label={label} aria-haspopup="menu" aria-expanded={open} onClick={(e) => { alt.current = e.altKey; setOpen((o) => !o); }}>{icon}</IconButton>
+      <IconButton label={label} aria-haspopup="menu" aria-expanded={open} onPointerEnter={onIntent} onFocus={onIntent} onClick={(e) => { alt.current = e.altKey; onIntent?.(); setOpen((o) => !o); }}>{icon}</IconButton>
       {open && <Dropdown anchor={ref} align={align} items={enabled} onPick={(id, altNow) => { setOpen(false); enabled.find((i) => i.id === id)?.onSelect(alt.current || altNow); }} onDismiss={() => setOpen(false)} />}
     </span>
   );

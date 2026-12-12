@@ -12,7 +12,8 @@
 //   link or junction            -> kept: a developer linked it on purpose; deleting through it would delete the source
 // Where: the engine install (install.ts, before its requirements step), a tool's Install on a connected ComfyUI
 // (model-install.ts installNodePack), and every app start for the engine's runtimes and for packs the app placed
-// before (syncOwnPacks, called from engine/routes.ts).
+// before (syncOwnPacks, called from engine/routes.ts). A tool's Install remembers the custom_nodes folder it placed a
+// pack in (rememberPackFolder), so a ComfyUI the app never installed itself also gets the pack's updates.
 import {execFile} from "node:child_process";
 import {createHash} from "node:crypto";
 import {existsSync, lstatSync, readdirSync, readFileSync} from "node:fs";
@@ -21,6 +22,7 @@ import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {promisify} from "node:util";
 import {loadEngineManifest, type EngineManifest} from "./manifest";
+import {homePath} from "../paths";
 
 export type OwnPack = EngineManifest["ownNodes"][number];
 export type PlaceResult = "placed" | "current" | "kept";
@@ -164,4 +166,25 @@ export async function syncOwnPacks(targets: SyncTarget[], {packs = ownPacks(), r
       if (requirements.length && target.python) await installRequirements(requirements, target.python);
     } catch (error) { log(`own packs in ${target.customNodes}: ${(error as Error).message}`); }
   }
+}
+
+/* Folders a tool's Install placed an own pack in, with the Python that installs the pack's requirements there. */
+type PackFolder = {customNodes: string; python?: string};
+const packFoldersFile = () => homePath("own-pack-folders.json");
+
+export function rememberedPackFolders(file = packFoldersFile()): PackFolder[] {
+  try {
+    const list = JSON.parse(readFileSync(file, "utf8")) as unknown;
+    return Array.isArray(list) ? list.filter((entry): entry is PackFolder => typeof entry?.customNodes === "string") : [];
+  } catch { return []; }
+}
+
+export async function rememberPackFolder(customNodes: string, python: string | undefined, file = packFoldersFile()) {
+  const key = path.resolve(customNodes).toLowerCase();
+  const list = rememberedPackFolders(file).filter(entry => path.resolve(entry.customNodes).toLowerCase() !== key);
+  list.push({customNodes: path.resolve(customNodes), ...(python ? {python} : {})});
+  await mkdir(path.dirname(file), {recursive: true});
+  const part = `${file}.part`;
+  await writeFile(part, JSON.stringify(list, null, 2));
+  await rename(part, file);
 }

@@ -553,7 +553,9 @@ export async function viewPictures(clip, quality, t) {
     style: cfColour.style(t.state.project, clip),   // the colour card with this shot's beat
     refs: pictured.map((m) => ({ name: m.name, kind: m.kind === "frame" ? "frame" : m.kind || "person", description: m.description || "" })) })).sheet;
   const what = needStart && needEnd ? "start and end pictures" : needEnd ? "end picture" : "first frame";
-  t.toast("Drawing the " + what + " of " + clip.name + " first (MiniMax H3 Image), so the shot starts from a picture...");
+  // Plain words (2026-12-11): the model's name in this line was cut off mid-sentence in the editor and meant nothing to
+  // most people; the picture's generation record still names it.
+  t.toast("Drawing the " + what + " of " + clip.name + " from its references first...");
   // Each still is looked at before it is used (cf-check.js): with a problem it is drawn once more, told what to avoid.
   const look = (system, user, pictures) => t.writer.ask(t.writer.settings(), system, user, pictures);
   const blind = () => Boolean(t.writer.lastSeen?.().blind);
