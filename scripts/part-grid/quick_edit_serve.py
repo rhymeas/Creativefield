@@ -84,6 +84,7 @@ def main():
         hole = torch.zeros(64, 64)
         hole[16:48, 16:48] = 1.0
         lama.remove(lama.load_lama(lama_name).to(device), torch.full((3, 64, 64), 0.5), hole, device)
+    comfy.model_management.soft_empty_cache()
     say({"ready": True, "matte": birefnet is not None, "fill": can_fill})
     for line in sys.stdin:
         verb, _, rest = line.rstrip("\n").partition(" ")
@@ -99,6 +100,10 @@ def main():
             say({"ok": True})
         except Exception as error:  # a bad picture or memory: the caller uses the queued workflow
             say({"ok": False, "error": str(error)[:300]})
+        # The models stay on the card, but a job's working memory goes back to it: this helper lives up to 5 minutes
+        # idle (quick_edit.IDLE_S), and PyTorch would keep that memory reserved here, out of reach of the renders
+        # (BiRefNet runs at 1024 px in float32). After the except block, so a failed job's tensors are already free.
+        comfy.model_management.soft_empty_cache()
 
 
 if __name__ == "__main__":

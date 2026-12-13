@@ -235,6 +235,10 @@ const H3_SLIM_IMAGE_CLASSES = new Set(["CreativeFieldSlimH3Image"]);
  *  files in models/h3_reader through transformers and bitsandbytes, safetensors, no remote code) in place of the 32B text model and
  *  hands its rows to the picture network as the conditioning. No network, process or eval. */
 const H3_LITE_CLASSES = new Set(["CreativeFieldSlimH3Text"]);
+/** pi-H3 text to video Lite (2026-12-13): pi-H3 conditioned by the same trained reader, so the 32B text model never loads; the
+ *  empty video + sound latent comes from ComfyUI core EmptyMiniMaxH3LatentAV (comfy_extras/nodes_minimax_h3.py), which needs no
+ *  text model. Words only. */
+const PI_H3_LITE_CLASSES = new Set([...PI_H3_CLASSES, ...H3_LITE_CLASSES, "EmptyMiniMaxH3LatentAV"]);
 /** CreativeField Slim for Fibo 2.0 (same pack, 2026-12-12,): CreativeFieldSlimFibo2 and CreativeFieldSlimFiboText
  *  re-store the int8 picture network and Qwen3-VL-4B text model with 4-bit weights through comfy_kitchen into the same
  *  model folders once, then load them with comfy.sd. The Qwen3-VL-8B prompt writer stays on CLIPLoader (int8). */
@@ -253,6 +257,7 @@ const AUTHORED_WORKFLOW_CLASSES: Readonly<Record<string, ReadonlySet<string>>> =
   "part-grid-sam3": PART_GRID_CLASSES,
   "pi-h3-t2v": PI_H3_CLASSES,
   "pi-h3-i2v": PI_H3_CLASSES,
+  "pi-h3-t2v-lite": PI_H3_LITE_CLASSES,
   "clip-sfx-hunyuan-foley": HUNYUAN_FOLEY_CLASSES,
   "hyperflow-video-reframe": HYPERFLOW_REFRAME_CLASSES,
   "openjutsu-h3-advanced-hyperflow": OPENJUTSU_ADVANCED_FLASH_CLASSES,

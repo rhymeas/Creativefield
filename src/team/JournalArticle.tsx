@@ -18,7 +18,7 @@ function Posts({posts}: {posts: typeof JOURNAL}) {
 
 /** The journal section of the landing page. */
 export function JournalList() {
-  return <SiteSection id="journal" eyebrow="Journal" title="Notes from making films with it." text="How our films were made, guides to the studio, and the film we are still working on.">
+  return <SiteSection id="journal" eyebrow="Journal" title="Inside CreativeField." text="Watch a 20-second field note, follow a studio guide or explore how a film was made.">
     <Posts posts={JOURNAL}/>
   </SiteSection>;
 }
@@ -28,8 +28,16 @@ const ArticleBody = lazy(async () => {
   const {journalPost} = await import("./journal");
   return {default: function Body({slug}: {slug: string}) {
     const post = journalPost(slug);
-    return post ? <SiteArticle kind={post.kind} date={post.date} title={post.title} lead={post.lead} state={post.state} blocks={post.blocks}
-      back={<LinkButton variant="ghost" href={`${LANDING_HASH}/journal`}><ArrowLeft size={14}/>Journal</LinkButton>}/> : null;
+    if(!post)return null;
+    const linked=new Set(post.blocks.flatMap(block=>block.kind==="links"?block.items.map(item=>item.href):[]));
+    const others=JOURNAL.filter(other=>other.slug!==slug&&!linked.has(journalHref(other.slug)));
+    return <>
+      <SiteArticle kind={post.kind} date={post.date} title={post.title} lead={post.lead} state={post.state} blocks={post.blocks}
+        back={<LinkButton variant="ghost" href={`${LANDING_HASH}/journal`}><ArrowLeft size={14}/>Journal</LinkButton>}/>
+      <SiteSection title="More from the journal">
+        <Posts posts={others.slice(0,4)}/>
+      </SiteSection>
+    </>;
   }};
 });
 
@@ -38,8 +46,5 @@ export function JournalArticle({post}: {post: (typeof JOURNAL)[number]}) {
     <Suspense fallback={<ShimmerText>Opening article…</ShimmerText>}>
       <ArticleBody slug={post.slug}/>
     </Suspense>
-    <SiteSection title="More from the journal">
-      <Posts posts={JOURNAL.filter(other => other.slug !== post.slug).slice(0, 4)}/>
-    </SiteSection>
   </>;
 }

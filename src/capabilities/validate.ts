@@ -1,5 +1,6 @@
 import type { CapabilityBundle, SourceLinkedMaskSnapshot } from "./types";
 import { assertRoutePolicy } from "./policy";
+import {modelResourceErrors} from "./model-resources";
 import {assertH3SecondsGraph,assertHyperflowSecondsGraph,assertSecondsDurationGraph,hasQualifiedDurationMapping} from "./timing";
 import {isGraphBuilderId} from "./graph-builders";
 import {isEngineId} from "./engines";
@@ -16,6 +17,7 @@ export function validateCapability(bundle: CapabilityBundle): string[] {
   if (!m || m.schemaVersion !== 2 || !/^[a-z0-9][a-z0-9._-]*$/.test(m.id) || !m.version) return ["Invalid manifest identity or schema version"];
   if (!Array.isArray(m.inputs) || !Array.isArray(m.outputs) || !Array.isArray(m.controls) || !Array.isArray(m.routes)) return ["Missing port, control or route lists"];
   const ids = new Set<string>();
+  for(const route of m.routes)errors.push(...modelResourceErrors(m,route,bundle.template));
   if(m.mediaContract){
     const contract=m.mediaContract,source=m.inputs.find(p=>p.id===contract.sourceInput),mask=m.inputs.find(p=>p.id===contract.maskInput);
     if(contract.kind!=="aligned_video_mask_v1"||!source?.required||source.type!=="video"||!mask?.required||mask.type!=="mask"||mask.representation!=="video"||m.audioPolicies.length!==1||m.audioPolicies[0]!=="mute")errors.push("Invalid aligned video/mask contract");

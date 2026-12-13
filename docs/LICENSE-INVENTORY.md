@@ -1,5 +1,7 @@
 # License inventory (REL-04)
 
+`pi-h3-t2v-lite` uses the same pi-H3 adapter and video network as the text-to-video workflow below. Its conditioning comes from the separately trained Qwen3-VL-4B student and adapter used by H3 Image Lite. Check terms for the student and the source models before distributing weights or serving inference.
+
 `openjutsu-h3-swap-hyperflow` adapts the MIT-licensed Comfy OpenJutsu single-character graph below, retaining the separate Akatz Labs GPL-3.0 node pack with a six-step Flash scheduler adaptation. The **MiniMax H3 text encoder and VAEs**, SAM 3.1, and **HyperFlow H3 Flash Ref2VA** remain separately installed.
 
 `openjutsu-h3-chroma-dummy-swap` is `openjutsu-h3-swap-hyperflow` with a first pass of ComfyUI core image nodes (EmptyImage, ImageBlend, ImageCompositeMasked, GPL-3.0) that paints the chosen person as a green dummy on the SAM 3.1 mask before the Akatz Labs H3 Character Swap pass (GPL-3.0), extending Comfy-Org/comfy-openjutsu (MIT). The **MiniMax H3 text encoder (Qwen3-VL-32B) and VAEs**, SAM 3.1 (Meta SAM License) and **HyperFlow H3 Flash Ref2VA** are installed separately, not bundled.

@@ -3,6 +3,7 @@
   "id": "minimax-h3-image-lite",
   "version": "0.1.0",
   "promptStyle": "h3",
+  "modelScope": "graph-only",
   "title": "MiniMax H3 Image Lite",
   "category": "image",
   "description": "MiniMax H3 Image made small for this computer: the 50-block picture network at 3 bits with 8 blocks dropped (8.78 GB instead of 20.98) and a trained 4B text reader in place of the 27 GB encoder (Qwen3-VL-4B at 4 bits plus an adapter, 3.2 GB), VAE unchanged. 13.2 GB of files instead of 29.1, about 5.7 s for a 2048 px picture instead of 13.2 s, 6 steps, no CFG. Hard cases (vacuum product, MORNING BREAD lettering, freckled portrait, WILD THYME HONEY label) pass; text prompts only, no reference images yet.",

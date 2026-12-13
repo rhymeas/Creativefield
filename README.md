@@ -244,6 +244,16 @@ npm run server:check
 
 Contributions should include screenshots made with nonprivate demo content for interface changes. Keep existing workflows and permission boundaries intact.
 
+## Adding a workflow without changing each workspace
+
+Start with the manifest and the graph under `native-workflows/`. Put the inputs, controls, output type, timing, prompt syntax, required nodes and weight files there. Use those capabilities from every entry point. Keep workflow names, model sizes and workspace names out of behavior switches.
+
+1. Register model sources, engine dependencies and any new executable node through the existing installation and policy reviews. A resource declaration grants no permission to execute a node.
+2. Set `modelScope` to `"graph-only"` when the workflow must finish without a separate face model. Conventional workflows still opt in to a face pass through `faceRefine`. This setting governs automatic postprocessing, not an explicit edit requested later.
+3. For a custom reader that exclusively supplies conditioning, register its node once in [model-resources.ts](src/capabilities/model-resources.ts). Describe the selector, prompt field, output port, consumer input, mandatory weights and media support. Reuse this contract for every graph using that node. It automatically blocks a second text encoder and a separate face pass, including for earlier bundles without a scope. Standard CLIP workflows use the engine's own reader.
+4. The catalogue checks the template. The shared compiler checks the final graph after input binding and graph builders. Exercise success, missing weights, competing loaders, port changes, cancellation, retries and cleanup. Verify actual quality and resource use separately with the intended hardware. A passing structural check cannot establish those.
+5. Keep cache ownership explicit. Cache a deterministic result by its model revision, options, patches and complete input. Bound stored data, isolate simultaneous writes and release temporary device references even if a transfer fails. A warm engine model and an abandoned job have different lifetimes.
+
 ## Credits and licenses
 
 Application code: [GNU GPL version 3](LICENSE) (`GPL-3.0-only`), copyright **bashpacks**. External components and model weights retain their own terms; see the [workflow license inventory](docs/LICENSE-INVENTORY.md). The application license does not grant rights to third-party models, nodes or media.

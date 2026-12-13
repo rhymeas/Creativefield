@@ -39,7 +39,7 @@ export function assertH3SecondsGraph(graph: ApiGraph, binding: Binding, fps: num
   const want=`max(5,round(a*${fps}))+(5-(max(5,round(a*${fps}))%17))%17`;
   const exprs=Object.entries(graph).filter(([,n])=>n.class_type==="ComfyMathExpression"&&Array.isArray(n.inputs["values.a"])&&(n.inputs["values.a"] as unknown[])[0]===binding.node);
   if(exprs.length!==1||String(exprs[0][1].inputs.expression).replace(/\s/g,"")!==want)fail();
-  const users=Object.values(graph).filter(n=>(n.class_type==="MiniMaxH3ImageToVideo"||n.class_type==="MiniMaxH3ReferenceToVideo")&&Array.isArray(n.inputs.length)&&(n.inputs.length as unknown[])[0]===exprs[0][0]);
+  const users=Object.values(graph).filter(n=>(n.class_type==="MiniMaxH3ImageToVideo"||n.class_type==="MiniMaxH3ReferenceToVideo"||n.class_type==="EmptyMiniMaxH3LatentAV")&&Array.isArray(n.inputs.length)&&(n.inputs.length as unknown[])[0]===exprs[0][0]);
   if(users.length!==1)fail();
   const videos=Object.values(graph).filter(n=>n.class_type==="CreateVideo");
   if(videos.length!==1||videos[0].inputs.fps!==fps)fail();

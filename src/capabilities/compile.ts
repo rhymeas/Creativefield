@@ -2,6 +2,7 @@ import { secondsToWanFrames, type ApiGraph } from "../workflow/build";
 import { styleLoraFile, styleLoraPrefix } from "./style-lora";
 import type { Binding, CapabilityBundle, Invocation } from "./types";
 import { assertCloudGraphPolicy, assertLocalGraphPolicy, assertRoutePolicy, localWorkflowClasses } from "./policy";
+import {modelResourceErrors} from "./model-resources";
 import {applyGraphBuilder} from "./graph-builders";
 import {replacesH3HiresFinish} from "./image-graph-builders";
 import {applySparseAttention} from "./sparse-attention";
@@ -148,6 +149,8 @@ export function compileLocal(bundle: CapabilityBundle, invocation: Invocation,op
   if (manifest.speedContract && !cloud) graph = applySparseAttention(graph);
   if (manifest.keepsDraft && !cloud) graph = applyKeptDraft(graph, invocation.keptDraft);   //
   graphPolicy(graph);
+  const resourceErrors=modelResourceErrors(manifest,route,graph);
+  if(resourceErrors.length)throw new Error(resourceErrors.join(". "));
   return graph;
 }
 

@@ -199,6 +199,8 @@ export type CapabilityManifestV2 = {
    *  faces fall flat at 832 x 1248). "head-light": the same with the Slim edit graph (Ideogram 4.6 CreativeField Slim), so a Slim
    *  picture never loads the 8B reader. */
   faceRefine?: FaceRefineMode;
+  /** The finish stage may not add a second model after publication. */
+  modelScope?: "graph-only";
   /** "hold_toe": the server holds the shadows of a finished clip made on this computer at its opening's (server/video-toe-hold.ts),
    *  so blacks do not sink back over the clip. Every H3 pack gets it without the field; finish passes (video upscalers) declare it. */
   videoTone?: "hold_toe";
