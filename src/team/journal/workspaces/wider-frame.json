@@ -1,0 +1,37 @@
+{
+  "slug": "wider-frame",
+  "covers": [
+    "change.reframe"
+  ],
+  "area": "Video",
+  "order": 45,
+  "title": "Reframe · Give a vertical clip more room",
+  "date": "13 December 2026",
+  "lead": "A different frame shape can reveal empty space that needs a believable continuation of the scene.",
+  "action": "Choose Reframe where the local workflow is ready. Pick the new format and protect the important action inside the source frame.",
+  "example": "Take a portrait shot on a beach into a wider composition. Use the horizon to judge how the added sides meet the original.",
+  "check": "Play through the full take. Check both joins for a horizon that jumps or waves that suddenly change speed.",
+  "alt": "Video · Change the shape of the frame. Choose Reframe and a target format. Keep the action inside the source. Follow the horizon along both edges.",
+  "shots": [
+    {
+      "src": "public/examples/promo/beach-portrait.mp4",
+      "at": 0,
+      "line": "Change the shape of the frame"
+    },
+    {
+      "src": "public/examples/nav/video.mp4",
+      "at": 0,
+      "line": "Choose Reframe and a target format"
+    },
+    {
+      "src": "public/examples/promo/beach-portrait.mp4",
+      "at": 3,
+      "line": "Keep the action inside the source"
+    },
+    {
+      "src": "public/examples/promo/beach-portrait.mp4",
+      "at": 5,
+      "line": "Follow the horizon along both edges"
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "slug": "canvas-model",
+  "covers": [
+    "block.make3d"
+  ],
+  "area": "Canvas",
+  "order": 16,
+  "title": "Canvas · Carry a picture into 3D",
+  "date": "13 December 2026",
+  "lead": "Use a model card to inspect a design from more than the starting camera angle.",
+  "action": "Connect an isolated subject picture to Make 3D with a compatible local workflow ready. Open the resulting model card and turn it away from the starting view.",
+  "example": "Choose a chair against a plain wall. Turn it until the back legs separate, then inspect the underside.",
+  "check": "Look for joined legs or a filled opening. If the silhouette was ambiguous, start again with a clearer three-quarter picture.",
+  "alt": "Canvas · Turn the design in space. Connect a clear picture to Make 3D. Rotate beyond the original view. Look for gaps between the legs.",
+  "shots": [
+    {
+      "src": "public/examples/nav/model3d-shaded.mp4",
+      "at": 0,
+      "line": "Turn the design in space"
+    },
+    {
+      "src": "public/examples/nav/canvas.mp4",
+      "at": 0,
+      "line": "Connect a clear picture to Make 3D"
+    },
+    {
+      "src": "public/examples/nav/model3d.mp4",
+      "at": 0,
+      "line": "Rotate beyond the original view"
+    },
+    {
+      "src": "public/examples/nav/model3d-edges.mp4",
+      "at": 0,
+      "line": "Look for gaps between the legs"
+    }
+  ]
+}

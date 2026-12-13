@@ -1,0 +1,37 @@
+{
+  "slug": "detail-redraw",
+  "covers": [
+    "task.image.detail-upscale"
+  ],
+  "area": "FotoField",
+  "order": 32,
+  "title": "Detail upscale · Look for invented detail",
+  "date": "13 December 2026",
+  "lead": "A larger redraw can restore a convincing surface and quietly change a product at the same time.",
+  "action": "Keep the original layer. Try Detail upscale on a crop with both hard contours and soft texture. Compare it with the starting picture at the same display size.",
+  "example": "On a sneaker, inspect the woven upper beside the logo. Count the stitches across a short section before and after.",
+  "check": "Reject a version that changes lettering or the shape of a seam, even if the material looks more tactile.",
+  "alt": "FotoField · Detail can change the design. Keep the original for comparison. Inspect hard and soft edges. Check the lettering before approval.",
+  "shots": [
+    {
+      "src": "public/examples/features/angles.mp4",
+      "at": 0,
+      "line": "Detail can change the design"
+    },
+    {
+      "src": "public/examples/journal/layers-and-materials/film.mp4",
+      "at": 10,
+      "line": "Keep the original for comparison"
+    },
+    {
+      "src": "public/examples/menu/upscale.mp4",
+      "at": 0,
+      "line": "Inspect hard and soft edges"
+    },
+    {
+      "src": "public/examples/features/angles.mp4",
+      "at": 0,
+      "line": "Check the lettering before approval"
+    }
+  ]
+}

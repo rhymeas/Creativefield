@@ -1,0 +1,37 @@
+{
+  "slug": "clean-plate",
+  "covers": [
+    "task.image.layers.plate"
+  ],
+  "area": "FotoField",
+  "order": 28,
+  "title": "Remove · Prepare a clean background plate",
+  "date": "13 December 2026",
+  "lead": "A targeted removal gives you an empty version of a scene for a second composition.",
+  "action": "Select the unwanted subject and include its contact shadow. Use a compatible removal edit inside the mask. Keep the unedited source alongside it.",
+  "example": "Remove a tram from the street while protecting the shopfronts. Follow the rails into the area that was hidden.",
+  "check": "Compare lettering outside the selection. If the shop signs change, tighten the mask and inspect the boundary again.",
+  "alt": "FotoField · Make an empty street. Select the subject and its shadow. Remove only the masked area. Read the signs beside the repair.",
+  "shots": [
+    {
+      "src": "scripts/journal-films/sources/tram.webp",
+      "at": 0,
+      "line": "Make an empty street"
+    },
+    {
+      "src": "public/examples/journal/layers-and-materials/film.mp4",
+      "at": 7,
+      "line": "Select the subject and its shadow"
+    },
+    {
+      "src": "public/examples/journal/layers-and-materials/film.mp4",
+      "at": 45,
+      "line": "Remove only the masked area"
+    },
+    {
+      "src": "scripts/journal-films/sources/tram.webp",
+      "at": 0,
+      "line": "Read the signs beside the repair"
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "slug": "map-texture",
+  "covers": [
+    "3d.texture"
+  ],
+  "area": "3D",
+  "order": 61,
+  "title": "Textures · Wrap a Library picture around a model",
+  "date": "13 December 2026",
+  "lead": "A flat image follows the coordinates already stored in a UV-mapped GLB.",
+  "action": "Open Textures with a UV-mapped GLB. Select an image from Library and apply it to the model. Use a pattern with an obvious direction for the first test.",
+  "example": "Try a fine wood grain on a chair seat. Rotate toward the edge where the top surface folds under the seat.",
+  "check": "Look for stretched grain or a sudden change in direction. If the file lacks usable UVs, prepare the mapping before changing the picture.",
+  "alt": "3D · A flat picture on a curved surface. Open a UV-mapped GLB. Apply an image from Library. Follow the grain around the seam.",
+  "shots": [
+    {
+      "src": "public/examples/nav/model3d.mp4",
+      "at": 0,
+      "line": "A flat picture on a curved surface"
+    },
+    {
+      "src": "public/examples/guide/library.mp4",
+      "at": 0,
+      "line": "Open a UV-mapped GLB"
+    },
+    {
+      "src": "public/examples/journal/canvas-mode/material-drop.mp4",
+      "at": 14,
+      "line": "Apply an image from Library"
+    },
+    {
+      "src": "public/examples/nav/model3d-shaded.mp4",
+      "at": 0,
+      "line": "Follow the grain around the seam"
+    }
+  ]
+}

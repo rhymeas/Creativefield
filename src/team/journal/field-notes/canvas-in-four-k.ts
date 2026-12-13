@@ -5,7 +5,7 @@ export default fieldNote({
   kind: "Guide",
   title: "One lamp, four angles and a decision about 4K",
   lead: "Start with a single desk lamp. See how to compare four views on Canvas and decide when a larger image is worth the wait.",
-  alt: "A lamp turns from a three-quarter view to front, side and back views. A line marks the detail to inspect.",
+  alt: "A single lamp opens into four views. Compare its shade, base and cord as the angle changes.",
   caption: "These four lamp views were made at 4 MP. The 4K scene explains the separate resolution control.",
   blocks: [
     {kind: "heading",text: "Start small enough to change your mind"},

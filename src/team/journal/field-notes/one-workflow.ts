@@ -5,8 +5,8 @@ export default fieldNote({
   kind: "Case study",
   title: "How one reader can serve a portrait and a film",
   lead: "The output changes from a paper bag to a fishing pier. The rule about which model reads the prompt can stay the same.",
-  alt: "The portrait and the pier appear side by side. A diagram follows the same reader through two graph checks.",
-  caption: "These are results from two separate workflows. The connection diagram explains the check they share.",
+  alt: "The film moves from a portrait to workflow and model controls, then to a still from a pier.",
+  caption: "The portrait and pier come from separate workflows. The editor illustrates how the two checks fit together.",
   blocks: [
     {kind: "heading",text: "Begin with what a tool accepts"},
     {kind: "text",text: "A text-only reader can turn words into instructions for either a picture or a clip. It cannot inspect a reference photo. Each workflow describes its required files, inputs and connections so a workspace can ask for the right kind of tool."},

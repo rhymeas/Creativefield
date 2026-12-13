@@ -1,0 +1,38 @@
+{
+  "slug": "image-upscale",
+  "covers": [
+    "image.upscale",
+    "task.image.upscale"
+  ],
+  "area": "Image",
+  "order": 31,
+  "title": "Upscale · Decide where extra pixels help",
+  "date": "13 December 2026",
+  "lead": "Judge a larger picture by the smallest feature that matters in the final composition.",
+  "action": "Choose Upscale for the selected picture and keep a copy at the original size. Compare the same patch at the intended viewing scale.",
+  "example": "Try a close view of a wing. Look at a single vein in the original, then follow the same line in the larger image.",
+  "check": "A crisp edge can hide new texture. Check a smooth area too, especially if it will sit behind type.",
+  "alt": "Image · Choose the detail that matters. Open Upscale on the picture. Inspect one edge at display size. Check a smooth patch too.",
+  "shots": [
+    {
+      "src": "public/examples/menu/upscale.mp4",
+      "at": 0,
+      "line": "Choose the detail that matters"
+    },
+    {
+      "src": "public/examples/nav/image.mp4",
+      "at": 0,
+      "line": "Open Upscale on the picture"
+    },
+    {
+      "src": "public/examples/tiles/menu-upscale.mp4",
+      "at": 0,
+      "line": "Inspect one edge at display size"
+    },
+    {
+      "src": "public/examples/menu/upscale.mp4",
+      "at": 0,
+      "line": "Check a smooth patch too"
+    }
+  ]
+}

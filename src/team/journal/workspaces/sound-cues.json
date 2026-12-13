@@ -1,0 +1,37 @@
+{
+  "slug": "sound-cues",
+  "covers": [
+    "task.audio.clip-sfx"
+  ],
+  "area": "Audio",
+  "order": 52,
+  "title": "Clip SFX · Put a sound on a visible cue",
+  "date": "13 December 2026",
+  "lead": "The first footstep gives you a precise point for judging whether sound belongs to the action.",
+  "action": "Choose Clip SFX with a short video. Find a clear contact event before generating sound and use that event to judge the result.",
+  "example": "Use a character crossing a room and sitting down. Listen for the step before the chair takes the weight.",
+  "check": "Replay the contact at normal speed. If the cue arrives early, compare the start of the source with the clip you supplied.",
+  "alt": "Audio · Find a visible sound cue. Choose the clip in Clip SFX. Locate the footfall. Listen again at normal speed.",
+  "shots": [
+    {
+      "src": "public/examples/journal/views-frames-sound/film.mp4",
+      "at": 12,
+      "line": "Find a visible sound cue"
+    },
+    {
+      "src": "public/examples/guide/pick.mp4",
+      "at": 0,
+      "line": "Choose the clip in Clip SFX"
+    },
+    {
+      "src": "public/examples/journal/views-frames-sound/film.mp4",
+      "at": 17,
+      "line": "Locate the footfall"
+    },
+    {
+      "src": "public/examples/journal/views-frames-sound/film.mp4",
+      "at": 24,
+      "line": "Listen again at normal speed"
+    }
+  ]
+}

@@ -24,7 +24,7 @@ export type ArticleBlock =
 
 function Media({media}: {media: ArticleMedia}) {
   return <figure className="ds-article__figure">
-    <div className="ds-article__media">
+    <div className="ds-article__media" data-no-hover-preview={media.film||undefined}>
       {media.video ? <LazyVideo src={media.video} poster={media.src} controls={media.film} label={media.film ? media.alt : undefined}/> : <img src={media.src} alt={media.alt ?? ""} loading="lazy"/>}
     </div>
     {media.caption && <figcaption className="ds-article__caption">{media.caption}</figcaption>}

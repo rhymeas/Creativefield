@@ -1,0 +1,37 @@
+{
+  "slug": "rebuild-layers",
+  "covers": [
+    "task.image.layers.draw"
+  ],
+  "area": "FotoField",
+  "order": 29,
+  "title": "Redraw · Finish a hidden part",
+  "date": "13 December 2026",
+  "lead": "Moving a foreground object can expose a part of the scene that was never photographed.",
+  "action": "Separate the foreground and inspect what is missing behind it. Use a redraw for the larger gap and describe what should continue through the hole.",
+  "example": "Move a person away from a chair. Follow the backrest through the gap and describe its material to complete it.",
+  "check": "Check the new outline against the visible ends. Keep the original because hidden details are an interpretation.",
+  "alt": "FotoField · What was behind the figure?. Move the foreground aside. Describe the missing structure. Join the visible edges.",
+  "shots": [
+    {
+      "src": "public/examples/journal/layers-and-materials/layers.webp",
+      "at": 0,
+      "line": "What was behind the figure?"
+    },
+    {
+      "src": "public/examples/journal/layers-and-materials/film.mp4",
+      "at": 43,
+      "line": "Move the foreground aside"
+    },
+    {
+      "src": "public/examples/journal/layers-and-materials/film.mp4",
+      "at": 49,
+      "line": "Describe the missing structure"
+    },
+    {
+      "src": "public/examples/journal/canvas-mode/material-drop.mp4",
+      "at": 30,
+      "line": "Join the visible edges"
+    }
+  ]
+}

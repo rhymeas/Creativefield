@@ -1,0 +1,39 @@
+{
+  "slug": "block-camera",
+  "covers": [
+    "route.block",
+    "tool.block",
+    "task.video.previs"
+  ],
+  "area": "Block",
+  "order": 40,
+  "title": "Block a shot · Test the camera in grey",
+  "date": "13 December 2026",
+  "lead": "Find out whether the camera move reads clearly before deciding how the scene should look.",
+  "action": "Open Block and arrange simple shapes for the foreground, subject and background. Set a camera move and play the layout before sending it to a ready workflow.",
+  "example": "Move past a large foreground shape toward a small figure. Leave a gap so the figure remains visible as the camera passes.",
+  "check": "If the figure disappears too soon, move the foreground shape. Keep the layout until the finished shot has the same timing.",
+  "alt": "Block · Find the camera move first. Set the scene with simple shapes. Play the move in grey. Compare the timing with the final shot.",
+  "shots": [
+    {
+      "src": "public/examples/features/block-shot.mp4",
+      "at": 0,
+      "line": "Find the camera move first"
+    },
+    {
+      "src": "public/examples/tiles/block-grey.mp4",
+      "at": 0,
+      "line": "Set the scene with simple shapes"
+    },
+    {
+      "src": "public/examples/tiles/block.mp4",
+      "at": 0,
+      "line": "Play the move in grey"
+    },
+    {
+      "src": "public/examples/promo/block-shot.mp4",
+      "at": 0,
+      "line": "Compare the timing with the final shot"
+    }
+  ]
+}

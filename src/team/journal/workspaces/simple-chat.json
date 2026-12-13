@@ -1,0 +1,38 @@
+{
+  "slug": "simple-chat",
+  "covers": [
+    "mode.simple",
+    "route.chat"
+  ],
+  "area": "Simple",
+  "order": 3,
+  "title": "Simple · Direct one change at a time",
+  "date": "13 December 2026",
+  "lead": "A short conversation can carry a scene from a first sketch to a more specific brief.",
+  "action": "Enter Simple and give the subject a setting and one action. When the result appears, identify the single thing you want changed. Use a reference if the subject needs to match an earlier shot.",
+  "example": "Try “A train crosses a mountain bridge at dusk.” In the next brief, keep the long view and move the light behind the train.",
+  "check": "Compare the height of the bridge in both frames. If the composition moved, return to the earlier version and make the lighting instruction more specific.",
+  "alt": "Simple · A train crosses at dusk. Write one action in Simple. Keep the long view and change the light. Compare the bridge in both takes.",
+  "shots": [
+    {
+      "src": "public/examples/promo/video-studio.mp4",
+      "at": 0,
+      "line": "A train crosses at dusk"
+    },
+    {
+      "src": "public/examples/nav/simple.mp4",
+      "at": 0,
+      "line": "Write one action in Simple"
+    },
+    {
+      "src": "public/examples/guide/prompt.mp4",
+      "at": 0,
+      "line": "Keep the long view and change the light"
+    },
+    {
+      "src": "public/examples/promo/video-studio.mp4",
+      "at": 1,
+      "line": "Compare the bridge in both takes"
+    }
+  ]
+}

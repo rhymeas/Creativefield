@@ -1,0 +1,38 @@
+{
+  "slug": "product-spot",
+  "covers": [
+    "route.marketing",
+    "tool.ad"
+  ],
+  "area": "Ad Studio",
+  "order": 36,
+  "title": "Ad Studio · Build a product reveal",
+  "date": "13 December 2026",
+  "lead": "Approve a still of the product before investing time in its movement.",
+  "action": "In the local app, choose Ad Studio with a ready image editor. Supply a clear product reference and describe the surface, lighting and background. Choose a still before animating.",
+  "example": "Try a blue bottle against dark water. Let a small splash reveal the glass while the bottle itself remains still.",
+  "check": "Pause on the label at the beginning and end. If lettering changes, retain the still for the product close-up.",
+  "alt": "Ad Studio · Start with the hero product. Choose a clean reference. Approve the still before motion. Check the label after the reveal.",
+  "shots": [
+    {
+      "src": "public/examples/promo/ad-studio.mp4",
+      "at": 0,
+      "line": "Start with the hero product"
+    },
+    {
+      "src": "public/examples/guide/pick.mp4",
+      "at": 0,
+      "line": "Choose a clean reference"
+    },
+    {
+      "src": "public/examples/tiles/ad.mp4",
+      "at": 0,
+      "line": "Approve the still before motion"
+    },
+    {
+      "src": "public/examples/promo/ad-studio.mp4",
+      "at": 1,
+      "line": "Check the label after the reveal"
+    }
+  ]
+}

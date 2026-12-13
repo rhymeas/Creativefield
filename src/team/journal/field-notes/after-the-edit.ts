@@ -5,7 +5,7 @@ export default fieldNote({
   kind: "Case study",
   title: "What stays in memory after you close an edit?",
   lead: "A mask worker, a downloaded 3D file and an idle image model have different jobs. We measured when the first one left and set limits for the others.",
-  alt: "One hundred mask maps fill a grid. A timer illustrates a minute of inactivity, followed by a new request.",
+  alt: "One hundred squares light up, then a timer compresses a minute into seconds before a 3D chair appears.",
   caption: "The timer compresses one minute. The worker check used a real browser, synthetic masks and disabled graphics acceleration.",
   blocks: [
     {kind: "heading",text: "A minute of quiet"},

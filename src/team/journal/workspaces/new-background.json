@@ -1,0 +1,37 @@
+{
+  "slug": "new-background",
+  "covers": [
+    "restyle.background"
+  ],
+  "area": "Video",
+  "order": 70,
+  "title": "New background · Keep the subject in the shot",
+  "date": "13 December 2026",
+  "lead": "A selective edit can take a performance somewhere else while keeping the foreground readable.",
+  "action": "Choose New background on a compatible video workflow. Mark the area behind the subject and describe the replacement location. Review the mask before running.",
+  "example": "Put a dancer in a quiet gallery. Match the light in the room to the light on the dancer and leave the floor contact visible.",
+  "check": "Step through the frames where an arm crosses the body. Check the space between the elbow and the waist for fragments of the old setting.",
+  "alt": "Video · Take the performance somewhere else. Mark the background around the subject. Describe the new location. Check between the arms and the body.",
+  "shots": [
+    {
+      "src": "public/examples/promo/copy-moves.mp4",
+      "at": 0,
+      "line": "Take the performance somewhere else"
+    },
+    {
+      "src": "public/examples/menu/edit.mp4",
+      "at": 0,
+      "line": "Mark the background around the subject"
+    },
+    {
+      "src": "public/examples/guide/prompt.mp4",
+      "at": 0,
+      "line": "Describe the new location"
+    },
+    {
+      "src": "public/examples/promo/copy-moves.mp4",
+      "at": 1,
+      "line": "Check between the arms and the body"
+    }
+  ]
+}

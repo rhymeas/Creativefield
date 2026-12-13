@@ -1,0 +1,37 @@
+{
+  "slug": "character-angles",
+  "covers": [
+    "task.image.sheet"
+  ],
+  "area": "Characters",
+  "order": 33,
+  "title": "Character sheets · Choose a reliable profile",
+  "date": "13 December 2026",
+  "lead": "A set of views makes it easier to spot identity changes before you build a scene.",
+  "action": "Start with a clear portrait you have permission to use. Request a character sheet and review the front, side and three-quarter views together.",
+  "example": "Choose one distinguishing feature such as a fringe or a collar. Follow it around the head as the angle changes.",
+  "check": "Discard an inconsistent profile before using the sheet as a reference. A good front view alone cannot validate the set.",
+  "alt": "Characters · One character from several sides. Start with a clear portrait. Compare the front and profile. Keep only the consistent views.",
+  "shots": [
+    {
+      "src": "public/examples/journal/guides/characters-film.mp4",
+      "at": 10,
+      "line": "One character from several sides"
+    },
+    {
+      "src": "public/examples/journal/guides/characters-film.mp4",
+      "at": 4,
+      "line": "Start with a clear portrait"
+    },
+    {
+      "src": "public/examples/journal/views-frames-sound/film.mp4",
+      "at": 5,
+      "line": "Compare the front and profile"
+    },
+    {
+      "src": "public/examples/journal/guides/characters-film.mp4",
+      "at": 14,
+      "line": "Keep only the consistent views"
+    }
+  ]
+}

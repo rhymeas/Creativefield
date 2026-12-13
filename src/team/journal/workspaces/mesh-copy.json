@@ -1,0 +1,37 @@
+{
+  "slug": "mesh-copy",
+  "covers": [
+    "3d.mesh"
+  ],
+  "area": "3D",
+  "order": 62,
+  "title": "Mesh tools · Straighten a model and save a copy",
+  "date": "13 December 2026",
+  "lead": "Adjust size, orientation and centre on a static GLB before it moves into another scene.",
+  "action": "Open the static file in Mesh tools. Rotate it upright, centre it and set its size. Save a copy so the starting model stays available.",
+  "example": "Turn a sideways chair upright and line up the feet. Compare the height of the back against the seat after scaling.",
+  "check": "Reopen the copy and rotate around it. If it swings in a wide arc, inspect the centre again.",
+  "alt": "3D · Straighten a static model. Rotate the object upright. Centre it and set the scale. Save a copy and reopen it.",
+  "shots": [
+    {
+      "src": "public/examples/nav/model3d-edges.mp4",
+      "at": 0,
+      "line": "Straighten a static model"
+    },
+    {
+      "src": "public/examples/nav/model3d-shaded.mp4",
+      "at": 0,
+      "line": "Rotate the object upright"
+    },
+    {
+      "src": "public/examples/nav/model3d.mp4",
+      "at": 0,
+      "line": "Centre it and set the scale"
+    },
+    {
+      "src": "public/examples/journal/layers-and-materials/film.mp4",
+      "at": 70,
+      "line": "Save a copy and reopen it"
+    }
+  ]
+}

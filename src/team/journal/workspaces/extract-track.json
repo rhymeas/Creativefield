@@ -1,0 +1,37 @@
+{
+  "slug": "extract-track",
+  "covers": [
+    "audio.extract"
+  ],
+  "area": "Audio",
+  "order": 53,
+  "title": "Extract audio · Take the room tone with you",
+  "date": "13 December 2026",
+  "lead": "A useful sound can live in a clip whose picture you no longer need.",
+  "action": "Choose Extract audio in the local Audio tools. Pick the source video and the audio stream you want to keep. Save the extracted result in the project.",
+  "example": "A station shot contains a few seconds of quiet ambience before the train arrives. Extract the track and listen for the point where the engine enters.",
+  "check": "Play the audio on its own. If you hear narration instead of the station, check which source stream you selected.",
+  "alt": "Audio · Keep the sound of a place. Choose the video in your project. Extract the intended audio stream. Listen to the track on its own.",
+  "shots": [
+    {
+      "src": "public/examples/promo/video-studio.mp4",
+      "at": 0,
+      "line": "Keep the sound of a place"
+    },
+    {
+      "src": "public/examples/guide/library.mp4",
+      "at": 0,
+      "line": "Choose the video in your project"
+    },
+    {
+      "src": "public/examples/nav/audio.mp4",
+      "at": 0,
+      "line": "Extract the intended audio stream"
+    },
+    {
+      "src": "public/examples/promo/video-studio.mp4",
+      "at": 1,
+      "line": "Listen to the track on its own"
+    }
+  ]
+}

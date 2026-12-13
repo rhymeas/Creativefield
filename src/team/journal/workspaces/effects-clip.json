@@ -1,0 +1,38 @@
+{
+  "slug": "effects-clip",
+  "covers": [
+    "video.effects",
+    "tool.effect-clips"
+  ],
+  "area": "Video",
+  "order": 41,
+  "title": "Effect clips · Time a single reveal",
+  "date": "13 December 2026",
+  "lead": "A clear subject and an empty area of the frame give an effect room to appear.",
+  "action": "Choose Effect clips, pick an effect and supply a still. Frame the subject so the effect has enough space to develop without touching the edge.",
+  "example": "For a ring of light around a dancer, choose a wide picture with a clear outline and room above the hands.",
+  "check": "Watch the first visible spark and the last frame. If the subject vanishes, choose a wider source before changing the effect.",
+  "alt": "Video · Leave room for the effect. Choose a still with a clear outline. Apply one effect. Check the first and last frame.",
+  "shots": [
+    {
+      "src": "public/examples/promo/effects-lab.mp4",
+      "at": 0,
+      "line": "Leave room for the effect"
+    },
+    {
+      "src": "public/examples/guide/pick.mp4",
+      "at": 0,
+      "line": "Choose a still with a clear outline"
+    },
+    {
+      "src": "public/examples/tiles/effect-clips.mp4",
+      "at": 0,
+      "line": "Apply one effect"
+    },
+    {
+      "src": "public/examples/features/effects.mp4",
+      "at": 0,
+      "line": "Check the first and last frame"
+    }
+  ]
+}

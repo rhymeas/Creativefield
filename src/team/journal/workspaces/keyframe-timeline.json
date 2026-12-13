@@ -1,0 +1,40 @@
+{
+  "slug": "keyframe-timeline",
+  "covers": [
+    "block.keyframes",
+    "tool.keyframes",
+    "video.keyframes",
+    "task.video.first-last"
+  ],
+  "area": "Video",
+  "order": 18,
+  "title": "Keyframes · Make the ending intentional",
+  "date": "13 December 2026",
+  "lead": "Place two to four pictures in order and direct the transition between neighbouring frames.",
+  "action": "Open Keyframes in Video or on Canvas. Start with the first and last pictures. Set the move between them before adding another image to steer the middle.",
+  "example": "Move from a seated figure to a standing pose. Add a halfway pose only if the weight shift is difficult to read.",
+  "check": "Pause halfway through each transition. If a hand changes sides, match the framing more closely before lengthening the move.",
+  "alt": "Video · Choose where the shot ends. Place two to four pictures in order. Set the move between each pair. Pause halfway to check the pose.",
+  "shots": [
+    {
+      "src": "public/examples/tiles/keyframes.mp4",
+      "at": 0,
+      "line": "Choose where the shot ends"
+    },
+    {
+      "src": "public/examples/nav/canvas.mp4",
+      "at": 0,
+      "line": "Place two to four pictures in order"
+    },
+    {
+      "src": "public/examples/guide/pick.mp4",
+      "at": 0,
+      "line": "Set the move between each pair"
+    },
+    {
+      "src": "public/examples/journal/views-frames-sound/film.mp4",
+      "at": 12,
+      "line": "Pause halfway to check the pose"
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "slug": "picture-brief",
+  "covers": [
+    "route.image",
+    "tool.picture",
+    "task.image.create",
+    "image.create"
+  ],
+  "area": "Image",
+  "order": 22,
+  "title": "Image · Write a brief with a focal point",
+  "date": "13 December 2026",
+  "lead": "A short prompt can tell the viewer what to look at before it describes the rest of the frame.",
+  "action": "Open Make a picture. Put the subject and its action first, then describe the setting and the light. Choose a shape that leaves room for the action.",
+  "example": "Try a ceramic teapot on a dark counter in soft window light. Let the spout point into empty space.",
+  "check": "Shrink the result. If the background grabs your attention first, remove a detail from the room and compare.",
+  "alt": "Image · Start with one focal point. Choose Make a picture. Name the subject before the setting. Read the result from a distance.",
+  "shots": [
+    {
+      "src": "public/examples/features/upscale.mp4",
+      "at": 0,
+      "line": "Start with one focal point"
+    },
+    {
+      "src": "public/examples/nav/image.mp4",
+      "at": 0,
+      "line": "Choose Make a picture"
+    },
+    {
+      "src": "public/examples/guide/prompt.mp4",
+      "at": 0,
+      "line": "Name the subject before the setting"
+    },
+    {
+      "src": "public/examples/features/upscale.mp4",
+      "at": 0,
+      "line": "Read the result from a distance"
+    }
+  ]
+}

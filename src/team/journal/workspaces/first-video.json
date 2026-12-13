@@ -1,0 +1,40 @@
+{
+  "slug": "first-video",
+  "covers": [
+    "route.video",
+    "tool.video",
+    "video.create",
+    "task.video.create"
+  ],
+  "area": "Video",
+  "order": 38,
+  "title": "Make a video · Write for movement",
+  "date": "13 December 2026",
+  "lead": "A useful video prompt describes something that changes in the time the camera is watching.",
+  "action": "Choose Make a video. Add a picture if the opening composition matters. Describe the action in order and choose a duration that leaves time to finish.",
+  "example": "Start with a rider turning a corner. Ask for the bike to enter from the left, lean once and leave on the right.",
+  "check": "Watch the wheels and horizon. If the action ends halfway through the turn, shorten the prompt to the turn alone.",
+  "alt": "Video · One action in one take. Choose a starting frame if needed. Write the movement in order. Watch where the shot ends.",
+  "shots": [
+    {
+      "src": "public/examples/tiles/video.mp4",
+      "at": 0,
+      "line": "One action in one take"
+    },
+    {
+      "src": "public/examples/journal/guides/create-video-film.mp4",
+      "at": 5,
+      "line": "Choose a starting frame if needed"
+    },
+    {
+      "src": "public/examples/guide/prompt.mp4",
+      "at": 0,
+      "line": "Write the movement in order"
+    },
+    {
+      "src": "public/examples/journal/guides/create-video-film.mp4",
+      "at": 24,
+      "line": "Watch where the shot ends"
+    }
+  ]
+}

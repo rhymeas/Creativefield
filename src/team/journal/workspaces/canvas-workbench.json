@@ -1,0 +1,37 @@
+{
+  "slug": "canvas-workbench",
+  "covers": [
+    "mode.canvas"
+  ],
+  "area": "Canvas",
+  "order": 1,
+  "title": "Canvas · A chair in three finishes",
+  "date": "13 December 2026",
+  "lead": "Keep the original drawing in sight while you try a new material, a new angle and a moving shot.",
+  "action": "Place a chair picture on Canvas. Pull from its handle to add a Material swap block and connect a second picture as the finish. Start a New view from the original as a separate branch.",
+  "example": "Try oak first. Then change the finish to dark leather without changing the angle branch. Keep the original card between them for comparison.",
+  "check": "Follow the wires back from the result. If the new angle inherits the leather, its input is already an edit. Reconnect it to the original.",
+  "alt": "Canvas · One chair, three finishes. Place the original on Canvas. Connect a finish to Material swap. Branch from the original to compare.",
+  "shots": [
+    {
+      "src": "public/examples/journal/canvas-mode/material-drop.mp4",
+      "at": 18,
+      "line": "One chair, three finishes"
+    },
+    {
+      "src": "public/examples/nav/canvas.mp4",
+      "at": 0,
+      "line": "Place the original on Canvas"
+    },
+    {
+      "src": "public/examples/journal/canvas-mode/material-drop.mp4",
+      "at": 5,
+      "line": "Connect a finish to Material swap"
+    },
+    {
+      "src": "public/examples/journal/canvas-mode/material-drop.mp4",
+      "at": 31,
+      "line": "Branch from the original to compare"
+    }
+  ]
+}

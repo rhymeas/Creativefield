@@ -1,0 +1,37 @@
+{
+  "slug": "edit-clip",
+  "covers": [
+    "video.edit"
+  ],
+  "area": "Video",
+  "order": 43,
+  "title": "Edit video · Change one detail in motion",
+  "date": "13 December 2026",
+  "lead": "A small change is easier to judge when the camera and the rest of the scene stay familiar.",
+  "action": "Open Edit with a short clip. Describe the change in one sentence and identify the parts that should stay in place.",
+  "example": "Try a cat walking through a room. Change the light through the window while keeping the cat and furniture in place.",
+  "check": "Compare the opening, middle and closing frames. A convincing first image can hide a flicker in the middle.",
+  "alt": "Video · Keep the motion familiar. Open the clip in Edit. Describe just one change. Check the middle of the shot.",
+  "shots": [
+    {
+      "src": "public/examples/features/edit.mp4",
+      "at": 0,
+      "line": "Keep the motion familiar"
+    },
+    {
+      "src": "public/examples/guide/pick.mp4",
+      "at": 0,
+      "line": "Open the clip in Edit"
+    },
+    {
+      "src": "public/examples/guide/prompt.mp4",
+      "at": 0,
+      "line": "Describe just one change"
+    },
+    {
+      "src": "public/examples/features/edit.mp4",
+      "at": 0,
+      "line": "Check the middle of the shot"
+    }
+  ]
+}

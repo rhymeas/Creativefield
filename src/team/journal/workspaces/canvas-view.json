@@ -1,0 +1,38 @@
+{
+  "slug": "canvas-view",
+  "covers": [
+    "block.view",
+    "task.image.views"
+  ],
+  "area": "Canvas",
+  "order": 10,
+  "title": "Canvas · Explore the side you cannot see",
+  "date": "13 December 2026",
+  "lead": "Turn one product picture into an angle study and decide which hidden details need another reference.",
+  "action": "Connect a picture to New view. Choose an individual angle or a set of four. Add another view of the same object if a hidden feature matters.",
+  "example": "Start with a lamp in three-quarter view. Compare the side and back before committing to a catalogue shot.",
+  "check": "Check the shade opening and the base. Treat the unseen side as an interpretation until you can compare it with a real photo.",
+  "alt": "Canvas · What is behind the shade?. Request four views on Canvas. Add a photo of the hidden side. Check the base against the original.",
+  "shots": [
+    {
+      "src": "public/examples/journal/views-frames-sound/views.webp",
+      "at": 0,
+      "line": "What is behind the shade?"
+    },
+    {
+      "src": "public/examples/journal/views-frames-sound/views.webp",
+      "at": 0,
+      "line": "Request four views on Canvas"
+    },
+    {
+      "src": "public/examples/journal/views-frames-sound/views.webp",
+      "at": 0,
+      "line": "Add a photo of the hidden side"
+    },
+    {
+      "src": "public/examples/journal/views-frames-sound/views.webp",
+      "at": 0,
+      "line": "Check the base against the original"
+    }
+  ]
+}

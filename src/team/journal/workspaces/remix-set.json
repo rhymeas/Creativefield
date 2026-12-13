@@ -1,0 +1,37 @@
+{
+  "slug": "remix-set",
+  "covers": [
+    "route.remix"
+  ],
+  "area": "Remix Studio",
+  "order": 37,
+  "title": "Remix Studio · One picture, several settings",
+  "date": "13 December 2026",
+  "lead": "Compare different surroundings while keeping the source picture constant across the set.",
+  "action": "Open Remix Studio in the local app with a compatible editor. Choose one source and write a separate variation for each setting. Generate the set together.",
+  "example": "Put a chair in a sunroom, a concrete gallery and a garden. Repeat the same camera instruction in every brief.",
+  "check": "Compare scale and floor contact across the set. If one chair looks larger, inspect the horizon before changing the product.",
+  "alt": "Remix Studio · One chair in several rooms. Choose a single source picture. Write one brief for each setting. Compare the floor and horizon.",
+  "shots": [
+    {
+      "src": "public/examples/menu/remix-studio.mp4",
+      "at": 0,
+      "line": "One chair in several rooms"
+    },
+    {
+      "src": "public/examples/guide/pick.mp4",
+      "at": 0,
+      "line": "Choose a single source picture"
+    },
+    {
+      "src": "public/examples/menu/edit.mp4",
+      "at": 0,
+      "line": "Write one brief for each setting"
+    },
+    {
+      "src": "public/examples/journal/canvas-mode/material-drop.mp4",
+      "at": 32,
+      "line": "Compare the floor and horizon"
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "slug": "change-look",
+  "covers": [
+    "video.transform",
+    "tool.new-look",
+    "change.restyle",
+    "restyle.look"
+  ],
+  "area": "Video",
+  "order": 44,
+  "title": "New look · Turn a street into a painting",
+  "date": "13 December 2026",
+  "lead": "A clip can keep its original rhythm while the light and the surface of the picture change.",
+  "action": "Choose New look in the video change tools. Add the source clip and name the medium, brushwork and palette in a short description.",
+  "example": "Ask for a rainy street in thin watercolour washes. Keep the camera move and the walking pace from the source.",
+  "check": "Follow the edges of a doorway. If they move independently of the camera, simplify the style description.",
+  "alt": "Video · A street in watercolour. Choose New look and add the clip. Describe the medium and palette. Follow a doorway through the move.",
+  "shots": [
+    {
+      "src": "public/examples/promo/new-look.mp4",
+      "at": 0,
+      "line": "A street in watercolour"
+    },
+    {
+      "src": "public/examples/guide/pick.mp4",
+      "at": 0,
+      "line": "Choose New look and add the clip"
+    },
+    {
+      "src": "public/examples/features/new-look.mp4",
+      "at": 0,
+      "line": "Describe the medium and palette"
+    },
+    {
+      "src": "public/examples/promo/new-look.mp4",
+      "at": 1,
+      "line": "Follow a doorway through the move"
+    }
+  ]
+}

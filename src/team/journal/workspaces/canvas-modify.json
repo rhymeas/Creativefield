@@ -1,0 +1,38 @@
+{
+  "slug": "canvas-modify",
+  "covers": [
+    "block.modify",
+    "task.image.modify"
+  ],
+  "area": "Canvas",
+  "order": 8,
+  "title": "Canvas · Tell Modify what to keep",
+  "date": "13 December 2026",
+  "lead": "A precise edit starts by giving each reference a job and naming the parts that must stay still.",
+  "action": "Connect the original to Modify first. Refer to it as @1. A second picture can guide the edit as @2. Give the new material and the protected shape separate instructions.",
+  "example": "Try “Keep the speaker and shelf in @1. Use the brushed copper in @2 for the shell.” Keep the camera and daylight unchanged.",
+  "check": "Compare the control dial and the shelf line at the same scale. If either shifts, reduce the brief to the finish alone.",
+  "alt": "Canvas · Change the shell, keep the room. Connect the original first. Use a second picture for the finish. Check the dial and shelf line.",
+  "shots": [
+    {
+      "src": "scripts/journal-films/sources/copper.webp",
+      "at": 0,
+      "line": "Change the shell, keep the room"
+    },
+    {
+      "src": "public/examples/nav/canvas.mp4",
+      "at": 0,
+      "line": "Connect the original first"
+    },
+    {
+      "src": "public/examples/journal/canvas-mode/material-drop.mp4",
+      "at": 13,
+      "line": "Use a second picture for the finish"
+    },
+    {
+      "src": "scripts/journal-films/sources/copper.webp",
+      "at": 0,
+      "line": "Check the dial and shelf line"
+    }
+  ]
+}

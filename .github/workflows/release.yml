@@ -21,6 +21,11 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
+      - name: Check feature coverage and decode all journal films
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+          npm run journal:verify
       - name: Exact tag, package, lockfile and channel
         run: node --import tsx scripts/validate-desktop.ts "$GITHUB_REF_NAME"
       - name: Release data (offline, then every model address)

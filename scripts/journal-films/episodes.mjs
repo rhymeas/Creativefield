@@ -1,81 +1,341 @@
-// Four five-second beats per film. All diagrams show workflow states, never simulated output.
-export const episodes=[
-  ["canvas-in-four-k","Canvas",[
-    ["One lamp.\nFour views.","Start with one product photo.","lamp"],
-    ["Turn the\ncamera.","Choose New view on its card.\nPick a model for this run.","angles"],
-    ["Choose 4K.","On a supported route, Ideogram\ndraws the larger image directly.","resolution"],
-    ["Check the\nprofile.","Compare the shade and the cord\nbefore picking your next angle.","lampDetail"],
-  ]],
-  ["layers-first","FotoField",[
-    ["Move the\nsubject.","A scene can become two layers.","layers"],
-    ["Select a part.","A rough box picks the object.\nCheck its edges before editing.","clip:layers-and-materials:8"],
-    ["Split the\nscene.","Decompose separates the subject\nand starts filling the background.","split"],
-    ["Look behind\nthe cutout.","Move it aside and check the fill\nfor leftover shadows.","clip:layers-and-materials:46"],
-  ]],
-  ["a-frame-to-keep","Film Studio",[
-    ["Keep the\nmoment.","Start with a character you saved.","cast"],
-    ["Choose a\nview.","Make a set of angles from one\nphoto. Check the face in each.","clip:views-frames-sound:6"],
-    ["Wait for\nthe pause.","Stop after she sits down. Modify\ncan use that exact frame.","clip:views-frames-sound:12.7"],
-    ["Change\nthe light.","Keep her pose. Add the sound of\nfootsteps to the clip with Clip SFX.","clip:views-frames-sound:17.6"],
-  ]],
-  ["slim-materials","Ideogram 4.6",[
-    ["A new\nsurface.","Keep the shape of the headphones.","phones"],
-    ["Try moss.","Keep the desk and the daylight.\nChange just the material.","clip:ideogram-light:0.45"],
-    ["Nearly half\nthe weight.","Model data loaded in the test.\nThe edit still uses two networks.","bars:Full:19:Slim:10:GB"],
-    ["Test the\nreflection.","Check the handle, its shadow\nand where it meets the cup.","clip:ideogram-light:6.5"],
-  ]],
-  ["fibo-on-canvas","Fibo 2.0",[
-    ["From black\nto copper.","Keep the same speaker and shelf.","speaker"],
-    ["Name what\nstays.","Keep the light, shape and wall.\nAsk for brushed copper.","copperReveal"],
-    ["A lighter\nedit.","4-bit image and text weights.\nThe prompt writer stays separate.","bars:Original:23:Smaller:17.9:GB"],
-    ["Try removal.","Compare the street and windows\nwhere the tram used to be.","tram"],
-  ]],
-  ["h3-image-lite","H3 Image",[
-    ["Can it read\nthe brief?","One portrait. Two printed words.","bread"],
-    ["Start with\ntext.","Describe the jacket and the bag.\nPut the exact words in quotes.","words"],
-    ["A smaller\nreader.","Text weights for this example.\nReference images need another route.","bars:Full reader:27:Lite:3.2:GB"],
-    ["Read the\nbag.","The lettering held. The freckles\nwere faint. Check both at full size.","lettering"],
-  ]],
-  ["words-to-video","Video",[
-    ["Write the\naction.","A fisherman hauls a rope at dawn.","pier"],
-    ["Words only.","Use the small reader when there\nis no starting picture.","path:Words:Reader:Video"],
-    ["Need a first\nframe?","Use a route that accepts images.\nIts reader needs visual context.","path:Still:Vision:Video"],
-    ["Inspect the\nresult.","One frame from a two-second run.\nReview the whole clip for motion.","frame"],
-  ]],
-  ["a-second-reading","Prompt cache",[
-    ["Same words.\nNew seed.","Why read the same prompt twice?","prompt"],
-    ["First pass.","Save the text result with its model,\nsettings and input tokens.","path:Words:Read:Save"],
-    ["Second pass.","With an exact match, reuse the text.\nThe picture is still drawn again.","path:Match:Cache:Draw"],
-    ["One repeat\ntest.","H3 Image on one machine.\nA different model gets a new entry.","bars:First run:28:Repeat:15:s"],
-  ]],
-  ["after-the-edit","Memory",[
-    ["After the\nlast edit.","What still needs to stay in memory?","chair"],
-    ["One worker.","100 mask maps shared one worker\nin a CPU browser test.","masks"],
-    ["Time to\nlet go.","After one idle minute the worker\nclosed. Two more maps restarted it.","idle"],
-    ["A limit for\n3D files.","Downloaded model data has a cap.\nOpen scenes use separate memory.","capacity"],
-  ]],
-  ["opening-the-studio","Web studio",[
-    ["Open the\nstudio.","The page shows a still first.","home"],
-    ["Follow the\npointer.","Hover or focus the studio link to\nstart loading its code early.","intent"],
-    ["Play what\nyou see.","Clips wait offscreen. Reduced\nmotion keeps the poster still.","screen"],
-    ["Visit again.","Public examples can be reused.\nPrivate project data stays separate.","guest"],
-  ]],
-  ["your-workspace","Account preview",[
-    ["Your work.\nYour choice.","A preview of optional accounts.","signin"],
-    ["Two spaces.","Signing in opens the linked space.\nGuest files stay in the guest space.","spaces"],
-    ["Sharing is\noptional.","Daily activity totals exclude\nprompts and project files.","privacy"],
-    ["Still in\npreview.","Account hosting is pending.\nYou can use the guest studio today.","guest"],
-  ]],
-  ["which-version","Desktop",[
-    ["Find your\nversion.","Start with the desktop downloads.","archive"],
-    ["Check the\nlabel.","The version, installer and update\nrecord have to agree.","path:Tag:Build:Check"],
-    ["Go back.","Open Previous versions. Look for\na package for your platform.","older"],
-    ["Source or\ninstaller?","Source is for building. Choose an\ninstaller to run the app directly.","packages"],
-  ]],
-  ["one-workflow","Inside CreativeField",[
-    ["One reader.\nTwo jobs.","A portrait and a film share one step.","pair"],
-    ["Describe\nthe job.","The workflow declares its inputs,\nweights and connections.","path:Input:Read:Output"],
-    ["Check twice.","Check the template, then check\nthe graph that will actually run.","checks"],
-    ["Same rule.\nNew tools.","Keep the reader small all the way\nthrough the final step.","pairEnd"],
-  ]],
+// Field Notes have longer, separately written articles. Each recipe follows their recorded example.
+export const episodes = [
+  {
+    "slug": "canvas-in-four-k",
+    "area": "Canvas",
+    "shots": [
+      {
+        "src": "public/examples/journal/views-frames-sound/views.webp",
+        "at": 0,
+        "line": "One lamp, four angles"
+      },
+      {
+        "src": "public/examples/journal/views-frames-sound/views.webp",
+        "at": 0,
+        "line": "Choose New view on the picture"
+      },
+      {
+        "src": "public/examples/journal/views-frames-sound/views.webp",
+        "at": 0,
+        "line": "Use 4K where the model supports it"
+      },
+      {
+        "src": "public/examples/journal/views-frames-sound/views.webp",
+        "at": 0,
+        "line": "Compare the cord and shade"
+      }
+    ]
+  },
+  {
+    "slug": "layers-first",
+    "area": "FotoField",
+    "shots": [
+      {
+        "src": "public/examples/journal/layers-and-materials/layers.webp",
+        "at": 0,
+        "line": "Move the subject"
+      },
+      {
+        "src": "public/examples/journal/layers-and-materials/film.mp4",
+        "at": 8,
+        "line": "Start with a rough selection"
+      },
+      {
+        "src": "public/examples/journal/layers-and-materials/film.mp4",
+        "at": 32,
+        "line": "Decompose the scene"
+      },
+      {
+        "src": "public/examples/journal/layers-and-materials/film.mp4",
+        "at": 46,
+        "line": "Check the fill behind the cutout"
+      }
+    ]
+  },
+  {
+    "slug": "a-frame-to-keep",
+    "area": "Film Studio",
+    "shots": [
+      {
+        "src": "public/examples/journal/guides/characters.webp",
+        "at": 0,
+        "line": "Keep one moment"
+      },
+      {
+        "src": "public/examples/journal/views-frames-sound/film.mp4",
+        "at": 6,
+        "line": "Choose a view from the set"
+      },
+      {
+        "src": "public/examples/journal/views-frames-sound/film.mp4",
+        "at": 12.7,
+        "line": "Pause as she sits down"
+      },
+      {
+        "src": "public/examples/journal/views-frames-sound/film.mp4",
+        "at": 17.6,
+        "line": "Relight the frame or add footsteps"
+      }
+    ]
+  },
+  {
+    "slug": "slim-materials",
+    "area": "Ideogram Slim",
+    "shots": [
+      {
+        "src": "public/examples/journal/ideogram-light/film.webp",
+        "at": 0,
+        "line": "A different finish"
+      },
+      {
+        "src": "public/examples/journal/ideogram-light/film.mp4",
+        "at": 0.45,
+        "line": "Change the material, keep the desk"
+      },
+      {
+        "src": "public/examples/journal/ideogram-light/film.mp4",
+        "at": 5,
+        "line": "19 to 10 GB of loaded weights in this test"
+      },
+      {
+        "src": "public/examples/journal/ideogram-light/film.mp4",
+        "at": 8,
+        "line": "Look for the light in the reflection"
+      }
+    ]
+  },
+  {
+    "slug": "fibo-on-canvas",
+    "area": "Fibo on Canvas",
+    "shots": [
+      {
+        "src": "scripts/journal-films/sources/copper.webp",
+        "at": 0,
+        "line": "Black to copper"
+      },
+      {
+        "src": "scripts/journal-films/sources/copper.webp",
+        "at": 0,
+        "line": "Describe the finish and keep the shape"
+      },
+      {
+        "src": "scripts/journal-films/sources/copper.webp",
+        "at": 0,
+        "line": "23 to 17.9 GB in the smaller setup"
+      },
+      {
+        "src": "scripts/journal-films/sources/tram.webp",
+        "at": 0,
+        "line": "Remove the tram and inspect the street"
+      }
+    ]
+  },
+  {
+    "slug": "h3-image-lite",
+    "area": "H3 Image Lite",
+    "shots": [
+      {
+        "src": "scripts/journal-films/sources/bread.webp",
+        "at": 0,
+        "line": "Two words on a bag"
+      },
+      {
+        "src": "scripts/journal-films/sources/bread.webp",
+        "at": 0,
+        "line": "Quote the lettering in your prompt"
+      },
+      {
+        "src": "scripts/journal-films/sources/bread.webp",
+        "at": 0,
+        "line": "3.2 GB of text weights for this example"
+      },
+      {
+        "src": "scripts/journal-films/sources/bread.webp",
+        "at": 0,
+        "line": "Look closely at the type"
+      }
+    ]
+  },
+  {
+    "slug": "words-to-video",
+    "area": "Text to video",
+    "shots": [
+      {
+        "src": "scripts/journal-films/sources/pier.webp",
+        "at": 0,
+        "line": "A fisherman at dawn"
+      },
+      {
+        "src": "public/examples/guide/prompt.mp4",
+        "at": 0,
+        "line": "Use the small reader for words alone"
+      },
+      {
+        "src": "public/examples/guide/pick.mp4",
+        "at": 0,
+        "line": "A starting image needs visual input"
+      },
+      {
+        "src": "scripts/journal-films/sources/pier.webp",
+        "at": 0,
+        "line": "One frame from a two-second clip"
+      }
+    ]
+  },
+  {
+    "slug": "a-second-reading",
+    "area": "Prompt cache",
+    "shots": [
+      {
+        "src": "scripts/journal-films/sources/pier.webp",
+        "at": 0,
+        "line": "Same words, new seed"
+      },
+      {
+        "src": "public/examples/guide/prompt.mp4",
+        "at": 0,
+        "line": "Store the first reading"
+      },
+      {
+        "src": "public/examples/guide/generate.mp4",
+        "at": 0,
+        "line": "Reuse a match and draw again"
+      },
+      {
+        "src": "scripts/journal-films/sources/pier.webp",
+        "at": 0,
+        "line": "28 to 15 seconds in one repeat test"
+      }
+    ]
+  },
+  {
+    "slug": "after-the-edit",
+    "area": "Memory",
+    "shots": [
+      {
+        "src": "public/examples/nav/model3d.mp4",
+        "at": 0,
+        "line": "After the edit"
+      },
+      {
+        "src": "public/examples/nav/model3d-edges.mp4",
+        "at": 0,
+        "line": "One worker served 100 masks"
+      },
+      {
+        "src": "public/examples/nav/model3d-shaded.mp4",
+        "at": 0,
+        "line": "It closed after 60 idle seconds"
+      },
+      {
+        "src": "public/examples/nav/model3d-normals.mp4",
+        "at": 0,
+        "line": "3D downloads have a separate limit"
+      }
+    ]
+  },
+  {
+    "slug": "opening-the-studio",
+    "area": "Web studio",
+    "shots": [
+      {
+        "src": "scripts/journal-films/sources/home.webp",
+        "at": 0,
+        "line": "Opening the studio"
+      },
+      {
+        "src": "scripts/journal-films/sources/home.webp",
+        "at": 0,
+        "line": "Focus the link to start loading"
+      },
+      {
+        "src": "public/examples/landing/hero-reel.mp4",
+        "at": 0,
+        "line": "Offscreen clips can wait"
+      },
+      {
+        "src": "scripts/journal-films/sources/guest.webp",
+        "at": 0,
+        "line": "Public examples can be reused"
+      }
+    ]
+  },
+  {
+    "slug": "your-workspace",
+    "area": "Account preview",
+    "shots": [
+      {
+        "src": "scripts/journal-films/sources/signin.webp",
+        "at": 0,
+        "line": "A preview of sign-in"
+      },
+      {
+        "src": "scripts/journal-films/sources/guest.webp",
+        "at": 0,
+        "line": "Guest files stay in the guest space"
+      },
+      {
+        "src": "scripts/journal-films/sources/privacy.webp",
+        "at": 0,
+        "line": "Activity sharing is optional"
+      },
+      {
+        "src": "scripts/journal-films/sources/signin.webp",
+        "at": 0,
+        "line": "Guest access is available today"
+      }
+    ]
+  },
+  {
+    "slug": "which-version",
+    "area": "Desktop",
+    "shots": [
+      {
+        "src": "scripts/journal-films/sources/archive.webp",
+        "at": 0,
+        "line": "Find the right version"
+      },
+      {
+        "src": "public/examples/guide/download.mp4",
+        "at": 0,
+        "line": "Match the version and installer"
+      },
+      {
+        "src": "scripts/journal-films/sources/archive.webp",
+        "at": 0,
+        "line": "Look under Previous versions"
+      },
+      {
+        "src": "scripts/journal-films/sources/archive.webp",
+        "at": 0,
+        "line": "Choose the installer for your platform"
+      }
+    ]
+  },
+  {
+    "slug": "one-workflow",
+    "area": "Workflow design",
+    "shots": [
+      {
+        "src": "scripts/journal-films/sources/bread.webp",
+        "at": 0,
+        "line": "One reader, two workflows"
+      },
+      {
+        "src": "public/examples/nav/nodes.mp4",
+        "at": 0,
+        "line": "Declare what each step accepts"
+      },
+      {
+        "src": "public/examples/nav/models.mp4",
+        "at": 0,
+        "line": "Check the template and the submitted graph"
+      },
+      {
+        "src": "scripts/journal-films/sources/pier.webp",
+        "at": 0,
+        "line": "Keep the same reader through the last step"
+      }
+    ]
+  }
 ];

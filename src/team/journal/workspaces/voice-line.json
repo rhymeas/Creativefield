@@ -1,0 +1,38 @@
+{
+  "slug": "voice-line",
+  "covers": [
+    "route.audio",
+    "tool.talk"
+  ],
+  "area": "Audio",
+  "order": 51,
+  "title": "Make it talk · Write a line for the ear",
+  "date": "13 December 2026",
+  "lead": "A sentence that looks good on the page can still be difficult to say in a single breath.",
+  "action": "Open the local Audio workspace with a speech workflow ready. Type one line and listen before adding the next. Use punctuation to suggest a pause.",
+  "example": "Try “The door is open. Come in.” Compare it with the same words joined by a comma.",
+  "check": "Listen without watching the picture. If the invitation sounds rushed, split the line at the point where a speaker would breathe.",
+  "alt": "Audio · Write a line you can say. Open Audio and type one sentence. Use punctuation to place a pause. Listen without the picture.",
+  "shots": [
+    {
+      "src": "public/examples/menu/talk.mp4",
+      "at": 0,
+      "line": "Write a line you can say"
+    },
+    {
+      "src": "public/examples/nav/audio.mp4",
+      "at": 0,
+      "line": "Open Audio and type one sentence"
+    },
+    {
+      "src": "public/examples/tiles/talk.mp4",
+      "at": 0,
+      "line": "Use punctuation to place a pause"
+    },
+    {
+      "src": "public/examples/menu/talk.mp4",
+      "at": 0,
+      "line": "Listen without the picture"
+    }
+  ]
+}

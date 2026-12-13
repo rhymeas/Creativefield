@@ -1,0 +1,37 @@
+{
+  "slug": "canvas-create",
+  "covers": [
+    "block.create"
+  ],
+  "area": "Canvas",
+  "order": 7,
+  "title": "Canvas · Make a source picture from words",
+  "date": "13 December 2026",
+  "lead": "Start a board with a picture you can connect to every experiment that follows.",
+  "action": "Insert Create on an empty board. Describe the subject, the surface beneath it and a single light source. Leave space around the subject for later edits.",
+  "example": "Try a white teapot on dark stone beside a window. Ask for a side view so the handle and spout are separate shapes.",
+  "check": "Read the silhouette at thumbnail size. If the handle disappears, adjust the viewpoint before adding a material or lighting branch.",
+  "alt": "Canvas · Start with a clear silhouette. Insert Create on the board. Name the subject, surface and light. Read the shape at thumbnail size.",
+  "shots": [
+    {
+      "src": "public/examples/features/upscale.mp4",
+      "at": 0,
+      "line": "Start with a clear silhouette"
+    },
+    {
+      "src": "public/examples/nav/canvas.mp4",
+      "at": 0,
+      "line": "Insert Create on the board"
+    },
+    {
+      "src": "public/examples/guide/prompt.mp4",
+      "at": 0,
+      "line": "Name the subject, surface and light"
+    },
+    {
+      "src": "public/examples/nav/image.mp4",
+      "at": 0,
+      "line": "Read the shape at thumbnail size"
+    }
+  ]
+}

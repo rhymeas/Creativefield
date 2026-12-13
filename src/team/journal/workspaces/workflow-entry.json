@@ -1,0 +1,37 @@
+{
+  "slug": "workflow-entry",
+  "covers": [
+    "route.workflow"
+  ],
+  "area": "Workflows",
+  "order": 68,
+  "title": "Workflows · Check a saved route before reuse",
+  "date": "13 December 2026",
+  "lead": "A direct workflow link can lead back to a specific tool with its own input requirements.",
+  "action": "Open the saved workflow link. Review the requested files and the available controls. If the workflow is unavailable, check Models for a compatible route.",
+  "example": "A link for image-to-video expects a starting picture. Bring it from Library and check the chosen run target before submitting.",
+  "check": "If the link no longer resolves, keep the original assets and match the replacement by its inputs and result type.",
+  "alt": "Workflows · Open a saved workflow. Review its current requirements. Choose the requested reference. Confirm the run target.",
+  "shots": [
+    {
+      "src": "public/examples/nav/tools.mp4",
+      "at": 0,
+      "line": "Open a saved workflow"
+    },
+    {
+      "src": "public/examples/nav/models.mp4",
+      "at": 0,
+      "line": "Review its current requirements"
+    },
+    {
+      "src": "public/examples/guide/pick.mp4",
+      "at": 0,
+      "line": "Choose the requested reference"
+    },
+    {
+      "src": "public/examples/guide/runon.mp4",
+      "at": 0,
+      "line": "Confirm the run target"
+    }
+  ]
+}

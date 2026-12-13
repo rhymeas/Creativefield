@@ -1,0 +1,37 @@
+{
+  "slug": "run-location",
+  "covers": [
+    "extra.run-target"
+  ],
+  "area": "Studio",
+  "order": 69,
+  "title": "Run on · Know where a job will go",
+  "date": "13 December 2026",
+  "lead": "The same brief can have different available tools depending on the selected run target.",
+  "action": "Open Run on when the tool offers a choice. Review the destination, its requirements and any displayed cost before submitting a job.",
+  "example": "For a local product study, choose this computer and check that the image workflow is ready there. Keep the reference in the active project.",
+  "check": "If the destination changes, review the input and settings again. Stop before submission if the destination or cost is unclear.",
+  "alt": "Studio · Where will the shot run?. Open Run on when available. Check the workflow on that target. Review the destination before starting.",
+  "shots": [
+    {
+      "src": "public/examples/guide/runon.mp4",
+      "at": 0,
+      "line": "Where will the shot run?"
+    },
+    {
+      "src": "public/examples/nav/studio.mp4",
+      "at": 0,
+      "line": "Open Run on when available"
+    },
+    {
+      "src": "public/examples/nav/models.mp4",
+      "at": 0,
+      "line": "Check the workflow on that target"
+    },
+    {
+      "src": "public/examples/guide/generate.mp4",
+      "at": 0,
+      "line": "Review the destination before starting"
+    }
+  ]
+}

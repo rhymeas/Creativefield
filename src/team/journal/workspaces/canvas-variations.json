@@ -1,0 +1,37 @@
+{
+  "slug": "canvas-variations",
+  "covers": [
+    "block.variate"
+  ],
+  "area": "Canvas",
+  "order": 11,
+  "title": "Canvas · Compare colour and shape separately",
+  "date": "13 December 2026",
+  "lead": "Variate can explore a new colourway or change the form of a design. Pick one question for each pass.",
+  "action": "Connect a design to Variate. Begin with colourways. Return to the same source and make a separate form study so the two sets share a starting point.",
+  "example": "Try a sneaker in a quieter palette, then study a higher sole from the same original side view.",
+  "check": "Compare the lace holes in the colour study and the contact line in the shape study. Keep the version that answers the brief.",
+  "alt": "Canvas · A colourway or a new shape?. Branch from one design. Try colour before changing the form. Compare the small construction details.",
+  "shots": [
+    {
+      "src": "public/examples/features/angles.mp4",
+      "at": 0,
+      "line": "A colourway or a new shape?"
+    },
+    {
+      "src": "public/examples/nav/canvas.mp4",
+      "at": 0,
+      "line": "Branch from one design"
+    },
+    {
+      "src": "public/examples/journal/layers-and-materials/film.mp4",
+      "at": 10,
+      "line": "Try colour before changing the form"
+    },
+    {
+      "src": "public/examples/menu/upscale.mp4",
+      "at": 0,
+      "line": "Compare the small construction details"
+    }
+  ]
+}

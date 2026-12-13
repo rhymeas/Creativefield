@@ -1,0 +1,37 @@
+{
+  "slug": "library-assets",
+  "covers": [
+    "route.library"
+  ],
+  "area": "Library",
+  "order": 64,
+  "title": "Library · Reuse a result in another workspace",
+  "date": "13 December 2026",
+  "lead": "A project picture can become a reference for the next shot without leaving the studio.",
+  "action": "Open Assets in Library. Find the image in the active project, then use Choose from Library in the destination tool to select the same result.",
+  "example": "Choose a product picture as the starting frame for a reveal. Keep the original and the animated version together in the project.",
+  "check": "Compare the selected thumbnail with the approved still. Similar variations can be easy to confuse at a small size.",
+  "alt": "Library · From a saved still to a moving shot. Find the picture in Assets. Choose it from the next workspace. Check the first frame against the still.",
+  "shots": [
+    {
+      "src": "public/examples/guide/library.mp4",
+      "at": 0,
+      "line": "From a saved still to a moving shot"
+    },
+    {
+      "src": "public/examples/nav/library.mp4",
+      "at": 0,
+      "line": "Find the picture in Assets"
+    },
+    {
+      "src": "public/examples/guide/pick.mp4",
+      "at": 0,
+      "line": "Choose it from the next workspace"
+    },
+    {
+      "src": "public/examples/promo/ad-studio.mp4",
+      "at": 0,
+      "line": "Check the first frame against the still"
+    }
+  ]
+}

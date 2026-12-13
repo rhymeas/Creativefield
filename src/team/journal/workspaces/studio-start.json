@@ -1,0 +1,38 @@
+{
+  "slug": "studio-start",
+  "covers": [
+    "mode.studio",
+    "route.make"
+  ],
+  "area": "Studio",
+  "order": 2,
+  "title": "Studio · Find the shortest route to a shot",
+  "date": "13 December 2026",
+  "lead": "Choose the tool by the material you already have and the result you want to take away.",
+  "action": "Open Studio and look through the available tasks. Start with Make a video for an empty frame or choose a change tool for an existing clip. Check which computer will run the job.",
+  "example": "For a car jumping over a ridge, start with the car photo and ask for a short jump. If the motion is already right, try New look on the clip instead.",
+  "check": "Review the first and last frame. If the car leaves the picture early, shorten the action before adding camera movement.",
+  "alt": "Studio · Start with the shot you want. Open Studio and choose a task. Bring in your starting picture. Check the landing before another take.",
+  "shots": [
+    {
+      "src": "public/examples/landing/jump.mp4",
+      "at": 0,
+      "line": "Start with the shot you want"
+    },
+    {
+      "src": "public/examples/nav/studio.mp4",
+      "at": 0,
+      "line": "Open Studio and choose a task"
+    },
+    {
+      "src": "public/examples/guide/pick.mp4",
+      "at": 0,
+      "line": "Bring in your starting picture"
+    },
+    {
+      "src": "public/examples/landing/hero-reel.mp4",
+      "at": 3,
+      "line": "Check the landing before another take"
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "slug": "photo-layers",
+  "covers": [
+    "route.imageedit",
+    "tool.fix-picture",
+    "image.edit",
+    "task.image.edit"
+  ],
+  "area": "FotoField",
+  "order": 5,
+  "title": "FotoField · Edit a single part of a picture",
+  "date": "13 December 2026",
+  "lead": "Separate the subject from the room so the wall can change without repainting the furniture.",
+  "action": "Open FotoField and choose a picture. In Layers, isolate the subject you want to protect. Choose the layer to edit and describe a small change to its surroundings.",
+  "example": "In a chair photo, keep the legs and cushion and ask for a warm plaster wall. Toggle the foreground to see what the background contributes.",
+  "check": "Zoom in where the feet meet the floor. A missing contact shadow makes even a perfectly cut chair look as if it floats.",
+  "alt": "FotoField · Change the wall, keep the chair. Open Layers and isolate the subject. Apply the edit behind it. Check the shadow under each foot.",
+  "shots": [
+    {
+      "src": "public/examples/menu/remix-studio.mp4",
+      "at": 0,
+      "line": "Change the wall, keep the chair"
+    },
+    {
+      "src": "public/examples/journal/layers-and-materials/film.mp4",
+      "at": 9,
+      "line": "Open Layers and isolate the subject"
+    },
+    {
+      "src": "public/examples/journal/layers-and-materials/film.mp4",
+      "at": 46,
+      "line": "Apply the edit behind it"
+    },
+    {
+      "src": "public/examples/journal/canvas-mode/material-drop.mp4",
+      "at": 16,
+      "line": "Check the shadow under each foot"
+    }
+  ]
+}

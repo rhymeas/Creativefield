@@ -1,0 +1,37 @@
+{
+  "slug": "canvas-restyle",
+  "covers": [
+    "block.iterate"
+  ],
+  "area": "Canvas",
+  "order": 20,
+  "title": "Canvas · Borrow a look for a moving shot",
+  "date": "13 December 2026",
+  "lead": "A clip can provide timing while a still supplies a different surface, palette or medium.",
+  "action": "Connect the motion clip and the reference picture to Restyle video. Pick a reference with a clear palette and name one visual quality to carry over.",
+  "example": "Try a street scene with a watercolour reference. Keep the walking speed and camera direction unchanged.",
+  "check": "Follow a single vertical line through the clip. If it bends or flickers between frames, simplify the reference texture.",
+  "alt": "Canvas · Keep the movement. Connect a clip and a look reference. Ask for one visual change. Watch straight edges during playback.",
+  "shots": [
+    {
+      "src": "public/examples/features/new-look.mp4",
+      "at": 0,
+      "line": "Keep the movement"
+    },
+    {
+      "src": "public/examples/nav/canvas.mp4",
+      "at": 0,
+      "line": "Connect a clip and a look reference"
+    },
+    {
+      "src": "public/examples/guide/pick.mp4",
+      "at": 0,
+      "line": "Ask for one visual change"
+    },
+    {
+      "src": "public/examples/promo/new-look.mp4",
+      "at": 0,
+      "line": "Watch straight edges during playback"
+    }
+  ]
+}

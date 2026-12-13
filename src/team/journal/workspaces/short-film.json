@@ -1,0 +1,38 @@
+{
+  "slug": "short-film",
+  "covers": [
+    "tool.film",
+    "video.storyboard"
+  ],
+  "area": "Storyboard",
+  "order": 39,
+  "title": "Short film · Write a three-shot sequence",
+  "date": "13 December 2026",
+  "lead": "Turn a paragraph into separate pictures by changing the camera only at a meaningful moment.",
+  "action": "Open Short film and write three shots. Give each one a subject, an action and an ending. Review individual shots before joining them.",
+  "example": "Show the gate of a courtyard, cut to a traveller approaching, then show the light inside. Repeat the time of day in every brief.",
+  "check": "Watch the joined film once at normal speed. If the traveller turns around between cuts, fix the direction in the middle shot.",
+  "alt": "Storyboard · Build the scene one shot at a time. Write a beginning, turn and reveal. Check each shot before joining. Watch the direction across cuts.",
+  "shots": [
+    {
+      "src": "public/examples/features/storyboard.mp4",
+      "at": 0,
+      "line": "Build the scene one shot at a time"
+    },
+    {
+      "src": "public/examples/journal/guides/film-studio-film.mp4",
+      "at": 5,
+      "line": "Write a beginning, turn and reveal"
+    },
+    {
+      "src": "public/examples/tiles/film.mp4",
+      "at": 0,
+      "line": "Check each shot before joining"
+    },
+    {
+      "src": "public/examples/features/storyboard.mp4",
+      "at": 0,
+      "line": "Watch the direction across cuts"
+    }
+  ]
+}

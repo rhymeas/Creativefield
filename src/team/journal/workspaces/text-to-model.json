@@ -1,0 +1,37 @@
+{
+  "slug": "text-to-model",
+  "covers": [
+    "3d.text"
+  ],
+  "area": "3D",
+  "order": 60,
+  "title": "Text to 3D · Design the silhouette in words",
+  "date": "13 December 2026",
+  "lead": "A text prompt first becomes a picture. That picture guides the shape of the model.",
+  "action": "Choose Text to 3D. Describe one object, a simple background and a view that exposes its structure. Check the picture and model stages of the selected workflow.",
+  "example": "Try “A compact chair with four separate legs, three-quarter view, plain studio background.” Leave the surrounding furniture out.",
+  "check": "Compare the model with the intermediate picture. If a leg is already missing there, revise the description first.",
+  "alt": "3D · Words become a picture first. Describe one object and a clear view. Check the outline in the picture. Compare it with the model.",
+  "shots": [
+    {
+      "src": "public/examples/nav/model3d-shaded.mp4",
+      "at": 0,
+      "line": "Words become a picture first"
+    },
+    {
+      "src": "public/examples/guide/prompt.mp4",
+      "at": 0,
+      "line": "Describe one object and a clear view"
+    },
+    {
+      "src": "public/examples/nav/model3d-edges.mp4",
+      "at": 0,
+      "line": "Check the outline in the picture"
+    },
+    {
+      "src": "public/examples/nav/model3d.mp4",
+      "at": 0,
+      "line": "Compare it with the model"
+    }
+  ]
+}

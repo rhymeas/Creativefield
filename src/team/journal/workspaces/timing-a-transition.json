@@ -1,0 +1,37 @@
+{
+  "slug": "timing-a-transition",
+  "covers": [
+    "extra.transition"
+  ],
+  "area": "Film Studio",
+  "order": 50,
+  "title": "Film Studio · Shape a transition at the cut",
+  "date": "13 December 2026",
+  "lead": "The right transition can move attention from one shot to another without hiding the action.",
+  "action": "Open Effects under References. Apply a transition to a cut, then review its length on the timeline. Compare it with a straight cut.",
+  "example": "Try a brief dissolve between a wide view at sunset and a closer view after dark. Keep the middle of the action clear.",
+  "check": "Play the exported join with sound. If the main action happens under the dissolve, shorten the transition.",
+  "alt": "Film Studio · Let the cut carry the action. Open Effects under References. Set the length at the join. Watch the export with sound.",
+  "shots": [
+    {
+      "src": "public/examples/journal/guides/film-studio-film.mp4",
+      "at": 11,
+      "line": "Let the cut carry the action"
+    },
+    {
+      "src": "public/examples/journal/guides/effects.webp",
+      "at": 0,
+      "line": "Open Effects under References"
+    },
+    {
+      "src": "public/examples/journal/guides/film-studio-film.mp4",
+      "at": 25,
+      "line": "Set the length at the join"
+    },
+    {
+      "src": "public/examples/tiles/film.mp4",
+      "at": 0,
+      "line": "Watch the export with sound"
+    }
+  ]
+}

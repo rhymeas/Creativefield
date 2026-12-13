@@ -1,0 +1,38 @@
+{
+  "slug": "clean-cutout",
+  "covers": [
+    "task.image.cutout",
+    "image.cutout"
+  ],
+  "area": "Image",
+  "order": 24,
+  "title": "Cutout · Make the background disappear",
+  "date": "13 December 2026",
+  "lead": "A useful cutout keeps fine hair, loose fabric and the space inside a handle.",
+  "action": "Open Cutout with a clear subject. Remove the background, then inspect the result against a surface that contrasts with the original.",
+  "example": "Use a chair with an open back. Try a dark background behind the light frame and inspect the gaps between its legs.",
+  "check": "A pale rim usually shows up first against the darker surface. Refine the edge before placing the subject in a new room.",
+  "alt": "Image · What belongs to the subject?. Open Cutout on the original. Remove the surrounding room. Inspect the gaps on a new background.",
+  "shots": [
+    {
+      "src": "public/examples/menu/remix-studio.mp4",
+      "at": 0,
+      "line": "What belongs to the subject?"
+    },
+    {
+      "src": "public/examples/nav/image.mp4",
+      "at": 0,
+      "line": "Open Cutout on the original"
+    },
+    {
+      "src": "public/examples/journal/layers-and-materials/film.mp4",
+      "at": 9,
+      "line": "Remove the surrounding room"
+    },
+    {
+      "src": "public/examples/journal/layers-and-materials/layers.webp",
+      "at": 0,
+      "line": "Inspect the gaps on a new background"
+    }
+  ]
+}

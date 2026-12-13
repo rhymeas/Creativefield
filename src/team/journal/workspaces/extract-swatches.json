@@ -1,0 +1,37 @@
+{
+  "slug": "extract-swatches",
+  "covers": [
+    "block.extract"
+  ],
+  "area": "Canvas",
+  "order": 15,
+  "title": "Canvas · Collect colours and material samples",
+  "date": "13 December 2026",
+  "lead": "Pull a palette from one image or isolate the surface you want to reuse in another design.",
+  "action": "Connect your source to Extract. Choose colours for a palette or materials for a swatch. When several finishes meet, describe the one you need.",
+  "example": "Take a shoe with a leather upper and a rubber sole. Ask for the leather alone, then use that swatch on a second design.",
+  "check": "Check that the swatch contains texture rather than a cast shadow or a bright highlight. Try a larger source if the sample is mostly glare.",
+  "alt": "Canvas · From product to palette. Connect a picture to Extract. Choose colours or name one material. Check the sample before reusing it.",
+  "shots": [
+    {
+      "src": "public/examples/features/angles.mp4",
+      "at": 0,
+      "line": "From product to palette"
+    },
+    {
+      "src": "public/examples/nav/canvas.mp4",
+      "at": 0,
+      "line": "Connect a picture to Extract"
+    },
+    {
+      "src": "public/examples/journal/layers-and-materials/film.mp4",
+      "at": 12,
+      "line": "Choose colours or name one material"
+    },
+    {
+      "src": "public/examples/journal/canvas-mode/material-drop.mp4",
+      "at": 17,
+      "line": "Check the sample before reusing it"
+    }
+  ]
+}

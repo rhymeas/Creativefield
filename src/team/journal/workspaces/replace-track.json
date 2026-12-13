@@ -1,0 +1,37 @@
+{
+  "slug": "replace-track",
+  "covers": [
+    "audio.replace"
+  ],
+  "area": "Audio",
+  "order": 56,
+  "title": "Replace audio · Bring in a new soundtrack",
+  "date": "13 December 2026",
+  "lead": "Choose where the new recording begins and what should happen when it ends.",
+  "action": "Choose Replace audio, then select the video and the replacement sound. Set the start within the audio file and use the offset for its entrance in the picture.",
+  "example": "Leave half a second of silence before a voice starts. If the recording is short, choose silence for the remaining time or reject the mismatch.",
+  "check": "Listen across both ends. A clean entrance can still leave the last word cut off if the recording runs long.",
+  "alt": "Audio · Give the picture a new track. Select the clip and the recording. Set the entrance with an offset. Listen through the final word.",
+  "shots": [
+    {
+      "src": "public/examples/tiles/talk.mp4",
+      "at": 0,
+      "line": "Give the picture a new track"
+    },
+    {
+      "src": "public/examples/guide/library.mp4",
+      "at": 0,
+      "line": "Select the clip and the recording"
+    },
+    {
+      "src": "public/examples/menu/talk.mp4",
+      "at": 0,
+      "line": "Set the entrance with an offset"
+    },
+    {
+      "src": "public/examples/nav/audio.mp4",
+      "at": 0,
+      "line": "Listen through the final word"
+    }
+  ]
+}

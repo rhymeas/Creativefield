@@ -62,6 +62,7 @@ function ArticleDemo() {
     back={<LinkButton variant="ghost" href="#ds">Journal</LinkButton>}
     blocks={[
       {kind: "text", text: "A paragraph in the reading column, at --site-body in secondary grey."},
+      {kind: "figure", wide: true, film: true, src: `${j}/workspace-films/canvas-workbench.webp`, video: `${j}/workspace-films/canvas-workbench.mp4`, alt: "A chair in three finishes", caption: "A film waits for Play, even under the pointer."},
       {kind: "facts", items: [{value: "19", label: "shots"}, {value: "49 s", label: "of film"}, {value: "−14 LUFS", label: "mix"}]},
       {kind: "heading", text: "A heading inside the article"},
       {kind: "figures", wide: true, items: [{src: `${j}/the-last-crossing/ingrid.webp`, caption: "figures, wide: two or three side by side"}, {src: `${j}/the-last-crossing/jonas.webp`, caption: "Each with a caption"}]},

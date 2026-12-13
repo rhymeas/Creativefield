@@ -1,0 +1,37 @@
+{
+  "slug": "render-drawing",
+  "covers": [
+    "block.render"
+  ],
+  "area": "Canvas",
+  "order": 13,
+  "title": "Canvas · Turn line work into a render",
+  "date": "13 December 2026",
+  "lead": "The outline of a sketch can carry the design while a few words define its material and light.",
+  "action": "Add a drawing to Canvas and connect Render drawing. Keep important contours continuous. Use the prompt for surface, finish and lighting rather than a new silhouette.",
+  "example": "Sketch a chair in profile and describe a pale moulded seat on a fine steel frame. Start with one soft light.",
+  "check": "Overlay the idea mentally on the sketch. Look for changes in the angle of the back or the number of visible legs.",
+  "alt": "Canvas · Give the sketch a surface. Connect the drawing on Canvas. Describe a seat and a steel frame. Compare the backrest with the lines.",
+  "shots": [
+    {
+      "src": "public/examples/nav/model3d-edges.mp4",
+      "at": 0,
+      "line": "Give the sketch a surface"
+    },
+    {
+      "src": "public/examples/nav/canvas.mp4",
+      "at": 0,
+      "line": "Connect the drawing on Canvas"
+    },
+    {
+      "src": "public/examples/nav/model3d-shaded.mp4",
+      "at": 0,
+      "line": "Describe a seat and a steel frame"
+    },
+    {
+      "src": "public/examples/nav/model3d.mp4",
+      "at": 0,
+      "line": "Compare the backrest with the lines"
+    }
+  ]
+}

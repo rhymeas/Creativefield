@@ -1,0 +1,37 @@
+{
+  "slug": "trim-frames",
+  "covers": [
+    "video.trim"
+  ],
+  "area": "Video",
+  "order": 42,
+  "title": "Trim · Cut on a moving frame",
+  "date": "13 December 2026",
+  "lead": "The frame you leave at the end matters as much as the first one you keep.",
+  "action": "Open Trim and choose a clip. Set the first frame to keep and the boundary just after the last wanted frame. Choose whether to preserve sound.",
+  "example": "Cut a jump just as the tyres leave the ground. Try another cut a few frames later to see which carries more energy.",
+  "check": "Replay the final second. A stray frame from the next shot is easiest to see when the trimmed clip repeats.",
+  "alt": "Video · Cut on the movement. Set the first frame to keep. End just after the last wanted frame. Loop the cut to find a stray frame.",
+  "shots": [
+    {
+      "src": "public/examples/landing/jump.mp4",
+      "at": 0,
+      "line": "Cut on the movement"
+    },
+    {
+      "src": "public/examples/nav/video.mp4",
+      "at": 0,
+      "line": "Set the first frame to keep"
+    },
+    {
+      "src": "public/examples/journal/guides/film-studio-film.mp4",
+      "at": 18,
+      "line": "End just after the last wanted frame"
+    },
+    {
+      "src": "public/examples/landing/hero-reel.mp4",
+      "at": 1,
+      "line": "Loop the cut to find a stray frame"
+    }
+  ]
+}

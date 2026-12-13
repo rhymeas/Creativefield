@@ -1,0 +1,37 @@
+{
+  "slug": "small-repairs",
+  "covers": [
+    "task.image.layers.fill"
+  ],
+  "area": "FotoField",
+  "order": 27,
+  "title": "Fill · Repair a narrow gap",
+  "date": "13 December 2026",
+  "lead": "A small hole beside an object often needs only a continuation of the nearby surface.",
+  "action": "Move a selection slightly to reveal the gap. Use the fill operation on the exposed region and compare the surrounding pattern before widening the edit.",
+  "example": "Try removing a slender mark from a plain wall. Leave enough of the original plaster visible to guide the repair.",
+  "check": "Look for repeated patches. If the gap crosses a complex object, switch to a redraw with a clearer description.",
+  "alt": "FotoField · A gap behind the subject. Inspect the area it leaves. Fill from the nearby surface. Look for repeated texture.",
+  "shots": [
+    {
+      "src": "public/examples/journal/layers-and-materials/film.mp4",
+      "at": 45,
+      "line": "A gap behind the subject"
+    },
+    {
+      "src": "public/examples/journal/layers-and-materials/film.mp4",
+      "at": 9,
+      "line": "Inspect the area it leaves"
+    },
+    {
+      "src": "public/examples/journal/layers-and-materials/film.mp4",
+      "at": 42,
+      "line": "Fill from the nearby surface"
+    },
+    {
+      "src": "public/examples/journal/layers-and-materials/film.mp4",
+      "at": 47,
+      "line": "Look for repeated texture"
+    }
+  ]
+}

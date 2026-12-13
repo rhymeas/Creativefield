@@ -5,7 +5,7 @@ export default fieldNote({
   kind: "Guide",
   title: "Choose the right frame before you change the light",
   lead: "A half-second can change the pose. We follow one character from a saved set of angles to a seated frame, a night edit and a sound pass.",
-  alt: "A character in a yellow jacket appears from different angles, sits down and is relit with a lamp.",
+  alt: "A character appears in several views, sits down and is relit beside a lamp.",
   caption: "The footage comes from earlier CreativeField sessions. The short uses an original score. The longer demonstration includes the generated footsteps.",
   blocks: [
     {kind: "heading",text: "Put the most useful angles first"},

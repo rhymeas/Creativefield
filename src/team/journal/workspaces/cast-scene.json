@@ -1,0 +1,37 @@
+{
+  "slug": "cast-scene",
+  "covers": [
+    "route.influencer"
+  ],
+  "area": "Scenes",
+  "order": 35,
+  "title": "Scenes · Start a shot with the cast in place",
+  "date": "13 December 2026",
+  "lead": "Carry a saved character into a scene and change the surroundings without rebuilding the cast.",
+  "action": "Choose a character and use Make scenes. Review the cast in Scenes, then describe where the person stands and what they are doing.",
+  "example": "Send the same explorer from a quiet interior to a sunlit forest. Keep the coat and posture in the brief while changing the location.",
+  "check": "Compare the two shots side by side. If the coat changes, check which character references went into the second scene.",
+  "alt": "Scenes · One cast, two locations. Choose Make scenes on the character. Describe the new location. Compare the outfit across shots.",
+  "shots": [
+    {
+      "src": "public/examples/journal/guides/characters-film.mp4",
+      "at": 16,
+      "line": "One cast, two locations"
+    },
+    {
+      "src": "public/examples/journal/guides/characters-film.mp4",
+      "at": 7,
+      "line": "Choose Make scenes on the character"
+    },
+    {
+      "src": "public/examples/guide/prompt.mp4",
+      "at": 0,
+      "line": "Describe the new location"
+    },
+    {
+      "src": "public/examples/nav/video.mp4",
+      "at": 0,
+      "line": "Compare the outfit across shots"
+    }
+  ]
+}

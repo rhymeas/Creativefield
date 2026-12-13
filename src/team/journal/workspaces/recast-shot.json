@@ -1,0 +1,41 @@
+{
+  "slug": "recast-shot",
+  "covers": [
+    "task.video.swap-person",
+    "video.replace",
+    "tool.swap-person",
+    "route.openjutsu",
+    "change.person"
+  ],
+  "area": "Video",
+  "order": 47,
+  "title": "Replace character · Check the turn",
+  "date": "13 December 2026",
+  "lead": "Choose an authorised reference and evaluate the result through motion, especially when a face turns away.",
+  "action": "Open Replace character with a clip and a reference you have permission to use. Choose the intended subject and match the camera angle where possible.",
+  "example": "Try a short performance with a slow turn. Compare the reference in profile before attempting a busier shot.",
+  "check": "Look at the hairline, the eyes and the frame after a hand crosses the face. Keep the source and label the edited result clearly.",
+  "alt": "Video · Match the turn. Use a clip and a permitted reference. Choose a compatible profile. Review the face after it turns.",
+  "shots": [
+    {
+      "src": "public/examples/tiles/swap-person.mp4",
+      "at": 0,
+      "line": "Match the turn"
+    },
+    {
+      "src": "public/examples/tiles/replace-source.mp4",
+      "at": 0,
+      "line": "Use a clip and a permitted reference"
+    },
+    {
+      "src": "public/examples/journal/guides/characters-film.mp4",
+      "at": 8,
+      "line": "Choose a compatible profile"
+    },
+    {
+      "src": "public/examples/features/openjutsu.mp4",
+      "at": 0,
+      "line": "Review the face after it turns"
+    }
+  ]
+}

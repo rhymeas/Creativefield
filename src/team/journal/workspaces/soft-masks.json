@@ -1,0 +1,37 @@
+{
+  "slug": "soft-masks",
+  "covers": [
+    "task.image.layers.edges"
+  ],
+  "area": "FotoField",
+  "order": 26,
+  "title": "Layers · Keep a soft edge around hair",
+  "date": "13 December 2026",
+  "lead": "A sharp outline works for a box. Strands, fur and fabric often need a softer transition.",
+  "action": "Isolate the figure and inspect its mask at full size. Use soft object edges where available and review the transition on a contrasting background.",
+  "example": "Look closely at a loose curl crossing a bright wall. Place a darker surface behind it to expose leftover light pixels.",
+  "check": "Compare the hair and a hard shoulder seam separately. Too much softness makes the whole figure look out of focus.",
+  "alt": "FotoField · Keep the fine strands. Inspect the mask at full size. Check it against a darker surface. Compare the hair and the seam.",
+  "shots": [
+    {
+      "src": "public/examples/journal/guides/characters-film.mp4",
+      "at": 5,
+      "line": "Keep the fine strands"
+    },
+    {
+      "src": "public/examples/journal/layers-and-materials/film.mp4",
+      "at": 10,
+      "line": "Inspect the mask at full size"
+    },
+    {
+      "src": "public/examples/journal/layers-and-materials/layers.webp",
+      "at": 0,
+      "line": "Check it against a darker surface"
+    },
+    {
+      "src": "public/examples/journal/guides/characters-film.mp4",
+      "at": 14,
+      "line": "Compare the hair and the seam"
+    }
+  ]
+}

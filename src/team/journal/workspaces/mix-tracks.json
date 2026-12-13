@@ -1,0 +1,37 @@
+{
+  "slug": "mix-tracks",
+  "covers": [
+    "audio.mix"
+  ],
+  "area": "Audio",
+  "order": 57,
+  "title": "Mix audio · Let the voice lead",
+  "date": "13 December 2026",
+  "lead": "Keep the location sound under a second track and set their levels independently.",
+  "action": "Choose Mix source and external audio. Select the two streams. Lower the competing track in small steps and check the offset before saving.",
+  "example": "Start with a quiet guitar part under a spoken introduction. Reduce the guitar by six decibels and compare the consonants at the same playback volume.",
+  "check": "Listen once on a small speaker. If the words disappear, bring the music down before raising the entire mix.",
+  "alt": "Audio · Leave space for the voice. Choose the source and external tracks. Lower the competing part. Listen again on a small speaker.",
+  "shots": [
+    {
+      "src": "public/examples/promo/persona-studio.mp4",
+      "at": 0,
+      "line": "Leave space for the voice"
+    },
+    {
+      "src": "public/examples/guide/library.mp4",
+      "at": 0,
+      "line": "Choose the source and external tracks"
+    },
+    {
+      "src": "public/examples/tiles/talk.mp4",
+      "at": 0,
+      "line": "Lower the competing part"
+    },
+    {
+      "src": "public/examples/nav/audio.mp4",
+      "at": 0,
+      "line": "Listen again on a small speaker"
+    }
+  ]
+}

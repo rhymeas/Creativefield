@@ -5,7 +5,7 @@ export default fieldNote({
   kind: "Case study",
   title: "Why a second prompt can start faster",
   lead: "Change the seed but keep the same words. The studio may be able to reuse the reading step while drawing a completely new picture.",
-  alt: "A prompt is read once and its result is stored. The second pass finds the match and draws again.",
+  alt: "The prompt field and Generate control illustrate a repeated request over a still of a fisherman.",
   caption: "The timing comes from an H3 Image repeat test on one computer. The fisherman is an illustration from the video example.",
   blocks: [
     {kind: "heading",text: "What the cache remembers"},

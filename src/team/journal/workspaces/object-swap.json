@@ -1,0 +1,39 @@
+{
+  "slug": "object-swap",
+  "covers": [
+    "task.video.swap-thing",
+    "tool.swap-thing",
+    "change.swap"
+  ],
+  "area": "Video",
+  "order": 46,
+  "title": "Swap a thing · Follow one object",
+  "date": "13 December 2026",
+  "lead": "An object replacement has to travel with the camera and survive the moment something passes in front.",
+  "action": "Choose Swap a thing and identify the object in the clip. Supply the replacement description or picture requested by the selected workflow.",
+  "example": "Change a bicycle outside a shop. Keep its position against the wall and the angle of the front wheel.",
+  "check": "Scrub through any obstruction. Watch the spokes reappear and check that the shadow stays on the pavement.",
+  "alt": "Video · Choose a moving target. Identify the object to replace. Describe what takes its place. Watch the edges as it reappears.",
+  "shots": [
+    {
+      "src": "public/examples/features/swap-thing.mp4",
+      "at": 0,
+      "line": "Choose a moving target"
+    },
+    {
+      "src": "public/examples/guide/pick.mp4",
+      "at": 0,
+      "line": "Identify the object to replace"
+    },
+    {
+      "src": "public/examples/promo/swap-thing.mp4",
+      "at": 0,
+      "line": "Describe what takes its place"
+    },
+    {
+      "src": "public/examples/features/swap-thing.mp4",
+      "at": 0,
+      "line": "Watch the edges as it reappears"
+    }
+  ]
+}

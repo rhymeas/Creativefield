@@ -1,0 +1,37 @@
+{
+  "slug": "picture-to-model",
+  "covers": [
+    "3d.image"
+  ],
+  "area": "3D",
+  "order": 59,
+  "title": "Image to 3D · Pick a useful starting view",
+  "date": "13 December 2026",
+  "lead": "A clean gap between parts of a subject gives a reconstruction more information to work with.",
+  "action": "Choose Image to 3D and a compatible local workflow. Supply a picture with one subject, a clear outline and little clutter. Review requirements before starting.",
+  "example": "Use a three-quarter view of a chair where the rear legs are visible. Compare it with a straight view where two legs overlap.",
+  "check": "Turn the model to the back. Hidden geometry is an estimate, so check the underside before using the model in another scene.",
+  "alt": "3D · Start where the legs separate. Choose one clear subject. Run a compatible local workflow. Inspect the unseen side.",
+  "shots": [
+    {
+      "src": "public/examples/journal/layers-and-materials/film.mp4",
+      "at": 68,
+      "line": "Start where the legs separate"
+    },
+    {
+      "src": "public/examples/guide/pick.mp4",
+      "at": 0,
+      "line": "Choose one clear subject"
+    },
+    {
+      "src": "public/examples/journal/layers-and-materials/film.mp4",
+      "at": 72,
+      "line": "Run a compatible local workflow"
+    },
+    {
+      "src": "public/examples/nav/model3d.mp4",
+      "at": 0,
+      "line": "Inspect the unseen side"
+    }
+  ]
+}

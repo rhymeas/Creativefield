@@ -1,0 +1,37 @@
+{
+  "slug": "continue-shot",
+  "covers": [
+    "block.extend"
+  ],
+  "area": "Canvas",
+  "order": 19,
+  "title": "Canvas · Keep rolling past the last frame",
+  "date": "13 December 2026",
+  "lead": "Extend video starts from the end of your clip. A clean final frame makes a useful starting point.",
+  "action": "Connect the clip to Extend video. Review the last second before writing the next action. Trim away a fade or an accidental cut first.",
+  "example": "A train enters the bridge. Continue with the same speed and direction until the first carriage has crossed the support.",
+  "check": "Loop the join and listen separately. A smooth picture transition can still leave an abrupt change in the soundtrack.",
+  "alt": "Canvas · Keep the train moving. Connect the clip to Extend video. Describe what follows the last frame. Loop the join and listen.",
+  "shots": [
+    {
+      "src": "public/examples/promo/video-studio.mp4",
+      "at": 0,
+      "line": "Keep the train moving"
+    },
+    {
+      "src": "public/examples/nav/canvas.mp4",
+      "at": 0,
+      "line": "Connect the clip to Extend video"
+    },
+    {
+      "src": "public/examples/nav/video.mp4",
+      "at": 0,
+      "line": "Describe what follows the last frame"
+    },
+    {
+      "src": "public/examples/promo/video-studio.mp4",
+      "at": 1,
+      "line": "Loop the join and listen"
+    }
+  ]
+}

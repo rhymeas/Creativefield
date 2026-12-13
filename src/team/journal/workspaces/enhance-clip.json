@@ -1,0 +1,39 @@
+{
+  "slug": "enhance-clip",
+  "covers": [
+    "tool.sharpen",
+    "video.enhance",
+    "task.video.upscale"
+  ],
+  "area": "Video",
+  "order": 49,
+  "title": "Enhance · Separate sharpness from motion",
+  "date": "13 December 2026",
+  "lead": "Making a clip larger and making its movement smoother are two different decisions.",
+  "action": "Open Enhance with a short take. Try a size change first. Add frame interpolation on a compatible workflow only after checking the new edges.",
+  "example": "Use a train crossing a bridge. Inspect the rails for sharpness and the moving wheels for the effect of extra frames.",
+  "check": "Watch the fastest part at normal speed. A doubled wheel is easier to spot in motion than on a still.",
+  "alt": "Video · More pixels or smoother motion?. Try the size change first. Add interpolation only if needed. Watch the fastest part at full speed.",
+  "shots": [
+    {
+      "src": "public/examples/promo/video-studio.mp4",
+      "at": 0,
+      "line": "More pixels or smoother motion?"
+    },
+    {
+      "src": "public/examples/nav/video.mp4",
+      "at": 0,
+      "line": "Try the size change first"
+    },
+    {
+      "src": "public/examples/features/upscale.mp4",
+      "at": 0,
+      "line": "Add interpolation only if needed"
+    },
+    {
+      "src": "public/examples/promo/video-studio.mp4",
+      "at": 1,
+      "line": "Watch the fastest part at full speed"
+    }
+  ]
+}

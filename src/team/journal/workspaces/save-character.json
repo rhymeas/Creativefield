@@ -1,0 +1,38 @@
+{
+  "slug": "save-character",
+  "covers": [
+    "route.characters",
+    "tool.character"
+  ],
+  "area": "Characters",
+  "order": 34,
+  "title": "My characters · Build a reusable cast",
+  "date": "13 December 2026",
+  "lead": "Save a character once and choose the same reference again when the setting changes.",
+  "action": "Open My characters and add a clear reference with permission. Give the character a recognisable name. Open the saved record before starting a scene.",
+  "example": "Create a recurring explorer. Use the same record for a close portrait and the wide shot at the entrance to a forest.",
+  "check": "Check the chosen references before sending the character into another shot. Replace a conflicting image in the set first.",
+  "alt": "Characters · A familiar face in another shot. Save the reference in My characters. Give the character a name. Open the record for the next scene.",
+  "shots": [
+    {
+      "src": "public/examples/journal/guides/characters-film.mp4",
+      "at": 13,
+      "line": "A familiar face in another shot"
+    },
+    {
+      "src": "public/examples/journal/guides/characters-film.mp4",
+      "at": 3,
+      "line": "Save the reference in My characters"
+    },
+    {
+      "src": "public/examples/journal/guides/characters-film.mp4",
+      "at": 8,
+      "line": "Give the character a name"
+    },
+    {
+      "src": "public/examples/journal/guides/characters-film.mp4",
+      "at": 18,
+      "line": "Open the record for the next scene"
+    }
+  ]
+}

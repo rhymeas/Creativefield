@@ -1,0 +1,37 @@
+{
+  "slug": "reference-pair",
+  "covers": [
+    "task.image.combine"
+  ],
+  "area": "Image",
+  "order": 23,
+  "title": "Combine pictures · Give each reference a role",
+  "date": "13 December 2026",
+  "lead": "Tell the editor which picture supplies the subject and which supplies the finish.",
+  "action": "Choose a compatible multi-picture editor. Add two pictures in a deliberate order. Refer to them by number when you describe the result.",
+  "example": "Try “Render the lamp in @2 with the wood finish from @1.” Keep the position and size of the shade explicit.",
+  "check": "Compare the profile with the second image and the colour with the first. If the lamp disappears, check the input order.",
+  "alt": "Image · One shape, another finish. Choose two reference pictures. Name the job of each picture. Compare the outline with the source.",
+  "shots": [
+    {
+      "src": "public/examples/journal/layers-and-materials/mix.webp",
+      "at": 0,
+      "line": "One shape, another finish"
+    },
+    {
+      "src": "public/examples/guide/pick.mp4",
+      "at": 0,
+      "line": "Choose two reference pictures"
+    },
+    {
+      "src": "public/examples/journal/canvas-mode/material-drop.mp4",
+      "at": 8,
+      "line": "Name the job of each picture"
+    },
+    {
+      "src": "public/examples/journal/views-frames-sound/views.webp",
+      "at": 0,
+      "line": "Compare the outline with the source"
+    }
+  ]
+}

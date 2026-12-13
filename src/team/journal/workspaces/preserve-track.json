@@ -1,0 +1,37 @@
+{
+  "slug": "preserve-track",
+  "covers": [
+    "audio.preserve"
+  ],
+  "area": "Audio",
+  "order": 54,
+  "title": "Preserve audio · Keep the original timing",
+  "date": "13 December 2026",
+  "lead": "A familiar sound makes a useful reference when you are checking a new export.",
+  "action": "Choose Preserve source audio. Select the source stream and leave its gain unchanged for the first pass. Review how short or long audio will be handled.",
+  "example": "Use a performance clip with a clear guitar attack. Compare the visible strum with the sound near the start and near the end.",
+  "check": "If the first attack lines up but the last one drifts, check the duration of the source and the selected track.",
+  "alt": "Audio · Keep the original performance. Select the source video. Preserve the track at its current gain. Compare the first and last strum.",
+  "shots": [
+    {
+      "src": "public/examples/promo/persona-studio.mp4",
+      "at": 0,
+      "line": "Keep the original performance"
+    },
+    {
+      "src": "public/examples/guide/library.mp4",
+      "at": 0,
+      "line": "Select the source video"
+    },
+    {
+      "src": "public/examples/nav/audio.mp4",
+      "at": 0,
+      "line": "Preserve the track at its current gain"
+    },
+    {
+      "src": "public/examples/promo/persona-studio.mp4",
+      "at": 1,
+      "line": "Compare the first and last strum"
+    }
+  ]
+}

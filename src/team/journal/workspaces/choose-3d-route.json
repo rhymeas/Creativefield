@@ -1,0 +1,37 @@
+{
+  "slug": "choose-3d-route",
+  "covers": [
+    "3d.workflows"
+  ],
+  "area": "3D",
+  "order": 63,
+  "title": "3D workflows · Match the route to the input",
+  "date": "13 December 2026",
+  "lead": "A picture, a text prompt and an existing model need different starting points.",
+  "action": "Open 3D workflows and inspect the local choices. Check the required inputs and installation status before choosing a generation route.",
+  "example": "For a photograph of a chair choose an image workflow. For a chair already saved as a GLB, open the viewer to inspect it directly.",
+  "check": "If the generation panel has no ready choice, review its requirements in Models before changing the source picture.",
+  "alt": "3D · What do you already have?. Review the available 3D workflows. Use an image route for a photo. Open an existing model in the viewer.",
+  "shots": [
+    {
+      "src": "public/examples/tiles/model3d.mp4",
+      "at": 0,
+      "line": "What do you already have?"
+    },
+    {
+      "src": "public/examples/nav/models.mp4",
+      "at": 0,
+      "line": "Review the available 3D workflows"
+    },
+    {
+      "src": "public/examples/guide/pick.mp4",
+      "at": 0,
+      "line": "Use an image route for a photo"
+    },
+    {
+      "src": "public/examples/nav/model3d.mp4",
+      "at": 0,
+      "line": "Open an existing model in the viewer"
+    }
+  ]
+}

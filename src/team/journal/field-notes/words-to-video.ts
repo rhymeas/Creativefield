@@ -5,7 +5,7 @@ export default fieldNote({
   kind: "Case study",
   title: "Can a short film start with words alone?",
   lead: "A fisherman, a rope and a misty pier show where a smaller video reader fits and when a reference frame changes the job.",
-  alt: "A frame from a fisherman clip is paired with diagrams for text-only and picture-guided video.",
+  alt: "A still from the pier alternates with the prompt field and the Library picture picker.",
   caption: "Only one frame from the two-second run is shown here. It cannot demonstrate motion quality.",
   blocks: [
     {kind: "heading",text: "Describe one visible movement"},

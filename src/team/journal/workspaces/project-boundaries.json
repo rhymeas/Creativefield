@@ -1,0 +1,37 @@
+{
+  "slug": "project-boundaries",
+  "covers": [
+    "route.projects"
+  ],
+  "area": "Projects",
+  "order": 6,
+  "title": "Projects · Keep two briefs apart",
+  "date": "13 December 2026",
+  "lead": "A separate project gives each brief a clear place for its references, drafts and selected results.",
+  "action": "Open Projects and choose or create a project before importing references. Confirm the project name when you return from a different workspace.",
+  "example": "Use a separate project for the perfume spot and the mountain film. Put a distinctive bottle reference in the first so it is easy to recognise in Library.",
+  "check": "Switch projects and inspect Library. Before starting a new shot, make sure the reference you chose belongs to the intended brief.",
+  "alt": "Projects · Two briefs on one desk. Choose the project before importing. Check its references in Library. Switch projects for the next film.",
+  "shots": [
+    {
+      "src": "public/examples/promo/ad-studio.mp4",
+      "at": 0,
+      "line": "Two briefs on one desk"
+    },
+    {
+      "src": "public/examples/nav/studio.mp4",
+      "at": 0,
+      "line": "Choose the project before importing"
+    },
+    {
+      "src": "public/examples/guide/library.mp4",
+      "at": 0,
+      "line": "Check its references in Library"
+    },
+    {
+      "src": "public/examples/promo/video-studio.mp4",
+      "at": 0,
+      "line": "Switch projects for the next film"
+    }
+  ]
+}

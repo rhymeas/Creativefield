@@ -1,0 +1,39 @@
+{
+  "slug": "copy-performance",
+  "covers": [
+    "route.motion",
+    "tool.copy-moves",
+    "change.motion"
+  ],
+  "area": "Motion",
+  "order": 48,
+  "title": "Copy moves · Transfer a dance step",
+  "date": "13 December 2026",
+  "lead": "The motion clip supplies the timing. A character picture supplies the appearance of the performer.",
+  "action": "Choose Copy moves with an authorised source video and character picture. Start with visible hands and feet and a similar camera height in both.",
+  "example": "Use a dancer taking a single side step. Choose a character whose starting stance leaves enough space to move.",
+  "check": "Compare the moment each foot meets the floor. If it slides, try a source with a clearer view of the legs.",
+  "alt": "Motion · One step, two performers. Choose the motion clip. Add the character picture. Compare each footfall.",
+  "shots": [
+    {
+      "src": "public/examples/promo/copy-moves.mp4",
+      "at": 0,
+      "line": "One step, two performers"
+    },
+    {
+      "src": "public/examples/guide/pick.mp4",
+      "at": 0,
+      "line": "Choose the motion clip"
+    },
+    {
+      "src": "public/examples/features/copy-moves.mp4",
+      "at": 0,
+      "line": "Add the character picture"
+    },
+    {
+      "src": "public/examples/promo/copy-moves.mp4",
+      "at": 1,
+      "line": "Compare each footfall"
+    }
+  ]
+}

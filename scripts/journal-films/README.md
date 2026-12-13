@@ -1,30 +1,35 @@
-# CreativeField Field Notes
+# CreativeField journal release pipeline
 
-The journal is written in English. These films use on-screen copy, filmed examples, animated diagrams and an original instrumental score. They work with the sound muted. A shot that shows a single video frame is labelled as such. The account screens show a configured test setup. No account, email, workspace files or prompt history are required to reproduce the edits.
+Every new user-facing capability ships with a public article, a worked example and a 20-second film. Write in English. Keep each studio operation searchable independently. One guide can cover multiple entry points for the same action.
+
+## From feature to publication
+
+1. Run `npm run journal:prepare` from the repository root. The catalogue reads route, start-task, workspace, Canvas, 3D, audio, image, video, transformation and task definitions. Unassigned keys create local JSON briefs in the application home under `tmp/journal-briefs`. Existing drafts are preserved. The command stops and prints the missing keys.
+2. Finish each brief in `src/team/journal/workspaces/<slug>.json`. See `canvas-workbench.json`. Supply the area, placement, date, task, example, review criteria, accessible description and four short lines with approved public media and in-points in seconds. Include the exact key in `covers`. Add an alias to the existing story only if the operation is the same. Use `extra.<name>` for a standalone workflow outside a registry. Extend discovery in catalogue.ts when introducing another feature registry. A change within an existing control or a new model behind an existing task needs editorial review to decide whether the demonstration still applies.
+3. Run `npm run journal:prepare` again. This generates the ordered article imports, encodes only stale films, creates WebP posters and smaller index pictures, decodes both streams and records SHA-256 receipts in edition.json. The public site uses the shared article and playback components. The browser requests no film on the index.
+4. Watch the edit, read the page on a phone and desktop, then commit the JSON, generated index, receipts and media together. Check all claims against a real result. Identify previews, shortened waits and concept illustrations. Never publish private examples, third-party footage or test data. Avoid suggesting that an illustrative sequence proves model output or performance.
+5. `npm run journal:check` is read-only. Missing coverage, duplicate assignments, stale keys, missing media, stale edits, unfinished copy and broken player links block release. `npm run journal:verify` also decodes the complete edition and rejects extra files. A regular release invokes preparation before checking the committed candidate. Dry runs and the public export check the committed or exported files without generating drafts. The GitHub release job checks the edition before packaging. If preparation changed files, commit them and retry. No draft is automatically approved or published.
 
 ## Rebuild on CPU
 
-Use Node 22, FFmpeg and ffprobe on PATH and the Inter Regular, Medium and SemiBold TTFs. Set INTER_DIR to their folder when Inter is not installed system-wide. Use an isolated npm prefix for the optional drawing package and set NODE_PATH to its node_modules directory. The studio itself does not need this dependency.
+Use Node 22, FFmpeg and ffprobe on PATH. Set INTER_DIR to a directory containing Inter-Regular.ttf and Inter-Medium.ttf. Use an isolated prefix for the optional drawing dependency. The app and the read-only gate do not require it.
 
 ```sh
 npm install --prefix "$TOOLS" --ignore-scripts --no-audit --no-fund @napi-rs/canvas@0.1.80
 export NODE_PATH="$TOOLS/node_modules"
-node scripts/journal-films/render.mjs --preview --all
-node scripts/journal-films/render.mjs --all
-node scripts/journal-films/verify.mjs
+node scripts/journal-films/render.mjs --preview canvas-workbench
+npm run journal:prepare
+npm run journal:verify
 ```
 
-Run at the repository root. Replace --all with one or more slugs to render only the films being edited. Preview sheets go to the operating system temporary directory. --thumbs rebuilds only listing images. Full renders replace that episode's WebP images and MP4. All frame drawing and video coding run on the CPU. The 20-second films use 1280 × 720, 30 frames per second, H.264 and AAC. The verification step checks dimensions, timing, file budgets and decodes each video and audio stream. It does not measure model performance.
+Use --all in place of a slug for a preview sheet per story in the temporary directory. Rendering defaults to one process. Set JOURNAL_RENDER_JOBS=2 on a machine with room for concurrent encoding. The score is original and keyed by slug. Every film carries its meaning in writing, with restrained cuts, Inter and neutral type. The 1280 × 720 H.264 files use 30 fps and AAC. Verification checks all 600 frames, stream duration, 3 MB per film and image budgets. A failed render has no valid receipt. Correct its source and retry preparation.
 
-## Editorial workflow
+## Longer Field Notes
 
-1. Start with a recorded result and one question a reader can answer. Use only cleared studio media and strip private metadata. Identify test environments, limitations and any shortened waits.
-2. Add four five-second beats to episodes.mjs. Keep the first visual independent of playback. Give every new diagram a named scene in render.mjs. The score changes with the episode number.
-3. Write one article in src/team/journal/field-notes and register it in its index. The helper owns paths and the standard film controls. The journal list uses a 480 × 300 preview. The full poster and film belong to the article only.
-4. Keep the spoken meaning in the text. Include what changed, how to try it and where the example may fail. Distinguish file sizes from live memory and one run from general speed. Keep unfinished features labelled.
-5. Run the journal and design system tests, build the site, check direct entry, playback, navigation and mobile width, and check the source export. Revisit the corresponding articles when supported inputs or account availability change.
+The first thirteen reports retain their individual articles in src/team/journal/field-notes. For another long report, register the article there and give it a matching four-shot recipe in episodes.mjs. Workspace features always use the topic files above.
 
 ## Media and measurements
+
 
 | Episodes | Original evidence | Limits |
 | --- | --- | --- |

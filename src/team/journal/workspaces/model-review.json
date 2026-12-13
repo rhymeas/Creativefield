@@ -1,0 +1,39 @@
+{
+  "slug": "model-review",
+  "covers": [
+    "route.3d",
+    "tool.model3d",
+    "3d.viewer"
+  ],
+  "area": "3D",
+  "order": 58,
+  "title": "3D viewer · Read a model in three passes",
+  "date": "13 December 2026",
+  "lead": "Lighting, material and silhouette answer different questions about a model you already have.",
+  "action": "Open a local model in the 3D viewer. Rotate it slowly. Inspect the outline, then the shading, then the material under a different light.",
+  "example": "Start with a chair. Look underneath the seat and follow each leg to the floor. Turn the light until small changes in the surface become visible.",
+  "check": "If an apparent dent disappears as the light changes, inspect the same spot from another angle before editing the mesh.",
+  "alt": "3D · Read the shape before the finish. Follow the silhouette. Move the light over the surface. Rotate to confirm what you saw.",
+  "shots": [
+    {
+      "src": "public/examples/nav/model3d-shaded.mp4",
+      "at": 0,
+      "line": "Read the shape before the finish"
+    },
+    {
+      "src": "public/examples/nav/model3d-edges.mp4",
+      "at": 0,
+      "line": "Follow the silhouette"
+    },
+    {
+      "src": "public/examples/nav/model3d-normals.mp4",
+      "at": 0,
+      "line": "Move the light over the surface"
+    },
+    {
+      "src": "public/examples/nav/model3d.mp4",
+      "at": 0,
+      "line": "Rotate to confirm what you saw"
+    }
+  ]
+}

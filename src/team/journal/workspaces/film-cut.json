@@ -1,0 +1,37 @@
+{
+  "slug": "film-cut",
+  "covers": [
+    "tool.filmstudio"
+  ],
+  "area": "Film Studio",
+  "order": 4,
+  "title": "Film Studio · From a shot list to a cut",
+  "date": "13 December 2026",
+  "lead": "Cut a short scene around a change in direction, then make only the shots that earn their place.",
+  "action": "Open Film Studio with the editor installed. Write a wide shot, a closer view and a reaction. Put them in order and decide where the viewer should look as each shot ends.",
+  "example": "A lamp lights the path. Cut to the explorer looking back, then reveal what caught their eye. Keep the light on the same side of the frame.",
+  "check": "Watch the cut without sound before exporting. If the lamp appears to jump to the other hand, replace the closer view before adjusting the timing.",
+  "alt": "Film Studio · Three shots, one scene. Write the wide shot and the reaction. Set the cut where the gaze moves. Play it once without sound.",
+  "shots": [
+    {
+      "src": "public/examples/tiles/film.mp4",
+      "at": 0,
+      "line": "Three shots, one scene"
+    },
+    {
+      "src": "public/examples/journal/guides/film-studio-film.mp4",
+      "at": 7,
+      "line": "Write the wide shot and the reaction"
+    },
+    {
+      "src": "public/examples/journal/guides/film-studio-film.mp4",
+      "at": 20,
+      "line": "Set the cut where the gaze moves"
+    },
+    {
+      "src": "public/examples/nav/video.mp4",
+      "at": 0,
+      "line": "Play it once without sound"
+    }
+  ]
+}

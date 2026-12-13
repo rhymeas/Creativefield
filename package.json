@@ -6,6 +6,10 @@
   "type": "module",
   "description": "CreativeField: a simple creative studio for ComfyUI workflows, running on your computer",
   "scripts": {
+    "journal:prepare": "node --import tsx scripts/journal-films/pipeline.ts --prepare",
+    "journal:check": "node --import tsx scripts/journal-films/pipeline.ts",
+    "journal:verify": "npm run journal:check && node scripts/journal-films/verify.mjs",
+    "prebuild:web": "npm run journal:check",
     "setup": "node scripts/setup-local.mjs",
     "start": "node scripts/start-local.mjs",
     "backup": "node scripts/backup-local.mjs",

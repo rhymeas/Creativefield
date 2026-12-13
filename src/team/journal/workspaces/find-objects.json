@@ -1,0 +1,37 @@
+{
+  "slug": "find-objects",
+  "covers": [
+    "task.image.layers.objects"
+  ],
+  "area": "FotoField",
+  "order": 25,
+  "title": "Layers · Find objects before editing",
+  "date": "13 December 2026",
+  "lead": "A clear object name helps isolate the right part when several similar shapes share a scene.",
+  "action": "In the layer tools, ask for the object by name. Review the individual masks before choosing the piece you want to move.",
+  "example": "In a room with a chair and a plant, begin with “chair”. Check whether the selection includes the thin rear legs.",
+  "check": "If two objects touch, examine the shared boundary closely. Correct the selection before applying an edit.",
+  "alt": "FotoField · Find the part you need. Name the object in Layers. Review each selection. Follow the outside edge.",
+  "shots": [
+    {
+      "src": "public/examples/journal/canvas-mode/material-drop.mp4",
+      "at": 28,
+      "line": "Find the part you need"
+    },
+    {
+      "src": "public/examples/journal/layers-and-materials/film.mp4",
+      "at": 6,
+      "line": "Name the object in Layers"
+    },
+    {
+      "src": "public/examples/journal/layers-and-materials/film.mp4",
+      "at": 11,
+      "line": "Review each selection"
+    },
+    {
+      "src": "public/examples/journal/layers-and-materials/film.mp4",
+      "at": 34,
+      "line": "Follow the outside edge"
+    }
+  ]
+}

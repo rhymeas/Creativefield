@@ -1,0 +1,38 @@
+{
+  "slug": "virtual-fitting",
+  "covers": [
+    "block.tryon",
+    "task.image.tryon"
+  ],
+  "area": "Canvas",
+  "order": 14,
+  "title": "Canvas · Fit a garment to a pose",
+  "date": "13 December 2026",
+  "lead": "The order of the pictures tells Try on which person to dress and which pieces to use.",
+  "action": "Use a photo you have permission to edit. Connect the person first, followed by the garments or products. Describe how a tricky item should sit.",
+  "example": "For a short jacket over a long dress, ask for an open front and keep the hands visible. Add a bag only after the sleeve shape works.",
+  "check": "Check the wrists, the hem and the places where hands cross fabric. A generated fit is a visual study and cannot establish measurements.",
+  "alt": "Canvas · Start with the pose. Connect the person before the garment. Describe where the jacket should sit. Inspect the sleeve and wrist together.",
+  "shots": [
+    {
+      "src": "public/examples/menu/identity.mp4",
+      "at": 0,
+      "line": "Start with the pose"
+    },
+    {
+      "src": "public/examples/nav/canvas.mp4",
+      "at": 0,
+      "line": "Connect the person before the garment"
+    },
+    {
+      "src": "public/examples/guide/pick.mp4",
+      "at": 0,
+      "line": "Describe where the jacket should sit"
+    },
+    {
+      "src": "public/examples/journal/guides/characters-film.mp4",
+      "at": 13,
+      "line": "Inspect the sleeve and wrist together"
+    }
+  ]
+}

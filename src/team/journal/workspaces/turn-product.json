@@ -1,0 +1,39 @@
+{
+  "slug": "turn-product",
+  "covers": [
+    "image.angles",
+    "tool.angles",
+    "task.image.angles"
+  ],
+  "area": "Image",
+  "order": 30,
+  "title": "Angles · Turn a product for a catalogue",
+  "date": "13 December 2026",
+  "lead": "A second angle can reveal what a front view hides about the construction of a shoe.",
+  "action": "Open Turn it around and choose a clean product picture. Test a modest change in viewpoint before asking for a rear view.",
+  "example": "Rotate a sneaker just enough to see the tongue and heel together. Keep the sole on the same horizontal plane.",
+  "check": "Count the lace holes and inspect the heel seam. Use a second photograph to verify any unseen branding.",
+  "alt": "Image · Reveal the heel. Choose Turn it around. Start with a small change of angle. Count the lace holes.",
+  "shots": [
+    {
+      "src": "public/examples/features/angles.mp4",
+      "at": 0,
+      "line": "Reveal the heel"
+    },
+    {
+      "src": "public/examples/menu/angles.mp4",
+      "at": 0,
+      "line": "Choose Turn it around"
+    },
+    {
+      "src": "public/examples/guide/pick.mp4",
+      "at": 0,
+      "line": "Start with a small change of angle"
+    },
+    {
+      "src": "public/examples/features/angles.mp4",
+      "at": 0,
+      "line": "Count the lace holes"
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "slug": "material-swap",
+  "covers": [
+    "block.swap",
+    "task.image.material"
+  ],
+  "area": "Canvas",
+  "order": 12,
+  "title": "Canvas · Put a sample on a surface",
+  "date": "13 December 2026",
+  "lead": "One picture supplies the object. A second supplies the material. The mask of the change starts with a clear description.",
+  "action": "Wire the chair first and the sample second into Material swap. Describe the target part by name. Keep the sample large enough for a repeat or grain to be visible.",
+  "example": "Try a woven seat on a wooden chair. Specify the cushion only so the same sample does not spread onto the arms.",
+  "check": "Compare the direction of the weave across the curve. A flat pattern on a rounded edge is a reason to revisit the sample.",
+  "alt": "Canvas · From a swatch to a seat. Connect the object before the sample. Name the cushion as the target. Follow the grain around the bend.",
+  "shots": [
+    {
+      "src": "public/examples/journal/canvas-mode/material-drop.mp4",
+      "at": 20,
+      "line": "From a swatch to a seat"
+    },
+    {
+      "src": "public/examples/journal/canvas-mode/material-drop.mp4",
+      "at": 3,
+      "line": "Connect the object before the sample"
+    },
+    {
+      "src": "public/examples/journal/canvas-mode/material-drop.mp4",
+      "at": 14,
+      "line": "Name the cushion as the target"
+    },
+    {
+      "src": "public/examples/journal/canvas-mode/material-drop.mp4",
+      "at": 33,
+      "line": "Follow the grain around the bend"
+    }
+  ]
+}

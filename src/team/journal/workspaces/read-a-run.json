@@ -1,0 +1,37 @@
+{
+  "slug": "read-a-run",
+  "covers": [
+    "extra.runs"
+  ],
+  "area": "Library",
+  "order": 65,
+  "title": "Runs · Find out what happened to a take",
+  "date": "13 December 2026",
+  "lead": "The Runs view gives you a place to investigate an attempt even when it produced no usable picture.",
+  "action": "Open Library and choose Runs. Find the relevant attempt and open its details. Read the status and any explanation before starting another attempt.",
+  "example": "If two takes have similar descriptions, match the run to the time you started it and check the associated result.",
+  "check": "A waiting run and a failed run need different actions. Check the reason before retrying so you do not request the same job twice.",
+  "alt": "Library · Where did the take go?. Open Runs in Library. Read the status before retrying. Match the result to the right attempt.",
+  "shots": [
+    {
+      "src": "public/examples/nav/library.mp4",
+      "at": 0,
+      "line": "Where did the take go?"
+    },
+    {
+      "src": "public/examples/guide/library.mp4",
+      "at": 0,
+      "line": "Open Runs in Library"
+    },
+    {
+      "src": "public/examples/guide/generate.mp4",
+      "at": 0,
+      "line": "Read the status before retrying"
+    },
+    {
+      "src": "public/examples/guide/library.mp4",
+      "at": 2,
+      "line": "Match the result to the right attempt"
+    }
+  ]
+}

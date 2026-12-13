@@ -1,0 +1,38 @@
+{
+  "slug": "canvas-animate",
+  "covers": [
+    "block.animate",
+    "task.video.from-image"
+  ],
+  "area": "Canvas",
+  "order": 17,
+  "title": "Canvas · Give a still one movement",
+  "date": "13 December 2026",
+  "lead": "A strong starting frame lets the motion prompt stay short and specific.",
+  "action": "Attach one picture to Animate. Describe how the subject moves and whether the camera should stay still. Keep a copy of the starting card for comparison.",
+  "example": "For a car on a ridge, ask for a short jump with a fixed camera. Save the tracking shot for a separate branch.",
+  "check": "Watch the tyres as they leave and meet the road. If the horizon pulls sideways, remove the camera instruction and try a simpler motion.",
+  "alt": "Canvas · One frame to start. Connect a picture to Animate. Describe a single movement. Watch the wheels touch down.",
+  "shots": [
+    {
+      "src": "public/examples/landing/jump.mp4",
+      "at": 0,
+      "line": "One frame to start"
+    },
+    {
+      "src": "public/examples/nav/canvas.mp4",
+      "at": 0,
+      "line": "Connect a picture to Animate"
+    },
+    {
+      "src": "public/examples/guide/pick.mp4",
+      "at": 0,
+      "line": "Describe a single movement"
+    },
+    {
+      "src": "public/examples/landing/hero-reel.mp4",
+      "at": 1,
+      "line": "Watch the wheels touch down"
+    }
+  ]
+}

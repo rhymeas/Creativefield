@@ -1,12 +1,18 @@
 import {execFileSync} from "node:child_process";
 import {readdirSync,statSync} from "node:fs";
 import assert from "node:assert/strict";
-import {episodes} from "./episodes.mjs";
-const dir="public/examples/journal/field-notes";
-const slugs=episodes.map(([slug])=>slug);
-assert.equal(new Set(slugs).size,slugs.length);
-assert.deepEqual(readdirSync(dir).sort(),slugs.flatMap(s=>[s+".webp",s+"-thumb.webp",s+".mp4"]).sort());
-for(const [slug,,beats] of episodes){
+import {films,readGuides} from "./edition.mjs";
+const all=films(readGuides());
+const selected=process.argv[2]?all.filter(g=>g.slug===process.argv[2]):all;
+assert.ok(selected.length,"Unknown film");
+for(const collection of new Set(all.map(f=>f.collection))){
+  const dir="public/examples/journal/"+collection;
+  const slugs=all.filter(f=>f.collection===collection).map(f=>f.slug);
+  assert.equal(new Set(slugs).size,slugs.length);
+  if(!process.argv[2])assert.deepEqual(readdirSync(dir).sort(),slugs.flatMap(s=>[s+".webp",s+"-thumb.webp",s+".mp4"]).sort());
+}
+for(const {slug,shots:beats,collection} of selected){
+  const dir="public/examples/journal/"+collection;
   const file=dir+"/"+slug+".mp4";
   const probe=JSON.parse(execFileSync("ffprobe",["-v","error","-show_streams","-of","json",file],{timeout:15000,windowsHide:true}));
   const [v,a]=probe.streams;

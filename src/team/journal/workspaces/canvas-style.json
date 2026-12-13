@@ -1,0 +1,37 @@
+{
+  "slug": "canvas-style",
+  "covers": [
+    "block.style"
+  ],
+  "area": "Canvas",
+  "order": 9,
+  "title": "Canvas · Teach a style with a small set",
+  "date": "13 December 2026",
+  "lead": "Use different subjects in the same medium to separate the look of a drawing from what it depicts.",
+  "action": "Wire two to four pictures into Style. Choose references with a shared medium and different compositions. Describe a fresh subject for the output.",
+  "example": "Pair a study of a wet street with a painted skyline. Ask for a train platform in the same loose brushwork and cool light.",
+  "check": "Look for the edges of the brush marks. If a building from the examples keeps returning, vary the subjects in the reference set.",
+  "alt": "Canvas · Borrow the brushwork. Connect two to four style references. Describe a different subject. Look for shared edges and colour.",
+  "shots": [
+    {
+      "src": "public/examples/promo/new-look.mp4",
+      "at": 0,
+      "line": "Borrow the brushwork"
+    },
+    {
+      "src": "public/examples/nav/canvas.mp4",
+      "at": 0,
+      "line": "Connect two to four style references"
+    },
+    {
+      "src": "public/examples/guide/pick.mp4",
+      "at": 0,
+      "line": "Describe a different subject"
+    },
+    {
+      "src": "public/examples/features/new-look.mp4",
+      "at": 0,
+      "line": "Look for shared edges and colour"
+    }
+  ]
+}

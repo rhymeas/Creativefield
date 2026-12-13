@@ -1,0 +1,37 @@
+{
+  "slug": "mute-clip",
+  "covers": [
+    "audio.mute"
+  ],
+  "area": "Audio",
+  "order": 55,
+  "title": "Remove audio · Judge the picture in silence",
+  "date": "13 December 2026",
+  "lead": "A silent copy helps reveal which movements were relying on music to feel convincing.",
+  "action": "Choose Remove audio for a project video. Keep the version with its original sound so you can compare the same cut both ways.",
+  "example": "Take a dance clip and mark the moment you think the beat lands with the sound off. Play the original for comparison.",
+  "check": "Check that the silent result has the expected duration. Muting a player alone does not remove an audio track from a file.",
+  "alt": "Audio · Can the movement carry the cut?. Choose the project clip. Use Remove audio for a silent copy. Compare the timing with the original.",
+  "shots": [
+    {
+      "src": "public/examples/promo/copy-moves.mp4",
+      "at": 0,
+      "line": "Can the movement carry the cut?"
+    },
+    {
+      "src": "public/examples/guide/library.mp4",
+      "at": 0,
+      "line": "Choose the project clip"
+    },
+    {
+      "src": "public/examples/nav/video.mp4",
+      "at": 0,
+      "line": "Use Remove audio for a silent copy"
+    },
+    {
+      "src": "public/examples/promo/copy-moves.mp4",
+      "at": 1,
+      "line": "Compare the timing with the original"
+    }
+  ]
+}

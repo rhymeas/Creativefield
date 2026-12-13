@@ -5,7 +5,7 @@ export default fieldNote({
   kind: "Case study",
   title: "How well does moss hold the shape of headphones?",
   lead: "We changed one material at a time with CreativeField Slim for Ideogram 4.6. The headband and the shadow tell you more than the texture alone.",
-  alt: "Headphones change from white to moss and chrome. A mug repeats the material study.",
+  alt: "Moss and knit wrap around headphones. A mug repeats the material study with fur and glass.",
   caption: "The images are actual Slim edits. The weight comparison refers to loaded model data in this study.",
   blocks: [
     {kind: "heading",text: "Pick two details that must stay"},
