@@ -9,9 +9,18 @@ export const output=film=>"public/examples/journal/"+film.collection+"/"+film.sl
 export const files=film=>[".mp4",".webp","-thumb.webp"].map(ext=>output(film)+ext);
 const digest=data=>createHash("sha256").update(data).digest("hex");
 const hashes=new Map();
+// The first edition recorded the Windows serialization of the logo. Keep those
+// receipts valid across Linux and Windows, while still checking every SVG edit.
+export function logoDigest(svg){
+  return digest(svg.replace(/\r?\n/g,"\r\n"));
+}
 export function hash(file){
   if(!existsSync(file))return null;
-  if(!hashes.has(file))hashes.set(file,digest(/\.(ts|json|mjs)$/.test(file)?readFileSync(file,"utf8").replace(/\r\n/g,"\n"):readFileSync(file)));
+  if(!hashes.has(file)){
+    const bytes=readFileSync(file);
+    if(file==="public/favicon.svg")hashes.set(file,logoDigest(bytes.toString("utf8")));
+    else hashes.set(file,digest(/\.(ts|json|mjs)$/.test(file)?bytes.toString("utf8").replace(/\r\n/g,"\n"):bytes));
+  }
   return hashes.get(file);
 }
 
