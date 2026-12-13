@@ -6,7 +6,7 @@
   "promptStyle": "h3",
   "title": "MiniMax H3 Image text to image",
   "category": "image",
-  "description": "Local text-to-image with MiniMax H3-Image (33B, 6 steps, no CFG), official INT8 model with the official Qwen3-VL-32B encoder. Size 4, 6, 8, 12 or 20 MP, default 12; above 8 MP an 8 MP draft is finished at full size. Runs on the H3 worker. Sampled with native ComfyUI nodes: euler ancestral for the first two steps, then a re-noise (LCM) pass at 0.95, for clean skin, less grain and fewer crushed blacks. This pair ranked first in the 2026-11-22 A/B.",
+  "description": "Local text-to-image with MiniMax H3-Image (33B, 6 steps, no CFG), official INT8 model loaded at 4 bits (CreativeField Slim, 12.6 GB instead of 21 GB) with the official Qwen3-VL-32B encoder. Size 4, 6, 8, 12 or 20 MP, default 12; above 8 MP an 8 MP draft is finished at full size. Runs on the H3 worker. Sampled with native ComfyUI nodes: euler ancestral for the first two steps, then a re-noise (LCM) pass at 0.95, for clean skin, less grain and fewer crushed blacks. This pair ranked first in the 2026-11-22 A/B.",
   "stillTone": "open_crushed_shadows",
   "inputs": [],
   "outputs": [
@@ -111,10 +111,10 @@
           "instructions": "Install ComfyUI 0.45.0 or newer, which provides native MiniMax H3-Image conditioning."
         },
         {
-          "id": "node:UNETLoader",
+          "id": "node:CreativeFieldSlimH3Image",
           "kind": "node",
-          "name": "UNETLoader",
-          "instructions": "Core ComfyUI node."
+          "name": "CreativeFieldSlimH3Image",
+          "instructions": "Comes with CreativeField: Install adds it to ComfyUI. It makes the 4-bit copy of the official INT8 model beside it once."
         },
         {
           "id": "node:ResolutionSelector",
@@ -222,7 +222,8 @@
         }
       ],
       "evidence": [
-        "Graph taken from the community workflow image_minimax_h3_image_t2i_gguf.json in Abiray/MiniMax-H3-Image-GGUF (observed 2026-11-10), which derives from the official Comfy-Org template image_minimax_h3_image_t2i.json. Two changes: the optional prompt-expander branch (disabled by default) is left out, and the GGUF text encoder is replaced by the NVFP4 safetensors encoder already used by HyperFlow H3 Flash. Ran on the H3 worker (ComfyUI 0.45.1): 4 MP 2048x2048 on 2026-11-11 (, 82.55 s cold), and 8 MP 2912x2912 (94.4-95.8 s) plus 12 MP 3552x3552 (113.4-115.0 s) on 2026-11-12. Size choice is the standard H3 list, 4, 6, 8, 12 or 20 MP, default 12, the same as the references pack. 20 MP uses the app-side canvas fallback because ComfyUI's ResolutionSelector refuses values above 16; that fallback is verified on the references pack at 20 MP and on this pack: run 692cb6c6, 4576x4576, 245.6 s, asset e9ade4b0 (2026-11-13)."
+        "Graph taken from the community workflow image_minimax_h3_image_t2i_gguf.json in Abiray/MiniMax-H3-Image-GGUF (observed 2026-11-10), which derives from the official Comfy-Org template image_minimax_h3_image_t2i.json. Two changes: the optional prompt-expander branch (disabled by default) is left out, and the GGUF text encoder is replaced by the NVFP4 safetensors encoder already used by HyperFlow H3 Flash. Ran on the H3 worker (ComfyUI 0.45.1): 4 MP 2048x2048 on 2026-11-11 (, 82.55 s cold), and 8 MP 2912x2912 (94.4-95.8 s) plus 12 MP 3552x3552 (113.4-115.0 s) on 2026-11-12. Size choice is the standard H3 list, 4, 6, 8, 12 or 20 MP, default 12, the same as the references pack. 20 MP uses the app-side canvas fallback because ComfyUI's ResolutionSelector refuses values above 16; that fallback is verified on the references pack at 20 MP and on this pack: run 692cb6c6, 4576x4576, 245.6 s, asset e9ade4b0 (2026-11-13).",
+        "2026-12-12 (LATER-3744): the picture network loads at 4 bits through CreativeFieldSlimH3Image (scripts/ideogram-slim, built once from the official int8 file beside it, 12.6 GB instead of 21.0 GB). Short round against the int8 route (60 PartiPrompts, 42 GEdit-Bench edits, same seed): blind Qwen3-VL judge 3/4/53 ties, edit overall -0.04 [-0.19, 0.08], lettering read back as well, PickScore -0.16 [-0.36, 0.02]; failed prompts redone with 3 seeds drew the subject 9 of 9; 20 MP eyes crisp, skin a little smoother. 4 MP 11.6 s instead of 13.9 s, 20 MP 46 s instead of 51-58 s. Way back: load the int8 file with UNETLoader again (it stays on disk)."
       ]
     }
   ],

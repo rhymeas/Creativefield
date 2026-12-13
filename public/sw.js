@@ -3,7 +3,7 @@
    local install, which registers no worker. Cached by asset id, so a copy outlives the guest's
    server workspace. */
 const CACHE = "creativefield-library-v1";
-const CONTENT = /^\/api\/v1\/workspaces\/[^/]+\/assets\/([0-9a-f-]{36})\/content$/i;
+const CONTENT = /^\/api\/v1\/workspaces\/([^/]+)\/assets\/([0-9a-f-]{36})\/content$/i;
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
@@ -11,12 +11,21 @@ self.addEventListener("fetch", event => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
   const match = url.origin === self.location.origin && url.pathname.match(CONTENT);
-  if (match) event.respondWith(serve(event.request, url, match[1].toLowerCase()));
+  if (match) event.respondWith(serve(event.request, url, match[2].toLowerCase(),match[1]));
 });
 
-async function serve(request, url, id) {
+async function serve(request, url, id, workspace) {
   const cache = await caches.open(CACHE), key = `/browser-library/file/${id}`;
   let stored = await cache.match(key);
+  if (stored) {
+    const record=await cache.match("/browser-library/record/"+id);
+    const owner=record && (await record.json()).workspaceId;
+    const linked=await cache.match("/browser-library/linked/"+workspace);
+    const otherLinked=owner && owner!==workspace && await cache.match("/browser-library/linked/"+owner);
+    // Never answer from a previous account. Ordinary guest recovery still works.
+    if(otherLinked || (linked && owner && owner!==workspace))return fetch(request);
+    if(linked && !await canRead(workspace))return new Response(null,{status:403});
+  }
   if (!stored) {
     /* Always the whole file: the Cache API refuses a partial answer, and a video asks in ranges. */
     const fresh = await fetch(url.pathname, { credentials: "same-origin" });
@@ -37,4 +46,13 @@ async function serve(request, url, id) {
   headers.set("Content-Range", `bytes ${start}-${end}/${size}`);
   headers.set("Content-Length", String(end - start + 1));
   return new Response(blob.slice(start, end + 1), { status: 206, headers });
+}
+
+// Share only the in-flight read. Never keep a permission result across sign-outs.
+let memberships;
+async function canRead(workspace) {
+  memberships??=fetch("/api/v1/workspaces",{credentials:"same-origin",cache:"no-store"})
+    .then(response=>response.ok?response.json():[]).catch(()=>[]).finally(()=>{memberships=undefined;});
+  const rows=await memberships;
+  return Array.isArray(rows)&&rows.some(row=>row.id===workspace);
 }

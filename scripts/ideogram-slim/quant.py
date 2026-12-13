@@ -105,9 +105,14 @@ def _layer_bits(name: str, plan: str) -> int | None:
     """Bits for one quantized layer; None keeps it as it is.
     w3a8: the picture network, every layer at 3 bits.
     text_w4a8: Ideogram's 8B text model at 4 bits (s13: at 3 bits it drops edit instructions such as a material
-    change, 0 of 3; at 4 bits 3 of 3 like int8). Its word table stays int8: ComfyUI reads the model size from it."""
+    change, 0 of 3; at 4 bits 3 of 3 like int8). Its word table stays int8: ComfyUI reads the model size from it.
+    h3_w4a8: MiniMax H3 Image's picture network, every quantized layer at 4 bits (its 200 block layers; the token
+    refiner, embedders and heads are not int8 in the source and stay as they are). LATER-3744: ties today's int8 route
+    in a blind judge (3-4-53 of 60) and on edits, 20 MP eyes stay crisp; the skin comes out a little smoother."""
     if plan == "w3a8":
         return 3
+    if plan == "h3_w4a8":
+        return 4
     if plan == "text_w4a8":
         return None if "embed" in name else 4
     raise ValueError(f"unknown plan {plan}")

@@ -14,9 +14,29 @@ const RESTORABLE=new Set(["image","video","audio","mask","layer","reference","mo
 
 type Send=<T>(path:string,method?:string,body?:unknown,options?:{timeoutMs?:number})=>Promise<T>;
 export type LibraryRecord={asset:Asset;workspaceId:string;hidden?:boolean;/** The server gave up its bytes; the row stays. */released?:boolean;seenAt?:number};
-export type LocalDocument={id:string;name:string;kind:string;revision:number;updated_at:string;document?:unknown};
+export type LocalDocument={workspaceId?:string;id:string;name:string;kind:string;revision:number;updated_at:string;document?:unknown};
 
 let active=false;
+const linkedKey=(workspace:string)=>"/browser-library/linked/"+workspace;
+const linked=new Set<string>();
+
+/** Anonymous workspaces can expire and recover one another's browser records.
+ * A workspace that has been claimed by an account never participates in that fallback. */
+export async function markLinkedWorkspaces(ids:string[]){
+  const cache=await open();
+  for(const id of ids)await cache.put(linkedKey(id),json(true));
+  rememberLinks(await cache.keys());
+}
+function rememberLinks(keys:readonly Request[]){
+  for(const key of keys){
+    const path=new URL(key.url).pathname;
+    if(path.startsWith(linkedKey("")))linked.add(path.slice(linkedKey("").length));
+  }
+}
+function visibleIn(owner:string|undefined,current:string){
+  if(linked.has(current))return owner===current;
+  return !owner||!linked.has(owner);
+}
 /** Which project a browser-only file is currently listed in, so a render restores it into that one. */
 const shownIn=new Map<string,string>();
 let mirroring:Promise<void>=Promise.resolve(),releasing:Promise<void>=Promise.resolve();
@@ -25,7 +45,9 @@ let writes=0,sweeper:ReturnType<typeof setInterval>|undefined,workspaceNow="";
 const open=()=>caches.open(CACHE);
 const json=(value:unknown)=>new Response(JSON.stringify(value),{headers:{"Content-Type":"application/json"}});
 async function readAll<T>(prefix:string):Promise<T[]>{
-  const cache=await open(),keys=(await cache.keys()).filter(key=>new URL(key.url).pathname.startsWith(prefix));
+  const cache=await open(),all=await cache.keys();
+  rememberLinks(all);
+  const keys=all.filter(key=>new URL(key.url).pathname.startsWith(prefix));
   return Promise.all(keys.map(async key=>(await (await cache.match(key))!.json()) as T));
 }
 const readRecord=async(id:string)=>{const hit=await (await open()).match(recordKey(id));return hit?await hit.json() as LibraryRecord:undefined;};
@@ -33,20 +55,36 @@ const writeRecord=async(record:LibraryRecord)=>{await (await open()).put(recordK
 async function forget(id:string){const cache=await open();await Promise.all([cache.delete(recordKey(id)),cache.delete(fileKey(id))]);shownIn.delete(id);}
 
 /** Turns the library on for this tab once the worker controls it. Without a worker nothing changes. */
-export async function enableBrowserLibrary(){
-  if(active||!("serviceWorker" in navigator)||!("caches" in window))return;
+export async function enableBrowserLibrary(accountWorkspaces:string[]=[]){
+  resetLibrary(false);
+  if(!("serviceWorker" in navigator)||!("caches" in window))return;
+  let deadline:ReturnType<typeof setTimeout>|undefined;
   try{
-    await navigator.serviceWorker.register("/sw.js",{scope:"/"});
-    await navigator.serviceWorker.ready;
-    if(!navigator.serviceWorker.controller)await new Promise<void>(done=>{const stop=setTimeout(done,3000);navigator.serviceWorker.addEventListener("controllerchange",()=>{clearTimeout(stop);done();},{once:true});});
-    if(!navigator.serviceWorker.controller)return;
-    /* Asks the browser not to clear this copy when disk runs low. A refusal only leaves it best-effort. */
-    await navigator.storage?.persist?.().catch(()=>false);
-    active=true;
+    const registration=async()=>{
+      await navigator.serviceWorker.register("/sw.js",{scope:"/"});
+      await navigator.serviceWorker.ready;
+      if(!navigator.serviceWorker.controller)await new Promise<void>(done=>{
+        const changed=()=>{clearTimeout(stop);done();};
+        const stop=setTimeout(()=>{navigator.serviceWorker.removeEventListener("controllerchange",changed);done();},3000);
+        navigator.serviceWorker.addEventListener("controllerchange",changed,{once:true});
+      });
+      if(!navigator.serviceWorker.controller)return false;
+      await markLinkedWorkspaces(accountWorkspaces);
+      return true;
+    };
+    const timeout=new Promise<false>(resolve=>{deadline=setTimeout(()=>resolve(false),5000);});
+    if(await Promise.race([registration(),timeout])){
+      active=true;
+      void navigator.storage?.persist?.().catch(()=>false);
+    }
   }catch{/* The server copy keeps working. */}
+  finally{clearTimeout(deadline);}
+}
+function resetLibrary(value:boolean){
+  active=value;shownIn.clear();workspaceNow="";if(sweeper)clearInterval(sweeper);sweeper=undefined;
 }
 /** For tests. */
-export function setBrowserLibraryActive(value:boolean){active=value;shownIn.clear();writes=0;workspaceNow="";if(sweeper)clearInterval(sweeper);sweeper=undefined;}
+export function setBrowserLibraryActive(value:boolean){resetLibrary(value);linked.clear();writes=0;}
 /** Counts requests that change something: nothing is released while one is on its way. */
 export function trackWrite(method:string){
   if(method==="GET")return ()=>{};
@@ -94,7 +132,7 @@ export function sweepReleases(send:Send,now=Date.now()){
   return releasing;
 }
 /** A file from an earlier workspace: the server no longer has it, only this browser does. */
-const onlyHere=(record:LibraryRecord,workspaceId:string)=>record.workspaceId!==workspaceId&&!record.hidden;
+const onlyHere=(record:LibraryRecord,workspaceId:string)=>record.workspaceId!==workspaceId&&visibleIn(record.workspaceId,workspaceId)&&!record.hidden;
 const listable=(record:LibraryRecord,kind:string|null)=>(!kind||record.asset.media_type===kind)&&record.asset.metadata?.libraryHidden!==true&&record.asset.metadata?.editorDocumentBitmap!==true;
 
 /** Answers what never reaches the server. `undefined` means: ask the server. */
@@ -103,7 +141,7 @@ export async function answerLocally(path:string,method:string,body:unknown):Prom
   const place=scope(path);if(!place)return undefined;
   const {workspaceId,tail,query}=place;
   const documents=/^projects\/[^/]+\/editor-documents(?:\/([^/]+))?$/.exec(tail);
-  if(documents)return documentRequest(documents[1],method,body);
+  if(documents)return documentRequest(workspaceId,documents[1],method,body);
   if(method==="POST"&&tail==="assets"&&query.get("purpose")==="editor-document"&&body instanceof FormData)return documentBitmap(workspaceId,body);
   const single=/^assets\/([^/]+)$/.exec(tail);
   if(single&&(method==="GET"||method==="DELETE")){
@@ -113,19 +151,20 @@ export async function answerLocally(path:string,method:string,body:unknown):Prom
   }
   return undefined;
 }
-async function documentRequest(id:string|undefined,method:string,body:unknown){
+async function documentRequest(workspaceId:string,id:string|undefined,method:string,body:unknown){
   const cache=await open();
   if(!id){
     if(method!=="GET")return undefined;
     const all=await readAll<LocalDocument>("/browser-library/document/");
-    return all.sort((a,b)=>b.updated_at.localeCompare(a.updated_at)).map(({document:_document,...record})=>record);
+    return all.filter(doc=>visibleIn(doc.workspaceId,workspaceId)).sort((a,b)=>b.updated_at.localeCompare(a.updated_at)).map(({document:_document,...record})=>record);
   }
   const hit=await cache.match(documentKey(id)),stored=hit?await hit.json() as LocalDocument:undefined;
+  if(stored&&!visibleIn(stored.workspaceId,workspaceId))throw new ApiError(404,"Document not found");
   if(method==="GET"){if(!stored)throw new ApiError(404,"Document not found");return stored;}
   if(method==="PUT"){
     const input=body as {name:string;kind:string;revision:number;document:unknown};
     if((stored?.revision??0)!==input.revision)throw new ApiError(409,"This document changed in another tab");
-    const saved:LocalDocument={id,name:input.name,kind:input.kind,revision:input.revision+1,updated_at:new Date().toISOString(),document:input.document};
+    const saved:LocalDocument={id,workspaceId,name:input.name,kind:input.kind,revision:input.revision+1,updated_at:new Date().toISOString(),document:input.document};
     await cache.put(documentKey(id),json(saved));return saved;
   }
   return undefined;

@@ -1,0 +1,124 @@
+import {useEffect,useState} from "react";
+import {Button,ConfirmDialog,DataRow,Dialog,FormSection,Meta,Notice,SegmentedTabs,StatusText,TextField,ToggleRow,Toolbar,UploadSlot} from "../ds";
+import {accountPhoto,exportProfile,type Overview,type Profile} from "./hosted-profile";
+import {request} from "./api";
+
+function StudioOverview(){
+  const [data,setData]=useState<Overview>(),[error,setError]=useState("");
+  function load(){
+    setError("");
+    void request<Overview>("/auth/overview").then(setData).catch(e=>setError(e.message));
+  }
+  useEffect(load,[]);
+  if(error)return <Notice inline title="Couldn’t load statistics" actions={<><Button onClick={load}>Retry</Button></>}>{error}</Notice>;
+  if(!data)return <StatusText>Loading activity…</StatusText>;
+  return <>
+    <FormSection title="Hosted accounts">
+      <DataRow title="Registered" status={<Meta>{data.accounts}</Meta>}/>
+      <DataRow title="Joined in 30 days" status={<Meta>{data.joined}</Meta>}/>
+      <DataRow title="Sharing activity" status={<Meta>{data.participating}</Meta>}/>
+    </FormSection>
+    <FormSection title="Active participants">
+      <Meta>Unique accounts sharing activity. Days start at midnight UTC.</Meta>
+      <DataRow title="Today" status={<Meta>{data.daily}</Meta>}/>
+      <DataRow title="Last 7 days" status={<Meta>{data.weekly}</Meta>}/>
+      <DataRow title="Last 30 days" status={<Meta>{data.monthly}</Meta>}/>
+    </FormSection>
+    <FormSection title="Return visits">
+      <Meta>Participants who came back on the specified day after opting in. Only complete days count.</Meta>
+      {data.retention.map(r=><DataRow key={r.gap} title={"Day "+r.gap} status={<Meta>{r.eligible?r.returned+" of "+r.eligible:"No eligible accounts"}</Meta>}/>)}
+    </FormSection>
+    <FormSection title="Last 30 days">
+      {data.areas.map(row=><DataRow key={row.area} title={row.area} status={<Meta>{row.people}</Meta>}/>)}
+      <DataRow title="People with a successful run" status={<Meta>{data.runs.creators}</Meta>}/>
+      <DataRow title="Failed runs" status={<Meta>{data.runs.failed+" of "+data.runs.total}</Meta>}/>
+    </FormSection>
+    <FormSection title={"Deletion requests · "+data.requests}>
+      {data.pending.map(row=><DataRow key={row.id} title={row.email} meta={<Meta>{new Date(row.requestedAt).toLocaleDateString()}</Meta>}/>)}
+      {data.requests>data.pending.length&&<Meta>Showing the oldest 50 requests.</Meta>}
+    </FormSection>
+    <Button onClick={load}>Refresh</Button>
+  </>;
+}
+
+type Tab="profile"|"privacy"|"overview";
+type Action={kind:"idle"}|{kind:"busy"}|{kind:"error";message:string}|{kind:"saved";message:string};
+const labels:Record<string,string>={
+  linked:"Account created",signed_in:"Signed in",recovered:"Password reset",profile_updated:"Profile updated",
+  sessions_revoked:"Other sessions closed",deletion_requested:"Deletion requested",deletion_cancelled:"Deletion cancelled",
+  exported:"Profile exported",usage_enabled:"Activity sharing enabled",usage_disabled:"Activity sharing disabled"
+};
+export function ProfileDialog({profile,failed,refresh,onClose}:{
+  profile?:Profile;failed:boolean;refresh:()=>Promise<void>;onClose:()=>void;
+}){
+  const [tab,setTab]=useState<Tab>("profile");
+  const [name,setName]=useState<string>(),[picture,setPicture]=useState<string|null>();
+  const [action,setAction]=useState<Action>({kind:"idle"});
+  const [confirm,setConfirm]=useState<"revoke"|"delete">();
+  const busy=action.kind==="busy";
+  const dirty=!!profile&&((name!==undefined&&name!==profile.displayName)||picture!==undefined);
+  async function run(work:()=>Promise<unknown>,message:string){
+    if(busy)return;
+    setAction({kind:"busy"});
+    try{await work();await refresh();setAction({kind:"saved",message});}
+    catch(e){setAction({kind:"error",message:(e as Error).message});}
+  }
+  if(!profile)return <Dialog open className="ds-dialog--choice ds-account" title="Your account" onClose={onClose}>{failed?
+    <Notice inline title="Couldn’t load your profile" actions={<><Button onClick={()=>void refresh().catch(()=>{})}>Retry</Button></>}/>:
+    <StatusText>Opening profile…</StatusText>}</Dialog>;
+  const {displayName,photo,email,sharing,deletionRequestedAt,sessions,history}=profile;
+  function save(){
+    void run(async()=>{
+      await request("/auth/profile","PATCH",{displayName:name??displayName,photo:picture});
+      setName(undefined);setPicture(undefined);
+    },"Profile saved");
+  }
+  function deletion(requested:boolean){
+    void run(()=>request("/auth/profile/deletion","PUT",{requested}),requested?"Deletion requested":"Request cancelled");
+  }
+  async function select(file:File|null){
+    setAction({kind:"busy"});
+    try{setPicture(file?await accountPhoto(file):null);setAction({kind:"idle"});}
+    catch(e){setAction({kind:"error",message:(e as Error).message});}
+  }
+  return <><Dialog open className="ds-dialog--choice ds-account" title="Your account" onClose={onClose}
+    footer={dirty||busy?<>{busy&&<StatusText>Saving…</StatusText>}
+      {dirty&&<Button variant="primary" disabled={busy} onClick={save}>Save profile</Button>}</>:undefined}>
+    <SegmentedTabs<Tab> label="Account settings" value={tab} onChange={next=>{setTab(next);if(!busy)setAction({kind:"idle"});}}
+      items={[{id:"profile",label:"Profile"},{id:"privacy",label:"Privacy"},...(profile.operator?[{id:"overview" as const,label:"Overview"}]:[])]}/>
+    {action.kind==="error"&&<Notice inline title="Couldn’t finish">{action.message}</Notice>}
+    {action.kind==="saved"&&<StatusText>{action.message}</StatusText>}
+    {tab==="profile"&&<>
+      <DataRow title={email} meta={<Meta>{"Member since "+new Date(profile.linkedAt).toLocaleDateString()}</Meta>}/>
+      <div className="ds-account__identity">
+      <UploadSlot tile label="Profile picture" accept="image/jpeg,image/png,image/webp" hint="A square JPG, PNG or WebP" disabled={busy}
+        preview={picture===undefined?photo:picture} onFile={file=>void select(file)}/>
+      <TextField label="Display name" value={name??displayName} placeholder="How you want to appear" maxLength={60} onChange={setName} disabled={busy}/>
+      </div>
+      <FormSection title="Sessions">
+        <DataRow title={sessions===1?"This session":sessions+" active sessions"}
+          actions={sessions>1&&<Button disabled={busy} onClick={()=>setConfirm("revoke")}>Sign out others</Button>}/>
+        {history.slice(0,3).map((event,index)=><DataRow key={index} title={labels[event.action]??"Account activity"} meta={<Meta>{new Date(event.at).toLocaleString()}</Meta>}/>)}
+      </FormSection>
+    </>}
+    {tab==="privacy"&&<>
+      <ToggleRow label="Share product activity" checked={sharing} disabled={busy}
+        hint="Share daily studio sections for up to 90 days and include recent run outcomes in totals. No prompts or files. Turning this off clears your activity."
+        onChange={enabled=>void run(()=>request("/auth/profile/usage","PUT",{enabled}),enabled?"Activity sharing enabled":"Activity cleared")}/>
+      <FormSection title="Your data">
+        <Meta>Download your profile, account history, activity and workspace roles as JSON. Project files are separate.</Meta>
+        <Toolbar><Button disabled={busy} onClick={()=>void run(exportProfile,"Export prepared")}>Export profile</Button></Toolbar>
+      </FormSection>
+      <FormSection title="Account deletion">
+        <Meta>{deletionRequestedAt?"Your request is awaiting review. Your account is still active.":"Send a request for review. You can cancel it until it is processed."}</Meta>
+        {deletionRequestedAt?<Button disabled={busy} onClick={()=>deletion(false)}>Cancel deletion request</Button>:
+          <Button disabled={busy} onClick={()=>setConfirm("delete")}>Request deletion</Button>}
+      </FormSection>
+    </>}
+    {tab==="overview"&&profile.operator&&<StudioOverview/>}
+  </Dialog>
+  {confirm&&<ConfirmDialog open title={confirm==="delete"?"Request account deletion?":"Sign out other sessions?"}
+    text={confirm==="delete"?"The operator will receive your request. Your data stays available during review.":"Only this CreativeField session will stay signed in."}
+    confirmLabel={confirm==="delete"?"Send request":"Sign out others"} onCancel={()=>setConfirm(undefined)}
+    onConfirm={()=>{setConfirm(undefined);if(confirm==="delete")deletion(true);else void run(()=>request("/auth/profile/revoke","POST"),"Other sessions closed");}}/>}</>;
+}

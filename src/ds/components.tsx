@@ -275,8 +275,8 @@ export function Pill({ children, badge, quiet, size = "md", ...rest }: ButtonHTM
   );
 }
 
-export function Avatar({ initials }: { initials: string }) {
-  return <span className="ds-avatar" aria-hidden>{initials}</span>;
+export function Avatar({ initials, photo }: { initials: string; photo?: string | null }) {
+  return photo ? <img className="ds-avatar" alt="" src={photo}/> : <span className="ds-avatar" aria-hidden>{initials}</span>;
 }
 
 /* ── Tabs ───────────────────────────────────────────────────── */
@@ -3912,7 +3912,7 @@ export function ToastHost({ children }: { children: ReactNode }) {
 
 /* UserMenu: the avatar opens a small menu (account, settings, sign out), not a dialog. */
 export type UserMenuItem = { id: string; label: string; icon?: ReactNode; onSelect: () => void };
-export function UserMenu({ initials, name, meta, extra, items }: { initials: string; name: string; meta?: ReactNode; /** A short block under the name, such as a credit balance and its link. */ extra?: ReactNode; items: UserMenuItem[] }) {
+export function UserMenu({ initials, photo, name, meta, extra, items }: { initials: string; photo?: string | null; name: string; meta?: ReactNode; /** A short block under the name, such as a credit balance and its link. */ extra?: ReactNode; items: UserMenuItem[] }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -3929,7 +3929,7 @@ export function UserMenu({ initials, name, meta, extra, items }: { initials: str
   return (
     <span className="ds-usermenu" ref={ref}>
       <button type="button" className="ds-usermenu__trigger" aria-haspopup="menu" aria-expanded={open} aria-label="Account menu" onClick={() => setOpen((o) => !o)}>
-        <Avatar initials={initials} />
+        <Avatar initials={initials} photo={photo} />
       </button>
       {open && (
         <div className="ds-usermenu__panel" role="menu">

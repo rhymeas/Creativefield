@@ -94,6 +94,14 @@ for layer in ("layers.0.ff", "llm_cond_proj"):
     assert json.loads(bytes(got[f"{layer}.comfy_quant"].tolist()))["format"] == "w3a8_int8"
     assert got[f"{layer}.weight"].shape == (256, 512 * 3 // 8) and f"{layer}.weight_codebook" in got
 assert "layers.0.ff.weight_scale" not in got and got["norm.weight"].eq(1).all()
+# MiniMax H3 Image (h3_w4a8): the int8 layers at 4 bits, nothing else touched, the source's settings kept
+quant.convert_picture_network(os.path.join(tmp, "src.safetensors"), os.path.join(tmp, "h3.safetensors"), "h3_w4a8")
+got = load_file(os.path.join(tmp, "h3.safetensors"))
+assert json.loads(bytes(got["layers.0.ff.comfy_quant"].tolist()))["format"] == "asym_w4a8_int8"
+assert got["layers.0.ff.weight"].shape == (256, 512 // 2) and "llm_cond_proj.comfy_quant" not in got
+assert got["llm_cond_proj.weight"].dtype == torch.bfloat16
+with safe_open(os.path.join(tmp, "h3.safetensors"), "pt") as fh:
+    assert fh.metadata()["config"] == '{"transformer": {"pdd_steps": 6}}' and fh.metadata()["creativefield_plan"] == "h3_w4a8"
 # the text model: layers at 4 bits, the word table kept int8 (ComfyUI reads the model size from it), no llm_cond_proj step
 save_file({"model.layers.0.mlp.weight": q.cpu().contiguous(), "model.layers.0.mlp.weight_scale": scale.cpu().contiguous(), "model.layers.0.mlp.comfy_quant": conf,
            "model.embed_tokens.weight": q.cpu().clone(), "model.embed_tokens.weight_scale": scale.cpu().clone(), "model.embed_tokens.comfy_quant": conf.clone()},

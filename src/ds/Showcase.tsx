@@ -378,7 +378,7 @@ export default function Showcase() {
           <Badge tone="hot">55% OFF</Badge>
           <Pill>Pill</Pill>
           <Pill quiet size="lg">Choose from library</Pill>
-          <Avatar initials="R" />
+          <Avatar initials="R" /><Avatar initials="C" photo="/examples/picture.webp" />
         </div>
         <div style={{ marginTop: 16, width: 318, background: "var(--surface-panel)", borderRadius: 16 }}>
           <UnderlineTabs
@@ -965,7 +965,7 @@ export default function Showcase() {
             <DataRow title="Local RTX 4090" meta={<Meta parts={["ComfyUI"]}/>} status={<StatusText tone="ok">Online</StatusText>} actions={<Button variant="secondary">Probe</Button>}/>
             <Toolbar>
               <Button variant="secondary" onClick={()=>setConfirm(true)}>Confirm action</Button>
-              <UserMenu initials="C" name="creator@example.test" meta={<Meta parts={["Shared", "Creator"]}/>} items={[{id:"settings",label:"Settings",onSelect:()=>{}},{id:"out",label:"Sign out",onSelect:()=>{}}]}/>
+              <UserMenu initials="C" name="creator@example.test" meta={<Meta parts={["Shared", "Creator"]}/>} items={[{id:"profile",label:"Your account",onSelect:()=>{}},{id:"settings",label:"Settings",onSelect:()=>{}},{id:"out",label:"Sign out",onSelect:()=>{}}]}/>
             </Toolbar>
           </FormSection>
           <Block label="Preset cards">

@@ -102,10 +102,10 @@
           "instructions": "Install a ComfyUI version providing LoadImage."
         },
         {
-          "id": "node:UNETLoader",
+          "id": "node:CreativeFieldSlimH3Image",
           "kind": "node",
-          "name": "UNETLoader",
-          "instructions": "Core ComfyUI node."
+          "name": "CreativeFieldSlimH3Image",
+          "instructions": "Comes with CreativeField: Install adds it to ComfyUI. It makes the 4-bit copy of the official INT8 model beside it once."
         },
         {
           "id": "node:CLIPLoader",
@@ -201,7 +201,8 @@
         }
       ],
       "evidence": [
-        "2026-12-02: Adapted from src/capabilities/h3-image-mentions.ts applyH3HiresFinish (which itself ports the 2-step LCM hires pass at s_noise 0.95) for standalone latent-locked refinement of FLUX/Fibo/Qwen drafts. A/B tested on a 1 MP FLUX character sheet (2048x2048 output in 4.7 s warm on RTX 4090 / HyperFlow H3 Flash :8309): 0.36, 0.16, 0 locks 100% onto identity, freckles/catchlights and garment weave while sharpening textures."
+        "2026-12-02: Adapted from src/capabilities/h3-image-mentions.ts applyH3HiresFinish (which itself ports the 2-step LCM hires pass at s_noise 0.95) for standalone latent-locked refinement of FLUX/Fibo/Qwen drafts. A/B tested on a 1 MP FLUX character sheet (2048x2048 output in 4.7 s warm on RTX 4090 / HyperFlow H3 Flash :8309): 0.36, 0.16, 0 locks 100% onto identity, freckles/catchlights and garment weave while sharpening textures.",
+        "2026-12-12 (LATER-3744): the picture network loads at 4 bits through CreativeFieldSlimH3Image (scripts/ideogram-slim, built once from the official int8 file beside it, 12.6 GB instead of 21.0 GB). Short round against the int8 route (60 PartiPrompts, 42 GEdit-Bench edits, same seed): blind Qwen3-VL judge 3/4/53 ties, edit overall -0.04 [-0.19, 0.08], lettering read back as well, PickScore -0.16 [-0.36, 0.02]; failed prompts redone with 3 seeds drew the subject 9 of 9; 20 MP eyes crisp, skin a little smoother. 4 MP 11.6 s instead of 13.9 s, 20 MP 46 s instead of 51-58 s. Way back: load the int8 file with UNETLoader again (it stays on disk)."
       ]
     }
   ],

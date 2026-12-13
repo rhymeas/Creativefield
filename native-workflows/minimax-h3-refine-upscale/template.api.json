@@ -9,13 +9,12 @@
     }
   },
   "2": {
-    "class_type": "UNETLoader",
+    "class_type": "CreativeFieldSlimH3Image",
     "inputs": {
-      "unet_name": "minimax_h3_image_pruned_int8_convrot.safetensors",
-      "weight_dtype": "default"
+      "unet_name": "minimax_h3_image_pruned_int8_convrot.safetensors"
     },
     "_meta": {
-      "title": "MiniMax H3-Image (official INT8)"
+      "title": "MiniMax H3-Image (4-bit, CreativeField Slim)"
     }
   },
   "3": {

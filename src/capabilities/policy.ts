@@ -228,9 +228,15 @@ const LAMA_REMOVE_CLASSES = new Set(["CreativeFieldRemove"]);
  *  transformers, safetensors, no remote code) hooks llm_cond_proj only during each model call. No network, process or eval. */
 const IDEOGRAM_SLIM_CLASSES = new Set(["CreativeFieldIdeogramSlimText", "CreativeFieldIdeogramSlimModel", "CreativeFieldIdeogramSlimTextEncoder",
   "CreativeFieldIdeogramLightText"]);
+/** CreativeField Slim for MiniMax H3 Image (same pack, 2026-12-12, LATER-3744): CreativeFieldSlimH3Image re-stores the official
+ *  int8 picture network with 4-bit weights through comfy_kitchen into the same model folder once, then loads it with comfy.sd. */
+const H3_SLIM_IMAGE_CLASSES = new Set(["CreativeFieldSlimH3Image"]);
 const AUTHORED_WORKFLOW_CLASSES: Readonly<Record<string, ReadonlySet<string>>> = {
   "ideogram46-slim": IDEOGRAM_SLIM_CLASSES,
   "ideogram46-slim-edit": IDEOGRAM_SLIM_CLASSES,
+  "minimax-h3-image-t2i": H3_SLIM_IMAGE_CLASSES,
+  "minimax-h3-image-edit": H3_SLIM_IMAGE_CLASSES,
+  "minimax-h3-refine-upscale": H3_SLIM_IMAGE_CLASSES,
   "remove-lama": LAMA_REMOVE_CLASSES,
   "style-lora-z-image": TRAINING_CLASSES,
   "part-grid-sam3": PART_GRID_CLASSES,

@@ -12,7 +12,9 @@ const WELCOME_KEY = "creativefield.welcome.v2";
 /** Fired when the welcome closes: the first-start setup waits for it, so the two never stack (walkthrough 2026-12-10). */
 export const WELCOME_CLOSED = "cf-welcome-closed";
 /** Whether the welcome is (still) to be shown in this browser. */
-export function welcomeShowing(hasCloudSignIn = false) {
+export function welcomeShowing(hasCloudSignIn = false, hasAccountEntry = false) {
+  // A returning account already passed the hosted introduction.
+  if(hasAccountEntry && !hasCloudSignIn)return false;
   // A guest who saw the landing page already chose where to go. Local setup still
   // waits for an explicit dismissal, even on a machine that visited the website.
   try { return localStorage.getItem(WELCOME_KEY) !== "dismissed" && (!hasCloudSignIn || firstVisit()); }
@@ -32,7 +34,7 @@ function WelcomeClipCard({task,clip,onSelect}:{task:StartTask;clip:string;onSele
 
 /** A short introduction, shown once per browser and dismissible at any time. A pick opens that tool directly. */
 export function Welcome({tools,onOpen,onCloud,cloudLabel}:{tools:StartTask[];onOpen:(task:StartTask)=>void;/** A hosted try-out: renders run on the visitor's own Comfy Cloud account, signed in from here. */onCloud?:()=>void;/** The primary label for onCloud; hosted accounts say "Create free account". */cloudLabel?:string}) {
-  const [open, setOpen] = useState(() => welcomeShowing(!!onCloud));
+  const [open, setOpen] = useState(() => welcomeShowing(!!onCloud,!!cloudLabel));
   const examples = useExampleIndex(open);
   /* On the app on this computer the note says what it can run; elsewhere the address answers 404 and the note stays generic. */
   const [computer,setComputer]=useState<Computer|null>(null);

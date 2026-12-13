@@ -47,7 +47,7 @@ type ImageMenuAction=
   | {kind:"router";tab:"angles"|"relight"|"upscale"|"cutout"}
   | {kind:"workflow";workflowId:string};
 type ImageMenuEntry={id:string;title:string;text:string;action:ImageMenuAction};
-export type AccountAction="history"|"guide"|"settings"|"connect-comfy"|"sign-out-comfy"|"sign-out"|"quit";
+export type AccountAction="profile"|"history"|"guide"|"settings"|"connect-comfy"|"sign-out-comfy"|"sign-out"|"quit";
 export type AccountNavigation=
   | {kind:"sign-in"}
   | {kind:"menu";items:AccountAction[];showKeyPrivacy:boolean};
@@ -345,7 +345,7 @@ function resolveMenu(input:NavigationInput,models:Models,router:RouterAvailabili
   /* History: every run, in the account menu; the top bar shows Jobs only while one runs or waits (user 2026-12-07). */
   const history=jobs?["history"] as const:[];
   const account:AccountNavigation=input.hostedAccount?{
-    kind:"menu",items:[...history,"guide",...(signedIn?["sign-out-comfy"] as const:["connect-comfy"] as const),"sign-out"],showKeyPrivacy:signedIn,
+    kind:"menu",items:["profile",...history,"guide",...(signedIn?["sign-out-comfy"] as const:["connect-comfy"] as const),"sign-out"],showKeyPrivacy:signedIn,
   }:input.audience==="guest"?{kind:"sign-in"}:{
     kind:"menu",
     items:[...history,"guide","settings",...(signedIn?["sign-out-comfy"] as const:input.localSingleUser?[]:["sign-out"] as const),...(input.localSingleUser?["quit"] as const:[])],

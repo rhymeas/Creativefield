@@ -1,0 +1,20 @@
+/* Account forms use Dialog's compact width. Keep navigation and fields intact as history grows. */
+.ds-account .ds-dialog__body > * { flex-shrink: 0; }
+.ds-account .ds-seg { align-self: flex-start; }
+.ds-account .ds-account__identity {
+  display: grid;
+  grid-template-columns: min(30%, 7rem) minmax(0, 1fr);
+  gap: var(--gap-stack);
+  align-items: center;
+}
+.ds-account__identity .ds-upload--tile {
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: var(--space-2);
+}
+.ds-account__identity .ds-upload--filled { padding: 0; }
+.ds-account .ds-datarow__copy .ds-meta { opacity: 1; }
+.ds-account .ds-datarow { gap: var(--gap-stack); }
+.ds-account .ds-dialog__foot { flex-wrap: wrap; }

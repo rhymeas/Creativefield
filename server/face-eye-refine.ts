@@ -295,10 +295,14 @@ export function buildSamFaceDetectGraph(imageName: string, prefix: string): ApiG
   };
 }
 
-export function buildH3EyeRefineGraph(imageName: string, prefix: string, seed = 42): ApiGraph {
+/** The eye redraw loads H3 Image's picture network as the app's H3 Image graphs do: at 4 bits through CreativeField Slim
+ *  (CreativeFieldSlimH3Image, LATER-3744), so the worker holds one copy of it. A worker without the pack loads the int8 file. */
+export function buildH3EyeRefineGraph(imageName: string, prefix: string, seed = 42, slim = true): ApiGraph {
   return {
     "1": { class_type: "LoadImage", inputs: { image: imageName } },
-    "2": { class_type: "UNETLoader", inputs: { unet_name: H3_UNET, weight_dtype: "default" } },
+    "2": slim
+      ? { class_type: "CreativeFieldSlimH3Image", inputs: { unet_name: H3_UNET } }
+      : { class_type: "UNETLoader", inputs: { unet_name: H3_UNET, weight_dtype: "default" } },
     "3": { class_type: "CLIPLoader", inputs: { clip_name: H3_CLIP, type: "minimax", device: "default" } },
     "4": { class_type: "VAELoader", inputs: { vae_name: H3_VAE } },
     "5": { class_type: "VAEEncode", inputs: { pixels: ["1", 0], vae: ["4", 0] } },
@@ -351,6 +355,7 @@ const workerBase = (worker: WorkerRow) => `${worker.origin.replace(/\/$/, "")}${
 /** Model files a worker must list: [loader class, its file field, file name]. */
 type Need = Array<[string, string, string]>;
 const EYES_NEED: Need = [["CheckpointLoaderSimple", "ckpt_name", SAM3_CHECKPOINT], ["UNETLoader", "unet_name", H3_UNET], ["CLIPLoader", "clip_name", H3_CLIP]];
+const EYES_SLIM_NEED: Need = [["CheckpointLoaderSimple", "ckpt_name", SAM3_CHECKPOINT], ["CreativeFieldSlimH3Image", "unet_name", H3_UNET], ["CLIPLoader", "clip_name", H3_CLIP]];
 const DETECT_NEED: Need = [["CheckpointLoaderSimple", "ckpt_name", SAM3_CHECKPOINT]];
 const HEAD_NEED: Need = [["UNETLoader", "unet_name", HEAD_MODELS.unet], ["CLIPLoader", "clip_name", HEAD_MODELS.clip]];
 const HEAD_LIGHT_NEED: Need = [[HEAD_LIGHT_LOADER.node, "unet_name", HEAD_LIGHT_LOADER.unet]];
@@ -358,7 +363,7 @@ const HEAD_LIGHT_NEED: Need = [[HEAD_LIGHT_LOADER.node, "unet_name", HEAD_LIGHT_
 async function hasModels(fetchImpl: typeof fetch, worker: WorkerRow, need: Need = EYES_NEED): Promise<boolean> {
   const base = workerBase(worker);
   const now = Date.now();
-  const cacheKey = `${base} ${need.map(item => item[2]).join(" ")}`;
+  const cacheKey = `${base} ${need.map(item => `${item[0]}:${item[2]}`).join(" ")}`;
   const cached = workerSupportCache.get(cacheKey);
   if (cached && now - cached.at < WORKER_CAPABILITY_TTL_MS) return cached.ok;
 
@@ -495,7 +500,8 @@ export async function withRefinedFaces<T>(
   const overallDeadline = Date.now() + totalBudgetMs;
 
   try {
-    const worker = await findRefineWorker(deps.pool, deps.workspaceId, head ? undefined : deps.preferredWorkerId, fetchImpl, head ? DETECT_NEED : EYES_NEED);
+    const slimWorker = head ? undefined : await findRefineWorker(deps.pool, deps.workspaceId, deps.preferredWorkerId, fetchImpl, EYES_SLIM_NEED);
+    const worker = slimWorker ?? await findRefineWorker(deps.pool, deps.workspaceId, head ? undefined : deps.preferredWorkerId, fetchImpl, head ? DETECT_NEED : EYES_NEED);
     const redrawer = head ? await findRefineWorker(deps.pool, deps.workspaceId, deps.preferredWorkerId, fetchImpl, light ? HEAD_LIGHT_NEED : HEAD_NEED) : worker;
     if (!worker || !redrawer) return { faceEyeRefine: { applied: false, reason: "no_worker" } };
     const base = workerBase(worker), redrawBase = workerBase(redrawer);
@@ -560,7 +566,7 @@ export async function withRefinedFaces<T>(
       const refined1024 = await runSingleOutputGraph(
         fetchImpl,
         redrawBase,
-        head ? buildHeadPassGraph(roiName, prefix, baseSeed, undefined, light) : buildH3EyeRefineGraph(roiName, prefix, baseSeed),
+        head ? buildHeadPassGraph(roiName, prefix, baseSeed, undefined, light) : buildH3EyeRefineGraph(roiName, prefix, baseSeed, slimWorker !== undefined),
         head ? HEAD_OUTPUT_NODE : "12",
         head ? remaining : Math.min(H3_REFINE_TIMEOUT_MS, remaining),
       );

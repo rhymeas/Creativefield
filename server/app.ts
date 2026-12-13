@@ -8,7 +8,9 @@ import { z, ZodError } from "zod";
 import type { ServerConfig } from "./config";
 import { HttpError, member, principal, ensureLocalUser, createGuest } from "./auth";
 import { sessionCookieName, sessionToken, useSessionCookieFor } from "./session-cookie";
-import { STATE_COOKIE, OAUTH_PROVIDERS, type OAuthProvider, linkAccount, oauthUrl, passwordAuth, supabaseAuthConfig, verifySupabaseToken } from "./accounts";
+import { STATE_COOKIE, enabledProviders, sendEmailLink, replacePassword, type OAuthProvider, linkAccount, oauthUrl, passwordAuth, supabaseAuthConfig, verifySupabaseToken } from "./accounts";
+import {accountUsageRoutes} from "./account-usage";
+import {historyEvent, profileRoutes} from "./account-profile";
 import { CLOUD_KEY_HEADER, browserCloudKey, guestRouterKey, forgetBrowserCloudKey, plausibleCloudKey, rememberBrowserCloudKey } from "./cloud-keys";
 import { generateOpaqueToken, hashToken, hashPassword, verifyPassword, newId, encryptProviderSecret } from "./crypto";
 import { guardPool, queryWithRetry, transaction } from "./db";
@@ -205,22 +207,30 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
     return preferences(user.id);
   });
   /* Hosted accounts. The app only offers them when the server has Supabase settings. */
+  if (config.guestPerBrowser) {profileRoutes(app,pool);accountUsageRoutes(app,pool);}
   const accountFacts = () => config.guestPerBrowser && supabaseAuthConfig() ? { accounts: true } : {};
   const accountAuth = () => { const settings = config.guestPerBrowser ? supabaseAuthConfig() : undefined; if (!settings) throw new HttpError(404, "Accounts are not set up here"); return settings; };
   const appOrigin = (_request?: FastifyRequest) => config.publicOrigin.replace(/\/+$/, "");
   /* A redirect back here only counts in the browser that left from here: its state must match this cookie. */
-  function startRedirect(reply: FastifyReply) {
+  function startRedirect(reply: FastifyReply, recovery = false) {
     const state = generateOpaqueToken();
-    reply.setCookie(STATE_COOKIE, state, { path: "/api/v1/auth/account", httpOnly: true, sameSite: "lax", secure: config.cookieSecure, maxAge: 3 * 24 * 3600 });
+    reply.setCookie(STATE_COOKIE, (recovery ? "reset." : "login.") + state, { path: "/api/v1/auth/account", httpOnly: true, sameSite: "lax", secure: config.cookieSecure, maxAge: 3 * 24 * 3600 });
     return `${appOrigin()}/?cf_state=${encodeURIComponent(state)}`;
   }
-  async function signInAccount(request: FastifyRequest, reply: FastifyReply, accessToken: string) {
+  async function signInAccount(request: FastifyRequest, reply: FastifyReply, accessToken: string, newPassword?:string) {
     const verified = await verifySupabaseToken(accountAuth(), accessToken);
     const current = await principal(pool, request).catch(() => undefined);
-    const user = await linkAccount(pool, current, verified);
-    if (sessionToken(request)) await pool.query("DELETE FROM sessions WHERE token_hash=$1", [hashToken(sessionToken(request)!)]);
+    if (newPassword) await replacePassword(accountAuth(),accessToken,newPassword);
     const token = generateOpaqueToken();
-    await pool.query("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+($3 * interval '1 hour'))", [hashToken(token), user.id, config.sessionTtlHours]);
+    const user = await transaction(pool,async client=>{
+      const linked = await linkAccount(client,current,verified);
+      const claimed = !current?.account && current?.id===linked.id;
+      if (newPassword || claimed) await client.query("DELETE FROM sessions WHERE user_id=$1",[linked.id]);
+      if (sessionToken(request)) await client.query("DELETE FROM sessions WHERE token_hash=$1",[hashToken(sessionToken(request)!)]);
+      await client.query("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+($3 * interval '1 hour'))",[hashToken(token),linked.id,config.sessionTtlHours]);
+      await historyEvent(client,linked.id,newPassword?"recovered":claimed?"linked":"signed_in");
+      return linked;
+    });
     reply.setCookie(sessionCookieName(), token, { path: "/", httpOnly: true, sameSite: "lax", secure: config.cookieSecure, maxAge: config.sessionTtlHours * 3600 });
     return { id: user.id, email: user.email, account: true };
   }
@@ -231,17 +241,24 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
     if (!result.accessToken) return { confirm: true };
     return signInAccount(request, reply, result.accessToken);
   });
+  app.get("/api/v1/auth/account/providers",async()=>{ accountAuth(); return {providers:enabledProviders()}; });
+  app.post("/api/v1/auth/account/link",async(request,reply)=>{
+    throttle(request.ip);
+    const input=z.object({mode:z.enum(["magic","recovery"]),email}).strict().parse(request.body);
+    await sendEmailLink(accountAuth(),input.mode,input.email,startRedirect(reply,input.mode==="recovery"));
+    return {confirm:true};
+  });
   app.post("/api/v1/auth/account/token", async (request, reply) => {
     throttle(request.ip);
-    const input = z.object({ accessToken: z.string().min(1).max(4096), state: z.string().min(1).max(128) }).strict().parse(request.body);
+    const input = z.object({ accessToken: z.string().min(1).max(4096), state: z.string().min(1).max(128), newPassword:z.string().min(8).max(256).optional() }).strict().parse(request.body);
     const expected = request.cookies[STATE_COOKIE];
-    if (!expected || expected !== input.state) throw new HttpError(401, "This sign-in link was started in another browser. Sign in here again.");
+    if (!expected || expected !== (input.newPassword ? "reset." : "login.") + input.state) throw new HttpError(401, "This sign-in link was started in another browser. Sign in here again.");
     reply.clearCookie(STATE_COOKIE, { path: "/api/v1/auth/account" });
-    return signInAccount(request, reply, input.accessToken);
+    return signInAccount(request, reply, input.accessToken, input.newPassword);
   });
   app.get("/api/v1/auth/account/oauth/:provider", async (request, reply) => {
     const provider = (request.params as { provider: string }).provider;
-    if (!(OAUTH_PROVIDERS as readonly string[]).includes(provider)) throw new HttpError(404, "Unknown sign-in provider");
+    if (!(enabledProviders() as readonly string[]).includes(provider)) throw new HttpError(404, "Unknown sign-in provider");
     return reply.redirect(oauthUrl(accountAuth(), provider as OAuthProvider, startRedirect(reply)));
   });
   app.get("/api/v1/workspaces", async request => {

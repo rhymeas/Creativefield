@@ -2,13 +2,14 @@ import {useCallback,useEffect,useRef,useState} from "react";
 import {Button,Dialog,EmptyState,EntryLoading,Notice,ProblemHost,ToastHost} from "../ds";
 import {ApiError,request,type Call,type RequestOptions,type User,type Workspace,SESSION_RENEWED} from "./api";
 import {AuthPanel} from "./AuthPanel";
-import {finishAccountRedirect} from "./AccountDialog";
+import {AccountReturn,readAccountReturn} from "./AccountDialog";
 import {enableBrowserLibrary} from "./browser-library";
 import {TeamWorkspace} from "./TeamApp";
 import {audienceOf,noWorkspaceText} from "./audience";
 
 /* The signed-in shell: who is signed in, their workspaces, and the session-expired dialog around TeamWorkspace. */
 export default function TeamApp(){
+  const [entry,setEntry]=useState(readAccountReturn);
   const [user,setUser]=useState<User|null>(null),[workspaces,setWorkspaces]=useState<Workspace[]>([]),[workspaceId,setWorkspaceId]=useState("");
   const [authRequired,setAuthRequired]=useState(false),[offline,setOffline]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState("");
   /* A hosted guest whose session changed under this tab (another tab, or the old shared demo) is resynced, never asked for a password. */
@@ -27,16 +28,16 @@ export default function TeamApp(){
       if(e instanceof ApiError){if(guestTab.current&&(e.status===401||e.status===403))void resync.current().catch(()=>undefined);else if(e.status===401)setAuthRequired(true);if(e.status===0)setOffline(true);}throw e;}
   },[]);
   const signIn=useCallback(async()=>{
-    await finishAccountRedirect().catch(e=>setError((e as Error).message));
     const account=await request<User>("/auth/me"),memberships=await request<Workspace[]>("/workspaces");
-    if(account.guest)await enableBrowserLibrary();
+    if(account.guest)await enableBrowserLibrary(account.account?memberships.map(w=>w.id):[]);
     guestTab.current=!!account.guest;localTab.current=!!account.localSingleUser;setUser(account);setWorkspaces(memberships);setWorkspaceId(id=>memberships.some(w=>w.id===id)?id:memberships[0]?.id??"");setAuthRequired(false);setOffline(false);setError("");setLoading(false);
   },[]);
   resync.current=signIn;
-  useEffect(()=>{let active=true;void signIn().catch(e=>{if(active){if(!(e instanceof ApiError)||e.status!==401)setError((e as Error).message);setLoading(false);}});return()=>{active=false;};},[signIn]);
+  useEffect(()=>{if(entry)return;let active=true;void signIn().catch(e=>{if(active){if(!(e instanceof ApiError)||e.status!==401)setError((e as Error).message);setLoading(false);}});return()=>{active=false;};},[signIn,entry]);
   const signOut=useCallback(async()=>{await call("/auth/logout","POST");/* A hosted account signs out to a fresh guest. */if(guestTab.current){await signIn();return;}setUser(null);setWorkspaces([]);setWorkspaceId("");setAuthRequired(false);},[call,signIn]);
   const closeReauth=useCallback(()=>{},[]);
   const workspace=workspaces.find(w=>w.id===workspaceId);
+  if(entry)return <AccountReturn entry={entry} done={()=>setEntry(null)}/>;
   if(loading)return <EntryLoading/>;
   if(!user)return <AuthPanel onSignedIn={signIn} serverError={error||undefined} onRetry={()=>void signIn().catch(e=>setError((e as Error).message))}/>;
   return <ToastHost><ProblemHost>

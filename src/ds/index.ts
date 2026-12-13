@@ -1,6 +1,7 @@
 // Design system entry point. Import styles once (main.tsx) and components from here.
 export * from "./components";
 import "./clamp-text.css";
+import "./account.css";
 import "./upload-tile.css";
 export {ShortcutSheet,type ShortcutGroup,type ShortcutItem} from "./ShortcutSheet";
 export {RenameInput,RenameText} from "./Rename";

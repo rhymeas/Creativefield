@@ -5,7 +5,7 @@
    - an email we know but not linked: refused (no takeover by email);
    - otherwise the signed-in guest is claimed: their email and supabase_id are set, their workspace stays.
    The Comfy key is unrelated and stays in the browser (cloud-keys.ts). */
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { HttpError, GUEST_DOMAIN, type Principal } from "./auth";
 
 export type SupabaseAuthConfig = { url: string; anonKey: string };
@@ -34,7 +34,7 @@ async function supabase(config: SupabaseAuthConfig, path: string, init: RequestI
     if (/not confirmed/i.test(message)) throw new HttpError(401, "Confirm your email first: open the link we sent you.");
     if (/already registered/i.test(message)) throw new HttpError(409, "This email already has an account. Sign in instead.");
     if (response.status === 429) throw new HttpError(429, "Too many attempts. Try again in a minute.");
-    throw new HttpError(response.status >= 500 ? 503 : 400, message ? message.slice(0, 200) : "Sign-in failed");
+    throw new HttpError(response.status >= 500 ? 503 : 400, "The sign-in service declined the request. Check your details and try again.");
   }
   return body;
 }
@@ -65,14 +65,38 @@ export function oauthUrl(config: SupabaseAuthConfig, provider: OAuthProvider, re
 }
 
 /** Links a verified Supabase user to a CreativeField user and returns who to sign in. */
-export async function linkAccount(pool: Pool, current: Principal | undefined, user: SupabaseUser): Promise<Principal> {
+export async function linkAccount(pool: Pool | PoolClient, current: Principal | undefined, user: SupabaseUser): Promise<Principal> {
   const known = (await pool.query("SELECT id,email FROM users WHERE supabase_id=$1", [user.id])).rows[0];
   if (known) return known;
   /* An existing user is never linked by email alone: that would hand their workspace to whoever owns the Supabase login. */
   if ((await pool.query("SELECT 1 FROM users WHERE email=$1", [user.email])).rowCount) throw new HttpError(409, "This email is already used here. Sign in with the account you made it with.");
+  if (user.email.endsWith(GUEST_DOMAIN)) throw new HttpError(400, "Choose a personal email address.");
   if (current?.email.endsWith(GUEST_DOMAIN)) {
-    const claimed = (await pool.query("UPDATE users SET email=$1,supabase_id=$2 WHERE id=$3 RETURNING id,email", [user.email, user.id, current.id])).rows[0];
+    const claimed = (await pool.query("UPDATE users SET email=$1,supabase_id=$2,linked_at=now() WHERE id=$3 AND supabase_id IS NULL AND email=$4 RETURNING id,email", [user.email, user.id, current.id,current.email])).rows[0];
     if (claimed) return claimed;
   }
   throw new HttpError(409, "Open CreativeField again, then sign in.");
+}
+
+export function enabledProviders() {
+  const enabled=(process.env.CREATIVEFIELD_OAUTH_PROVIDERS??"").split(",").map(s=>s.trim());
+  return OAUTH_PROVIDERS.filter(provider=>enabled.includes(provider));
+}
+
+export async function sendEmailLink(config:SupabaseAuthConfig,kind:"magic"|"recovery",email:string,redirect:string) {
+  const endpoint=kind==="magic"?"otp":"recover";
+  try {
+    await supabase(config,"/auth/v1/"+endpoint+"?redirect_to="+encodeURIComponent(redirect),{
+      method:"POST",body:JSON.stringify(kind==="magic"?{email,create_user:false}:{email})
+    },fetch);
+  } catch(error) {
+    // An unknown address must get the same answer as an existing account.
+    if(!(error instanceof HttpError) || error.statusCode!==400)throw error;
+  }
+}
+
+export async function replacePassword(config:SupabaseAuthConfig,token:string,password:string) {
+  await supabase(config,"/auth/v1/user",{
+    method:"PUT",headers:{authorization:"Bearer "+token},body:JSON.stringify({password})
+  },fetch);
 }

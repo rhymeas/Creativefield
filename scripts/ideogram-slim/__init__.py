@@ -26,6 +26,9 @@ lost what an object is on long product prompts (a vacuum drawn as a hair dryer, 
 (0 of 3); the 4-bit 8B got both right 3 of 3 (ideogram-lab experiments/s13_text_bits.py). The small reader node stays
 for graphs that still use it.
 
+Since 2026-12-12 the pack also loads MiniMax H3 Image's picture network at 4 bits (CreativeFieldSlimH3Image, LATER-3744),
+built once from the official int8 file beside it in the same way; the app's H3 Image graphs use it.
+
 Only torch, safetensors, transformers and ComfyUI's own code; no network access.
 """
 import logging
@@ -243,6 +246,27 @@ class CreativeFieldIdeogramSlimModel:
         return (comfy.sd.load_diffusion_model(slim_copy(src, "_cf_w3a8.safetensors", convert_picture_network)),)
 
 
+class CreativeFieldSlimH3Image:
+    """Loads MiniMax H3 Image's picture network with 4-bit weights, built once from the official int8 file next to it
+    (LATER-3744). The int8 file stays: it is the source, and the way back is to load it with UNETLoader again."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        names = [n for n in folder_paths.get_filename_list("diffusion_models") if "minimax_h3_image" in n.lower() and n.lower().endswith("int8_convrot.safetensors")]
+        return {"required": {"unet_name": (names or ["minimax_h3_image_pruned_int8_convrot.safetensors"],
+                                           {"tooltip": "MiniMax H3 Image's int8 picture network; the 4-bit copy is made beside it once."})}}
+
+    RETURN_TYPES = ("MODEL",)
+    FUNCTION = "load"
+    CATEGORY = "CreativeField"
+    DESCRIPTION = "MiniMax H3 Image picture network at 4 bits (12.6 GB instead of 21.0 GB), made from the int8 file on first use."
+
+    def load(self, unet_name):
+        src = folder_paths.get_full_path_or_raise("diffusion_models", unet_name)
+        dest = slim_copy(src, "_cf_w4a8.safetensors", lambda s, d: convert_picture_network(s, d, "h3_w4a8"))
+        return (comfy.sd.load_diffusion_model(dest),)
+
+
 def slim_copy(src: str, suffix: str, build) -> str:
     """The smaller copy beside an int8 file, built once (and again when the int8 file is newer)."""
     dest = os.path.join(os.path.dirname(src), os.path.splitext(os.path.basename(src))[0] + suffix)
@@ -284,8 +308,10 @@ class CreativeFieldIdeogramLightText(CreativeFieldIdeogramSlimTextEncoder):
 NODE_CLASS_MAPPINGS = {"CreativeFieldIdeogramSlimText": CreativeFieldIdeogramSlimText,
                        "CreativeFieldIdeogramSlimModel": CreativeFieldIdeogramSlimModel,
                        "CreativeFieldIdeogramSlimTextEncoder": CreativeFieldIdeogramSlimTextEncoder,
-                       "CreativeFieldIdeogramLightText": CreativeFieldIdeogramLightText}
+                       "CreativeFieldIdeogramLightText": CreativeFieldIdeogramLightText,
+                       "CreativeFieldSlimH3Image": CreativeFieldSlimH3Image}
 NODE_DISPLAY_NAME_MAPPINGS = {"CreativeFieldIdeogramSlimText": "CreativeField Ideogram small reader (older)",
                               "CreativeFieldIdeogramSlimModel": "CreativeField Slim: Ideogram picture network (3 bit)",
                               "CreativeFieldIdeogramSlimTextEncoder": "CreativeField Slim: Ideogram text model (4 bit)",
-                              "CreativeFieldIdeogramLightText": "CreativeField Slim: Ideogram text model (old name)"}
+                              "CreativeFieldIdeogramLightText": "CreativeField Slim: Ideogram text model (old name)",
+                              "CreativeFieldSlimH3Image": "CreativeField Slim: MiniMax H3 Image picture network (4 bit)"}

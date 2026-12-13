@@ -6,7 +6,7 @@
   "promptStyle": "h3",
   "title": "MiniMax H3 Image with references",
   "category": "image",
-  "description": "Local MiniMax H3-Image (33B, 6 steps, no CFG), official INT8 model with the official Qwen3-VL-32B encoder, guided by up to four pictures. Write @Image 1 to @Image 4 in the prompt; they reach the model as <Picture 1> to <Picture 4>, renumbered when a slot is empty. Picture 1 is the main reference or the picture to change. Output keeps Picture 1's proportions by default; choose a format to set them yourself. Size choice is 4, 6, 8, 12 or 20 MP. Sampled with native ComfyUI nodes: euler ancestral for the first two steps, then a re-noise (LCM) pass at 0.95, for clean skin, less grain and fewer crushed blacks. This pair ranked first in the 2026-11-22 A/B.",
+  "description": "Local MiniMax H3-Image (33B, 6 steps, no CFG), official INT8 model loaded at 4 bits (CreativeField Slim, 12.6 GB instead of 21 GB) with the official Qwen3-VL-32B encoder, guided by up to four pictures. Write @Image 1 to @Image 4 in the prompt; they reach the model as <Picture 1> to <Picture 4>, renumbered when a slot is empty. Picture 1 is the main reference or the picture to change. Output keeps Picture 1's proportions by default; choose a format to set them yourself. Size choice is 4, 6, 8, 12 or 20 MP. Sampled with native ComfyUI nodes: euler ancestral for the first two steps, then a re-noise (LCM) pass at 0.95, for clean skin, less grain and fewer crushed blacks. This pair ranked first in the 2026-11-22 A/B.",
   "stillTone": "open_crushed_shadows",
   "inputs": [
     {
@@ -159,10 +159,10 @@
           "instructions": "Install ComfyUI 0.45.0 or newer, which provides native MiniMax H3-Image conditioning."
         },
         {
-          "id": "node:UNETLoader",
+          "id": "node:CreativeFieldSlimH3Image",
           "kind": "node",
-          "name": "UNETLoader",
-          "instructions": "Core ComfyUI node."
+          "name": "CreativeFieldSlimH3Image",
+          "instructions": "Comes with CreativeField: Install adds it to ComfyUI. It makes the 4-bit copy of the official INT8 model beside it once."
         },
         {
           "id": "node:LoadImage",
@@ -277,7 +277,8 @@
       ],
       "evidence": [
         "Same graph as minimax-h3-image-t2i plus the official multi-image pattern from Comfy-Org image_minimax_h3_image_edit.json: each picture is a LoadImage connected to MiniMaxH3ImageConditioning images.image_N. The node sorts the slots by number and labels them <Picture 1>, <Picture 2>, ... in packed order (ComfyUI 0.45.1 comfy_extras/nodes_minimax_h3.py _image_refs). The official edit template pre-scales the source to 4 MP; here the node's own reference scaling is used and the canvas comes from the format control.",
-        "2026-11-12: Size choice is 4, 6, 8, 12 or 20 MP. ComfyUI's core ResolutionSelector refuses megapixels above 16, so src/capabilities/h3-image-mentions.ts computes the 32 px canvas from the format and writes width/height straight into MiniMaxH3ImageConditioning for 20 MP; the 4-12 MP path stays on the selector unchanged. App runs through :8787 on the H3 worker: 12 MP 3552x3552 in 341.5 s (run 539d56b4, asset b843c4ab), 20 MP 4576x4576 in 357.7 s (run 527b4e92, asset 0766d9fe), both with two pictures: the fisherman source plus the portrait reference, which appears next to him in the 20 MP result."
+        "2026-11-12: Size choice is 4, 6, 8, 12 or 20 MP. ComfyUI's core ResolutionSelector refuses megapixels above 16, so src/capabilities/h3-image-mentions.ts computes the 32 px canvas from the format and writes width/height straight into MiniMaxH3ImageConditioning for 20 MP; the 4-12 MP path stays on the selector unchanged. App runs through :8787 on the H3 worker: 12 MP 3552x3552 in 341.5 s (run 539d56b4, asset b843c4ab), 20 MP 4576x4576 in 357.7 s (run 527b4e92, asset 0766d9fe), both with two pictures: the fisherman source plus the portrait reference, which appears next to him in the 20 MP result.",
+        "2026-12-12 (LATER-3744): the picture network loads at 4 bits through CreativeFieldSlimH3Image (scripts/ideogram-slim, built once from the official int8 file beside it, 12.6 GB instead of 21.0 GB). Short round against the int8 route (60 PartiPrompts, 42 GEdit-Bench edits, same seed): blind Qwen3-VL judge 3/4/53 ties, edit overall -0.04 [-0.19, 0.08], lettering read back as well, PickScore -0.16 [-0.36, 0.02]; failed prompts redone with 3 seeds drew the subject 9 of 9; 20 MP eyes crisp, skin a little smoother. 4 MP 11.6 s instead of 13.9 s, 20 MP 46 s instead of 51-58 s. Way back: load the int8 file with UNETLoader again (it stays on disk)."
       ]
     }
   ],

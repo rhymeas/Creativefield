@@ -1,5 +1,5 @@
 import {useState,type ReactNode} from "react";
-import {CircleHelp,History,LayoutGrid,LogOut,MessageSquare,Power,Settings,Sparkles,Workflow} from "lucide-react";
+import {UserRound,CircleHelp,History,LayoutGrid,LogOut,MessageSquare,Power,Settings,Sparkles,Workflow} from "lucide-react";
 import {Button,ConfirmDialog,Dialog,LinkButton,Meta,Notice,SegmentedTabs,ToggleRow,UserMenu,type UserMenuItem} from "../ds";
 import {workspacePath,type Call,type User,type Workspace,type WorkspaceMode} from "./api";
 import {audienceOf,settingsLabel,workspaceFacts} from "./audience";
@@ -7,6 +7,8 @@ import {CLOUD_PLAN_LINE} from "./CloudRunDialog";
 import type {CloudAccountFacts} from "./CloudSignIn";
 import type {AccountAction,AccountNavigation} from "./navigation";
 import {PerformanceMeter,usePerformanceSetting} from "./performance";
+import {ProfileDialog} from "./ProfileDialog";
+import {useHostedProfile} from "./hosted-profile";
 import {RestartNotice} from "./restart-notice";
 
 /** The person's workspace mode: saved on the server, remembered in this browser for the first paint.
@@ -43,8 +45,10 @@ export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMe
 }){
   const [performance,setPerformance]=usePerformanceSetting(user.id);
   const [confirmQuit,setConfirmQuit]=useState(false),[quitting,setQuitting]=useState(false),[stopped,setStopped]=useState(false),[quitError,setQuitError]=useState("");
+  const [profileOpen,setProfileOpen]=useState(false);
+  const hosted=useHostedProfile(menu.kind==="menu"&&menu.items.includes("profile")?user.id:undefined);
   if(menu.kind==="sign-in")return <Button variant="primary" onClick={onSignIn}>Sign in</Button>;
-  const name=account?.name??user.email,audience=audienceOf(user);
+  const name=hosted.profile?.displayName||account?.name||user.email,audience=audienceOf(user);
   async function quitApp(){
     if(quitting)return;
     setQuitting(true);setQuitError("");
@@ -61,6 +65,7 @@ export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMe
     }finally{setQuitting(false);}
   }
   const actions:Record<AccountAction,UserMenuItem>={
+    profile:{id:"profile",label:"Your account",icon:<UserRound size={14}/>,onSelect:()=>setProfileOpen(true)},
     history:{id:"history",label:"History",icon:<History size={14}/>,onSelect:()=>{location.hash="library/runs";}},
     guide:{id:"guide",label:"How it works",icon:<CircleHelp size={14}/>,onSelect:onGuide},
     settings:{id:"settings",label:settingsLabel(audience),icon:<Settings size={14}/>,onSelect:onSettings},
@@ -72,6 +77,7 @@ export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMe
   /* The opt-in performance meter (DS rule 85) places itself at the bottom right (performance.tsx). */
   /* The restart warning (restart-notice.tsx) goes to the problem bar on every screen, the meter on or off. */
   return <><PerformanceMeter workspaceId={workspace.id} userId={user.id}/><RestartNotice workspaceId={workspace.id}/>{quitError&&<Notice priority={60} title="CreativeField did not stop" actions={<Button variant="secondary" onClick={()=>{setQuitError("");setConfirmQuit(true);}}>Try again</Button>}>{quitError}</Notice>}<UserMenu
+    photo={hosted.profile?.photo}
     initials={name.slice(0,1).toUpperCase()}
     name={name}
     meta={account?.connected
@@ -95,5 +101,5 @@ export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMe
       </>}
     </>}
     items={menu.items.map(action=>actions[action])}
-  /><ConfirmDialog open={confirmQuit} title="Quit CreativeField?" text="Unloads local models, stops any ComfyUI started by CreativeField, and closes the local server and database." confirmLabel={quitting?"Stopping…":"Quit CreativeField"} busy={quitting} onCancel={()=>{if(!quitting)setConfirmQuit(false);}} onConfirm={()=>void quitApp()}/><Dialog open={stopped} title="CreativeField stopped" className="ds-dialog--message" onClose={()=>setStopped(false)} footer={<Button variant="primary" onClick={()=>setStopped(false)}>Close</Button>}><p className="ds-dialog__text">Local workers, server, and database have stopped. You can close this browser tab.</p></Dialog></>;
+  />{profileOpen&&menu.items.includes("profile")&&<ProfileDialog {...hosted} onClose={()=>setProfileOpen(false)}/>}<ConfirmDialog open={confirmQuit} title="Quit CreativeField?" text="Unloads local models, stops any ComfyUI started by CreativeField, and closes the local server and database." confirmLabel={quitting?"Stopping…":"Quit CreativeField"} busy={quitting} onCancel={()=>{if(!quitting)setConfirmQuit(false);}} onConfirm={()=>void quitApp()}/><Dialog open={stopped} title="CreativeField stopped" className="ds-dialog--message" onClose={()=>setStopped(false)} footer={<Button variant="primary" onClick={()=>setStopped(false)}>Close</Button>}><p className="ds-dialog__text">Local workers, server, and database have stopped. You can close this browser tab.</p></Dialog></>;
 }
