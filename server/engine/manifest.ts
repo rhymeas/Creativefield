@@ -41,12 +41,15 @@ export const engineManifestSchema = z.object({
   }).strict()),
   /** CreativeField's own node packs. They ship inside the app (scripts/<pack>), so the app version is their pin;
       server/engine/own-packs.ts places them into custom_nodes under `name` and re-places them when their files
-      change. `provides`: the node classes the pack registers; `folders`: model folders it registers. */
+      change. `provides`: the node classes the pack registers; `folders`: model folders it registers; `everywhere`: a pack
+      that changes how ComfyUI itself works (the text step), placed into every ComfyUI the app knows, not only where a
+      tool's Install put it. */
   ownNodes: z.array(z.object({
     name: z.string().regex(/^[\w.-]+$/),
     path: z.string().regex(/^scripts\/[a-z0-9-]+$/, "a folder under scripts/"),
     provides: z.array(z.string().regex(/^CreativeField\w+$/)).min(1),
     folders: z.array(z.string().regex(/^[a-z0-9_]+$/)).optional(),
+    everywhere: z.boolean().optional(),
   }).strict()).default([]),
 }).strict().superRefine((value, context) => {
   const names = [...value.nodes, ...value.ownNodes].map(node => node.name.toLowerCase());

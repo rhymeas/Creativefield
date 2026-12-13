@@ -133,4 +133,35 @@ a = first(input_ids=ids.to(cuda)).last_hidden_state.float()
 b = again(input_ids=ids.to(cuda)).last_hidden_state.float()
 assert torch.allclose(a, b, atol=1e-2), (a - b).abs().max()
 assert os.path.getsize(slim.reader_file(tmp)) < os.path.getsize(os.path.join(tmp, "model-00001-of-00001.safetensors"))
-print("ideogram slim: 7 checks passed (6 with the text model)")
+# Out of memory halfway through moving the reader to the card: the layers that already moved go back off it
+# (HF discussion #1 on the Slim repo, 2026-12-13).
+class _Tok:
+    def __call__(self, text, **kw):
+        return {"input_ids": torch.ones(1, 3, dtype=torch.long)}
+
+
+class _Reader(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.table, self.block = torch.nn.Embedding(4, 8), torch.nn.Linear(8, 8)
+
+    def get_input_embeddings(self):
+        return self.table
+
+
+class _FullCard(torch.nn.Linear):
+    def to(self, *args, **kwargs):
+        raise torch.OutOfMemoryError("CUDA out of memory (test)")
+
+
+reader, real_load = _Reader(), slim.load_reader
+slim.load_reader = lambda name: (_Tok(), reader, _FullCard(8, 8), torch.zeros(1), torch.ones(1), [0])
+try:
+    slim.predict_rows("test", "a prompt")
+    raise AssertionError("predict_rows should pass the out-of-memory error on")
+except torch.OutOfMemoryError:
+    pass
+finally:
+    slim.load_reader = real_load
+assert reader.block.weight.device.type == "cpu", "a layer stayed on the card after out of memory"
+print("ideogram slim: 8 checks passed (6 with the text model)")

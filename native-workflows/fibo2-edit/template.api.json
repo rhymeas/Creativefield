@@ -1,23 +1,20 @@
 {
   "1": {
+    "class_type": "CreativeFieldSlimFibo2",
     "inputs": {
-      "unet_name": "fibo2_edit_turbo_int8_convrot.safetensors",
-      "weight_dtype": "default"
+      "unet_name": "fibo2_edit_turbo_int8_convrot.safetensors"
     },
-    "class_type": "UNETLoader",
     "_meta": {
-      "title": "Load Diffusion Model"
+      "title": "Fibo 2.0 picture network (4-bit, CreativeField Slim)"
     }
   },
   "2": {
+    "class_type": "CreativeFieldSlimFiboText",
     "inputs": {
-      "clip_name": "qwen3vl_4b_int8_convrot.safetensors",
-      "type": "fibo2",
-      "device": "default"
+      "clip_name": "qwen3vl_4b_int8_convrot.safetensors"
     },
-    "class_type": "CLIPLoader",
     "_meta": {
-      "title": "Load CLIP"
+      "title": "Fibo 2.0 text model (4-bit, CreativeField Slim)"
     }
   },
   "3": {

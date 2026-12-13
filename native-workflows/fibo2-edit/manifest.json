@@ -144,10 +144,16 @@
       "workflowId": "fibo2-edit",
       "requirements": [
         {
-          "id": "node:UNETLoader",
+          "id": "node:CreativeFieldSlimFibo2",
           "kind": "node",
-          "name": "UNETLoader",
-          "instructions": "Use ComfyUI 0.43 or newer (Fibo 2.0 nodes)."
+          "name": "CreativeFieldSlimFibo2",
+          "instructions": "Comes with CreativeField: Install adds it to ComfyUI. It makes the 4-bit copy of the int8 picture network beside it once."
+        },
+        {
+          "id": "node:CreativeFieldSlimFiboText",
+          "kind": "node",
+          "name": "CreativeFieldSlimFiboText",
+          "instructions": "Comes with CreativeField: Install adds it to ComfyUI. It makes 4-bit copies of the int8 Qwen3-VL files beside them once."
         },
         {
           "id": "node:CLIPLoader",
@@ -259,7 +265,8 @@
         }
       ],
       "evidence": [
-        "2026-10-31: official https://github.com/Comfy-Org/workflow_templates/blob/main/templates/image_fibo2_edit_turbo_pe.json, converted to API format by the ComfyUI 0.43.0 frontend (app.graphToPrompt). Changes: the editor-only ImageCompare node is dropped, the text encoder is the int8 file of the same model (the template names bf16), the example prompt is emptied, and three LoadImage nodes feed TextEncodeFibo2's own autogrow image sockets (images.image_2..4) for optional references; each is removed when not given."
+        "2026-10-31: official https://github.com/Comfy-Org/workflow_templates/blob/main/templates/image_fibo2_edit_turbo_pe.json, converted to API format by the ComfyUI 0.43.0 frontend (app.graphToPrompt). Changes: the editor-only ImageCompare node is dropped, the text encoder is the int8 file of the same model (the template names bf16), the example prompt is emptied, and three LoadImage nodes feed TextEncodeFibo2's own autogrow image sockets (images.image_2..4) for optional references; each is removed when not given.",
+        "2026-12-12: the picture network and the Qwen3-VL-4B text model load at 4 bits through CreativeFieldSlimFibo2 and CreativeFieldSlimFiboText (scripts/ideogram-slim; each 4-bit copy is built once beside its int8 file, which stays as the source and the way back). 23.0 GB of models on the edit route become 17.9 GB, 13.3 GB on the create route become 8.5 GB. The Qwen3-VL-8B prompt writer stays int8 (CLIPLoader): it writes about 700 tokens one at a time, and the 4-bit layers unpack each weight on every call, so a 4-bit writer ran at about 4 tokens/s and an app edit took minutes (canvas, 2026-12-13). Hard cases (ideogram-lab results/fibo/probes, 3 seeds each): vacuum identity, MORNING BREAD / LAGO DI COMO / WILD THYME HONEY lettering, portrait, street, copper material edit and person removal kept; a 3-bit text model lost the vacuum's identity and a 3-bit picture network shifted the look, so both stay at 4 bits."
       ]
     }
   ],

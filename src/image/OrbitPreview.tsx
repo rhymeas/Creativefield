@@ -158,27 +158,48 @@ export const OrbitPreview=forwardRef<OrbitPreviewHandle,{url:string;standalone?:
     const existingSnap=peekGlbSnapshot(url,camera,bg);
     if(existingSnap)setSnapUrl(existingSnap);
 
+    let shadow:DirectionalLight["shadow"]|undefined;
+    function release(){
+      if(disposed)return;
+      disposed=true;
+      readyRef.current=false;
+      if(rafRef.current){cancelAnimationFrame(rafRef.current);rafRef.current=0;}
+      if(wheelCommitTimer.current){clearTimeout(wheelCommitTimer.current);wheelCommitTimer.current=null;}
+      drawFrame.current=()=>{};paint.current=()=>{};tint.current=()=>{};lensSet.current=()=>{};rigIntensitySet.current=()=>{};
+      restore();
+      disposeFloor();
+      shadow?.dispose();
+      envRT?.dispose();
+      disposeSceneObject(subject,inspection);
+      renderer?.dispose();
+      subject=renderer=shadow=envRT=undefined;
+      inspection=[];
+      disposeFloor=restore=()=>{};
+    }
     void (async()=>{
       try{
         const bytes=await loadGlbBytes(url);
-        const gltf=await parseGlbScene(bytes);
         if(disposed)return;
+        const gltf=await parseGlbScene(bytes);
+        if(disposed){disposeSceneObject(gltf.scene);return;}
+        subject=gltf.scene;
         const size=compact?512:640;
         renderer=new WebGLRenderer({canvas:element,antialias:true,alpha:compact,preserveDrawingBuffer:true});
         if(compact)renderer.setClearColor(0x000000,0);
         renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));renderer.setSize(size,size,false);
-        subject=gltf.scene;
         const box=new Box3().setFromObject(subject),center=box.getCenter(new Vector3()),sphere=box.getBoundingSphere(new Sphere()),sizeVec=box.getSize(new Vector3());
         subject.position.sub(center);
         const scene=new Scene();scene.background=compact?null:(bg?new Color(bg):null);scene.add(subject);
         if(!compact){
           const pmrem=new PMREMGenerator(renderer),room=new RoomEnvironment();
-          envRT=pmrem.fromScene(room,0.04);room.dispose();pmrem.dispose();
+          try{envRT=pmrem.fromScene(room,0.04);}
+          finally{room.dispose();pmrem.dispose();}
           renderer.shadowMap.enabled=true;renderer.shadowMap.type=PCFSoftShadowMap;
         }
         scene.add(new HemisphereLight(0xf2f5f9,compact?0x2a2f3a:0x1a1d22,compact?0.9:0.45));
         const rSafe=Math.max(0.1,sphere.radius),lightDist=rSafe*4,initP=resolveLightPreset(lightPreset);
         const key=new DirectionalLight(0xfffaf2,initP.key);
+        shadow=key.shadow;
         if(!compact){
           key.castShadow=true;const s=rSafe*1.4;key.shadow.camera.left=-s;key.shadow.camera.right=s;key.shadow.camera.top=s;key.shadow.camera.bottom=-s;
           key.shadow.camera.near=rSafe*0.5;key.shadow.camera.far=rSafe*8;key.shadow.mapSize.set(1024,1024);key.shadow.bias=-0.0005;key.shadow.normalBias=0.02*rSafe;key.shadow.radius=3;
@@ -255,18 +276,10 @@ export const OrbitPreview=forwardRef<OrbitPreviewHandle,{url:string;standalone?:
         drawFrame.current(currentRef.current);
         readyRef.current=true;setStatus("ready");
         if(compact&&onCamera)saveGlbSnapshot(element,url,{azimuth:currentRef.current.az,elevation:currentRef.current.el,projection,lens,zoom:currentRef.current.zoom,lightAzimuth:currentRef.current.lightAz,lightElevation:currentRef.current.lightEl,lightPreset},bg);
-      }catch{if(!disposed)setStatus("failed");}
+      }catch{if(!disposed){release();setStatus("failed");}}
     })();
 
-    return()=>{
-      disposed=true;
-      if(rafRef.current){cancelAnimationFrame(rafRef.current);rafRef.current=0;}
-      if(wheelCommitTimer.current){clearTimeout(wheelCommitTimer.current);wheelCommitTimer.current=null;}
-      drawFrame.current=()=>{};paint.current=()=>{};tint.current=()=>{};lensSet.current=()=>{};rigIntensitySet.current=()=>{};
-      disposeFloor();envRT?.dispose();renderer?.dispose();restore();
-      for(const mat of inspection){(mat as {map?:{dispose?:()=>void}}).map?.dispose?.();mat.dispose();}
-      disposeSceneObject(subject);
-    };
+    return release;
   },[live,url,compact]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(()=>{

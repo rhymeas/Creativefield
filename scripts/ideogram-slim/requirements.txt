@@ -1,0 +1,2 @@
+# CreativeFieldSlimH3Text: the H3 text reader is stored at 4 bits (nf4) and loads through bitsandbytes.
+bitsandbytes==0.51.0

@@ -9,17 +9,38 @@ import {comfyCloudKey} from "./config";
 /** The header a browser sends its own key in. */
 export const CLOUD_KEY_HEADER = "x-comfy-cloud-key";
 
-const browserKeys = new Map<string, string>();
+type Credential = {readonly key:string; used:number};
+const browserKeys = new Map<string, Credential>();
 
 /** A key as Comfy hands it out: one token, no spaces, of a sane length. */
 export function plausibleCloudKey(value: unknown): value is string {
   return typeof value === "string" && value.length >= 12 && value.length <= 512 && !/\s/.test(value);
 }
 
-export function rememberBrowserCloudKey(workspaceId: string, key: string) { browserKeys.set(workspaceId, key); }
+export function rememberBrowserCloudKey(workspaceId: string, key: string) {
+  const old=browserKeys.get(workspaceId);
+  if(old?.key===key)old.used=Date.now();
+  else browserKeys.set(workspaceId,{key,used:Date.now()});
+}
 export function forgetBrowserCloudKey(workspaceId: string) { browserKeys.delete(workspaceId); }
+/** A new credential object on replacement lets SDK clients share the exact same lifetime. */
+export function browserCredential(workspaceId:string|undefined){
+  const entry=workspaceId?browserKeys.get(workspaceId):undefined;
+  if(entry)entry.used=Date.now();
+  return entry;
+}
 export function browserCloudKey(workspaceId: string | undefined): string | undefined {
-  return workspaceId ? browserKeys.get(workspaceId) : undefined;
+  return browserCredential(workspaceId)?.key;
+}
+
+/** Linked members keep their workspace indefinitely. Only the idle, browser-restorable key expires. */
+export async function forgetIdleKeys(before:number,busy:(ids:string[])=>Promise<Set<string>>){
+  const candidates=[...browserKeys].filter(([,entry])=>entry.used<before);
+  if(!candidates.length)return;
+  const active=await busy(candidates.map(([id])=>id));
+  for(const [id,entry] of candidates){
+    if(!active.has(id)&&browserKeys.get(id)===entry&&entry.used<before)forgetBrowserCloudKey(id);
+  }
 }
 
 /** A hosted try-out (GUEST_PER_BROWSER=1) never lends the server's own key to a guest. */

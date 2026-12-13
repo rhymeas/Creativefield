@@ -2,9 +2,10 @@
  *  offer only the upscale sizes that really enlarge it. Undefined until known. */
 import {useEffect,useState} from "react";
 import {workspacePath,type Asset,type Call} from "../api";
+import {BoundedCache} from "../../bounded-cache";
 
 type Size={width:number;height:number};
-const known=new Map<string,Size>();
+const known=new BoundedCache<string,Size>(1024);
 export function usePixelSize(call:Call,workspaceId:string,assetId:string|undefined):Size|undefined{
   const [size,setSize]=useState<Size|undefined>(()=>assetId?known.get(assetId):undefined);
   useEffect(()=>{

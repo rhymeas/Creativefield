@@ -2,15 +2,19 @@ import type {CapabilityManifestV2} from "../src/capabilities/types";
 import type {ApiGraph} from "../src/workflow/build";
 import { readFile } from "node:fs/promises";
 import { Comfy } from "@comfyorg/sdk";
-import { cloudKeyFor } from "./cloud-keys";
+import { browserCredential, cloudKeyFor } from "./cloud-keys";
+import {BoundedCache} from "../src/bounded-cache";
 
 /** The facts the transport needs about a worker: where it is and whether it is Comfy Cloud. */
 export type SdkWorker = { origin: string; kind?: string | null; workspace_id?: string };
 /** Where a worker's v2 client points and the key it presents. */
 export type SdkTarget = { base: string; apiKey?: string };
 
-/** One client per base and key. The SDK captures both at construction, so they cannot be shared. */
-const clients = new Map<string, Comfy>();
+/** Browser keys never enter a long-lived string index. Dropping a credential drops the
+ * cache owner, without interrupting a job that already holds the client. */
+type Entry={apiKey?:string;client:Comfy};
+const serverClients=new BoundedCache<string,Entry>(16);
+const ownedClients=new WeakMap<object,BoundedCache<string,Entry>>();
 if (process.env.COMFY_SDK_BASE_URL?.trim()) console.log(`Comfy SDK transport enabled for ${process.env.COMFY_SDK_BASE_URL.trim()}`);
 
 /**
@@ -52,14 +56,19 @@ export function sdkClient(worker?: string | SdkWorker): Comfy {
     if (typeof worker === "object" && worker.kind === "cloud") throw new Error("COMFY_CLOUD_API_KEY or COMFY_CLOUD_API_KEY_FILE is not configured");
     throw new Error("COMFY_SDK_BASE_URL is not configured");
   }
-  const cacheKey = `${target.base}\u0000${target.apiKey ?? ""}`;
-  const cached = clients.get(cacheKey);
-  if (cached) return cached;
+  const owner=typeof worker==="object"&&worker.kind==="cloud"?browserCredential(worker.workspace_id):undefined;
+  let clients=serverClients;
+  if(owner){
+    clients=ownedClients.get(owner)??new BoundedCache<string,Entry>(4);
+    ownedClients.set(owner,clients);
+  }
+  const cached=clients.get(target.base);
+  if(cached&&cached.apiKey===target.apiKey)return cached.client;
   const previous = process.env.COMFY_BASE_URL;
   process.env.COMFY_BASE_URL = target.base;
   try {
     const client = new Comfy({ clientInfo: "ComfyField", ...(target.apiKey ? { apiKey: target.apiKey } : {}) });
-    clients.set(cacheKey, client);
+    clients.set(target.base,{apiKey:target.apiKey,client});
     return client;
   } finally {
     if (previous === undefined) delete process.env.COMFY_BASE_URL;

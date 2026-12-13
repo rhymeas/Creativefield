@@ -8,7 +8,9 @@
 
 `h3-object-swap-hyperflow-area` (experiment, LATER-2002) is `h3-object-swap-hyperflow` plus ComfyUI core and KJNodes image and mask nodes that paste the tracked area back into the source's own frames. Same licences as above.
 
-`minimax-h3-image-t2i` and `minimax-h3-image-edit` run **MiniMax-H3-Image and the community GGUF conversion** with the MiniMax H3 text encoder and image VAE through ComfyUI core (GPL-3.0) and ComfyUI-GGUF. MiniMax-H3-Image Community License Agreement; read it before commercial or hosted use. [Model card](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image) Since 2026-12-09 every MiniMax H3 tool reads the prompt with the one **MiniMax H3 text encoder (Qwen3-VL-32B)**; the Qwen3-VL-4B encoder with the ClipProj projection is no longer used.
+`minimax-h3-image-t2i` and `minimax-h3-image-edit` run **MiniMax-H3-Image and the community GGUF conversion** with the MiniMax H3 text encoder and image VAE through ComfyUI core (GPL-3.0) and ComfyUI-GGUF. Review the MiniMax-H3-Image Community License Agreement before commercial or hosted use. [Model card](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image) Standard H3 workflows share the **MiniMax H3 text encoder (Qwen3-VL-32B)**.
+
+`minimax-h3-image-lite` uses a pruned, quantized MiniMax-H3-Image network, the image VAE and a separate trained reader with a Qwen3-VL-4B student and adapter. Review the source weights and derivative terms before distributing the weights or offering hosted inference. The source export contains no model weights.
 
 `hyperflow-h3-flash-t2v` and `hyperflow-h3-flash-flf2v` use the upstream ComfyUI HyperFlow Flash workflows and nodes. `hyperflow-h3-flash-i2v`, `hyperflow-h3-flash-t2v-deno` and `hyperflow-h3-flash-flf2v-deno` also use the separately reviewed [Deno sampler](https://github.com/Deno2026/comfyui-deno-custom-nodes). **HyperFlow H3 Flash and MiniMax H3 components** are installed separately, not bundled. Review the applicable model terms before use or redistribution; see the [HyperFlow model card](https://huggingface.co/VideoRebirthAI/hyperflow-h3-flash) and [ComfyUI integration](https://github.com/Video-Rebirth/ComfyUI-HyperFlow-Flash).
 

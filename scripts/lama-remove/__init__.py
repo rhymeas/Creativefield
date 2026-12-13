@@ -11,6 +11,7 @@ as much surrounding as the hole is large, scaled so its long side is at most WOR
 the result go back into the full-size picture. The node reads only its model file and opens no network.
 """
 import os
+import logging
 import torch
 import torch.nn.functional as F
 import folder_paths
@@ -195,8 +196,9 @@ class CreativeFieldRemove:
         # The big edit model now stays loaded across a Decompose (server/gpu-lane.ts isLightPack): ask ComfyUI for just
         # enough room for LaMa (0.2 GB weights + work at 1024 px) instead of the old full unload.
         comfy.model_management.free_memory(2 * 1024 ** 3, device)
-        descriptor.to(device)
         try:
+            # A device transfer can fail after moving only part of the cached model.
+            descriptor.to(device)
             masks = mask if mask.dim() == 3 else mask[None]
             frames = []
             for i in range(image.shape[0]):
@@ -206,8 +208,14 @@ class CreativeFieldRemove:
                 frames.append(remove(descriptor, image[i].permute(2, 0, 1).float(), m.float(), device).permute(1, 2, 0))
             return (torch.stack(frames).to(image.dtype),)
         finally:
-            descriptor.to("cpu")
-            comfy.model_management.soft_empty_cache()
+            try:
+                descriptor.to("cpu")
+            except Exception:
+                if _cache.get(model_name) is descriptor:
+                    del _cache[model_name]
+                logging.exception("LaMa offload failed, discarding the cached model")
+            finally:
+                comfy.model_management.soft_empty_cache()
 
 
 NODE_CLASS_MAPPINGS = {"CreativeFieldRemove": CreativeFieldRemove}

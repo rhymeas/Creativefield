@@ -1,0 +1,208 @@
+{
+ "1": {
+  "class_type": "ResolutionSelector",
+  "inputs": {
+   "aspect_ratio": "1:1 (Square)",
+   "megapixels": 12,
+   "multiple": 32
+  },
+  "_meta": {
+   "title": "ResolutionSelector"
+  }
+ },
+ "2": {
+  "class_type": "UNETLoader",
+  "inputs": {
+   "unet_name": "minimax_h3_image_pruned_int8_convrot_cf_w3a8_drop8.safetensors",
+   "weight_dtype": "default"
+  }
+ },
+ "4": {
+  "class_type": "VAELoader",
+  "inputs": {
+   "vae_name": "minimax_h3_image_vae_fp16.safetensors"
+  },
+  "_meta": {
+   "title": "VAELoader"
+  }
+ },
+ "5": {
+  "class_type": "CreativeFieldSlimH3Text",
+  "inputs": {
+   "prompt": "",
+   "width": [
+    "1",
+    0
+   ],
+   "height": [
+    "1",
+    1
+   ],
+   "reader": "h3"
+  }
+ },
+ "6": {
+  "class_type": "ConditioningZeroOut",
+  "inputs": {
+   "conditioning": [
+    "5",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "Empty negative"
+  }
+ },
+ "7": {
+  "class_type": "RandomNoise",
+  "inputs": {
+   "noise_seed": 42
+  },
+  "_meta": {
+   "title": "Seed"
+  }
+ },
+ "8": {
+  "class_type": "VAEDecode",
+  "inputs": {
+   "samples": [
+    "7y",
+    0
+   ],
+   "vae": [
+    "4",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "VAEDecode"
+  }
+ },
+ "9": {
+  "class_type": "SaveImage",
+  "inputs": {
+   "images": [
+    "8",
+    0
+   ],
+   "filename_prefix": "ComfyField/minimax-h3-image-lite"
+  }
+ },
+ "7g": {
+  "class_type": "BasicGuider",
+  "inputs": {
+   "model": [
+    "2",
+    0
+   ],
+   "conditioning": [
+    "5",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "BasicGuider"
+  }
+ },
+ "7a": {
+  "class_type": "KSamplerSelect",
+  "inputs": {
+   "sampler_name": "euler_ancestral"
+  },
+  "_meta": {
+   "title": "Steps 1-2: euler ancestral"
+  }
+ },
+ "7s1": {
+  "class_type": "ManualSigmas",
+  "inputs": {
+   "sigmas": "1, 0.9675236940383911, 0.8875485062599182"
+  },
+  "_meta": {
+   "title": "Official grid, steps 1-2"
+  }
+ },
+ "7x": {
+  "class_type": "SamplerCustomAdvanced",
+  "inputs": {
+   "noise": [
+    "7",
+    0
+   ],
+   "guider": [
+    "7g",
+    0
+   ],
+   "sampler": [
+    "7a",
+    0
+   ],
+   "sigmas": [
+    "7s1",
+    0
+   ],
+   "latent_image": [
+    "5",
+    1
+   ]
+  },
+  "_meta": {
+   "title": "Pass 1"
+  }
+ },
+ "7l": {
+  "class_type": "SamplerLCM",
+  "inputs": {
+   "s_noise": 0.95,
+   "s_noise_end": 0.95,
+   "noise_clip_std": 0
+  },
+  "_meta": {
+   "title": "Steps 3-6: re-noise (LCM) 0.95"
+  }
+ },
+ "7s2": {
+  "class_type": "ManualSigmas",
+  "inputs": {
+   "sigmas": "0.8875485062599182, 0.75, 0.5327739119529724, 0.23200887441635132, 0"
+  },
+  "_meta": {
+   "title": "Official grid, steps 3-6"
+  }
+ },
+ "7y": {
+  "class_type": "SamplerCustom",
+  "inputs": {
+   "model": [
+    "2",
+    0
+   ],
+   "add_noise": false,
+   "noise_seed": 42,
+   "cfg": 1,
+   "positive": [
+    "5",
+    0
+   ],
+   "negative": [
+    "6",
+    0
+   ],
+   "sampler": [
+    "7l",
+    0
+   ],
+   "sigmas": [
+    "7s2",
+    0
+   ],
+   "latent_image": [
+    "7x",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "Pass 2"
+  }
+ }
+}

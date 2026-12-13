@@ -24,7 +24,7 @@ import type {ServerConfig} from "./config";
 import {capabilityReadiness} from "../src/capabilities/readiness";
 import {fetchRepoAt, runtimeOf, runtimePython} from "./engine/install";
 import {engineRoot} from "./paths";
-import {installRequirements, ownPackFolder, ownPackProviding, ownPacks, placeOwnPack, rememberPackFolder} from "./engine/own-packs";
+import {installRequirements, noteRequirementsInstalled, ownPackFolder, ownPackProviding, ownPacks, placeOwnPack, rememberPackFolder} from "./engine/own-packs";
 import {forgetPending, readPending, writePending} from "./pending-install";
 import {relaunchWorker, workerProcess} from "./worker-restart";
 import {addSample, bytesPerSecond, type RateSample} from "./download-rate";
@@ -127,6 +127,14 @@ export async function comfyFolders(origin: string) {
 export function comfyPython(base: string) {
   return [path.join(base, "..", "python_embeded", "python.exe"), path.join(base, ".venv", "Scripts", "python.exe"), path.join(base, "venv", "Scripts", "python.exe"), path.join(base, ".venv", "bin", "python")]
     .find(candidate => existsSync(candidate));
+}
+
+/** The Python a running ComfyUI on this computer was started with, when none sits beside its folder (the HyperFlow
+    worker runs ComfyUI-H3's venv from its own folder; Install found no Python there and skipped a pack's packages). */
+export async function runningPython(origin: string) {
+  if (process.platform !== "win32") return undefined;
+  const found = await workerProcess(new URL(origin).port || "80").catch(() => undefined);
+  return found && /python[^\\/]*\.exe$/i.test(found.exe) ? found.exe : undefined;
 }
 
 /** How to install a node pack's Python packages for the ComfyUI in `base`: CreativeField's engine with uv (its venv
@@ -258,6 +266,7 @@ export async function installNodePack(item: InstallItem, customNodes: string, py
     if (requirements) {
       if (!tool) throw new Error(`Could not find ComfyUI's Python to install what ${item.name} needs.`);
       await installRequirements([requirements], tool);
+      await noteRequirementsInstalled(requirements);
     }
     /* App updates bring new pack files to this folder too (engine/routes.ts ownPackTargets). */
     await rememberPackFolder(customNodes, tool?.python);
@@ -377,7 +386,7 @@ export async function beginInstall(input: {capabilityId: string; workerId: strin
   return job;
 
   async function run() {
-    const python = comfyPython(folders.base!);
+    const python = comfyPython(folders.base!) ?? await runningPython(input.origin);
     let nodesAdded = false;
     for (const item of current.items) {
       if (signal.aborted) break;

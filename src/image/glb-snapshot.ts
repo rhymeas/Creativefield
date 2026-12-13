@@ -46,6 +46,18 @@ const inflight=new Map<string,Promise<string>>();
 let tail:Promise<unknown>=Promise.resolve();
 let renderer:WebGLRenderer|undefined;
 let canvas:HTMLCanvasElement|undefined;
+let idle:ReturnType<typeof setTimeout>|undefined;
+
+// Only the thumbnail queue owns this offscreen canvas. Never lose a visible viewer's context.
+function releaseWhenIdle(){
+  if(idle)clearTimeout(idle);
+  idle=setTimeout(()=>{
+    const previous=renderer;
+    renderer=canvas=idle=undefined;
+    previous?.dispose();
+    previous?.forceContextLoss();
+  },30_000);
+}
 
 type StoredThumb={key:string;blob:Blob;updatedAt:number};
 
@@ -182,6 +194,7 @@ export function getGlbSnapshot(url:string,cam?:OrbitCameraState,bg=DEFAULT_BG):P
       const buf=await loadGlbBytes(url);
       const gltf=await parseGlbScene(buf);
       const subject=gltf.scene;
+      if(idle)clearTimeout(idle);
       try{
         subject.traverse((node:Object3D)=>{
           const mesh=node as Mesh;
@@ -240,6 +253,7 @@ export function getGlbSnapshot(url:string,cam?:OrbitCameraState,bg=DEFAULT_BG):P
         void writeIdbThumb(key,blob);
         return blob;
       }finally{
+        releaseWhenIdle();
         disposeSceneObject(subject);
       }
     });

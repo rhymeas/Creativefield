@@ -27,6 +27,13 @@ const KEEP=24,KEEP_GUIDES=16,KEEP_MAPS=32;
 const pictures=new Map<string,{edges:Float32Array;lab?:Float32Array}>();
 const guides=new Map<string,Uint8ClampedArray>();
 const maps=new Map<string,PartMap>();
+/** The page refreshes the guide's LRU position on every reference, including cached masks. */
+function touchGuide(key:string|undefined){
+  if(!key)return;
+  const guide=guides.get(key);
+  if(guide){guides.delete(key);guides.set(key,guide);}
+  return guide;
+}
 const scope=self as unknown as {onmessage:((event:MessageEvent<PartWorkAsk>)=>void)|null;postMessage:(message:PartWorkAnswer)=>void};
 scope.onmessage=event=>{
   const ask=event.data;
@@ -53,7 +60,7 @@ scope.onmessage=event=>{
   }
   if(ask.kind==="bake"){
     try{
-      const guide=ask.guideKey?guides.get(ask.guideKey):ask.map.guide;
+      const guide=touchGuide(ask.guideKey)??ask.map.guide;
       const target=guide&&!ask.map.guide?{...ask.map,guide}:ask.map;
       maps.delete(ask.mapKey);maps.set(ask.mapKey,target);
       while(maps.size>KEEP_MAPS)maps.delete(maps.keys().next().value!);
@@ -114,11 +121,11 @@ scope.onmessage=event=>{
     return;
   }
   try{
+    const guide=touchGuide(ask.guideKey)??ask.map.guide;
     let target=ask.mapKey?maps.get(ask.mapKey):undefined;
     if(target){
       maps.delete(ask.mapKey!);maps.set(ask.mapKey!,target);
     }else{
-      const guide=ask.guideKey?guides.get(ask.guideKey):ask.map.guide;
       target=guide&&!ask.map.guide?{...ask.map,guide}:ask.map;
       if(ask.mapKey){
         maps.set(ask.mapKey,target);

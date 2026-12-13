@@ -319,24 +319,24 @@ else:
             grid.place_encoding(kept_enc, "cpu")
         grid.place_light(light, "cpu")
         comfy.model_management.unload_all_models()
-        comfy.model_management.soft_empty_cache()
         state["on_gpu"] = False
         gc.collect()
+        comfy.model_management.soft_empty_cache()
 
     def _run_with_oom_retry(fn):
-        try:
-            return fn()
-        except Exception as error:
-            if not _is_oom_error(error):
-                raise
-            logging.warning("CUDA/memory pressure during part-grid work (%s); offloading cache and retrying once", error)
-            _evict_to_cpu()
+        for attempt in range(2):
+            # A transfer can fail halfway. The idle sweep must see that ownership too.
+            state["on_gpu"] = True
             try:
                 return fn()
-            except Exception as retry_error:
-                if _is_oom_error(retry_error):
-                    raise BusyOrMemoryError("GPU memory is currently busy") from retry_error
-                raise
+            except Exception as error:
+                if not _is_oom_error(error):
+                    raise
+                logging.warning("Part-grid memory pressure on attempt %d (%s)", attempt + 1, str(error))
+            # Exit the exception handler before collecting. The traceback holds the failed
+            # call's frames and tensors. A second failure must release the cache as well.
+            _evict_to_cpu()
+        raise BusyOrMemoryError("GPU memory is currently busy")
 
     def read_parts(data, side, extra):
         try:
@@ -396,12 +396,12 @@ else:
                 return False
             state["used"] = time.time()
             m = model()
+            state["on_gpu"] = True
             if m not in comfy.model_management.loaded_models():
                 comfy.model_management.load_models_gpu([m], force_full_load=True)
             if not state["warm"]:
                 grid.CreativeFieldPartGrid().run(m, torch.zeros(1, 64, 64, 3), 4, 0)
                 state["warm"] = True
-            state["on_gpu"] = True
             return True
 
     def free_gb():
@@ -411,7 +411,10 @@ else:
             return float("inf")
 
     def rest_step():
-        loaded, on_gpu = state["model"] is not None, state["on_gpu"]
+        on_gpu = state["on_gpu"]
+        # A point query can put the saved encoding and light decoder back on the
+        # device long after the full model was released in keep-alive mode.
+        loaded = state["model"] is not None or on_gpu
         return grid.rest_step(
             time.time() - state["used"], loaded, on_gpu,
             free_gb() if loaded and on_gpu else float("inf"),

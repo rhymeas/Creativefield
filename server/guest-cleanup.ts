@@ -8,7 +8,7 @@ import path from "node:path";
 import type { Pool, PoolClient } from "pg";
 import { GUEST_DOMAIN } from "./auth";
 import { transaction } from "./db";
-import { forgetBrowserCloudKey } from "./cloud-keys";
+import { forgetBrowserCloudKey, forgetIdleKeys } from "./cloud-keys";
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const ACTIVE_RUN = ["pending","submitting","submission_unknown","queued","running","cancel_requested"];
@@ -68,6 +68,10 @@ export async function sweepIdleGuests(pool: Pool, storageRoot: string, idleHours
     try { if(await deleteGuest(pool, storageRoot, row.workspace_id, row.user_id))removed++; }
     catch (error) { console.error(`Guest cleanup skipped a workspace: ${(error as Error).message}`); }
   }
+  await forgetIdleKeys(Date.now()-idleHours*3600_000,async ids=>{
+    const result=await pool.query("SELECT DISTINCT workspace_id FROM runs WHERE workspace_id=ANY($1::uuid[]) AND state=ANY($2)",[ids,ACTIVE_RUN]);
+    return new Set<string>(result.rows.map(row=>row.workspace_id));
+  });
   return removed;
 }
 

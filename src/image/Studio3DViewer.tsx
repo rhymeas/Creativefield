@@ -303,7 +303,7 @@ export const Studio3DViewer=forwardRef<OrbitPreviewHandle,{
 
   useEffect(()=>{
     return()=>{
-      Object.values(altMats.current).forEach(m=>m.dispose());
+      disposeSceneObject(undefined,Object.values(altMats.current));
       altMats.current={};
     };
   },[]);

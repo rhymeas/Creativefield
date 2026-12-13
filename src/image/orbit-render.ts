@@ -25,6 +25,7 @@ import {
   type Object3D,
 } from "three";
 import {GLTFLoader} from "three/examples/jsm/loaders/GLTFLoader.js";
+import {disposeSceneObject} from "./glb-loader";
 import {orbitPosition} from "./true-angles";
 
 export type OrbitView={id:string;azimuth:number;elevation:number};
@@ -132,6 +133,7 @@ async function orbitStage(glbUrl:string,width:number,height:number,clay:boolean,
   let textured=false;
   subject.traverse(node=>{const material=(node as Mesh).material as MeshStandardMaterial|undefined;if((node as Mesh).isMesh&&material?.map)textured=true;});
   const clayMat=new MeshStandardMaterial({color:0xb8b8b8,roughness:0.85,metalness:0,side:DoubleSide});
+  const sourceMaterials=new Map(meshes.map(m=>[m,m.material]));
   if(clay||!textured)for(const mesh of meshes)mesh.material=clayMat;
 
   const originals=new Map<Mesh,Material|Material[]>(meshes.map(m=>[m,m.material]));
@@ -191,8 +193,19 @@ async function orbitStage(glbUrl:string,width:number,height:number,clay:boolean,
   };
 
   const canvas=document.createElement("canvas");
-  const renderer=new WebGLRenderer({canvas,antialias:true,preserveDrawingBuffer:true});
-  renderer.setSize(width,height,false);
+  let renderer:WebGLRenderer|undefined;
+  function dispose(){
+    for(const [mesh,material] of sourceMaterials)mesh.material=material;
+    disposeSceneObject(subject,[clayMat,depthMat,normalMat,edgeOccludeMat,lineMat]);
+    renderer?.dispose();
+  }
+  try{
+    renderer=new WebGLRenderer({canvas,antialias:true,preserveDrawingBuffer:true});
+    renderer.setSize(width,height,false);
+  }catch(error){
+    dispose();
+    throw error;
+  }
 
   return {
     canvas,
@@ -200,27 +213,9 @@ async function orbitStage(glbUrl:string,width:number,height:number,clay:boolean,
     shoot(azimuth:number,elevation:number){
       camera.position.set(...orbitPosition(azimuth,elevation,radius));
       camera.lookAt(0,0,0);
-      renderer.render(scene,camera);
+      renderer!.render(scene,camera);
     },
-    dispose(){
-      renderer.dispose();
-      clayMat.dispose();
-      depthMat.dispose();
-      normalMat.dispose();
-      edgeOccludeMat.dispose();
-      lineMat.dispose();
-      for(const l of edgeLines)l.geometry.dispose();
-      for(const mesh of meshes){
-        mesh.geometry.dispose();
-        const mat=originals.get(mesh);
-        for(const m of Array.isArray(mat)?mat:[mat]){
-          if(!m)continue;
-          const std=m as MeshStandardMaterial;
-          std.map?.dispose();
-          m.dispose();
-        }
-      }
-    },
+    dispose,
   };
 }
 

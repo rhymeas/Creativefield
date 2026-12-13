@@ -31,12 +31,15 @@ let queue:Promise<void>=Promise.resolve();
 const active=new Map<number,number>();
 let nextJob=0;
 
-/** Whether a background refine still holds this computer's graphics card (for the gpu lane). */
 /** The face refine a run gets: the model's manifest field, unless the run asked for none (control `refine_faces`
  *  false: a Quick upscale or menu upscale tile, whose detail the app transfers itself; refining it too overdrew the
- *  eyes and lips, user 2026-12-10). */
+ *  eyes and lips, user 2026-12-10).
+ *  H3 Image Lite intentionally omits faceRefine. The eye pass in face-eye-refine.ts can load the 32B text
+ *  encoder and a second H3 picture model after publication. Keep this opt-in until a Lite pass can reuse
+ *  its small reader and picture weights within the same VRAM budget. */
 export const faceRefineFor=(manifest:FaceRefineMode|undefined,controls:Record<string,unknown>|undefined):FaceRefineMode|undefined=>controls?.refine_faces===false?false:manifest;
 
+/** Whether a background refine still holds this computer's graphics card (for the gpu lane). */
 export function faceRefineHolding(now=Date.now()):boolean{
   for(const [job,since] of active){if(now-since<FACE_REFINE_HOLD_MS)return true;active.delete(job);}
   return false;

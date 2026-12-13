@@ -33,6 +33,7 @@ Only torch, safetensors, transformers and ComfyUI's own code; no network access.
 """
 import logging
 import os
+import sys
 
 import torch
 from torch import nn
@@ -180,24 +181,31 @@ def predict_rows(name: str, prompt: str) -> torch.Tensor:
     ids = tok(TEMPLATE.format(prompt), return_tensors="pt", add_special_tokens=False)["input_ids"]
     # The word table (0.6 GB) stays where it is: one lookup per prompt, then the vectors go to the card.
     table = model.get_input_embeddings()
-    for child in model.children():
-        if child is not table:
-            child.to(device)
-    adapter.to(device)
+    offload = comfy.model_management.unet_offload_device()
     try:
+        # Inside the try: if the card runs out of memory halfway through the move, the finally still takes the
+        # layers that already moved back off it (the reader stays in _CACHE, so they would otherwise stay on the card).
+        for child in model.children():
+            if child is not table:
+                child.to(device)
+        adapter.to(device)
         embeds = table(ids.to(table.weight.device)).to(device)
         with torch.autocast(device.type, dtype=torch.bfloat16):
             hs = model(inputs_embeds=embeds, attention_mask=torch.ones(ids.shape, dtype=torch.long, device=device),
                        output_hidden_states=True).hidden_states
             feats = torch.stack([hs[j + 1] for j in layers], 2)
             rows = adapter(feats).float()[0]
-        rows = rows * sd.to(device) + mu.to(device)
+        rows = (rows * sd.to(device) + mu.to(device)).cpu()
+        del embeds, hs, feats
     finally:
-        offload = comfy.model_management.unet_offload_device()
-        model.to(offload)
-        adapter.to(offload)
+        for part in (model, adapter):
+            try:
+                part.to(offload)
+            except Exception:
+                _CACHE.pop(name, None)
+                logging.exception("Slim reader offload failed, discarding the cached reader")
         comfy.model_management.soft_empty_cache()
-    return rows.cpu()
+    return rows
 
 
 class CreativeFieldIdeogramSlimText:
@@ -267,6 +275,49 @@ class CreativeFieldSlimH3Image:
         return (comfy.sd.load_diffusion_model(dest),)
 
 
+class CreativeFieldSlimFibo2:
+    """Loads Fibo 2.0 Edit Turbo's picture network with 4-bit weights, built once from the int8 file next to it. The int8 file stays: it is the source, and the way back is to load it with UNETLoader again."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        names = [n for n in folder_paths.get_filename_list("diffusion_models") if "fibo2" in n.lower() and n.lower().endswith("int8_convrot.safetensors")]
+        return {"required": {"unet_name": (names or ["fibo2_edit_turbo_int8_convrot.safetensors"],
+                                           {"tooltip": "Fibo 2.0's int8 picture network; the 4-bit copy is made beside it once."})}}
+
+    RETURN_TYPES = ("MODEL",)
+    FUNCTION = "load"
+    CATEGORY = "CreativeField"
+    DESCRIPTION = "Fibo 2.0 picture network at 4 bits (4.9 GB instead of 8.4 GB), made from the int8 file on first use."
+
+    def load(self, unet_name):
+        src = folder_paths.get_full_path_or_raise("diffusion_models", unet_name)
+        dest = slim_copy(src, "_cf_w4a8.safetensors", lambda s, d: convert_picture_network(s, d, "fibo_w4a8"))
+        return (comfy.sd.load_diffusion_model(dest),)
+
+
+class CreativeFieldSlimFiboText:
+    """Loads Fibo 2.0's Qwen3-VL-4B text model with 4-bit weights, built once from the int8 file next to it. Use it where the graph had CLIPLoader with type fibo2 for the text model. Not for the 8B prompt writer:
+    it writes its scene text one token at a time, and 4-bit layers unpack every weight on each call, so it ran at about
+    4 tokens/s instead of about 20 (canvas, 2026-12-13); the writer keeps CLIPLoader and its int8 file."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        names = [n for n in folder_paths.get_filename_list("text_encoders") if n.lower().startswith("qwen3vl_") and n.lower().endswith("int8_convrot.safetensors")]
+        return {"required": {"clip_name": (names or ["qwen3vl_4b_int8_convrot.safetensors"],
+                                           {"tooltip": "The int8 Qwen3-VL file; the 4-bit copy is made beside it once."})}}
+
+    RETURN_TYPES = ("CLIP",)
+    FUNCTION = "load"
+    CATEGORY = "CreativeField"
+    DESCRIPTION = "Fibo 2.0 text model at 4 bits (3.3 GB instead of 4.9 GB), made from the int8 file on first use."
+
+    def load(self, clip_name):
+        src = folder_paths.get_full_path_or_raise("text_encoders", clip_name)
+        dest = slim_copy(src, "_cf_w4a8.safetensors", convert_text_model)
+        return (comfy.sd.load_clip(ckpt_paths=[dest], embedding_directory=folder_paths.get_folder_paths("embeddings"),
+                                   clip_type=comfy.sd.CLIPType.FIBO2),)
+
+
 def slim_copy(src: str, suffix: str, build) -> str:
     """The smaller copy beside an int8 file, built once (and again when the int8 file is newer)."""
     dest = os.path.join(os.path.dirname(src), os.path.splitext(os.path.basename(src))[0] + suffix)
@@ -305,13 +356,199 @@ class CreativeFieldIdeogramLightText(CreativeFieldIdeogramSlimTextEncoder):
     DEPRECATED = True
 
 
+H3_READER_FOLDER = "h3_reader"
+if "h3_reader" not in folder_paths.folder_names_and_paths:
+    folder_paths.folder_names_and_paths["h3_reader"] = ([os.path.join(folder_paths.models_dir, H3_READER_FOLDER)], set())
+
+
+class H3RowsAdapter(nn.Module):
+    """The H3 reader's adapter (ideogram-lab experiments/h3/h3_reader.py): per-tap LayerNorm, concat, Linear, a few
+    pre-norm transformer layers, MLP head to the 5120-wide H3 conditioning."""
+
+    def __init__(self, k: int, src: int, width: int, xf: int, out: int) -> None:
+        super().__init__()
+        self.ln = nn.ModuleList(nn.LayerNorm(src) for _ in range(k))
+        self.inp = nn.Linear(k * src, width)
+        self.layers = nn.ModuleList([nn.TransformerEncoderLayer(width, 16, 4 * width, batch_first=True,
+                                                                norm_first=True, activation="gelu",
+                                                                dropout=0.0) for _ in range(xf)])
+        self.norm = nn.LayerNorm(width)
+        self.head = nn.Sequential(nn.Linear(width, 2 * width), nn.GELU(), nn.Linear(2 * width, out))
+
+    def forward(self, hs, mask):
+        x = torch.cat([ln(h.float()) for ln, h in zip(self.ln, hs)], dim=-1)
+        x = self.inp(x)
+        for layer in self.layers:
+            x = layer(x, src_key_padding_mask=~mask.bool())
+        return self.head(self.norm(x))
+
+
+_H3_READER: dict[str, tuple] = {}
+
+
+def load_h3_reader(name: str):
+    """models/h3_reader/<name>/ holds adapter.safetensors (metadata: student, taps, width, xf) and the student in
+    Hugging Face layout, stored at nf4 when it was quantised once (2.9 GB) or bf16 (8.7 GB)."""
+    if name in _H3_READER:
+        return _H3_READER[name]
+    import json
+    from safetensors import safe_open
+    from safetensors.torch import load_file
+    from transformers import AutoProcessor, Qwen3VLForConditionalGeneration
+
+    folder = os.path.dirname(folder_paths.get_full_path_or_raise(H3_READER_FOLDER, os.path.join(name, "adapter.safetensors")))
+    with safe_open(os.path.join(folder, "adapter.safetensors"), "pt") as s:
+        meta = s.metadata() or {}
+    blob = load_file(os.path.join(folder, "adapter.safetensors"))
+    # The student beside the adapter wins: the stored path is where it was trained (a lab folder that may be gone).
+    beside = os.path.join(folder, "student")
+    student = beside if os.path.isdir(beside) else meta.get("student") or beside
+    device = comfy.model_management.get_torch_device()
+    config_file = os.path.join(student, "config.json")
+    stored_quantised = False
+    if os.path.isfile(config_file):
+        with open(config_file, encoding="utf-8") as config:
+            stored_quantised = "quantization_config" in json.load(config)
+    try:
+        from transformers import BitsAndBytesConfig
+        qcfg = None if stored_quantised else BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
+                                                               bnb_4bit_compute_dtype=torch.bfloat16,
+                                                               bnb_4bit_use_double_quant=True)
+        model = Qwen3VLForConditionalGeneration.from_pretrained(student, quantization_config=qcfg, dtype=torch.bfloat16,
+                                                                device_map={"": device}, use_kernels=False).eval()
+    except (MemoryError, torch.cuda.OutOfMemoryError):
+        # A larger fallback while the failed load is still referenced only compounds an OOM.
+        raise
+    except Exception as e:   # no bitsandbytes: bf16 student (8.7 GB)
+        logging.warning("CreativeField H3 reader: bf16 student (%s)", e)
+        model = None
+    if model is None:
+        model = Qwen3VLForConditionalGeneration.from_pretrained(student, dtype=torch.bfloat16,
+                                                                use_kernels=False).eval().to(device)
+    for p in model.parameters():
+        p.requires_grad_(False)
+    tok = AutoProcessor.from_pretrained(student).tokenizer
+    taps = [int(x) for x in (meta.get("taps") or "8").split(",")]
+    n_taps = taps[0] if len(taps) == 1 else len(taps)   # the adapter stores the tap count
+    width, xf = int(meta.get("width", 2048)), int(meta.get("xf", 2))
+    cfg = model.config.text_config
+    taps = [round(i * (cfg.num_hidden_layers - 1) / (n_taps - 1)) for i in range(n_taps)]
+    adapter = H3RowsAdapter(len(taps), cfg.hidden_size, width, xf, 5120).eval().requires_grad_(False)
+    adapter.load_state_dict({k[len("adapter."):]: v for k, v in blob.items() if k.startswith("adapter.")})
+    adapter.to(device)
+    _H3_READER.clear()
+    _H3_READER[name] = (tok, model, adapter, blob["mu"].to(device), blob["sd"].to(device), taps)
+    logging.info("CreativeField H3 reader: %s (student %s, %d taps)", name, student, len(taps))
+    return _H3_READER[name]
+
+
+def h3_reader_files(name: str) -> list[str]:
+    """Size and date of the reader's files: a retrained reader under the same name is a new cache key."""
+    folder = os.path.dirname(folder_paths.get_full_path_or_raise(H3_READER_FOLDER, os.path.join(name, "adapter.safetensors")))
+    stamps = []
+    for root, _, files in os.walk(folder):
+        for file in sorted(files):
+            if file.endswith((".safetensors", ".json")):
+                stat = os.stat(os.path.join(root, file))
+                stamps.append(f"{os.path.relpath(os.path.join(root, file), folder)}|{stat.st_size}|{int(stat.st_mtime)}")
+    return sorted(stamps)
+
+
+def free_h3_reader(step=None) -> None:
+    """Moves the reader off the graphics card: it is loaded again (about 3 GB) only for a prompt not in the cache."""
+    if not _H3_READER:
+        return
+    try:
+        nbytes = sum(p.numel() * p.element_size() for entry in _H3_READER.values() for part in entry[1:3] for p in part.parameters())
+    finally:
+        _H3_READER.clear()
+        comfy.model_management.soft_empty_cache()
+    if step:
+        step.note_text_model_done(nbytes)
+
+
+def h3_readers() -> list[str]:
+    out = []
+    for root in folder_paths.get_folder_paths(H3_READER_FOLDER):
+        if os.path.isdir(root):
+            out += [d for d in sorted(os.listdir(root)) if os.path.isfile(os.path.join(root, d, "adapter.safetensors"))]
+    return out or ["(none installed)"]
+
+
+class CreativeFieldSlimH3Text:
+    """MiniMax H3 Image with the trained small reader in place of the 27 GB text model (text prompts only).
+
+    The reader predicts the rows the picture network reads and hands them over as the conditioning; the picture network
+    runs its own condition_proj + token_refiner on them, unchanged, so the rest of the graph is the app's own graph."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"prompt": ("STRING", {"multiline": True, "default": ""}),
+                             "width": ("INT", {"default": 2048, "min": 256, "max": 8192, "step": 32}),
+                             "height": ("INT", {"default": 2048, "min": 256, "max": 8192, "step": 32})},
+                "optional": {"reader": (h3_readers(),)}}
+
+    RETURN_TYPES = ("CONDITIONING", "LATENT")
+    RETURN_NAMES = ("positive", "latent")
+    FUNCTION = "run"
+    CATEGORY = "CreativeField/Slim"
+    DESCRIPTION = "MiniMax H3 Image through the trained 4B text reader, %d GB instead of 27" % 3
+
+    @torch.no_grad()
+    def run(self, prompt, width, height, reader=None):
+        name = reader or h3_readers()[0]
+
+        def read():
+            tok, model, adapter, mu, sd, taps = load_h3_reader(name)
+            device = comfy.model_management.get_torch_device()
+            enc = tok(prompt, return_tensors="pt", truncation=True, max_length=1024)
+            ids, mask = enc["input_ids"].to(device), enc["attention_mask"].to(device)
+            out = model.model.language_model(input_ids=ids, attention_mask=mask, output_hidden_states=True, use_cache=False)
+            return (adapter([out.hidden_states[i] for i in taps], mask) * sd + mu).to(torch.float32).cpu()
+
+        # The text step (scripts/text-step,): the same prompt comes from the prompt cache, and the reader
+        # leaves the graphics card as soon as it has read, so the picture network has the room.
+        step = sys.modules.get("creativefield_text_step")
+        try:
+            rows = step.cached(["h3_reader", h3_reader_files(name), prompt], read) if step else read()
+        finally:   # also after an error (out of memory): the reader never stays on the card
+            free_h3_reader(step)
+        cond = [[rows, {"minimax_token_tags": torch.ones(rows.shape[1], dtype=torch.long)}]]
+        latent = torch.zeros([1, 24, 1, height // 16, width // 16], device=comfy.model_management.intermediate_device())
+        return (cond, {"samples": latent})
+
+
 NODE_CLASS_MAPPINGS = {"CreativeFieldIdeogramSlimText": CreativeFieldIdeogramSlimText,
                        "CreativeFieldIdeogramSlimModel": CreativeFieldIdeogramSlimModel,
                        "CreativeFieldIdeogramSlimTextEncoder": CreativeFieldIdeogramSlimTextEncoder,
                        "CreativeFieldIdeogramLightText": CreativeFieldIdeogramLightText,
-                       "CreativeFieldSlimH3Image": CreativeFieldSlimH3Image}
+                       "CreativeFieldSlimH3Image": CreativeFieldSlimH3Image,
+                       "CreativeFieldSlimH3Text": CreativeFieldSlimH3Text,
+                       "CreativeFieldSlimFibo2": CreativeFieldSlimFibo2,
+                       "CreativeFieldSlimFiboText": CreativeFieldSlimFiboText}
+
+
+def _reads_3bit() -> bool:
+    """The Lite workflow's picture network is stored at 3 bits (w3a8_int8), which ComfyUI reads from 0.48 on (comfy_kitchen
+    0.2.43). On an older ComfyUI the reader is not offered, so the app does not count that worker as ready for Lite (seen
+    2026-12-13: the H3 worker on 0.45.1 listed the node and failed loading the network with KeyError 'w3a8_int8')."""
+    try:
+        from comfy.quant_ops import QUANT_ALGOS
+        return "w3a8_int8" in QUANT_ALGOS
+    except Exception:
+        return False
+
+
+if not _reads_3bit():
+    NODE_CLASS_MAPPINGS.pop("CreativeFieldSlimH3Text")
+
+
 NODE_DISPLAY_NAME_MAPPINGS = {"CreativeFieldIdeogramSlimText": "CreativeField Ideogram small reader (older)",
                               "CreativeFieldIdeogramSlimModel": "CreativeField Slim: Ideogram picture network (3 bit)",
                               "CreativeFieldIdeogramSlimTextEncoder": "CreativeField Slim: Ideogram text model (4 bit)",
                               "CreativeFieldIdeogramLightText": "CreativeField Slim: Ideogram text model (old name)",
-                              "CreativeFieldSlimH3Image": "CreativeField Slim: MiniMax H3 Image picture network (4 bit)"}
+                              "CreativeFieldSlimH3Image": "CreativeField Slim: MiniMax H3 Image picture network (4 bit)",
+                              "CreativeFieldSlimH3Text": "CreativeField Slim: MiniMax H3 Image text reader (4 bit)",
+                              "CreativeFieldSlimFibo2": "CreativeField Slim: Fibo 2.0 picture network (4 bit)",
+                              "CreativeFieldSlimFiboText": "CreativeField Slim: Fibo 2.0 text model (4 bit)"}
+

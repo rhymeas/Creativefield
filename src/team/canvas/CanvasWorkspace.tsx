@@ -28,6 +28,10 @@ export function boardLinkState(listed:boolean,error:string,open?:BoardRecord,own
   return listed?"missing":"opening";
 }
 
+/** The list with a board just made on top, so its link opens it at once instead of "This board is not here"
+ *  until the list is fetched again. */
+export const withNewBoard=(list:BoardRecord[],made:BoardRecord)=>[made,...list.filter(item=>item.id!==made.id)];
+
 export function CanvasWorkspace({workspace,call,canEdit,authorized,projects,project,onProject,onNewProject,boardId,catalogue,models,workers}:Props){
   const [boards,setBoards]=useState<BoardRecord[]>([]),[listed,setListed]=useState(false),[error,setError]=useState(""),[busy,setBusy]=useState(false);
   /* Projects fold like Simple mode's: the current one opens; clicking the current one again folds it (user 2026-12-02). */
@@ -46,7 +50,7 @@ export function CanvasWorkspace({workspace,call,canEdit,authorized,projects,proj
   }
   async function newBoard(projectId:string){
     if(busy)return;setBusy(true);setError("");
-    try{const count=boards.filter(item=>item.project_id===projectId).length;const made=await createBoard(call,workspace.id,projectId,`Board ${count+1}`);location.hash=`canvas/${made.id}`;}
+    try{const count=boards.filter(item=>item.project_id===projectId).length;const made=await createBoard(call,workspace.id,projectId,`Board ${count+1}`);setBoards(list=>withNewBoard(list,made));location.hash=`canvas/${made.id}`;}
     catch(e){setError((e as Error).message);}finally{setBusy(false);}
   }
 

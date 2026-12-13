@@ -44,6 +44,7 @@ import {copyFile, mkdir, readFile, stat, writeFile} from "node:fs/promises";
 import {dirname, isAbsolute, join} from "node:path";
 import {promisify} from "node:util";
 import sharp from "sharp";
+import {lastGeometryEvidence} from "./geometry-evidence";
 import type {
   AnalysisParams,
   AnalysisShot,
@@ -893,8 +894,7 @@ export async function runGeometryBatch(input: GeometryBatchInput): Promise<Geome
   }
 }
 
-/** Per-cache evidence for the verification script / route diagnostics (not part of the contract). */
-export const lastGeometryEvidence = new Map<string, Array<{shotIndex: number; evidence: GeometryEvidence}>>();
+export {lastGeometryEvidence};
 
 /** Read one MoGe attempt's GLB, fit the floor, apply the plausibility gate, fit the lens. */
 async function evaluateMogeAttempt(client: ComfyAnalysisClient, _entry: PreparedShot, attempt: Attempt, waitError?: string): Promise<AttemptResult> {

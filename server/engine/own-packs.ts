@@ -22,11 +22,14 @@ import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {promisify} from "node:util";
 import {loadEngineManifest, type EngineManifest} from "./manifest";
-import {homePath} from "../paths";
+import {engineRoot, homePath} from "../paths";
 
 export type OwnPack = EngineManifest["ownNodes"][number];
 export type PlaceResult = "placed" | "current" | "kept";
 export const STAMP_FILE = ".creativefield-pack.json";
+/** `requirements`: the hash of the requirements.txt installed into this ComfyUI's Python, set only after that install
+    succeeded (noteRequirementsInstalled). A copy placed where no Python was known keeps the older hash, so the next
+    Install still installs them (seen 2026-12-13: an app-start update marked bitsandbytes as installed; it was not). */
 type Stamp = {pack: string; source: string; sha256: string; requirements?: string};
 
 /** The app's own folder (scripts/ lives there in a checkout and in the installed app). */
@@ -72,6 +75,14 @@ export function packHash(source: string): string {
 }
 
 const requirementsText = (folder: string) => { try { return readFileSync(path.join(folder, "requirements.txt"), "utf8").replace(/\r\n/g, "\n").trim(); } catch { return undefined; } };
+const textHash = (text: string) => createHash("sha256").update(text).digest("hex");
+
+/** Records in the pack's stamp that its requirements.txt (`file`, inside the placed pack) is installed. */
+export async function noteRequirementsInstalled(file: string) {
+  const target = path.dirname(file), stamp = readStamp(target), text = requirementsText(target);
+  if (!stamp || !text) return;
+  await writeFile(path.join(target, STAMP_FILE), `${JSON.stringify({...stamp, requirements: textHash(text)} satisfies Stamp, null, 2)}\n`);
+}
 
 export function readStamp(target: string): Stamp | undefined {
   try { const stamp = JSON.parse(readFileSync(path.join(target, STAMP_FILE), "utf8")) as Stamp; return typeof stamp?.sha256 === "string" ? stamp : undefined; }
@@ -102,7 +113,9 @@ export async function placeOwnPack(pack: OwnPack, customNodes: string, {root = a
   if (!existsSync(path.join(source, "__init__.py"))) throw new Error(`The app is missing its ${pack.name} add-on (${pack.path}). Reinstall CreativeField.`);
   if (isLink(target)) { log(`own pack ${pack.name}: linked by hand, left as it is`); return {result: "kept"}; }
   const sha256 = packHash(source), stamp = existsSync(target) ? readStamp(target) : undefined;
-  if (stamp?.sha256 === sha256) return {result: "current"};
+  const requirements = requirementsText(source);
+  const pending = () => requirements && stamp?.requirements !== textHash(requirements) ? path.join(target, "requirements.txt") : undefined;
+  if (stamp?.sha256 === sha256) return {result: "current", requirements: pending()};
   if (existsSync(target) && !stamp && !replaceUnstamped) { log(`own pack ${pack.name}: a copy not placed by the app, left as it is`); return {result: "kept"}; }
   /* ComfyUI skips folders ending in .disabled: a swap that stops half way never leaves a second copy it would load.
      The old folder is moved aside first (a move fails whole while a running ComfyUI or helper holds it), never
@@ -112,8 +125,7 @@ export async function placeOwnPack(pack: OwnPack, customNodes: string, {root = a
   await removeFolder(aside).catch(() => undefined);
   await mkdir(fresh, {recursive: true});
   for (const rel of packFiles(source)) await cp(path.join(source, rel), path.join(fresh, rel), {force: true});
-  const requirements = requirementsText(source);
-  await writeFile(path.join(fresh, STAMP_FILE), `${JSON.stringify({pack: pack.name, source: pack.path, sha256, ...(requirements ? {requirements: createHash("sha256").update(requirements).digest("hex")} : {})} satisfies Stamp, null, 2)}\n`);
+  await writeFile(path.join(fresh, STAMP_FILE), `${JSON.stringify({pack: pack.name, source: pack.path, sha256, ...(stamp?.requirements ? {requirements: stamp.requirements} : {})} satisfies Stamp, null, 2)}\n`);
   if (existsSync(target)) {
     try { await renameWhenFree(target, aside); }
     catch (error) {
@@ -124,9 +136,8 @@ export async function placeOwnPack(pack: OwnPack, customNodes: string, {root = a
   await renameWhenFree(fresh, target);
   await removeFolder(aside).catch(error => log(`own pack ${pack.name}: the old copy stays in ${aside} for now (${(error as Error).message})`));
   log(`own pack ${pack.name}: ${stamp ? "updated" : "placed"}`);
-  /* Requirements only when they are new or changed: an update that touched only code installs nothing. */
-  const needsRequirements = requirements && (!stamp || stamp.requirements !== createHash("sha256").update(requirements).digest("hex"));
-  return {result: "placed", requirements: needsRequirements ? path.join(target, "requirements.txt") : undefined};
+  /* Requirements only when they are new, changed or never installed: an update that touched only code installs nothing. */
+  return {result: "placed", requirements: pending()};
 }
 
 /** Places every pack in `packs`; returns the requirements files that still need installing. */
@@ -148,7 +159,16 @@ export async function installRequirements(files: string[], python: {python: stri
   if (!files.length) return;
   const args = files.flatMap(file => ["-r", file]);
   if (python.uv) await run(python.uv, ["pip", "install", "--python", python.python, ...args, ...(python.constraints && existsSync(python.constraints) ? ["-c", python.constraints] : [])], {env: python.env ?? process.env, timeout: 20 * 60_000, maxBuffer: 1 << 26, windowsHide: true});
-  else await run(python.python, ["-s", "-m", "pip", "install", ...args], {timeout: 20 * 60_000, maxBuffer: 1 << 26, windowsHide: true});
+  else {
+    /* A venv made with uv has no pip (the HyperFlow worker's ComfyUI-H3 venv): uv installs into it instead. */
+    const pip = await run(python.python, ["-s", "-m", "pip", "--version"], {timeout: 60_000, windowsHide: true}).then(() => true, () => false);
+    if (pip) await run(python.python, ["-s", "-m", "pip", "install", ...args], {timeout: 20 * 60_000, maxBuffer: 1 << 26, windowsHide: true});
+    else {
+      const appUv = path.join(engineRoot(), "tools", process.platform === "win32" ? "uv.exe" : "uv");
+      await run(existsSync(appUv) ? appUv : "uv", ["pip", "install", "--python", python.python, ...args], {timeout: 20 * 60_000, maxBuffer: 1 << 26, windowsHide: true})
+        .catch(error => { throw new Error((error as NodeJS.ErrnoException).code === "ENOENT" ? `This ComfyUI's Python has neither pip nor uv to install packages with (${python.python}).` : (error as Error).message); });
+    }
+  }
 }
 
 export type SyncTarget = {customNodes: string; python?: {python: string; uv?: string; env?: NodeJS.ProcessEnv; constraints?: string};
@@ -160,10 +180,13 @@ export async function syncOwnPacks(targets: SyncTarget[], {packs = ownPacks(), r
   for (const target of targets) {
     if (!existsSync(target.customNodes)) continue;
     try {
-      const chosen = target.engine ? packs : packs.filter(pack => readStamp(path.join(target.customNodes, pack.name)));
+      const chosen = target.engine ? packs : packs.filter(pack => pack.everywhere || readStamp(path.join(target.customNodes, pack.name)));
       const {placed, requirements} = await placeOwnPacks(chosen, target.customNodes, {root, log, replaceUnstamped: target.engine});
       if (placed.length) log(`own packs in ${target.customNodes}: ${placed.join(", ")}; they load at the next ComfyUI start`);
-      if (requirements.length && target.python) await installRequirements(requirements, target.python);
+      if (requirements.length && target.python) {
+        await installRequirements(requirements, target.python);
+        for (const file of requirements) await noteRequirementsInstalled(file);
+      }
     } catch (error) { log(`own packs in ${target.customNodes}: ${(error as Error).message}`); }
   }
 }

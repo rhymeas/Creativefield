@@ -3,7 +3,8 @@
  *  pointer rests) and letting go changes only that part. The edit is filed under the chat, so it is the next turn.
  *  The same code as the canvas's material drop (canvas/material-drop.ts); here without Tab levels (the smallest part).
  *  The edit is stitched back with the part's mask as a guide, like the canvas, before its turn shows (finishDrop). */
-import {useRef,useState,type DragEvent,type ReactNode} from "react";
+import {useEffect,useRef,useState,type DragEvent,type ReactNode} from "react";
+import {BoundedCache} from "../../bounded-cache";
 import {WorkbenchMaskOverlay} from "../../ds";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {assetThumbUrl,assetUrl,type Call,type Worker} from "../api";
@@ -14,7 +15,7 @@ import {askAgainLater,bakeParts,bakedPartsOf,dropRoute,partMaskReady,partMaskUrl
 import {hoverLevels,isWholeLevel} from "../canvas/useMaterialDrop";
 import {finishDrop} from "../canvas/drop-resume";
 
-const reads=new Map<string,Promise<PartMap|undefined>>();
+const reads=new BoundedCache<string,Promise<PartMap|undefined>>(8);
 const assetOf=(event:DragEvent)=>{try{const data=JSON.parse(event.dataTransfer.getData("application/json")||"null");return data?.type==="asset"&&typeof data.value==="string"?data.value as string:undefined;}catch{return undefined;}};
 
 export function MaterialDropTarget({assetId,children,call,workspaceId,projectId,threadId,ready,workers,onSent,onStitching,onError}:{
@@ -27,8 +28,24 @@ export function MaterialDropTarget({assetId,children,call,workspaceId,projectId,
   /* A picture's edges arrive once (part-edges.ts): the lit part is worked out again then. */
   const [,setEdgesRead]=useState(0);
   const timer=useRef<ReturnType<typeof setTimeout>>(),box=useRef<HTMLDivElement>(null),asked=useRef<PointerSpot|null>(null);
+  const lit=useRef<string>();
+  useEffect(()=>()=>{clearTimeout(timer.current);asked.current=null;lit.current=undefined;},[assetId,workspaceId,can]);
   if(!can)return <>{children}</>;
-  const read=()=>{let made=reads.get(assetId);if(!made){made=readParts(context,assetId).then(map=>{if(map?.count)void bakeParts(workspaceId,assetId,map).then(()=>setEdgesRead(n=>n+1));return map;}).catch(()=>undefined);reads.set(assetId,made);}return made;};
+  const read=()=>{
+    const key=workspaceId+"/"+assetId;
+    const existing=reads.get(key);
+    if(existing)return existing;
+    const made=readParts(context,assetId).then(map=>{
+      if(map?.count)void bakeParts(workspaceId,assetId,map).then(()=>setEdgesRead(n=>n+1),()=>{});
+      return map;
+    }).catch(()=>undefined);
+    reads.set(key,made);
+    // Drag-over fires every few milliseconds. Match Canvas's cooldown before a failed read retries.
+    void made.then(map=>{
+      if(!map)setTimeout(()=>{if(reads.get(key)===made)reads.delete(key);},20_000);
+    });
+    return made;
+  };
   const at=(event:DragEvent)=>{const r=box.current!.getBoundingClientRect();return {u:(event.clientX-r.left)/r.width,v:(event.clientY-r.top)/r.height};};
   const over=(event:DragEvent)=>{
     if(!event.dataTransfer.types.includes("Files")&&!event.dataTransfer.types.includes("application/json"))return;
@@ -39,7 +56,11 @@ export function MaterialDropTarget({assetId,children,call,workspaceId,projectId,
     /* Resting (dragover repeats about every 50 ms): keep the question already asked and its answer. */
     if(restingAt(asked.current,{target:assetId,u,v}))return;
     const spot={target:assetId,u,v};clearTimeout(timer.current);asked.current=spot;
-    timer.current=setTimeout(()=>void readPoint(context,assetId,u,v).then(point=>{if(!point){askAgainLater(asked,spot);return;}if(point.count)setHover(h=>h&&{...h,point});}),35);
+    timer.current=setTimeout(()=>void readPoint(context,assetId,u,v).then(point=>{
+      if(asked.current!==spot)return;
+      if(!point){askAgainLater(asked,spot);return;}
+      if(point.count)setHover(h=>h&&{...h,point});
+    }),35);
   };
   const drop=async(event:DragEvent)=>{
     event.preventDefault();clearTimeout(timer.current);asked.current=null;
@@ -63,14 +84,13 @@ export function MaterialDropTarget({assetId,children,call,workspaceId,projectId,
   };
   const map=hover?.point&&partsAt(hover.point,hover.u,hover.v,0).includes(0)?hover.point:hover?.map,list=hover&&map?hoverLevels(partsAt(map,hover.u,hover.v)):[];
   /* Lit masks are pre-baked once per picture for < 0.1 ms lookup; the last one stays lit until the next arrives. */
-  const lit=useRef<string>();
   const baked=bakedPartsOf(assetId);
   const bakedPart=hover&&hover.map&&!hover.point&&baked?bakedPartIndexAt(hover.map,baked,hover.u,hover.v):undefined;
   const part=bakedPart??(map&&list.length?list[firstLevelNow(assetThumbUrl(workspaceId,assetId),map,list,()=>setEdgesRead(n=>n+1))??0]:undefined);
   const maskSrc=bakedPart!==undefined&&hover?.map
     ?(lit.current=baked!.masks[bakedPart]??partMaskUrl(assetId,hover.map,bakedPart,()=>setEdgesRead(n=>n+1))??lit.current)
     :(hover&&map&&part!==undefined?(lit.current=partMaskUrl(`${assetId}@${hover.point===map?`${hover.u.toFixed(3)},${hover.v.toFixed(3)}`:"grid"}`,map,part,()=>setEdgesRead(n=>n+1))??lit.current):undefined);
-  return <div ref={box} className="cf-simple__drop" onDragOver={over} onDragLeave={event=>{if(!box.current?.contains(event.relatedTarget as Node)){setHover(null);asked.current=null;}}} onDrop={event=>void drop(event)}>
+  return <div ref={box} className="cf-simple__drop" onDragOver={over} onDragLeave={event=>{if(!box.current?.contains(event.relatedTarget as Node)){clearTimeout(timer.current);setHover(null);asked.current=null;}}} onDrop={event=>void drop(event)}>
     {children}
     {hover&&(map&&part!==undefined?<WorkbenchMaskOverlay mask={lit.current=maskSrc??lit.current} at={{x:hover.u,y:hover.v}} label="Drop on this part"/>
       :<WorkbenchMaskOverlay pending stage={{text:"Analyzing image"}}/>)}

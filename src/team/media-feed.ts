@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useMemo,useState} from "react";
 import type {CapabilityManifestV2} from "../capabilities/types";
 import {isEffectClips} from "../capabilities/tasks";
 import {VIDEO_REFRAME_ID} from "../capabilities/video-reframe";
@@ -77,34 +77,53 @@ export function feedScope(catalogue:CapabilityManifestV2[],kind:FeedKind,current
 export type FeedFilm={id:string;assetId:string|null;state:string;createdAt:string;board:string};
 type Board={id:string;name:string;project_id:string};
 type Still={child_run_id?:string|null};
-const finished=new Map<string,string[]>(); // render id -> its shots' run ids, kept once the render is done
+type StoryboardFeed={hidden:Set<string>;films:FeedFilm[]};
 
 /** Storyboards and keyframe animations add only their finished film to the video feed; the runs of their single
  * shots and frames are hidden from both feeds. Read every 10 s while open. */
 export function useStoryboardFeed(call:Call,workspaceId:string,projectId:string,authorized:boolean,enabled:boolean,version:number){
-  const [state,setState]=useState<{hidden:Set<string>;films:FeedFilm[]}>({hidden:new Set(),films:[]});
-  const alive=useRef(true);
-  useEffect(()=>{alive.current=true;if(!authorized||!enabled)return;let timer:ReturnType<typeof setTimeout>;
+  const [state,setState]=useState<StoryboardFeed>({hidden:new Set(),films:[]});
+  const finished=useMemo(()=>new Map<string,string[]>(),[workspaceId,projectId,authorized,enabled]);
+  useEffect(()=>{
+    if(!authorized||!enabled)return;
+    return watchStoryboardFeed(call,workspaceId,projectId,finished,({hidden,films})=>{
+      setState(old=>old.hidden.size===hidden.size&&[...hidden].every(id=>old.hidden.has(id))&&JSON.stringify(old.films)===JSON.stringify(films)?old:{hidden,films});
+    });
+  },[call,workspaceId,projectId,authorized,enabled,version,finished]);
+  return state;
+}
+
+/** A new effect must never reactivate a retired poller's pending read or timer. */
+export function watchStoryboardFeed(call:Call,workspaceId:string,projectId:string,finished:Map<string,string[]>,publish:(feed:StoryboardFeed)=>void){
+    let alive=true,timer:ReturnType<typeof setTimeout>|undefined;
     async function read(){
       try{
         const boards=(await call<Board[]>(workspacePath(workspaceId,"storyboards"))).filter(b=>b.project_id===projectId);
+        if(!alive)return;
         const hidden=new Set<string>(),films:FeedFilm[]=[];
+        const present=new Set<string>();
         for(const board of boards){
           const [renders,stills]=await Promise.all([call<BoardRender[]>(workspacePath(workspaceId,`storyboards/${board.id}/renders`)),call<Still[]>(workspacePath(workspaceId,`storyboards/${board.id}/stills`)).catch(()=>[] as Still[])]);
+          if(!alive)return;
           for(const still of stills)if(still.child_run_id)hidden.add(still.child_run_id);
           for(const render of renders){
+            present.add(render.id);
             let runIds=finished.get(render.id);
-            if(!runIds){const detail=await call<BoardRender>(workspacePath(workspaceId,`storyboard-renders/${render.id}`));runIds=(detail.shots??[]).flatMap(s=>s.child_run_id?[s.child_run_id]:[]);if(render.output_asset_id||/fail|cancel/.test(render.state))finished.set(render.id,runIds);}
+            if(!runIds){
+              const detail=await call<BoardRender>(workspacePath(workspaceId,`storyboard-renders/${render.id}`));
+              if(!alive)return;
+              runIds=(detail.shots??[]).flatMap(s=>s.child_run_id?[s.child_run_id]:[]);
+              if(render.output_asset_id||/fail|cancel/.test(render.state))finished.set(render.id,runIds);
+            }
             for(const id of runIds)hidden.add(id);
             films.push({id:render.id,assetId:render.output_asset_id,state:render.state,createdAt:render.created_at,board:board.name});
           }
         }
-        /* The same boards and films keep the old state, so the feed is not drawn again every ten seconds. */
-        if(alive.current)setState(old=>old.hidden.size===hidden.size&&[...hidden].every(id=>old.hidden.has(id))&&JSON.stringify(old.films)===JSON.stringify(films)?old:{hidden,films});
+        for(const id of finished.keys())if(!present.has(id))finished.delete(id);
+        publish({hidden,films});
       }catch{/* the feed keeps what it last read */}
-      finally{if(alive.current)timer=setTimeout(read,10000);}
+      finally{if(alive)timer=setTimeout(read,10000);}
     }
-    void read();return()=>{alive.current=false;clearTimeout(timer);};
-  },[call,workspaceId,projectId,authorized,enabled,version]);
-  return state;
+    void read();
+    return()=>{alive=false;clearTimeout(timer);};
 }

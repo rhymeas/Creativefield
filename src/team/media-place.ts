@@ -4,13 +4,14 @@
    A piece that sits nowhere offers nothing (rule 26). */
 import {workspacePath,type Call} from "./api";
 import {focusCanvasItem} from "./reference-return";
+import {BoundedCache} from "../bounded-cache";
 
 export type AssetPlace={kind:"board"|"chat";id:string;title:string;project_id:string;item_id?:string};
 export type MediaPlace={kind:"board"|"chat";label:string;run:()=>void};
 
 /* One answer per piece for a short while: every toolbar under a chat's pictures asks, and the full view asks again. */
 const KEEP_MS=30_000;
-const asked=new Map<string,{at:number;places:Promise<AssetPlace[]>}>();
+const asked=new BoundedCache<string,{at:number;places:Promise<AssetPlace[]>}>(256);
 function placesOf(call:Call,workspaceId:string,assetId:string,now=Date.now()):Promise<AssetPlace[]>{
   const key=`${workspaceId}/${assetId}`,hit=asked.get(key);
   if(hit&&now-hit.at<KEEP_MS)return hit.places;

@@ -231,12 +231,23 @@ const IDEOGRAM_SLIM_CLASSES = new Set(["CreativeFieldIdeogramSlimText", "Creativ
 /** CreativeField Slim for MiniMax H3 Image (same pack, 2026-12-12, LATER-3744): CreativeFieldSlimH3Image re-stores the official
  *  int8 picture network with 4-bit weights through comfy_kitchen into the same model folder once, then loads it with comfy.sd. */
 const H3_SLIM_IMAGE_CLASSES = new Set(["CreativeFieldSlimH3Image"]);
+/** MiniMax H3 Image Lite (same pack, 2026-12-13,): CreativeFieldSlimH3Text runs a trained Qwen3-VL-4B reader (local
+ *  files in models/h3_reader through transformers and bitsandbytes, safetensors, no remote code) in place of the 32B text model and
+ *  hands its rows to the picture network as the conditioning. No network, process or eval. */
+const H3_LITE_CLASSES = new Set(["CreativeFieldSlimH3Text"]);
+/** CreativeField Slim for Fibo 2.0 (same pack, 2026-12-12,): CreativeFieldSlimFibo2 and CreativeFieldSlimFiboText
+ *  re-store the int8 picture network and Qwen3-VL-4B text model with 4-bit weights through comfy_kitchen into the same
+ *  model folders once, then load them with comfy.sd. The Qwen3-VL-8B prompt writer stays on CLIPLoader (int8). */
+const FIBO_SLIM_CLASSES = new Set(["CreativeFieldSlimFibo2", "CreativeFieldSlimFiboText"]);
 const AUTHORED_WORKFLOW_CLASSES: Readonly<Record<string, ReadonlySet<string>>> = {
   "ideogram46-slim": IDEOGRAM_SLIM_CLASSES,
   "ideogram46-slim-edit": IDEOGRAM_SLIM_CLASSES,
   "minimax-h3-image-t2i": H3_SLIM_IMAGE_CLASSES,
   "minimax-h3-image-edit": H3_SLIM_IMAGE_CLASSES,
   "minimax-h3-refine-upscale": H3_SLIM_IMAGE_CLASSES,
+  "minimax-h3-image-lite": H3_LITE_CLASSES,
+  "fibo2-t2i": FIBO_SLIM_CLASSES,
+  "fibo2-edit": FIBO_SLIM_CLASSES,
   "remove-lama": LAMA_REMOVE_CLASSES,
   "style-lora-z-image": TRAINING_CLASSES,
   "part-grid-sam3": PART_GRID_CLASSES,

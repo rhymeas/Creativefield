@@ -1,7 +1,6 @@
 /** The page's side of the part worker (part-work.worker.ts): one worker for the material drop's level choice and lit
  *  masks, shared by the canvas and the Simple chat. Where no worker can start (tests, an old browser) the same work
- *  runs here. Maps go with each ask (a copy of a few MB, a few milliseconds), so the worker holds no state that can
- *  fall out of step with the page's. */
+ *  runs here. The worker owns disposable copies of pictures, guides and masks. Its sent indexes retire with it. */
 import {bakeBestWords,bakePartMap} from "./part-bake";
 import {firstRealLevel} from "./part-level";
 import {partMaskSvg} from "./part-mask-draw";
@@ -13,26 +12,73 @@ import type {PartWorkAnswer,PartWorkAsk} from "./part-work.worker";
 
 let worker:Worker|null|undefined,asked=0;
 const waiting=new Map<number,(answer:PartWorkAnswer)=>void>(),sentPictures=new Set<string>(),sentGuides=new Set<string>();
+let idle:ReturnType<typeof setTimeout>|undefined;
+export const PART_WORK_IDLE_MS=60_000;
+function retire(run:Worker,restartable:boolean){
+  if(worker!==run)return;
+  clearTimeout(idle);
+  worker=restartable?undefined:null;
+  run.terminate();
+  sentPictures.clear();
+  sentGuides.clear();
+  for(const [id,done] of waiting)done({id,error:UNANSWERED});
+  waiting.clear();
+}
+
 function partWorker():Worker|null{
   if(worker!==undefined)return worker;
   try{
     worker=typeof Worker==="undefined"||typeof OffscreenCanvas==="undefined"?null:new Worker(new URL("./part-work.worker.ts",import.meta.url),{type:"module"});
-    worker?.addEventListener("message",(event:MessageEvent<PartWorkAnswer>)=>{waiting.get(event.data.id)?.(event.data);waiting.delete(event.data.id);});
+    const run=worker;
+    if(!run)return null;
+    run.addEventListener("message",(event:MessageEvent<PartWorkAnswer>)=>{
+      if(worker!==run||!waiting.has(event.data.id))return;
+      waiting.get(event.data.id)!(event.data);
+      waiting.delete(event.data.id);
+      if(!waiting.size)idle=setTimeout(()=>retire(run,true),PART_WORK_IDLE_MS);
+    });
     /* A worker that fails to load answers nothing: what waits is told, and later work runs on the page. */
-    worker?.addEventListener("error",()=>{worker=null;sentPictures.clear();sentGuides.clear();for(const [id,done] of waiting){waiting.delete(id);done({id,error:UNANSWERED});}});
+    run.addEventListener("error",()=>retire(run,false));
+    run.addEventListener("messageerror",()=>retire(run,true));
   }catch{worker=null;}
   return worker;
 }
 const plain=(map:PartMap):PartMap=>({size:map.size,bits:map.bits,count:map.count,areas:map.areas,guide:map.guide});
 const plainNoGuide=(map:PartMap):PartMap=>({size:map.size,bits:map.bits,count:map.count,areas:map.areas});
 /** Stall rule (CONVE-2997): an ask the worker has not answered in this long is done on the page instead. Sign of life:
- *  the answer itself; nothing is freed, the worker keeps the rest of its queue. */
+ *  the answer itself. Retire the stalled worker and release every queued caller to its own fallback. */
 export const PART_WORK_LIMIT_MS=5000;
 const UNANSWERED="part worker failed";
+type Picture={key:string;edges:Float32Array;lab?:Float32Array};
+function sendPicture(run:Worker,picture?:Picture){
+  if(!picture||sentPictures.has(picture.key))return;
+  try{run.postMessage({kind:"picture",...picture} satisfies PartWorkAsk);}
+  catch{retire(run,true);return;}
+  sentPictures.add(picture.key);
+  if(sentPictures.size>24)sentPictures.delete(sentPictures.values().next().value!);
+}
+function sendGuide(run:Worker,map:PartMap){
+  const key=map.guideKey;
+  if(worker!==run||!map.guide||!key)return;
+  if(!sentGuides.has(key)){
+    try{run.postMessage({kind:"guide",key,guide:map.guide} satisfies PartWorkAsk);}
+    catch{retire(run,true);return;}
+  }
+  sentGuides.delete(key);
+  sentGuides.add(key);
+  if(sentGuides.size>16)sentGuides.delete(sentGuides.values().next().value!);
+  return key;
+}
 function ask(run:Worker,message:PartWorkAsk&{id:number}):Promise<PartWorkAnswer>{
+  if(worker!==run)return Promise.resolve({id:message.id,error:UNANSWERED});
+  clearTimeout(idle);
   return new Promise(resolve=>{
-    const limit=setTimeout(()=>{if(waiting.delete(message.id)){console.warn(`[part-work] no answer in ${PART_WORK_LIMIT_MS} ms; done on the page`);resolve({id:message.id,error:UNANSWERED});}},PART_WORK_LIMIT_MS);
-    waiting.set(message.id,answer=>{clearTimeout(limit);resolve(answer);});run.postMessage(message);
+    const limit=setTimeout(()=>{
+      console.warn(`[part-work] no answer in ${PART_WORK_LIMIT_MS} ms; restarting on next use`);
+      retire(run,true);
+    },PART_WORK_LIMIT_MS);
+    waiting.set(message.id,answer=>{clearTimeout(limit);resolve(answer);});
+    try{run.postMessage(message);}catch{retire(run,true);}
   });
 }
 
@@ -40,10 +86,7 @@ function ask(run:Worker,message:PartWorkAsk&{id:number}):Promise<PartWorkAnswer>
 export async function workFirstLevel(key:string,map:PartMap,list:readonly number[],grid:number,edges:Float32Array,lab?:Float32Array):Promise<number>{
   const run=partWorker();
   if(run){
-    if(!sentPictures.has(key)){
-      sentPictures.add(key);while(sentPictures.size>24)sentPictures.delete(sentPictures.values().next().value!);
-      run.postMessage({kind:"picture",key,edges,lab} satisfies PartWorkAsk);
-    }
+    sendPicture(run,{key,edges,lab});
     const answer=await ask(run,{kind:"level",id:++asked,key,map:plainNoGuide(map),list:[...list],grid});
     if(answer.first!==undefined)return answer.first;
   }
@@ -63,14 +106,7 @@ export async function workMapFromBlob(blob:Blob):Promise<PartMap>{
 export async function workPartMask(map:PartMap,part:number,grow:number,mapKey?:string):Promise<Blob>{
   const run=partWorker();
   if(run){
-    let sentKey:string|undefined;
-    if(map.guide&&map.guideKey){
-      sentKey=map.guideKey;
-      if(!sentGuides.has(sentKey)){
-        sentGuides.add(sentKey);while(sentGuides.size>16)sentGuides.delete(sentGuides.values().next().value!);
-        run.postMessage({kind:"guide",key:sentKey,guide:map.guide} satisfies PartWorkAsk);
-      }else{sentGuides.delete(sentKey);sentGuides.add(sentKey);}
-    }
+    const sentKey=sendGuide(run,map);
     const answer=await ask(run,{kind:"mask",id:++asked,mapKey,map:sentKey?plainNoGuide(map):plain(map),part,grow,guideKey:sentKey});
     if(answer.mask)return answer.mask;
   }
@@ -88,18 +124,9 @@ export function workBakeBestWords(
     return Promise.resolve(undefined);
   }
   const queued=bakeQueue.then(async()=>{
-    if(picture&&!sentPictures.has(picture.key)){
-      sentPictures.add(picture.key);while(sentPictures.size>24)sentPictures.delete(sentPictures.values().next().value!);
-      run.postMessage({kind:"picture",key:picture.key,edges:picture.edges,lab:picture.lab} satisfies PartWorkAsk);
-    }
-    let sentKey:string|undefined;
-    if(map.guide&&map.guideKey){
-      sentKey=map.guideKey;
-      if(!sentGuides.has(sentKey)){
-        sentGuides.add(sentKey);while(sentGuides.size>16)sentGuides.delete(sentGuides.values().next().value!);
-        run.postMessage({kind:"guide",key:sentKey,guide:map.guide} satisfies PartWorkAsk);
-      }else{sentGuides.delete(sentKey);sentGuides.add(sentKey);}
-    }
+    if(worker!==run)return undefined;
+    sendPicture(run,picture);
+    const sentKey=sendGuide(run,map);
     const answer=await ask(run,{kind:"bake",id:++asked,mapKey,map:sentKey?plainNoGuide(map):plain(map),grow:1,pictureKey:picture?.key,guideKey:sentKey,masks:false});
     return answer.bestEntries;
   }).catch(()=>undefined);
@@ -113,18 +140,8 @@ export async function workBakePartMap(
 ):Promise<{bestEntries:Array<[number,number]>;masks:Blob[]}|undefined>{
   const run=partWorker();
   if(run){
-    if(picture&&!sentPictures.has(picture.key)){
-      sentPictures.add(picture.key);while(sentPictures.size>24)sentPictures.delete(sentPictures.values().next().value!);
-      run.postMessage({kind:"picture",key:picture.key,edges:picture.edges,lab:picture.lab} satisfies PartWorkAsk);
-    }
-    let sentKey:string|undefined;
-    if(map.guide&&map.guideKey){
-      sentKey=map.guideKey;
-      if(!sentGuides.has(sentKey)){
-        sentGuides.add(sentKey);while(sentGuides.size>16)sentGuides.delete(sentGuides.values().next().value!);
-        run.postMessage({kind:"guide",key:sentKey,guide:map.guide} satisfies PartWorkAsk);
-      }else{sentGuides.delete(sentKey);sentGuides.add(sentKey);}
-    }
+    sendPicture(run,picture);
+    const sentKey=sendGuide(run,map);
     const answer=await ask(run,{kind:"bake",id:++asked,mapKey,map:sentKey?plainNoGuide(map):plain(map),grow,pictureKey:picture?.key,guideKey:sentKey,masks:true});
     if(answer.bestEntries&&answer.masks)return {bestEntries:answer.bestEntries,masks:answer.masks};
     return undefined;
