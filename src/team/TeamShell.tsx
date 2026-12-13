@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useRef,useState} from "react";
-import {Button,Dialog,EmptyState,Notice,ProblemHost,ShimmerText,ToastHost} from "../ds";
+import {Button,Dialog,EmptyState,EntryLoading,Notice,ProblemHost,ToastHost} from "../ds";
 import {ApiError,request,type Call,type RequestOptions,type User,type Workspace,SESSION_RENEWED} from "./api";
 import {AuthPanel} from "./AuthPanel";
 import {finishAccountRedirect} from "./AccountDialog";
@@ -37,7 +37,7 @@ export default function TeamApp(){
   const signOut=useCallback(async()=>{await call("/auth/logout","POST");/* A hosted account signs out to a fresh guest. */if(guestTab.current){await signIn();return;}setUser(null);setWorkspaces([]);setWorkspaceId("");setAuthRequired(false);},[call,signIn]);
   const closeReauth=useCallback(()=>{},[]);
   const workspace=workspaces.find(w=>w.id===workspaceId);
-  if(loading)return <div className="cf-auth"><ShimmerText>CreativeField</ShimmerText></div>;
+  if(loading)return <EntryLoading/>;
   if(!user)return <AuthPanel onSignedIn={signIn} serverError={error||undefined} onRetry={()=>void signIn().catch(e=>setError((e as Error).message))}/>;
   return <ToastHost><ProblemHost>
     {workspace?<TeamWorkspace key={`${user.id}:${workspace.id}`} user={user} workspace={workspace} workspaces={workspaces} onWorkspace={setWorkspaceId} call={call} authorized={!authRequired} offline={offline} onSignOut={signOut} onAccount={signIn} onReconnect={()=>void signIn().catch(e=>setError((e as Error).message))}/>:<div className="cf-auth"><EmptyState title="No workspace access" text={noWorkspaceText(audienceOf(user))} action={<Button variant="secondary" onClick={()=>void signOut()}>Sign out</Button>}/></div>}

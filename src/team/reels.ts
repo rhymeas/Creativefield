@@ -21,6 +21,7 @@ const REELS = {
 /** The placeholder clips that take turns behind heroes (Midjourney set). */
 /* The hero rotation is the Creative Field loops of the All tools tiles (CONVE-1747); the earlier reels are gone from it. */
 export const POOL_VIDEOS = ["video", "film", "effect-clips", "swap-person", "ad", "block", "talk", "keyframes", "filmstudio", "model3d"].map((id) => `/examples/tiles/${id}.mp4`);
+export const poolPoster = (video: string) => video.replace(/\.mp4$/, ".webp");
 
 /** Newest finished video examples appear first in the shared feed and Library. */
 export const FEATURED_VIDEO_EXAMPLES = ["/examples/promo/beach-portrait.mp4"];

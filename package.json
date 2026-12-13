@@ -12,6 +12,7 @@
     "restore": "node scripts/backup-local.mjs restore",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:web": "npm run build && node scripts/compress-web.mjs dist",
     "seam": "node scripts/seam-check.mjs",
     "doctor": "node scripts/doctor.mjs",
     "smoke": "tsx scripts/comfy-smoke.ts",

@@ -17,7 +17,8 @@ param(
   [Parameter(Mandatory = $true)][string]$ResultFolder,
   [int]$DownloadLimitSeconds = 600,
   [int]$InstallLimitSeconds = 300,
-  [int]$StartLimitSeconds = 300
+  [int]$StartLimitSeconds = 300,
+  [string]$StagedFolder = ""
 )
 $ErrorActionPreference = "Stop"
 $NewVersion = $NewVersion.TrimStart("v")
@@ -60,16 +61,31 @@ try {
   Write-Log "old version running: $oldVersion"
   if ($oldVersion -eq $NewVersion) { Finish "FAIL" "the old installer already is $NewVersion; nothing to update from" }
 
-  $watch = [Diagnostics.Stopwatch]::StartNew()
-  $pending = Wait-Until { Get-Downloaded } $DownloadLimitSeconds
-  if (-not $pending) { Finish "FAIL" "the app did not download $NewVersion within $DownloadLimitSeconds s (update folder: $(@(Get-ChildItem "$env:LOCALAPPDATA\*-updater" -Recurse -ErrorAction SilentlyContinue | ForEach-Object Name) -join ', '))" }
-  Write-Log ("downloaded by the app: {0} ({1:N0} MB) after {2}s" -f $pending.Name, ($pending.Length / 1MB), [int]$watch.Elapsed.TotalSeconds)
+  # Before publication there is no public feed for this version. Install the exact staged
+  # installer over the running baseline after a graceful close. Keep the real updater test below.
+  if ($StagedFolder) {
+    $candidate = Join-Path $StagedFolder "CreativeField-Setup-$NewVersion.exe"
+    if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) { Finish "FAIL" "staged installer missing" }
+    if ([version]$NewVersion -le [version]$oldVersion) { Finish "FAIL" "expected a newer staged version" }
+  } else {
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $pending = Wait-Until { Get-Downloaded } $DownloadLimitSeconds
+    if (-not $pending) { Finish "FAIL" "the app did not download $NewVersion within $DownloadLimitSeconds s (update folder: $(@(Get-ChildItem "$env:LOCALAPPDATA\*-updater" -Recurse -ErrorAction SilentlyContinue | ForEach-Object Name) -join ', '))" }
+    Write-Log ("downloaded by the app: {0} ({1:N0} MB) after {2}s" -f $pending.Name, ($pending.Length / 1MB), [int]$watch.Elapsed.TotalSeconds)
+  }
 
-  $watch.Restart()
+  $watch = [Diagnostics.Stopwatch]::StartNew()
   Get-Process -Name "CreativeField" -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { [void]$_.CloseMainWindow() }
   $closed = Wait-Until { -not (Get-Process -Name "CreativeField" -ErrorAction SilentlyContinue) } 90
   if (-not $closed) { Finish "FAIL" "the app was still running 90 s after its window was closed" }
   Write-Log "closed after $([int]$watch.Elapsed.TotalSeconds)s"
+  if ($StagedFolder) {
+    & (Join-Path $PSScriptRoot "test-clean-install.ps1") -InstallerFolder $StagedFolder -ResultFolder $ResultFolder
+    if ($LASTEXITCODE -ne 0 -or (Get-ExeVersion $exe) -ne $NewVersion) {
+      Finish "FAIL" "staged upgrade failed or incorrect executable version"
+    }
+    Finish "PASS" "installed staged $NewVersion over $oldVersion and started successfully"
+  }
 
   $watch.Restart()
   $updated = Wait-Until { ((Get-ExeVersion $exe) -eq $NewVersion) -and -not (Get-Process | Where-Object { $_.ProcessName -like "CreativeField-Setup*" -or $_.ProcessName -eq "installer" }) } $InstallLimitSeconds

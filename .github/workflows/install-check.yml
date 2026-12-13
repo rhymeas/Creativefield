@@ -7,6 +7,7 @@ on:
   workflow_call:
     inputs:
       tag: { type: string, required: true }
+      staged: { type: boolean, default: false }
   workflow_dispatch:
     inputs:
       tag: { description: "Release tag, for example v0.5.1", type: string, required: true }
@@ -21,7 +22,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { sparse-checkout: scripts }
+      - uses: actions/download-artifact@v4
+        if: ${{ inputs.staged }}
+        with: { name: desktop-win-x64, path: "${{ runner.temp }}/installer" }
+      - name: Verify staged Windows files
+        if: ${{ inputs.staged }}
+        shell: bash
+        run: cd "$RUNNER_TEMP/installer" && sha256sum -c win-x64.sha256
       - name: Download the installer and check its SHA-256
+        if: ${{ !inputs.staged }}
         shell: bash
         env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ inputs.tag }}" }
         run: |
@@ -33,7 +42,7 @@ jobs:
         run: ./scripts/test-clean-install.ps1 -InstallerFolder "$env:RUNNER_TEMP\installer" -ResultFolder "$env:RUNNER_TEMP\result"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: install-check-windows, path: "${{ runner.temp }}/result", if-no-files-found: ignore }
+        with: { name: "install-check-windows-${{ inputs.staged && 'staged' || 'public' }}", path: "${{ runner.temp }}/result", if-no-files-found: ignore }
 
   # The previous full release, installed and left running, must find this release, download it and install it when
   # its window closes. Stable releases only (a beta goes to the Beta channel); the Mac does not update itself yet.
@@ -57,13 +66,24 @@ jobs:
           mkdir -p "$RUNNER_TEMP/old" && cd "$RUNNER_TEMP/old"
           gh release download "$previous" --repo "$GITHUB_REPOSITORY" --pattern "CreativeField-Setup-*.exe" --pattern SHA256SUMS.txt
           sha256sum -c --ignore-missing SHA256SUMS.txt
+      - uses: actions/download-artifact@v4
+        if: ${{ inputs.staged }}
+        with: { name: desktop-win-x64, path: "${{ runner.temp }}/candidate" }
+      - name: Check the candidate and install it over the previous release
+        if: ${{ inputs.staged }}
+        shell: bash
+        env: { TAG: "${{ inputs.tag }}" }
+        run: |
+          (cd "$RUNNER_TEMP/candidate" && sha256sum -c win-x64.sha256)
+          pwsh -NoProfile -File ./scripts/test-update.ps1 -OldInstallerFolder "$RUNNER_TEMP/old" -NewVersion "$TAG" -ResultFolder "$RUNNER_TEMP/result" -StagedFolder "$RUNNER_TEMP/candidate"
       - name: Install the previous release, let it update itself, start the new one
+        if: ${{ !inputs.staged }}
         shell: pwsh
         env: { TAG: "${{ inputs.tag }}" }
         run: ./scripts/test-update.ps1 -OldInstallerFolder "$env:RUNNER_TEMP\old" -NewVersion $env:TAG -ResultFolder "$env:RUNNER_TEMP\result"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: update-check-windows, path: "${{ runner.temp }}/result", if-no-files-found: ignore }
+        with: { name: "update-check-windows-${{ inputs.staged && 'staged' || 'public' }}", path: "${{ runner.temp }}/result", if-no-files-found: ignore }
 
   mac:
     name: Clean Mac (Apple Silicon)
@@ -72,7 +92,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { sparse-checkout: scripts }
+      - uses: actions/download-artifact@v4
+        if: ${{ inputs.staged }}
+        with: { name: desktop-mac-arm64, path: "${{ runner.temp }}/installer" }
+      - name: Verify staged Mac files
+        if: ${{ inputs.staged }}
+        run: cd "$RUNNER_TEMP/installer" && shasum -a 256 -c mac-arm64.sha256
       - name: Download the .dmg and check its SHA-256
+        if: ${{ !inputs.staged }}
         env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ inputs.tag }}" }
         run: |
           mkdir -p "$RUNNER_TEMP/installer" && cd "$RUNNER_TEMP/installer"
@@ -82,4 +109,4 @@ jobs:
         run: bash scripts/test-clean-install-mac.sh "$(ls "$RUNNER_TEMP"/installer/*.dmg | head -1)" "$RUNNER_TEMP/result"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: install-check-mac, path: "${{ runner.temp }}/result", if-no-files-found: ignore }
+        with: { name: "install-check-mac-${{ inputs.staged && 'staged' || 'public' }}", path: "${{ runner.temp }}/result", if-no-files-found: ignore }

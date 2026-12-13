@@ -109,6 +109,25 @@ export function replacementOps(project: {timeline?: unknown}, itemId: string, cl
     ],
   };
 }
+/* The media bridge reads only the editor's own project folders: h3take_projects/<project>/..., every part a plain name
+   (no ".", "..", empty parts or odd characters), so "h3take_projects/x/../../other" cannot reach other output media.
+   The editor writes Windows folders with backslashes for generated takes; ComfyUI reads either. */
+export function h3EditorMediaFolder(subfolder: unknown): string | undefined {
+  if (typeof subfolder !== "string") return undefined;
+  const parts = subfolder.replace(/\\/g, "/").split("/");
+  if (parts[0] !== "h3take_projects" || parts.length < 2) return undefined;
+  // The project name starts with a letter or digit; folders inside it may be the editor's own (".fx_<job>", "_cast").
+  if (!/^[A-Za-z0-9][A-Za-z0-9._ -]*$/.test(parts[1])) return undefined;
+  if (parts.slice(2).some(part => part === "." || part === ".." || !/^[A-Za-z0-9._][A-Za-z0-9._ -]*$/.test(part))) return undefined;
+  return parts.join("/");
+}
+
+/* Only pictures, video and sound pass the bridge, with the worker's own type. */
+export function h3EditorMediaType(contentType: string | null): string | undefined {
+  const type = (contentType ?? "").split(";")[0].trim().toLowerCase();
+  return /^(video|audio|image)\/[a-z0-9.+-]+$/.test(type) && type !== "image/svg+xml" ? type : undefined;
+}
+
 /** How many frames a still of `seconds` holds on the editor's 24 fps timeline. Pure. */
 export function stillFrames(seconds: number) { return Math.max(1, Math.round(seconds * 24)); }
 /** The share a still grows by over a camera move: 8 %, enough to feel in an animatic without reading as a zoom. */
@@ -264,11 +283,10 @@ export async function h3EditorRoutes(app: FastifyInstance, pool: Pool, store: Di
     await member(pool, request, workspaceId);
     const query = request.query as {filename?: unknown; subfolder?: unknown};
     const filename = typeof query.filename === "string" ? query.filename : "";
-    // The editor writes Windows folders with backslashes for generated takes; ComfyUI reads either.
-    const subfolder = typeof query.subfolder === "string" ? query.subfolder.replace(/\\/g, "/") : "";
+    const subfolder = h3EditorMediaFolder(query.subfolder);
     if (!filename || filename.includes("/") || filename.includes("\\")) throw new HttpError(400, "Unknown clip");
     /* Only the editor's own project media is readable through this bridge. */
-    if (!/^h3take_projects\/[A-Za-z0-9][A-Za-z0-9._-]*(\/|$)/.test(subfolder)) throw new HttpError(403, "Not H3 Editor media");
+    if (subfolder === undefined) throw new HttpError(403, "Not H3 Editor media");
     const origin = await workerFor(workspaceId);
     const upstream = new URL("/view", origin);
     upstream.searchParams.set("filename", filename);
@@ -276,7 +294,9 @@ export async function h3EditorRoutes(app: FastifyInstance, pool: Pool, store: Di
     upstream.searchParams.set("type", "output");
     const response = await fetch(upstream, {signal: AbortSignal.timeout(60_000)});
     if (!response.ok) throw new HttpError(response.status === 404 ? 404 : 502, "The clip is not available");
-    const type = response.headers.get("content-type") ?? "application/octet-stream";
+    const type = h3EditorMediaType(response.headers.get("content-type"));
+    if (!type) throw new HttpError(415, "Not H3 Editor media");
+    reply.header("X-Content-Type-Options", "nosniff");
     const length = response.headers.get("content-length");
     const ranges = response.headers.get("accept-ranges");
     if (length) reply.header("Content-Length", length);

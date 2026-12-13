@@ -2,12 +2,9 @@ import {useState} from "react";
 import {Cloud,Cpu,Download,Image as ImageIcon,KeyRound,MessageCircle,Monitor,Rocket,ShieldCheck,Sparkles,Wand2} from "lucide-react";
 import type {ReactNode} from "react";
 import {Button,Dialog,HowItWorks,LinkButton,ModeTabs,SectionHeader,StatusText,Toolbar} from "../ds";
+import {GITHUB_URL, GITHUB_ZIP, STORY_SKILL_ZIP} from "../desktop-release";
 
-/** Where the source lives; there are no packaged releases yet, so the ZIP is the main branch. */
-export const GITHUB_URL="https://github.com/rhymeas/Creativefield";
-export const GITHUB_ZIP=`${GITHUB_URL}/archive/refs/heads/main.zip`;
-/** The storytelling skill, served by the app itself (public/downloads). */
-export const STORY_SKILL_ZIP="/downloads/cinematic-narrative-engine.zip";
+export {GITHUB_URL, GITHUB_ZIP, STORY_SKILL_ZIP};
 
 type Section="start"|"run"|"worker"|"data"|"download";
 /* The guide's sections are its modes (rule 32): large tabs with an icon, so they read as a choice of pages. */

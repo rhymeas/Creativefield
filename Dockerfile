@@ -14,7 +14,7 @@ COPY pipelines ./pipelines
 COPY public ./public
 COPY scripts ./scripts
 COPY fixtures ./fixtures
-RUN npm run build
+RUN npm run build:web
 ENV NODE_ENV=production COMFYFIELD_PUBLIC_TRYOUT=1 SERVE_UI=1 UI_ROOT=dist HOST=0.0.0.0 STORAGE_ROOT=/data
 EXPOSE 8080
 CMD ["node", "scripts/railway-start.mjs"]

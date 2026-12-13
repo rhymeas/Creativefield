@@ -1,6 +1,7 @@
-import type {ReactNode} from "react";
+import {useEffect, useRef, useState, type ReactNode} from "react";
 import {ArrowUpRight} from "lucide-react";
-import {useReducedMotion} from "./components";
+import {Collapsible, LazyVideo, useStillPreviews} from "./components";
+import {useNearScreen} from "./use-near-screen";
 import "./site.css";
 
 /* The public landing page parts (README rule 78). A reading page, not a studio: one inset hero with a real
@@ -20,12 +21,56 @@ export function SiteNav({brand, brandHref, links, end}: {brand: ReactNode; brand
   </header>;
 }
 
+/** Keep the image box even when it is far offscreen. Native lazy images alone can
+ * start downloading several viewports ahead while the page's CSS is arriving. */
+export function SiteImage({src, className}: {src:string; className?:string}) {
+  const image = useRef<HTMLImageElement>(null);
+  const near = useNearScreen(image, "240px");
+  return <img ref={image} src={near ? src : undefined} alt="" className={className} decoding="async"/>;
+}
+
+/** A decorative loop has a real still underneath it. Wait until the poster has painted
+ * and the user has stopped passing through this section before requesting video. */
+export function SiteLoop({src, poster, hero = false}: {src:string; poster:string; hero?:boolean}) {
+  const picture = useRef<HTMLImageElement>(null);
+  const near = useNearScreen(picture, "120px");
+  const reduced = useStillPreviews();
+  const [ready, setReady] = useState(false);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const image = picture.current;
+    if (!image || reduced || !ready || typeof IntersectionObserver === "undefined") return;
+    let timer: number | undefined;
+    let inView = false;
+    const sync = () => {
+      window.clearTimeout(timer);
+      if (!inView || document.hidden) setVisible(false);
+      else timer = window.setTimeout(() => setVisible(true), 180);
+    };
+    const observer = new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting && entry.intersectionRatio >= 0.1;
+      sync();
+    }, {threshold:0.1});
+    observer.observe(image);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      window.clearTimeout(timer);
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [ready, reduced, src]);
+  return <>
+    <img ref={picture} src={hero || near ? poster : undefined} alt="" fetchPriority={hero ? "high" : "auto"}
+      onLoad={() => setReady(true)} onError={() => setReady(true)}/>
+    {visible && !reduced && <LazyVideo src={src} poster={poster}/>}
+  </>;
+}
+
 /** The opening: a film loop inset from the window edge, one regular-weight headline at the bottom left over a flat scrim. */
 export function SiteHero({video, poster, title, text, actions, caption}: {video: string; poster: string; title: string; text?: string; actions?: ReactNode; /** Where the footage comes from, quiet at the bottom right. */ caption?: ReactNode}) {
-  const reduced = useReducedMotion();
   return <section className="ds-sitehero">
     <div className="ds-sitehero__media" aria-hidden>
-      {reduced ? <img src={poster} alt=""/> : <video src={video} poster={poster} autoPlay muted loop playsInline preload="auto"/>}
+      <SiteLoop src={video} poster={poster} hero/>
     </div>
     <div className="ds-sitehero__words">
       <h1 className="ds-sitehero__title">{title}</h1>
@@ -37,8 +82,8 @@ export function SiteHero({video, poster, title, text, actions, caption}: {video:
 }
 
 /** One section of the page. `split`: the title on the left, the paragraph on the right; `center`: one centred statement. */
-export function SiteSection({id, eyebrow, title, text, center, action, children}: {id?: string; eyebrow?: string; title: string; text?: string; center?: boolean; action?: ReactNode; children?: ReactNode}) {
-  return <section id={id} className="ds-sitesection" data-center={center || undefined}>
+export function SiteSection({id, sectionRef, eyebrow, title, text, center, action, children}: {id?: string; sectionRef?: React.Ref<HTMLElement>; eyebrow?: string; title: string; text?: string; center?: boolean; action?: ReactNode; children?: ReactNode}) {
+  return <section id={id} ref={sectionRef} className="ds-sitesection" data-center={center || undefined}>
     <header className="ds-sitesection__head">
       <div className="ds-sitesection__titles">
         {eyebrow && <span className="ds-site__eyebrow">{eyebrow}</span>}
@@ -53,9 +98,31 @@ export function SiteSection({id, eyebrow, title, text, center, action, children}
   </section>;
 }
 
+/** Nested archive groups reuse the native disclosure and load only on first open. */
+export function SiteHistory({title, date, onReveal, children}: {
+  title: string; date?: string; onReveal?: () => void; children: ReactNode;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const details = root.current?.querySelector("details");
+    if (!details || !onReveal) return;
+    const reveal = () => { if (details.open) onReveal(); };
+    reveal();
+    details.addEventListener("toggle", reveal);
+    return () => details.removeEventListener("toggle", reveal);
+  }, [onReveal]);
+  return <div className="ds-sitehistory" ref={root}>
+    <Collapsible arrow="end" title={<span><span>{title}</span>{date && <time dateTime={date}>{new Date(date).toLocaleDateString("en-GB", {
+      day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
+    })}</time>}</span>}>
+      <div className="ds-site__actions">{children}</div>
+    </Collapsible>
+  </div>;
+}
+
 /** A row of cards: three side by side on a desktop, one column on a phone. */
-export function SiteCards({children, columns = 3}: {children: ReactNode; columns?: 2 | 3}) {
-  return <div className="ds-sitecards" data-columns={columns}>{children}</div>;
+export function SiteCards({children, columns = 3, alignActions}: {children: ReactNode; columns?: 2 | 3; alignActions?: boolean}) {
+  return <div className="ds-sitecards" data-columns={columns} data-align-actions={alignActions || undefined}>{children}</div>;
 }
 
 /** What the product does, one thing per card: a 16:9 picture or loop, a title, two lines and one quiet action. */
@@ -71,7 +138,7 @@ export function SiteCard({media, title, text, action}: {media: ReactNode; title:
 /** A band over a still: the case on the left, a list of links with a line each on the right. */
 export function SiteBand({id, image, eyebrow, title, text, action, children, items}: {id?: string; image: string; eyebrow?: string; title: string; text?: string; action?: ReactNode; /** Under the words, such as a command to copy. */ children?: ReactNode; items: Array<SiteLink & {text: string}>}) {
   return <section id={id} className="ds-siteband">
-    <img className="ds-siteband__image" src={image} alt="" aria-hidden/>
+    <SiteImage className="ds-siteband__image" src={image}/>
     <div className="ds-siteband__inner">
       <div className="ds-siteband__words">
         {eyebrow && <span className="ds-site__eyebrow">{eyebrow}</span>}
@@ -97,7 +164,7 @@ export function SitePosts({children}: {children: ReactNode}) {
 
 export function SitePost({thumb, kind, title, text, action}: {thumb: string; kind: string; title: string; text: string; action?: ReactNode}) {
   return <article className="ds-sitepost">
-    <img className="ds-sitepost__thumb" src={thumb} alt="" loading="lazy"/>
+    <SiteImage className="ds-sitepost__thumb" src={thumb}/>
     <div className="ds-sitepost__words">
       <span className="ds-site__eyebrow">{kind}</span>
       <h3 className="ds-sitepost__title">{title}</h3>

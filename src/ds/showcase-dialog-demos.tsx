@@ -8,7 +8,7 @@ import welcomeLogo from "../assets/creativefield-logo-trim.png";
 export function WelcomeDialogDemo(){
   const [open,setOpen]=useState(false);
   const pick=()=>setOpen(false);
-  return <><Button onClick={()=>setOpen(true)}>Open welcome</Button><WelcomeDialog open={open} onClose={()=>setOpen(false)} logo={welcomeLogo} title="What will you make today?" text="Turn a few words, a photo or a clip into pictures, video and 3D." media={<RotatingVideo srcs={["/reels/mj-02.mp4"]}/>} picks={<>
+  return <><Button onClick={()=>setOpen(true)}>Open welcome</Button><WelcomeDialog open={open} onClose={()=>setOpen(false)} logo={welcomeLogo} title="What will you make today?" text="Turn a few words, a photo or a clip into pictures, video and 3D." media={<RotatingVideo srcs={["/reels/mj-02.mp4"]} poster="/reels/mj-02.png"/>} picks={<>
     <PresetCard size="tool" featured label="FotoField" hint="Layers, masks and AI edits." thumb="/examples/fotofield.webp" onSelect={pick}/>
     <PresetCard size="tool" label="Make a video" hint="From a photo or a few words." thumb="/examples/video.webp" onSelect={pick}/>
     <PresetCard size="tool" label="Make a picture" hint="Describe it, get a picture." thumb="/examples/picture.webp" onSelect={pick}/>

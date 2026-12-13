@@ -3,6 +3,11 @@
 *, *::before, *::after { box-sizing: border-box; }
 
 html, body, #root { height: 100%; min-width: 1280px; }
+html:has(#root > .ds-entryloading), body:has(#root > .ds-entryloading), #root:has(> .ds-entryloading) { min-width: 0; }
+.ds-entryloading { display: grid; place-items: center; min-height: 100%; }
+@media (prefers-reduced-motion: reduce) {
+  .ds-entryloading .ds-shimmer { animation: none; background: none; color: var(--text-secondary); }
+}
 
 body {
   margin: 0;

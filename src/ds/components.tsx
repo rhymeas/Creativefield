@@ -6,6 +6,9 @@ import {EXAMPLE_DRAG,readExampleFile} from "./example-media";
 import { isTopmostModal,useModalFocus } from "./useModalFocus";
 import {useFitTextarea} from "./useFitTextarea";
 import {useNearScreen} from "./use-near-screen";
+import {useReducedMotion} from "./preview-motion";
+export {useReducedMotion, useStillPreviews} from "./preview-motion";
+export {RotatingVideo} from "./RotatingVideo";
 import { adjacentMedia,MediaSequence,MediaSequenceContext,type MediaDirection } from "./MediaSequence";
 import {useDragDismiss,useSwipeClose} from "./gestures";
 import {MediaPlaceButton,MediaQuickTools,MediaToolbar,MediaToolChooser,type MediaQuickStart} from "./MediaToolbar";
@@ -362,19 +365,6 @@ export function AmbientReelProvider({ src, children }: { src?: string; children:
 }
 
 /** True when the person asked their system for less motion: reels and hero clips stay still. */
-export function useReducedMotion() {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
-    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const sync = () => setReduced(query.matches);
-    sync();
-    query.addEventListener("change", sync);
-    return () => query.removeEventListener("change", sync);
-  }, []);
-  return reduced;
-}
-
 export function AmbientReel({ src, className }: { src?: string; className?: string }) {
   const video = useRef<HTMLVideoElement>(null);
   const reduced = useReducedMotion();
@@ -3999,16 +3989,6 @@ function BeforeAfterArt({ before, after }: { before: string; after: string }) {
 /* A card shows one of its pictures; which one changes with every page load (the list comes in already turned), never on a timer. */
 function RotatingPicture({ first }: { first: string; more?: string[] }) {
   return <img src={first} alt="" loading="lazy" />;
-}
-
-/* A hero video plays the clips of the set in turn, each once, then starts over; a single clip loops. The app turns the
-   list on every page load, so each visit opens on a different clip. */
-export function RotatingVideo({ srcs }: { srcs: string[] }) {
-  const reduced = useReducedMotion();
-  const [turn, setTurn] = useState(0);
-  if (!srcs.length) return null;
-  const several = srcs.length > 1 && !reduced;
-  return <video key={turn % srcs.length} className="ds-rotvid" src={srcs[turn % srcs.length]} muted autoPlay={!reduced} loop={!several} onEnded={several ? () => setTurn((value) => value + 1) : undefined} playsInline preload="auto" aria-hidden />;
 }
 
 /* Steps: a short numbered path, each step one bold word and one plain line; the last may carry the action. */

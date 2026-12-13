@@ -1,4 +1,4 @@
-# Builds and publishes a CreativeField release when a version tag is pushed (v0.5.0, v0.5.0-lts, v0.5.0-beta.1).
+# Builds and checks stable and experimental desktop packages before publishing the same artifacts.
 # Started by `npm run release -- <version>` in the private checkout; nobody runs these steps by hand.
 # Signing is used when its secrets exist; without them the installers are built unsigned.
 name: Release
@@ -21,8 +21,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - name: Tag matches package.json
-        run: node -e "const v=require('./package.json').version;const t=process.env.GITHUB_REF_NAME;if(t!=='v'+v&&!t.startsWith('v'+v+'-')){console.error('Tag '+t+' does not match version '+v);process.exit(1)}"
+      - name: Exact tag, package, lockfile and channel
+        run: node --import tsx scripts/validate-desktop.ts "$GITHUB_REF_NAME"
       - name: Release data (offline, then every model address)
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -68,6 +68,9 @@ jobs:
           node scripts/desktop-build.mjs
       - name: Portable folder
         run: node scripts/make-portable.mjs "${{ matrix.unpacked }}" "${{ matrix.portable }}"
+      - name: Check staged files against the updater feed and record hashes
+        shell: bash
+        run: node --import tsx scripts/validate-desktop.ts "$GITHUB_REF_NAME" "${{ matrix.portable }}"
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.portable }}
@@ -79,17 +82,33 @@ jobs:
             release/desktop/*.blockmap
             release/desktop/latest*.yml
             release/desktop/beta*.yml
+            release/desktop/rc*.yml
+            release/desktop/nightly*.yml
+            release/desktop/*.sha256
+
+  stage:
+    name: Test staged desktop packages
+    needs: build
+    uses: ./.github/workflows/install-check.yml
+    with:
+      tag: ${{ github.ref_name }}
+      staged: true
 
   publish:
     name: GitHub release
-    needs: build
+    needs: stage
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { path: artifacts, merge-multiple: true }
-      - name: Checksums
-        run: cd artifacts && sha256sum *.exe *.dmg *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt
+        with: { pattern: "desktop-*", path: artifacts, merge-multiple: true }
+      - name: Verify the staged bytes again before promotion
+        run: |
+          cd artifacts
+          sha256sum -c win-x64.sha256
+          sha256sum -c mac-arm64.sha256
+          cat win-x64.sha256 mac-arm64.sha256 > SHA256SUMS.txt
+          diff <(cut -c67- SHA256SUMS.txt | sort) <(find . -maxdepth 1 -type f ! -name '*.sha256' ! -name SHA256SUMS.txt -printf '%f\n' | sort)
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -97,7 +116,9 @@ jobs:
           notes="docs/release-notes/${GITHUB_REF_NAME}.md"
           flags="--generate-notes"; if [ -f "$notes" ]; then flags="--notes-file $notes"; fi
           case "$GITHUB_REF_NAME" in *-beta*|*-nightly*) flags="$flags --prerelease";; esac
-          gh release create "$GITHUB_REF_NAME" artifacts/* --title "CreativeField ${GITHUB_REF_NAME#v}" $flags
+          case "$GITHUB_REF_NAME" in *-rc*) flags="$flags --prerelease";; esac
+          mapfile -t files < <(cut -c67- artifacts/SHA256SUMS.txt | sed 's#^#artifacts/#')
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" artifacts/SHA256SUMS.txt --verify-tag --title "CreativeField ${GITHUB_REF_NAME#v}" $flags
       # The web and phone app (www.creativefield.app) is deployed by the host from the same push to main.
 
   install-check:

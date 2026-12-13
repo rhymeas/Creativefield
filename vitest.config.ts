@@ -1,11 +1,12 @@
 import react from "@vitejs/plugin-react";
 import {workflowIndex} from "./scripts/workflow-index-plugin";
+import {siteEntry} from "./scripts/site-entry-plugin";
 import { configDefaults, defineConfig } from "vitest/config";
 
 // Test-only config (vite build keeps using vite.config.ts). The global
 // setup boots a throwaway embedded PostgreSQL so integration suites run.
 export default defineConfig({
-  plugins: [react(), workflowIndex()],
+  plugins: [react(), workflowIndex(), siteEntry()],
   test: {
     globalSetup: ["./test/global-setup.ts"],
     // Agent worktrees under .claude/worktrees hold older copies of the tests; they test their own branch, not this one.

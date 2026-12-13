@@ -4,6 +4,8 @@ import {firstVisit,rootViewFromHash} from "./team/route-state";
 import {useHoverVideoPreview} from "./ds/components";
 import {useHoverTags} from "./ds/hover-tag";
 import {WindowControls} from "./ds/WindowControls";
+import {EntryLoading} from "./ds/EntryLoading";
+import {preloadPoster} from "./web-loading";
 import "./ds/base.css";
 import "./ds/components.css";
 import "./ds/camera-orbit.css";
@@ -17,6 +19,7 @@ const Showcase=lazy(()=>import("./ds/Showcase"));
 const Landing=lazy(()=>import("./team/Landing"));
 const NodeGraphDesign=lazy(()=>import("./team/nodes/NodeGraphDesign").then(m=>({default:m.NodeGraphDesign})));
 const initialRootView=rootViewFromHash(location.hash,firstVisit());
+if (initialRootView === "home" && ["", "#", "#home"].includes(location.hash)) preloadPoster();
 // One app: the full studio is the main entry. #ds opens the design system showcase; #home (and a first visit) the landing page.
 function Root() {
   useHoverVideoPreview();
@@ -29,9 +32,9 @@ function Root() {
     return()=>removeEventListener("hashchange",change);
   },[view]);
   if(view==="showcase")return <Suspense fallback={null}><Showcase /></Suspense>;
-  if(view==="home")return <Suspense fallback={null}><Landing/></Suspense>;
+  if(view==="home")return <Suspense fallback={<EntryLoading/>}><Landing/></Suspense>;
   if(view==="node-design")return <div style={{height:"100vh",padding:16,boxSizing:"border-box",display:"flex",flexDirection:"column"}}><Suspense fallback={<p>Opening node editor design…</p>}><NodeGraphDesign/></Suspense></div>;
-  return <Suspense fallback={<p>Opening CreativeField…</p>}><TeamApp/></Suspense>;
+  return <Suspense fallback={<EntryLoading/>}><TeamApp/></Suspense>;
 }
 
 createRoot(document.getElementById("root")!).render(

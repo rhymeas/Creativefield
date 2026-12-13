@@ -1,10 +1,13 @@
 import {useEffect,useState} from "react";
 import {Download,Github} from "lucide-react";
-import {CodeLine,IconLink,LazyVideo,LinkButton,Meta,SiteBand,SiteCard,SiteCards,SiteFooter,SiteHero,SiteNav,SitePage,SitePost,SitePosts,SiteSection,type SiteLink} from "../ds";
-import {GITHUB_URL,GITHUB_ZIP} from "./Guide";
+import {CodeLine,IconLink,SiteLoop,LinkButton,Meta,SiteBand,SiteCard,SiteCards,SiteFooter,SiteHero,SiteNav,SitePage,SitePost,SitePosts,SiteSection,type SiteLink} from "../ds";
+import {GITHUB_URL} from "../desktop-release";
+import {LandingDownloads} from "./LandingDownloads";
 import {LANDING_HASH,markLandingSeen} from "./route-state";
 import {JournalArticle,JournalList} from "./JournalArticle";
-import {journalPost} from "./journal";
+import JOURNAL from "virtual:journal-index";
+import {homePoster} from "../web-loading";
+import {useStudioIntent} from "./studio-intent";
 import wordmark from "../assets/creativefield-wordmark.png";
 
 /* The public landing page: what CreativeField is, that it is open source, the workflows we publish and what to
@@ -47,9 +50,10 @@ function useHash() {
 }
 
 export default function Landing() {
+  useStudioIntent();
   const hash = useHash();
   const slug = hash.startsWith(JOURNAL_PREFIX) ? hash.slice(JOURNAL_PREFIX.length) : "";
-  const post = slug ? journalPost(slug) : undefined;
+  const post = slug ? JOURNAL.find(entry => entry.slug === slug) : undefined;
   useEffect(() => { markLandingSeen(); const before = document.title; return () => { document.title = before; }; }, []);
   /* After each render for a new hash: a post opens at its top, a section link scrolls under the sticky bar, and a
      post that does not exist (an old link) lands on the journal list. */
@@ -57,7 +61,11 @@ export default function Landing() {
     document.title = post ? `${post.title} · CreativeField` : TITLE;
     if (post) { scrollTo({top: 0}); return; }
     const id = slug ? "journal" : hash.slice(LANDING_HASH.length + 1);
-    const frame = requestAnimationFrame(() => id ? document.getElementById(id)?.scrollIntoView({behavior: "smooth", block: "start"}) : scrollTo({top: 0, behavior: "smooth"}));
+    const frame = requestAnimationFrame(() => {
+      const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+      if (id) document.getElementById(id)?.scrollIntoView({behavior, block: "start"});
+      else scrollTo({top: 0, behavior});
+    });
     return () => cancelAnimationFrame(frame);
   }, [hash, post, slug]);
   const logo = <img src={wordmark} alt="CreativeField"/>;
@@ -69,17 +77,17 @@ export default function Landing() {
     </>}/>
 
     {post ? <JournalArticle post={post}/> : <>
-    <SiteHero video="/examples/landing/hero-reel.mp4" poster="/examples/landing/hero-reel.webp"
+    <SiteHero video="/examples/landing/hero-reel.mp4" poster={homePoster}
       title="Build your world."
       text="CreativeField is a free, open-source studio for film, pictures and 3D on ComfyUI. Write the story, shape every shot, and render on your own GPU or on your own Comfy credits."
-      actions={<><LinkButton variant="primary" href="#make">Open studio</LinkButton>{gitHub}</>}
+      actions={<><LinkButton variant="primary" href="#make">Open studio</LinkButton><LinkButton variant="surface" href={section("download")}><Download size={14}/>Download desktop</LinkButton></>}
       caption="Heist · made in Film Studio"/>
 
     <SiteSection id="product" title="From one sentence to a finished cut." text="A storyboard, a draft of every shot, finals that keep the draft, then one export with sound. The same pipeline runs every tool in the studio.">
       <SiteCards>
-        <SiteCard media={<LazyVideo src="/examples/landing/workbench.mp4" poster="/examples/landing/workbench.webp"/>} title="Film Studio" text="Write the shots, draft each one, render the finals and export the film with its sound, grade and fades." action={<LinkButton variant="secondary" href="#video/storyboard">Make a short film</LinkButton>}/>
-        <SiteCard media={<LazyVideo src="/examples/landing/jump.mp4" poster="/examples/landing/jump.webp"/>} title="Video and pictures" text="Make a clip from a few words or a photo, then change, extend or upscale it. Pictures, angles and relight sit next door." action={<LinkButton variant="secondary" href="#video/create">Make a video</LinkButton>}/>
-        <SiteCard media={<LazyVideo src="/examples/landing/kip.mp4" poster="/examples/landing/kip.webp"/>} title="A cast that stays the same" text="Save a character, a prop or a place once. Every cut keeps the same face, the same jacket and the same light." action={<LinkButton variant="secondary" href="#characters">Save a character</LinkButton>}/>
+        <SiteCard media={<SiteLoop src="/examples/landing/workbench.mp4" poster="/examples/landing/workbench.webp"/>} title="Film Studio" text="Write the shots, draft each one, render the finals and export the film with its sound, grade and fades." action={<LinkButton variant="secondary" href="#video/storyboard">Start a storyboard</LinkButton>}/>
+        <SiteCard media={<SiteLoop src="/examples/landing/jump.mp4" poster="/examples/landing/jump.webp"/>} title="Video and pictures" text="Make a clip from a few words or a photo, then change, extend or upscale it. Pictures, angles and relight sit next door." action={<LinkButton variant="secondary" href="#video/create">Make a video</LinkButton>}/>
+        <SiteCard media={<SiteLoop src="/examples/landing/kip.mp4" poster="/examples/landing/kip.webp"/>} title="A cast that stays the same" text="Save a character, a prop or a place once. Every cut keeps the same face, the same jacket and the same light." action={<LinkButton variant="secondary" href="#characters">Save a character</LinkButton>}/>
       </SiteCards>
     </SiteSection>
 
@@ -90,7 +98,7 @@ export default function Landing() {
       action={gitHub}
       items={[
         {label: "Source code", text: "The studio, the server and every workflow, in one repository.", href: GITHUB_URL, external: true},
-        {label: "Releases", text: "Windows builds and what changed in each one.", href: `${GITHUB_URL}/releases`, external: true},
+        {label: "Releases", text: "Desktop downloads and release notes.", href: `${GITHUB_URL}/releases`, external: true},
         {label: "Install in five steps", text: "ComfyUI, the models, then the studio on your own machine.", href: `${GITHUB_URL}#install-it-in-five-steps`, external: true},
       ]}>
       <CodeLine>{`git clone ${GITHUB_URL}.git`}</CodeLine>
@@ -102,13 +110,7 @@ export default function Landing() {
       </SitePosts>
     </SiteSection>
 
-    <SiteSection id="download" eyebrow="Download" title="Take it home." text="The studio for Windows, the whole source with every workflow, and the storytelling skill our films are planned with.">
-      <SiteCards>
-        <SiteCard media={<img src="/examples/landing/coast-road.webp" alt="" loading="lazy"/>} title="CreativeField for Windows" text="The studio as an app for your own NVIDIA GPU. Each release lists what changed." action={<LinkButton variant="secondary" href={`${GITHUB_URL}/releases`} target="_blank" rel="noreferrer"><Download size={14}/>Releases</LinkButton>}/>
-        <SiteCard media={<img src="/examples/landing/binoculars.webp" alt="" loading="lazy"/>} title="Source and workflows" text="Everything in one ZIP: the studio, the server and all published ComfyUI graphs." action={<LinkButton variant="secondary" href={GITHUB_ZIP} rel="noreferrer"><Download size={14}/>Download ZIP</LinkButton>}/>
-        <SiteCard media={<img src="/examples/landing/seagull.webp" alt="" loading="lazy"/>} title="Cinematic narrative engine" text="The storytelling skill behind our films: beats, pacing and how long each shot stays on screen." action={<LinkButton variant="secondary" href="/downloads/cinematic-narrative-engine.zip" download><Download size={14}/>Download skill</LinkButton>}/>
-      </SiteCards>
-    </SiteSection>
+    <LandingDownloads/>
 
     <SiteSection center title="Make your first film today." text="Open the studio and start with a sentence." action={<LinkButton variant="primary" href="#make">Open studio</LinkButton>}/>
     </>}

@@ -2,6 +2,9 @@
    States and transitions: Pad (hidden -> available -> dialog -> updating -> restart | failed).
    "Update now" only runs on the user's own computer, in a clean git clone of the public repository, and runs three
    fixed commands; every other install gets the Download ZIP steps instead. The hosted app never offers updates. */
+import {REPO} from "../src/desktop-release";
+import {archiveRoutes} from "./release-archive";
+import {downloadStatus,latestRelease} from "./desktop-release";
 import {execFile} from "node:child_process";
 import {existsSync,readFileSync} from "node:fs";
 import {join} from "node:path";
@@ -12,7 +15,7 @@ import type {Pool} from "pg";
 import {HttpError,principal} from "./auth";
 
 const run=promisify(execFile);
-const REPO="rhymeas/Creativefield";
+
 const CHECK_EVERY=6*60*60*1000;
 const root=process.cwd();
 
@@ -47,7 +50,7 @@ async function check(force=false):Promise<UpdateInfo>{
   if(!force&&cache&&Date.now()-cache.at<CHECK_EVERY&&cache.info.current===current)return cache.info;
   let info:UpdateInfo={current,available:false,canSelfUpdate:false};
   try{
-    const response=await fetch(`https://api.github.com/repos/${REPO}/releases/latest`,{headers:{accept:"application/vnd.github+json","user-agent":"CreativeField-update-check"},signal:AbortSignal.timeout(8000)});
+    const response=await latestRelease(AbortSignal.timeout(8000));
     if(response.ok){
       const release=await response.json() as {tag_name?:string;name?:string;html_url?:string};
       const latest=String(release.tag_name??"").replace(/^v/i,"");
@@ -68,6 +71,9 @@ let updating=false;
 /** POST needs a signed-in user, the local single-user app (never a team or hosted server, even behind a proxy) and a
     loopback socket; it runs only the three fixed commands below. */
 export async function updateRoutes(app:FastifyInstance,pool:Pool,localSingleUser:boolean){
+  archiveRoutes(app);
+  const downloads=downloadStatus();
+  app.get("/api/v1/desktop-release",async()=>downloads());
   app.get("/api/v1/app-update",async()=>guestsOnly()?{current:currentVersion(),available:false,canSelfUpdate:false}:check());
   app.post("/api/v1/app-update",async request=>{
     await principal(pool,request);

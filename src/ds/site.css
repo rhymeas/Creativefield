@@ -1,5 +1,8 @@
 /* The public landing page (Site.tsx, README rule 78). Phone layout lives in mobile.css (rule 27). */
 
+/* The public site has fluid columns even at tablet widths. Keep the studio and showcase floor. */
+html:has(#root > .ds-site), body:has(#root > .ds-site), #root:has(> .ds-site) { min-width: 0; }
+
 .ds-site {
   /* Every part keeps the same inset: the gutter, or the margin that centres --site-w on a wide window. */
   --site-x: max(var(--site-gutter), calc((100% - var(--site-w)) / 2));
@@ -54,7 +57,7 @@
 .ds-sitehero__media::after { content: ""; position: absolute; inset: 0; background: var(--site-scrim); }
 .ds-sitehero__words {
   position: absolute; left: var(--site-hero-pad); bottom: var(--site-hero-pad); z-index: 1;
-  max-width: calc(760px * var(--ui-scale));
+  max-width: min(68%, calc(760px * var(--ui-scale)));
   display: flex; flex-direction: column; gap: var(--space-5);
   animation: ds-site-rise 900ms var(--ease) both;
 }
@@ -81,7 +84,7 @@
 }
 .ds-sitesection__titles { display: flex; flex-direction: column; gap: var(--space-3); }
 .ds-sitesection__title {
-  margin: 0; max-width: calc(760px * var(--ui-scale));
+  margin: 0; max-width: min(68%, calc(760px * var(--ui-scale)));
   font-size: var(--site-title); line-height: var(--lh-site-title);
   font-weight: var(--weight-regular); letter-spacing: var(--tracking-site);
   color: var(--text-primary); text-wrap: balance;
@@ -96,6 +99,29 @@
 /* ── Cards ───────────────────────────────────────────────────── */
 .ds-sitecards { display: grid; grid-template-columns: repeat(var(--site-cols, 3), minmax(0, 1fr)); gap: calc(40px * var(--ui-scale)) var(--space-5); }
 .ds-sitecards[data-columns="2"] { --site-cols: 2; }
+
+.ds-sitehistory { width: 100%; min-width: 0; border-top: 1px solid var(--line-hairline); }
+.ds-sitecards + .ds-sitehistory { margin-top: var(--space-8); }
+.ds-sitehistory > .ds-collapse > summary {
+  min-height: 44px; padding: var(--space-3) var(--space-2); color: var(--text-primary);
+  font-size: var(--site-card-title); line-height: var(--lh-site-card-title);
+}
+.ds-sitehistory .ds-sitehistory > .ds-collapse > summary {
+  font-size: var(--text-sm); line-height: var(--lh-sm); background: transparent;
+}
+.ds-sitehistory .ds-sitehistory > .ds-collapse > summary:hover { background: var(--surface-subtle); }
+.ds-sitehistory .ds-sitehistory > .ds-collapse[open] > summary svg { color: var(--accent); }
+.ds-sitehistory .ds-sitehistory time { min-width: 0; }
+.ds-sitehistory .ds-sitehistory > .ds-collapse > summary > span > span { min-width: 7ch; }
+.ds-sitehistory .ds-site__actions:has(> .ds-sitehistory) { row-gap: 0; }
+.ds-sitehistory > .ds-collapse > summary > span { display: flex; align-items: baseline; gap: var(--space-3); flex-wrap: wrap; overflow-wrap: anywhere; }
+.ds-sitehistory time { color: var(--text-secondary); font-size: var(--text-sm); }
+.ds-sitehistory .ds-site__actions { gap: var(--space-2); padding-bottom: var(--space-3); }
+.ds-sitehistory .ds-sitehistory .ds-site__actions { padding-inline: var(--space-2); }
+.ds-sitehistory > .ds-collapse > summary:focus-visible { outline: 2px solid var(--accent); }
+@media (prefers-reduced-motion: reduce) {
+  .ds-sitehistory .ds-collapse > summary svg { transition: none; }
+}
 .ds-sitecard { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .ds-sitecard__media {
   position: relative; overflow: hidden; aspect-ratio: 16 / 9;
@@ -107,6 +133,12 @@
 .ds-sitecard__title { margin: 0; font-size: var(--site-card-title); line-height: var(--lh-site-card-title); font-weight: var(--weight-medium); letter-spacing: -0.01em; color: var(--text-primary); }
 .ds-sitecard__text { margin: 0; max-width: calc(440px * var(--ui-scale)); font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--text-secondary); }
 .ds-sitecard .ds-site__actions { margin-top: var(--space-2); }
+/* Share media, heading, copy and action rows, including when a pair of links wraps. */
+.ds-sitecards[data-align-actions] { row-gap: var(--space-3); }
+.ds-sitecards[data-align-actions] .ds-sitecard {
+  display: grid; grid-row: span 4; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr);
+}
+.ds-sitecards[data-align-actions] .ds-site__actions { align-content: start; }
 
 /* ── Band ────────────────────────────────────────────────────── */
 .ds-siteband {
@@ -141,7 +173,7 @@
 
 /* ── Posts ───────────────────────────────────────────────────── */
 .ds-siteposts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(40px * var(--ui-scale)) calc(48px * var(--ui-scale)); }
-.ds-sitepost { display: grid; grid-template-columns: var(--site-post-thumb-w) minmax(0, 1fr); gap: var(--space-6); align-items: start; min-width: 0; }
+.ds-sitepost { display: grid; grid-template-columns: min(44%, var(--site-post-thumb-w)) minmax(0, 1fr); gap: var(--space-6); align-items: start; min-width: 0; }
 .ds-sitepost__thumb { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: var(--radius-md); background: var(--surface-panel); display: block; }
 .ds-sitepost__words { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .ds-sitepost__title { margin: 0; font-size: var(--display-xs); line-height: var(--lh-display-xs); font-weight: var(--weight-medium); letter-spacing: -0.01em; color: var(--text-primary); }

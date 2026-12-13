@@ -1,4 +1,5 @@
-import {useEffect,useState,type ReactNode} from "react";
+import {useState,type ReactNode} from "react";
+import {useExamplePool} from "./example-lists";
 import {Block,LazyVideo,MediaViewerInfo,MosaicTile,ResultGrid,ResultTile} from "../ds";
 import {EXAMPLE_RECIPES,FEATURED_VIDEO_EXAMPLES,LOW_PRIORITY_EXAMPLES,OPENJUTSU_SHOWCASE,POOL_VIDEOS,RECIPE_VIDEOS,SQUAREHEAD_EXAMPLE_IMAGES,SQUAREHEAD_EXAMPLE_VIDEOS} from "./reels";
 import {LOAD_TURN} from "./reload-turn";
@@ -13,9 +14,9 @@ const REMOVE={deleteTitle:"Remove this example?",deleteText:"It no longer shows 
 export function ExampleTiles({kind,count,leading,leadingCount=0,videoSources,imageSources,caption="Example",inMosaic}:{kind:"video"|"image";count?:number;leading?:ReactNode;leadingCount?:number;videoSources?:readonly string[];imageSources?:readonly string[];caption?:string;
   /** Only the tiles, each in a MosaicTile, to continue a project feed in the same grid instead of a second one below it. */
   inMosaic?:boolean}){
-  const [pictures,setPictures]=useState<string[]>([]),[hidden,setHidden]=useState<string[]>(readHidden);
+  const pictures = useExamplePool(kind === "image" && !imageSources);
+  const [hidden,setHidden]=useState<string[]>(readHidden);
   const hide=(src:string)=>{const next=[...new Set([...readHidden(),src])];try{localStorage.setItem(HIDDEN_EXAMPLES,JSON.stringify(next));}catch{/* storage may be unavailable: hidden for this view only */}setHidden(next);};
-  useEffect(()=>{let current=true;if(kind==="image")fetch("/examples/pool.json").then(r=>r.ok?r.json():{images:[]}).then((p:{images?:string[]})=>{if(current&&Array.isArray(p.images))setPictures(p.images.map(f=>`/examples/${f}`));}).catch(()=>{});return()=>{current=false;};},[kind]);
   const all=(kind==="video"?videoSources??[...new Set([...FEATURED_VIDEO_EXAMPLES,...SQUAREHEAD_EXAMPLE_VIDEOS,...RECIPE_VIDEOS,...POOL_VIDEOS])]:imageSources??pictures).filter(src=>!hidden.includes(src));
   const featured=all.filter(src=>(kind==="video"?[...FEATURED_VIDEO_EXAMPLES,...SQUAREHEAD_EXAMPLE_VIDEOS]:SQUAREHEAD_EXAMPLE_IMAGES).includes(src));
   const showcases=all.some(src=>OPENJUTSU_SHOWCASE.some(item=>item.result===src))?OPENJUTSU_SHOWCASE.map(item=>item.result):[];
