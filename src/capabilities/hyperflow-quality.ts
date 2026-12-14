@@ -1,6 +1,7 @@
 import detailTemplate from "../../scripts/detail-pass/segment.api.json";
 import type {ApiGraph} from "../workflow/build";
 import {h3Frames} from "./timing";
+import {REFERENCE_PORTS} from "./reference-ports";
 import {COLOUR_HOLD} from "./colour-hold";
 import {FINISH_REFINE_SIGMAS, finishSize, scaleFor} from "./finish-size";
 export {FINISH_LONG_SIDE, FINISH_REFINE_SIGMAS, HD_LONG_SIDE, finishScale, finishSize, hdFinishScale} from "./finish-size";
@@ -88,7 +89,7 @@ export function selectHyperflowQuality(template:ApiGraph, quality:HyperflowQuali
   if (!Object.hasOwn(stages, quality)) throw new Error("Unknown HyperFlow quality");
   const selected = new Set<string>([...common, ...stages[quality], ...nativePassIds(template)]);
   // Optional, server-owned image loaders belong to the shared reference conditioner.
-  for (const id of ["ref:1", "ref:2", "ref:3"]) if (template[id]) {
+  for (const id of REFERENCE_PORTS.map((_, index) => `ref:${index + 1}`)) if (template[id]) {
     if (template[id].class_type !== "LoadImage") throw new Error(`Unexpected HyperFlow reference node ${id}`);
     selected.add(id);
   }

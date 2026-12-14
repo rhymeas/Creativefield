@@ -22,13 +22,18 @@ export function usePromptExpander({call,workspaceId,getPrompt,setPrompt,disabled
     if(!text){notify?.("Write a prompt first.");return;}
     setBusy(true);
     try{
-      const result=await call<{text:string;seconds?:number}>(workspacePath(workspaceId,"prompt-expand"),"POST",{prompt:text,...(video?{kind:"video",...(video.seconds?{seconds:video.seconds}:{})}:{})});
+      const result=await expandPromptText(call,workspaceId,text,video);
       setPrompt(result.text);
       notify?.(`Prompt expanded${result.seconds?` in ${result.seconds} s`:""}`);
     }catch(error){notify?.((error as Error).message);}
     finally{setBusy(false);}
   };
   return {busy,run};
+}
+
+/** The one request behind Enhance prompt and the larger editor's Help me write (PromptHelp). */
+export function expandPromptText(call:Call,workspaceId:string,text:string,video?:{seconds?:number}){
+  return call<{text:string;seconds?:number}>(workspacePath(workspaceId,"prompt-expand"),"POST",{prompt:text,...(video?{kind:"video",...(video.seconds?{seconds:video.seconds}:{})}:{})});
 }
 
 /** The button and explanation that every prompt field shows in the same place. */
@@ -42,4 +47,9 @@ export function PromptEnhanceTools({busy,run,disabled}:{busy:boolean;run:()=>voi
       <Meta>It keeps your concrete parts and adds visible detail; Midjourney flags like --ar are removed before the model reads it.</Meta>
     </InfoButton>
   </>;
+}
+
+/** A prompt template filled in from pictures (server/template-from-pictures.ts): every line kept, the slots read from them. */
+export function templateFromPictures(call:Call,workspaceId:string,projectId:string,imageIds:readonly string[],template:string,direction=""){
+  return call<{prompt:string;seconds?:number}>(workspacePath(workspaceId,"template-from-pictures"),"POST",{projectId,imageIds:[...imageIds].slice(0,8),template,direction});
 }

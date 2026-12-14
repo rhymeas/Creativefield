@@ -10,10 +10,15 @@ export type MediaType = "image" | "video" | "audio" | "mask" | "layer" | "refere
 export type ExecutionRoute = "local_comfy" | "comfy_cloud" | "comfy_partner" | "direct_provider";
 export type ReadinessState = "ready" | "install_required" | "download_required" | "credentials_required" | "incompatible" | "offline" | "unsupported";
 export type Implementation = "implemented" | "experimental" | "planned";
-export type Binding = { node: string; field: string; transform?: "seconds_to_wan_frames" | "divide_native_scale" | "seconds_to_loader_frames" | "style_lora_prefix" | "style_lora_file";
+export type Binding = { node: string; field: string; transform?: "seconds_to_wan_frames" | "divide_native_scale" | "seconds_to_loader_frames" | "style_lora_prefix" | "style_lora_file"
+    /** A SAM 3 word: every match is found, not only the best (sam3-words.ts). */
+    | "sam3_all_matches";
   /** Numbers only, applied in this order: at least `min`, at most `max`, then times `scale` (shapeBound in compile.ts).
    *  One size feeds a draw step capped at the model's tuned size and a finishing step that goes larger (Ideogram 4.6 native 4K). */
-  min?: number; max?: number; scale?: number };
+  min?: number; max?: number; scale?: number;
+  /** One number per chosen option (by its text): an option not listed leaves the template's own value. Lets one choice
+   *  set a different field, e.g. Ideogram 4.6's 4K size redraws more of its finishing pass. */
+  pick?: Record<string, number> };
 export type Port = { id: string; label: string; type: MediaType; required: boolean; binding?: Binding; representation?: "image" | "video"; omitWhenMissing?: boolean;
   /** A wide or tall reference picture goes on a square canvas before upload (H3 scales every picture to a 1024 px short edge). */
   squareReference?: boolean;

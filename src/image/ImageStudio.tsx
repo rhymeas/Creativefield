@@ -19,6 +19,7 @@ import {adjacentItem} from "../ds/MediaSequence";
 import {AngleBatchPanel} from "./AngleBatchPanel";
 import {IdentityPhotoset} from "./IdentityPhotoset";
 import {useRunInputs} from "./use-run-inputs";
+import {MAX_PICTURES,PICTURE_PORTS} from "../capabilities/reference-ports";
 import type {AngleBatchAction} from "./angle-batch-action";
 import { assetUrl, workspacePath, type Call, type Asset, type Project, type Run, type Workspace, type CharacterRecord } from "../team/api";
 import {PromptEnhanceTools,usePromptExpander} from "../team/prompt-enhance";
@@ -82,30 +83,24 @@ export function mergeImageRuns(listed:Run[],known:Run[],capabilityId:string):Run
 }
 
 export function createStartTarget(fileCount:number,models:TeamChoiceOption[],currentModel?:string):string|null{
-  if(fileCount<1||fileCount>4)return null;
-  // These edit workflows expose the same source + three reference input ports.
-  const referenceEditors=["flux2-klein-edit","qwen-image-21-edit","fibo2-edit","minimax-h3-image-edit"];
+  if(fileCount<1||fileCount>MAX_PICTURES)return null;
+  // Edit workflows with a source and reference ports: how many pictures each takes in all.
+  const capacity:Record<string,number>={"flux2-klein-edit":4,"qwen-image-21-edit":4,"fibo2-edit":4,"minimax-h3-image-edit":MAX_PICTURES};
+  const referenceEditors=Object.keys(capacity).filter(id=>capacity[id]>=fileCount);
   const selectedEditor=currentModel?.startsWith("flux2-klein-")?"flux2-klein-edit"
     :currentModel?.startsWith("qwen-image-21-")?"qwen-image-21-edit"
     :currentModel?.startsWith("minimax-h3-image-")?"minimax-h3-image-edit"
     :currentModel==="fibo2-edit"?currentModel:undefined;
-  if(selectedEditor&&models.some(option=>option.value===selectedEditor))return selectedEditor;
+  if(selectedEditor&&referenceEditors.includes(selectedEditor)&&models.some(option=>option.value===selectedEditor))return selectedEditor;
   if(fileCount>1)return models.find(option=>referenceEditors.includes(option.value))?.value??null;
   return routeTask("image.edit",models.map(option=>({id:option.value})))?.pack.id??null;
 }
 
 export function createStartInputs(assetIds:string[]):Record<string,string>{
-  const ids=assetIds.slice(0,4);
-  if(!ids.length)return {};
-  return Object.fromEntries([
-    ["source_image",ids[0]],
-    ids[1]&&["reference_image",ids[1]],
-    ids[2]&&["reference_image_2",ids[2]],
-    ids[3]&&["reference_image_3",ids[3]],
-  ].filter((entry):entry is [string,string]=>!!entry));
+  return Object.fromEntries(assetIds.slice(0,MAX_PICTURES).map((id,index)=>[PICTURE_PORTS[index],id]));
 }
 
-export function toggleCreateReferenceSelection(selected:string[],assetId:string,max=4):string[]{
+export function toggleCreateReferenceSelection(selected:string[],assetId:string,max=MAX_PICTURES):string[]{
   if(selected.includes(assetId))return selected.filter(id=>id!==assetId);
   return selected.length<max?[...selected,assetId]:selected;
 }
@@ -146,7 +141,7 @@ function ControlField({
     return (
       <PromptField
         textareaRef={control.id==="prompt"?textareaRef:undefined}
-        tokens={control.id==="prompt"?["@1","@2","@3","@4","@Image 1","@Image 2","@Image 3","@Image 4"]:undefined}
+        tokens={control.id==="prompt"?[...PICTURE_PORTS.map((_,i)=>`@${i+1}`),...PICTURE_PORTS.map((_,i)=>`@Image ${i+1}`)]:undefined}
         compact={control.id !== "prompt"}
         disabled={disabled}
         label={control.label}
@@ -250,11 +245,11 @@ export function ImageStudio({
       setCreatePickerOpen(false);setCreatePickerSelection([]);onModel(target,createStartInputs(assetIds));
     }catch(error){if(isCurrent('create',request,originalScope))toast((error as Error).message);}
   }
-  /* Text-to-image has no image input. One picture starts a simple edit; two to four
-     become a source plus real Qwen reference inputs when that model is available. */
+  /* Text-to-image has no image input. One picture starts a simple edit; two to six become a source plus
+     reference inputs on an edit model that takes that many (MiniMax H3 Image takes six, the others four). */
   async function startFromPictures(chosen:File[]){
     if(!batchContext||!onModel)return;
-    const files=chosen.slice(0,4);
+    const files=chosen.slice(0,MAX_PICTURES);
     if(!files.length)return;
     const target=createStartTarget(files.length,modelOptions??[],manifest.id);
     if(!target){toast(files.length>1?"The available image models cannot use multiple references.":"Image editing is unavailable right now.");return;}
@@ -612,7 +607,7 @@ export function ImageStudio({
       </Dialog>
       <Dialog wide open={createPickerOpen} title="Add source and references" onClose={()=>{setCreatePickerOpen(false);setCreatePickerSelection([]);}} footer={<><Button variant="ghost" onClick={()=>{setCreatePickerOpen(false);setCreatePickerSelection([]);}}>Cancel</Button><Button variant="primary" disabled={!createPickerSelection.length||busy} onClick={()=>startFromAssets(createPickerSelection)}>{createPickerSelection.length?`Use ${createPickerSelection.length} image${createPickerSelection.length===1?"":"s"}`:"Select images"}</Button></>}>
         <Meta>The first selected image is the starting point. The next three are references.</Meta>
-        {imageAssets.length?<ThumbGrid label="Library images">{imageAssets.map(asset=><Thumb key={asset.id} src={assetUrl(workspace.id,asset.id)} label={asset.name} selected={createPickerSelection.includes(asset.id)} disabled={createPickerSelection.length>=4&&!createPickerSelection.includes(asset.id)} onSelect={()=>setCreatePickerSelection(current=>toggleCreateReferenceSelection(current,asset.id))}/>)}</ThumbGrid>:<Meta>No project images yet. Upload images above.</Meta>}
+        {imageAssets.length?<ThumbGrid label="Library images">{imageAssets.map(asset=><Thumb key={asset.id} src={assetUrl(workspace.id,asset.id)} label={asset.name} selected={createPickerSelection.includes(asset.id)} disabled={createPickerSelection.length>=MAX_PICTURES&&!createPickerSelection.includes(asset.id)} onSelect={()=>setCreatePickerSelection(current=>toggleCreateReferenceSelection(current,asset.id))}/>)}</ThumbGrid>:<Meta>No project images yet. Upload images above.</Meta>}
       </Dialog>
     </form>
   );

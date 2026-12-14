@@ -50,6 +50,8 @@
 .ds-wb-media { display: block; width: 100%; height: 100%; object-fit: cover; overflow: hidden; border-radius: inherit; pointer-events: none; background: var(--surface-control); }
 img.ds-wb-media { opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 img.ds-wb-media[data-loaded] { opacity: 1; }
+/* A result that just landed keeps its placeholder over it until the picture has loaded: no blank cell (user 2026-12-14). */
+.ds-wb-media__hold { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
 .ds-wb-media--model { position: relative; }
 .ds-wb-media--video { position: relative; pointer-events: auto; container-type: size; cursor: pointer; }
 .ds-wb-media--video img, .ds-wb-media video { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -88,6 +90,9 @@ img.ds-wb-media[data-loaded] { opacity: 1; }
 /* On the board the frame is the size: a list's minimum height made a wide clip's placeholder taller than its frame,
    so its bottom was cut off and its mark sat low (user 2026-12-07). */
 .ds-wb-frame--media > .ds-slot, .ds-wb-frame--media > .cf-run-develop > .ds-resulttile[data-develop] { min-height: 0; aspect-ratio: auto; }
+/* The working picture takes the card's corners, so it sits evenly inside the blue selection line; its own result-tile
+   corners were twice as round (user 2026-12-13). */
+.ds-wb-frame--media > .cf-run-develop > .ds-resulttile { border-radius: inherit; }
 .ds-wb-frame[data-selected]::after, .ds-wb-frame[data-hovered]::after {
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
   box-shadow: 0 0 0 calc(2px / var(--wb-zoom, 1)) var(--accent);
@@ -128,6 +133,10 @@ img.ds-wb-media[data-loaded] { opacity: 1; }
   transition: opacity var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
 .ds-wb-frame:hover > .ds-wb-frame__plus, .ds-wb-frame[data-selected] > .ds-wb-frame__plus, .ds-wb-frame__plus:focus-visible { opacity: 1; }
+/* The hovered or picked card stands above its neighbours: its + handle sits just outside its edge, and a picture 32 apart
+   in the next column covered it, so the wire could not be dragged (user 2026-12-13). A section never does: raised, its dark
+   fill lay over its own pictures and caught every click meant for them (user 2026-12-14). */
+.ds-wb-frame:not(.ds-wb-frame--section):hover, .ds-wb-frame:not(.ds-wb-frame--section)[data-selected] { z-index: 3; }
 .ds-wb-frame__plus:hover { border-color: var(--accent); background: var(--accent); color: var(--text-on-accent); transform: translate(var(--space-2), -50%) scale(calc(var(--wb-unscale) * 1.12)); }
 
 /* The quiet toolbar over a selected picture. */
@@ -138,15 +147,21 @@ img.ds-wb-media[data-loaded] { opacity: 1; }
    settings rows. One input port on the card's edge beside the pictures, the out port beside the title. */
 .ds-wb-frame--block { border-radius: var(--radius-2xl); }
 .ds-wb-block {
-  --wb-block-pad: var(--space-3);
-  position: relative; display: flex; flex-direction: column; gap: var(--space-2); width: 100%; min-height: 100%; box-sizing: border-box; padding: var(--wb-block-pad);
+  --wb-block-pad: var(--space-5);
+  position: relative; display: flex; flex-direction: column; gap: var(--space-4); width: 100%; min-height: 100%; box-sizing: border-box; padding: var(--wb-block-pad);
   border-radius: var(--radius-2xl); background: var(--surface-tool); box-shadow: 0 0 0 1px var(--line-hairline), var(--shadow-lift); color: var(--text-primary);
 }
 .ds-wb-block__head { position: relative; display: flex; align-items: center; gap: var(--space-2); min-height: calc(24px * var(--ui-scale)); cursor: grab; }
 .ds-wb-block__icon { flex: none; display: inline-grid; place-items: center; color: var(--text-secondary); }
 .ds-wb-block__icon svg { width: calc(14px * var(--ui-scale)); height: calc(14px * var(--ui-scale)); }
-.ds-wb-block__meta { flex: none; font-size: var(--text-2xs); line-height: var(--lh-2xs); color: var(--text-meta); white-space: nowrap; }
-.ds-wb-block__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: var(--weight-medium); }
+/* The title is never cut short; the model name beside it gives way (ellipsis) and keeps a little air to the title. */
+.ds-wb-block__meta { flex: 1; min-width: 0; padding-left: var(--space-2); text-align: right; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-2xs); line-height: var(--lh-2xs); color: var(--text-meta); white-space: nowrap; }
+/* The short model name opens the settings, where the model is chosen; its full name shows on hover. */
+button.ds-wb-block__meta { margin: 0; border: 0; background: none; font-family: inherit; cursor: pointer; }
+button.ds-wb-block__meta:hover { color: var(--text-secondary); }
+button.ds-wb-block__meta:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 1px; border-radius: var(--radius-xs); }
+.ds-wb-block__title { flex: none; white-space: nowrap; font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: var(--weight-medium); }
+.ds-wb-block__head > .ds-wb-block__info { margin-left: auto; }
 /* The inset box: pictures, words, send arrow (design A). */
 .ds-wb-block__box {
   position: relative; display: flex; flex-direction: column; gap: var(--gap-ref-prompt); padding: var(--pad-prompt);
@@ -165,14 +180,27 @@ img.ds-wb-media[data-loaded] { opacity: 1; }
 .ds-wb-block__ref-wrap:has(.ds-corner-x):is(:hover, :focus-within) .ds-wb-block__ref-badge { opacity: 0; }
 .ds-wb-block__ref:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
 .ds-wb-block__ref-tile { display: grid; place-items: center; width: 100%; height: 100%; font-size: var(--text-3xs); font-weight: var(--weight-medium); color: var(--accent); }
-.ds-wb-block__box .ds-prompt, .ds-wb-block__box .ds-prompt:hover, .ds-wb-block__box .ds-prompt:focus-within { position: relative; padding: 0; border: 0; background: transparent; box-shadow: none; }
+.ds-wb-block__box .ds-prompt, .ds-wb-block__box .ds-prompt:hover, .ds-wb-block__box .ds-prompt:focus-within { position: static; padding: 0; border: 0; background: transparent; box-shadow: none; }
 /* The words keep their larger editor (rule 25); the box needs no label of its own. The larger editor shows only while the box is hovered or being typed in. */
-.ds-wb-block__box .ds-prompt__head { position: absolute; top: 0; right: 0; z-index: 1; padding: 0; min-height: 0; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.ds-wb-block__box .ds-prompt__head { position: absolute; top: calc(var(--space-2) - 2px); right: calc(var(--space-2) - 2px); z-index: 1; padding: 0; min-height: 0; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .ds-wb-block__box .ds-prompt__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.ds-wb-block__box .ds-prompt .ds-iconbtn { margin-top: 0; }
-.ds-wb-block__box .ds-prompt:has(.ds-iconbtn) .ds-prompt__editor { margin-right: calc(24px * var(--ui-scale) + var(--space-2)); }
+/* The larger-editor icon is tiny and sits in the box's own top-right corner (the prompt is not its anchor), so the words use the full width. */
+.ds-wb-block__box .ds-prompt .ds-iconbtn { width: calc(16px * var(--ui-scale)); height: calc(16px * var(--ui-scale)); margin: 0; }
+.ds-wb-block__box .ds-prompt .ds-iconbtn svg { width: calc(11px * var(--ui-scale)); height: calc(11px * var(--ui-scale)); }
+/* The scroll bar sits near the box's right edge (the editor reaches into the box padding, the words keep their distance)
+   and shows only while the box is hovered or typed in, like the expand icon; no arrow buttons (user 2026-12-13).
+   scrollbar-width/-color go back to auto here so the thin -webkit- bar below applies. */
+.ds-wb-block__box .ds-prompt__editor { margin-right: calc(var(--space-2) - var(--pad-prompt)); }
+/* The mention layer under the text reserves the same thin scroll-bar gutter as the text, or the two wrap differently and
+   the caret sits beside the drawn letters (user 2026-12-14). */
+.ds-wb-block__box .ds-prompt textarea, .ds-wb-block__box .ds-prompt .ds-prompt__highlight { scrollbar-width: auto; scrollbar-color: auto; }
+.ds-wb-block__box .ds-prompt textarea::-webkit-scrollbar, .ds-wb-block__box .ds-prompt .ds-prompt__highlight::-webkit-scrollbar { width: calc(6px * var(--ui-scale)); }
+.ds-wb-block__box .ds-prompt textarea::-webkit-scrollbar-button { display: none; }
+.ds-wb-block__box .ds-prompt textarea::-webkit-scrollbar-track { background: transparent; }
+.ds-wb-block__box .ds-prompt textarea::-webkit-scrollbar-thumb { border-radius: var(--radius-full); background: transparent; }
+.ds-wb-block__box:hover .ds-prompt textarea::-webkit-scrollbar-thumb, .ds-wb-block__box:focus-within .ds-prompt textarea::-webkit-scrollbar-thumb { background: var(--line-strong); }
 /* The words line up with the pictures; the send arrow sits at the box's bottom right with no row of its own padding. */
-.ds-wb-block__box .ds-prompt textarea, .ds-wb-block__box .ds-prompt .ds-prompt__highlight { padding: 0; }
+.ds-wb-block__box .ds-prompt textarea, .ds-wb-block__box .ds-prompt .ds-prompt__highlight { padding: 0 calc(var(--pad-prompt) - var(--space-2) - 6px * var(--ui-scale)) 0 0; }
 .ds-wb-block__box .ds-prompt.ds-prompt--compact textarea { min-height: calc(var(--lh-sm) * 2); max-height: calc(var(--lh-sm) * 4); }
 .ds-wb-block__box .ds-prompt__tools { justify-content: flex-end; padding: 0; }
 .ds-wb-block__box:hover .ds-prompt__head, .ds-wb-block__box:focus-within .ds-prompt__head { opacity: 1; }
@@ -181,18 +209,19 @@ img.ds-wb-media[data-loaded] { opacity: 1; }
 /* The settings panel: as wide as the card, floating just under it over whatever is below; the card keeps its size. */
 .ds-wb-block__pop {
   position: absolute; left: 0; right: 0; top: calc(100% + var(--space-2)); z-index: 8; min-width: calc(280px * var(--ui-scale));
-  display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-3);
+  display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4) var(--space-5);
   border-radius: var(--radius-lg); background: var(--surface-tool); box-shadow: var(--shadow-pop);
 }
 .ds-wb-frame:has(.ds-wb-block__pop), .ds-wb-frame:has(.ds-wb-block__info-pop) { z-index: 6; }
 .ds-wb-block__facts { align-self: flex-start; } /* the one picker look: .ds-picker in components.css (rule 83) */
 .ds-wb-block__body { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
-.ds-wb-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: calc(32px * var(--ui-scale)); }
-.ds-wb-row__label { flex: none; font-size: var(--text-xs); color: var(--text-secondary); white-space: nowrap; }
-.ds-wb-row__value { display: flex; justify-content: flex-end; min-width: 0; }
-/* A short choice ("3 s") hugs the right edge of its select's minimum width, so every row's choice ends on one line (user 2026-12-07). */
-.ds-wb-row__value > .ds-inline--select { justify-content: flex-end; }
-.ds-wb-block__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-width: 0; }
+/* A setting sits right after its name (a fixed name column), not pushed to the far edge (user 2026-12-13). */
+.ds-wb-row { display: flex; align-items: center; justify-content: flex-start; gap: var(--space-3); min-height: calc(32px * var(--ui-scale)); }
+.ds-wb-row__label { flex: none; width: calc(84px * var(--ui-scale)); font-size: var(--text-xs); color: var(--text-secondary); white-space: nowrap; }
+.ds-wb-row__value { display: flex; justify-content: flex-start; min-width: 0; }
+/* A choice starts right after its name column, so every row's choice starts on one line (user 2026-12-13). */
+.ds-wb-row__value > .ds-inline--select { justify-content: flex-start; }
+.ds-wb-block__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-width: 0; margin-top: var(--space-1); }
 .ds-wb-block__foot > .ds-wb-block__go:only-child { margin-left: auto; }
 /* Every block ends in its one action: hugs its word (rule 21), solid logo yellow with dark ink (rule 67), no glow and
    no outline-only state; grey while the block still misses something (the hint above says what). */
@@ -249,6 +278,8 @@ img.ds-wb-media[data-loaded] { opacity: 1; }
 .ds-wb-wire__remove:hover { background: var(--surface-tool-control-hover); }
 /* During a pan or zoom the board has not been told the new view yet: screen-placed overlays hide until it rests. */
 .ds-wb[data-moving] .ds-wb-float, .ds-wb[data-moving] .ds-wb-menu { visibility: hidden; }
+/* A block's own panel (info or settings) is open: the floating "..." tools step aside so the two never overlap. */
+.ds-wb:has(.ds-wb-block__info-pop, .ds-wb-block__pop) .ds-wb-float { visibility: hidden; }
 
 /* The + handle menu and Insert (+). */
 .ds-wb-menu {
@@ -327,6 +358,20 @@ img.ds-wb-media[data-loaded] { opacity: 1; }
 .ds-wb-frame--media > .ds-wb-far { border-radius: var(--radius-canvas-item); }
 .ds-wb-folder { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); width: 100%; height: 100%; color: var(--text-secondary); }
 .ds-wb-float { position: absolute; z-index: 6; transform: translate(-50%, -100%); }
+/* Edge hint (WorkbenchEdgeHints): a result out of view gets one quiet chip at the stage's edge, its arrow towards it. */
+.ds-wb-edgehint {
+  position: absolute; z-index: 6; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: var(--space-1);
+  margin: 0; padding: var(--pad-min) var(--space-3) var(--pad-min) var(--space-2); border: 1px solid var(--line-hairline); border-radius: var(--radius-full);
+  background: var(--surface-tool); box-shadow: var(--shadow-pop); color: var(--text-secondary); font: inherit; font-size: var(--text-2xs); line-height: var(--lh-2xs);
+  white-space: nowrap; cursor: pointer; transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.ds-wb-edgehint svg { color: var(--accent); flex: none; }
+/* The chip hangs inward from its edge point, the arrow on the edge's side, so it never leaves the stage. */
+.ds-wb-edgehint--right { transform: translate(-100%, -50%); flex-direction: row-reverse; padding: var(--pad-min) var(--space-2) var(--pad-min) var(--space-3); }
+.ds-wb-edgehint--left { transform: translate(0, -50%); }
+.ds-wb-edgehint--top { transform: translate(-50%, 0); }
+.ds-wb-edgehint--bottom { transform: translate(-50%, -100%); }
+.ds-wb-edgehint:hover, .ds-wb-edgehint:focus-visible { color: var(--text-primary); border-color: var(--accent); outline: none; }
 .ds-wb-float--below { transform: translate(-50%, 0); }
 .ds-wb-marquee { position: absolute; z-index: 6; border: 1px solid var(--accent); border-radius: var(--radius-xs); background: var(--accent-soft); pointer-events: none; }
 
@@ -466,6 +511,12 @@ img.ds-wb-media[data-loaded] { opacity: 1; }
 .ds-wb-aspect__shape { border: 1.5px solid currentColor; border-radius: 2px; }
 .ds-wb-aspect__shape--free { border-style: dashed; }
 .ds-wb-aspect__label { font-size: var(--text-3xs); line-height: var(--lh-3xs); }
+/* Text tags in the same grid (a block's size in K): the value alone, centred, the same selected look. The four
+   share the room beside the row's name and never reach past the panel's padding (user 2026-12-14). */
+.ds-wb-row__value:has(> .ds-wb-aspect--text) { flex: 1 1 auto; }
+.ds-wb-aspect--text { width: 100%; max-width: calc(160px * var(--ui-scale)); grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ds-wb-aspect__tile--text { justify-content: center; min-height: calc(30px * var(--ui-scale)); padding-inline: 0; }
+.ds-wb-aspect__value { font-size: var(--text-xs); line-height: var(--lh-xs); font-weight: var(--weight-medium); }
 /* Free text (WorkbenchText): large type straight on the board. */
 .ds-wb-text {
   box-sizing: border-box; width: 100%; height: 100%; padding: 0; border: 0; resize: none; outline: none; overflow: hidden; background: transparent;

@@ -104,9 +104,10 @@ export function useBoard(call:Call,workspace:string,boardId:string){
     current.current=after;dirty.current=true;
     setState(old=>old.status==="ready"?{...old,board:after}:old);setVersion(v=>v+1);
   },[]);
-  /** Marks the start of a gesture in the history without changing anything. */
-  const checkpoint=useCallback(()=>{past.current=[...past.current.slice(-HISTORY+1),current.current];future.current=[];},[]);
-  const undo=useCallback(()=>{const previous=past.current.at(-1);if(!previous)return;past.current=past.current.slice(0,-1);future.current=[current.current,...future.current];current.current=previous;dirty.current=true;setState(old=>old.status==="ready"?{...old,board:previous}:old);setVersion(v=>v+1);},[]);
+  /** Marks the start of a gesture in the history without changing anything. A gesture that changed nothing (a click
+   *  on a picture) leaves the same board behind: undo skips those steps, so one Ctrl+Z always undoes something. */
+  const checkpoint=useCallback(()=>{if(past.current.at(-1)!==current.current)past.current=[...past.current.slice(-HISTORY+1),current.current];future.current=[];},[]);
+  const undo=useCallback(()=>{while(past.current.length&&past.current.at(-1)===current.current)past.current=past.current.slice(0,-1);const previous=past.current.at(-1);if(!previous)return;past.current=past.current.slice(0,-1);future.current=[current.current,...future.current];current.current=previous;dirty.current=true;setState(old=>old.status==="ready"?{...old,board:previous}:old);setVersion(v=>v+1);},[]);
   const redo=useCallback(()=>{const next=future.current[0];if(!next)return;future.current=future.current.slice(1);past.current=[...past.current,current.current];current.current=next;dirty.current=true;setState(old=>old.status==="ready"?{...old,board:next}:old);setVersion(v=>v+1);},[]);
 
   /* Autosave (it saves on its own): 600 ms after the last change, one save at a time; flush() saves immediately. */

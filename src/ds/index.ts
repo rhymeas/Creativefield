@@ -1,5 +1,6 @@
 // Design system entry point. Import styles once (main.tsx) and components from here.
 export * from "./components";
+export {PromptField,PromptHelp,type PromptHelpWriter} from "./PromptField";
 import "./clamp-text.css";
 import "./account.css";
 import "./upload-tile.css";
@@ -30,8 +31,9 @@ export {EntryLoading} from "./EntryLoading";
 export {SiteArticle,type ArticleBlock,type ArticleMedia} from "./SiteArticle";
 export {ThreadLayout,ThreadTurn,ThreadView} from "./Thread";
 export {MediaQuickTools,MediaToolbar,MediaToolChooser,mediaQuickActions,type MediaAction,type MediaChooser,type MediaQuickStart} from "./MediaToolbar";
-export {WorkbenchStage,WorkbenchCorner,WorkbenchBar,WorkbenchTool,WorkbenchDivider,WorkbenchFrame,WorkbenchFar,WorkbenchFolder,WorkbenchPreview,WorkbenchMedia,WorkbenchToolbar,WorkbenchBlock,WorkbenchWires,WorkbenchMenu,WorkbenchNote,WorkbenchText,WorkbenchSketch,WorkbenchSketchPad,WorkbenchNoteColors,WorkbenchMaskOverlay,WorkbenchTip,WorkbenchAspectGrid,NOTE_COLORS,type NoteColor,WorkbenchSwatch,WorkbenchMarquee,WorkbenchRow,WorkbenchFloat,type WorkbenchWire,type WorkbenchMenuItem,type WorkbenchInput,type WorkbenchPorts,type WorkbenchBlockTone,type WorkbenchBlockMessage,wirePath} from "./Workbench";
+export {WorkbenchStage,WorkbenchCorner,WorkbenchBar,WorkbenchTool,WorkbenchDivider,WorkbenchFrame,WorkbenchFar,WorkbenchFolder,WorkbenchPreview,WorkbenchMedia,WorkbenchToolbar,WorkbenchBlock,WorkbenchWires,WorkbenchMenu,WorkbenchNote,WorkbenchText,WorkbenchSketch,WorkbenchSketchPad,WorkbenchNoteColors,WorkbenchMaskOverlay,WorkbenchTip,WorkbenchAspectGrid,type WorkbenchTag,NOTE_COLORS,type NoteColor,WorkbenchSwatch,WorkbenchMarquee,WorkbenchRow,WorkbenchFloat,type WorkbenchWire,type WorkbenchMenuItem,type WorkbenchInput,type WorkbenchPorts,type WorkbenchBlockTone,type WorkbenchBlockMessage,wirePath} from "./Workbench";
 export {fitView,toScreen,toWorld,zoomAt,clampZoom,type WorkbenchView} from "./workbench-view";
+export {WorkbenchEdgeHints,edgeSpot,type WorkbenchEdgeTarget} from "./WorkbenchEdgeHints";
 export {QrCode} from "./QrCode";
 export {ProblemScope} from "./problem-scope";
 export {PhoneLink,type PhoneLinkState} from "./PhoneLink";

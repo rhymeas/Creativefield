@@ -101,7 +101,7 @@ export const APPROVED_LOCAL_CLASSES = new Set([
   "TextEncodeFibo2",
   // ComfyUI core 0.48.0 Ideogram 4.6 nodes (comfy_extras/nodes_ideogram4.py at 96489a7, read 2026-12-09: torch, kornia,
   // scipy, PIL in memory and the loaded text encoder's own generate only; no network, file, process or eval access).
-  // Ideogram 4.6 trial packs only (native-workflows/ideogram46-create, ideogram46-edit).
+  // Ideogram 4.6 trial packs (native-workflows/ideogram46-create, ideogram46-edit); the snapback also closes Fibo 2.0 edits (fibo2-edit).
   "Ideogram4Scheduler", "Ideogram46MagicPrompt", "Ideogram46Snapback",
   // ComfyUI core nodes of the MiniMax H3 latent upscaler (PR 17412, comfy_extras/nodes_minimax_h3.py, nodes_hunyuan.py) and manual sigmas.
   "LatentUpscaleModelLoader", "MiniMaxH3LatentUpscaleWithModel", "ManualSigmas",

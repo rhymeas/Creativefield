@@ -153,7 +153,7 @@
           "id": "node:CreativeFieldSlimFiboText",
           "kind": "node",
           "name": "CreativeFieldSlimFiboText",
-          "instructions": "Comes with CreativeField: Install adds it to ComfyUI. It makes 4-bit copies of the int8 Qwen3-VL files beside them once."
+          "instructions": "Comes with CreativeField: Install adds it to ComfyUI. It makes a smaller copy of the int8 Qwen3-VL-4B file beside it once (4-bit layers, 8-bit vision part)."
         },
         {
           "id": "node:CLIPLoader",
@@ -184,6 +184,22 @@
           "kind": "node",
           "name": "VAEDecode",
           "instructions": "Use ComfyUI 0.43 or newer (Fibo 2.0 nodes)."
+        },
+        {
+          "id": "node:GetImageSize",
+          "kind": "node",
+          "name": "GetImageSize"
+        },
+        {
+          "id": "node:ImageScale",
+          "kind": "node",
+          "name": "ImageScale"
+        },
+        {
+          "id": "node:Ideogram46Snapback",
+          "kind": "node",
+          "name": "Ideogram46Snapback",
+          "instructions": "Use ComfyUI 0.48.0 or newer (core snapback: keeps what an edit did not change)."
         },
         {
           "id": "node:SaveImage",
@@ -246,13 +262,13 @@
           "instructions": "Install qwen3vl_4b_int8_convrot.safetensors into ComfyUI models/text_encoders."
         },
         {
-          "id": "model:qwen3vl-8b-int8",
+          "id": "model:fibo-writer-2b",
           "kind": "model",
-          "name": "qwen3vl_8b_int8_convrot.safetensors",
+          "name": "qwen3vl_2b_fibo_writer_v2_int8_convrot.safetensors",
           "location": "text_encoders",
-          "bytes": 9400000000,
-          "source": "https://huggingface.co/Comfy-Org",
-          "instructions": "Install qwen3vl_8b_int8_convrot.safetensors into ComfyUI models/text_encoders."
+          "bytes": 2848210808,
+          "source": "https://huggingface.co/rhymeas/CreativeField-Fibo-Writer-2B",
+          "instructions": "CreativeField's own Fibo prompt writer: Qwen3-VL-2B distilled from Fibo's 8B writer with lettering data, int8 ConvRot. The app downloads it into ComfyUI models/text_encoders."
         },
         {
           "id": "model:flux2-vae",
@@ -266,7 +282,11 @@
       ],
       "evidence": [
         "2026-10-31: official https://github.com/Comfy-Org/workflow_templates/blob/main/templates/image_fibo2_edit_turbo_pe.json, converted to API format by the ComfyUI 0.43.0 frontend (app.graphToPrompt). Changes: the editor-only ImageCompare node is dropped, the text encoder is the int8 file of the same model (the template names bf16), the example prompt is emptied, and three LoadImage nodes feed TextEncodeFibo2's own autogrow image sockets (images.image_2..4) for optional references; each is removed when not given.",
-        "2026-12-12: the picture network and the Qwen3-VL-4B text model load at 4 bits through CreativeFieldSlimFibo2 and CreativeFieldSlimFiboText (scripts/ideogram-slim; each 4-bit copy is built once beside its int8 file, which stays as the source and the way back). 23.0 GB of models on the edit route become 17.9 GB, 13.3 GB on the create route become 8.5 GB. The Qwen3-VL-8B prompt writer stays int8 (CLIPLoader): it writes about 700 tokens one at a time, and the 4-bit layers unpack each weight on every call, so a 4-bit writer ran at about 4 tokens/s and an app edit took minutes (canvas, 2026-12-13). Hard cases (ideogram-lab results/fibo/probes, 3 seeds each): vacuum identity, MORNING BREAD / LAGO DI COMO / WILD THYME HONEY lettering, portrait, street, copper material edit and person removal kept; a 3-bit text model lost the vacuum's identity and a 3-bit picture network shifted the look, so both stay at 4 bits."
+        "2026-12-12: the picture network and the Qwen3-VL-4B text model load at 4 bits through CreativeFieldSlimFibo2 and CreativeFieldSlimFiboText (scripts/ideogram-slim; each 4-bit copy is built once beside its int8 file, which stays as the source and the way back). 23.0 GB of models on the edit route become 17.9 GB, 13.3 GB on the create route become 8.5 GB. The Qwen3-VL-8B prompt writer stays int8 (CLIPLoader): it writes about 700 tokens one at a time, and the 4-bit layers unpack each weight on every call, so a 4-bit writer ran at about 4 tokens/s and an app edit took minutes (canvas, 2026-12-13). Hard cases (ideogram-lab results/fibo/probes, 3 seeds each): vacuum identity, MORNING BREAD / LAGO DI COMO / WILD THYME HONEY lettering, portrait, street, copper material edit and person removal kept; a 3-bit text model lost the vacuum's identity and a 3-bit picture network shifted the look, so both stay at 4 bits.",
+        "2026-12-13 (,): the prompt writer is a Qwen3-VL-2B distilled from the 8B writer (ideogram-lab experiments/fibo/fibo_writer.py: 1000 teacher answers from the 8B on 800 edit and 200 create requests over 400 Fibo pictures, LoRA r64 on the language model, 2 epochs, merged; 4.26 GB instead of 9.35 GB). On 80 held-out requests every answer is valid JSON and keeps the edit text; key sets match the 8B in 62.5 % (the difference is mostly whether a text_render list is written). App worker A/B, same picture, request and seeds (ideogram-lab results/fibo/writer/ab/sheet.jpg): tram removal, copper speaker and PADARIA LUA sign look equal; the writer step takes 6-13 s instead of 18-26 s warm. Canvas run on Board 5 (fibo2-edit_00184, snowy morning on the bakery): 20.7 s for the whole graph, writer at 120 tokens/s. The 8B int8 file stays installed for the Qwen Image and Ideogram routes and reference descriptions.",
+        "2026-12-13, later: the writer is back on the 8B int8 file. The fixed-seed check (ideogram-lab results/fibo/check, experiments/fibo/fibo_check.py: original Fibo vs app, 2 seeds) kept faces, hands, a jacket colour edit and a map removal, but lettering broke with the distilled 2B: on create it drops the quoted sign text ('signs for Alexanderplatz and Mitte' instead of 'reading Alexanderplatz 2 km'), so Fibo invents sign words; on 'change the sign to read RUA DO SOL' it was clean 1 of 4 times (the second sign blanked, duplicated or half changed) against 2 of 2 for the 8B. Its training set had exact text in only 3 of 80 held-out requests. The 2B returns when a version trained on lettering passes the same check.",
+        "2026-12-13, v2 (,): the prompt writer is the lettering-trained 2B at int8 (2.85 GB, huggingface.co/rhymeas/CreativeField-Fibo-Writer-2B). Training added 702 gated 8B answers on 340 scenes with known exact text (signs, labels, posters, menus with prices; seven languages) and 480 lettering edits, kept only when every required string appears word for word (ideogram-lab experiments/fibo/fibo_letters.py); 1702 rows, LoRA r64, 2 epochs. Held-out lettering: every exact string kept in 91 of 92, the same as the 8B teacher. Fixed-seed check against original Fibo (fibo_check.py, seeds 11 and 23): RUA DAS FLORES / FARMACIA CENTRAL / PARAGEM 28 and the Berlin signs come out right, change the sign to read RUA DO SOL clean 2 of 2, change only Mitte to Tiergarten identical to the 8B, chalkboard menu prices as good; portrait, group, potter hands, jacket recolour and map removal equal. Edits take 9-13 s for the whole graph instead of 19-29 s.",
+        "2026-12-13, text model stage 2: CreativeFieldSlimFiboText also stores the 4B text model's vision tower (bf16 in the source, 0.83 GB) at int8 ConvRot; the copy is 2.86 GB instead of 3.27 GB (4.86 GB int8), still built once on this computer from the official file, and the older 4-bit-only copy is removed. On 48 real Fibo inputs the 15 layers Fibo reads stay at cosine 0.988 to the int8 model (4-bit only: 0.989); only edits move, since the vision tower reads the edit picture (ideogram-lab experiments/fibo/fibo_enc_lab.py, results/fibo/enc). Hard cases on 3 seeds (vacuum, MORNING BREAD, LAGO DI COMO, WILD THYME HONEY, portrait, street, copper edit, person removal, plus an Alpine hut and a dragonfly) and the fixed-seed check (signs, faces, hands, RUA DO SOL, Mitte -> Tiergarten, jacket, map) look like the previous file. Tried and dropped: a 4-bit vision tower (edits drift, worst 1 % of tokens 0.70 against 0.91), 3 bits on the 8 or 16 calmest language layers (0.1-0.2 GB less, the vacuum's shape changes), and the 2B writer standing in for the 4B without training (a linear fit reaches cosine 0.88-0.97). Canvas run on Board 5 (fibo2-edit_00186, sign to read PADARIA ESTRELA): clean, 25.6 s including the one-time build."
       ]
     }
   ],
@@ -278,9 +298,14 @@
     "software": "Workflow: Comfy-Org workflow_templates (MIT), image_fibo2_edit_turbo_pe.json. ComfyUI core: GPL-3.0.",
     "weights": [
       {
-        "name": "Fibo 2.0 Edit Turbo int8, Qwen3-VL 4B and 8B encoders, FLUX 2 VAE",
+        "name": "Fibo 2.0 Edit Turbo int8, Qwen3-VL 4B encoder, FLUX 2 VAE",
         "license": "Fibo 2.0 weights: CC BY-NC 4.0 (non-commercial use only; user accepted for local, non-commercial use on 2026-10-31).",
         "source": "https://huggingface.co/Comfy-Org/Fibo-2.0"
+      },
+      {
+        "name": "CreativeField Fibo prompt writer (Qwen3-VL-2B, int8)",
+        "license": "Apache-2.0 (base Qwen3-VL-2B-Instruct by the Qwen team; distilled from Qwen3-VL-8B-Instruct answers, Apache-2.0).",
+        "source": "https://huggingface.co/rhymeas/CreativeField-Fibo-Writer-2B"
       }
     ]
   },

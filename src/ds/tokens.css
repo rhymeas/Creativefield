@@ -145,7 +145,7 @@
   --gap-ref-prompt: var(--space-4);                                          /* vertical separation between reference thumbnails and prompt text (rule 86) */
   --pad-dialog: var(--space-6);                                              /* horizontal outer padding of dialogs (rule 86) */
   --pad-modal-field: var(--space-5);                                         /* inner padding of expanded modal text fields (rule 86) */
-  --pad-prompt: var(--space-5);                                              /* inner padding from prompt text block to closest border (rule 86) */
+  --pad-prompt: var(--space-6);                                              /* inner padding from prompt text block to closest border (rule 86) */
   --pad-control: 0 calc(14px * var(--ui-scale));                             /* param buttons, small buttons */
   --pad-row: calc(8px * var(--ui-scale)) calc(14px * var(--ui-scale));        /* full-width rows */
   --pad-field: calc(14px * var(--ui-scale));                                 /* text fields (top padding adds the label) */

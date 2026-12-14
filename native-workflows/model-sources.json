@@ -211,6 +211,11 @@
       "bytes": 7343591088,
       "sha256": "4cc6a1543ad2061806da46f35f90cadb4801dcba246c44782cf42ec0feb6407c"
     },
+    "qwen3vl_2b_fibo_writer_v2_int8_convrot.safetensors": {
+      "url": "https://huggingface.co/rhymeas/CreativeField-Fibo-Writer-2B/resolve/main/qwen3vl_2b_fibo_writer_v2_int8_convrot.safetensors",
+      "bytes": 2848210808,
+      "sha256": "c0919c20778a251ee3037adbb19c2dfca10cc696103a1afd0c410af067a16254"
+    },
     "qwen3vl_32b_minimax_h3_int8_convrot.safetensors": {
       "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
       "bytes": 27141342152,

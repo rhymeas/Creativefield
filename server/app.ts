@@ -26,6 +26,7 @@ import {editorDocumentRoutes} from "./editor-documents";
 import { resourceRoutes } from "./resources";
 import { startUsageSampler, usageRoutes } from "./usage";
 import { readWindows, restartRoutes, startRestartWatch } from "./windows-leak";
+import { relieveLocalWorkers } from "./memory-relief";
 import {maskedMediaRoutes} from "./masked-routes";
 import {maskCorrectionRoutes} from "./mask-correction";
 import { executionRoutes } from "./execution";
@@ -37,6 +38,7 @@ import {videoFrameInspectionRoutes} from "./video-frame-inspection";
 import {storyboardExecutionRoutes} from "./storyboard-execution";
 import {storyboardPlanRoutes} from "./storyboard-plan";
 import {videoPromptRoutes} from "./video-prompt";
+import {templateFromPicturesRoutes} from "./template-from-pictures";
 import {updateRoutes} from "./update-check";
 import {runEstimateRoutes} from "./run-estimate";
 import {aiTextSettings,setActiveTextProvider} from "./ai-text";
@@ -522,7 +524,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   /* The opt-in performance view (LATER-2988): runs' measured peaks and each worker's live numbers. */
   await usageRoutes(app,pool,id=>catalogue.find(b=>b.manifest.id===id)?.manifest.title);const usageSampler=startUsageSampler(pool);app.addHook("onClose",async()=>usageSampler.close());
   /* Restart warning: Windows memory no program owns (windows-leak.ts); never read inside the test runner. */
-  const restartWatch=startRestartWatch(pool,process.env.VITEST||!config.localSingleUser?async()=>null:readWindows);/* host memory is this person's computer only: a team server never reads or shows it */app.addHook("onClose",async()=>restartWatch.close());await restartRoutes(app,pool,restartWatch);
+  const restartWatch=startRestartWatch(pool,process.env.VITEST||!config.localSingleUser?async()=>null:readWindows,undefined,()=>relieveLocalWorkers(pool));/* host memory is this person's computer only: a team server never reads or shows it */app.addHook("onClose",async()=>restartWatch.close());await restartRoutes(app,pool,restartWatch);
   /* Worker supervisors report in and are told when to restart (worker-heartbeat.ts); on this computer each local worker gets a token file. */
   await heartbeatRoutes(app,pool);if(config.localSingleUser&&!process.env.VITEST)void writeLocalTokens(pool).catch(error=>console.error("[worker] token files not written:",error instanceof Error?error.message:error));
   await boardRoutes(app,pool);
@@ -531,6 +533,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   const storyboards=await storyboardExecutionRoutes(app,pool,store,catalogue,registry);
   await storyboardPlanRoutes(app,pool);
   await videoPromptRoutes(app,pool,store);
+  await templateFromPicturesRoutes(app,pool,store);
   await updateRoutes(app,pool,!!config.localSingleUser);
   await runEstimateRoutes(app,pool);
   await referencePlanRoutes(app,pool);

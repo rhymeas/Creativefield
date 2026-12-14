@@ -1,6 +1,6 @@
 import { useEffect,useRef,useState } from "react";
-import { RefreshCw } from "lucide-react";
-import { Thumb, ThumbGrid, Button, Canvas, Collapsible, IconButton, Steps, DataRow, Dialog, EmptyState, InfoButton, LinkButton, Meta, Notice, SearchField, SectionHeader, SegmentedTabs, StatusText, TextField, UploadSlot, Working } from "../../ds";
+import { MoreHorizontal } from "lucide-react";
+import { Thumb, ThumbGrid, Button, Canvas, Steps, DataRow, Dialog, EmptyState, InfoButton, LinkButton, MenuButton, Meta, Notice, SearchField, SectionHeader, SegmentedTabs, StatusText, TextField, UploadSlot, Working } from "../../ds";
 import type { Worker, Workspace } from "../api";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {request,workspacePath} from "../api";
@@ -70,6 +70,7 @@ export function ComfyNodes({ workspace, workers, catalogue=[], tool, screen, can
   const [sources,setSources]=useState<string[]>([]);
   const [saved,setSaved]=useState<SavedWorkflow[]>([]);
   const [shelfOpen,setShelfOpen]=useState(false);
+  const [listOpen,setListOpen]=useState(false),[startersOpen,setStartersOpen]=useState(false);
   const [sourceName,setSourceName]=useState("");
   const [label,setLabel]=useState("");
   const [preview,setPreview]=useState<Mapping|null>(null);
@@ -116,11 +117,10 @@ export function ComfyNodes({ workspace, workers, catalogue=[], tool, screen, can
     try{
       const list=await request<SavedWorkflow[]>(shelfPath);
       setSaved(list.map(item=>({...item,published_revision_id:item.published_revision_id??(item.published?item.revision_id:null)})));
-      if(canEdit){
-        const result=await request<{names:string[]}>(`${shelfPath}/sources${importWorker?`?workerId=${encodeURIComponent(importWorker.id)}`:""}`);
-        setSources(result.names);
-      }
-    }catch(cause){setShelfError((cause as Error).message);}
+    }catch(cause){setShelfError((cause as Error).message);return;}
+    /* The worker's own saved files only feed the import dialog's "Saved in ComfyUI" tab: a worker without that list
+       (Comfy Cloud, a HyperFlow worker) leaves the tab empty instead of saying "Your workflows did not load". */
+    if(canEdit)request<{names:string[]}>(`${shelfPath}/sources${importWorker?`?workerId=${encodeURIComponent(importWorker.id)}`:""}`).then(result=>setSources(result.names),()=>setSources([]));
   }
   useEffect(()=>{if(showShelf&&!serverOffline)void loadShelf();},[workspace.id,importWorker?.id,canEdit,showShelf,serverOffline]);
   useEffect(()=>{if(!shelfOpen||mode!=="templates"||templates.length)return;void request<ComfyTemplate[]>(`${shelfPath}/templates`).then(setTemplates).catch(cause=>setShelfError((cause as Error).message));},[shelfOpen,mode,templates.length,shelfPath]);
@@ -308,74 +308,67 @@ export function ComfyNodes({ workspace, workers, catalogue=[], tool, screen, can
   }
   if(!importOnly&&error)return <EmptyState stage title="Node editor unavailable" text={`${plainProblem(error).text} Trying again reloads the editor.`} action={<Button variant="secondary" onClick={()=>setVersion(value=>value+1)}>Try again</Button>}/>;
 
+  /* One line on top (rule 15, user 2026-12-13): what this screen is for, in one sentence, and the one action that matters
+     now. Lists (your workflows, app graphs) open in their own dialogs; the editor takes the rest of the screen. */
+  const appTitle=feature?(catalogue.find(item=>item.id===feature)?.title??feature):"";
+  const heading=importOnly?{title:"Your workflows",line:"Workflows you add become apps in the Video, Image or 3D menu."}
+    :run?{title:"Edit this run",line:"Change the graph and run it again. The original run stays as it is."}
+    :feature?{title:`Edit ${appTitle}`,line:"Change the graph, then save your version. We check that it still fits the app."}
+    :{title:"Nodes",line:"Build or change a graph. Publish it to use it as an app."};
+  const starters=nodeStarters(catalogue,starterQuery);
+  const savedList=<div className="cf-nodes__saved">
+    {shelfNotice&&<StatusText tone="ok">{shelfNotice}</StatusText>}
+    {saved.length?saved.map(item=><DataRow key={item.id} title={item.label}
+      status={<StatusText tone={item.published_revision_id?"ok":"idle"}>{item.published?"In the menu":item.published_revision_id?"In the menu · newer draft":"Draft"}</StatusText>}
+      actions={<>
+        {/* One next step per workflow, the one that applies now (rule 26). */}
+        {canEdit&&(featureOf(item.slug)
+          ?(!item.published
+              ?<><LinkButton variant="ghost" href={`#nodes/feature/${featureOf(item.slug)}`} onClick={()=>setListOpen(false)}>Edit</LinkButton><Button variant="secondary" disabled={!!shelfBusy} onClick={()=>void publish(item,false)}>Use edited version</Button></>
+              :<><LinkButton variant="ghost" href={`#nodes/feature/${featureOf(item.slug)}`} onClick={()=>setListOpen(false)}>Edit</LinkButton>{!!item.published_revision_id&&<Button variant="ghost" disabled={!!shelfBusy} onClick={()=>void publish(item,true)}>Restore original</Button>}</>)
+          :(!item.published
+              ?<Button variant="secondary" disabled={!!shelfBusy} onClick={()=>void publish(item,false)}>{item.published_revision_id?"Publish draft":"Publish"}</Button>
+              :<Button variant="ghost" disabled={!!shelfBusy} onClick={()=>void publish(item,true)}>Remove from menu</Button>))}
+        <InfoButton title={item.label}>
+          <Meta parts={[`Revision ${item.version}`,item.source_name]}/>
+          {canEdit&&(featureOf(item.slug)
+            ?<Button variant="ghost" disabled={!!shelfBusy} onClick={()=>void applyFeature(featureOf(item.slug)!)}>Apply edits again</Button>
+            :<Button variant="ghost" disabled={!!shelfBusy} onClick={()=>void reimport(item)}>Reimport</Button>)}
+        </InfoButton>
+      </>}/>)
+    :<Meta>No workflows yet. Add a Comfy template or a workflow file to use it as an app.</Meta>}
+  </div>;
+  const openImport=()=>{setListOpen(false);setShelfOpen(true);setShelfError("");setShelfNotice("");};
+
   return <div className="cf-nodes">
     <Canvas workspace
-      toolbarStart={tool ? undefined : <SectionHeader large title={importOnly?"Your workflows":"Node editor"} />}
-      toolbarEnd={importOnly?undefined:<>
-        <IconButton label="Reload the editor" onClick={() => { setLoaded(false); setVersion(value => value + 1); }}><RefreshCw size={14} /></IconButton>
-        {src&&<LinkButton variant="secondary" href={src} target="_blank" rel="noopener noreferrer">Open in a new tab</LinkButton>}
+      toolbarStart={tool?undefined:<div className="cf-nodes__heading"><SectionHeader large title={heading.title}/><Meta>{heading.line}</Meta></div>}
+      toolbarEnd={<>
+        {run&&!feature&&runNotice&&<StatusText tone="ok">{runNotice}</StatusText>}
+        {feature&&featureResult?.applied&&<StatusText tone="ok">{`Version ${featureResult.version} saved`}</StatusText>}
+        {!importOnly&&showShelf&&!feature&&!run&&nodeStarters(catalogue,"").length>0&&<Button variant="secondary" onClick={()=>setStartersOpen(true)}>Open an app</Button>}
+        {showShelf&&!feature&&!run&&!importOnly&&<Button variant="secondary" onClick={()=>setListOpen(true)}>{saved.length?`Your workflows · ${saved.length}`:"Your workflows"}</Button>}
+        {importOnly&&canEdit&&<Button variant="primary" onClick={openImport}>Add a workflow</Button>}
+        {run&&!feature&&<LinkButton variant="ghost" href="#nodes">Close</LinkButton>}
+        {run&&!feature&&canEdit&&runEditingAvailable&&<Button variant="primary" disabled={!!shelfBusy||!loaded} onClick={()=>void runEditedGraph(run)}>{shelfBusy==="run"?"Starting…":"Run with changes"}</Button>}
+        {feature&&canEdit&&<Button variant="primary" disabled={!!shelfBusy||!loaded} onClick={()=>void saveFeature(feature)}>{shelfBusy==="feature"?"Saving…":"Save my version"}</Button>}
+        {!importOnly&&<MenuButton label="More" icon={<MoreHorizontal size={16}/>} items={[
+          {id:"reload",label:"Reload the editor",onSelect:()=>{setLoaded(false);setVersion(value=>value+1);}},
+          ...(src?[{id:"tab",label:"Open in a new tab",onSelect:()=>{window.open(src,"_blank","noopener,noreferrer");}}]:[]),
+        ]}/>}
       </>}
     >
-      {feature&&canEdit&&<div className="cf-nodes__shelf">
-        <div className="cf-nodes__shelf-head">
-          <SectionHeader title={`Edit the ${feature} app`} />
-        </div>
-        <Steps items={[{ title: "Change the graph", text: "in the editor below" }, { title: "Save your version", text: "We check the app inputs and outputs before using it", action: <Button disabled={!!shelfBusy||!loaded} onClick={() => void saveFeature(feature)}>Save my version</Button> }]} />
-        {shelfError&&<Notice inline priority={30} title="Could not save this version" details={shelfError}>Check the editor and try again.</Notice>}
-        {featureResult&&!featureResult.applied&&<Notice inline priority={30} title="These edits cannot be used yet">{(featureResult.errors??[]).join(" ")} Fix the graph, then save again.</Notice>}
-        {featureResult?.applied&&<StatusText tone="ok">{`Version ${featureResult.version} saved · ${featureResult.changes.changed.length} changed, ${featureResult.changes.added.length} added, ${featureResult.changes.removed.length} removed`}</StatusText>}
-      </div>}
-      {run&&!feature&&<div className="cf-nodes__shelf">
-        <div className="cf-nodes__shelf-head">
-          <SectionHeader title="Run graph" />
-          <LinkButton variant="secondary" href="#nodes">Back to the node editor</LinkButton>
-        </div>
-        <Meta>This copy can be edited and queued as a new run. The original run is unchanged.</Meta>
-        {canEdit&&runEditingAvailable&&<Button disabled={!!shelfBusy||!loaded} onClick={()=>void runEditedGraph(run)}>Run edited graph</Button>}
-        {canEdit&&!runEditingAvailable&&<Meta>Running edited graphs is unavailable on this server version.</Meta>}
-        {runError&&<Notice inline priority={30} title="Could not start this run" details={runError}>Check the graph and try again.</Notice>}
-        {runNotice&&<StatusText tone="ok">{runNotice}</StatusText>}
-      </div>}
-      {showShelf&&<div className="cf-nodes__shelf">
-        <div className="cf-nodes__shelf-head">
-          <div className="cf-nodes__shelf-title">
-            <SectionHeader title="Your workflows" />
-            <Meta>A workflow becomes an app when you publish it: it then appears in Video or Image. Drafts are saved but not yet an app.</Meta>
-          </div>
-          {canEdit && <Button variant="secondary" onClick={() => { setShelfOpen(true); setShelfError(""); setShelfNotice(""); }}>Import a workflow</Button>}
-        </div>
-        {shelfError && !shelfOpen && !feature && <Notice priority={30} title="Saved workflows didn't load" actions={<Button variant="secondary" onClick={() => { setShelfOpen(true); setShelfError(""); }}>Open the import dialog</Button>} details={shelfError}>The saved list could not be read. Opening the import dialog checks the worker's saved workflows again.</Notice>}
-        {shelfNotice && <StatusText tone="ok">{shelfNotice}</StatusText>}
-        {saved.length ? <Collapsible title={`${saved.length} saved workflow${saved.length === 1 ? "" : "s"} · ${saved.filter(item => item.published || item.published_revision_id).length} published`}><div className="cf-nodes__saved">{saved.map(item => <div className="ds-card cf-nodes__saved-item" key={item.id}>
-          <span className="cf-nodes__saved-name">{item.label}</span>
-          <StatusText tone={item.published_revision_id ? "ok" : "idle"}>{item.published ? "Published as an app" : item.published_revision_id ? "Published · newer draft" : "Draft"}</StatusText>
-          <InfoButton title={item.label}>
-            <Meta parts={[`Revision ${item.version}`, item.source_name]} />
-            {canEdit && (featureOf(item.slug)
-              ? <Button variant="ghost" disabled={!!shelfBusy} onClick={() => void applyFeature(featureOf(item.slug)!)}>Apply edits again</Button>
-              : <Button variant="ghost" disabled={!!shelfBusy} onClick={() => void reimport(item)}>Reimport</Button>)}
-          </InfoButton>
-          {/* One next step per workflow, the one that applies now (rule 26). */}
-          {canEdit && (featureOf(item.slug)
-            ? (!item.published
-                ? <><LinkButton variant="ghost" href={`#nodes/feature/${featureOf(item.slug)}`}>Edit in nodes</LinkButton><Button variant="secondary" disabled={!!shelfBusy} onClick={() => void publish(item, false)}>Use edited version</Button></>
-                : <><LinkButton variant="ghost" href={`#nodes/feature/${featureOf(item.slug)}`}>Edit in nodes</LinkButton>{!!item.published_revision_id && <Button variant="ghost" disabled={!!shelfBusy} onClick={() => void publish(item, true)}>Restore original</Button>}</>)
-            : (!item.published
-                ? <Button variant="secondary" disabled={!!shelfBusy} onClick={() => void publish(item, false)}>{item.published_revision_id ? "Publish draft" : "Publish"}</Button>
-                : <Button variant="ghost" disabled={!!shelfBusy} onClick={() => void publish(item, true)}>Unpublish</Button>))}
-        </div>)}</div></Collapsible> : <Meta>Import a saved workflow to use it in Image or Video.</Meta>}
-      </div>}
-      {!importOnly&&showShelf&&!feature&&!run&&nodeStarters(catalogue,"").length>0&&<div className="cf-nodes__shelf">
-        <Collapsible title="Start from a workflow">
-          <SearchField label="Search workflows" placeholder="Search workflows" value={starterQuery} onChange={setStarterQuery}/>
-          {nodeStarters(catalogue,starterQuery).map(item=><DataRow key={item.id} title={item.title} meta={<Meta>{item.description}</Meta>} actions={<LinkButton variant="secondary" href={`#nodes/feature/${item.id}`}>Open in nodes</LinkButton>}/>)}
-          {!nodeStarters(catalogue,starterQuery).length&&<Meta>No matching workflows.</Meta>}
-        </Collapsible>
-      </div>}
+      {/* Problems go to the one ProblemBar (rule 36). */}
+      {feature&&shelfError&&<Notice priority={30} title="Could not save this version" details={shelfError} actions={<Button variant="secondary" disabled={!!shelfBusy} onClick={()=>void saveFeature(feature)}>Try again</Button>}>Check the editor and try again.</Notice>}
+      {feature&&featureResult&&!featureResult.applied&&<Notice priority={30} title="These edits cannot be used yet" actions={<Button variant="secondary" disabled={!!shelfBusy} onClick={()=>void saveFeature(feature)}>Save again</Button>}>{(featureResult.errors??[]).join(" ")} Fix the graph, then save again.</Notice>}
+      {run&&runError&&<Notice priority={30} title="Could not start this run" details={runError} actions={<Button variant="secondary" disabled={!!shelfBusy} onClick={()=>void runEditedGraph(run)}>Try again</Button>}>Check the graph and try again.</Notice>}
+      {run&&canEdit&&!runEditingAvailable&&<Notice priority={10} title="Running edited graphs needs a newer server" actions={<Button variant="secondary" onClick={()=>window.location.reload()}>Reload</Button>}>Update CreativeField to run this graph with changes.</Notice>}
+      {!feature&&shelfError&&!shelfOpen&&<Notice priority={30} title="Your workflows did not load" details={shelfError} actions={<Button variant="secondary" onClick={()=>{setShelfError("");void loadShelf();}}>Try again</Button>}>The list could not be read.</Notice>}
+      {importOnly&&savedList}
       {!importOnly&&<div className="cf-nodes__stage">
-        {!loaded && (
+        {!loaded&&(
           <div className="cf-nodes__loading" role="status">
-            <Working label="Loading the node editor" hint="ComfyUI is starting up" />
+            <Working label="Loading the node editor" hint="ComfyUI is starting up"/>
           </div>
         )}
         {src&&<iframe
@@ -385,10 +378,21 @@ export function ComfyNodes({ workspace, workers, catalogue=[], tool, screen, can
           src={src}
           title={tool?"ComfyUI 3D tools":"ComfyUI node editor"}
           allow="clipboard-read; clipboard-write"
-          onLoad={() => setLoaded(true)}
+          onLoad={()=>setLoaded(true)}
         />}
       </div>}
     </Canvas>
+    <Dialog open={listOpen} title="Your workflows" onClose={()=>setListOpen(false)}
+      footer={canEdit?<Button variant="primary" onClick={openImport}>Add a workflow</Button>:undefined}>
+      {savedList}
+    </Dialog>
+    <Dialog open={startersOpen} title="Open an app's graph" onClose={()=>setStartersOpen(false)}>
+      <div className="cf-nodes__saved">
+        <SearchField label="Search apps" placeholder="Search apps" value={starterQuery} onChange={setStarterQuery}/>
+        {starters.map(item=><DataRow key={item.id} title={item.title} meta={<Meta>{item.description}</Meta>} actions={<LinkButton variant="secondary" href={`#nodes/feature/${item.id}`} onClick={()=>setStartersOpen(false)}>Open</LinkButton>}/>)}
+        {!starters.length&&<Meta>No matching apps.</Meta>}
+      </div>
+    </Dialog>
     <Dialog
       open={shelfOpen}
       title="Turn a workflow into an app"

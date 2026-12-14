@@ -4,7 +4,6 @@ export { PillMenu } from "./PillMenu";
 import {ProblemContext} from "./problem-bar";
 import {EXAMPLE_DRAG,readExampleFile} from "./example-media";
 import { isTopmostModal,useModalFocus } from "./useModalFocus";
-import {useFitTextarea} from "./useFitTextarea";
 import {useNearScreen} from "./use-near-screen";
 import {useReducedMotion} from "./preview-motion";
 export {useReducedMotion, useStillPreviews} from "./preview-motion";
@@ -775,70 +774,7 @@ export function PromptGroup({ children }: { children: ReactNode }) {
   return <div className="ds-promptgroup">{children}</div>;
 }
 
-export function PromptField({
-  label,
-  value,
-  onChange,
-  placeholder,
-  tools,
-  compact,
-  labelOutside,
-  tokens,
-  textareaRef,
-  disabled = false,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  placeholder: string;
-  tools?: ReactNode;
-  compact?: boolean;
-  labelOutside?: boolean;
-  /** Exact prompt mentions rendered as quiet accent tokens without changing the textarea value. */
-  tokens?: readonly string[];
-  /** Lets a nearby reference tile insert a mention at the person's current caret. */
-  textareaRef?: RefObject<HTMLTextAreaElement>;
-  disabled?: boolean;
-}) {
-  const id = useId();
-  const ownArea = useRef<HTMLTextAreaElement>(null),area=textareaRef??ownArea,highlight=useRef<HTMLDivElement>(null);
-  const hasTokens=!!tokens?.length;
-  const [overflow, setOverflow] = useState(false);
-  const [expanded, setExpanded] = useState(false);
-  useEffect(() => { if (disabled) setExpanded(false); }, [disabled]);
-  // Grow with the text up to --prompt-max-lines, then scroll and offer the modal (useFitTextarea.ts).
-  useFitTextarea(area, highlight, setOverflow, [value, area, hasTokens]);
-  return (
-    <div className={cx("ds-prompt", compact && "ds-prompt--compact", labelOutside && "ds-prompt--label-outside")}>
-      <div className="ds-prompt__head">
-        <label className="ds-prompt__label" htmlFor={id}>
-          {label}
-        </label>
-        {overflow && (
-          <IconButton disabled={disabled} label={`Open ${label} in a larger editor`} onClick={() => setExpanded(true)}>
-            <Maximize2 size={14} />
-          </IconButton>
-        )}
-      </div>
-      <div className={cx("ds-prompt__editor",hasTokens&&"ds-prompt__editor--tokens")}>
-        {tokens?.length?<div ref={highlight} className="ds-prompt__highlight" aria-hidden="true">{promptTokenParts(value,tokens)}{value.endsWith("\n")?"\u200b":null}</div>:null}
-        <textarea disabled={disabled} ref={area} id={id} rows={1} value={value} placeholder={placeholder} onScroll={event=>{if(highlight.current)highlight.current.scrollTop=event.currentTarget.scrollTop;}} onChange={(e) => { if (!disabled) onChange(e.target.value); }} />
-      </div>
-      {tools && <div className="ds-prompt__tools">{tools}</div>}
-      <Dialog open={expanded && !disabled} title={label} onClose={() => setExpanded(false)} footer={<Button variant="primary" onClick={() => setExpanded(false)}>Done</Button>}>
-        <textarea disabled={disabled} className="ds-prompt__modal" autoFocus value={value} placeholder={placeholder} onChange={(e) => { if (!disabled) onChange(e.target.value); }} aria-label={label} />
-      </Dialog>
-    </div>
-  );
-}
-
-function promptTokenParts(value:string,tokens:readonly string[]):ReactNode[] {
-  const choices=[...new Set(tokens.filter(Boolean))].sort((a,b)=>b.length-a.length);
-  if(!choices.length)return [value];
-  const escaped=choices.map(token=>token.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"));
-  const matcher=new RegExp(`(${escaped.join("|")})`,"gi"),canonical=new Map(choices.map(token=>[token.toLowerCase(),token]));
-  return value.split(matcher).map((part,index)=>canonical.has(part.toLowerCase())?<mark key={`${index}:${part}`}>{part}</mark>:<Fragment key={`${index}:${part}`}>{part}</Fragment>);
-}
+/* PromptField lives in ./PromptField.tsx (text menu, larger editor with writing aids). */
 
 /* ClampText: long text shows a few lines; "Show all" opens the full text in a modal. */
 export function ClampText({ text, lines = 3, title, quiet }: { text: string; lines?: number; title?: string; /** L3 size and colour, for a description or reason under a card title. */ quiet?: boolean }) {
@@ -1880,8 +1816,8 @@ export function Thumb({ src, label, badge, numbered, info, selected, disabled, o
   );
 }
 
-/* ReferenceTray: the shared compact 2x2 reference pattern. Product workflows expose
-   at most four visible references, even if an upstream graph has more sockets. */
+/* ReferenceTray: the shared compact reference grid, two per row. It shows as many references as the run takes
+   (`max`, README rule table): MiniMax H3 video takes seven next to its start picture (user 2026-12-14). */
 export function ReferenceTray({ label, max, children, addSlot, onAssetDrop, onExampleDrop, onFilesDrop, disabled=false }: {
   label: string;
   /** The most references one run accepts. */
@@ -1897,7 +1833,7 @@ export function ReferenceTray({ label, max, children, addSlot, onAssetDrop, onEx
   onFilesDrop?: (files: File[]) => void;
   disabled?: boolean;
 }) {
-  const limit=Math.min(max,4),items=Children.toArray(children).slice(0,limit),count=items.length;
+  const limit=max,items=Children.toArray(children).slice(0,limit),count=items.length;
   const acceptsDrop=(event:ReactDragEvent<HTMLDivElement>)=>!disabled&&((!!onAssetDrop&&event.dataTransfer.types.includes(ASSET_DRAG))|| (!!onExampleDrop&&event.dataTransfer.types.includes(EXAMPLE_DRAG))|| (!!onFilesDrop&&event.dataTransfer.types.includes("Files")));
   return (
     <div className="ds-reftray" role="group" aria-label={label} onDragOver={event=>{if(acceptsDrop(event))event.preventDefault();}} onDrop={event=>{if(!acceptsDrop(event))return;const dropped=referenceTrayDrop(event.dataTransfer);if(!dropped)return;event.preventDefault();event.stopPropagation();if(dropped.kind==="asset")onAssetDrop?.(dropped.value);else if(dropped.kind==="example")onExampleDrop?.(dropped.value);else onFilesDrop?.(dropped.files);}}>

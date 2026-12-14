@@ -1,5 +1,6 @@
 import { mkdtemp, rmdir, unlink } from "node:fs/promises";
 import { confirmFaces, sidecarFaceScores } from "./face-confirm";
+import { sam3AllMatches } from "../src/capabilities/sam3-words";
 import { dirname, join } from "node:path";
 import type { Pool } from "pg";
 import sharp from "sharp";
@@ -278,7 +279,7 @@ export function buildSamFaceDetectGraph(imageName: string, prefix: string): ApiG
   return {
     "1": { class_type: "LoadImage", inputs: { image: imageName } },
     "2": { class_type: "CheckpointLoaderSimple", inputs: { ckpt_name: SAM3_CHECKPOINT } },
-    "3": { class_type: "CLIPTextEncode", inputs: { clip: ["2", 1], text: "face" } },
+    "3": { class_type: "CLIPTextEncode", inputs: { clip: ["2", 1], text: sam3AllMatches("face", 16) } },
     "4": {
       class_type: "SAM3_Detect",
       inputs: {

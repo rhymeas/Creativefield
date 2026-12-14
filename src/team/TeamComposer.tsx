@@ -51,6 +51,7 @@ import {CAMERA_MOVES,cameraMovePose,cameraPoseMove,supportsH3PromptCamera} from 
 import {CameraPoseField} from "../ds/CameraMovePicker";
 import {feedKind,feedScope} from "./media-feed";
 import {workflowChoice} from "./model-option";
+import {REFERENCE_PORTS} from "../capabilities/reference-ports";
 
 const PosePreview=lazy(()=>import("./performance/PosePreview").then(module=>({default:module.PosePreview})));
 const MaskCorrectionEditor=lazy(()=>import("./video-mask/MaskCorrectionEditor").then(module=>({default:module.MaskCorrectionEditor})));
@@ -386,7 +387,7 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
     /* The last time stays until the new one is in (no blink), and the slider settles before we ask. */const wait=setTimeout(()=>void call<{estimate:{seconds:number}|null}>(workspacePath(workspace.id,`run-estimate?${q}`)).then(b=>{if(current)setUsual(b.estimate?aboutTime(b.estimate.seconds):undefined);},()=>{}),250);return()=>{current=false;clearTimeout(wait);};},[usualKey,workspace.id]);
   async function writeVideoPrompt(){
     const start=draft.inputs.start_image,end=draft.inputs.end_image,original=String(draft.controls.prompt??"");
-    const referenceEntries=["reference_image","reference_image_2","reference_image_3"].flatMap((id,slot)=>{const assetId=draft.inputs[id]||draft.elementInputs[id]?.assetId;return assetId?[{slot,assetId}]:[];});
+    const referenceEntries=REFERENCE_PORTS.flatMap((id,slot)=>{const assetId=draft.inputs[id]||draft.elementInputs[id]?.assetId;return assetId?[{slot,assetId}]:[];});
     const references=referenceEntries.map(entry=>entry.assetId);
     if(!start||locked)return;
     setBusy("video-prompt");setError("");setPromptProblem(undefined);setPromptUndo(undefined);
@@ -401,7 +402,7 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
       const answer=await call<{prompt:string}>(workspacePath(workspace.id,"video-prompt"),"POST",{projectId:project.id,startImageId:start,...(end?{endImageId:end}:{}),referenceImageIds:references,intent:references.length?promptSlotsToPictures(direction,referenceEntries.map(entry=>entry.slot)):direction,seconds:Number(draft.controls.length??5)});
       if(!mounted.current)return;
       const result=promptPicturesToSlots(answer.prompt,referenceEntries.map(entry=>entry.slot));
-      setDraft(current=>current.inputs.start_image===start&&current.inputs.end_image===end&&["reference_image","reference_image_2","reference_image_3"].every((id,slot)=>(current.inputs[id]||current.elementInputs[id]?.assetId||"")===(referenceEntries.find(entry=>entry.slot===slot)?.assetId||""))&&String(current.controls.prompt??"")===original?{...current,controls:{...current.controls,prompt:result}}:current);
+      setDraft(current=>current.inputs.start_image===start&&current.inputs.end_image===end&&REFERENCE_PORTS.every((id,slot)=>(current.inputs[id]||current.elementInputs[id]?.assetId||"")===(referenceEntries.find(entry=>entry.slot===slot)?.assetId||""))&&String(current.controls.prompt??"")===original?{...current,controls:{...current.controls,prompt:result}}:current);
       setPromptOn(true);done=true;setPromptUndo({before:original,after:result});
     }catch(e){if(mounted.current){const text=(e as Error).message;setPromptProblem({text,settings:/Settings/.test(text)});}}
     finally{

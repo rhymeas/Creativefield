@@ -1,14 +1,20 @@
 /** How the edit model names its pictures: "image N" for most, <Picture N> for MiniMax H3 Image. */
+import {REFERENCE_PORTS,referencePortsOf} from "../../capabilities/reference-ports";
+
+/** The editor's empty reference slots after its first reference: one per reference port, so Modify takes as many
+ *  pictures as the widest edit model (MiniMax H3 Image, eight with the picture being edited; user 2026-12-14). */
+export const emptyExtraReferences=()=>Array.from({length:REFERENCE_PORTS.length-1},()=>null);
+
 export type PictureMentionStyle="plain"|"h3";
 
 /** Bind user reference pictures after the canvas (and optional annotation guide), preserving visible reference numbers. */
 export function modifyReferenceBindings(source:string,guide:string|undefined,references:Array<string|null>,ports:readonly string[],prompt:string,style:PictureMentionStyle="plain"){
   const inputs:Record<string,string>={source_image:source},ordered=references.flatMap((id,index)=>id?[{id,index}]:[]);
-  const available=["reference_image","reference_image_2","reference_image_3"].filter(port=>ports.includes(port));
+  const available=referencePortsOf(ports);
   if(ordered.length+(guide?1:0)>available.length)throw new Error("This model cannot use all references together with these annotations. Remove a reference or choose a compatible model.");
   let next=0;if(guide)inputs[available[next++]]=guide;
   const imageNumbers=new Map<number,number>();for(const ref of ordered){inputs[available[next]]=ref.id;imageNumbers.set(ref.index+1,next+2);next++;}
-  const text=prompt.replace(/@Image\s+([1-3])\b/gi,(match,index)=>{const number=imageNumbers.get(Number(index));return number?(style==="h3"?`<Picture ${number}>`:`image ${number}`):match;});
+  const text=prompt.replace(/@Image\s+([1-8])\b/gi,(match,index)=>{const number=imageNumbers.get(Number(index));return number?(style==="h3"?`<Picture ${number}>`:`image ${number}`):match;});
   return {inputs,prompt:text};
 }
 
@@ -26,7 +32,7 @@ export function editInstructionFor(style:PictureMentionStyle,instruction:string)
 }
 
 export function canAttachSelectionGuide(ports:readonly string[],references:Array<string|null>):boolean {
-  return ["reference_image","reference_image_2","reference_image_3"].filter(port=>ports.includes(port)).length>references.filter(Boolean).length;
+  return referencePortsOf(ports).length>references.filter(Boolean).length;
 }
 
 /** Resolve image mentions inside every numbered annotation as well as the main prompt. */

@@ -116,7 +116,7 @@
     "inputs": {
       "filename_prefix": "ComfyField/fibo2-edit",
       "images": [
-        "6",
+        "72",
         0
       ]
     },
@@ -231,7 +231,7 @@
   },
   "27": {
     "inputs": {
-      "clip_name": "qwen3vl_8b_int8_convrot.safetensors",
+      "clip_name": "qwen3vl_2b_fibo_writer_v2_int8_convrot.safetensors",
       "type": "fibo2",
       "device": "default"
     },
@@ -265,6 +265,60 @@
     },
     "_meta": {
       "title": "Reference 3"
+    }
+  },
+  "70": {
+    "class_type": "GetImageSize",
+    "inputs": {
+      "image": [
+        "6",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "Size of the edit"
+    }
+  },
+  "71": {
+    "class_type": "ImageScale",
+    "inputs": {
+      "image": [
+        "10",
+        0
+      ],
+      "upscale_method": "lanczos",
+      "width": [
+        "70",
+        0
+      ],
+      "height": [
+        "70",
+        1
+      ],
+      "crop": "disabled"
+    },
+    "_meta": {
+      "title": "Source at the edit's size"
+    }
+  },
+  "72": {
+    "class_type": "Ideogram46Snapback",
+    "inputs": {
+      "image": [
+        "6",
+        0
+      ],
+      "reference": [
+        "71",
+        0
+      ],
+      "change_threshold": 15.0,
+      "blur": 8.0,
+      "feather": 60.0,
+      "shade_match": true
+    },
+    "_meta": {
+      "title": "Keep what the edit did not change (core snapback, as the Ideogram edit route)"
     }
   }
 }

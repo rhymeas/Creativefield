@@ -370,10 +370,16 @@ class CreativeFieldDetailAtlas:
             "max_area": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.005,
                                    "tooltip": "Largest piece, as a share of the frame's area; bigger areas are left as they are. "
                                               "Small faces and logos need the redraw, a close-up or a whole ship does not."}),
+            "max_side": ("INT", {"default": 0, "min": 0, "max": 4096,
+                                 "tooltip": "0 = off. Areas whose longest side (before the margin) reaches this many pixels are "
+                                            "left as they are: a face drawn that large already has its detail."}),
+            "min_side": ("INT", {"default": 0, "min": 0, "max": 1024,
+                                 "tooltip": "0 = off. Areas whose longest side stays under this many pixels are left as they "
+                                            "are: a face that small has no features a redraw could follow."}),
         }}
 
     def cut(self, images, mask, reference, megapixels=1.6, max_scale=4.0, margin=0.15, min_pad=12, max_pieces=10,
-            gutter=32, min_scale=1.25, target_scale=2.4, max_area=1.0):
+            gutter=32, min_scale=1.25, target_scale=2.4, max_area=1.0, max_side=0, min_side=0):
         n, h, w = images.shape[0], images.shape[1], images.shape[2]
         m = mask.reshape(-1, mask.shape[-2], mask.shape[-1]).float().cpu().numpy()
         k_count = m.shape[0]
@@ -381,6 +387,13 @@ class CreativeFieldDetailAtlas:
         tracks = link_tracks([mask_components(m[k], sx, sy) for k in range(k_count)])
         if k_count >= 3:
             tracks = [t for t in tracks if len(t) >= 2]
+        if max_side > 0:
+            # Fibo face pass (, 2026-12-14): faces under ~45 px gained eyes and mouths; at 70-160 px the redraw
+            # only smoothed skin the first pass had already drawn.
+            tracks = [t for t in tracks if max(max(b[2] - b[0], b[3] - b[1]) for b in t.values()) < max_side]
+        if min_side > 0:
+            # Under ~25 px a face is a few blobs; the redraw darkened an old man's face in a station crowd (2026-12-14).
+            tracks = [t for t in tracks if max(max(b[2] - b[0], b[3] - b[1]) for b in t.values()) >= min_side]
         before = len(tracks)
         tracks = merge_tracks(tracks, margin, min_pad, width=w, height=h, max_area=max_area)
         paths = [track_path(t, n, k_count, w, h, margin, min_pad) for t in tracks]
@@ -428,9 +441,50 @@ class CreativeFieldDetailAtlas:
         return (canvas, ref_canvas, json.dumps({"skip": False, "width": w, "height": h, "pieces": pieces}))
 
 
+def _blur(x, sigma):
+    """Gaussian blur of [N, H, W, C] images (separable, reflect-padded)."""
+    if sigma <= 0:
+        return x
+    r = max(1, int(math.ceil(sigma * 3)))
+    k = torch.exp(-torch.arange(-r, r + 1, dtype=torch.float32) ** 2 / (2 * sigma * sigma))
+    k = (k / k.sum()).to(x)
+    c = x.shape[-1]
+    y = x.movedim(-1, 1)
+    r = min(r, y.shape[-1] - 1, y.shape[-2] - 1)
+    if r < 1:
+        return x
+    k = k[k.numel() // 2 - r:k.numel() // 2 + r + 1]
+    k = k / k.sum()
+    y = F.conv2d(F.pad(y, (r, r, 0, 0), mode="reflect"), k.view(1, 1, 1, -1).repeat(c, 1, 1, 1), groups=c)
+    y = F.conv2d(F.pad(y, (0, 0, r, r), mode="reflect"), k.view(1, 1, -1, 1).repeat(c, 1, 1, 1), groups=c)
+    return y.movedim(1, -1)
+
+
+def aligned(region, redraw):
+    """Correlation of the 1-4 px brightness band of a piece and its redraw inside the central 60 %: about 1 when the
+    redraw lies on the same features, near 0 when it drew a different or shifted face (a redraw from full noise put new
+    faces beside the old ones, Fibo face pass 2026-12-14)."""
+    lum = lambda x: 0.299 * x[..., 0:1] + 0.587 * x[..., 1:2] + 0.114 * x[..., 2:3]
+    band = lambda x: (_blur(lum(x), 1.0) - _blur(lum(x), 4.0))[0, ..., 0]
+    a, b = band(region), band(redraw)
+    h, w = a.shape
+    a, b = a[int(h * .2):int(h * .8), int(w * .2):int(w * .8)].flatten(), b[int(h * .2):int(h * .8), int(w * .2):int(w * .8)].flatten()
+    a, b = a - a.mean(), b - b.mean()
+    return float((a * b).sum() / ((a.norm() * b.norm()) + 1e-8))
+
+
+def detail_only(region, redraw, sigma):
+    """The region's own colour and light with only the redraw's detail finer than `sigma` px (brightness detail, added
+    to every channel), so a redraw that shifted eye colour, skin tone or exposure cannot carry that into the picture
+    (the Ideogram head pass found a full paste turned dark eyes blue, face-head-pass.ts, 2026-12-10)."""
+    lum = lambda x: 0.299 * x[..., 0:1] + 0.587 * x[..., 1:2] + 0.114 * x[..., 2:3]
+    return (_blur(region, sigma) + lum(redraw) - lum(_blur(redraw, sigma))).clamp(0, 1)
+
+
 class CreativeFieldDetailAtlasPaste:
     CATEGORY = "CreativeField"
-    DESCRIPTION = "Put every re-sampled piece of a Detail Atlas back where its object was in each frame, through a feathered edge."
+    DESCRIPTION = ("Put every re-sampled piece of a Detail Atlas back where its object was in each frame, through a feathered edge. "
+                   "With detail_sigma above 0 only the redraw's fine detail is taken; colour and light stay the frame's own.")
     RETURN_TYPES = ("IMAGE",)
     RETURN_NAMES = ("images",)
     FUNCTION = "paste"
@@ -440,9 +494,16 @@ class CreativeFieldDetailAtlasPaste:
         return {"required": {
             "images": ("IMAGE",), "detail": ("IMAGE",), "plan": ("STRING", {"forceInput": True}),
             "feather": ("INT", {"default": 16, "min": 0, "max": 128, "step": 1}),
+        }, "optional": {
+            "detail_sigma": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 16.0, "step": 0.5,
+                                       "tooltip": "0 pastes the redraw as it is. Above 0 only detail finer than this many pixels "
+                                                  "(of the frame) comes from the redraw; colour and light stay the frame's own."}),
+            "min_aligned": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05,
+                                      "tooltip": "0 = off. A piece whose redraw does not lie on the frame's own features "
+                                                 "(fine-band correlation below this) keeps the frame's pixels."}),
         }}
 
-    def paste(self, images, detail, plan, feather=16):
+    def paste(self, images, detail, plan, feather=16, detail_sigma=0.0, min_aligned=0.0):
         p = json.loads(plan)
         if p.get("skip"):
             return (images,)
@@ -466,7 +527,14 @@ class CreativeFieldDetailAtlasPaste:
                 for t in range(i, j):
                     x, y = path[t]
                     region = out[t, y:y + bh, x:x + bw]
-                    out[t, y:y + bh, x:x + bw] = alpha * crops[t - i] + (1 - alpha) * region
+                    if min_aligned > 0:
+                        score = aligned(region[None].float(), crops[t - i][None].float())
+                        if score < min_aligned:
+                            print(f"[CreativeFieldDetailAtlasPaste] piece {piece['w']}x{piece['h']} kept as it was: redraw aligned {score:.2f} < {min_aligned}")
+                            continue
+                        print(f"[CreativeFieldDetailAtlasPaste] piece {piece['w']}x{piece['h']} aligned {score:.2f}")
+                    piece_px = crops[t - i] if detail_sigma <= 0 else detail_only(region[None].float(), crops[t - i][None], detail_sigma)[0].to(region)
+                    out[t, y:y + bh, x:x + bw] = alpha * piece_px + (1 - alpha) * region
         print(f"[CreativeFieldDetailAtlasPaste] {len(p['pieces'])} piece(s) put back on {n} of {images.shape[0]} frames")
         return (out,)
 

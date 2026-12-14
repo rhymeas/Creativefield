@@ -5,7 +5,7 @@ export type SheetFields = {
   who?: string;
   wardrobe?: string;
   detail?: string;
-  turn?: "left" | "right";
+  turn?: "left" | "right" | string; // another value (the template's "[left/right]") is written as given
   reference?: boolean;
   change?: string;
 };

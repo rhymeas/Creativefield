@@ -19,6 +19,9 @@ export function applyEditCanvas(graph:ApiGraph,values:Record<string,unknown>,con
   };
   for(const node of Object.values(graph)){
     if(node.class_type!=="TextEncodeFibo2"||!("width" in node.inputs)||!("height" in node.inputs))continue;
+    /* A picture (not an edit) takes its size from its own size step (fibo2-t2i: ResolutionSelector, Format and Size);
+       writing 0 there drew every Fibo picture at the 1024 x 1024 default (Canvas 16:9 runs, 2026-12-14). */
+    if(Array.isArray(node.inputs.width)||Array.isArray(node.inputs.height))continue;
     const size=canvas(16);
     node.inputs.width=size?.width??0;node.inputs.height=size?.height??0;
   }

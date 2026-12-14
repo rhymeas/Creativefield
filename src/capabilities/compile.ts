@@ -1,5 +1,6 @@
 import { secondsToWanFrames, type ApiGraph } from "../workflow/build";
 import { styleLoraFile, styleLoraPrefix } from "./style-lora";
+import { sam3AllMatches } from "./sam3-words";
 import type { Binding, CapabilityBundle, Invocation } from "./types";
 import { assertCloudGraphPolicy, assertLocalGraphPolicy, assertRoutePolicy, localWorkflowClasses } from "./policy";
 import {modelResourceErrors} from "./model-resources";
@@ -103,12 +104,14 @@ export function compileLocal(bundle: CapabilityBundle, invocation: Invocation,op
     if (binding.transform === "style_lora_prefix") value = styleLoraPrefix(value);
     if (binding.transform === "style_lora_file") value = styleLoraFile(value);
     if (binding.transform === "divide_native_scale") value = Number(value) / manifest.nativeScale!;
+    if (binding.transform === "sam3_all_matches") value = sam3AllMatches(String(value));
     /* Seconds of the source to load: the loader's own frame rate (force_rate) times the seconds, as its frame cap. */
     if (binding.transform === "seconds_to_loader_frames") value = Math.max(1, Math.round(Number(value) * Number(graph[binding.node].inputs.force_rate || 24)));
     if (!manifest.mediaContract && (control.id === "negative" || control.id === "motion_prompt") && typeof value === "string" && !value.trim()) continue;
     graph[binding.node].inputs[binding.field] = shapeBound(value, binding);
     for (const also of control.alsoBindings ?? []) {
       if (!graph[also.node] || !(also.field in graph[also.node].inputs)) throw new Error(`Unbound control: ${control.id}`);
+      if (also.pick) { if (String(value) in also.pick) graph[also.node].inputs[also.field] = also.pick[String(value)]; continue; }
       graph[also.node].inputs[also.field] = shapeBound(value, also);
     }
   }

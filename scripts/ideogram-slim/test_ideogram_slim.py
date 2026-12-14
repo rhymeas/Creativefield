@@ -7,7 +7,8 @@
 3. predicted rows replace the first rows of llm_cond_proj, also when references cut the text shorter;
 4. the hook is only there during a model call: the shared model is unchanged afterwards;
 5. a 6-bit QuantLinear gives the Linear's output (cosine > 0.999) on comfy_kitchen's kernel (needs CUDA);
-6. converting an int8 ConvRot file gives w3a8_int8 layers ComfyUI can read, and keeps every other tensor;
+6. converting an int8 ConvRot file gives w3a8_int8 layers ComfyUI can read, and keeps every other tensor; Fibo's text
+   model gets 4-bit layers and an int8 vision tower, and the older copy is removed;
 7. the reader stored at 6 bits loads straight into 6-bit layers (no bf16 copy) and answers like the first build.
 """
 import importlib.util
@@ -77,7 +78,9 @@ assert quant.quantize_linears(holder, 6, cuda, torch.device("cpu")) == 1  # widt
 # 6
 import json, tempfile  # noqa: E401,E402
 import comfy_kitchen  # noqa: E402,F401
+from comfy_kitchen.tensor.int8 import _INT8_DEQUANT_DTYPE_TO_CODE  # noqa: E402
 from safetensors.torch import save_file, load_file  # noqa: E402
+_code = _INT8_DEQUANT_DTYPE_TO_CODE[torch.bfloat16]
 w = torch.randn(256, 512, device=cuda, dtype=torch.bfloat16) * 0.02
 q, scale = torch.ops.comfy_kitchen.quantize_int8_convrot_weight(w, 256)
 conf = torch.tensor(list(json.dumps({"format": "int8_tensorwise", "convrot": True, "convrot_groupsize": 256}).encode()), dtype=torch.uint8)
@@ -111,6 +114,32 @@ got = load_file(os.path.join(tmp, "te_out.safetensors"))
 assert json.loads(bytes(got["model.layers.0.mlp.comfy_quant"].tolist()))["format"] == "asym_w4a8_int8"
 assert got["model.embed_tokens.weight"].dtype == torch.int8 and got["model.embed_tokens.weight"].shape == (256, 512)
 assert "model.embed_tokens.weight_scale" in got
+# Fibo 2.0's text model: the same 4-bit layers, plus its bf16 vision tower's linears at int8 ConvRot; the patch
+# convolution, norms and position table stay as they are
+vis = torch.randn(256, 512, dtype=torch.bfloat16) * 0.02
+save_file({"model.language_model.layers.0.mlp.down_proj.weight": q.cpu().contiguous(),
+           "model.language_model.layers.0.mlp.down_proj.weight_scale": scale.cpu().contiguous(),
+           "model.language_model.layers.0.mlp.down_proj.comfy_quant": conf.clone(),
+           "model.visual.blocks.0.attn.qkv.weight": vis, "model.visual.merger.linear_fc2.weight": vis.clone(),
+           "model.visual.blocks.0.norm1.weight": torch.ones(512), "model.visual.patch_embed.proj.weight": torch.randn(8, 3, 2, 16, 16),
+           "model.visual.pos_embed.weight": torch.randn(16, 512)}, os.path.join(tmp, "fibo_te.safetensors"))
+quant.convert_fibo_text_model(os.path.join(tmp, "fibo_te.safetensors"), os.path.join(tmp, "fibo_te_out.safetensors"))
+got = load_file(os.path.join(tmp, "fibo_te_out.safetensors"))
+assert json.loads(bytes(got["model.language_model.layers.0.mlp.down_proj.comfy_quant"].tolist()))["format"] == "asym_w4a8_int8"
+for layer in ("model.visual.blocks.0.attn.qkv", "model.visual.merger.linear_fc2"):
+    assert json.loads(bytes(got[f"{layer}.comfy_quant"].tolist())) == {"format": "int8_tensorwise", "convrot": True, "convrot_groupsize": 256}
+    assert got[f"{layer}.weight"].dtype == torch.int8 and got[f"{layer}.weight_scale"].shape == (256, 1)
+    back = torch.ops.comfy_kitchen.dequantize_int8_convrot_weight_dtype(got[f"{layer}.weight"].to(cuda), got[f"{layer}.weight_scale"].to(cuda), 256,
+                                                                       _code).float().cpu()
+    assert torch.nn.functional.cosine_similarity(back.flatten(), vis.float().flatten(), dim=0) > 0.999
+for k in ("model.visual.blocks.0.norm1.weight", "model.visual.patch_embed.proj.weight", "model.visual.pos_embed.weight"):
+    assert got[k].dtype != torch.int8 and f"{k[:-7]}.comfy_quant" not in got
+with safe_open(os.path.join(tmp, "fibo_te_out.safetensors"), "pt") as fh:
+    assert fh.metadata()["creativefield_plan"] == "fibo_text_w4v8"
+# the node keeps one copy: the 4-bit-only copy it built before 2026-12-13 is removed once the new one exists
+open(os.path.join(tmp, "fibo_te_cf_w4a8.safetensors"), "wb").close()
+slim._remove_superseded(os.path.join(tmp, "fibo_te.safetensors"), "_cf_w4a8.safetensors")
+assert not os.path.exists(os.path.join(tmp, "fibo_te_cf_w4a8.safetensors"))
 
 # 7
 from transformers import AutoModel, Qwen3Config  # noqa: E402

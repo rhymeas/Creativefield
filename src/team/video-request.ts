@@ -10,6 +10,7 @@ import {CAMERA_MOVES,cameraSentence,supportsH3PromptCamera} from "./camera-route
 import {describeEndFrameMention,modelPromptReferences,usesH3Prompt} from "./prompt-reference";
 import {promptOptional,type Draft} from "./state";
 import {currentTier,offersTiers,tierUpscaleStep} from "../capabilities/video-tiers";
+import {REFERENCE_PORTS} from "../capabilities/reference-ports";
 import {finishRoleOf} from "../capabilities/roles";
 
 type Manifest=CapabilityManifestV2;
@@ -29,7 +30,7 @@ export function videoManifest(chosen:Manifest,catalogue:Manifest[]){
 
 /** Which graph a draft really runs on: the start/end pair's finish, H3 text's Deno finish, or the model itself. */
 export function videoRoute(manifest:Manifest,catalogue:Manifest[],endPair:Manifest|undefined,textDeno:Manifest|undefined,draft:Draft){
-  const combinedVideoReferences=manifest.id==="hyperflow-h3-flash-i2v"&&!!draft.inputs.end_image&&["reference_image","reference_image_2","reference_image_3"].some(id=>draft.inputs[id]||draft.elementInputs[id]);
+  const combinedVideoReferences=manifest.id==="hyperflow-h3-flash-i2v"&&!!draft.inputs.end_image&&REFERENCE_PORTS.some(id=>draft.inputs[id]||draft.elementInputs[id]);
   const renderEndPair=combinedVideoReferences?undefined:endFrameFinishPair(manifest,endPair,catalogue,draft.controls.quality??"upscale");
   const usesTextFinish=manifest.id==="hyperflow-h3-flash-t2v"&&["upscale","hd-upscale","hd-1080"].includes(String(draft.controls.quality));
   const textFinish=usesTextFinish?textDeno:undefined;

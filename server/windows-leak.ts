@@ -85,8 +85,12 @@ async function largestNeed(pool: Pool): Promise<number> {
   return Number(row?.need) || 0;
 }
 
-/** Samples every SAMPLE_MS into system_memory_samples (one boot's history survives a server restart) and keeps the verdict. */
-export function startRestartWatch(pool: Pool, read: () => Promise<Reading | null> = readWindows, everyMs = SAMPLE_MS) {
+/** Samples every SAMPLE_MS into system_memory_samples (one boot's history survives a server restart) and keeps the verdict.
+ *  `relieve` (memory-relief.ts) runs before a "Restart Windows now" verdict is shown: it unloads the idle workers on this
+ *  computer, whose pinned and shared graphics memory counts as "held" here, and the verdict is taken again on a fresh
+ *  reading. While a worker here is busy, its job may be what holds the memory, so "now" waits for the next tick. */
+export function startRestartWatch(pool: Pool, read: () => Promise<Reading | null> = readWindows, everyMs = SAMPLE_MS,
+  relieve?: () => Promise<{freed: number; busy: number}>) {
   let verdict: Verdict | null = null, busy = false;
   const tick = async () => {
     if (busy) return; busy = true;
@@ -97,7 +101,14 @@ export function startRestartWatch(pool: Pool, read: () => Promise<Reading | null
         [now.bootAt, now.uptime, held, now.committed, now.limit, now.ram]);
       await pool.query("DELETE FROM system_memory_samples WHERE boot_at<>$1", [now.bootAt]);
       const samples = (await pool.query("SELECT uptime_s::float AS uptime,held::float AS held FROM system_memory_samples WHERE boot_at=$1 ORDER BY uptime_s", [now.bootAt])).rows;
-      verdict = restartVerdict(now, samples, await largestNeed(pool));
+      const need = await largestNeed(pool);
+      verdict = restartVerdict(now, samples, need);
+      if (verdict?.level === "now" && relieve) {
+        const relief = await relieve();
+        const again = relief.freed ? await read() : now;
+        verdict = again ? restartVerdict(again, samples, need) : null;
+        if (verdict?.level === "now" && relief.busy) verdict = null;
+      }
     } catch { /* the database is starting or closing: the next tick tries again */ }
     finally { busy = false; }
   };

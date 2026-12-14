@@ -30,7 +30,7 @@ import { blankCanvas, cloneBitmap, getBitmap, loadBitmap, setBitmap, sizeOf } fr
 import { filterChannels, layerCanvas, renderDoc, type Channels } from "./render";
 import { AI_BUSY, AI_LABELS, aiInstruction, aiLayerName, selectionInstruction, padRect, requestsObjectRemoval, requestsObjectResize, resolveEditMode, resolveEditScope, type EditScope, type EditIntent, type AiMode, type Rect } from "./ai";
 import {annotationCropInstruction,annotationGuide,annotationInstruction,annotationsInCrop,annotationStorageKey,imageAnnotationsSchema,type ImageAnnotation} from "../annotations";
-import {editInstructionFor,mapAnnotationReferenceMentions,modifyReferenceBindings,selectionGuideFor} from "./modify-references";
+import {editInstructionFor,emptyExtraReferences,mapAnnotationReferenceMentions,modifyReferenceBindings,selectionGuideFor} from "./modify-references";
 import {insertReferenceMention,usesH3Prompt} from "../../team/prompt-reference";
 import {plainProblem} from "../../team/problems";import {inHiddenScreen} from "../../team/kept-screens";
 import {readSubjectRelight,subjectRelightKey} from "../subject-relight";
@@ -185,7 +185,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
   const [selectionUnavailable,setSelectionUnavailable]=useState(false);
   const relightHandoff=useRef<string|null>(null);
   const [aiReference,setAiReference]=useState<Asset|null>(null),[referencePicker,setReferencePicker]=useState(false),[referenceBusy,setReferenceBusy]=useState(false);
-  const [extraReferences,setExtraReferences]=useState<Array<Asset|null>>([null,null]);
+  const [extraReferences,setExtraReferences]=useState<Array<Asset|null>>(emptyExtraReferences);
   const [referenceSlot,setReferenceSlot]=useState(0);
   const aiPromptArea=useRef<HTMLTextAreaElement>(null);
   function mentionReference(index:number){const area=aiPromptArea.current,result=insertReferenceMention(aiPrompt,area?.selectionStart??aiPrompt.length,area?.selectionEnd??aiPrompt.length,`@Image ${index+1}`);setAiPrompt(result.value);requestAnimationFrame(()=>{aiPromptArea.current?.focus();aiPromptArea.current?.setSelectionRange(result.caret,result.caret);});}
@@ -312,13 +312,13 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     if(raw&&relightHandoff.current===raw)return;
     const handoff=readSubjectRelight(raw,{workspaceId:workspace.id,projectId:project.id,assetId:openAssetId});
     if(!handoff){toast("The relight instructions are unavailable. Return to Relight and choose Relight subject again.");return;}
-    relightHandoff.current=raw;setAiPrompt(handoff.prompt);setEditIntent("modify");setEditScope("layer");setPreserveOriginal(true);setPreserveMode("replace");setPrecisionFeather(0);setAnnotations([]);setAiReference(null);setAiCharacter(null);clearCharacterPlacement();setExtraReferences([null,null]);setSubject("person");setTool(segment?"subject":"lasso");
+    relightHandoff.current=raw;setAiPrompt(handoff.prompt);setEditIntent("modify");setEditScope("layer");setPreserveOriginal(true);setPreserveMode("replace");setPrecisionFeather(0);setAnnotations([]);setAiReference(null);setAiCharacter(null);clearCharacterPlacement();setExtraReferences(emptyExtraReferences());setSubject("person");setTool(segment?"subject":"lasso");
   },[!!doc,openAssetId,openEntry,workspace.id,project.id]);
   function openAnnotations(){if(!doc)return;const canvas=blankCanvas(doc.width,doc.height);renderDoc(canvas.getContext("2d")!,{...doc,selection:null},{background:true});setAnnotationSrc(canvas.toDataURL("image/png"));}
   liveDoc.current=doc;
   const placementDraft=usePlacementDraft({scope:{userId,workspaceId:workspace.id,projectId:project.id,assetId:openAssetId??""},doc,bitmapRevision:bitmapsReady,character:aiCharacter,placementId:characterPlacement,prompt:aiPrompt,manifest:edit?.manifest,enabled:authorized&&canEdit&&!subjectRelight,call,currentDoc:()=>liveDoc.current,onRestore:(snapshot,record,mask,prompt)=>{
     if(!alive.current||liveDoc.current!==snapshot)return;
-    apply({...snapshot,selection:mask?combine(snapshot,mask,"replace"):null});setAiCharacter(record);setAiReference(null);setExtraReferences([null,null]);setAnnotations([]);setAiPrompt(prompt);setCharacterPlacement(record.id);setEditScope("layer");setEditIntent("modify");setPreserveOriginal(false);setTool("rect");toast("Placement draft restored. Review the selection before generating.");
+    apply({...snapshot,selection:mask?combine(snapshot,mask,"replace"):null});setAiCharacter(record);setAiReference(null);setExtraReferences(emptyExtraReferences());setAnnotations([]);setAiPrompt(prompt);setCharacterPlacement(record.id);setEditScope("layer");setEditIntent("modify");setPreserveOriginal(false);setTool("rect");toast("Placement draft restored. Review the selection before generating.");
   }});
   function clearCharacterPlacement(){placementDraft.clear();setCharacterPlacement(null);setCharacterSwap(false);}
 
@@ -688,7 +688,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       if(liveDoc.current!==snapshot)throw new Error("The image changed while loading the character. Place it again on the current image.");
       const rect=characterPlacementRect(snapshot.width,snapshot.height,point);
       apply({...snapshot,selection:combine(snapshot,rectShape(snapshot,rect),"replace")});
-      setAiCharacter(record);setAiReference(null);setExtraReferences([null,null]);setAnnotations([]);
+      setAiCharacter(record);setAiReference(null);setExtraReferences(emptyExtraReferences());setAnnotations([]);
       setCharacterPlacement(record.id);setCharacterSwap(false);setEditIntent("modify");setEditScope("layer");setPreserveOriginal(false);setTool("rect");
       setAiPrompt(previous=>previous.trim()?previous:`Place ${record.name} naturally in this scene.`);
       toast("Character positioned. Review or refine the selection, then choose Place character.");
@@ -2652,7 +2652,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
                       <AiWorking label={AI_BUSY[aiBusy]} />
                     ) : (
                       <Toolbar className="cf-modify-actions">
-                        {!subjectRelight&&<IconButton label="Add reference" disabled={referenceBusy||!!aiBusy} onClick={()=>{const slot=[aiReference,...extraReferences].findIndex(asset=>!asset);if(slot>=0){setReferenceSlot(slot);setReferencePicker(true);}else toast("Three references are already in use.");}}><Plus size={18} /></IconButton>}
+                        {!subjectRelight&&<IconButton label="Add reference" disabled={referenceBusy||!!aiBusy} onClick={()=>{const slot=[aiReference,...extraReferences].findIndex(asset=>!asset);if(slot>=0){setReferenceSlot(slot);setReferencePicker(true);}else toast("All reference slots are in use.");}}><Plus size={18} /></IconButton>}
                         {!subjectRelight&&<IconButton label="Annotations" aria-pressed={annotations.length>0} disabled={!!aiBusy} onClick={openAnnotations}><Pencil size={18} /></IconButton>}
                         <span className="cf-modify-actions__spacer" />
                         {subjectRelight&&precision&&<Button variant="primary" disabled={selecting||!canEdit||!authorized||!aiPrompt.trim()} onClick={()=>{if(doc.selection)void requestAi("modify");else if(segment)void selectSubject();else{setTool("lasso");toast("Draw around the subject, then choose Relight subject.");}}}>{selecting?"Selecting subject…":doc.selection?"Relight subject":segment?"Select subject":"Select subject with lasso"}</Button>}

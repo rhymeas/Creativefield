@@ -112,6 +112,13 @@ function createWindow() {
     event.preventDefault();
     if (isWebAddress(url)) void shell.openExternal(url);
   };
+  // Electron shows no right-click menu by itself, so text fields had no Paste (user 2026-12-13). Fields and selected
+  // text get the standard edit menu; a page that draws its own menu (the prompt field, the canvas) prevents this one.
+  window.webContents.on("context-menu", (_event, params) => {
+    const edit = params.isEditable ? [{ role: "cut", enabled: params.editFlags.canCut }, { role: "copy", enabled: params.editFlags.canCopy }, { role: "paste", enabled: params.editFlags.canPaste }, { type: "separator" }, { role: "selectAll" }]
+      : params.selectionText.trim() ? [{ role: "copy" }] : [];
+    if (edit.length) Menu.buildFromTemplate(edit).popup({ window });
+  });
   window.webContents.on("will-navigate", stay);
   window.webContents.on("will-redirect", stay);
   window.on("closed", () => { window = undefined; quit(); });

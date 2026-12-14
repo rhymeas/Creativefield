@@ -10,6 +10,7 @@ import {buildPiQuality, fitPiStart, type PiQuality} from "./pi-quality";
 import {deliverAt} from "./video-deliver";
 import {DELIVER_FINISH} from "./finish-size";
 import {IMAGE_GRAPH_BUILDERS} from "./image-graph-builders";
+import {REFERENCE_PORTS} from "./reference-ports";
 
 export type GraphBuilderContext = {
   manifest: Pick<CapabilityManifestV2, "inputs"> & Partial<Pick<CapabilityManifestV2, "controls">>;
@@ -18,7 +19,7 @@ export type GraphBuilderContext = {
 };
 type GraphBuilder = (graph: ApiGraph, context: GraphBuilderContext) => ApiGraph;
 
-const REFERENCE_SLOTS = ["reference_image", "reference_image_2", "reference_image_3"];
+const REFERENCE_SLOTS = REFERENCE_PORTS;
 
 /** HyperFlow's reference node packs connected pictures in order: keep the prompt's picture numbers aligned when a
  *  reference is missing from the middle of the tray, and name the roles of the extra pictures. */

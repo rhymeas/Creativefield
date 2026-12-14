@@ -13,7 +13,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.join(root, "native-workflows", "model-sources.json");
 const EXTRA_REPOS = ["VideoRebirthAI/hyperflow-h3-flash", "ideogram-ai/Ideogram-4.6-dev-Comfy", "lllyasviel/Annotators", "black-forest-labs/flux-3-image-klein-comfy",
   /* The MiniMax H3 latent upscaler's original publisher (Apache-2.0); later repos are copies or fine-tunes of it. */
-  "LBH-123-AI/Minimax_h3_latent_Upscaler"];
+  "LBH-123-AI/Minimax_h3_latent_Upscaler",
+  /* CreativeField's own Fibo prompt writer (Qwen3-VL-2B distilled from Fibo's 8B writer, Apache-2.0;). */
+  "rhymeas/CreativeField-Fibo-Writer-2B"];
 /* Gated repositories hide their file hashes from the public API: SHA-256 measured on the downloaded files (Ideogram
    2026-12-09, FLUX 3 Klein 2026-12-10; sizes equal to the repository's). */
 const GATED_SHA256 = {

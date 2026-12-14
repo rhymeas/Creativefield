@@ -2,6 +2,7 @@
  *  it names a task of the shared router (`TASKS` / `routeTask`), and its runs come from the same request builders as
  *  the Studio panels (`imageRunBodies`, `videoRunBody`). A model added to a task later appears on the canvas by itself. */
 import {characterSheetControls,characterSheetPrompt} from "../../capabilities/character-sheet";
+import {MAX_PICTURES} from "../../capabilities/reference-ports";
 import {framePicture} from "../../capabilities/prompt-subject";
 import {keyframeModels} from "../keyframe-run";
 import {frameControls} from "../../capabilities/frame-controls";
@@ -30,13 +31,13 @@ export type BlockTask=TaskId|"model.from-image"|"video.restyle"|"image.style"|"m
 export type BlockDef={type:BlockType;label:string;/** One line in the menu. */line:string;/** What may be wired in. */accepts:MediaKind[];max:number;prompt:"required"|"optional"|"none";placeholder:string};
 export const BLOCKS:readonly BlockDef[]=[
   {type:"create",label:"Create",line:"A new picture from words",accepts:[],max:0,prompt:"required",placeholder:"Describe the picture"},
-  {type:"modify",label:"Modify",line:"Change a picture with words; more pictures guide it",accepts:["image","model"],max:4,prompt:"required",placeholder:"Describe your changes. Use @1 to @4 for the pictures"},
+  {type:"modify",label:"Modify",line:"Change a picture with words; more pictures guide it",accepts:["image","model"],max:MAX_PICTURES,prompt:"required",placeholder:`Describe your changes. Use @1 to @${MAX_PICTURES} for the pictures`},
   {type:"style",label:"Style",line:"Learns the style of 2 to 4 wired pictures or a saved style of up to 30 (a small LoRA) and makes a new picture in it",accepts:["image"],max:4,prompt:"required",placeholder:"What to make in this style"},
   {type:"view",label:"New view",line:"The same thing from other angles, four at once or one chosen: from a picture (more pictures of it help with the sides it does not show), a clip (four moments, redrawn sharp) or a 3D card (with its picture: repainted like it)",accepts:["image","model","video"],max:4,prompt:"none",placeholder:""},
   {type:"variate",label:"Variate",line:"Colourways or new forms of a design",accepts:["image","model"],max:1,prompt:"none",placeholder:""},
   {type:"swap",label:"Material swap",line:"Puts the material of the second picture on a part of the first",accepts:["image"],max:2,prompt:"optional",placeholder:"Which part (e.g. the seat cushion)"},
   {type:"render",label:"Render drawing",line:"Turns a sketch or drawing into a realistic render that follows its lines",accepts:["image"],max:1,prompt:"optional",placeholder:"What it is and what it is made of"},
-  {type:"tryon",label:"Try on",line:"Puts garments or products on a person: picture 1 is the person, the others what they wear or hold",accepts:["image"],max:4,prompt:"optional",placeholder:"How to wear or hold it (optional)"},
+  {type:"tryon",label:"Try on",line:"Puts garments or products on a person: picture 1 is the person, the others what they wear or hold",accepts:["image"],max:MAX_PICTURES,prompt:"optional",placeholder:"How to wear or hold it (optional)"},
   {type:"extract",label:"Extract",line:"Colours and material swatches",accepts:["image"],max:1,prompt:"optional",placeholder:"Which materials (e.g. leather upper, rubber sole)"},
   {type:"make3d",label:"Make 3D",line:"A 3D model of the subject of a picture",accepts:["image"],max:1,prompt:"none",placeholder:""},
   {type:"animate",label:"Animate",line:"A clip from words, one picture, key frames (2 to 4 pictures, joined), a turntable of a person from a 3D card, or a clip with its subject replaced by a picture",accepts:["image","model","video"],max:4,prompt:"optional",placeholder:"Describe the motion"},
@@ -91,7 +92,7 @@ export function prepare3DViewRun(block:BlockItem,wired:readonly MediaItem[],rend
   const reordered=order.map(i=>rendered[i]);
   const oldToNew=new Map<number,number>();
   order.forEach((oldIdx,newIdx)=>oldToNew.set(oldIdx+1,newIdx+1));
-  const rawUser=block.prompt.trim().replace(/(?<![A-Za-z0-9_])(?:@Image\s*|@)([1-4])\b/gi,(m,d:string)=>{
+  const rawUser=block.prompt.trim().replace(/(?<![A-Za-z0-9_])(?:@Image\s*|@)([1-8])\b/gi,(m,d:string)=>{
     const mapped=oldToNew.get(Number(d));
     return mapped?`@Image ${mapped}`:m;
   });
@@ -147,7 +148,10 @@ export function blockModels(task:BlockTask,ready:readonly Manifest[],inputs:read
   /* New view from a picture (user 2026-12-12: "open it up ... other models if the user wants to (e.g. multi view)"): the
      views models first as before, then the camera-angle packs (their own presets) and every other image editor (told the
      camera moves, view-set.ts). The default stays the first. */
-  const widened=task==="image.views"?[...taskPacks("image.angles",ready),...taskPacks("image.edit",ready),...taskPacks("image.combine",ready),...taskPacks("image.modify",ready)]:[];
+  /* Create with a picture wired in (user 2026-12-14: "create lost all models, just ideogram is left; modify still has
+     it"): the create models that take pictures come first, then every image editor Modify offers for that many pictures. */
+  const widened=task==="image.views"?[...taskPacks("image.angles",ready),...taskPacks("image.edit",ready),...taskPacks("image.combine",ready),...taskPacks("image.modify",ready)]
+    :task==="image.create"&&pictures>0?[...taskPacks(pictures>=2?"image.combine":"image.edit",ready),...taskPacks("image.edit",ready),...taskPacks("image.combine",ready)]:[];
   const routed=[...new Set([...taskPacks(task,ready),...widened])],order=[...routed,...roleCandidates("create",task,ready).map(m=>m.id).filter(id=>!routed.includes(id))],fits=(m:Manifest)=>imagePorts(m).length>=needed;
   const candidates=ready.filter(m=>order.includes(m.id)&&fits(m)).sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));
   const first=routeTask(task,candidates)?.pack;
@@ -294,8 +298,37 @@ export const MODEL_VIEW_SETS:Record<string,readonly string[]>={four:["left-45","
 /** A size in megapixels named in K (1 MP is about 1K, 4 MP 2K), with a word at either end of the model's range.
  *  `beyond`: a larger choice follows (4K), so the model's largest is not the most detail. */
 export function sizeLabel(megapixels:number,choices:readonly number[],beyond=false){
-  const k=Math.round(Math.sqrt(megapixels)*10)/10,low=Math.min(...choices),high=Math.max(...choices);
-  return `${k}K${megapixels===low&&low!==high?" · fastest":megapixels===high&&low!==high&&!beyond?" · most detail, slower":""}`;
+  const {label,hint}=sizeTag(megapixels,choices,beyond);
+  return hint?`${label} · ${hint}`:label;
+}
+/** The same size as a tag: "2K" and its quiet hint ("fastest"), for the Resolution tags of a block. A picture size
+ *  is named by its step (1K, 1.5K, 2K, 4K); `exact` keeps the measured K for a clip's sizes (0.6K, 0.9K, 1.2K). */
+export function sizeTag(megapixels:number,choices:readonly number[],beyond=false,exact=false):{label:string;hint?:string}{
+  const k=exact?Math.round(Math.sqrt(megapixels)*10)/10:sizeStep(megapixels),low=Math.min(...choices),high=Math.max(...choices);
+  return {label:`${k}K`,hint:megapixels===low&&low!==high?"fastest":megapixels===high&&low!==high&&!beyond?"most detail, slower":undefined};
+}
+/** The four picture sizes a block offers, in K (user 2026-12-14: "1k 1.5k 2k 4k", only those the model has). */
+export const SIZE_STEPS=[1,1.5,2,4] as const;
+/** How far a size (megapixels) is from a step (K), as a ratio: 2.8K sits as far from 2K as from 4K. */
+const stepGap=(megapixels:number,step:number)=>Math.abs(Math.log(Math.sqrt(megapixels)/step));
+/** The step a size is named by: the nearest; a tie goes to the smaller, faster one. */
+export function sizeStep(megapixels:number):number{
+  return SIZE_STEPS.reduce<number>((best,step)=>stepGap(megapixels,step)<stepGap(megapixels,best)-1e-9?step:best,SIZE_STEPS[0]);
+}
+/** A model's sizes, at most one per step: the one nearest each step (MiniMax H3 Image's 4, 6, 8, 12, 20 MP give 2K
+ *  and 4K). `fourK`: the card's own 4K choice takes that step. */
+export function sizeSteps(choices:readonly number[],fourK=false):number[]{
+  const best=new Map<number,number>();
+  for(const megapixels of [...choices].sort((a,b)=>a-b)){
+    const step=sizeStep(megapixels);if(fourK&&step===4)continue;
+    const had=best.get(step);if(had===undefined||stepGap(megapixels,step)<stepGap(had,step)-1e-9)best.set(step,megapixels);
+  }
+  return [...best.values()].sort((a,b)=>a-b);
+}
+/** The tag a saved size stands for on this model: itself when the model shows it, otherwise the nearest tag (a size
+ *  kept from another model, or one between two steps such as 8 MP on MiniMax H3 Image). */
+export function nearestSize(value:number,shown:readonly number[]):number{
+  return shown.length&&!shown.includes(value)?shown.reduce((best,size)=>Math.abs(Math.log(size/value))<Math.abs(Math.log(best/value))-1e-9?size:best):value;
 }
 /** Smart Dropper (key Y): copy the style, colours or setting of one picture onto another, with no prompt. */
 export type DropperAspect="style"|"colors"|"environment";
@@ -323,7 +356,9 @@ export type BlockProblem={text:string;tone:"info"|"error"};
 export function blockProblemDetail(block:BlockItem,inputs:readonly MediaItem[],model:Manifest|undefined,catalogue:readonly Manifest[]=[]):BlockProblem|null{
   const def=blockDef(block.block),task=blockTask(block,inputs);
   const need=block.block==="keyframes"?"Connect 2 to 4 pictures as keyframes":block.block==="iterate"?"Connect a video and a picture":block.block==="extend"?"Connect a video":block.block==="style"?"Connect 2 to 4 pictures of one style":block.block==="view"?"Connect a picture or a 3D card":"Connect a picture";
-  if(def.max&&!inputs.length&&block.block!=="animate")return {text:need,tone:"info"};
+  /* Modify with no picture makes one from its words (image.create, blockTask), as Animate makes a clip from words:
+     a long prompt written into an empty Modify block runs instead of waiting on "Connect a picture" (user 2026-12-13). */
+  if(def.max&&!inputs.length&&block.block!=="animate"&&block.block!=="modify")return {text:need,tone:"info"};
   if(!task)return {text:need,tone:"info"};
   if(task==="palette")return null;
   /* Rendering a 3D card needs no model; repainting the renders does (only when its picture is wired too). */
@@ -359,7 +394,10 @@ export function blockInputs(manifest:Manifest,inputs:readonly MediaItem[]){
 export type RunBody={projectId:string;workerId:string;idempotencyKey:string;capabilityId:string;threadId:string;inputs:Record<string,string>;controls:Record<string,unknown>;[key:string]:unknown};
 export function blockRunBodies(block:BlockItem,inputs:readonly MediaItem[],manifest:Manifest,catalogue:Manifest[],scope:RunScope):RunBody[]{
   /* Resolution 4K draws at the model's largest size; the board enlarges the result afterwards (four-k.ts). */
-  const chosen=(c:Control)=>{const value=block.params[c.id]??(block.block==="view"?controlDefault(block,c):undefined);return c.id==="megapixels"&&value===FOUR_K?fourKDrawSize(c):value;};
+  /* A picture runs at the size its tag shows: a saved size the model has no tag for goes to the nearest one (clips keep theirs). */
+  const chosen=(c:Control)=>{const value=block.params[c.id]??(block.block==="view"?controlDefault(block,c):undefined);
+    if(c.id==="megapixels"&&value===FOUR_K)return fourKDrawSize(c);
+    return c.id==="megapixels"&&typeof value==="number"&&block.block!=="animate"&&c.options?.length?nearestSize(value,sizeSteps(c.options.map(Number))):value;};
   const task=blockTask(block,inputs),quick=Object.fromEntries(blockControls(manifest).map(c=>[c.id,chosen(c)]).filter(entry=>entry[1]!==undefined));
   const wired=blockInputs(manifest,inputs),seedOf=(index:number)=>(scope.seed+index)%2147483647;
   const key=(index:number,count:number)=>count>1?`${scope.idempotencyKey}-${index+1}`:scope.idempotencyKey;

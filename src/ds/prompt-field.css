@@ -1,0 +1,16 @@
+/* PromptField's larger editor: the writing aids (Templates, Help me write) sit at the start of the footer, Done at its end. */
+.ds-prompt__aids { display: flex; align-items: center; gap: var(--space-2); margin-right: auto; }
+
+/* Writing (Help me write, a template written from pictures): a light band sweeps across the field, as the shimmer label
+   does, and the words dim until the new ones arrive. One look for the small field and the larger editor. */
+.ds-prompt__writing { position: relative; }
+.ds-prompt__editor--writing::after,
+.ds-prompt__writing--on::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: var(--radius-xl);
+  background: linear-gradient(90deg, transparent 0%, transparent 35%, var(--surface-hover) 50%, transparent 65%, transparent 100%);
+  background-size: 250% 100%; mix-blend-mode: screen;
+  animation: ds-shimmer 1.6s linear infinite;
+}
+.ds-prompt__editor--writing textarea,
+.ds-prompt__writing--on textarea { color: var(--text-secondary); }
+@media (prefers-reduced-motion: reduce) { .ds-prompt__editor--writing::after, .ds-prompt__writing--on::after { animation: none; } }

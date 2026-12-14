@@ -36,7 +36,8 @@ import {VIDEO_REFRAME_ID} from "../src/capabilities/video-reframe";
 import {inspectReframeSource} from "./video-reframe";
 import {keptDraftFor} from "./kept-draft";
 import {framePicture} from "../src/capabilities/prompt-subject";
-const EDIT_PORTS=["source_image","reference_image","reference_image_2","reference_image_3"] as const;
+import {PICTURE_PORTS} from "../src/capabilities/reference-ports";
+const EDIT_PORTS=PICTURE_PORTS;
 
 export const scalarControls=z.record(z.string(),z.union([z.string().max(20000),z.number().finite(),z.boolean()]));
 export const consentSchema=z.object({webcam:z.boolean().optional(),voice:z.boolean().optional(),cloudCredits:z.boolean().optional()}).strict();

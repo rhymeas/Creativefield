@@ -74,6 +74,22 @@
       "images.image_4": [
         "13",
         0
+      ],
+      "images.image_5": [
+        "14",
+        0
+      ],
+      "images.image_6": [
+        "15",
+        0
+      ],
+      "images.image_7": [
+        "16",
+        0
+      ],
+      "images.image_8": [
+        "17",
+        0
       ]
     },
     "_meta": {
@@ -284,6 +300,42 @@
     },
     "_meta": {
       "title": "Pass 2"
+    }
+  },
+  "14": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "reference.png"
+    },
+    "_meta": {
+      "title": "Picture 4"
+    }
+  },
+  "15": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "reference.png"
+    },
+    "_meta": {
+      "title": "Picture 4"
+    }
+  },
+  "16": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "reference.png"
+    },
+    "_meta": {
+      "title": "Picture 4"
+    }
+  },
+  "17": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "reference.png"
+    },
+    "_meta": {
+      "title": "Picture 4"
     }
   }
 }

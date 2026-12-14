@@ -33,7 +33,8 @@
       "default": "face",
       "binding": {
         "node": "3",
-        "field": "text"
+        "field": "text",
+        "transform": "sam3_all_matches"
       }
     }
   ],

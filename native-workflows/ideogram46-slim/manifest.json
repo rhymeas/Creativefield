@@ -106,6 +106,13 @@
           "field": "megapixels",
           "min": 4,
           "scale": 1.048576
+        },
+        {
+          "node": "34",
+          "field": "step",
+          "pick": {
+            "12": 6
+          }
         }
       ],
       "nativeFourK": true
@@ -280,6 +287,7 @@
         "2026-12-11 stage 7 (ideogram-lab experiments/s7_text_reader.py, results/s7): q1.7e spelled 'PLAIN COMFYUI TEST' as PLAAN 3 of 4 on the 3-bit network (right with the 8B reader). Adapter q1.7t = q1.7e trained 1000 more steps on 4k quoted-text prompts with a wide word mix (made-up words, rare letter pairs; PLAIN and COMFYUI held out) plus 1.2k replayed edit and description prompts: held-out cosine text 0.948 -> 0.976, edits 0.984 -> 0.983, descriptions 0.983 -> 0.980. Read back by Qwen3-VL-2B: PLAIN 4/4 (was 1/4), 12 unseen phrases 24/24 (was 22/24); removal, replace, colour and look edits unchanged (results/s7/check/sheet.jpg).",
         "2026-12-12: the small reader (q1.7t) replaced by Ideogram's own 8B text model re-stored at 4 bits (CreativeFieldIdeogramLightText + CLIPTextEncode, built once from qwen3vl_8b_int8_convrot.safetensors, 6.0 GB). The 1.7B reader drew the AURA vacuum prompt as another object 0 of 3 and dropped material edits 0 of 3; the 4-bit 8B got both 3 of 3, peak 6.4 GB on a card limited to 8 GB (ideogram-lab experiments/s13_text_bits.py, results/s13, s9).",
         "2026-12-12: benchmarked against ideogram46-create/-edit (same seed, paired bootstrap 95 % CI): 239 PartiPrompts CLIPScore -0.22 [-0.48, 0.04], PickScore -0.01 [-0.07, 0.05], blind Qwen3-VL judge 12/12/215 ties, exact lettering 61.4 vs 63.6 % [-9.1, 4.5]; 165 GEdit-Bench EN edits overall -0.03 [-0.27, 0.22] on 0-10. Report and nodes: huggingface.co/rhymeas/CreativeField-Slim-for-Ideogram-4.6-dev.",
+        "2026-12-14 (, ideogram-lab experiments/ideogram/ideo_quality.py): at 4K (draw 4 MP, finish 12 MP) the finish pass redraws from step 6 of 12 instead of 7: faces, hands and fine lines crisp instead of soft, same picture and lettering, 90 s instead of 80 s; seen by eye at 100 % on 6 small-people prompts and 2 unrelated motifs x 3 seeds (the Qwen3-VL judge ties on face crops). At 1K the same change bought nothing (24/24 ties). Prompt writer, 16 steps, dpmpp_2m, scheduler shift 1.5 and a 2 MP first draw at 1K did not win.",
         "2026-12-12: renamed from \"Ideogram 4.6 light\" to CreativeField Slim; the text model node is now CreativeFieldIdeogramSlimTextEncoder (the old id CreativeFieldIdeogramLightText still loads saved graphs)."
       ]
     }

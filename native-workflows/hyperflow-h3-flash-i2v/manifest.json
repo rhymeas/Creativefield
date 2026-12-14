@@ -53,6 +53,50 @@
       }
     },
     {
+      "id": "reference_image_4",
+      "label": "Reference 4",
+      "type": "image",
+      "required": false,
+      "omitWhenMissing": true,
+      "binding": {
+        "node": "ref:4",
+        "field": "image"
+      }
+    },
+    {
+      "id": "reference_image_5",
+      "label": "Reference 5",
+      "type": "image",
+      "required": false,
+      "omitWhenMissing": true,
+      "binding": {
+        "node": "ref:5",
+        "field": "image"
+      }
+    },
+    {
+      "id": "reference_image_6",
+      "label": "Reference 6",
+      "type": "image",
+      "required": false,
+      "omitWhenMissing": true,
+      "binding": {
+        "node": "ref:6",
+        "field": "image"
+      }
+    },
+    {
+      "id": "reference_image_7",
+      "label": "Reference 7",
+      "type": "image",
+      "required": false,
+      "omitWhenMissing": true,
+      "binding": {
+        "node": "ref:7",
+        "field": "image"
+      }
+    },
+    {
       "id": "end_image",
       "label": "End image",
       "type": "image",

@@ -203,7 +203,7 @@
   },
   "27": {
     "inputs": {
-      "clip_name": "qwen3vl_8b_int8_convrot.safetensors",
+      "clip_name": "qwen3vl_2b_fibo_writer_v2_int8_convrot.safetensors",
       "type": "fibo2",
       "device": "default"
     },

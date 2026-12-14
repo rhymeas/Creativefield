@@ -78,6 +78,14 @@ function megapixelsFromAspect(ratio:number,megapixels:number){
 export const H3_HIRES_ABOVE_MEGAPIXELS = 8;
 /** The draft size of that finish. */
 export const H3_HIRES_DRAFT_MEGAPIXELS = 8;
+/** More pictures than this make the draft smaller: every picture joins the draft's sequence at a 1024 px short edge.
+ *  On the 24 GB card six pictures ran at 8 MP; eight at 8 MP reached 23.7 GB once and the next time slowed to 18 s a
+ *  step and hung the graphics card (nvlddmkm 153, 2026-12-14), while eight at 4 MP took 36 s at 17.4 GB. */
+export const H3_HIRES_FULL_DRAFT_PICTURES = 6;
+/** The draft size with more pictures than that. The finish still redraws at the chosen size, without the pictures. */
+export const H3_HIRES_MANY_PICTURES_DRAFT_MEGAPIXELS = 4;
+/** The draft size for a conditioning node with this many pictures. */
+export const h3DraftMegapixels = (pictures: number) => pictures > H3_HIRES_FULL_DRAFT_PICTURES ? H3_HIRES_MANY_PICTURES_DRAFT_MEGAPIXELS : H3_HIRES_DRAFT_MEGAPIXELS;
 /** Two finishing steps from the official grid: enough to redraw lashes, pores and lettering at full size. */
 export const H3_HIRES_SIGMAS = "0.5327739119529724, 0.23200887441635132, 0";
 const H3_HIRES_VAE_TILES = {tile_size: 1024, overlap: 64, temporal_size: 64, temporal_overlap: 8};
@@ -104,15 +112,16 @@ export function applyH3HiresFinish(graph:ApiGraph){
   for (const node of Object.values(graph)) {
     if (node.class_type !== "MiniMaxH3ImageConditioning") continue;
     const canvas = canvasOf(graph, node);
+    const draftMegapixels = h3DraftMegapixels(Object.keys(node.inputs).filter(field => field.startsWith("images.")).length);
     // Half a megapixel of slack: the 32 px grid rounds a square slightly above its nominal size (8 MP -> 2912 x 2912).
-    if (!canvas || canvas.width * canvas.height <= (H3_HIRES_ABOVE_MEGAPIXELS + 0.5) * 1024 * 1024) continue;
+    if (!canvas || canvas.width * canvas.height <= (Math.min(H3_HIRES_ABOVE_MEGAPIXELS, draftMegapixels) + 0.5) * 1024 * 1024) continue;
     // The decode that saves the picture, the last sampler before it and the VAE it uses.
     const decodeId = Object.keys(graph).find(key => graph[key].class_type === "VAEDecode" && Array.isArray(graph[key].inputs.samples));
     if (!decodeId) continue;
     const finalId = String((graph[decodeId].inputs.samples as unknown[])[0]);
     const last = graph[finalId];
     if (last?.class_type !== "SamplerCustom") continue;
-    const draft = megapixelsFromAspect(canvas.width / canvas.height, H3_HIRES_DRAFT_MEGAPIXELS);
+    const draft = megapixelsFromAspect(canvas.width / canvas.height, draftMegapixels);
     const selector = Array.isArray(node.inputs.width) ? String(node.inputs.width[0]) : undefined;
     node.inputs.width = draft.width; node.inputs.height = draft.height;
     if (selector && !Object.values(graph).some(other => Object.values(other.inputs).some(value => Array.isArray(value) && value[0] === selector))) delete graph[selector];

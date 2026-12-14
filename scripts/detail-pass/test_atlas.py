@@ -50,6 +50,51 @@ def test_a_logo_next_to_a_big_head_stays_its_own_piece():
     assert len(pieces) == 1 and pieces[0]["w"] < 100 and pieces[0]["h"] < 60, pieces
 
 
+def test_detail_only_paste_keeps_colour_and_takes_fine_detail():
+    # a flat grey picture with one small face; the redraw is bluer and brighter but carries a fine checker pattern
+    images = torch.full((1, 272, 480, 3), 0.4)
+    mask = torch.zeros((1, 136, 240))
+    mask[:, 50:70, 100:120] = 1
+    atlas, _, plan = detail.CreativeFieldDetailAtlas().cut(images, mask, images[:1], megapixels=0.25, max_area=0.04)
+    yy, xx = torch.meshgrid(torch.arange(atlas.shape[1]), torch.arange(atlas.shape[2]), indexing="ij")
+    checker = ((yy // 8 + xx // 8) % 2).float()[None, :, :, None] * 0.2 - 0.1
+    redraw = (atlas + torch.tensor([0.0, 0.0, 0.3]) + 0.1 + checker).clamp(0, 1)
+    paste = detail.CreativeFieldDetailAtlasPaste()
+    full, = paste.paste(images, redraw, plan, feather=4)
+    kept, = paste.paste(images, redraw, plan, feather=4, detail_sigma=3.0)
+    p = json.loads(plan)["pieces"][0]
+    x, y = p["path"][0]
+    core = lambda im: im[0, y + p["h"] // 4:y + 3 * p["h"] // 4, x + p["w"] // 4:x + 3 * p["w"] // 4]
+    assert core(full)[..., 2].mean() > 0.65  # the plain paste carries the blue shift in
+    assert abs(core(kept).mean(dim=(0, 1)) - 0.4).max() < 0.03, core(kept).mean(dim=(0, 1))  # colour stays the frame's
+    assert core(kept).std() > 0.02  # ...but the fine pattern arrived
+    untouched = images.clone()
+    untouched[0, y:y + p["h"], x:x + p["w"]] = 0
+    assert torch.equal(kept * (untouched > 0), images * (untouched > 0))  # nothing outside the piece moved
+
+
+def test_max_side_leaves_larger_faces_alone():
+    images, mask = clip_with([(40, 40, 24, 24), (200, 60, 80, 80)])
+    _, _, plan = detail.CreativeFieldDetailAtlas().cut(images, mask, images[:1], megapixels=0.5, max_side=48)
+    pieces = json.loads(plan)["pieces"]
+    assert len(pieces) == 1 and pieces[0]["w"] < 60, pieces
+    _, _, plan = detail.CreativeFieldDetailAtlas().cut(images, mask, images[:1], megapixels=0.5, max_side=48, min_side=30)
+    assert json.loads(plan).get("skip") is True  # the 24 px face is below min_side, the 80 px one above max_side
+
+
+def test_a_redraw_of_a_different_face_is_not_pasted():
+    torch.manual_seed(0)
+    images = torch.rand((1, 272, 480, 3)) * 0.5 + 0.25
+    mask = torch.zeros((1, 136, 240))
+    mask[:, 50:70, 100:120] = 1
+    atlas, _, plan = detail.CreativeFieldDetailAtlas().cut(images, mask, images[:1], megapixels=0.25, max_area=0.04)
+    paste = detail.CreativeFieldDetailAtlasPaste()
+    same, = paste.paste(images, atlas, plan, feather=4, detail_sigma=3.0, min_aligned=0.5)
+    assert not torch.equal(same, images)  # the redraw on the same features is taken
+    other, = paste.paste(images, torch.rand_like(atlas), plan, feather=4, detail_sigma=3.0, min_aligned=0.5)
+    assert torch.equal(other, images)  # an unrelated redraw keeps the frame's pixels
+
+
 if __name__ == "__main__":
     for name, test in sorted(globals().items()):
         if name.startswith("test_"):

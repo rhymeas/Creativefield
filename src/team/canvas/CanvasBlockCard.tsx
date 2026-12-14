@@ -9,12 +9,12 @@ import type {CapabilityManifestV2,Control} from "../../capabilities/types";
 import {KeyframesBody} from "./KeyframesCard";
 import {ORIGINAL_FORMAT,videoFormats} from "./video-format";
 import {ViewsBody} from "./ViewsBody";
-import {CAMERA_MOVES,DRAWING_INFLUENCE,RENDER_FINISH,FORMS,MESH_DETAIL,MESH_DETAIL_NAMES,sizeLabel,blockControls,blockDef,blockViews,controlDefault,controlChoices,segmentPrompt,variateCount,type ExtractTab} from "./blocks";
+import {CAMERA_MOVES,DRAWING_INFLUENCE,RENDER_FINISH,FORMS,MESH_DETAIL,MESH_DETAIL_NAMES,nearestSize,sizeSteps,sizeTag,blockControls,blockDef,blockViews,controlDefault,controlChoices,segmentPrompt,variateCount,type ExtractTab} from "./blocks";
 import type {SavedStyle} from "./styles";
 import type {BlockItem,BlockType,MediaItem} from "./board";
 import {modelSelects} from "../model-option";
 import {FOUR_K,nativeFourK} from "./four-k";
-import {modelName} from "../../capabilities/model-names";
+import {modelName,splitModelTitle} from "../../capabilities/model-names";
 
 export const blockIcons:Record<BlockType,ReactNode>={
   create:<Sparkles size={16}/>,modify:<WandSparkles size={16}/>,swap:<Layers size={16}/>,tryon:<Shirt size={16}/>,render:<PenLine size={16}/>,style:<Brush size={16}/>,view:<Rotate3d size={16}/>,variate:<Shuffle size={16}/>,extract:<Palette size={16}/>,extend:<FastForward size={16}/>,
@@ -58,12 +58,12 @@ export const CanvasBlockCard=memo(function CanvasBlockCard({block,inputs,thumb,m
   /* The settings line holds only the settings (the model is named beside the title): the model's quick choices and the block's own. */
   /* A saved style that trained once says so where its steps stood: it loads that LoRA instead of training (styles.ts). */
   const trained=block.block==="style"&&!!styles.find(style=>style.id===block.params.style)?.trained;
-  const facts=blockControls(model).map(control=>{const value=valueOf(control);return value===undefined?undefined:control.id==="length"?`${value} s`:control.id==="megapixels"?(value===FOUR_K?"4K":`${Math.round(Math.sqrt(Number(value))*10)/10}K`):control.id==="strength"?`${Math.round(Number(value)*100)} %`:control.id==="train_steps"?(trained?"Trained":`${value} steps`):label(value as string|number);})
+  const facts=blockControls(model).map(control=>{const value=valueOf(control);return value===undefined?undefined:control.id==="length"?`${value} s`:control.id==="megapixels"?(value===FOUR_K?"4K":block.block==="animate"?sizeTag(Number(value),[],false,true).label:sizeTag(nearestSize(Number(value),sizeSteps(controlChoices(control).map(Number))),[]).label):control.id==="strength"?`${Math.round(Number(value)*100)} %`:control.id==="train_steps"?(trained?"Trained":`${value} steps`):label(value as string|number);})
     .concat(block.block==="animate"&&block.params.camera?[CAMERA_MOVES.find(m=>m.id===block.params.camera)?.label]:[])
     .concat(block.block==="animate"&&block.params.format&&block.params.format!==ORIGINAL_FORMAT?[String(block.params.format)]:[]).filter(Boolean).join(" · ");
   const formats=block.block==="animate"?videoFormats(model):[];
   return <WorkbenchBlock icon={blockIcons[block.block]} title={def.label} about={def.line} facts={usesModel&&block.block!=="keyframes"?facts:undefined} onPorts={onPorts}
-    meta={usesModel&&model?modelName(model.title):undefined} message={message}
+    meta={usesModel&&model?splitModelTitle(model.title).model??modelName(model.title):undefined} metaTitle={usesModel&&model?model.title:undefined} message={message}
     inputs={inputs.map((item,index)=>({key:item.id,kind:item.kind==="model"?"model":item.kind==="video"?"video":"image",src:item.kind==="model"?undefined:thumb(item),
       name:`${frameLabel(index)} ${item.name??(item.kind==="model"?"3D model":item.kind==="video"?"Clip":"Picture")} (${role(item,index)})`,onActivate:()=>onFocusInput(item),
       onRemove:onRemoveInput?()=>onRemoveInput(item):undefined,
@@ -107,9 +107,19 @@ export const CanvasBlockCard=memo(function CanvasBlockCard({block,inputs,thumb,m
       const detail=control.id in MESH_DETAIL,name=detail?"Mesh detail":control.id==="aspect_ratio"?"Aspect ratio":control.id==="megapixels"?"Resolution":control.label;
       /* Aspect ratio as tiles of their shape. */
       if(control.id==="aspect_ratio")return <WorkbenchRow key={control.id} label={name}><WorkbenchAspectGrid label={name} value={String(value)} options={choices.map(String)} onChange={next=>setParam(control.id,next)}/></WorkbenchRow>;
+      /* Resolution as tags in the same grid: one click, every size in view; the hint is the tooltip. A picture's sizes
+         are the steps 1K, 1.5K, 2K, 4K the model has, one tag each (user 2026-12-14); a clip's keep their own sizes. */
+      if(control.id==="megapixels"){
+        const clip=block.block==="animate",shown=clip?sizes:sizeSteps(sizes,fourKHere);
+        const tags=[...shown.map(size=>({value:String(size),...sizeTag(size,shown,fourKHere,clip)})),...(fourKHere?[{value:FOUR_K,label:"4K",hint:native===undefined?"upscaled, slower":"slower"}]:[])];
+        if(tags.length<2)return null;
+        const picked=value===FOUR_K||(native!==undefined&&Number(value)===native)?FOUR_K:clip?String(value):String(nearestSize(Number(value),shown));
+        return <WorkbenchRow key={control.id} label={name}><WorkbenchAspectGrid label={name} value={picked} options={tags}
+          onChange={next=>setParam(control.id,next===FOUR_K?FOUR_K:typeof choices[0]==="number"?Number(next):next)}/></WorkbenchRow>;
+      }
       return <WorkbenchRow key={control.id} label={name}><InlineSelect label={name} value={String(value)}
-        onChange={next=>setParam(control.id,next===FOUR_K?FOUR_K:typeof choices[0]==="number"?Number(next):next)}
-        options={choices.map(choice=>({value:String(choice),label:detail?MESH_DETAIL_NAMES[MESH_DETAIL[control.id].indexOf(Number(choice))]??String(choice):control.id==="length"?`${choice} s`:control.id==="strength"?`${Math.round(Number(choice)*100)} %`:control.id==="train_steps"?`${choice} steps`:control.id==="megapixels"?(choice===FOUR_K?(native===undefined?"4K · upscaled, slower":"4K · slower"):sizeLabel(Number(choice),sizes,fourKHere)):label(choice)}))}/></WorkbenchRow>;
+        onChange={next=>setParam(control.id,typeof choices[0]==="number"?Number(next):next)}
+        options={choices.map(choice=>({value:String(choice),label:detail?MESH_DETAIL_NAMES[MESH_DETAIL[control.id].indexOf(Number(choice))]??String(choice):control.id==="length"?`${choice} s`:control.id==="strength"?`${Math.round(Number(choice)*100)} %`:control.id==="train_steps"?`${choice} steps`:label(choice)}))}/></WorkbenchRow>;
     })}
   </WorkbenchBlock>;
 });

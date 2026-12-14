@@ -43,7 +43,7 @@ import comfy.patcher_extension
 import comfy.sd
 import folder_paths
 
-from .quant import convert_picture_network, convert_text_model, load_quantized, quantize_linears, save_quantized
+from .quant import convert_fibo_text_model, convert_picture_network, convert_text_model, load_quantized, quantize_linears, save_quantized
 
 FOLDER = "ideogram_slim"
 TEMPLATE = "<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n"
@@ -296,7 +296,9 @@ class CreativeFieldSlimFibo2:
 
 
 class CreativeFieldSlimFiboText:
-    """Loads Fibo 2.0's Qwen3-VL-4B text model with 4-bit weights, built once from the int8 file next to it. Use it where the graph had CLIPLoader with type fibo2 for the text model. Not for the 8B prompt writer:
+    """Loads Fibo 2.0's Qwen3-VL-4B text model with 4-bit layers and an int8 vision tower, built once from the int8 file
+    next to it (; until 2026-12-13 the vision tower stayed bf16 in a _cf_w4a8 copy, which is removed after the
+    new copy is built). Use it where the graph had CLIPLoader with type fibo2 for the text model. Not for the 8B prompt writer:
     it writes its scene text one token at a time, and 4-bit layers unpack every weight on each call, so it ran at about
     4 tokens/s instead of about 20 (canvas, 2026-12-13); the writer keeps CLIPLoader and its int8 file."""
 
@@ -309,13 +311,25 @@ class CreativeFieldSlimFiboText:
     RETURN_TYPES = ("CLIP",)
     FUNCTION = "load"
     CATEGORY = "CreativeField"
-    DESCRIPTION = "Fibo 2.0 text model at 4 bits (3.3 GB instead of 4.9 GB), made from the int8 file on first use."
+    DESCRIPTION = "Fibo 2.0 text model at 4 bits with an 8-bit vision part (2.9 GB instead of 4.9 GB), made from the int8 file on first use."
 
     def load(self, clip_name):
         src = folder_paths.get_full_path_or_raise("text_encoders", clip_name)
-        dest = slim_copy(src, "_cf_w4a8.safetensors", convert_text_model)
+        dest = slim_copy(src, "_cf_w4v8.safetensors", convert_fibo_text_model)
+        _remove_superseded(src, "_cf_w4a8.safetensors")
         return (comfy.sd.load_clip(ckpt_paths=[dest], embedding_directory=folder_paths.get_folder_paths("embeddings"),
                                    clip_type=comfy.sd.CLIPType.FIBO2),)
+
+
+def _remove_superseded(src: str, suffix: str) -> None:
+    """Delete an older smaller copy of src that a newer build replaced (disk space; the int8 source stays)."""
+    old = os.path.join(os.path.dirname(src), os.path.splitext(os.path.basename(src))[0] + suffix)
+    if os.path.isfile(old):
+        try:
+            os.remove(old)
+            logging.info("CreativeField Slim: removed the superseded %s", os.path.basename(old))
+        except OSError as e:  # still open elsewhere (Windows): try again on the next load
+            logging.info("CreativeField Slim: could not remove %s yet (%s)", os.path.basename(old), e)
 
 
 def slim_copy(src: str, suffix: str, build) -> str:

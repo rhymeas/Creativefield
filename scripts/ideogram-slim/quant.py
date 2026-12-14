@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import time
+import traceback
 
 import torch
 from torch import nn
@@ -110,12 +111,14 @@ def _layer_bits(name: str, plan: str) -> int | None:
     refiner, embedders and heads are not int8 in the source and stay as they are). LATER-3744: ties today's int8 route
     in a blind judge (3-4-53 of 60) and on edits, 20 MP eyes stay crisp; the skin comes out a little smoother.
     fibo_w4a8: Fibo 2.0 Edit Turbo's picture network, every int8 layer at 4 bits (: hard cases kept; 3 bits
-    shifted the look). Its 4B text model and 8B prompt writer use text_w4a8 (3 bits lost the vacuum's identity)."""
+    shifted the look). Its 4B text model and 8B prompt writer use text_w4a8 (3 bits lost the vacuum's identity).
+    fibo_text_w4v8: Fibo 2.0's Qwen3-VL-4B text model, layers at 4 bits as text_w4a8, and its vision tower (bf16 in the
+    source, 0.83 GB) at int8 ConvRot (convert_fibo_text_model)."""
     if plan == "w3a8":
         return 3
     if plan in ("h3_w4a8", "fibo_w4a8"):
         return 4
-    if plan == "text_w4a8":
+    if plan in ("text_w4a8", "fibo_text_w4v8"):
         return None if "embed" in name else 4
     raise ValueError(f"unknown plan {plan}")
 
@@ -128,15 +131,49 @@ def convert_text_model(src: str, dest: str) -> None:
     convert_picture_network(src, dest, "text_w4a8")
 
 
+def convert_fibo_text_model(src: str, dest: str) -> None:
+    """Re-store Fibo 2.0's int8 ConvRot Qwen3-VL-4B text model (4.86 GB) as 4-bit layers plus an int8 vision tower
+    (2.86 GB). (ideogram-lab experiments/fibo/fibo_enc_lab.py, results/fibo/enc): on 48 real Fibo inputs the 15
+    layers Fibo reads stay at cosine 0.988 to the int8 model (4-bit only: 0.989); only edits move, since the vision tower
+    reads the edit picture; vacuum, lettering, portrait, copper and removal probes look like the 4-bit-only file. A 4-bit
+    vision tower drifted on edits (worst 1 % of tokens 0.70 against 0.91), so it stays int8. Writes dest atomically."""
+    convert_picture_network(src, dest, "fibo_text_w4v8")
+
+
 def convert_picture_network(src: str, dest: str, plan: str = "w3a8") -> None:
     """Re-store an int8 ConvRot file of Ideogram (picture network, or the text model with plan text_w4a8) with fewer
-    bits per layer. Writes dest atomically."""
+    bits per layer. Writes dest atomically. A build that fails (out of memory, disk full) leaves no half file behind
+    and gives the card memory it used back to the worker."""
+    start = time.time()
+    part = dest + ".part"
+    try:
+        _build(src, part, plan)
+        os.replace(part, dest)
+    except BaseException as error:
+        # The traceback keeps _build's locals (the last layer's tensors on the card) alive until the error is
+        # handled; clear them so the cache below can really free that memory. File and line stay in the traceback.
+        traceback.clear_frames(error.__traceback__)
+        try:
+            os.remove(part)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            logging.warning("[CreativeField] Slim: could not remove the half-built %s", part, exc_info=True)
+        raise
+    finally:
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    logging.info("[CreativeField] Slim: built %s (%.2f GB) in %.0f s", os.path.basename(dest),
+                 os.path.getsize(dest) / 1e9, time.time() - start)
+
+
+def _build(src: str, part: str, plan: str) -> None:
+    """The GPU work of convert_picture_network: every layer re-quantized on the card, the result saved to part."""
     import comfy_kitchen as ck  # noqa: F401  (registers torch.ops.comfy_kitchen)
     from comfy_kitchen.tensor.int8 import _INT8_DEQUANT_DTYPE_TO_CODE
     from safetensors import safe_open
     from safetensors.torch import save_file
 
-    start = time.time()
     code = _INT8_DEQUANT_DTYPE_TO_CODE[torch.bfloat16]
     out: dict[str, torch.Tensor] = {}
     with safe_open(src, "pt", device="cpu") as s:
@@ -179,11 +216,32 @@ def convert_picture_network(src: str, dest: str, plan: str = "w3a8") -> None:
             meta = {"format": _FORMATS[bits], "group_size": GROUP, "convrot_groupsize": ROTATION}
             out[f"{layer}.comfy_quant"] = torch.tensor(list(json.dumps(meta).encode()), dtype=torch.uint8)
             done |= {f"{layer}.weight", f"{layer}.weight_scale", f"{layer}.comfy_quant"}
+        if plan == "fibo_text_w4v8":
+            _vision_int8(s, keys, out, done)
         for k in keys:
             if k not in done and k not in out:
                 out[k] = s.get_tensor(k)
-    part = dest + ".part"
     save_file(out, part, metadata={**source_meta, "format": "pt", "source": os.path.basename(src), "creativefield_plan": plan})
-    os.replace(part, dest)
-    logging.info("[CreativeField] Slim: built %s (%.2f GB) in %.0f s", os.path.basename(dest),
-                 os.path.getsize(dest) / 1e9, time.time() - start)
+
+
+def _vision_int8(s, keys: list[str], out: dict, done: set) -> None:
+    """The bf16 vision tower's Linear layers (attention, MLP, mergers) as int8 ConvRot, the format of the int8 language
+    layers; the patch embedding (a convolution) and the position table stay bf16."""
+    from comfy_kitchen.backends.eager.quantization import quantize_int8_convrot_weight
+    conf = torch.tensor(list(json.dumps({"format": "int8_tensorwise", "convrot": True, "convrot_groupsize": ROTATION}).encode()),
+                        dtype=torch.uint8)
+    for k in keys:
+        if not (k.startswith("model.visual.") and k.endswith(".weight")) or f"{k[:-7]}.comfy_quant" in keys:
+            continue
+        name = k[: -len(".weight")].rsplit(".", 1)[-1]
+        if name not in ("qkv", "proj", "linear_fc1", "linear_fc2"):
+            continue
+        w = s.get_tensor(k)
+        if w.dim() != 2 or w.shape[1] % ROTATION:
+            continue
+        q, scale = quantize_int8_convrot_weight(w.float().cuda() if torch.cuda.is_available() else w.float(), ROTATION)
+        layer = k[: -len(".weight")]
+        out[k] = q.to(torch.int8).cpu().contiguous()
+        out[f"{layer}.weight_scale"] = scale.float().reshape(w.shape[0], 1).cpu().contiguous()
+        out[f"{layer}.comfy_quant"] = conf.clone()
+        done.add(k)

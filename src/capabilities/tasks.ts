@@ -18,12 +18,16 @@ const FLUX_FIRST_EDITS = ["flux2-klein-edit", "fibo2-edit", "qwen-image-21-edit"
 /** Shared by a task and the layer block that does the same job with the same models. */
 const MODIFY_EDITS = ["minimax-h3-image-edit", "fibo2-edit", "qwen-image-21-edit"] as const;
 const CUTOUT = ["bg-remove-birefnet"] as const;
+/** MiniMax H3 Image with references: the one editor that takes eight pictures (Picture 1 + seven references, reference-ports.ts).
+ *  Last in Edit, Combine and Try on, so it is offered without changing their tested defaults; with more than four pictures it is
+ *  the only model that fits. */
+const H3_EDIT = "minimax-h3-image-edit";
 
 export const TASKS: Readonly<Record<TaskId, Task>> = {
   "image.create": { label: "Create image", candidates: ["fibo2-t2i", "ming-image-t2i", "flux2-klein-t2i", "qwen-image-21-t2i", "minimax-h3-image-t2i", "moss-image-t2i"], reason: "Fibo 2.0 creates an image in 4 steps and keeps Create and Modify on one local model; Ming-Image 0.2 Design is the choice for lettering, posters and layouts (A/B 2026-12-04: closer to the prompt, 5 s against 3 s warm); MOSS-Image last: the first-setup starter on 8-16 GB cards, used where nothing above is ready" },
-  "image.edit": { label: "Edit image", candidates: ["fibo2-edit", "flux2-klein-edit", "qwen-image-21-edit"], reason: "Fibo 2.0 Edit Turbo: most consistent image editor for materials, relighting and scene edits" },
-  "image.combine": { label: "Combine pictures", candidates: FLUX_FIRST_EDITS, reason: "FLUX 3 Klein takes one picture's look onto another's subject (\"render @2 in the style of @1\"): Fibo 2.0 Edit kept the subject unchanged and its prompt helper sees only picture 1 (A/B 2026-12-07, car and lamp in a vacuum's style)" },
-  "image.tryon": { label: "Try on", candidates: FLUX_FIRST_EDITS, reason: "FLUX 3 Klein keeps the person, pose and multi-panel framing intact while fitting garments" },
+  "image.edit": { label: "Edit image", candidates: ["fibo2-edit", "flux2-klein-edit", "qwen-image-21-edit", H3_EDIT], reason: "Fibo 2.0 Edit Turbo: most consistent image editor for materials, relighting and scene edits" },
+  "image.combine": { label: "Combine pictures", candidates: [...FLUX_FIRST_EDITS, H3_EDIT], reason: "FLUX 3 Klein takes one picture's look onto another's subject (\"render @2 in the style of @1\"): Fibo 2.0 Edit kept the subject unchanged and its prompt helper sees only picture 1 (A/B 2026-12-07, car and lamp in a vacuum's style)" },
+  "image.tryon": { label: "Try on", candidates: [...FLUX_FIRST_EDITS, H3_EDIT], reason: "FLUX 3 Klein keeps the person, pose and multi-panel framing intact while fitting garments" },
   "image.material": { label: "Material swatch", candidates: FLUX_FIRST_EDITS.slice(0, 2), reason: "FLUX 3 Klein edit turns a part of a picture into a flat, seamless swatch of its material (A/B 2026-12-01: Fibo keeps the object's seams and pockets)" },
   "image.cutout": { label: "Remove background", candidates: CUTOUT, reason: "BiRefNet cuts the subject out on this computer" },
   "image.angles": { label: "Camera angles", candidates: ["qwen-image-21-angles", "flux2-klein-angles"], reason: "Qwen Image 2.1 with the Multiple-Angles LoRA really moves the camera (front-left, back, side, high) in about 10 s a view; FLUX 3 Klein angles barely changed the view (A/B 2026-12-07)" },

@@ -169,10 +169,11 @@ export function WorkbenchFolder({count}:{count:number}){
   return <div className="ds-wb-folder"><Folder size={28} aria-hidden/><Meta>{count===1?"1 item":`${count} items`}</Meta></div>;
 }
 /** What a media item shows: the picture, the clip (muted, looping) or a 3D view. */
-export function WorkbenchMedia({kind,src,poster,label,children,onSize,at,onStop}:{kind:"image"|"video"|"model";src:string;/** Cached poster image for clips at rest. */poster?:string;label:string;
+export function WorkbenchMedia({kind,src,poster,label,children,onSize,at,onStop,holding}:{kind:"image"|"video"|"model";src:string;/** Cached poster image for clips at rest. */poster?:string;label:string;
+  /** A picture that just landed from a run: what its placeholder showed, kept over it until the picture has loaded. */holding?:ReactNode;
   /** A clip: where it was last stopped (seconds), and the call told where it stops now. */at?:number;onStop?:(seconds:number)=>void;/** The 3D view, for a model. */children?:ReactNode;/** The loaded file's pixel size and src (a smaller copy has its own size). */onSize?:(width:number,height:number,src:string)=>void}){
   /* Decoded off the main thread; the board asks for the copy that fits the size it is shown at. */
-  if(kind==="image")return <WorkbenchPicture src={src} label={label} onSize={onSize}/>;
+  if(kind==="image")return <WorkbenchPicture src={src} label={label} onSize={onSize} holding={holding}/>;
   /* A clip rests on its cached poster image so opening a board needs zero video decoders or MP4 fetches until Play. */
   if(kind==="video")return <WorkbenchClip src={src} poster={poster} label={label} at={at} onStop={onStop}/>;
   return <div className="ds-wb-media ds-wb-media--model">{children}</div>;
@@ -180,7 +181,7 @@ export function WorkbenchMedia({kind,src,poster,label,children,onSize,at,onStop}
 function copyWidth(url:string){const m=/[?&]w=(\d+)/.exec(url);return m?Number(m[1]):Infinity;}
 /** A picture that changes copy (zooming in asks for a larger one) keeps showing the copy it has until the new one is
  *  decoded, never downgrades back to a smaller cached copy, and fades in only when not already decoded. */
-function WorkbenchPicture({src,label,onSize}:{src:string;label:string;onSize?:(width:number,height:number,src:string)=>void}){
+function WorkbenchPicture({src,label,onSize,holding}:{src:string;label:string;onSize?:(width:number,height:number,src:string)=>void;holding?:ReactNode}){
   const [shown,setShown]=useState(src),[loaded,setLoaded]=useState(false),imgRef=useRef<HTMLImageElement>(null);
   useEffect(()=>{
     if(src===shown||copyWidth(src)<copyWidth(shown))return;
@@ -193,8 +194,9 @@ function WorkbenchPicture({src,label,onSize}:{src:string;label:string;onSize?:(w
     return()=>{alive=false;};
   },[src,shown]);
   useEffect(()=>{if(imgRef.current?.complete&&imgRef.current.naturalWidth>0)setLoaded(true);},[shown]);
-  return <img ref={imgRef} className="ds-wb-media" data-loaded={loaded||undefined} src={shown} alt={label} draggable={false} decoding="async" loading="lazy"
-    onLoad={event=>{setLoaded(true);onSize?.(event.currentTarget.naturalWidth,event.currentTarget.naturalHeight,shown);}}/>;
+  return <><img ref={imgRef} className="ds-wb-media" data-loaded={loaded||undefined} src={shown} alt={label} draggable={false} decoding="async" loading="lazy"
+    onLoad={event=>{setLoaded(true);onSize?.(event.currentTarget.naturalWidth,event.currentTarget.naturalHeight,shown);}}/>
+    {!loaded&&holding&&<div className="ds-wb-media__hold">{holding}</div>}</>;
 }
 /** A clip on the board: rests on a lightweight poster image; only mounts and streams `<video>` once Play is pressed (or if poster fails).
  *  A small play button sits in its bottom-left corner while the pointer is on it (user 2026-12-07: "a little play button in the
@@ -256,8 +258,8 @@ export type WorkbenchBlockMessage={tone:WorkbenchBlockTone;text:string;action?:{
  *  One inset prompt box holds the wired pictures as numbered thumbnails, the words (they grow, then offer the larger
  *  editor), with generous breathing room between pictures and text. Under it, one quiet line of facts (model · size ▾)
  *  opens the settings rows; while it runs only the action turns into the loader (rule 57). */
-export function WorkbenchBlock({icon,title,meta,about,facts,inputs,prompt,body,children,send,message,onPorts}:{
-  icon:ReactNode;title:string;/** Beside the title (design A): the model and its size. */meta?:string;
+export function WorkbenchBlock({icon,title,meta,metaTitle,about,facts,inputs,prompt,body,children,send,message,onPorts}:{
+  icon:ReactNode;title:string;/** Beside the title (design A): the model's short name. */meta?:string;/** Its full name, shown on hover. */metaTitle?:string;
   /** What the block does, one line: shown inside the (i) popover. */about?:string;/** The settings line (design C): model · size · format. */facts?:string;
   inputs?:WorkbenchInput[];
   /** The words: a PromptField (the block's action sits in its last row). */prompt?:ReactNode;
@@ -324,7 +326,7 @@ export function WorkbenchBlock({icon,title,meta,about,facts,inputs,prompt,body,c
   </div>;
   return <div ref={root} className="ds-wb-block" onKeyDown={event=>{if(event.key==="Enter"&&(event.ctrlKey||event.metaKey)&&send&&!send.missing&&!send.busy){event.preventDefault();go();}}}>
     <div className="ds-wb-block__head">
-      <span className="ds-wb-block__icon" aria-hidden>{icon}</span><span className="ds-wb-block__title">{title}</span>{meta&&<span className="ds-wb-block__meta">{meta}</span>}
+      <span className="ds-wb-block__icon" aria-hidden>{icon}</span><span className="ds-wb-block__title">{title}</span>{meta&&(hasSettings?<button type="button" className="ds-wb-block__meta" title={metaTitle??meta} aria-label={`${metaTitle??meta}: settings`} onPointerDown={event=>event.stopPropagation()} onClick={()=>setOpen(true)}>{meta}</button>:<span className="ds-wb-block__meta" title={metaTitle??meta}>{meta}</span>)}
       {(about||primaryMessage)&&<div ref={infoRef} className="ds-wb-block__info" onPointerDown={event=>event.stopPropagation()}>
         <button type="button" className="ds-wb-block__about-btn" data-tone={tone}
           aria-label={primaryMessage?`${title}: ${primaryMessage.text}`:`About ${title}`}
@@ -500,11 +502,20 @@ export function WorkbenchTip({title,text,onClose}:{title:string;text:string;onCl
     <button type="button" className="ds-wb-tip__ok" onClick={onClose}>Got it</button>
   </div>;
 }
+/** A short word choice shown as a tag in WorkbenchAspectGrid ("2K"); its hint ("fastest") is the tooltip. */
+export type WorkbenchTag={value:string;label:string;hint?:string};
 /** Aspect ratio as tiles of their shape: options are the model's own ("16:9 (Widescreen)"); one
- *  that is no ratio ("Same as Picture 1") is the Original tile. In a block's settings panel. */
-export function WorkbenchAspectGrid({label,value,options,onChange}:{label:string;value:string;options:string[];onChange:(value:string)=>void}){
-  return <div className="ds-wb-aspect" role="radiogroup" aria-label={label}>
+ *  that is no ratio ("Same as Picture 1") is the Original tile. In a block's settings panel.
+ *  Options given as tags ({value,label,hint}) are text tiles with the same selected look: a block's
+ *  size in K (1K, 1.4K, 2K, 4K), one click, no menu. */
+export function WorkbenchAspectGrid({label,value,options,onChange}:{label:string;value:string;options:ReadonlyArray<string|WorkbenchTag>;onChange:(value:string)=>void}){
+  return <div className={options.some(option=>typeof option!=="string")?"ds-wb-aspect ds-wb-aspect--text":"ds-wb-aspect"} role="radiogroup" aria-label={label}>
     {options.map(option=>{
+      if(typeof option!=="string"){const name=option.hint?`${option.label} · ${option.hint}`:option.label;
+        return <button key={option.value} type="button" role="radio" aria-checked={option.value===value} aria-label={name} title={name}
+          className="ds-wb-aspect__tile ds-wb-aspect__tile--text" onClick={()=>onChange(option.value)}>
+          <span className="ds-wb-aspect__value">{option.label}</span>
+        </button>;}
       const ratio=/^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)/.exec(option),w=ratio?Number(ratio[1]):1,h=ratio?Number(ratio[2]):1,scale=16/Math.max(w,h);
       return <button key={option} type="button" role="radio" aria-checked={option===value} className="ds-wb-aspect__tile" title={option} onClick={()=>onChange(option)}>
         <span className={ratio?"ds-wb-aspect__shape":"ds-wb-aspect__shape ds-wb-aspect__shape--free"} style={{width:`calc(${Math.max(5,w*scale)}px * var(--ui-scale))`,height:`calc(${Math.max(5,h*scale)}px * var(--ui-scale))`}}/>

@@ -32,7 +32,7 @@ export type SwatchItem=Box&{kind:"swatch";color:string};
 export type Item=MediaItem|BlockItem|NoteItem|TextItem|SectionItem|SwatchItem;
 export type Edge={id:string;from:string;to:string};
 export type View=WorkbenchView;
-export type Board={version:1;items:Item[];edges:Edge[];view?:View;/** Where a run's result lands when the person moved its placeholder (by run id). */spots?:Record<string,{x:number;y:number}>};
+export type Board={version:1;items:Item[];edges:Edge[];view?:View;/** Where a run's result lands when the person moved its placeholder (by run id); `w` when they resized it. */spots?:Record<string,{x:number;y:number;w?:number}>};
 
 /** Up to four images go into one block, named @1 to @4 in its prompt. */
 export const MAX_INPUTS=4;
@@ -89,7 +89,10 @@ export const updateItem=<T extends Item>(board:Board,id:string,change:Partial<T>
 
 /** Removes items and every wire touching them. A removed section leaves its contents (Remove section). */
 /** Moves a placeholder: the run's result will land at this spot. */
-export const moveSpot=(board:Board,runId:string,x:number,y:number):Board=>({...board,spots:{...board.spots,[runId]:{x:Math.round(x),y:Math.round(y)}}});
+export const moveSpot=(board:Board,runId:string,x:number,y:number,w?:number):Board=>{
+  const kept=w??board.spots?.[runId]?.w;
+  return {...board,spots:{...board.spots,[runId]:{x:Math.round(x),y:Math.round(y),...(kept?{w:Math.round(kept)}:{})}}};
+};
 /** A result still being made is selected as "ghost:<run id>"; deleting it cancels that run. */
 export const GHOST_PREFIX="ghost:";
 export const ghostId=(runId:string)=>`${GHOST_PREFIX}${runId}`;
@@ -161,7 +164,7 @@ export function hasCyclePath(board:Board,from:string,to:string):boolean{
   return false;
 }
 
-export type ConnectProblem="same"|"not-block"|"not-media"|"full"|"exists"|"loop";
+export type ConnectProblem="same"|"not-block"|"not-media"|"full"|"exists";
 /** Why `from` cannot be wired into block `to`, or null when it can. */
 export function connectProblem(board:Board,from:string,to:string):ConnectProblem|null{
   if(from===to)return "same";
@@ -170,7 +173,8 @@ export function connectProblem(board:Board,from:string,to:string):ConnectProblem
   if(!isMedia(source))return "not-media";
   const incoming=idx.incoming.get(to);
   if(incoming?.some(edge=>edge.from===from))return "exists";
-  if(hasCyclePath(board,from,to))return "loop";
+  /* A result may go back into the block that made it (or any block before it) for another round (user 2026-12-14:
+     "images not able to connect to node", a Create block's own results). Nothing walks the wires, so a loop is safe. */
   let mediaCount=0;
   if(incoming)for(const edge of incoming)if(isMedia(idx.byId.get(edge.from)))mediaCount++;
   if(mediaCount>=MAX_INPUTS)return "full";
@@ -200,7 +204,7 @@ export function addBlock(board:Board,block:BlockItem["block"],inputs:readonly st
   return {board:next,id};
 }
 
-/** Results sit in rows of four right next to what made them. */
+/** Results sit in a grid at most four wide right next to what made them (`resultCell`). */
 export const RESULTS_PER_ROW=4;
 const RESULT_GAP=32;
 const spotOverlaps=(board:Board,box:{x:number;y:number;w:number;h:number},ignoreId?:string)=>
@@ -216,15 +220,48 @@ export function sideBySideSpot(board:Board,ownerId:string,size:{w:number;h:numbe
   if(!spotOverlaps(board,left,ownerId))return left;
   return resultSpot(board,ownerId,size);
 }
-/** Where a block's (or picture's) next result goes: the next cell of its grid, rows of four to its right, top-aligned;
- *  running again adds the next take. A cell taken by something else falls back to the first free spot. */
+/** The cell of a block's n-th result (user 2026-12-14): two rows, filled two columns at a time, so 2 sit side by side,
+ *  4 make a 2x2 block, 5 are 3 over 2, 6 are 3 over 3, up to 4 over 4; the 9th starts a new row of four, and so on.
+ *  It depends only on n, so a new result never moves the earlier ones. */
+export function resultCell(index:number):{col:number;row:number}{
+  if(index<4)return {col:index%2,row:Math.floor(index/2)};
+  if(index<8)return {col:2+Math.floor((index-4)/2),row:(index-4)%2};
+  return {col:(index-8)%RESULTS_PER_ROW,row:2+Math.floor((index-8)/RESULTS_PER_ROW)};
+}
+/** Where a block's (or picture's) next result goes (user 2026-12-14: "wherever there is space as close to the input node
+ *  it should land there, and the next ones aligned to it"). The results sit on one lattice anchored at the block, not
+ *  at its first result: the cell is the new result's size, 32 apart, column 0 right of the block, row 0 centred on its
+ *  middle. A first result the person moved away or scaled up therefore neither drags new ones after it nor spreads
+ *  them by its own size (user 2026-12-14: "appear far away from the input node", "80% too much gap").
+ *  The pattern (`resultCell`: 2 side by side, 2x2, 3 over 2 ...) is followed while its next free cell is at most three
+ *  cells further than the nearest free cell of the lattice; otherwise the nearest free cell (the nearest gap) wins. */
 export function resultSpot(board:Board,blockId:string,size:{w:number;h:number}){
   const owner=itemById(board,blockId);
   if(!owner)return free(board,{x:0,y:0,...size});
-  const made=resultsOf(board,blockId),index=made.length,cell=made[0]??size;
-  /* The first row is centred on the owner's middle, 32 from it, 32 between takes. */
-  const spot={x:owner.x+owner.w+RESULT_GAP+(index%RESULTS_PER_ROW)*(cell.w+RESULT_GAP),y:owner.y+owner.h/2-cell.h/2+Math.floor(index/RESULTS_PER_ROW)*(cell.h+RESULT_GAP),...size};
-  return spotOverlaps(board,spot,blockId)?free(board,spot,new Set([blockId])):spot;
+  const stepX=size.w+RESULT_GAP,stepY=size.h+RESULT_GAP;
+  const origin={x:owner.x+owner.w+RESULT_GAP,y:owner.y+owner.h/2-size.h/2};
+  const at=(col:number,row:number)=>({x:origin.x+col*stepX,y:origin.y+row*stepY,...size});
+  /* Keeps half a gap to everything else; the owner counts, so nothing lands on it. */
+  const open=(spot:{x:number;y:number;w:number;h:number})=>!spotOverlaps(board,{x:spot.x-RESULT_GAP/2+1,y:spot.y-RESULT_GAP/2+1,w:spot.w+RESULT_GAP-2,h:spot.h+RESULT_GAP-2});
+  /* Distance from the block's out side (middle of its right edge) to the cell's nearest edge point. */
+  const out={x:owner.x+owner.w,y:owner.y+owner.h/2};
+  const far=(spot:{x:number;y:number})=>Math.hypot(Math.max(spot.x-out.x,out.x-(spot.x+size.w),0),Math.max(spot.y-out.y,out.y-(spot.y+size.h),0));
+  let nearest:ReturnType<typeof at>|undefined,nearestDistance=Infinity;
+  for(let ring=0;ring<=24;ring++){
+    if(nearest&&(ring-1)*Math.min(stepX,stepY)>nearestDistance)break;
+    for(let dc=-ring;dc<=ring;dc++)for(let dr=-ring;dr<=ring;dr++){
+      if(Math.max(Math.abs(dc),Math.abs(dr))!==ring)continue;
+      const spot=at(dc,dr),distance=far(spot);
+      if(distance<nearestDistance&&open(spot)){nearest=spot;nearestDistance=distance;}
+    }
+  }
+  if(!nearest)return free(board,at(0,0));
+  for(let index=0;index<16;index++){
+    const {col,row}=resultCell(index),spot=at(col,row);
+    if(far(spot)>nearestDistance+3*Math.max(stepX,stepY))continue;
+    if(open(spot))return spot;
+  }
+  return nearest;
 }
 
 /** Keeps one run's results in a row of their own (a model comparison,): the first free spot beside the owner
@@ -250,7 +287,9 @@ export function placeResults(board:Board,outputs:readonly RunOutput[]):Board{
     const owner=itemById(next,output.blockId);
     if(!isBlock(owner)&&!isMedia(owner))continue;
     seen.add(key);
-    const size=output.size??(output.kind==="model"?{w:MEDIA_SIZE,h:MEDIA_SIZE}:mediaSize(output.aspect)),moved=next.spots?.[output.runId],id=newItemId("r");
+    const natural=output.size??(output.kind==="model"?{w:MEDIA_SIZE,h:MEDIA_SIZE}:mediaSize(output.aspect)),moved=next.spots?.[output.runId],id=newItemId("r");
+    /* A placeholder the person resized: the result keeps its own shape at that width. */
+    const size=moved?.w?{w:moved.w,h:Math.round(moved.w*natural.h/natural.w)}:natural;
     /* A placeholder the person moved: the run's results land there, side by side. */
     const before=moved?next.items.filter(item=>isMedia(item)&&item.runId===output.runId).length:0;
     const spot=moved?{x:moved.x+before*(size.w+RESULT_GAP),y:moved.y,...size}:resultSpot(next,output.blockId,size);

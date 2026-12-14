@@ -63,6 +63,22 @@
       "ref_images.ref_image_3": [
         "ref:3",
         0
+      ],
+      "ref_images.ref_image_4": [
+        "ref:4",
+        0
+      ],
+      "ref_images.ref_image_5": [
+        "ref:5",
+        0
+      ],
+      "ref_images.ref_image_6": [
+        "ref:6",
+        0
+      ],
+      "ref_images.ref_image_7": [
+        "ref:7",
+        0
       ]
     }
   },
@@ -471,6 +487,30 @@
     },
     "_meta": {
       "title": "Pass 2 (steps 3-6): re-noise (LCM) 0.95"
+    }
+  },
+  "ref:4": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": ""
+    }
+  },
+  "ref:5": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": ""
+    }
+  },
+  "ref:6": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": ""
+    }
+  },
+  "ref:7": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": ""
     }
   }
 }

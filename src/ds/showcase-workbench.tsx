@@ -1,6 +1,6 @@
 import {useState,type ReactNode} from "react";
 import {Box,Clapperboard,Download,Info,MousePointer2,Pipette,Plus,Redo2,Rotate3d,Sparkles,SquareDashed,StickyNote,Undo2,WandSparkles} from "lucide-react";
-import {IconButton,InlineSelect,ItemList,ListItem,RenameText,Meta,PillMenu,PromptField,WorkbenchBar,WorkbenchBlock,WorkbenchCorner,WorkbenchDivider,WorkbenchFar,WorkbenchFrame,WorkbenchFolder,WorkbenchPreview,WorkbenchMedia,WorkbenchMenu,WorkbenchNote,WorkbenchText,WorkbenchSketch,WorkbenchNoteColors,WorkbenchMaskOverlay,WorkbenchTip,WorkbenchAspectGrid,WorkbenchRow,WorkbenchStage,WorkbenchSwatch,WorkbenchTool,WorkbenchToolbar,WorkbenchWires,type WorkbenchView,type NoteColor} from "./index";
+import {IconButton,ItemList,ListItem,RenameText,Meta,PillMenu,PromptField,WorkbenchBar,WorkbenchBlock,WorkbenchCorner,WorkbenchDivider,WorkbenchFar,WorkbenchFrame,WorkbenchFolder,WorkbenchPreview,WorkbenchMedia,WorkbenchMenu,WorkbenchNote,WorkbenchText,WorkbenchSketch,WorkbenchNoteColors,WorkbenchMaskOverlay,WorkbenchTip,WorkbenchAspectGrid,WorkbenchRow,WorkbenchStage,WorkbenchSwatch,WorkbenchTool,WorkbenchToolbar,WorkbenchWires,WorkbenchEdgeHints,type WorkbenchView,type NoteColor} from "./index";
 import {QrCode} from "./QrCode";
 import {PhoneLink} from "./PhoneLink";
 import {MaterialTray,TrayShelf} from "./MaterialTray";
@@ -13,13 +13,14 @@ type SectionFrame=(props:{title:string;children:ReactNode})=>ReactNode;
 const STILL="/examples/landing/jump.webp";
 
 export function WorkbenchDemos({Section}:{Section:SectionFrame}){
-  return <Section title="Workbench canvas (rule 81): WorkbenchStage, WorkbenchBar, WorkbenchFrame, WorkbenchFar, WorkbenchBlock, WorkbenchWires, WorkbenchMenu, WorkbenchNote, WorkbenchText, WorkbenchSketch, WorkbenchSketchPad, WorkbenchNoteColors, WorkbenchMaskOverlay, WorkbenchTip, WorkbenchAspectGrid, WorkbenchSwatch, WorkbenchFloat, QrCode (Upload from phone), MaterialTray (the material library), TrayShelf (folded trays and the person's own boxes)"><div className="ds-wb-demo"><Demo/></div></Section>;
+  return <Section title="Workbench canvas (rule 81): WorkbenchStage, WorkbenchBar, WorkbenchFrame, WorkbenchFar, WorkbenchBlock, WorkbenchWires, WorkbenchMenu, WorkbenchNote, WorkbenchText, WorkbenchSketch, WorkbenchSketchPad, WorkbenchNoteColors, WorkbenchMaskOverlay, WorkbenchTip, WorkbenchAspectGrid, WorkbenchSwatch, WorkbenchFloat, WorkbenchEdgeHints, QrCode (Upload from phone), MaterialTray (the material library), TrayShelf (folded trays and the person's own boxes)"><div className="ds-wb-demo"><Demo/></div></Section>;
 }
 
 function Demo(){
-  const [view,setView]=useState<WorkbenchView>({x:40,y:90,zoom:.8}),[selected,setSelected]=useState("p1"),[prompt,setPrompt]=useState("Render @1 in brushed aluminium, studio light"),[menu,setMenu]=useState(false),[noteColor,setNoteColor]=useState<NoteColor>("mint"),[aspect,setAspect]=useState("16:9 (Widescreen)");
+  const [view,setView]=useState<WorkbenchView>({x:40,y:90,zoom:.8}),[selected,setSelected]=useState("p1"),[prompt,setPrompt]=useState("Render @1 in brushed aluminium, studio light"),[menu,setMenu]=useState(false),[noteColor,setNoteColor]=useState<NoteColor>("mint"),[aspect,setAspect]=useState("16:9 (Widescreen)"),[size,setSize]=useState("4");
   return <WorkbenchStage label="Workbench demo" view={view} onView={setView} onBackgroundPointerDown={()=>setSelected("")}
     overlay={<>
+      <EdgeHintsDemo/>
       <WorkbenchCorner place="top-left"><Meta>Running shoe</Meta></WorkbenchCorner>
       <WorkbenchCorner place="top"><WorkbenchBar label="Tools">
         <WorkbenchTool label="Insert" shortcut="I" active={menu} onClick={()=>setMenu(m=>!m)}><Plus size={16}/></WorkbenchTool><WorkbenchDivider/>
@@ -45,7 +46,7 @@ function Demo(){
         prompt={<PromptField compact label="Modify" placeholder="Describe your changes" value={prompt} tokens={["@1"]} onChange={setPrompt}/>}
         send={{label:"Generate",onSend:()=>undefined,missing:prompt.trim()?null:"Describe your changes",missingTone:"info"}}>
         <WorkbenchRow label="Aspect ratio"><WorkbenchAspectGrid label="Aspect ratio" value={aspect} options={["Same as Picture 1","1:1 (Square)","2:3 (Portrait Photo)","3:2 (Photo)","9:16 (Portrait Widescreen)","16:9 (Widescreen)","21:9 (Ultrawide)"]} onChange={setAspect}/></WorkbenchRow>
-        <WorkbenchRow label="Size"><InlineSelect label="Size" value="1" onChange={()=>undefined} options={[{value:"1",label:"1 MP"},{value:"2",label:"2 MP"}]}/></WorkbenchRow>
+        <WorkbenchRow label="Resolution"><WorkbenchAspectGrid label="Resolution" value={size} onChange={setSize} options={[{value:"1",label:"1K",hint:"fastest"},{value:"2",label:"1.5K"},{value:"4",label:"2K"},{value:"4k",label:"4K",hint:"upscaled, slower"}]}/></WorkbenchRow>
       </WorkbenchBlock>
     </WorkbenchFrame>
     <WorkbenchFrame x={820} y={-220} w={320} h={185} kind="block" label="Modify (worker offline)" selected={selected==="b2"} onPointerDown={()=>setSelected("b2")}>
@@ -85,4 +86,13 @@ function Demo(){
     <WorkbenchFrame x={-220} y={380} w={220} h={220} far label="3D card, seen from far"><WorkbenchFar icon={<Box size={16}/>} title="Lamp"/></WorkbenchFrame>
     <WorkbenchFrame x={420} y={300} w={170} h={40} label="Note colours"><WorkbenchToolbar label="Note tools"><WorkbenchNoteColors value={noteColor} onChange={setNoteColor}/></WorkbenchToolbar></WorkbenchFrame>
   </WorkbenchStage>;
+}
+
+/** WorkbenchEdgeHints: two results out of view, one still being made (right) and one just made (below). */
+function EdgeHintsDemo(){
+  const [size,setSize]=useState({w:0,h:0});
+  return <div ref={el=>{if(el&&(el.clientWidth!==size.w||el.clientHeight!==size.h))setSize({w:el.clientWidth,h:el.clientHeight});}} style={{position:"absolute",inset:0,pointerEvents:"none"}}>
+    <div style={{pointerEvents:"auto"}}>{size.w>0&&<WorkbenchEdgeHints size={size} onGo={()=>undefined} targets={[
+      {id:"g",label:"Generating",box:{x:size.w+400,y:size.h*0.35,w:320,h:320}},{id:"n",label:"New result",box:{x:size.w*0.6,y:size.h+300,w:320,h:240}}]}/>}</div>
+  </div>;
 }
