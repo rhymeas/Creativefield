@@ -30,6 +30,10 @@ Use --all in place of a slug for a preview sheet per story in the temporary dire
 
 The first thirteen reports retain their individual articles in src/team/journal/field-notes. For another long report, register the article there and give it a matching four-shot recipe in episodes.mjs. Workspace features always use the topic files above.
 
+## Blog list covers
+
+The blog list shows one picture per article without words or logos. An article with its own recorded film uses that film's `-thumb.webp`. Every other article needs a line in `covers.mjs` (source, second in a clip, part of the frame), then `node scripts/journal-films/covers.mjs sheet.jpg` and a look at the sheet. `test/journal.test.ts` fails when a cover is missing or two articles share a picture.
+
 ## Media and measurements
 
 

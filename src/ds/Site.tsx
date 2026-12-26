@@ -131,13 +131,14 @@ function useSiteReveal<T extends HTMLElement>(externalRef?: Ref<T>) {
 }
 
 /** One section of the page. `split`: the title on the left, the paragraph on the right; `center`: one centred statement. */
-export function SiteSection({id, sectionRef, eyebrow, title, text, center, action, children}: {id?: string; sectionRef?: React.Ref<HTMLElement>; eyebrow?: string; title: string; text?: string; center?: boolean; action?: ReactNode; children?: ReactNode}) {
+export function SiteSection({id, sectionRef, eyebrow, title, text, center, page, action, children}: {id?: string; sectionRef?: React.Ref<HTMLElement>; eyebrow?: string; title: string; text?: string; center?: boolean; /** The opening of a page of its own, with the page's one h1. */ page?: boolean; action?: ReactNode; children?: ReactNode}) {
+  const Heading = page ? "h1" : "h2";
   const revealRef = useSiteReveal<HTMLElement>(sectionRef);
-  return <section id={id} ref={revealRef} className="ds-sitesection" data-center={center || undefined}>
+  return <section id={id} ref={revealRef} className="ds-sitesection" data-center={center || undefined} data-page={page || undefined}>
     <header className="ds-sitesection__head">
       <div className="ds-sitesection__titles">
         {eyebrow && <span className="ds-site__eyebrow">{eyebrow}</span>}
-        <h2 className="ds-sitesection__title">{title}</h2>
+        <Heading className="ds-sitesection__title">{title}</Heading>
       </div>
       {(text || action) && <div className="ds-sitesection__aside">
         {text && <p className="ds-sitesection__text">{text}</p>}
@@ -176,18 +177,8 @@ export function SiteCards({children, columns = 3, alignActions}: {children: Reac
 }
 
 /** What the product does, one thing per card: a 16:9 picture or loop, a title, two lines and one quiet action.
- *  With `href` the whole card is the link to a story: a 4:3 picture, the kind, the title and two lines. `feature` gives one story the full row. */
-export function SiteCard({media, title, text, action, href, kind, feature}: {media: ReactNode; title: string; text: string; action?: ReactNode; href?: string; kind?: string; feature?: boolean}) {
-  if (href) return <article className="ds-sitecard" data-story={feature ? "feature" : "card"}>
-    <a className="ds-sitecard__link" href={href}>
-      <div className="ds-sitecard__media">{media}</div>
-      <div className="ds-sitecard__words">
-        {kind && <span className="ds-site__eyebrow">{kind}</span>}
-        <h3 className="ds-sitecard__title">{title}</h3>
-        <p className="ds-sitecard__text">{text}</p>
-      </div>
-    </a>
-  </article>;
+ *  A list of articles is SiteEntries (SiteBlog.tsx). */
+export function SiteCard({media, title, text, action}: {media: ReactNode; title: string; text: string; action?: ReactNode}) {
   return <article className="ds-sitecard">
     <div className="ds-sitecard__media">{media}</div>
     <h3 className="ds-sitecard__title">{title}</h3>

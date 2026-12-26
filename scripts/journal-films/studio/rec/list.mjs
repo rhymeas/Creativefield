@@ -7,7 +7,7 @@ const b = await chromium.launch({executablePath: exe, headless: true});
 for (const w of widths.map(Number)) {
   const c = await b.newContext({viewport: {width: w, height: w < 500 ? 844 : 1000}, deviceScaleFactor: w < 500 ? 2 : 1, isMobile: w < 500, hasTouch: w < 500}), p = await c.newPage();
   p.on("pageerror", e => console.log("ERR", e.message));
-  await p.goto(`${url}/#home/journal`); const list = p.locator("#journal"); await list.waitFor(); await p.waitForTimeout(1500);
+  await p.goto(`${url}/#home/journal`); const list = p.locator(".ds-sitesection[data-page]"); await list.waitFor(); await p.waitForTimeout(1500);
   const box = await list.evaluate(e => ({y: e.getBoundingClientRect().top + scrollY, h: e.offsetHeight}));
   for (let y = 0; y < box.h; y += 500) { await p.evaluate(y => scrollTo(0, y), box.y + y); await p.waitForTimeout(200); }
   console.log(w, "overflow", await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), "height", box.h);

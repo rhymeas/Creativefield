@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useState} from "react";
+import {useEffect,useMemo} from "react";
 import {Download,Github} from "lucide-react";
 import {CodeLine,IconLink,SiteLoop,LinkButton,Meta,SiteBand,SiteCard,SiteCards,SiteFooter,SiteHero,SiteNav,SitePage,SitePost,SitePosts,SiteSection,type SiteLink} from "../ds";
 import {GITHUB_URL,type DownloadStatus} from "../desktop-release";
@@ -7,8 +7,11 @@ import {countEvent} from "./telemetry";
 import {DownloadSection,TwoWays} from "./LandingDownloads";
 import {useReleaseData} from "./ReleaseHistory";
 import {LANDING_HASH,markLandingSeen,studioPlace} from "./route-state";
-import {JournalArticle,JournalList} from "./JournalArticle";
-import JOURNAL from "virtual:journal-index";
+import {usePlace} from "./landing-place";
+import {JournalArticle} from "./JournalArticle";
+import {BlogPage,BlogTeaser,BLOG_HASH} from "./Blog";
+import {topicById} from "./journal/topics";
+import ENTRIES from "virtual:journal-index";
 import {homePoster} from "../web-loading";
 import {useStudioIntent} from "./studio-intent";
 import wordmark from "../assets/creativefield-wordmark.png";
@@ -16,7 +19,8 @@ import wordmark from "../assets/creativefield-wordmark.png";
 /* The public landing page: what CreativeField is, that it is open source, the workflows we publish and what to
    download. The website's plain address always opens it, and the studio's top bar leads back to it (#home; entry rules: route-state.ts). Every picture and loop
    on it is a real CreativeField render (Heist, made in Film Studio); every link works today (rule 26).
-   #home/journal/<slug> opens one journal post in place of the sections, under the same bar and footer. */
+   #home/journal is the blog and #home/journal/<slug> one article, in place of the sections, under the same bar and
+   footer. */
 
 const WORKFLOWS = `${GITHUB_URL}/tree/main/native-workflows`;
 const workflowFile = (id: string) => `${GITHUB_URL}/blob/main/native-workflows/${id}/template.api.json`;
@@ -24,7 +28,7 @@ const section = (id: string) => `${LANDING_HASH}/${id}`;
 
 const NAV: SiteLink[] = [
   {label: "Product", href: section("product")},
-  {label: "Journal", href: section("journal")},
+  {label: "Blog", href: BLOG_HASH, keep: true},
   {label: "Open source", href: section("open-source")},
   {label: "Workflows", href: section("workflows")},
   {label: "Download", href: section("download"), keep: true},
@@ -38,19 +42,8 @@ const FEATURED_WORKFLOWS = [
   {id: "trellis2-image-to-3d", kind: "3D workflow", title: "TRELLIS.2 picture to 3D", text: "A textured mesh from one picture, with base colour, roughness and normals, saved as GLB.", thumb: "/examples/model3d.webp"},
 ];
 
-const JOURNAL_PREFIX = `${LANDING_HASH}/journal/`;
+const JOURNAL_PREFIX = `${BLOG_HASH}/`, TOPIC_PREFIX = "topic/";
 const TITLE = "CreativeField: build your world";
-
-/** The current hash, kept in state so a section link or a journal post re-renders the page. */
-function useHash() {
-  const [hash, setHash] = useState(location.hash);
-  useEffect(() => {
-    const change = () => setHash(location.hash);
-    addEventListener("hashchange", change);
-    return () => removeEventListener("hashchange", change);
-  }, []);
-  return hash;
-}
 
 /** Brings the section a landing address names under the sticky bar; the page's own address goes to its top. */
 function showSection(id: string) {
@@ -61,24 +54,29 @@ function showSection(id: string) {
 
 export default function Landing() {
   useStudioIntent();
-  const hash = useHash();
+  const {hash, top, list, setList} = usePlace();
   const slug = hash.startsWith(JOURNAL_PREFIX) ? hash.slice(JOURNAL_PREFIX.length) : "";
-  const post = slug ? JOURNAL.find(entry => entry.slug === slug) : undefined;
+  const post = slug ? ENTRIES.find(entry => entry.slug === slug) : undefined;
+  /* Any other journal address, such as an old link to a removed post, opens the blog. */
+  const blog = !post && (hash === BLOG_HASH || hash.startsWith(JOURNAL_PREFIX));
+  const topic = slug.startsWith(TOPIC_PREFIX) ? topicById(slug.slice(TOPIC_PREFIX.length)) : undefined;
   useEffect(() => { markLandingSeen(); countEvent("landing_visit"); const before = document.title; return () => { document.title = before; }; }, []);
-  /* After each render for a new hash: a post opens at its top, a section link scrolls under the sticky bar, and a
-     post that does not exist (an old link) lands on the journal list. */
+  /* After each render for a new hash: the blog and an article open at their top, a section link scrolls under the
+     sticky bar, and Back returns to where the reader was (landing-place.ts). */
   useEffect(() => {
-    document.title = post ? `${post.title} · CreativeField` : TITLE;
-    if (post) { scrollTo({top: 0}); return; }
-    const id = slug ? "journal" : hash.slice(LANDING_HASH.length + 1);
-    const frame = requestAnimationFrame(() => showSection(id));
+    document.title = post ? `${post.title} · CreativeField` : blog ? `${topic ? `${topic.title} · ` : ""}Blog · CreativeField` : TITLE;
+    const page = Boolean(post || blog), id = page ? "" : hash.slice(LANDING_HASH.length + 1);
+    let frame = 0;
+    if (top === undefined) { if (page) scrollTo({top: 0}); else frame = requestAnimationFrame(() => showSection(id)); }
     /* The same link again (Download, after scrolling away) changes no address, so it is followed here. */
     const again = (event: MouseEvent) => {
-      if ((event.target as Element).closest?.("a")?.getAttribute("href") === location.hash && location.hash) showSection(id);
+      const href = (event.target as Element).closest?.("a")?.getAttribute("href");
+      if (href === BLOG_HASH && blog) setList({query: "", pages: 1});
+      if (href && href === location.hash) showSection(id);
     };
     document.addEventListener("click", again);
     return () => { cancelAnimationFrame(frame); document.removeEventListener("click", again); };
-  }, [hash, post, slug]);
+  }, [hash, top, post, blog, topic, setList]);
   const {data: release, failed} = useReleaseData<DownloadStatus>("/api/v1/desktop-release", true);
   const system = useMemo(thisSystem, []), place = useMemo(studioPlace, []);
   const studio = place ?? "#make", studioLabel = place ? "Continue" : "Open the studio";
@@ -96,7 +94,7 @@ export default function Landing() {
       <LinkButton variant="surface" href={studio}>{studioLabel}</LinkButton>
     </>}/>
 
-    {post ? <JournalArticle post={post}/> : <>
+    {post ? <JournalArticle entry={post}/> : blog ? <BlogPage topic={topic?.id} list={list} setList={setList}/> : <>
     <SiteHero video="/examples/landing/hero-reel.mp4" poster={homePoster}
       title="Build your world."
       text="A free studio for film, pictures and 3D. Install it on your computer, or try it in the browser first."
@@ -115,7 +113,7 @@ export default function Landing() {
 
     <DownloadSection status={release} system={system}/>
 
-    <JournalList/>
+    <BlogTeaser/>
 
     <SiteBand id="open-source" image="/examples/landing/dusk.webp" eyebrow="Open source" title="Yours to run, read and change."
       text="CreativeField is GPL-3.0 and runs on your own computer with ComfyUI and an NVIDIA GPU, or online on your own Comfy credits. No subscription stands between you and your files."

@@ -3,6 +3,7 @@ import {Github} from "lucide-react";
 import {CodeLine,EntryLoading,IconLink,SiteImage,SiteLoop,LinkButton,Meta,SegmentedTabs,Toolbar} from "./index";
 import {SiteBand,SiteCard,SiteCards,SiteHistory,SiteFooter,SiteHero,SiteNav,SitePage,SitePoints,SitePost,SitePosts,SiteSection} from "./Site";
 import {SiteArticle} from "./SiteArticle";
+import {SiteEntries,SiteEntry,SiteTopic,SiteTopics} from "./SiteBlog";
 import {WelcomeDialogDemo} from "./showcase-dialog-demos";
 import wordmark from "../assets/creativefield-wordmark.png";
 
@@ -47,12 +48,15 @@ function SiteDemo() {
       </SiteHistory>
     </SiteSection>
     <SiteBand image="/examples/landing/dusk.webp" eyebrow="SiteBand" title="A band over a still." text="The case on the left, links on the right." items={[{label: "A link", text: "One line about it.", href: "#ds"}, {label: "Another link", text: "One line about it.", href: "#ds"}]}><CodeLine>git clone https://example.com/repo.git</CodeLine></SiteBand>
-    <SiteSection eyebrow="SiteCard href" title="Stories." text="The whole card is the link. SiteLoop onHover plays while a mouse points at the card, or once a finger has scrolled it into view. feature gives one story the full row.">
-      <SiteCards>
-        <SiteCard feature href="#ds" kind="Canvas" media={<SiteLoop src="/examples/landing/workbench.mp4" poster="/examples/landing/workbench.webp"/>} title="One story with the full row" text="Its loop plays by itself."/>
-        <SiteCard href="#ds" kind="Image" media={<SiteLoop onHover src="/examples/landing/workbench.mp4" poster="/examples/landing/workbench.webp"/>} title="A story that plays on hover" text="A 4:3 picture, the kind, a title and two lines at most."/>
-        <SiteCard href="#ds" kind="Guide" media={<SiteImage src="/examples/landing/jump.webp"/>} title="A story with a still" text="Works without a loop."/>
-      </SiteCards>
+    <SiteSection page title="SiteSection page: a page of its own" text="The blog's opening. Its topics follow; each arrangement of SiteEntries shows one kind of article.">
+      <SiteTopics current="b"><SegmentedTabs quiet large label="SiteTopics example" value="b" onChange={() => {}} items={[{id: "a", label: "SiteTopics"}, {id: "b", label: "Chosen, always in view"}]}/></SiteTopics>
+      <SiteTopic id="ds-lead" title="SiteTopic: lead" text="One heading, one sentence, the way to all of it." action={<LinkButton variant="secondary" href="#ds">Show all</LinkButton>}>
+        <SiteEntries layout="lead"><SiteEntry href="#ds" media={<SiteLoop src="/examples/landing/workbench.mp4" poster="/examples/landing/workbench.webp"/>} kicker="Canvas" title="The lead article" text="A wide picture with its words beside it." meta="Film guide · 20 s" date="13 December 2026"/></SiteEntries>
+      </SiteTopic>
+      {([["cards", "Guides: cards, swiped on a phone"], ["stories", "Film stories: wide pictures"], ["notes", "Release notes: a dated log"], ["list", "Plain results"]] as const).map(([layout, name]) =>
+        <SiteTopic key={layout} id={`ds-${layout}`} title={name} text={`SiteEntries layout="${layout}"`}>
+          <SiteEntries layout={layout}>{["jump", "kip"].map(picture => <SiteEntry key={picture} href="#ds" media={<SiteImage src={`/examples/landing/${picture}.webp`}/>} kicker="Video" title="An entry with a clear title" text="Two lines at most say what it is about." meta="Guide · 2 min read" date="12 December 2026"/>)}</SiteEntries>
+        </SiteTopic>)}
     </SiteSection>
     <SiteSection eyebrow="SitePosts" title="Posts and downloads." text="A picture, the kind, a title, three lines at most and one action.">
       <SitePosts>
@@ -68,7 +72,7 @@ function SiteDemo() {
 function ArticleDemo() {
   const j = "/examples/journal", film = `${j}/workspace-films/material-swap`;
   return <SitePage><SiteArticle kind="Work in progress" state="Work in progress" date="30 November 2026" title="SiteArticle: one reading column" lead="The header holds the kind, a state for unfinished work, the date, the title and the lead. Blocks follow."
-    back={<LinkButton variant="ghost" href="#ds">Journal</LinkButton>}
+    back={<LinkButton variant="ghost" href="#ds">Blog</LinkButton>}
     blocks={[
       {kind: "text", text: "A paragraph in the reading column, at --site-body in secondary grey."},
       {kind: "figure", wide: true, src: `${film}.webp`, video: `${film}.mp4`, phone: {src: `${film}-phone.webp`, video: `${film}-phone.mp4`}, alt: "An armchair gets a new fabric", caption: "A silent film plays while you see it and has a pause button. A phone gets an upright version."},
