@@ -159,6 +159,8 @@ function startChild() {
       void window?.loadURL(message.url);
       // Checks only: saves a picture of the window's content a few seconds after the app loaded.
       if (process.env.COMFYFIELD_SHELL_SHOT) setTimeout(() => void window?.webContents.capturePage().then((image) => writeFileSync(process.env.COMFYFIELD_SHELL_SHOT, image.toPNG())), 9000);
+    } else if (message?.type === "stage" && state === "starting") {
+      send("cf:splash-stage", String(message.text ?? "").slice(0, 120));
     } else if (message?.type === "failed") reason = message.reason;
   });
   child.on("exit", (code) => {

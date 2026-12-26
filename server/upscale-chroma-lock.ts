@@ -1,6 +1,25 @@
 import { mkdtemp, rmdir, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import sharp from "sharp";
+import {refineTexture} from "./loophr-detail";
+
+/** Keep the source's shape, shading and colour. Transfer only the change in fine
+ * brightness, with a soft limit on displaced edges. The source's own local
+ * contrast protects plain areas from grain in a generative redraw. */
+export function transferFineLight(source:Buffer, sourceLow:Buffer, clean:Buffer, cleanLow:Buffer):Buffer {
+  const out=Buffer.allocUnsafe(source.length);
+  for(let i=0;i<source.length;i+=3){
+    const r=source[i]-sourceLow[i],g=source[i+1]-sourceLow[i+1],b=source[i+2]-sourceLow[i+2];
+    const detailY=.299*(clean[i]-cleanLow[i])+.587*(clean[i+1]-cleanLow[i+1])+.114*(clean[i+2]-cleanLow[i+2]);
+    const baseY=.299*r+.587*g+.114*b;
+    const texture=Math.min(1,Math.max(Math.abs(r),Math.abs(g),Math.abs(b))/3);
+    // Keep the original edge when the proposed change would flip or flatten it.
+    const gain=detailY*baseY<0 ? .12 : .78;
+    const detail=texture*gain*16*Math.tanh((detailY-.3*baseY)/16);
+    for(let c=0;c<3;c++)out[i+c]=Math.round(Math.max(0,Math.min(255,source[i+c]+detail)));
+  }
+  return out;
+}
 
 /**
  * Transfers low-frequency BT.601 Cb/Cr chroma from the original source onto a sharpened
@@ -49,7 +68,8 @@ export async function withUpscaleChromaLock<T>(
   outputFile: string,
   contentType: "image/png" | "image/jpeg" | "image/webp",
   use: (file: string) => Promise<T>,
-): Promise<{ chromaLock: { applied: boolean; blurSigma: number }; result?: T }> {
+  preserveSource=false,
+): Promise<{ chromaLock: { applied: boolean; blurSigma: number; fineLight?: boolean }; result?: T }> {
   const { data: outputRgb, info } = await sharp(outputFile)
     .removeAlpha()
     .raw()
@@ -60,19 +80,23 @@ export async function withUpscaleChromaLock<T>(
     return { chromaLock: { applied: false, blurSigma: 0 } };
   }
 
-  const blurSigma = Math.max(4, Math.min(18, Math.round(Math.min(width, height) * 0.012)));
-  const sourceRgb = await sharp(sourceFile)
+  const blurSigma = preserveSource ? 2 : Math.max(4, Math.min(18, Math.round(Math.min(width, height) * 0.012)));
+  const source=sharp(sourceFile);
+  if(preserveSource)source.rotate().toColourspace("srgb");
+  const sourceRgb = await source
     .resize(width, height, { fit: "fill", kernel: sharp.kernel.lanczos3 })
     .removeAlpha()
     .raw()
     .toBuffer();
 
+  const clean=preserveSource?await sharp(outputRgb,{raw:{width,height,channels:3}}).blur(.7).raw().toBuffer():outputRgb;
   const [sourceLowRgb, outputLowRgb] = await Promise.all([
     sharp(sourceRgb, { raw: { width, height, channels: 3 } }).blur(blurSigma).raw().toBuffer(),
-    sharp(outputRgb, { raw: { width, height, channels: 3 } }).blur(blurSigma).raw().toBuffer(),
+    sharp(clean, { raw: { width, height, channels: 3 } }).blur(blurSigma).raw().toBuffer(),
   ]);
 
-  const locked = chromaLockRgbBuffers(sourceLowRgb, outputRgb, outputLowRgb);
+  const locked = preserveSource ? refineTexture(sourceRgb,outputRgb,transferFineLight(sourceRgb,sourceLowRgb,clean,outputLowRgb),width,height)
+    : chromaLockRgbBuffers(sourceLowRgb, outputRgb, outputLowRgb);
   const folder = await mkdtemp(join(dirname(outputFile), ".chromalock-"));
   const ext = contentType === "image/jpeg" ? "jpg" : contentType === "image/webp" ? "webp" : "png";
   const tempPath = join(folder, `locked.${ext}`);
@@ -86,7 +110,7 @@ export async function withUpscaleChromaLock<T>(
       await pipeline.png().toFile(tempPath);
     }
     const result = await use(tempPath);
-    return { chromaLock: { applied: true, blurSigma }, result };
+    return { chromaLock: { applied: true, blurSigma, ...(preserveSource?{fineLight:true}:{}) }, result };
   } finally {
     await unlink(tempPath).catch(() => {});
     await rmdir(folder).catch(() => {});

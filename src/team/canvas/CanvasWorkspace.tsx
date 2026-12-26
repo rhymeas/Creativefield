@@ -100,7 +100,7 @@ export function CanvasWorkspace({workspace,call,canEdit,authorized,projects,proj
         <SectionHeader large title={project.name} meta={<Meta>{mine.length===1?"1 board":`${mine.length} boards`}</Meta>}
           end={canEdit?<Button variant="primary" disabled={busy} onClick={()=>void newBoard(project.id)}>New board</Button>:undefined}/>
         {mine.length?<div className="ds-grid cf-canvas-home__boards">
-          {mine.filter(matching).map(board=><MediaCard key={board.id} viewLabel={`Open ${board.title}`} onView={()=>{location.hash=`canvas/${board.id}`;}}
+          {mine.filter(matching).map(board=><MediaCard key={board.id} whole viewLabel={`Open ${board.title}`} onView={()=>{location.hash=`canvas/${board.id}`;}}
             media={<WorkbenchPreview label={`${board.title}: ${board.previews?.length?"its latest pictures":"no pictures yet"}`} srcs={(board.previews??[]).map(id=>pictureSrc(assetUrl(workspace.id,id),320))}/>}
             title={board.title} onRename={canEdit?title=>void rename(board,title):undefined} meta={<Meta>{board.active?"Working":edited(board)}</Meta>}/>)}
         </div>:<EmptyState stage title="No boards yet" text="A board holds pictures, blocks and their results side by side." action={canEdit?<Button variant="primary" onClick={()=>void newBoard(project.id)}>New board</Button>:undefined}/>}

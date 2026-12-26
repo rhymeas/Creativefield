@@ -96,13 +96,15 @@ export async function checkReleaseData(root = defaultRoot) {
 function checkSource(name, source, findings) {
   if (typeof source.url !== "string" || !source.url.startsWith("https://")) findings.push(`Model ${name}: no https address.`);
   if (!Number.isInteger(source.bytes) || source.bytes <= 0) findings.push(`Model ${name}: no size (bytes).`);
+  if ((source.mirrors ?? []).some((url) => !/^https:\/\/huggingface\.co\/[^/]+\/[^/]+\/resolve\/[0-9a-f]{40}\//.test(url))) findings.push(`Model ${name}: a mirror is not pinned to a revision.`);
+  if (source.mirrors && !source.license?.url) findings.push(`Model ${name}: a mirror without the model's licence.`);
   if (!HEX64.test(source.sha256 ?? "")) findings.push(`Model ${name}: no 64-character SHA-256.`);
 }
 
 /** HEAD request per model address, `limit` at a time. Returns findings for addresses that do not answer. */
 export async function checkAddresses(sources, { limit = 6, timeoutMs = 20_000, fetchImpl = fetch } = {}) {
   const findings = [];
-  const queue = Object.entries(sources).filter(([, source]) => typeof source.url === "string" && source.url.startsWith("https://"));
+  const queue = Object.entries(sources).flatMap(([name, source]) => [[name, source], ...(source.mirrors ?? []).map((url) => [name, { ...source, url }])]).filter(([, source]) => typeof source.url === "string" && source.url.startsWith("https://"));
   await Promise.all(Array.from({ length: limit }, async () => {
     for (let next = queue.pop(); next; next = queue.pop()) {
       const [name, source] = next;

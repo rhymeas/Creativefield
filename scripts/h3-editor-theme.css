@@ -3,7 +3,7 @@
  *
  * The upstream editor runs on the ComfyUI worker in its own iframe. Its colours come from the
  * variables below, so this file maps them to the CreativeField design tokens. Copy it to the end of
- * editor/editor.css in the installed H3 Editor pack (see scripts/install-h3-editor.ps1) and keep the
+ * editor/editor.css in the installed H3 Editor pack (see scripts/h3-editor-cf/apply.py) and keep the
  * pack at the pinned commit; do not edit the upstream editor itself for styling.
  */
 :root {

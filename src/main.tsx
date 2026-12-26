@@ -1,6 +1,6 @@
 import { StrictMode,lazy,Suspense,useEffect,useState } from "react";
 import { createRoot } from "react-dom/client";
-import {firstVisit,rootViewFromHash} from "./team/route-state";
+import {hostedSite,rememberStudio,rootViewFromHash} from "./team/route-state";
 import {useHoverVideoPreview} from "./ds/components";
 import {useHoverTags} from "./ds/hover-tag";
 import {WindowControls} from "./ds/WindowControls";
@@ -18,18 +18,27 @@ const TeamApp=lazy(()=>import("./team/TeamShell"));
 const Showcase=lazy(()=>import("./ds/Showcase"));
 const Landing=lazy(()=>import("./team/Landing"));
 const NodeGraphDesign=lazy(()=>import("./team/nodes/NodeGraphDesign").then(m=>({default:m.NodeGraphDesign})));
-const initialRootView=rootViewFromHash(location.hash,firstVisit());
+const hosted=hostedSite();
+const initialRootView=rootViewFromHash(location.hash,hosted);
 if (initialRootView === "home" && ["", "#", "#home"].includes(location.hash)) preloadPoster();
-// One app: the full studio is the main entry. #ds opens the design system showcase; #home (and a first visit) the landing page.
+// One app: the full studio is the main entry. #ds opens the design system showcase; #home (and the plain address of the website) the landing page.
 function Root() {
   useHoverVideoPreview();
   useHoverTags();
   const [view,setView]=useState(initialRootView);
   /* The landing page and the studio swap in place (the logo, Open studio); other entry views reload. */
   useEffect(()=>{
-    const change=()=>{const next=rootViewFromHash(location.hash);if(next===view)return;if(next==="home"||view==="home"){setView(next);scrollTo(0,0);}else location.reload();};
+    const change=()=>{const next=rootViewFromHash(location.hash,hosted);if(next===view)return;if(next==="home"||view==="home"){setView(next);scrollTo(0,0);}else location.reload();};
     addEventListener("hashchange",change);
     return()=>removeEventListener("hashchange",change);
+  },[view]);
+  /* The landing page's Continue leads back to the last studio screen. */
+  useEffect(()=>{
+    if(view!=="app")return;
+    const keep=()=>{if(rootViewFromHash(location.hash,hosted)==="app")rememberStudio(location.hash);};
+    keep();
+    addEventListener("hashchange",keep);
+    return()=>removeEventListener("hashchange",keep);
   },[view]);
   if(view==="showcase")return <Suspense fallback={null}><Showcase /></Suspense>;
   if(view==="home")return <Suspense fallback={<EntryLoading/>}><Landing/></Suspense>;

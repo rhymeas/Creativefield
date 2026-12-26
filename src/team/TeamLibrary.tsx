@@ -1,9 +1,9 @@
 import type {ReactNode} from "react";
-import {Fragment,lazy,Suspense,useEffect,useState} from "react";
+import {Fragment,lazy,Suspense,useEffect,useRef,useState} from "react";
 import {Boxes,Clapperboard,Download,Eye,Image as ImageIcon,Palette,Pencil} from "lucide-react";
 import {ASSET_TYPE_DRAG,DayRail,useToast,dayAnchor,FrameStrip,Block,LazyVideo,MosaicGrid,MosaicTile,OrbitLoader,ResultTile,mosaicAccent,Button,ClampText,ConfirmDialog,ContactSheet,Dialog,IconButton,MediaViewer,MediaViewerInfo,Notice,EmptyState,HistoryItem,LinkButton,MediaCard,Meta,ResultGrid,SectionHeader,SegmentedTabs,StatusText,Toolbar,UploadSlot,UploadTile,densityColumnsClass,useDensity,type ContactSheetItem} from "../ds";
 
-import {assetThumbUrl,assetUrl,workspacePath,type Asset,type AssetPage,type Call,type Catalogue,type Project,type Run,type User,type Worker,type Workspace} from "./api";
+import {assetThumbUrl,assetUrl,uploadAsset,workspacePath,type Asset,type AssetPage,type Call,type Catalogue,type Project,type Run,type User,type Worker,type Workspace} from "./api";
 import type {LibraryScreen} from "./navigation";
 import {RunFrameInspection} from "./RunFrameInspection";
 import {RunReferenceInspection} from "./RunReferenceInspection";
@@ -26,8 +26,8 @@ import {capabilityHasControl,isTrackedMaskWorkflow} from "../capabilities/lookup
 import {sharpenRunBody} from "./sharpen-run";
 import {canMake2k,make2kRunBody} from "./make-2k";
 import {feedHiddenIds,isEndResultAsset,libraryFeedAssets,useStoryboardFeed,type FeedScope} from "./media-feed";
-import {assetCardFacts,assetFormat,assetSize,feedModeLabel,finishWords,generationOf,runCardFacts,upscaleModelName,type FeedCard} from "./feed-facts";
-import {upscaleFactsFor,visibleRunInputs} from "./media-info";
+import {assetCardFacts,assetFormat,assetSize,feedModeLabel,finishWords,generationOf,runCardFacts,type FeedCard} from "./feed-facts";
+import {upscaleFactsFor,visibleRunInputs} from "./media-generation";
 import {FileDetails} from "./file-details";
 
 /** A click handler for a file whose run is known; nothing for a file that was uploaded. */
@@ -47,6 +47,10 @@ function unchanged<T>(old:T,next:T):T{return JSON.stringify(old)===JSON.stringif
 /** A tile whose small copy cannot be read shows the full file instead. */
 function fullOnError(event:{currentTarget:HTMLImageElement}){const img=event.currentTarget,full=img.getAttribute("data-preview-src");if(full&&img.getAttribute("src")!==full)img.src=full;}
 
+/** Whether the 4 s run poll should continue: only while the tab is visible and at least one run is active. */
+export function shouldPollRuns(runs:ReadonlyArray<{state:string}>,hidden:boolean):boolean{
+  return !hidden&&runs.some(run=>activeRun(run.state));
+}
 export function downloadJson(value:unknown,name:string){const url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:"application/json"}));const link=document.createElement("a");link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 export type RunTitles=Record<string,string>;
 /** A chat's runs and how its screen lays out their tiles; every tile is the Library's own (`runItem`). */
@@ -75,9 +79,14 @@ function useAddToStudio(call:Call,workspaceId:string,projectId:string){
 function ProjectRuns({workspace,project,call,canEdit,authorized,version,user,titles={},capabilityId,hero,outputAction,examples,feed,linkedRunId,thread,workers}:Parameters<typeof TeamRuns>[0]){
   const storyboard=useStoryboardFeed(call,workspace.id,project.id,authorized,!!feed,version),[onlyCurrent,setOnlyCurrent]=useState(false);
   const [feedAssets,setFeedAssets]=useState<Asset[]>([]),[feedAssetError,setFeedAssetError]=useState("");
-  useEffect(()=>{if(!authorized||!feed)return;let current=true;let timer:ReturnType<typeof setTimeout>;
-    async function read(){try{const items:Asset[]=[];let cursor:string|null=null;do{const page:AssetPage=await call<AssetPage>(workspacePath(workspace.id,`assets?projectId=${encodeURIComponent(project.id)}${cursor?`&cursor=${encodeURIComponent(cursor)}`:""}`));items.push(...page.items);cursor=page.nextCursor;}while(cursor&&current);if(current){setFeedAssets(old=>unchanged(old,items));setFeedAssetError("");}}catch(e){if(current)setFeedAssetError((e as Error).message);}finally{if(current)timer=setTimeout(read,10000);}}
-    void read();return()=>{current=false;clearTimeout(timer);};
+  const refreshFeedAssetsRef=useRef<(()=>void)|null>(null);
+  const runsRef=useRef<Run[]>([]);
+  const activeRunIdsRef=useRef<Set<string>>(new Set());
+  const runsInFlightRef=useRef(false);
+  useEffect(()=>{if(!authorized||!feed){refreshFeedAssetsRef.current=null;return;}let current=true;
+    async function read(){try{const items:Asset[]=[];let cursor:string|null=null;do{const page:AssetPage=await call<AssetPage>(workspacePath(workspace.id,`assets?projectId=${encodeURIComponent(project.id)}${cursor?`&cursor=${encodeURIComponent(cursor)}`:""}`));items.push(...page.items);cursor=page.nextCursor;}while(cursor&&current);if(current){setFeedAssets(old=>unchanged(old,items));setFeedAssetError("");}}catch(e){if(current)setFeedAssetError((e as Error).message);}}
+    refreshFeedAssetsRef.current=()=>{void read();};
+    void read();return()=>{current=false;refreshFeedAssetsRef.current=null;};
   },[authorized,call,workspace.id,project.id,feed?.kind,version]);
   const [keepText,setKeepText]=useState<{runId:string;pictureId:string}>();
   const [viewingModel,setViewingModel]=useState<{assetId:string;url:string;title:string}|null>(null);
@@ -94,11 +103,36 @@ function ProjectRuns({workspace,project,call,canEdit,authorized,version,user,tit
       setCloudWorkers(Object.fromEntries(list.filter(worker=>kindOf(worker)==="cloud").map(worker=>[worker.id,true])));setLocalWorkers(Object.fromEntries(list.filter(worker=>kindOf(worker)==="local").map(worker=>[worker.id,true])));};
     if(workers?.length)apply(workers);else void call<Worker[]>(workspacePath(workspace.id,"workers")).then(list=>{if(current)apply(list);}).catch(()=>{});
     return()=>{current=false;};},[workspace.id,call,authorized,workers]);
-  useEffect(()=>{if(!authorized)return;let current=true;let timer:ReturnType<typeof setTimeout>;
-    async function poll(){try{const result=await call<Run[]>(workspacePath(workspace.id,thread?`threads/${encodeURIComponent(thread.id)}/runs`:`runs?projectId=${project.id}`));if(current){
-      const next=thread?result:feed?result.filter(run=>feed.capabilities.includes(run.capability_id)||!!run.output_content_type?.startsWith(`${feed.kind}/`)):capabilityId?result.filter(run=>[capabilityId].flat().includes(run.capability_id)):result;setRuns(old=>unchanged(old,next));setError("");
-    }}catch(e){if(current)setError((e as Error).message);}finally{if(current)timer=setTimeout(poll,4000);}}
-    void poll();return()=>{current=false;clearTimeout(timer);};
+  useEffect(()=>{if(!authorized)return;let current=true;let timer:ReturnType<typeof setTimeout>|undefined;
+    const isHidden=()=>typeof document!=="undefined"&&document.visibilityState==="hidden";
+    const clearTimer=()=>{if(timer!==undefined){clearTimeout(timer);timer=undefined;}};
+    const schedule=(delayMs?:number)=>{clearTimer();if(!current||isHidden())return;if(delayMs!==undefined){timer=setTimeout(()=>void poll(),delayMs);}else if(shouldPollRuns(runsRef.current,false)){timer=setTimeout(()=>void poll(),4000);}};
+    async function poll(){
+      if(runsInFlightRef.current)return;
+      runsInFlightRef.current=true;
+      clearTimer();
+      let retry=false;
+      try{
+        const result=await call<Run[]>(workspacePath(workspace.id,thread?`threads/${encodeURIComponent(thread.id)}/runs`:`runs?projectId=${project.id}`));
+        if(current){
+          const next=thread?result:feed?result.filter(run=>feed.capabilities.includes(run.capability_id)||!!run.output_content_type?.startsWith(`${feed.kind}/`)):capabilityId?result.filter(run=>[capabilityId].flat().includes(run.capability_id)):result;
+          const nextActiveIds=new Set(next.filter(run=>activeRun(run.state)).map(run=>run.id));
+          const finished=[...activeRunIdsRef.current].some(id=>!nextActiveIds.has(id));
+          activeRunIdsRef.current=nextActiveIds;
+          runsRef.current=next;
+          setRuns(old=>unchanged(old,next));setError("");
+          if(finished&&feed)refreshFeedAssetsRef.current?.();
+        }
+      }catch(e){if(current){setError((e as Error).message);retry=true;}}
+      finally{if(current){runsInFlightRef.current=false;schedule(retry?5000:undefined);}}
+    }
+    const refresh=()=>{if(isHidden()){clearTimer();return;}void poll();refreshFeedAssetsRef.current?.();};
+    const onFocus=()=>refresh();
+    const onVisibility=()=>refresh();
+    window.addEventListener("focus",onFocus);
+    document.addEventListener("visibilitychange",onVisibility);
+    void poll();
+    return()=>{current=false;runsInFlightRef.current=false;clearTimer();window.removeEventListener("focus",onFocus);document.removeEventListener("visibilitychange",onVisibility);};
   },[workspace.id,project.id,call,authorized,version,update]);
   const runs=loadedRuns.filter(run=>!isTrackedMaskWorkflow(run.capability_id)||run.id===linkedRunId);
   const linkedRunReady=!!linkedRunId&&runs.some(run=>run.id===linkedRunId);
@@ -178,20 +212,15 @@ function ProjectRuns({workspace,project,call,canEdit,authorized,version,user,tit
   const richFacts=(run:Run,full:Run,output:Asset|undefined)=>{
     const facts:Array<{label:string;value:ReactNode}>=[...factsOf(run,full)];
     const generation=generationOf(output)??generationOf(full.outputs?.[0] as Asset|undefined);
-    const up=generation?.upscale,linked=generation?.upscaled,controls=full.invocation?.controls??{};
+    const up=generation?.upscale,controls=full.invocation?.controls??{};
     if(up?.scale){
       const source=assetById.get(up.sourceAssetId??"");
       const sourceShape=up.sourceWidth&&up.sourceHeight?`${up.sourceWidth}×${up.sourceHeight}`:assetSize(source);
       facts.push({label:"Source",value:[jobQueueTitle(up.parentCapabilityId??"",titles),sourceShape,up.sourceDurationSeconds?`${up.sourceDurationSeconds.toFixed(1)} s`:undefined,up.parentSeconds?`rendered in ${up.parentSeconds} s`:undefined].filter(Boolean).join(" · ")});
-      facts.push({label:"Upscale",value:`×${up.scale}${up.seconds?` · ${up.seconds} s`:""}`});
-      if(up.capabilityId)facts.push({label:"Upscale model",value:upscaleModelName(up.capabilityId,titles)});
+      facts.push(...upscaleFactsFor(output,titles,generation));
       const settings=[controls.scale!==undefined?`×${controls.scale}`:undefined,controls.detail!==undefined?`detail ${controls.detail}`:undefined,controls.decoder,controls.color_fix&&controls.color_fix!=="none"?controls.color_fix:undefined,controls.kernels].filter(Boolean).join(" · ");
       if(settings)facts.push({label:"Settings",value:settings});
-    }else if(linked?.scale){
-      /* The result tile shows the original; its upscaled sibling is the media in Compare. */
-      facts.push({label:"Upscale",value:`×${linked.scale}${linked.seconds?` · ${linked.seconds} s`:""} available`});
-      if(linked.capabilityId)facts.push({label:"Upscale model",value:upscaleModelName(linked.capabilityId,titles)});
-    }
+    }else facts.push(...upscaleFactsFor(output,titles,generation));
     const format=assetFormat(output);
     if(format)facts.push({label:"Output",value:format});
     if(full.models?.length)facts.push({label:"Models",value:full.models.map(modelLabel).join(", ")});
@@ -286,7 +315,7 @@ export function TeamLibrary({screen,workspace,project,call,canEdit,authorized,ve
   const viewingCompare=viewingPair?{src:assetUrl(workspace.id,viewingPair.assetId),name:viewingPair.name}:undefined;
   useEffect(()=>{setViewingRun(null);if(!viewingRunId)return;let current=true;void call<Run>(workspacePath(workspace.id,`runs/${encodeURIComponent(viewingRunId)}`)).then(run=>{if(current)setViewingRun(run);}).catch(()=>{});return()=>{current=false;};},[viewingRunId,workspace.id,call]);
   const kindOf=(file:File)=>file.type.startsWith("video/")?"video" as const:file.type.startsWith("audio/")?"audio" as const:"image" as const;
-  async function send(file:File){try{const form=new FormData();form.append("file",file);await call(workspacePath(workspace.id,`assets?projectId=${project.id}`),"POST",form);setPending(old=>{if(old)URL.revokeObjectURL(old.src);return null;});setUpdate(v=>v+1);}catch(e){setPending(old=>old?{...old,state:"failed"}:old);setError((e as Error).message);}}
+  async function send(file:File){try{await uploadAsset(call,workspace.id,project.id,file);setPending(old=>{if(old)URL.revokeObjectURL(old.src);return null;});setUpdate(v=>v+1);}catch(e){setPending(old=>old?{...old,state:"failed"}:old);setError((e as Error).message);}}
   function pick(file:File|null){if(!file)return;setError("");setPending({file,src:URL.createObjectURL(file),kind:kindOf(file),state:"uploading"});void send(file);}
   function retry(){if(!pending)return;setError("");setPending({...pending,state:"uploading"});void send(pending.file);}
   function dismiss(){setPending(old=>{if(old)URL.revokeObjectURL(old.src);return null;});}

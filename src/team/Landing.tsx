@@ -1,9 +1,12 @@
-import {useEffect,useState} from "react";
+import {useEffect,useMemo,useState} from "react";
 import {Download,Github} from "lucide-react";
 import {CodeLine,IconLink,SiteLoop,LinkButton,Meta,SiteBand,SiteCard,SiteCards,SiteFooter,SiteHero,SiteNav,SitePage,SitePost,SitePosts,SiteSection,type SiteLink} from "../ds";
-import {GITHUB_URL} from "../desktop-release";
-import {LandingDownloads} from "./LandingDownloads";
-import {LANDING_HASH,markLandingSeen} from "./route-state";
+import {GITHUB_URL,type DownloadStatus} from "../desktop-release";
+import {countDownload,heroDownload,thisSystem} from "./download-choice";
+import {countEvent} from "./telemetry";
+import {DownloadSection,TwoWays} from "./LandingDownloads";
+import {useReleaseData} from "./ReleaseHistory";
+import {LANDING_HASH,markLandingSeen,studioPlace} from "./route-state";
 import {JournalArticle,JournalList} from "./JournalArticle";
 import JOURNAL from "virtual:journal-index";
 import {homePoster} from "../web-loading";
@@ -11,7 +14,7 @@ import {useStudioIntent} from "./studio-intent";
 import wordmark from "../assets/creativefield-wordmark.png";
 
 /* The public landing page: what CreativeField is, that it is open source, the workflows we publish and what to
-   download. It opens on a first visit and from the logo in the studio's top bar (#home). Every picture and loop
+   download. The website's plain address always opens it, and the studio's top bar leads back to it (#home; entry rules: route-state.ts). Every picture and loop
    on it is a real CreativeField render (Heist, made in Film Studio); every link works today (rule 26).
    #home/journal/<slug> opens one journal post in place of the sections, under the same bar and footer. */
 
@@ -24,7 +27,7 @@ const NAV: SiteLink[] = [
   {label: "Journal", href: section("journal")},
   {label: "Open source", href: section("open-source")},
   {label: "Workflows", href: section("workflows")},
-  {label: "Download", href: section("download")},
+  {label: "Download", href: section("download"), keep: true},
 ];
 
 /** Published workflows we lead with: our own graphs, each a ComfyUI API file anyone can import. */
@@ -49,39 +52,58 @@ function useHash() {
   return hash;
 }
 
+/** Brings the section a landing address names under the sticky bar; the page's own address goes to its top. */
+function showSection(id: string) {
+  const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+  if (id) document.getElementById(id)?.scrollIntoView({behavior, block: "start"});
+  else scrollTo({top: 0, behavior});
+}
+
 export default function Landing() {
   useStudioIntent();
   const hash = useHash();
   const slug = hash.startsWith(JOURNAL_PREFIX) ? hash.slice(JOURNAL_PREFIX.length) : "";
   const post = slug ? JOURNAL.find(entry => entry.slug === slug) : undefined;
-  useEffect(() => { markLandingSeen(); const before = document.title; return () => { document.title = before; }; }, []);
+  useEffect(() => { markLandingSeen(); countEvent("landing_visit"); const before = document.title; return () => { document.title = before; }; }, []);
   /* After each render for a new hash: a post opens at its top, a section link scrolls under the sticky bar, and a
      post that does not exist (an old link) lands on the journal list. */
   useEffect(() => {
     document.title = post ? `${post.title} · CreativeField` : TITLE;
     if (post) { scrollTo({top: 0}); return; }
     const id = slug ? "journal" : hash.slice(LANDING_HASH.length + 1);
-    const frame = requestAnimationFrame(() => {
-      const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
-      if (id) document.getElementById(id)?.scrollIntoView({behavior, block: "start"});
-      else scrollTo({top: 0, behavior});
-    });
-    return () => cancelAnimationFrame(frame);
+    const frame = requestAnimationFrame(() => showSection(id));
+    /* The same link again (Download, after scrolling away) changes no address, so it is followed here. */
+    const again = (event: MouseEvent) => {
+      if ((event.target as Element).closest?.("a")?.getAttribute("href") === location.hash && location.hash) showSection(id);
+    };
+    document.addEventListener("click", again);
+    return () => { cancelAnimationFrame(frame); document.removeEventListener("click", again); };
   }, [hash, post, slug]);
+  const {data: release, failed} = useReleaseData<DownloadStatus>("/api/v1/desktop-release", true);
+  const system = useMemo(thisSystem, []), place = useMemo(studioPlace, []);
+  const studio = place ?? "#make", studioLabel = place ? "Continue" : "Open the studio";
+  const get = heroDownload(system, release, failed);
+  const app = get.lead === "app";
+  const heroActions = [
+    <LinkButton key="app" variant={app ? "accent" : "surface"} href={get.href} onClick={() => { if (app && !get.page) countDownload(system === "mac" ? "mac" : "windows", release?.release?.tag); }} {...(get.page ? {target: "_blank", rel: "noreferrer"} : {})}><Download size={14}/>{get.label}</LinkButton>,
+    <LinkButton key="browser" variant={app ? "surface" : "accent"} href={studio}>{place ? "Continue in the browser" : "Try it in the browser"}</LinkButton>,
+  ];
   const logo = <img src={wordmark} alt="CreativeField"/>;
   const gitHub = <LinkButton variant="secondary" href={GITHUB_URL} target="_blank" rel="noreferrer"><Github size={14}/>View on GitHub</LinkButton>;
   return <SitePage>
     <SiteNav brand={logo} brandHref={LANDING_HASH} links={NAV} end={<>
       <IconLink label="Source code on GitHub" href={GITHUB_URL}><Github size={16}/></IconLink>
-      <LinkButton variant="primary" href="#make">Open studio</LinkButton>
+      <LinkButton variant="surface" href={studio}>{studioLabel}</LinkButton>
     </>}/>
 
     {post ? <JournalArticle post={post}/> : <>
     <SiteHero video="/examples/landing/hero-reel.mp4" poster={homePoster}
       title="Build your world."
-      text="CreativeField is a free, open-source studio for film, pictures and 3D on ComfyUI. Write the story, shape every shot, and render on your own GPU or on your own Comfy credits."
-      actions={<><LinkButton variant="primary" href="#make">Open studio</LinkButton><LinkButton variant="surface" href={section("download")}><Download size={14}/>Download desktop</LinkButton></>}
+      text="A free studio for film, pictures and 3D. Install it on your computer, or try it in the browser first."
+      actions={app ? heroActions : heroActions.reverse()} facts={get.facts}
       caption="Heist · made in Film Studio"/>
+
+    <TwoWays open={studio} label={studioLabel}/>
 
     <SiteSection id="product" title="From one sentence to a finished cut." text="A storyboard, a draft of every shot, finals that keep the draft, then one export with sound. The same pipeline runs every tool in the studio.">
       <SiteCards>
@@ -91,6 +113,8 @@ export default function Landing() {
       </SiteCards>
     </SiteSection>
 
+    <DownloadSection status={release} system={system}/>
+
     <JournalList/>
 
     <SiteBand id="open-source" image="/examples/landing/dusk.webp" eyebrow="Open source" title="Yours to run, read and change."
@@ -99,7 +123,7 @@ export default function Landing() {
       items={[
         {label: "Source code", text: "The studio, the server and every workflow, in one repository.", href: GITHUB_URL, external: true},
         {label: "Releases", text: "Desktop downloads and release notes.", href: `${GITHUB_URL}/releases`, external: true},
-        {label: "Install in five steps", text: "ComfyUI, the models, then the studio on your own machine.", href: `${GITHUB_URL}#install-it-in-five-steps`, external: true},
+        {label: "Set it up from source", text: "For developers: start the studio from the code on your own machine.", href: `${GITHUB_URL}#readme`, external: true},
       ]}>
       <CodeLine>{`git clone ${GITHUB_URL}.git`}</CodeLine>
     </SiteBand>
@@ -110,13 +134,11 @@ export default function Landing() {
       </SitePosts>
     </SiteSection>
 
-    <LandingDownloads/>
-
-    <SiteSection center title="Make your first film today." text="Open the studio and start with a sentence." action={<LinkButton variant="primary" href="#make">Open studio</LinkButton>}/>
+    <SiteSection center title="Make your first film today." text="Open the studio and start with a sentence." action={<LinkButton variant="accent" href={studio}>{studioLabel}</LinkButton>}/>
     </>}
 
     <SiteFooter brand={logo} line="A free, open-source creative studio on ComfyUI." columns={[
-      {title: "Studio", links: [{label: "All tools", href: "#make"}, {label: "Short film", href: "#video/storyboard"}, {label: "Make a video", href: "#video/create"}, {label: "Library", href: "#library"}]},
+      {title: "Studio", links: [{label: "Download", href: section("download")}, {label: "All tools", href: "#make"}, {label: "Short film", href: "#video/storyboard"}, {label: "Make a video", href: "#video/create"}, {label: "Library", href: "#library"}]},
       {title: "Open source", links: [{label: "GitHub", href: GITHUB_URL, external: true}, {label: "Releases", href: `${GITHUB_URL}/releases`, external: true}, {label: "Workflows", href: WORKFLOWS, external: true}, {label: "License", href: `${GITHUB_URL}/blob/main/LICENSE`, external: true}]},
       {title: "This page", links: NAV}]}
       legal={<Meta parts={["GPL-3.0", "Runs on ComfyUI", "Films and pictures here were made in CreativeField"]}/>}/>

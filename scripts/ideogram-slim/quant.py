@@ -140,12 +140,12 @@ def convert_fibo_text_model(src: str, dest: str) -> None:
     convert_picture_network(src, dest, "fibo_text_w4v8")
 
 
-def convert_picture_network(src: str, dest: str, plan: str = "w3a8") -> None:
+def convert_picture_network(src: str, dest: str, plan: str = "w3a8", part: str | None = None) -> None:
     """Re-store an int8 ConvRot file of Ideogram (picture network, or the text model with plan text_w4a8) with fewer
     bits per layer. Writes dest atomically. A build that fails (out of memory, disk full) leaves no half file behind
     and gives the card memory it used back to the worker."""
     start = time.time()
-    part = dest + ".part"
+    part = part or f"{dest}.{os.getpid()}.part"  # two builds of one file never write into each other
     try:
         _build(src, part, plan)
         os.replace(part, dest)
@@ -171,57 +171,70 @@ def _build(src: str, part: str, plan: str) -> None:
     """The GPU work of convert_picture_network: every layer re-quantized on the card, the result saved to part."""
     import comfy_kitchen as ck  # noqa: F401  (registers torch.ops.comfy_kitchen)
     from comfy_kitchen.tensor.int8 import _INT8_DEQUANT_DTYPE_TO_CODE
-    from safetensors import safe_open
-    from safetensors.torch import save_file
+    try:
+        from .slim_io import Reader, Writer
+    except ImportError:  # run as a script (slim_build.py)
+        from slim_io import Reader, Writer
 
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     code = _INT8_DEQUANT_DTYPE_TO_CODE[torch.bfloat16]
-    out: dict[str, torch.Tensor] = {}
-    with safe_open(src, "pt", device="cpu") as s:
-        # The source's metadata carries model settings some loaders need (MiniMax H3 Image keeps its sampling grid,
-        # pdd_sigmas, in "config"); keep it all and add ours.
-        source_meta = dict(s.metadata() or {})
-        keys = list(s.keys())
-        layers = [k[: -len(".comfy_quant")] for k in keys if k.endswith(".comfy_quant")]
-        # llm_cond_proj (bf16 in the source) at 3 bits as well: measured with the full text model (s13, copper edit
-        # 3 of 3, vacuum prompt 3 of 3), so it costs nothing visible.
-        if plan == "w3a8" and "llm_cond_proj.weight" in keys:
-            layers.append("llm_cond_proj")
-        done: set[str] = set()
-        for layer in layers:
-            bits = _layer_bits(layer, plan)
-            if bits is None:
+    with Reader(src) as s:
+        out = Writer(part, s.header_bytes * 3 + 1_000_000)
+        try:
+            source_meta = _layers(s, out, plan, ck, code, device)
+        except BaseException:
+            out.abort()
+            raise
+        out.close({**source_meta, "format": "pt", "source": os.path.basename(src), "creativefield_plan": plan})
+
+
+def _layers(s, out, plan: str, ck, code: int, device: torch.device) -> dict[str, str]:
+    """Writes every tensor of the source to out, the plan's layers with fewer bits; returns the source's metadata."""
+    # The source's metadata carries model settings some loaders need (MiniMax H3 Image keeps its sampling grid,
+    # pdd_sigmas, in "config"); keep it all and add ours.
+    source_meta = dict(s.metadata() or {})
+    keys = list(s.keys())
+    layers = [k[: -len(".comfy_quant")] for k in keys if k.endswith(".comfy_quant")]
+    # llm_cond_proj (bf16 in the source) at 3 bits as well: measured with the full text model (s13, copper edit
+    # 3 of 3, vacuum prompt 3 of 3), so it costs nothing visible.
+    if plan == "w3a8" and "llm_cond_proj.weight" in keys:
+        layers.append("llm_cond_proj")
+    done: set[str] = set()
+    for layer in layers:
+        bits = _layer_bits(layer, plan)
+        if bits is None:
+            continue
+        if f"{layer}.comfy_quant" in keys:
+            conf = json.loads(bytes(s.get_tensor(f"{layer}.comfy_quant").tolist()))
+            if conf.get("format") != "int8_tensorwise":
                 continue
-            if f"{layer}.comfy_quant" in keys:
-                conf = json.loads(bytes(s.get_tensor(f"{layer}.comfy_quant").tolist()))
-                if conf.get("format") != "int8_tensorwise":
-                    continue
-                q = s.get_tensor(f"{layer}.weight").cuda()
-                scale = s.get_tensor(f"{layer}.weight_scale").cuda()
-                if conf.get("convrot"):
-                    w = torch.ops.comfy_kitchen.dequantize_int8_convrot_weight_dtype(q, scale, int(conf.get("convrot_groupsize", ROTATION)), code)
-                else:
-                    w = torch.ops.comfy_kitchen.dequantize_int8_simple_dtype(q, scale, code)
+            q = s.get_tensor(f"{layer}.weight").to(device)
+            scale = s.get_tensor(f"{layer}.weight_scale").to(device)
+            if conf.get("convrot"):
+                w = torch.ops.comfy_kitchen.dequantize_int8_convrot_weight_dtype(q, scale, int(conf.get("convrot_groupsize", ROTATION)), code)
             else:
-                w = s.get_tensor(f"{layer}.weight").cuda()
-            w = w.to(torch.bfloat16)
-            qd, s_rel, s_ch, corr, book = ck.quantize_w4a8_int8_weight(w, group_size=GROUP, convrot_groupsize=ROTATION,
-                                                                      codebook=bits in (3, 4), bits=bits)
-            if corr is not None:
-                raise RuntimeError(f"{layer}: unexpected correction tensor")
-            out[f"{layer}.weight"] = qd.cpu()
-            out[f"{layer}.weight_s_rel"] = s_rel.cpu()
-            out[f"{layer}.weight_s_channel"] = s_ch.cpu()
-            if book is not None:
-                out[f"{layer}.weight_codebook"] = book.cpu()
-            meta = {"format": _FORMATS[bits], "group_size": GROUP, "convrot_groupsize": ROTATION}
-            out[f"{layer}.comfy_quant"] = torch.tensor(list(json.dumps(meta).encode()), dtype=torch.uint8)
-            done |= {f"{layer}.weight", f"{layer}.weight_scale", f"{layer}.comfy_quant"}
-        if plan == "fibo_text_w4v8":
-            _vision_int8(s, keys, out, done)
-        for k in keys:
-            if k not in done and k not in out:
-                out[k] = s.get_tensor(k)
-    save_file(out, part, metadata={**source_meta, "format": "pt", "source": os.path.basename(src), "creativefield_plan": plan})
+                w = torch.ops.comfy_kitchen.dequantize_int8_simple_dtype(q, scale, code)
+        else:
+            w = s.get_tensor(f"{layer}.weight").to(device)
+        w = w.to(torch.bfloat16)
+        qd, s_rel, s_ch, corr, book = ck.quantize_w4a8_int8_weight(w, group_size=GROUP, convrot_groupsize=ROTATION,
+                                                                  codebook=bits in (3, 4), bits=bits)
+        if corr is not None:
+            raise RuntimeError(f"{layer}: unexpected correction tensor")
+        out[f"{layer}.weight"] = qd.cpu()
+        out[f"{layer}.weight_s_rel"] = s_rel.cpu()
+        out[f"{layer}.weight_s_channel"] = s_ch.cpu()
+        if book is not None:
+            out[f"{layer}.weight_codebook"] = book.cpu()
+        meta = {"format": _FORMATS[bits], "group_size": GROUP, "convrot_groupsize": ROTATION}
+        out[f"{layer}.comfy_quant"] = torch.tensor(list(json.dumps(meta).encode()), dtype=torch.uint8)
+        done |= {f"{layer}.weight", f"{layer}.weight_scale", f"{layer}.comfy_quant"}
+    if plan == "fibo_text_w4v8":
+        _vision_int8(s, keys, out, done)
+    for k in keys:
+        if k not in done and k not in out:
+            out[k] = s.get_tensor(k)
+    return source_meta
 
 
 def _vision_int8(s, keys: list[str], out: dict, done: set) -> None:

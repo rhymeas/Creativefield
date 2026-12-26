@@ -349,19 +349,21 @@ export function buildH3EyeRefineGraph(imageName: string, prefix: string, seed = 
   };
 }
 
-type WorkerRow = { id: string; origin: string; api_prefix: string };
+export type WorkerRow = { id: string; origin: string; api_prefix: string };
 
 const workerBase = (worker: WorkerRow) => `${worker.origin.replace(/\/$/, "")}${worker.api_prefix.replace(/\/$/, "")}`;
 
+/** The ComfyUI model folders a loader's file field reads from (GET /models/<folder> lists the files really there). */
+const MODEL_FOLDERS: Record<string, string[]> = { ckpt_name: ["checkpoints"], unet_name: ["diffusion_models", "unet"], clip_name: ["text_encoders", "clip"] };
 /** Model files a worker must list: [loader class, its file field, file name]. */
-type Need = Array<[string, string, string]>;
+export type Need = Array<[string, string, string]>;
 const EYES_NEED: Need = [["CheckpointLoaderSimple", "ckpt_name", SAM3_CHECKPOINT], ["UNETLoader", "unet_name", H3_UNET], ["CLIPLoader", "clip_name", H3_CLIP]];
 const EYES_SLIM_NEED: Need = [["CheckpointLoaderSimple", "ckpt_name", SAM3_CHECKPOINT], ["CreativeFieldSlimH3Image", "unet_name", H3_UNET], ["CLIPLoader", "clip_name", H3_CLIP]];
 const DETECT_NEED: Need = [["CheckpointLoaderSimple", "ckpt_name", SAM3_CHECKPOINT]];
 const HEAD_NEED: Need = [["UNETLoader", "unet_name", HEAD_MODELS.unet], ["CLIPLoader", "clip_name", HEAD_MODELS.clip]];
 const HEAD_LIGHT_NEED: Need = [[HEAD_LIGHT_LOADER.node, "unet_name", HEAD_LIGHT_LOADER.unet]];
 
-async function hasModels(fetchImpl: typeof fetch, worker: WorkerRow, need: Need = EYES_NEED): Promise<boolean> {
+export async function hasModels(fetchImpl: typeof fetch, worker: WorkerRow, need: Need = EYES_NEED): Promise<boolean> {
   const base = workerBase(worker);
   const now = Date.now();
   const cacheKey = `${base} ${need.map(item => `${item[0]}:${item[2]}`).join(" ")}`;
@@ -373,7 +375,20 @@ async function hasModels(fetchImpl: typeof fetch, worker: WorkerRow, need: Need 
     if (!res.ok) return false;
     const json = (await res.json()) as Record<string, any>;
     const list = json?.[nodeClass]?.input?.required?.[field]?.[0];
-    return Array.isArray(list) && list.includes(expected);
+    if (!Array.isArray(list) || !list.includes(expected)) return false;
+    /* A loader's choices are not proof the file is there: our own loaders (scripts/ideogram-slim) offer their default
+       name when the folder is empty, so a Fibo picture's head pass went to the Fibo worker, which has no Ideogram file
+       (2026-12-14). ComfyUI's model folder listing is; a worker without that listing keeps the old answer. */
+    const folders = MODEL_FOLDERS[field];
+    if (!folders) return true;
+    let listed = false;
+    for (const folder of folders) {
+      const files = await fetchImpl(`${base}/models/${folder}`, { signal: AbortSignal.timeout(4000) }).then(r => r.ok ? r.json() : undefined).catch(() => undefined);
+      if (!Array.isArray(files)) continue;
+      listed = true;
+      if (files.includes(expected)) return true;
+    }
+    return !listed;
   };
 
   let ok = false;
@@ -484,7 +499,10 @@ async function freeWorkerModels(fetchImpl: typeof fetch, base: string): Promise<
  * Never throws: if skipped or an error occurs, returns `{ applied: false, reason }` so the original output is preserved.
  */
 export async function withRefinedFaces<T>(
-  deps: { pool: Pool; workspaceId: string; preferredWorkerId?: string | null; fetchImpl?: typeof fetch; seed?: number; faceScores?: (picture: Buffer) => Promise<number[] | undefined> },
+  deps: { pool: Pool; workspaceId: string; preferredWorkerId?: string | null; fetchImpl?: typeof fetch; seed?: number; faceScores?: (picture: Buffer) => Promise<number[] | undefined>;
+    /** Fast next run (opt-in): the next run may already be on the redrawing worker; the redraw then queues behind it. */fastNextRun?: boolean;
+    /** Called with the searching ComfyUI's address before the face search (face-refine-later.ts). */onSearch?: (origin: string) => void;
+    /** Asked before the first redraw; false skips the redraw ("card_busy"): another run holds the card. */beforeRedraw?: () => Promise<boolean> },
   sourceFile: string,
   contentType: "image/png" | "image/jpeg" | "image/webp",
   meta: { capabilityId?: string; width: number; height: number; hasAlpha?: boolean; seed?: number; faceRefine?: FaceRefineMode },
@@ -506,7 +524,7 @@ export async function withRefinedFaces<T>(
     const redrawer = head ? await findRefineWorker(deps.pool, deps.workspaceId, deps.preferredWorkerId, fetchImpl, light ? HEAD_LIGHT_NEED : HEAD_NEED) : worker;
     if (!worker || !redrawer) return { faceEyeRefine: { applied: false, reason: "no_worker" } };
     const base = workerBase(worker), redrawBase = workerBase(redrawer);
-    if (!(await isWorkerIdle(fetchImpl, base)) || (redrawBase !== base && !(await isWorkerIdle(fetchImpl, redrawBase)))) {
+    if (!(await isWorkerIdle(fetchImpl, base)) || (redrawBase !== base && !deps.fastNextRun && !(await isWorkerIdle(fetchImpl, redrawBase)))) {
       return { faceEyeRefine: { applied: false, reason: "worker_busy" } };
     }
 
@@ -518,6 +536,7 @@ export async function withRefinedFaces<T>(
     const detectName = `cf-eye-detect-${runTag}.png`;
     await uploadPng(fetchImpl, base, detectBuf, detectName);
 
+    deps.onSearch?.(worker.origin);
     const maskPng = await runSingleOutputGraph(
       fetchImpl,
       base,
@@ -541,6 +560,9 @@ export async function withRefinedFaces<T>(
 
     // Release SAM3 from VRAM/host memory before loading Qwen3-VL + H3 UNET (prevents HostBuffer slice errors).
     await freeWorkerModels(fetchImpl, base);
+    if (deps.beforeRedraw && !(await deps.beforeRedraw())) {
+      return { faceEyeRefine: { applied: false, facesDetected: allFaces.length, facesRefined: 0, reason: "card_busy" } };
+    }
 
     const overlays: Array<{ input: Buffer; left: number; top: number }> = [];
     const checks: Array<FaceRedrawCheck | HeadCheck> = [];

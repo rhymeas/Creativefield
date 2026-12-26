@@ -1,15 +1,24 @@
-import {readFile} from "node:fs/promises";
+import {readFile, stat} from "node:fs/promises";
 import {existsSync} from "node:fs";
 import path from "node:path";
 import type {FastifyInstance} from "fastify";
 import fastifyStatic from "@fastify/static";
 
+/** The public website, which also serves every article's films and pictures. */
+const WEBSITE="https://www.creativefield.app";
+
 /** Only trusted build assets are public. Disk media stays behind workspace authorization. */
-export async function serveTeamUi(app:FastifyInstance,root:string,nodeEditorOrigin?:string,frameOrigins:string[]=[]) {
+export async function serveTeamUi(app:FastifyInstance,root:string,nodeEditorOrigin?:string,frameOrigins:string[]=[],hosted=false) {
+  const htmlPath=path.join(root,"index.html");
+  let htmlCache:{mtimeMs:number;size:number;html:string}|undefined;
   const readHtml=async()=>{
-    const source=await readFile(path.join(root,"index.html"),"utf8");
+    const info=await stat(htmlPath);
+    if(htmlCache&&htmlCache.mtimeMs===info.mtimeMs&&htmlCache.size===info.size)return htmlCache.html;
+    const source=await readFile(htmlPath,"utf8");
     if(!/<head(?:\s[^>]*)?>/i.test(source))throw new Error("Team UI build has no head element");
-    return source.replace(/<head(?:\s[^>]*)?>/i,head=>`${head}<meta name="comfyfield-mode" content="team">`);
+    const html=source.replace(/<head(?:\s[^>]*)?>/i,head=>`${head}<meta name="comfyfield-mode" content="team">${hosted?'<meta name="creativefield-site" content="hosted">':""}`);
+    htmlCache={mtimeMs:info.mtimeMs,size:info.size,html};
+    return html;
   };
   // Fail fast for a wrong build directory, but do not retain its hashed entry names.
   // A later build replaces index.html while this API process may still have active jobs.
@@ -37,6 +46,10 @@ export async function serveTeamUi(app:FastifyInstance,root:string,nodeEditorOrig
   await app.register(fastifyStatic,{root:path.join(root,"reels"),prefix:"/reels/",decorateReply:false,redirect:false,index:false});
   // Example pictures for the tool cards (public/examples, listed in its index.json).
   await app.register(fastifyStatic,{root:path.join(root,"examples"),prefix:"/examples/",decorateReply:false,redirect:false,index:false});
+  /* The desktop app ships without the films and pictures of the website's articles (scripts/desktop-trim.mjs): opened
+     there, an article shows the website's copies. Nothing else in the app loads from the website. */
+  const online=!existsSync(path.join(root,"examples","journal"));
+  if(online)app.get("/examples/journal/*",async(request,reply)=>reply.redirect(WEBSITE+request.url.split("?")[0]));
   // Files the Guide offers for download (public/downloads: the storytelling skill, packed by scripts/narrative-engine/package.mjs).
   await app.register(fastifyStatic,{root:path.join(root,"downloads"),prefix:"/downloads/",decorateReply:false,redirect:false,index:false});
   /* Browsers ask for the icon at the site root, not under /assets. Without this every page load
@@ -58,7 +71,7 @@ export async function serveTeamUi(app:FastifyInstance,root:string,nodeEditorOrig
   app.get("/favicon.ico",favicon);
   app.get("/",async(_request,reply)=>{
     reply.header("Cache-Control","no-store")
-      .header("Content-Security-Policy",`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; frame-src ${["'self'",nodeEditorOrigin,...frameOrigins,"https://www.youtube.com"].filter(Boolean).join(" ")||"'none'"}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`);
+      .header("Content-Security-Policy",`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:${online?` ${WEBSITE}`:""}; media-src 'self' blob:${online?` ${WEBSITE}`:""}; connect-src 'self'; frame-src ${["'self'",nodeEditorOrigin,...frameOrigins,"https://www.youtube.com"].filter(Boolean).join(" ")||"'none'"}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`);
     let html:string;
     try{html=await readHtml();}
     catch{return reply.code(503).header("Retry-After","1").type("text/plain; charset=utf-8").send("ComfyField is rebuilding. Keep existing editor tabs open. Try loading this page again shortly.");}

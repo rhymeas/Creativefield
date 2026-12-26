@@ -43,12 +43,16 @@ export async function finishStill(deps:FinishDeps,run:FinishRun,last:Stored,file
     const toned=await withTonedStill(filename,last.contentType as ImageMetadata["contentType"],putter(deps,run)).catch(()=>undefined);
     if(toned){filename=await replaced(deps,run,last,toned.result,filename);last.metadata={...(last.metadata as object),stillTone:toned.tone};}
   }
-  if(run.id&&run.capability_id==="minimax-h3-refine-upscale"&&!(last.metadata as ImageMetadata).hasAlpha){
+  const preserveSource=o.stillTone==="preserve_source_detail";
+  if(run.id&&(preserveSource||run.capability_id==="minimax-h3-refine-upscale")&&!(last.metadata as ImageMetadata).hasAlpha){
     const src=(await deps.pool.query("SELECT a.storage_key FROM run_inputs i JOIN assets a ON a.id=i.asset_id AND a.workspace_id=i.workspace_id WHERE i.workspace_id=$1 AND i.run_id=$2 AND i.role='source_image'",[run.workspace_id,run.id]).catch(()=>({rows:[]}))).rows[0] as {storage_key?:string}|undefined;
     if(src?.storage_key){
-      const locked=await withUpscaleChromaLock(await deps.store.file(run.workspace_id,src.storage_key),filename,last.contentType as ImageMetadata["contentType"],putter(deps,run)).catch(()=>undefined);
+      const locked=await withUpscaleChromaLock(await deps.store.file(run.workspace_id,src.storage_key),filename,last.contentType as ImageMetadata["contentType"],putter(deps,run),preserveSource).catch(error=>{
+        if(preserveSource)throw error;
+        return undefined;
+      });
       if(locked){filename=await replaced(deps,run,last,locked.result,filename);last.metadata={...(last.metadata as object),upscaleChromaLock:locked.chromaLock};}
-    }
+    }else if(preserveSource)throw new Error("The original picture is missing. Choose the source again.");
   }
   if((last.metadata as ImageMetadata).hasAlpha&&/(cutout|bg-remove|rembg)/i.test(run.capability_id)){
     const defringed=await withDefringedCutout(filename,putter(deps,run)).catch(()=>undefined);

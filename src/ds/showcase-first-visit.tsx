@@ -1,7 +1,7 @@
 import {useState, type ReactNode} from "react";
 import {Github} from "lucide-react";
 import {CodeLine,EntryLoading,IconLink,SiteImage,SiteLoop,LinkButton,Meta,SegmentedTabs,Toolbar} from "./index";
-import {SiteBand,SiteCard,SiteCards,SiteHistory,SiteFooter,SiteHero,SiteNav,SitePage,SitePost,SitePosts,SiteSection} from "./Site";
+import {SiteBand,SiteCard,SiteCards,SiteHistory,SiteFooter,SiteHero,SiteNav,SitePage,SitePoints,SitePost,SitePosts,SiteSection} from "./Site";
 import {SiteArticle} from "./SiteArticle";
 import {WelcomeDialogDemo} from "./showcase-dialog-demos";
 import wordmark from "../assets/creativefield-wordmark.png";
@@ -30,14 +30,16 @@ export function FirstVisitDemos({Section}: {Section: SectionFrame}) {
 function SiteDemo() {
   const logo = <img src={wordmark} alt="CreativeField"/>;
   return <SitePage>
-    <SiteNav brand={logo} brandHref="#ds" links={[{label: "Product", href: "#ds"}, {label: "Workflows", href: "#ds"}]} end={<><IconLink label="GitHub" href="#ds"><Github size={16}/></IconLink><LinkButton variant="primary" href="#ds">Open studio</LinkButton></>}/>
-    <SiteHero video="/examples/landing/hero-reel.mp4" poster="/examples/landing/hero-reel.webp" title="Build your world." text="SiteHero: a real film loop inset from the edge, one regular-weight headline over a flat scrim." actions={<><LinkButton variant="primary" href="#ds">Primary</LinkButton><LinkButton variant="secondary" href="#ds">Secondary</LinkButton></>} caption="Where the footage comes from"/>
+    <SiteNav brand={logo} brandHref="#ds" links={[{label: "Product", href: "#ds"}, {label: "Download", href: "#ds", keep: true}]} end={<><IconLink label="GitHub" href="#ds"><Github size={16}/></IconLink><LinkButton variant="primary" href="#ds">Open studio</LinkButton></>}/>
+    <SiteHero video="/examples/landing/hero-reel.mp4" poster="/examples/landing/hero-reel.webp" title="Build your world." text="SiteHero: a real film loop inset from the edge, one regular-weight headline over a flat scrim." actions={<><LinkButton variant="primary" href="#ds">Primary</LinkButton><LinkButton variant="secondary" href="#ds">Secondary</LinkButton></>} facts="Version 1.0.0 · 400 MB" caption="Where the footage comes from"/>
     <SiteSection title="SiteSection, split" text="The title on the left, one short paragraph on the right. SiteCards alignActions keeps the buttons together even when descriptions wrap.">
       <SiteCards alignActions>
         <SiteCard media={<SiteLoop src="/examples/landing/workbench.mp4" poster="/examples/landing/workbench.webp"/>} title="A card with a loop" text="16:9 media, a title, two lines and one quiet action." action={<LinkButton variant="secondary" href="#ds">Open</LinkButton>}/>
         <SiteCard media={<SiteImage src="/examples/landing/jump.webp"/>} title="A card with a still" text="The picture zooms a little on hover." action={<LinkButton variant="secondary" href="#ds">Open</LinkButton>}/>
         <SiteCard media={<SiteImage src="/examples/landing/kip.webp"/>} title="Three per row" text="One column on a phone." action={<><LinkButton href="#ds">Installer</LinkButton><LinkButton href="#ds">Portable ZIP</LinkButton></>}/>
       </SiteCards>
+      <SitePoints numbered label="SitePoints, numbered" items={[{title: "Open the file", text: "Steps in order, one or two sentences each."}, {title: "Let it set itself up", text: "Words only, no picture."}, {title: "Choose what to make", text: "One column on a phone."}]}/>
+      <SitePoints items={[{title: "One way", text: "Two points stand in two columns.", action: <LinkButton href="#ds">Choose</LinkButton>}, {title: "Another way", text: "Each can end in one quiet action.", action: <LinkButton href="#ds">Choose</LinkButton>}]}/>
       <SiteHistory title="Previous versions">
         <SiteHistory title="v1.0.0" date="2026-12-01T12:00:00Z">
           <LinkButton href="#ds">Release notes</LinkButton><LinkButton href="#ds">Source ZIP</LinkButton>
@@ -45,6 +47,13 @@ function SiteDemo() {
       </SiteHistory>
     </SiteSection>
     <SiteBand image="/examples/landing/dusk.webp" eyebrow="SiteBand" title="A band over a still." text="The case on the left, links on the right." items={[{label: "A link", text: "One line about it.", href: "#ds"}, {label: "Another link", text: "One line about it.", href: "#ds"}]}><CodeLine>git clone https://example.com/repo.git</CodeLine></SiteBand>
+    <SiteSection eyebrow="SiteCard href" title="Stories." text="The whole card is the link. SiteLoop onHover plays while a mouse points at the card, or once a finger has scrolled it into view. feature gives one story the full row.">
+      <SiteCards>
+        <SiteCard feature href="#ds" kind="Canvas" media={<SiteLoop src="/examples/landing/workbench.mp4" poster="/examples/landing/workbench.webp"/>} title="One story with the full row" text="Its loop plays by itself."/>
+        <SiteCard href="#ds" kind="Image" media={<SiteLoop onHover src="/examples/landing/workbench.mp4" poster="/examples/landing/workbench.webp"/>} title="A story that plays on hover" text="A 4:3 picture, the kind, a title and two lines at most."/>
+        <SiteCard href="#ds" kind="Guide" media={<SiteImage src="/examples/landing/jump.webp"/>} title="A story with a still" text="Works without a loop."/>
+      </SiteCards>
+    </SiteSection>
     <SiteSection eyebrow="SitePosts" title="Posts and downloads." text="A picture, the kind, a title, three lines at most and one action.">
       <SitePosts>
         <SitePost thumb="/examples/features/relight.jpg" kind="Image workflow" title="A post" text="Two per row on a desktop, a small thumbnail on a phone." action={<LinkButton variant="secondary" href="#ds">Get the graph</LinkButton>}/>
@@ -57,11 +66,14 @@ function SiteDemo() {
 }
 
 function ArticleDemo() {
-  const j = "/examples/journal";
+  const j = "/examples/journal", film = `${j}/workspace-films/material-swap`;
   return <SitePage><SiteArticle kind="Work in progress" state="Work in progress" date="30 November 2026" title="SiteArticle: one reading column" lead="The header holds the kind, a state for unfinished work, the date, the title and the lead. Blocks follow."
     back={<LinkButton variant="ghost" href="#ds">Journal</LinkButton>}
     blocks={[
       {kind: "text", text: "A paragraph in the reading column, at --site-body in secondary grey."},
+      {kind: "figure", wide: true, src: `${film}.webp`, video: `${film}.mp4`, phone: {src: `${film}-phone.webp`, video: `${film}-phone.mp4`}, alt: "An armchair gets a new fabric", caption: "A silent film plays while you see it and has a pause button. A phone gets an upright version."},
+      {kind: "steps", items: [{title: "A step can show itself", text: "Three loops in a row, stacked on a phone.", media: {src: `${film}-1.webp`, video: `${film}-1.mp4`}}, {title: "One action each", text: "The loop shows only what the line says.", media: {src: `${film}-2.webp`, video: `${film}-2.mp4`}}, {title: "Then the result", text: "Close enough to judge.", media: {src: `${film}-3.webp`, video: `${film}-3.mp4`}}]},
+      {kind: "compare", wide: true, before: `${film}-before.webp`, after: `${film}-after.webp`, beforeLabel: "Before", afterLabel: "After, drag the grip"},
       {kind: "figure", wide: true, film: true, src: `${j}/workspace-films/canvas-workbench.webp`, video: `${j}/workspace-films/canvas-workbench.mp4`, alt: "A chair in three finishes", caption: "A film waits for Play, even under the pointer."},
       {kind: "facts", items: [{value: "19", label: "shots"}, {value: "49 s", label: "of film"}, {value: "−14 LUFS", label: "mix"}]},
       {kind: "heading", text: "A heading inside the article"},

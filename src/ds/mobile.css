@@ -110,6 +110,73 @@
   .ds-wsbar__tabs::-webkit-scrollbar { display: none; }
   .ds-wsbar__tab { flex: none; }
 
+  /* ── Workspace bar & Problem bar: when a problem is visible without the Jobs tray, drop it onto its own full-width row ── */
+  .ds-wsbar:has(.ds-problembar:not([data-empty]):not([data-collapsed])) {
+    flex-wrap: wrap;
+    row-gap: var(--space-2);
+    column-gap: var(--space-2);
+    padding-bottom: var(--space-2);
+  }
+  .ds-wsbar:not(:has(> .ds-wsbar__tabs)):has(.ds-problembar:not([data-empty]):not([data-collapsed])) {
+    justify-content: flex-end;
+    padding-top: var(--space-2);
+  }
+  .ds-wsbar:has(.ds-problembar:not([data-empty]):not([data-collapsed])) > .ds-wsbar__tabs {
+    flex: 1 1 0;
+    min-height: calc(var(--topbar-h) + var(--space-2));
+  }
+  .ds-wsbar:has(.ds-problembar:not([data-empty]):not([data-collapsed])) > .ds-wsbar__end {
+    display: contents;
+  }
+  .ds-wsbar:has(.ds-problembar:not([data-empty]):not([data-collapsed])) > .ds-wsbar__end > .ds-problembar:not([data-empty]):not([data-collapsed]) {
+    order: 2;
+    flex: 1 0 100%;
+  }
+  .ds-problembar:not([data-empty]):not([data-collapsed]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: var(--space-2);
+    width: 100%;
+    max-width: none;
+    margin-inline: 0;
+    padding: var(--space-2) var(--space-3);
+  }
+  .ds-problembar[data-collapsed]:not([data-empty]) {
+    display: inline-flex;
+    width: auto;
+    max-width: none;
+    margin-right: 0;
+    padding: 0;
+  }
+  .ds-problembar[data-empty] { display: none; }
+  .cf-team__main > .ds-problembar:not([data-empty]):not([data-collapsed]) {
+    width: auto;
+    margin-inline: var(--pad-page-x);
+  }
+  .cf-team__main > .ds-problembar[data-collapsed]:not([data-empty]) {
+    align-self: flex-end;
+    margin-inline: auto var(--pad-page-x);
+  }
+  .ds-problembar > .ds-problemslot { grid-column: 1; grid-row: 1; }
+  .ds-problembar > .ds-iconbtn { grid-column: 2; grid-row: 1; }
+  .ds-problembar > .ds-btn { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
+  .ds-problembar .ds-problemrow {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: var(--space-2);
+    row-gap: var(--space-2);
+    align-items: start;
+    padding-block: 0;
+  }
+  .ds-problembar .ds-problemrow:not([data-shown]) { display: none; }
+  .ds-problembar .ds-problemrow__icon { grid-column: 1; grid-row: 1; }
+  .ds-problembar .ds-problemrow__body { grid-column: 2; grid-row: 1; flex-wrap: wrap; gap: var(--space-1) var(--space-2); overflow: visible; }
+  .ds-problembar .ds-problemrow__title,
+  .ds-problembar .ds-problemrow__text { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+  .ds-problembar .ds-problemrow__ways { grid-column: 2; justify-self: start; display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-inline); }
+  .ds-problembar .ds-problemrow__actions { display: inline-flex; flex-wrap: wrap; gap: var(--gap-inline); }
+
   /* Grids: two columns at most; the size slider has nothing to choose on a phone, so it is not shown. */
   .ds-grid[class*="ds-density-cols-"]:not(.ds-density-cols-1) { --cols: 2; }
   .ds-density { display: none; }
@@ -183,6 +250,16 @@
   .ds-hero--stage { min-height: 300px; padding: var(--space-6) var(--pad-page-x) var(--space-5); justify-content: flex-end; }
   .ds-hero--stage .ds-hero__title { font-size: clamp(2.2rem, 10vw, 3rem); }
   .ds-hero__aside { width: 100%; margin-left: 0; }
+  /* Spotlight and compact heroes wrap cleanly on phones instead of clipping mid-word at desktop padding and scale. */
+  .ds-hero--spotlight { min-height: auto; padding: var(--space-4); }
+  .ds-hero.ds-hero--spotlight .ds-hero__copy { padding-top: 0; margin-top: 0; }
+  .ds-hero.ds-hero--spotlight .ds-hero__title { font-size: clamp(1.75rem, 8.5vw, 2.6rem); line-height: 1.04; white-space: normal; overflow: visible; text-overflow: clip; text-wrap: balance; }
+  .ds-hero.ds-hero--spotlight .ds-hero__text { font-size: var(--text-sm); line-height: var(--lh-sm); white-space: normal; overflow: visible; text-overflow: clip; text-wrap: balance; }
+  .ds-hero--spotlight.ds-hero--compact,
+  .ds-hero--stage.ds-hero--compact { min-height: auto; padding: var(--space-4); }
+  .ds-hero.ds-hero--compact .ds-hero__copy { padding-top: 0; margin-top: 0; gap: var(--space-1); max-width: none; min-width: 0; }
+  .ds-hero.ds-hero--compact .ds-hero__title { font-size: clamp(1.25rem, 6vw, 1.75rem); line-height: 1.08; white-space: normal; overflow: visible; text-overflow: clip; text-wrap: balance; }
+  .ds-hero.ds-hero--compact .ds-hero__text { font-size: var(--text-xs); line-height: var(--lh-xs); white-space: normal; overflow: visible; text-overflow: clip; text-wrap: balance; }
 
   /* ── Feed: a tight two-column mosaic, tiles keep their own shape, captions stay one small line ── */
   .ds-mosaic__grid { column-gap: var(--space-2); }
@@ -198,7 +275,7 @@
 
   /* ── Welcome: a sheet like every dialog; 16 px gutters, two picks a row, the note above the action ── */
   :root .ds-welcome { width: 100%; max-height: 92dvh; border-radius: var(--radius-2xl) var(--radius-2xl) 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); animation: ds-sheet-in var(--dur-med) var(--ease); }
-  :root .ds-welcome__stage { min-height: 240px; padding: var(--space-4) var(--pad-page-x); }
+  :root .ds-welcome__stage { min-height: 240px; padding: calc(var(--space-4) + 56px) var(--pad-page-x) var(--space-4); }
   :root .ds-welcome__logo { top: var(--space-4); left: var(--pad-page-x); height: 48px; }
   :root .ds-welcome__close { top: var(--space-4); right: var(--pad-page-x); width: 40px; }
   :root .ds-welcome__picks { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: var(--space-2) var(--pad-page-x) var(--space-4); }
@@ -223,19 +300,25 @@
   .ds-site .ds-sitenav__brand img { height: auto; width: min(32vw, 100%); }
   .ds-site .ds-sitehero { min-height: var(--site-hero-h); height: auto; display: flex; align-items: end; padding: var(--site-hero-pad); }
   .ds-site .ds-sitehero__words { position: relative; inset: auto; max-width: 100%; margin-top: auto; }
-  .ds-site .ds-sitenav { grid-template-columns: minmax(0, 1fr) auto; }
-  .ds-site .ds-sitenav__links { display: none; }
+  .ds-site .ds-sitenav { grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--space-1); }
+  .ds-site .ds-sitenav__link:not([data-keep]), .ds-site .ds-sitenav__end .ds-iconbtn { display: none; } /* GitHub is in the footer */
+  .ds-site .ds-sitenav__link { display: inline-flex; align-items: center; min-height: 44px; color: var(--text-primary); }
+  .ds-site .ds-sitepoints__row { grid-template-columns: 1fr; }
   .ds-site .ds-sitehero__caption { display: none; }
   .ds-site .ds-sitesection__head, .ds-site .ds-siteband__inner, .ds-site .ds-siteposts { grid-template-columns: 1fr; }
   .ds-site .ds-sitesection__head { gap: var(--space-4); }
   .ds-site .ds-sitesection__body { margin-top: 32px; }
   .ds-site .ds-sitecards { grid-template-columns: 1fr; row-gap: calc(40px * var(--ui-scale)); }
   .ds-site .ds-sitecards[data-align-actions] .ds-sitecard { display: flex; grid-row: auto; }
+  .ds-site .ds-sitecard[data-story="feature"] .ds-sitecard__link { display: flex; align-items: stretch; gap: var(--space-4); }
+  .ds-site .ds-sitecard[data-story="feature"] .ds-sitecard__media { aspect-ratio: 4 / 3; }
   .ds-site .ds-siteband__inner { min-height: 0; gap: 32px; }
   .ds-site .ds-sitepost { grid-template-columns: 112px minmax(0, 1fr); gap: var(--space-4); }
   .ds-site .ds-sitepost__title { font-size: var(--text-md); line-height: var(--lh-md); }
   .ds-site .ds-sitefooter__top { grid-template-columns: 1fr 1fr; }
   .ds-site .ds-sitefooter__brand { grid-column: 1 / -1; }
   .ds-site .ds-article { padding-top: 40px; --site-body: 16px; --site-h3: 22px; }
-  .ds-site .ds-article__figures[data-count="3"], .ds-site .ds-article__status { grid-template-columns: 1fr; }
+  .ds-site .ds-article__figures[data-count="3"], .ds-site .ds-article__status, .ds-site .ds-article__steps.ds-article__walk { grid-template-columns: 1fr; }
+  .ds-site .ds-article__walk { row-gap: calc(40px * var(--ui-scale)); }
+  .ds-site .ds-article__pause { width: 44px; height: 44px; }
 }

@@ -17,6 +17,25 @@ export function visibleItems<T extends Box&{id:string}>(items:readonly T[],rect:
   return items.filter(item=>keep.has(item.id)||meets(item,rect));
 }
 
+/** Progressive center-first slice for reload hydration: keeps `keep` items and the nearest items to `center`
+ *  up to `limit`, preserving original z-order (`items` order). Returns `items` unchanged when already within `limit`. */
+export function progressiveItems<T extends Box&{id:string}>(items:readonly T[],center:{x:number;y:number},limit:number,keep:ReadonlySet<string>=new Set()):T[]{
+  if(items.length<=limit)return items as T[];
+  const chosen=new Set<string>();
+  const rest:{id:string;dist:number}[]=[];
+  for(const item of items){
+    if(keep.has(item.id)){chosen.add(item.id);continue;}
+    const dx=item.x+item.w/2-center.x,dy=item.y+item.h/2-center.y;
+    rest.push({id:item.id,dist:dx*dx+dy*dy});
+  }
+  const room=Math.max(0,limit-chosen.size);
+  if(room>0){
+    rest.sort((a,b)=>a.dist-b.dist);
+    for(let i=0;i<Math.min(room,rest.length);i++)chosen.add(rest[i].id);
+  }
+  return items.filter(item=>chosen.has(item.id));
+}
+
 /** Whether a screen point is within `margin` px of a box (the material tray wakes only when a carried picture comes this close). */
 export function nearBox(box:{left:number;top:number;right:number;bottom:number},x:number,y:number,margin:number){
   const dx=Math.max(box.left-x,0,x-box.right),dy=Math.max(box.top-y,0,y-box.bottom);

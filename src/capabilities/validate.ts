@@ -80,7 +80,10 @@ export function validateCapability(bundle: CapabilityBundle): string[] {
     if (!item.id || ids.has(item.id)) errors.push(`Duplicate or empty input/control: ${item.id}`);
     ids.add(item.id);
     if (item.binding && (!bundle.template?.[item.binding.node] || !(item.binding.field in bundle.template[item.binding.node].inputs))) errors.push(`Invalid binding: ${item.id}`);
-    for (const also of (item as { alsoBindings?: Array<{ node: string; field: string }> }).alsoBindings ?? []) if (!bundle.template?.[also.node] || !(also.field in bundle.template[also.node].inputs)) errors.push(`Invalid binding: ${item.id}`);
+    for (const also of (item as { alsoBindings?: Array<{ node: string; field: string; pick?: Record<string, unknown> }> }).alsoBindings ?? []) {
+      if (!bundle.template?.[also.node] || !(also.field in bundle.template[also.node].inputs)) errors.push(`Invalid binding: ${item.id}`);
+      for (const picked of Object.values(also.pick ?? {})) if (Array.isArray(picked) && !bundle.template?.[String(picked[0])]) errors.push(`Invalid picked link: ${item.id}`);
+    }
   }
   for (const preset of m.presets) if (preset.thumb !== undefined && (typeof preset.thumb !== "string" || !preset.thumb.startsWith("/examples/") || preset.thumb.includes(".."))) errors.push(`Invalid preset picture: ${preset.id}`);
   if (m.credit && (!m.credit.name || !m.credit.url.startsWith("https://") || !m.credit.license || !m.credit.what)) errors.push("Invalid credit: name, https url, license and what are required");

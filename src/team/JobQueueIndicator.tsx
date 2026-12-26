@@ -4,6 +4,7 @@ import {assetUrl,SESSION_RENEWED,workspacePath,type Call,type Workspace} from ".
 import {modelName} from "../capabilities/model-names";
 import {runLabel,runWaitLabel} from "./state";
 import type {InstallJob} from "./InstallNotice";
+import {subscribeInstallJob} from "./InstallProgress";
 import {installStatus} from "./install-words";
 import {emptyJobQueue,monitorJobQueue,jobQueueTitle,type JobQueueSnapshot,type JobQueueRun} from "./job-queue";
 
@@ -14,12 +15,13 @@ function since(iso:string){
 }
 const INSTALL_ROW="install";
 
-/** The install job while it runs: checked every 10 s, every 2 s during a download, paused while the tab is hidden. */
+/** The install job while it runs: streamed over SSE, falling back to 10 s / 2 s visibility-aware polling on error. */
 function useRunningInstall(call:Call,workspaceId:string,authorized:boolean){
   const [job,setJob]=useState<InstallJob>();
   useEffect(()=>{
+    setJob(undefined);
     if(!authorized)return;
-    let live=true,timer:ReturnType<typeof setTimeout>|undefined;
+    let live=true,fallback=false,timer:ReturnType<typeof setTimeout>|undefined;
     const poll=async()=>{
       const next=document.visibilityState==="hidden"?undefined:await call<InstallJob|{state:"idle"}>(workspacePath(workspaceId,"install"),"GET").catch(()=>undefined);
       if(!live)return;
@@ -27,8 +29,12 @@ function useRunningInstall(call:Call,workspaceId:string,authorized:boolean){
       if(next)setJob(running);
       timer=setTimeout(()=>void poll(),running?2000:10_000);
     };
-    void poll();
-    return()=>{live=false;if(timer)clearTimeout(timer);};
+    const unsubscribe=subscribeInstallJob(
+      workspaceId,
+      next=>{if(!live)return;setJob(next.state==="installing"?next as InstallJob:undefined);},
+      ()=>{if(!live||fallback)return;fallback=true;void poll();},
+    );
+    return()=>{live=false;unsubscribe();if(timer)clearTimeout(timer);};
   },[call,workspaceId,authorized]);
   return job;
 }

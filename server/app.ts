@@ -1,4 +1,4 @@
-import type { FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyRequest } from "fastify";
 import { allowedWorkerOrigins, assertPublicHost, publicTryout } from "./public-host";
 import Fastify from "fastify";
 import cookie from "@fastify/cookie";
@@ -8,11 +8,16 @@ import { z, ZodError } from "zod";
 import type { ServerConfig } from "./config";
 import { HttpError, member, principal, ensureLocalUser, createGuest } from "./auth";
 import { sessionCookieName, sessionToken, useSessionCookieFor } from "./session-cookie";
-import { STATE_COOKIE, enabledProviders, sendEmailLink, replacePassword, type OAuthProvider, linkAccount, oauthUrl, passwordAuth, supabaseAuthConfig, verifySupabaseToken } from "./accounts";
+import { accountRoutes } from "./account-routes";
+import { accountMode } from "./native-accounts";
+import { setHelpImprove, telemetryRoutes } from "./telemetry";
+import { sharedGpuRoutes } from "./shared-gpu";
+import { clientAddress } from "./client-address";
+import { RateLimiter, guestRules, otherAuthRules } from "./rate-limit";
 import {accountUsageRoutes} from "./account-usage";
-import {historyEvent, profileRoutes} from "./account-profile";
+import {profileRoutes} from "./account-profile";
 import { CLOUD_KEY_HEADER, browserCloudKey, guestRouterKey, forgetBrowserCloudKey, plausibleCloudKey, rememberBrowserCloudKey } from "./cloud-keys";
-import { generateOpaqueToken, hashToken, hashPassword, verifyPassword, newId, encryptProviderSecret } from "./crypto";
+import { generateOpaqueToken, hashToken, hashPassword, verifyPassword, verifyPasswordEvenly, newId, encryptProviderSecret } from "./crypto";
 import { guardPool, queryWithRetry, transaction } from "./db";
 import { DiskStore } from "./storage";
 import { loadServerCatalogue, retireVideoPacksWithoutEngine } from "./catalogue";
@@ -84,9 +89,10 @@ import {keepTextRoutes} from "./keep-text";
 import {launchInstall, rememberRunning, savedInstall} from "./comfy-install";
 import {h3EditorRoutes} from "./h3-editor";
 import {h3EditorProxyRoutes} from "./h3-proxy";
+import {filmStudioInstallRoutes} from "./film-studio-install";
 import {CLOUD_KEY_REFUSED_REASON,cloudAccountFor} from "./cloud-account";
 import {ROUTER_MODELS} from '../src/capabilities/router-models';
-import {cloudReadiness} from "./cloud-readiness";
+import {cloudReadiness, missingCloudKeyReason} from "./cloud-readiness";
 import {chatgptImageRoutes} from './chatgpt-images';
 import {dreaminaImageRoutes} from './dreamina-images';
 import {startTurnTitles} from './turn-titles';
@@ -114,18 +120,21 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   const store = new DiskStore(config.storageRoot, config.maxUploadBytes);
   const retire=(bundles:CapabilityBundle[])=>dependencies.keepRetiredVideoModels?bundles:retireVideoPacksWithoutEngine(bundles);
   const catalogue = retire(dependencies.catalogue??await loadServerCatalogue());
+  const workerMonitor=new WorkerMonitor(pool,catalogue);
   const registry=dependencies.registry??productionDirectRegistry;
   await app.register(cookie);
   await app.register(multipart, { limits: { fileSize: config.maxUploadBytes, files: 1, fields: 4 } });
   await maskedMediaRoutes(app,pool,store);
   await maskCorrectionRoutes(app,pool,store);
-  app.setErrorHandler((error, _request, reply) => {
+  app.setErrorHandler((error, request, reply) => {
     if (error instanceof ZodError) return reply.code(400).send({ error: "Invalid request", fields: error.issues.map(i => i.path.join(".")) });
     if (error instanceof HttpError) return reply.code(error.statusCode).send({ error: error.message });
     const code = (error as { code?: string }).code;
     if (code === "23505") return reply.code(409).send({ error: "This record already exists" });
     if (code === "23503") return reply.code(404).send({ error: "Related workspace record was not found" });
     if (code?.startsWith("FST_")) return reply.code(400).send({ error: "Invalid or oversized request" });
+    /* The person reads a plain sentence; the cause goes to the log (route pattern only, no ids or query). */
+    console.error(`[api] ${request.method} ${request.routeOptions.url ?? "unknown route"} failed: ${(error as Error).stack ?? String(error)}`);
     return reply.code(500).send({ error: "The server could not complete this request" });
   });
   app.addHook("onRequest", async (request, reply) => {
@@ -152,20 +161,17 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   });
   app.get("/api/v1/health", async () => { await queryWithRetry(pool, "SELECT 1"); return { status: "ready", mode: "team", storage: "disk", database: "postgresql" }; });
 
-  const attempts = new Map<string, { count: number; until: number }>();
-  function throttle(ip: string) {
-    const now = Date.now();
-    for (const [key, value] of attempts) if (value.until < now) attempts.delete(key);
-    const item = attempts.get(ip) ?? { count: 0, until: now + 60000 };
-    if (++item.count > 15 || attempts.size > 2000) throw new HttpError(429, "Too many sign-in attempts; retry shortly");
-    attempts.set(ip, item);
-  }
+  /* Limits for sign-in and guests, and the hosted account routes (account-routes.ts). */
+  const limits = new RateLimiter();
+  const throttle = (request: FastifyRequest) => limits.take(otherAuthRules(clientAddress(request)));
   app.post("/api/v1/auth/login", async (request, reply) => {
-    throttle(request.ip);
+    /* A hosted guest site has its own sign-in with its own limits; this one belongs to the sign-in wall. */
+    if (config.guestPerBrowser) throw new HttpError(404, "Use the account sign-in on this site");
+    throttle(request);
     const input = z.object({ email, password: z.string().min(1).max(256) }).strict().parse(request.body);
     const result = await pool.query("SELECT id,email,password_hash FROM users WHERE email=$1", [input.email]);
     const user = result.rows[0];
-    if (!user || !await verifyPassword(input.password, user.password_hash)) throw new HttpError(401, "Email or password is incorrect");
+    if (!await verifyPasswordEvenly(input.password, user?.password_hash) || !user) throw new HttpError(401, "Email or password is incorrect");
     const token = generateOpaqueToken();
     await pool.query("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+($3 * interval '1 hour'))", [hashToken(token), user.id, config.sessionTtlHours]);
     reply.setCookie(sessionCookieName(), token, { path: "/", httpOnly: true, sameSite: "strict", secure: config.cookieSecure, maxAge: config.sessionTtlHours * 3600 });
@@ -187,7 +193,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
     }
     catch (error) {
       if (!(config.localSingleUser || config.guestPerBrowser) || !(error instanceof HttpError) || error.statusCode !== 401) throw error;
-      if (config.guestPerBrowser) throttle(request.ip);
+      if (config.guestPerBrowser) limits.take(guestRules(clientAddress(request)));
       const user = config.guestPerBrowser ? await createGuest(pool) : await ensureLocalUser(pool);
       const token = generateOpaqueToken();
       await pool.query("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+($3 * interval '1 hour'))", [hashToken(token), user.id, config.sessionTtlHours]);
@@ -197,72 +203,26 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   });
   /* Studio, Simple (chat) or Canvas (boards,) workspace: one preference per signed-in user, guests included. */
   /* Developer Mode: the node graph, workers and provider keys show only when it is on; read only in navigation. */
-  const preferences = async (userId: string): Promise<{ workspaceMode: "studio" | "simple" | "canvas"; developerMode: boolean }> => {
-    const row = (await pool.query("SELECT workspace_mode,developer_mode FROM users WHERE id=$1", [userId])).rows[0] as { workspace_mode?: "studio" | "simple" | "canvas"; developer_mode?: boolean } | undefined;
-    return { workspaceMode: row?.workspace_mode ?? "studio", developerMode: row?.developer_mode ?? false };
+  /* Fast next run (opt-in, user 2026-12-17): the next picture starts while the last one's faces are searched (face-refine-later.ts). */
+  const preferences = async (userId: string): Promise<{ workspaceMode: "studio" | "simple" | "canvas"; developerMode: boolean; fastNextRun: boolean; helpImprove: boolean }> => {
+    const row = (await pool.query("SELECT workspace_mode,developer_mode,fast_next_run,help_improve FROM users WHERE id=$1", [userId])).rows[0] as { workspace_mode?: "studio" | "simple" | "canvas"; developer_mode?: boolean; fast_next_run?: boolean; help_improve?: boolean } | undefined;
+    return { workspaceMode: row?.workspace_mode ?? "studio", developerMode: row?.developer_mode ?? false, fastNextRun: row?.fast_next_run ?? false, helpImprove: row?.help_improve ?? false };
   };
   app.patch("/api/v1/auth/me/preferences", async (request) => {
     const user = await principal(pool, request);
-    const input = z.object({ workspaceMode: z.enum(["studio", "simple", "canvas"]).optional(), developerMode: z.boolean().optional() }).strict()
-      .refine(value => value.workspaceMode !== undefined || value.developerMode !== undefined, "Nothing to change").parse(request.body);
-    await pool.query("UPDATE users SET workspace_mode=COALESCE($2,workspace_mode),developer_mode=COALESCE($3,developer_mode) WHERE id=$1", [user.id, input.workspaceMode ?? null, input.developerMode ?? null]);
+    const input = z.object({ workspaceMode: z.enum(["studio", "simple", "canvas"]).optional(), developerMode: z.boolean().optional(), fastNextRun: z.boolean().optional(), helpImprove: z.boolean().optional() }).strict()
+      .refine(value => Object.values(value).some(item => item !== undefined), "Nothing to change").parse(request.body);
+    await pool.query("UPDATE users SET workspace_mode=COALESCE($2,workspace_mode),developer_mode=COALESCE($3,developer_mode),fast_next_run=COALESCE($4,fast_next_run) WHERE id=$1", [user.id, input.workspaceMode ?? null, input.developerMode ?? null, input.fastNextRun ?? null]);
+    if (input.helpImprove !== undefined && config.localSingleUser) await setHelpImprove(pool, user.id, input.helpImprove);
     return preferences(user.id);
   });
-  /* Hosted accounts. The app only offers them when the server has Supabase settings. */
-  if (config.guestPerBrowser) {profileRoutes(app,pool);accountUsageRoutes(app,pool);}
-  const accountFacts = () => config.guestPerBrowser && supabaseAuthConfig() ? { accounts: true } : {};
-  const accountAuth = () => { const settings = config.guestPerBrowser ? supabaseAuthConfig() : undefined; if (!settings) throw new HttpError(404, "Accounts are not set up here"); return settings; };
-  const appOrigin = (_request?: FastifyRequest) => config.publicOrigin.replace(/\/+$/, "");
-  /* A redirect back here only counts in the browser that left from here: its state must match this cookie. */
-  function startRedirect(reply: FastifyReply, recovery = false) {
-    const state = generateOpaqueToken();
-    reply.setCookie(STATE_COOKIE, (recovery ? "reset." : "login.") + state, { path: "/api/v1/auth/account", httpOnly: true, sameSite: "lax", secure: config.cookieSecure, maxAge: 3 * 24 * 3600 });
-    return `${appOrigin()}/?cf_state=${encodeURIComponent(state)}`;
-  }
-  async function signInAccount(request: FastifyRequest, reply: FastifyReply, accessToken: string, newPassword?:string) {
-    const verified = await verifySupabaseToken(accountAuth(), accessToken);
-    const current = await principal(pool, request).catch(() => undefined);
-    if (newPassword) await replacePassword(accountAuth(),accessToken,newPassword);
-    const token = generateOpaqueToken();
-    const user = await transaction(pool,async client=>{
-      const linked = await linkAccount(client,current,verified);
-      const claimed = !current?.account && current?.id===linked.id;
-      if (newPassword || claimed) await client.query("DELETE FROM sessions WHERE user_id=$1",[linked.id]);
-      if (sessionToken(request)) await client.query("DELETE FROM sessions WHERE token_hash=$1",[hashToken(sessionToken(request)!)]);
-      await client.query("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+($3 * interval '1 hour'))",[hashToken(token),linked.id,config.sessionTtlHours]);
-      await historyEvent(client,linked.id,newPassword?"recovered":claimed?"linked":"signed_in");
-      return linked;
-    });
-    reply.setCookie(sessionCookieName(), token, { path: "/", httpOnly: true, sameSite: "lax", secure: config.cookieSecure, maxAge: config.sessionTtlHours * 3600 });
-    return { id: user.id, email: user.email, account: true };
-  }
-  app.post("/api/v1/auth/account", async (request, reply) => {
-    throttle(request.ip);
-    const input = z.object({ mode: z.enum(["signup", "signin"]), email, password: z.string().min(8).max(256) }).strict().parse(request.body);
-    const result = await passwordAuth(accountAuth(), input.mode, input.email, input.password, startRedirect(reply));
-    if (!result.accessToken) return { confirm: true };
-    return signInAccount(request, reply, result.accessToken);
-  });
-  app.get("/api/v1/auth/account/providers",async()=>{ accountAuth(); return {providers:enabledProviders()}; });
-  app.post("/api/v1/auth/account/link",async(request,reply)=>{
-    throttle(request.ip);
-    const input=z.object({mode:z.enum(["magic","recovery"]),email}).strict().parse(request.body);
-    await sendEmailLink(accountAuth(),input.mode,input.email,startRedirect(reply,input.mode==="recovery"));
-    return {confirm:true};
-  });
-  app.post("/api/v1/auth/account/token", async (request, reply) => {
-    throttle(request.ip);
-    const input = z.object({ accessToken: z.string().min(1).max(4096), state: z.string().min(1).max(128), newPassword:z.string().min(8).max(256).optional() }).strict().parse(request.body);
-    const expected = request.cookies[STATE_COOKIE];
-    if (!expected || expected !== (input.newPassword ? "reset." : "login.") + input.state) throw new HttpError(401, "This sign-in link was started in another browser. Sign in here again.");
-    reply.clearCookie(STATE_COOKIE, { path: "/api/v1/auth/account" });
-    return signInAccount(request, reply, input.accessToken, input.newPassword);
-  });
-  app.get("/api/v1/auth/account/oauth/:provider", async (request, reply) => {
-    const provider = (request.params as { provider: string }).provider;
-    if (!(enabledProviders() as readonly string[]).includes(provider)) throw new HttpError(404, "Unknown sign-in provider");
-    return reply.redirect(oauthUrl(accountAuth(), provider as OAuthProvider, startRedirect(reply)));
-  });
+  /* Hosted accounts (,): email and password here, Google or GitHub where configured. */
+  if (config.guestPerBrowser) { profileRoutes(app, pool, config, limits); accountUsageRoutes(app, pool); accountRoutes(app, pool, config, limits); }
+  /* Daily totals without people, and the opt-in of an installed app (telemetry.ts). */
+  telemetryRoutes(app, pool, config, limits);
+  /* Free renders on a rented graphics card, only where the operator set one up (shared-gpu.ts). */
+  sharedGpuRoutes(app, pool, config, catalogue);
+  const accountFacts = () => config.guestPerBrowser && accountMode() ? { accounts: true } : {};
   app.get("/api/v1/workspaces", async request => {
     const user = await principal(pool, request);
     return (await pool.query("SELECT w.id,w.name,m.role FROM workspaces w JOIN memberships m ON m.workspace_id=w.id WHERE m.user_id=$1 ORDER BY w.created_at", [user.id])).rows;
@@ -280,7 +240,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   app.get(`${base}/invitations`,async request=>{const {workspaceId}=workspaceParam.parse(request.params);await member(pool,request,workspaceId,"admin");return(await pool.query("SELECT id,email,role,expires_at,used_at FROM invitations WHERE workspace_id=$1 ORDER BY expires_at DESC LIMIT 100",[workspaceId])).rows;});
   app.delete(`${base}/invitations/:id`,async request=>{const {workspaceId,id}=idParam.parse(request.params);await member(pool,request,workspaceId,"admin");await pool.query("UPDATE invitations SET used_at=now() WHERE workspace_id=$1 AND id=$2 AND used_at IS NULL",[workspaceId,id]);return {revoked:true};});
   app.post("/api/v1/invitations/accept", async request => {
-    throttle(request.ip);
+    throttle(request);
     const input = z.object({ token: z.string().min(20).max(128), password }).strict().parse(request.body);
     return transaction(pool, async client => {
       const invite = (await client.query("SELECT * FROM invitations WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now() FOR UPDATE", [hashToken(input.token)])).rows[0];
@@ -334,7 +294,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
     if (input.kind === "cloud") {
       /* The cloud key is sent to this address, so it may only be Comfy Cloud itself. */
       if (origin !== "https://cloud.comfy.org" || input.apiPrefix !== "/api") throw new HttpError(400, "Comfy Cloud workers use https://cloud.comfy.org with the /api prefix");
-      if (!browserCloudKey(workspaceId) && (config.guestPerBrowser || !config.comfyCloudApiKey)) throw new HttpError(400, "Set COMFY_CLOUD_API_KEY or COMFY_CLOUD_API_KEY_FILE before adding a Comfy Cloud worker");
+      if (!browserCloudKey(workspaceId) && (config.guestPerBrowser || !config.comfyCloudApiKey)) throw new HttpError(400, missingCloudKeyReason());
     }
     return (await pool.query("INSERT INTO workers(id,workspace_id,name,origin,kind,api_prefix) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,name,origin,kind", [newId(),workspaceId,input.name,origin,input.kind,input.apiPrefix])).rows[0];
   });
@@ -366,6 +326,12 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
     const worker = (await pool.query("SELECT id,origin,kind,enabled,inventory FROM workers WHERE workspace_id=$1 AND id=$2", [workspaceId,id])).rows[0];
     if (!worker) throw new HttpError(404, "Worker not found");
     /* The remembered install wins unless a start script was configured on purpose. */
+    if(!dependencies.localComfyStarter){
+      try{
+        const state=await workerMonitor.open(worker);
+        if(state)return {state};
+      }catch{throw new HttpError(503,"Could not start the local ComfyUI installation.");}
+    }
     const remembered = managedLocalComfyFamily(worker.origin) !== "hyperflow" && !process.env.COMFYFIELD_COMFY_START_SCRIPT?.trim() && !process.env.COMFY_HOME?.trim() && !dependencies.localComfyStarter ? savedInstall(worker.origin) : undefined;
     if (remembered && worker.enabled && worker.kind === "local") {
       if (worker.inventory?.online === true) return { state: "already_online" };
@@ -569,6 +535,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   await keepTextRoutes(app,pool,store,config);
   await h3EditorRoutes(app,pool,store);
   await h3EditorProxyRoutes(app,pool,config.publicOrigin);
+  await filmStudioInstallRoutes(app,pool,config);
   app.post(`${base}/quit`, async request => {
     const { workspaceId } = workspaceParam.parse(request.params);
     await member(pool, request, workspaceId, "admin");
@@ -591,7 +558,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   };
   app.get("/comfy/:workspaceId",editorRedirect);
   app.get("/comfy/:workspaceId/*",editorRedirect);
-  if(config.serveUi)await serveTeamUi(app,config.uiRoot!,config.nodeEditorOrigin,config.frameOrigins);
-  return { app, store, catalogue, execution,directExecution,chatgptImages,dreaminaImages,storyboards,videoExtensions,posePreviews,audioProcessing,marketing,workerMonitor:new WorkerMonitor(pool,catalogue) };
+  if(config.serveUi)await serveTeamUi(app,config.uiRoot!,config.nodeEditorOrigin,config.frameOrigins,!!config.guestPerBrowser);
+  return { app, store, catalogue, execution,directExecution,chatgptImages,dreaminaImages,storyboards,videoExtensions,posePreviews,audioProcessing,marketing,workerMonitor };
 }
 

@@ -19,6 +19,8 @@ const httpsRepo = z.string().regex(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/, 
 export const TORCH_TARGETS = ["win32-nvidia", "linux-nvidia", "darwin-arm64"] as const;
 export type TorchTarget = typeof TORCH_TARGETS[number];
 
+const thirdParty = z.object({name: z.string().regex(/^[\w.-]+$/), repo: httpsRepo, commit}).strict();
+
 export const engineManifestSchema = z.object({
   schema: z.literal(1),
   /** Engine id, date based: a new id means a new runtime folder beside the old one. */
@@ -51,9 +53,19 @@ export const engineManifestSchema = z.object({
     folders: z.array(z.string().regex(/^[a-z0-9_]+$/)).optional(),
     everywhere: z.boolean().optional(),
   }).strict()).default([]),
+  /** The Film Studio's editor (H3 Editor by Igor LS, GPL-3.0) and the node packs its renders use. Fetched from their
+      own repositories at install time, never shipped; server/engine/film-studio-pack.ts puts CreativeField's additions
+      on the editor (scripts/h3-editor-cf/apply.py) and places everything beside the engine or a connected ComfyUI. */
+  filmStudio: z.object({
+    editor: thirdParty,
+    packs: z.array(thirdParty),
+    /** CreativeField's own packs (ownNodes) the editor's renders use. */
+    own: z.array(z.string()),
+  }).strict().optional(),
 }).strict().superRefine((value, context) => {
-  const names = [...value.nodes, ...value.ownNodes].map(node => node.name.toLowerCase());
+  const names = [...value.nodes, ...value.ownNodes, ...(value.filmStudio ? [value.filmStudio.editor, ...value.filmStudio.packs] : [])].map(node => node.name.toLowerCase());
   names.forEach((name, index) => { if (names.indexOf(name) !== index) context.addIssue({code: "custom", path: ["nodes", index, "name"], message: `Node pack ${name} is listed twice.`}); });
+  value.filmStudio?.own.forEach((name, index) => { if (!value.ownNodes.some(pack => pack.name === name)) context.addIssue({code: "custom", path: ["filmStudio", "own", index], message: `${name} is not one of CreativeField's own packs.`}); });
 });
 export type EngineManifest = z.infer<typeof engineManifestSchema>;
 
@@ -82,6 +94,8 @@ export const modelCatalogSchema = z.object({
     workflows: z.partialRecord(z.enum(LOCAL_TIERS), z.array(workflowId).min(1)),
     /** Offered as a choice at the first setup (server/engine/starter-packs.ts). */
     starter: z.boolean().optional(),
+    /** The choice that is offered first and picked until the person picks another. */
+    recommended: z.boolean().optional(),
     /** Packs downloaded before this one when it is chosen (Video brings Pictures: a clip starts from a picture). */
     with: z.array(z.string()).optional(),
   }).strict()).min(1),

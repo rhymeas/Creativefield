@@ -5,13 +5,17 @@
 import {bakeBestWords,bakePartMap} from "./part-bake";
 import {firstRealLevel} from "./part-level";
 import {partMaskSvg} from "./part-mask-draw";
+import {photoParts} from "./part-photo";
+import {photoMap} from "./part-photo-map";
+import {partMaskAt} from "./part-smooth";
 import {mapFromBlob,type PartMap} from "./part-map";
 import {recolorPartOklab} from "./oklab";
 import {buildAllowMask,edt2d,maskBounds,seamlessCompositePixels,seamlessEdgeParams,type CropEdges} from "./seamless-composite";
 import {makeSeamlessTile} from "./seamless-tile";
 
 export type PartWorkAsk=
-  {kind:"picture";key:string;edges:Float32Array;lab?:Float32Array}
+  |{kind:"photo";id:number;image:ImageBitmap}
+  |{kind:"picture";key:string;edges:Float32Array;lab?:Float32Array}
   |{kind:"guide";key:string;guide:Uint8ClampedArray}
   |{kind:"level";id:number;key:string;map:PartMap;list:number[];grid:number}
   |{kind:"mask";id:number;mapKey?:string;map:PartMap;part:number;grow:number;guideKey?:string}
@@ -37,6 +41,36 @@ function touchGuide(key:string|undefined){
 const scope=self as unknown as {onmessage:((event:MessageEvent<PartWorkAsk>)=>void)|null;postMessage:(message:PartWorkAnswer)=>void};
 scope.onmessage=event=>{
   const ask=event.data;
+  if(ask.kind==="photo"){
+    const {image,id}=ask;
+    try{
+      const {width,height}=image;
+      const ctx=new OffscreenCanvas(width,height).getContext("2d",{willReadFrequently:true})!;
+      ctx.drawImage(image,0,0);
+      const source=photoParts(ctx.getImageData(0,0,width,height).data,width,height);
+      if(!source){scope.postMessage({id});return;}
+      const map=photoMap(source);
+      (scope.postMessage as (message:PartWorkAnswer,transfer:Transferable[])=>void)(
+        {id,map},[map.bits.buffer,source.alpha.buffer,source.labels.buffer,...(source.openings?[source.openings.buffer]:[])]);
+    }catch{scope.postMessage({id,error:"Could not read the photo contour."});}
+    finally{image.close();}
+    return;
+  }
+  if(ask.kind==="mask"&&ask.map.photo){
+    // Canvas uses a luminance mask. Draw the same measured alpha as FotoField
+    // instead of enlarging an outline traced from the square analysis grid.
+    const {width,height}=ask.map.photo.source;
+    const canvas=new OffscreenCanvas(width,height);
+    const {rgba}=partMaskAt(ask.map,ask.part,width,height);
+    for(let i=0;i<rgba.length;i+=4){
+      rgba[i]=rgba[i+1]=rgba[i+2]=rgba[i+3];rgba[i+3]=255;
+    }
+    canvas.getContext("2d")!.putImageData(new ImageData(rgba,width,height),0,0);
+    void canvas.convertToBlob({type:"image/png"}).then(
+      mask=>scope.postMessage({id:ask.id,mask}),
+      ()=>scope.postMessage({id:ask.id,error:"Could not draw the photo contour."}));
+    return;
+  }
   if(ask.kind==="picture"){
     pictures.delete(ask.key);pictures.set(ask.key,{edges:ask.edges,lab:ask.lab});
     while(pictures.size>KEEP)pictures.delete(pictures.keys().next().value!);

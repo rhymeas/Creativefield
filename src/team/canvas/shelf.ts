@@ -24,3 +24,7 @@ export function trayAt(rects:readonly TrayRect[],x:number,y:number,kind:string|u
   return null;
 }
 const gap=(r:Rect,x:number,y:number)=>Math.hypot(Math.max(r.left-x,0,x-r.right),Math.max(r.top-y,0,y-r.bottom));
+
+/** The first-time tip about dropping materials needs two pictures to try it on. Until it really shows, the shelf keeps
+ *  the corner: a new board with one picture must not hide the materials. */
+export const dropTipShows=(unseen:boolean,canDrop:boolean,items:readonly {kind:string}[])=>unseen&&canDrop&&items.filter(item=>item.kind==="image").length>=2;

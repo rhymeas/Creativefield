@@ -1,4 +1,4 @@
-import {useState,type DragEvent,type ReactNode} from "react";
+import {useRef,useState,type DragEvent,type ReactNode} from "react";
 import {AudioLines,Box,Clapperboard,Footprints,Image as ImageIcon,LayoutPanelTop,Plus,Scissors,Sparkles,Video,WandSparkles} from "lucide-react";
 import {ASSET_DRAG,AnnotationEditor,Badge,CommandBar,Pill,PillMenu,Thumb,ThumbGrid,chooseDeviceFiles,ModelMark} from "../../ds";
 import type {ImageAnnotation} from "../../image/annotations";
@@ -84,6 +84,17 @@ export function IntentDock({
   generates?: boolean;
   placeholder?: string;
 }) {
+  const input=useRef<HTMLTextAreaElement|null>(null);
+  const mention=(index:number)=>{
+    const field=input.current;
+    const next=insertMention(value,referenceMention(index),field?.selectionStart,field?.selectionEnd);
+    onChange(next.text);
+    requestAnimationFrame(()=>{
+      if(!field?.isConnected||field.value!==next.text)return;
+      field.focus();
+      field.setSelectionRange(next.caret,next.caret);
+    });
+  };
   const [own, setOwn] = useState<IntentOverride>("auto");
   const [annotating, setAnnotating] = useState<string|null>(null);
   const several = !!references && !!onRemoveOne, open = references?.find(item => item.id === annotating);
@@ -95,7 +106,7 @@ export function IntentDock({
   const ready = known && available[target];
   const blocked = known && !available[target];
   const drop=(event:DragEvent)=>{const id=event.dataTransfer.getData(ASSET_DRAG);const file=event.dataTransfer.files[0];if(!id&&!file)return;event.preventDefault();event.stopPropagation();if(id)onReferenceAsset?.(id);else if(file)onReferenceFile?.(file);};
-  return <div onDragOver={event=>{if(event.dataTransfer.types.includes(ASSET_DRAG)||event.dataTransfer.types.includes("Files"))event.preventDefault();}} onDrop={drop}>
+  return <div onFocusCapture={event=>{if(event.target instanceof HTMLTextAreaElement&&event.target.closest('[role="search"]'))input.current=event.target;}} onDragOver={event=>{if(event.dataTransfer.types.includes(ASSET_DRAG)||event.dataTransfer.types.includes("Files"))event.preventDefault();}} onDrop={drop}>
   <CommandBar
     label="Describe the result"
     placeholder={placeholder}
@@ -113,7 +124,7 @@ export function IntentDock({
     paste={onReferenceFile}
     above={several&&references!.length?<div className="cf-intent-references"><ThumbGrid compact label="Pictures for this request">{references!.map((item,index)=><Thumb key={item.id} numbered src={item.src} badge={<Badge>{index+1}</Badge>}
         label={`${referenceMention(index)} · ${item.name}${item.boxes.length?` · ${item.boxes.length} note${item.boxes.length>1?"s":""}`:""}`}
-        onActivate={()=>onChange(insertMention(value,referenceMention(index)).text)} onAnnotate={onAnnotate&&(()=>setAnnotating(item.id))} onRemove={()=>onRemoveOne!(item.id)}/>)}</ThumbGrid></div>
+        onActivate={()=>mention(index)} onAnnotate={onAnnotate&&(()=>setAnnotating(item.id))} onRemove={()=>onRemoveOne!(item.id)}/>)}</ThumbGrid></div>
       :reference&&<div className="cf-intent-reference"><Thumb src={reference.src} label={reference.name} onRemove={onRemoveReference}/></div>}
     hint={referenceError||note||(blocked ? `No ready local workflow for ${intentLabel(target)}.` : undefined)}
   />

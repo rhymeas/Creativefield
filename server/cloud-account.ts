@@ -10,7 +10,7 @@
    browser session, which a key does not have, so `avatarUrl` stays absent. */
 
 import type {Pool} from "pg";
-import {CLOUD_KEY_REASON,CLOUD_PLAN_BLOCKED_REASON} from "./cloud-readiness";
+import {CLOUD_PLAN_BLOCKED_REASON,missingCloudKeyReason} from "./cloud-readiness";
 import {hashToken} from "./crypto";
 
 /** A person's own Comfy Cloud account, as the app shows it beside the local one. */
@@ -132,7 +132,7 @@ async function readFacts(cacheKey: string, origin: string, key: string): Promise
 export async function cloudAccountFor(pool: Pool, workspaceId: string, key?: string): Promise<CloudAccount> {
   const worker = (await pool.query("SELECT origin,inventory FROM workers WHERE workspace_id=$1 AND kind='cloud' AND enabled=true ORDER BY id LIMIT 1", [workspaceId])).rows[0];
   if (!worker) return {connected: false};
-  if (!key) return {connected: false, reason: CLOUD_KEY_REASON};
+  if (!key) return {connected: false, reason: missingCloudKeyReason()};
   let origin: string;
   try { origin = new URL(worker.origin).origin; } catch { return {connected: false}; }
   const facts = await readFacts(`${accountApi()}\u0000${origin}\u0000${hashToken(key)}`, origin, key);

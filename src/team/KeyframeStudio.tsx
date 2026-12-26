@@ -3,7 +3,7 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {Dialog,GenerateButton,IconButton,InlineSelect,LabeledRow,MediaPickerDialog,Meta,Notice,Panel,PromptField,UploadSlot} from '../ds';
 import type {CapabilityManifestV2} from '../capabilities/types';
 import {routeTask} from '../capabilities/tasks';
-import {ApiError,assetUrl,composerAssets,mergeAssets,workspacePath,type Asset,type AssetPage,type Call,type Project,type User,type Worker,type Workspace} from './api';
+import {ApiError,assetUrl,composerAssets,mergeAssets,uploadAsset,workspacePath,type Asset,type AssetPage,type Call,type Project,type User,type Worker,type Workspace} from './api';
 import {defaultDraft,h3GeneratedAudio,workerReadiness} from './state';
 import {planKeyframeSegments,qualifyKeyframeTiming,keyframePositions,keyframeInsertPositions,insertKeyframe,moveKeyframeImage,fitKeyframesToModel,removeKeyframe,type Keyframe} from './keyframe-plan';
 import {definitiveKeyframeRejection,keyframeSteps,uncertainKeyframeCreation} from './keyframe-submission';
@@ -104,7 +104,7 @@ export function KeyframeStudio({workspace,project,user,catalogue,workers,call,au
    setFrames(old=>old.map((frame,i)=>i===index?{...frame,assetId:id}:frame));setPicker(open=>open===index?null:open);setError('');
   }catch(e){if(selectionEpoch.current[index]===epoch)setError((e as Error).message);}
  }
- async function upload(index:number,file:File|null){if(!file){void choose(index,'');return;}const epoch=selectionEpoch.current[index]=(selectionEpoch.current[index]??0)+1;setBusy('upload');try{const form=new FormData();form.append('file',file);const asset=await call<Asset>(workspacePath(workspace.id,`assets?projectId=${project.id}`),'POST',form);setAssets(old=>[asset,...old.filter(a=>a.id!==asset.id)]);if(selectionEpoch.current[index]===epoch)await choose(index,asset.id,asset);onChanged();}catch(e){if(selectionEpoch.current[index]===epoch)setError((e as Error).message);}finally{setBusy('');}}
+ async function upload(index:number,file:File|null){if(!file){void choose(index,'');return;}const epoch=selectionEpoch.current[index]=(selectionEpoch.current[index]??0)+1;setBusy('upload');try{const asset=await uploadAsset(call,workspace.id,project.id,file);setAssets(old=>[asset,...old.filter(a=>a.id!==asset.id)]);if(selectionEpoch.current[index]===epoch)await choose(index,asset.id,asset);onChanged();}catch(e){if(selectionEpoch.current[index]===epoch)setError((e as Error).message);}finally{setBusy('');}}
  async function moreAssets(){if(!assetCursor||busy)return;setBusy('library');setLibraryError('');try{const page=await call<AssetPage>(workspacePath(workspace.id,`assets?projectId=${encodeURIComponent(project.id)}&cursor=${encodeURIComponent(assetCursor)}`));setAssets(old=>mergeAssets(old,page.items));setAssetCursor(page.nextCursor);}catch(e){setLibraryError((e as Error).message);}finally{setBusy('');}}
  function changeModel(id:string){if(models.some(m=>m.id===id))setModelId(id);}
  async function send(p:Pending){await call(workspacePath(workspace.id,`storyboards/${p.board.id}/renders`),'POST',p.request);setBoard(p.board);setPending(null);try{sessionStorage.removeItem(`${storageKey}:pending`);}catch{}setVersion(v=>v+1);onChanged();}

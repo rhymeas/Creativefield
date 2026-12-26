@@ -1,0 +1,8 @@
+# This reviewed graph is verified by its raw SHA-256. Keep checkout bytes
+# identical to the LF Git blob on Windows so worktree creation cannot invalidate
+# the pinned-template evidence.
+pipelines/motion/wan-animate2-distilled/template.api.json text eol=lf
+# Vitest cannot import this shebang script after a Windows CRLF checkout.
+scripts/worker-supervisor.mjs text eol=lf
+# Windows reads a batch file with jump labels reliably only with CRLF; GitHub's ZIP follows this line.
+*.bat text eol=crlf

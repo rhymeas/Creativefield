@@ -3,7 +3,7 @@ import {join} from "node:path";
 import {refresh} from "./refresh.mjs";
 import {tmpRoot} from "../../server/paths";
 import {gaps,inventory} from "./catalogue";
-import {readGuides,registry,indexFile,films,files} from "./edition.mjs";
+import {readGuides,registry,indexFile,films,files,isStudio} from "./edition.mjs";
 
 const prepare=process.argv.includes("--prepare");
 const guides=readGuides(),features=inventory(),missing=gaps(features,guides);
@@ -16,8 +16,7 @@ if(missing.length){
     const slug=key.toLowerCase().replace(/[^a-z0-9-]+/g,"-");
     const file=join(dir,slug+".json");
     if(!existsSync(file))writeFileSync(file,JSON.stringify({slug,covers:[key],order:guides.length+1,area:key.split(".")[0],
-      title:label,lead:"",date:"",action:"",example:"",check:"",alt:"",
-      shots:Array.from({length:4},()=>({src:"",at:0,line:""}))},null,2)+"\n",{flag:"wx"});
+      title:label,lead:"",date:"",steps:Array.from({length:3},()=>({title:"",text:""})),check:"",example:"",alt:""},null,2)+"\n",{flag:"wx"});
     console.error("Topic brief",file);
   }
   throw Error("Add the feature to its guide or complete the brief. Run npm run journal:prepare before release.");
@@ -45,6 +44,13 @@ for(const film of all){
   const matches=JOURNAL.filter(post=>post.slug===film.slug);
   const post=matches[0];
   const [video,poster,thumb]=files(film).map((s:string)=>s.slice("public".length));
+  if(isStudio(film)){
+    const shown=new Set((post?.blocks??[]).flatMap(b=>b.kind==="figure"?[b.src,b.video,b.phone?.src,b.phone?.video]:
+      b.kind==="steps"?b.items.flatMap(i=>[i.media?.src,i.media?.video]):b.kind==="compare"?[b.before,b.after]:[]));
+    const lost=files(film).map((s:string)=>s.slice("public".length)).filter((s:string)=>s!==thumb&&!shown.has(s));
+    if(matches.length!==1||post.thumb!==thumb||lost.length)throw Error("Incomplete article: "+film.slug+" "+lost);
+    continue;
+  }
   if(matches.length!==1||post.thumb!==thumb||!post.blocks.some(b=>b.kind==="figure"&&b.video===video&&b.src===poster&&b.film&&b.alt&&b.caption)
     ||post.blocks.filter(b=>b.kind==="text").length<3)throw Error("Incomplete article or player: "+film.slug);
 }

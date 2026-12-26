@@ -18,13 +18,21 @@ export function AngleBatchPanel({manifest,draft,workspace,project,userId,workerI
   useEffect(()=>()=>onSubmittingCount?.(0),[onSubmittingCount]);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;onBusy(false);};},[]);
   const ids=Object.values(batch?.runIds??{}),effective=new Map(known.map(run=>[run.id,run]));for(const run of runs)effective.set(run.id,run);
+  const effectiveRef=useRef(effective);effectiveRef.current=effective;
   useEffect(()=>{let current=true;const missing=ids.filter(id=>!runs.some(run=>run.id===id));if(missing.length)void Promise.all(missing.map(id=>call<Run>(workspacePath(workspace.id,`runs/${id}`)))).then(rows=>{if(current)setKnown(old=>[...old.filter(r=>!rows.some(n=>n.id===r.id)),...rows]);}).catch(e=>{if(current)setError((e as Error).message);});return()=>{current=false;};},[batch?.id,ids.join(","),workspace.id,project.id,call]);
   const active=ids.some(id=>{const run=effective.get(id);return !run||activeRun(run.state);});
   useEffect(()=>{
     if(!active||!ids.length)return;
-    let current=true;
+    let current=true,inFlight=false;
     const timer=window.setInterval(()=>{
-      void Promise.all(ids.map(id=>call<Run>(workspacePath(workspace.id,`runs/${id}`)))).then(rows=>{if(current)setKnown(rows);}).catch(error=>{if(current)setError((error as Error).message);});
+      if(inFlight||document.visibilityState==="hidden")return;
+      const pollIds=ids.filter(id=>{const run=effectiveRef.current.get(id);return !run||activeRun(run.state);});
+      if(!pollIds.length)return;
+      inFlight=true;
+      void Promise.all(pollIds.map(id=>call<Run>(workspacePath(workspace.id,`runs/${id}`))))
+        .then(rows=>{if(current)setKnown(old=>[...old.filter(r=>!rows.some(n=>n.id===r.id)),...rows]);})
+        .catch(error=>{if(current)setError((error as Error).message);})
+        .finally(()=>{inFlight=false;});
     },2500);
     return()=>{current=false;window.clearInterval(timer);};
   },[active,ids.join(","),workspace.id,project.id,call]);

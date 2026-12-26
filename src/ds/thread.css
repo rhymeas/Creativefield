@@ -78,3 +78,26 @@
 .ds-thread .ds-commandbar__go > :is(button, .ds-generate-wrap) { min-width: calc(120px * var(--ui-scale)); min-height: calc(80px * var(--ui-scale)); border-radius: var(--radius-lg); }
 .ds-thread__start > .ds-hero { text-align: center; }
 .ds-thread__start > .ds-hero .ds-hero__copy { align-items: center; margin-inline: auto; }
+
+/* Keep the project list scrollable above the conversation on a narrow screen. */
+@media (max-width: 900px) {
+  .ds-thread-layout:has(.ds-thread) { flex-direction: column; min-width: 0; }
+  .ds-thread-layout:has(.ds-thread) .ds-thread-layout__side {
+    width: auto;
+    max-height: 22dvh;
+    margin: var(--space-2) var(--space-3) 0;
+    padding: var(--space-3);
+  }
+  .ds-thread-layout:has(.ds-thread) .ds-thread-layout__main { padding-inline: var(--space-3); padding-bottom: calc(var(--site-nav-h) + env(safe-area-inset-bottom)); }
+  .ds-thread-turn:has(.ds-mosaic__cell:only-child) { display: flex; gap: var(--gap-block); }
+  .ds-thread-turn:has(.ds-mosaic__cell:only-child) > .ds-thread-turn__result { order: -1; }
+  .ds-thread-turn { padding: var(--space-3); }
+  .ds-thread-turn__result { grid-template-columns: minmax(0, 1fr); }
+  .ds-thread__input { position: static; }
+  .ds-thread__input > * { min-width: 0; }
+  .ds-thread__examples .ds-mosaic__cell { width: 30%; }
+  .ds-thread .ds-commandbar { padding: var(--space-3); }
+  .ds-thread .ds-commandbar__main { flex-basis: 100%; }
+  .ds-thread .ds-commandbar__go { margin-left: auto; }
+  .ds-thread .ds-commandbar__go > :is(button, .ds-generate-wrap) { min-height: var(--pill-h); }
+}

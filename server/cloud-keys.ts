@@ -58,3 +58,14 @@ export function guestRouterKey(workspaceId: string | undefined): string | undefi
 export function cloudKeyFor(workspaceId: string | undefined): string | undefined {
   return browserCloudKey(workspaceId) ?? (guestsOnly() ? undefined : comfyCloudKey());
 }
+
+/** What a person reads when this server has no Comfy Cloud key to send the run with. */
+export const CLOUD_KEY_REASON = "Comfy Cloud needs its key on this server. Set COMFY_CLOUD_API_KEY or COMFY_CLOUD_API_KEY_FILE.";
+
+/** What a hosted visitor reads when they have not signed in with their own Comfy Cloud key yet. */
+export const CLOUD_GUEST_KEY_REASON = "Sign in with your Comfy API key in this browser to render on Comfy Cloud.";
+
+/** Picks the visitor-facing message on hosted try-outs and the server-admin message everywhere else. */
+export function missingCloudKeyReason(): string {
+  return guestsOnly() ? CLOUD_GUEST_KEY_REASON : CLOUD_KEY_REASON;
+}

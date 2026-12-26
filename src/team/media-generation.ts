@@ -8,12 +8,29 @@
  *  so the details never come back empty. */
 import type {MediaGenerationInfo} from "../ds";
 import {assetUrl,workspacePath,type Asset,type Call,type Catalogue,type Run,type Worker} from "./api";
+import {generationOf,upscaleModelName} from "./feed-facts";
 import {feedMode} from "./media-feed";
 import {runFacts} from "./run-facts";
 import {isCloudWorker} from "./workspace-drafts";
 
 type AssetWithRun=Asset&{producer_run_id?:string|null};
 const num=(value:unknown)=>typeof value==="number"&&Number.isFinite(value)&&value>0?value:undefined;
+
+/** The extra facts a file carries when it is the result of an upscale pass. */
+export function upscaleFactsFor(asset:Asset|undefined,titles:Record<string,string>,generation=generationOf(asset)){
+  const up=generation?.upscale??generation?.upscaled;
+  if(!up?.scale)return [];
+  const model=upscaleModelName(up.capabilityId,titles);
+  return [{label:"Upscale",value:`×${up.scale}${up.seconds?` · ${up.seconds} s`:""}${generation?.upscale?"":" available"}`},...(model?[{label:"Upscale model",value:model}]:[])];
+}
+/** A run's input files as tiles, without the mask an automatic edit made for itself. */
+export function visibleRunInputs(workspaceId:string,run:Run){
+  const review=run.invocation?.maskReviewSnapshot;
+  const hiddenId=review?.mode==="automatic_edit"?review.maskAssetId:undefined;
+  return Object.entries(run.invocation?.inputs??{})
+    .filter(([,id])=>typeof id==="string"&&id&&id!==hiddenId)
+    .map(([port,id])=>({src:assetUrl(workspaceId,id),label:port.replaceAll("_"," "),video:/video|clip/i.test(port)}));
+}
 
 /** Where a file without a run came from, in the person's words. */
 export function fileOrigin(asset:Pick<Asset,"parent_id"|"metadata"|"media_type">):string{
@@ -40,9 +57,9 @@ export function fileFacts(asset:Pick<Asset,"metadata"|"bytes"|"created_at"|"medi
 /** The run that made a file, or the run that made the file it was copied from (a crop, an editor save, a resized copy;
  *  up to three steps back). User 2026-12-07: a New view result opened in the full view showed only "Made from another
  *  file", not even its model, because the copy has no run of its own. */
-async function producerRun(asset:AssetWithRun,workspaceId:string,call:Call,depth=0):Promise<{run:Run;from:string}|undefined>{
+async function producerRun(asset:AssetWithRun,workspaceId:string,call:Call,depth=0,hint?:string):Promise<{run:Run;from:string}|undefined>{
   const generated=(asset.metadata?.generatedBy??asset.metadata?.generation) as {producerRunId?:unknown;runId?:unknown}|undefined;
-  const runId=asset.producer_run_id??generated?.producerRunId??generated?.runId;
+  const runId=asset.producer_run_id??hint??generated?.producerRunId??generated?.runId;
   const run=typeof runId==="string"?await call<Run>(workspacePath(workspaceId,`runs/${encodeURIComponent(runId)}`)).catch(()=>undefined):undefined;
   if(run&&run.output_ids.includes(asset.id))return {run,from:asset.id};
   if(!asset.parent_id||depth>=3)return undefined;
@@ -50,12 +67,24 @@ async function producerRun(asset:AssetWithRun,workspaceId:string,call:Call,depth
   return parent?producerRun(parent,workspaceId,call,depth+1):undefined;
 }
 
+/** List rows can omit producer_run_id. Only reuse a row when it supplies a producer or a run hint. */
+export async function lookupMedia(call:Call,workspaceId:string,assetId:string,known?:AssetWithRun,hint?:string){
+  const row=known?.id===assetId?known:undefined;
+  const asset=row&&(hint||row.producer_run_id!==undefined)?row:
+    await call<AssetWithRun>(workspacePath(workspaceId,`assets/${encodeURIComponent(assetId)}`)).catch(error=>{
+      if(row)return row;
+      throw error;
+    });
+  const found=await producerRun(asset,workspaceId,call,0,hint);
+  return {asset,found};
+}
+
 export function mediaGeneration({workspaceId,assetId,call,catalogue,workers,recreate}:{workspaceId:string;assetId:string;call:Call;catalogue:Catalogue;workers:Worker[];
   recreate?:(run:Run)=>(()=>Promise<void>|void)|undefined}):()=>Promise<MediaGenerationInfo>{
   return async()=>{
-    const asset=await call<AssetWithRun>(workspacePath(workspaceId,`assets/${encodeURIComponent(assetId)}`));
-    const own=fileFacts(asset),date=new Date(asset.created_at).toLocaleString();
-    const found=await producerRun(asset,workspaceId,call);
+    const {asset,found}=await lookupMedia(call,workspaceId,assetId);
+    const titles=Object.fromEntries(catalogue.map(item=>[item.id,item.title]));
+    const own=[...fileFacts(asset),...upscaleFactsFor(asset,titles)],date=new Date(asset.created_at).toLocaleString();
     if(!found)return {mode:fileOrigin(asset),facts:own,date};
     const {run}=found;
     // Native routes (Dreamina) have no catalogue entry; their run detail names the model.
@@ -65,8 +94,7 @@ export function mediaGeneration({workspaceId,assetId,call,catalogue,workers,recr
     // The shared fact list (run-facts.ts); the viewer shows the model separately, so it is dropped here.
     const facts=runFacts(run,{model,cloud:!!workers.find(worker=>worker.id===run.worker_id&&isCloudWorker(worker))}).slice(1);
     const known=new Set(facts.map(fact=>fact.label));
-    const inputs=Object.entries(run.invocation?.inputs??{}).filter((entry):entry is [string,string]=>typeof entry[1]==="string"&&!!entry[1])
-      .map(([port,id])=>({src:assetUrl(workspaceId,id),label:port.replaceAll("_"," "),video:/video|clip/i.test(port)}));
+    const inputs=visibleRunInputs(workspaceId,run);
     return {model,mode:found.from===assetId?manifest?feedMode(manifest):undefined:fileOrigin(asset),prompt:typeof controls.prompt==="string"?controls.prompt:undefined,
       facts:[...facts,...own.filter(fact=>!known.has(fact.label))],inputs,date:new Date(run.created_at).toLocaleString(),recreate:recreate?.(run)};
   };

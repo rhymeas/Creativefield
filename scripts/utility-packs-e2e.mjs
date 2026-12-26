@@ -173,8 +173,10 @@ async function main() {
   const projects = await call("GET", `${base}/projects`);
   const project = projects[0]?.id ?? (await call("POST", `${base}/projects`, { name: "Utility packs E2E" })).id;
   /* These packs have a local route only: never fall back to a cloud worker, which the server refuses and which would cost credits. */
-  const worker = (await call("GET", `${base}/workers`)).find((item) => item.enabled && item.kind === "local");
-  if (!worker) throw new Error("no enabled local worker");
+  /* COMFYFIELD_E2E_WORKER picks a worker by name (the packs' models may live on one ComfyUI only). */
+  const workerName = process.env.COMFYFIELD_E2E_WORKER;
+  const worker = (await call("GET", `${base}/workers`)).find((item) => item.enabled && item.kind === "local" && (!workerName || item.name === workerName));
+  if (!worker) throw new Error(workerName ? `no enabled local worker named ${workerName}` : "no enabled local worker");
   const catalogue = await call("GET", `${base}/catalogue`);
   const results = [];
   for (const id of ids) {

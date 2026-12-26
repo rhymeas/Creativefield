@@ -3,7 +3,7 @@ import {annotationStorageKey,imageAnnotationsSchema} from "../image/annotations"
 import {StartScreen} from "./StartScreen";
 import {GettingStarted} from "./GettingStarted";
 import {Welcome} from "./Welcome";
-import {InstallProgress} from "./InstallProgress";
+import {ToolInstallSlot} from "./ToolInstall";
 import {CloudSignIn,reopenCloudSignIn,type CloudAccountFacts} from "./CloudSignIn";
 import {AccountDialog} from "./AccountDialog";
 import {CloudRunDialog,type CloudRunDialogKind} from "./CloudRunDialog";
@@ -14,7 +14,7 @@ import {useCallback,useEffect,useRef,useState,type ReactNode} from "react";
 import {beginReferenceEdit} from "./reference-return";
 import {dropRoute} from "./canvas/material-drop";
 import {usePhone,IconButton,IconLink,PillMenu,type NavItem,Panel,Reveal,AmbientReelProvider,MediaEditProvider,type MediaEditSource,type MediaToolSet,ScrollFades,useDensity,Button,EmptyState,Page,ProblemBar,Dialog,Notice,TopBar,WorkspaceBar,LinkButton,HoverPreview} from "../ds";
-import {storeCloudKey,assetUrl,composerAssets,composerResultAssets,mergeAssets,postRun,workspacePath,type Asset,type Call,type Run,type User,type Workspace,type Project,type Worker,type Catalogue,type CharacterRecord} from "./api";
+import {storeCloudKey,assetUrl,composerAssets,composerResultAssets,mergeAssets,postRun,uploadAsset,workspacePath,type Asset,type Call,type Run,type User,type Workspace,type Project,type Worker,type Catalogue,type CharacterRecord} from "./api";
 import {mediaPlace} from "./media-place";
 import {TeamComposer} from "./TeamComposer";
 import {VIDEO_REFRAME_HASH,VIDEO_REFRAME_ID} from "../capabilities/video-reframe";
@@ -26,7 +26,7 @@ import {imageEntryTool,mediumMenus} from "./tool-menus";
 import {UpdateAlert} from "./UpdateAlert";
 import {JobQueueIndicator} from "./JobQueueIndicator";
 import {TeamChoice} from "./TeamChoice";
-import {bestWorkerReadiness,defaultDraft,draftKey,restoreDraft,refreshWorkerInventory,workerReadiness} from "./state";
+import {pictureSize,imageUpscaleActions,upscaleRunBodies} from "./picture-upscale";import {bestWorkerReadiness,defaultDraft,draftKey,restoreDraft,refreshWorkerInventory,workerReadiness} from "./state";
 import {plainProblem} from "./problems";
 import {audienceOf} from "./audience";
 import type {Readiness} from "../capabilities/types";
@@ -64,7 +64,7 @@ import {CLOUD_REPLACE_MODELS,carryCreateDraft,imageDraftForTab,imageModelsForTab
 import {VIDEO_MENU_ICONS,importedHint,isImageCapability,isImported,menuTitle,sectionOf,videoWorkflowFromHash} from "./workspace-menu";
 import {catalogueTitles} from "./job-queue";
 import {ToolHero,type HeroKind} from "./heroes";
-import {ProductionContent} from "./ProductionWorkspace";
+import {ProductionContent} from "./ProductionWorkspace"; import {AppOnly,appOnlyTool} from "./RunHere";
 import logo from "../assets/creativefield-logo-trim.png";
 import {RecreateMediaProvider,RecreateProvider,RescueProvider,type RecreateMedia,type RecreateRun,type RescueRun} from "./recreate";
 import {isOutOfMemory,smallerRun} from "../capabilities/memory-rescue";
@@ -521,8 +521,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   const fallbackText=resolved.kind==="missing"&&!waiting?resolved.text:undefined;
   async function savePreviewCrop(file:File){
     if(!canCreate||!project)throw new Error("Choose a project with creator access to save a crop.");
-    const form=new FormData();form.append("file",file);
-    const asset=await call<Asset>(workspacePath(workspace.id,`assets?projectId=${project.id}`),"POST",form);
+    const asset=await uploadAsset(call,workspace.id,project.id,file);
     refresh();return {src:`/api/v1${workspacePath(workspace.id,`assets/${asset.id}/content`)}`,name:asset.name};
   }
   /* Change a video is one screen: the panel and the results pane beside it stay, only the tool body swaps
@@ -539,8 +538,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     if(known)return known;
     if(url.origin!==location.origin&&url.protocol!=="blob:")throw new Error("Import this media into the project before using it.");
     const response=await fetch(source.src);if(!response.ok)throw new Error("Could not read this preview.");
-    const blob=await response.blob(),form=new FormData();form.append("file",new File([blob],source.name,{type:blob.type}));
-    const asset=await call<Asset>(workspacePath(workspace.id,`assets?projectId=${project.id}`),"POST",form);refresh();return asset.id;
+    const blob=await response.blob();const asset=await uploadAsset(call,workspace.id,project.id,new File([blob],source.name,{type:blob.type}));refresh();return asset.id;
   }
   async function editPreview(source:MediaEditSource){
     try{
@@ -581,23 +579,25 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
       ...(toMotion?[{id:"motion",label:"Motion transfer",note:image?"As the character picture":"As the driving video",icon:<Footprints size={16}/>,run:toMotion}]:[]),
       ...(!image&&restyleReady?[{id:"restyle",label:"Restyle",note:"As the source clip",icon:<Palette size={16}/>,run:send(restyleTarget!,"source_video","video/transform/restyle","transform")}]:[]),
     ];
-    const imageUpscale=image?routeFor("upscale-image-esrgan",imageWorkers):undefined;
-    const videoUpscale=!image?roleCandidates("upscale","upscale",catalogue).find(m=>roleOf(m)?.option==="fast"&&!!routeFor(m.id)):undefined;
-    const upscaleTarget=canCreate?(image?imageUpscale?.manifest:videoUpscale):undefined;
+    const known=(()=>{try{const url=new URL(media.src,location.href);return url.origin===location.origin&&url.pathname.startsWith(`/api/v1${workspacePath(workspace.id,"assets/")}`)?url.pathname.slice(`/api/v1${workspacePath(workspace.id,"assets/")}`.length).match(/^([^/]+)\/content$/)?.[1]:undefined;}catch{return undefined;}})();
+    const imageActions=canCreate&&image?imageUpscaleActions(readyManifests,imageWorkers,()=>pictureSize(known?assetUrl(workspace.id,known):media.src),async(model,megapixels)=>{
+      const id=await mediaAssetId(media),picture=await pictureSize(assetUrl(workspace.id,id));
+      for(const body of upscaleRunBodies(model,imageWorkers,{assetId:id,projectId:project.id,threadId:media.threadId,picture,megapixels}))
+        await call<Run>(workspacePath(workspace.id,"runs"),"POST",body);
+      refresh();
+    }):{};
+    const upscaleTarget=canCreate&&!image?roleCandidates("upscale","upscale",catalogue).find(m=>roleOf(m)?.option==="fast"&&!!routeFor(m.id)):undefined;
     const upscale=upscaleTarget?async()=>{
-      const id=await mediaAssetId(media),runner=routeFor(upscaleTarget.id,image?imageWorkers:runWorkers);
+      const id=await mediaAssetId(media),runner=routeFor(upscaleTarget.id,runWorkers);
       if(!runner)throw new Error("Upscaling is not ready on this computer.");
-      const body=image
-        ?{projectId:project.id,workerId:runner.workerId,idempotencyKey:crypto.randomUUID(),capabilityId:upscaleTarget.id,version:upscaleTarget.version,routeId:runner.routeId,inputs:{source_image:id},controls:{scale_by:0.5},audioPolicy:"mute"}
-        :{projectId:project.id,workerId:runner.workerId,idempotencyKey:crypto.randomUUID(),capabilityId:upscaleTarget.id,version:upscaleTarget.version,routeId:runner.routeId,inputs:{source_video:id},controls:{scale:2,color_fix:"none",decoder:"flashdecoder",kernels:"fast",seed:42},audioPolicy:"preserve"};
+      const body={projectId:project.id,workerId:runner.workerId,idempotencyKey:crypto.randomUUID(),capabilityId:upscaleTarget.id,version:upscaleTarget.version,routeId:runner.routeId,inputs:{source_video:id},controls:{scale:2,color_fix:"none",decoder:"flashdecoder",kernels:"fast",seed:42},audioPolicy:"preserve"};
       await call<Run>(workspacePath(workspace.id,"runs"),"POST",media.threadId?{...body,threadId:media.threadId}:body);refresh();
     }:undefined;
-    const known=(()=>{try{const url=new URL(media.src,location.href);return url.origin===location.origin&&url.pathname.startsWith(`/api/v1${workspacePath(workspace.id,"assets/")}`)?url.pathname.slice(`/api/v1${workspacePath(workspace.id,"assets/")}`.length).match(/^([^/]+)\/content$/)?.[1]:undefined;}catch{return undefined;}})();
     return {
       ...(animate?{animate}:{}),
       ...(openIn.length?{openIn}:{}),
       ...(image&&toMotion?{reference:[{id:"motion",label:"Motion transfer",note:"As the character picture",icon:<Footprints size={16}/>,run:toMotion}]}:{}),
-      ...(upscale?{upscale}:{}),
+      ...(upscale?{upscale}:imageActions),
       ...(known?{downloadHref:assetUrl(workspace.id,known,true),place:mediaPlace({call,workspaceId:workspace.id,assetId:known,here:media.threadId,onProject:setProjectId})}:{}),
       ...(known?{generation:mediaGeneration({workspaceId:workspace.id,assetId:known,call,catalogue,workers,recreate:canCreate?run=>recreate(run):undefined})}:{}),  // details always show (media-generation.ts)
     };
@@ -685,7 +685,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     };
   };
   const composerProps={catalogue,user,workspace,call,canQueue:canCreate,authorized,onQueued:refresh,
-    onWorkerSettings:openWorkerSettings,onModels:openModels,onRunLocal:()=>setRunOn("local")};
+    onWorkerSettings:openWorkerSettings,onModels:openModels,onRunLocal:hosted?undefined:()=>setRunOn("local")};
   /** OpenJutsu, and Change › Replace character (`top` = the Change switcher, choices stay under `#video/transform/person`). */
   function renderOpenJutsu(project:Project,screen:Extract<ResolvedScreen,{kind:"openjutsu"}>["selection"],top?:ReactNode){
     if(screen.kind==="composer"){
@@ -734,16 +734,16 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     </div>
   );
   const renderRecovery=inProject(()=><div className="cf-team__body">
-    <section className="cf-team__content"><Page narrow><EmptyState stage title={fallbackTitle} text={fallbackText} action={fallbackNext?<Button variant="secondary" onClick={()=>{location.hash=fallbackNext.href;}}>{fallbackNext.label}</Button>:undefined}/></Page></section>
+    <section className="cf-team__content"><Page narrow>{workspaceAudience!=="local"&&appOnlyTool(routeHash)?<AppOnly tool={appOnlyTool(routeHash)!}/>:<EmptyState stage title={fallbackTitle} text={fallbackText} action={fallbackNext?<Button variant="secondary" onClick={()=>{location.hash=fallbackNext.href;}}>{fallbackNext.label}</Button>:undefined}/>}</Page></section>
   </div>);
   const renderBlock=inProject(project=>block&&page(<BlockWorkspace screen={block} key={project.id} workspace={workspace} project={project} call={call}
     canCreate={canCreate} onQueued={refresh} depthRoute={id=>routeFor(id,localWorkers)}
     presetTool={presetTool} onTarget={setRunOn}
     onRouter={(id,prompt)=>setRouterIncoming({workspaceId:workspace.id,projectId:project.id,inputs:{source_video:id},prompt})}/>,"fill"));
   const renderEdit=inProject(project=>editScreen&&page(<ImageEditor key={`${user.id}:${workspace.id}:${project.id}:${editScreen.assetId??""}`}
-    openAssetId={editScreen.assetId} openEntry={editScreen.entry} userId={user.id} freeInput={false}
+    openAssetId={editScreen.assetId} openEntry={editScreen.entry} userId={user.id} freeInput={false} hosted={hosted}
     {...screenAccess} project={project} authorized={authorized}
-    {...fotoField} partGridWorkerId={dropRoute("parts",readyManifests,workers)?.workerId} onOpenModels={openModels}
+    {...fotoField} partGridWorkerId={dropRoute("parts",readyManifests,workers)?.workerId} dropContext={{ready:readyManifests,workers}} onOpenModels={openModels}
     onExitSubjectRelight={()=>{location.hash=`imageedit/${editScreen.kind==="fotofield"?"layers/":""}${editScreen.assetId??""}/modify`;}}/>,"workspace"));
   const renderImage=inProject(project=>page(manifest&&isImageCapability(manifest)?<ImageStudio
     sharedFeed={<TeamRuns {...studioAccess} project={project} version={version}
@@ -770,7 +770,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     key={`${project.id}:${manifest.id}`} workspace={workspace} project={project} manifest={manifest}
     readiness={canCreate?(imageReadiness??{state:"offline",reasons:["Image readiness has not been checked."],missing:[]})
       :{state:"unsupported",reasons:[workspace.role==="viewer"?"Viewer access is read-only.":"Sign in to generate images."],missing:[]}}
-    workerName={imageWorker?.name} install={onLine=><InstallProgress call={call} workspaceId={workspace.id} capabilityId={manifest.id} onDone={refresh} onLine={onLine}/>} onUseInVideo={canCreate?assetId=>void useImageInVideo(assetId):undefined}
+    workerName={imageWorker?.name} install={onLine=><ToolInstallSlot call={call} workspace={workspace} tool={manifest} readiness={imageReadiness} workers={localWorkers} onDone={refresh} onLine={onLine}/>} onUseInVideo={canCreate?assetId=>void useImageInVideo(assetId):undefined}
     onUseInStoryboard={canCreate&&studio?.kind==="marketing"?assetId=>useImageInStoryboard(project,assetId):undefined}
     batchContext={{userId:user.id,workerId:imageWorker?.id??"",call,onChanged:refresh,photosetAllowed:identityPhotosetWorkerAllowed(user.localSingleUser,imageWorker?.origin)}}
     assets={imageAssets} runs={imageRuns} sharedCreate={!studio&&imageTab==="create"}
@@ -796,7 +796,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
       onFeature={f=>{location.hash=`video/transform/${f==="replace-character"?"person":f==="motion-transfer"?"motion":f==="object-swap"?"swap":f==="video-upscale"?"upscale":f==="video-cutout"?"cutout":"restyle"}`;}}/></section>),
     "3d":inProject(project=>threeD&&<section className="cf-team__content cf-nodes-page">
         <ThreeDStudio tool={threeD.tool} navigation={workspaceMenu.threeD} status={<ProblemBar/>}>
-      {threeD.tool==="image"?<ImageTo3DPanel manifest={threeD.manifest} workflows={threeD.choices}
+      {threeD.tool==="image"?<ImageTo3DPanel ready={readyManifests} manifest={threeD.manifest} workflows={threeD.choices}
         initialAssetId={threeD.assetId} onCapability={id=>{location.hash="3d/image/"+id+(threeD.assetId?"/"+threeD.assetId:"");}}
         {...studioAccess} project={project} workers={targetWorkers(workers,navigation.runTargets.selected)} onQueued={refresh}/>
       :threeD.tool==="text"?<TextTo3DPanel {...studioAccess} key={project.id} catalogue={catalogue}
@@ -870,7 +870,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
 
   const runControls=<>{runOnControl}{workspaceControl}</>;const accountMenu=workspaceMenu.account;
   const signIn=()=>user.accounts?setAccountOpen(true):setCloudSignIn(true);
-  const accountControl=<AccountControl user={user} account={account} menu={accountMenu} workspace={workspace} mode={workspaceMode} onMode={setWorkspaceMode} modeInMenu={phone} developer={user.localSingleUser?{on:developerMode,onChange:setDeveloperMode}:undefined} runOn={phone?undefined:runControls}
+  const accountControl=<AccountControl user={user} account={account} menu={accountMenu} workspace={workspace} mode={workspaceMode} onMode={setWorkspaceMode} modeInMenu={phone&&!hosted} hosted={hosted} developer={user.localSingleUser?{on:developerMode,onChange:setDeveloperMode}:undefined} runOn={phone?undefined:runControls}
     onSignIn={signIn} onGuide={()=>setGuide(true)} onSettings={()=>setSettings("account")}
     onComfyKey={()=>setCloudSignIn(true)} onSignOutComfy={()=>void signOutCloud()} onSignOut={()=>void onSignOut()}/>;
   return <div className="cf-team">
@@ -901,10 +901,10 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
       ]}
       secondary={[
         {label:"Library",href:"#library",icon:<LibraryIcon size={20}/>},
-        /* The project picker sits in the WorkspaceBar (user 2026-12-02); where it was, the mode switch's lead-in. */
+        ...workspaceMenu.site,
       ]}
       end={<>
-        {!phone&&accountMenu.kind!=="sign-in"&&<ModeSwitch iconOnly caption="Choose a mode:" mode={workspaceMode} onMode={setWorkspaceMode}/>}
+        {!phone&&!hosted&&accountMenu.kind!=="sign-in"&&<ModeSwitch iconOnly caption="Choose a mode:" mode={workspaceMode} onMode={setWorkspaceMode}/>}
         <UpdateAlert hosted={hosted}/>
         <IconLink label="Source code on GitHub" href="https://github.com/rhymeas/Creativefield"><Github size={phone?18:16}/></IconLink>
         <IconButton label="How it works" onClick={()=>setGuide(true)}><CircleHelp size={phone?18:16}/></IconButton>

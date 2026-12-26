@@ -14,14 +14,6 @@ const GB = 1024 ** 3;
 export function computerLine(computer: Computer) {
   return computer.recommendation.hint;
 }
-/** Shown only when the models' drive is too full for the starter set and another drive has room. */
-export function roomLine(computer: Computer) {
-  if (!computer.otherDrive) return "";
-  const need = Math.ceil(computer.recommendation.packs.reduce((sum, pack) => sum + pack.bytes, 0) / GB);
-  const here = computer.modelsDrive ? `${computer.modelsDrive.path} has ${Math.floor(computer.modelsDrive.freeGb)} GB free` : "Its folder has too little room";
-  return `CreativeField needs about ${need} GB of space. ${here}; ${computer.otherDrive.path} has ${Math.floor(computer.otherDrive.freeGb)} GB.`;
-}
-
 /** Reads the summary from the app on this computer; null on a shared server or when the scan fails. */
 export async function readComputer(): Promise<Computer | null> {
   try {
@@ -56,5 +48,24 @@ export function sizeText(bytes: number) {
   return bytes > 0 ? `about ${Math.max(1, Math.round(bytes / GB))} GB` : "Already on this computer";
 }
 
+/** Said when a download is larger than what stays: a file is made smaller here and the original goes. */
+export const staysLine = (bytes: number, stays?: number) => stays && bytes - stays > GB ? `Afterwards ${sizeText(stays)} stay on this computer.` : "";
+
 /** Room for a download with 5 GB to spare (server/engine/hardware.ts fitsOn). */
 export const roomFor = (drive: Drive | undefined, bytes: number) => !!drive && drive.freeGb - bytes / GB >= 5;
+
+/** How long a download takes on an ordinary 100 Mbit/s line: "25 minutes", "1.5 hours". */
+export function downloadTime(bytes: number) {
+  const minutes = bytes * 8 / 100e6 / 60;
+  if (minutes < 55) return `${Math.max(5, Math.round(minutes / 5) * 5)} minutes`;
+  const hours = Math.round(minutes / 30) / 2;
+  return `${hours} ${hours === 1 ? "hour" : "hours"}`;
+}
+/** What a choice means in waiting time: when the first tool works, and when all of it is there. */
+export function downloadLine({bytes, first, stays}: {bytes: number; first: number; stays?: number}) {
+  const all = `about ${downloadTime(bytes)} with a 100 Mbit internet line`;
+  const line = first > 0 && first < bytes * 0.9
+    ? `The first tool works after ${sizeText(first)}. All of it takes ${all}; you can keep working meanwhile.`
+    : `The download takes ${all}.`;
+  return [line, staysLine(bytes, stays)].filter(Boolean).join(" ");
+}

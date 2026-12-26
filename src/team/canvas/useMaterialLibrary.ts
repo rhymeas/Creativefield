@@ -1,7 +1,7 @@
 /** The material library as the canvas uses it (rule 81): load, save (with its background swatch), rename, folders,
  *  and swatches that finish while the board is open. Rename and folder moves show at once and go back if the server
- *  refuses. One hook so the canvas, and later other screens, keep materials the same way. */
-import {useCallback,useEffect,useState} from "react";
+ *  refuses. One hook so Canvas and FotoField keep materials the same way. */
+import {useCallback,useEffect,useRef,useState} from "react";
 import {assetUrl,postRun,type Call,type Worker} from "../api";
 import {deleteMaterial,listMaterials,materialTile,orderMaterials,saveMaterial,settleSwatches,updateMaterial,type SavedMaterial} from "../materials";
 import type {CapabilityManifestV2 as Manifest} from "../../capabilities/types";
@@ -14,15 +14,8 @@ const SWATCH_CHECK_MS=15_000;
 export function useMaterialLibrary({call,workspaceId,projectId,boardId,ready,catalogue,workers,onError}:{
   call:Call;workspaceId:string;projectId:string;boardId:string;ready:readonly Manifest[];catalogue:Manifest[];workers:Worker[];onError:(message:string)=>void;
 }){
-  const [materials,setMaterials]=useState<SavedMaterial[]>([]),[saving,setSaving]=useState(0),[fresh,setFresh]=useState<string>();
-  useEffect(()=>{void listMaterials(call,workspaceId).then(setMaterials).catch(()=>{});},[call,workspaceId]);
-  const extracting=materials.some(m=>m.swatchRun&&!m.swatchAssetId);
-  useEffect(()=>{
-    if(!extracting)return;
-    const timer=setInterval(()=>{void settleSwatches(call,workspaceId,materials).then(next=>setMaterials(old=>old.map(m=>next.find(n=>n.id===m.id)??m))).catch(()=>{});},SWATCH_CHECK_MS);
-    return()=>clearInterval(timer);
-  },[extracting,materials,call,workspaceId]);
-
+  const {setMaterials,...library}=useWorkspaceMaterials({call,workspaceId,onError});
+  const [saving,setSaving]=useState(0),[fresh,setFresh]=useState<string>();
   /** Saves a picture as a material and starts its swatch in the background (when a material model is ready here). */
   const save=useCallback(async(assetId:string,name:string)=>{
     setSaving(n=>n+1);
@@ -34,6 +27,56 @@ export function useMaterialLibrary({call,workspaceId,projectId,boardId,ready,cat
         setMaterials(list=>list.map(m=>m.id===saved.id?{...m,swatchRun:run.id}:m));}
     }catch(e){onError((e as Error).message);}finally{setSaving(n=>n-1);}
   },[call,workspaceId,projectId,boardId,ready,catalogue,workers,onError]);
+  return {...library,saving,fresh,save};
+}
+
+/** Existing workspace materials need no board or model configuration. */
+export function useWorkspaceMaterials({call,workspaceId,onError,refreshOnReturn=false}:{
+  call:Call;workspaceId:string;onError:(message:string)=>void;refreshOnReturn?:boolean;
+}){
+  const [materials,setMaterials]=useState<SavedMaterial[]>([]);
+  useEffect(()=>{
+    let request=0;
+    const load=()=>{
+      const current=++request;
+      void listMaterials(call,workspaceId).then(rows=>{if(current===request)setMaterials(rows);}).catch(()=>{});
+    };
+    const onHash=()=>{if(/^#(imageedit|fotofield)(\/|$)/.test(location.hash))load();};
+    setMaterials([]);
+    load();
+    if(refreshOnReturn)window.addEventListener("hashchange",onHash);
+    return()=>{request++;window.removeEventListener("hashchange",onHash);};
+  },[call,workspaceId,refreshOnReturn]);
+  const materialsRef=useRef(materials);
+  materialsRef.current=materials;
+  const extracting=materials.some(m=>m.swatchRun&&!m.swatchAssetId);
+  useEffect(()=>{
+    if(!extracting)return;
+    let active=true,inFlight=false;
+    const timer=setInterval(()=>{
+      if(inFlight)return;
+      const current=materialsRef.current;
+      if(!current.some(m=>m.swatchRun&&!m.swatchAssetId))return;
+      inFlight=true;
+      void settleSwatches(call,workspaceId,current).then(next=>{
+        if(!active)return;
+        setMaterials(old=>{
+          let changed=false;
+          const updated=old.map(m=>{
+            const found=next.find(n=>n.id===m.id);
+            if(found&&(found.swatchAssetId!==m.swatchAssetId||found.swatchRun!==m.swatchRun)){
+              changed=true;
+              return {...m,swatchAssetId:found.swatchAssetId,swatchRun:found.swatchRun};
+            }
+            return m;
+          });
+          return changed?updated:old;
+        });
+      }).catch(()=>{}).finally(()=>{inFlight=false;});
+    },SWATCH_CHECK_MS);
+    return()=>{active=false;clearInterval(timer);};
+  },[extracting,call,workspaceId]);
+
   const change=useCallback((ids:readonly string[],patch:{name?:string;folder?:string|null})=>{
     const before=materials;
     setMaterials(list=>list.map(m=>ids.includes(m.id)?{...m,...patch}:m));
@@ -55,5 +98,5 @@ export function useMaterialLibrary({call,workspaceId,projectId,boardId,ready,cat
   },[materials,call,workspaceId,onError]);
 
   const tiles=materials.map(m=>materialTile(m,id=>pictureSrc(assetUrl(workspaceId,id),88),id=>assetUrl(workspaceId,id)));
-  return {materials,tiles,saving,fresh,save,reorder,remove,rename:(id:string,name:string)=>change([id],{name}),move:(ids:string[],folder:string|null)=>change(ids,{folder})};
+  return {materials,tiles,setMaterials,reorder,remove,rename:(id:string,name:string)=>change([id],{name}),move:(ids:string[],folder:string|null)=>change(ids,{folder})};
 }

@@ -131,15 +131,57 @@ export function levelLooks(map:PartMap,list:readonly number[],lab:Float32Array,g
  *  L* 48 / colour 30, a sweater from the person 17 / 13, a shade from its lamp 66 / 10. */
 export const PART_LOOK={lightness:15,colour:12};
 
-/** The level to light first under a point: the smallest one that is a real part (its outline follows the picture and,
- *  with the picture's colours, it looks different from the rest of the larger level), else the largest. Returns an
- *  index into `list` (smallest first). */
+/** A level with at least this share of its outline on the larger level's own outline sticks out of it: a leg, an arm,
+ *  a handle. It is a part even in the same colour (user 2026-12-14, a one-colour green chair: "i couldn select the
+ *  sections"). Measured on the chair: legs and the back shell 0.76-1.00; a highlight on the back 0.28; blobs of light on
+ *  a plain lampshade lie inside it. */
+export const LIMB_SHARE=0.7;
+/** A level this much lighter (L*) than the rest of its larger level, paler (its chroma at most GLARE.pale of the rest's)
+ *  and lying mostly inside it (silhouette share under GLARE.inside) is glare on a shiny surface, no part to light first:
+ *  the highlight on the chair's back was lit as a white blob. */
+export const GLARE={lighter:20,pale:0.8,inside:0.5};
+
+/** For each level but the largest: the share of its outline that lies on the next larger level's outline (within 2 px). */
+export function silhouetteShares(map:PartMap,list:readonly number[],grid=levelGrid(map.size)):number[]{
+  const result:number[]=[];
+  for(let k=0;k+1<list.length;k++){
+    const own=levelShape(map,list[k],grid),parent=levelShape(map,list[k+1],grid);let outline=0,shared=0;
+    for(let y=1;y<grid-1;y++)for(let x=1;x<grid-1;x++){
+      const i=y*grid+x;if(!own[i]||(own[i-1]&&own[i+1]&&own[i-grid]&&own[i+grid]))continue;
+      outline++;
+      search:for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
+        const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=grid||ny>=grid||!parent[ny*grid+nx]){shared++;break search;}
+      }
+    }
+    result.push(outline?shared/outline:0);
+  }
+  return result;
+}
+/** For each level but the largest: whether it is glare on the larger level (GLARE). `lab` is labOf the picture on the grid. */
+export function levelGlare(map:PartMap,list:readonly number[],lab:Float32Array,shares:readonly number[],grid=levelGrid(map.size)):boolean[]{
+  const result:boolean[]=[];
+  for(let k=0;k+1<list.length;k++){
+    if((shares[k]??1)>=GLARE.inside){result.push(false);continue;}
+    const own=levelShape(map,list[k],grid),parent=levelShape(map,list[k+1],grid),inside=[0,0],rest=[0,0];let n=0,m=0;
+    for(let i=0;i<grid*grid;i++){
+      if(!parent[i])continue;
+      const l=lab[i*3],c=Math.hypot(lab[i*3+1],lab[i*3+2]),sum=own[i]?inside:rest;sum[0]+=l;sum[1]+=c;if(own[i])n++;else m++;
+    }
+    result.push(!!n&&!!m&&inside[0]/n-rest[0]/m>=GLARE.lighter&&inside[1]/n<=GLARE.pale*rest[1]/m);
+  }
+  return result;
+}
+
+/** The level to light first under a point: the smallest one that is a real part (it sticks out of the larger level, or
+ *  its outline follows the picture and, with the picture's colours, it looks different from the rest of the larger
+ *  level; glare never), else the largest. Returns an index into `list` (smallest first). */
 export function firstRealLevel(map:PartMap,list:readonly number[],edges:Float32Array,grid=levelGrid(map.size),lab?:Float32Array):number{
   if(list.length<2)return 0;
   const measured=levelEdges(map,list,edges,grid),looks=lab?levelLooks(map,list,lab,grid):undefined;
+  const shares=silhouetteShares(map,list,grid),glare=lab?levelGlare(map,list,lab,shares,grid):undefined;
   for(let k=0;k<measured.length;k++){
-    const m=measured[k];if(!m.pixels||(map.areas[list[k]]??1)<MIN_FIRST_AREA)continue;
-    if(m.outline<SHORT_OUTLINE)return k;
+    const m=measured[k];if(!m.pixels||(map.areas[list[k]]??1)<MIN_FIRST_AREA||glare?.[k])continue;
+    if(m.outline<SHORT_OUTLINE||shares[k]>=LIMB_SHARE)return k;
     const look=looks?.[k];
     if(m.onEdge>=PART_EDGE_SHARE&&(!look||look.lightness>=PART_LOOK.lightness||look.colour>=PART_LOOK.colour))return k;
   }

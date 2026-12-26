@@ -7,6 +7,26 @@ the root GNU GPL version 3 license (`GPL-3.0-only`). Existing third-party copyri
 remain applicable. This grant does not relicense external dependencies,
 ComfyUI, custom nodes, model weights, uploaded media or generated assets.
 
+### LoopHR
+
+The reference-image sampler, guidance and Looped-DiT backbone in `scripts/loophr`
+adapt [YeyingLab/LoopHR](https://github.com/YeyingLab/LoopHR/tree/71b0b9992c3dc4abeb1ff97ee51a70b949cdd810)
+under the [included MIT license](scripts/loophr/LICENSE). CreativeField adds local
+checkpoint loading, cancellable inference and optional omission of fully masked
+windows. See the [LoopHR paper](https://arxiv.org/abs/2612.09152).
+Install downloads [Looped-DiT B/16](https://huggingface.co/sensenova/Looped-DiT-B16)
+(MIT) and [FLAN-T5 large](https://huggingface.co/google/flan-t5-large) (Apache-2.0)
+from their publishers. No model weights are included.
+
+### Film Studio
+
+The Film Studio is [H3 Editor](https://github.com/igorls/comfyui-h3-editor) by Igor LS (GPL-3.0, commit 60c1784)
+with CreativeField's additions from `scripts/h3-editor-cf`. Its renders use
+[RefPacks](https://github.com/BExplains/ComfyUI-RefPacks) and
+[MiniMax H3 RefPacks](https://github.com/BExplains/ComfyUI-MiniMax-H3-RefPacks) by BExplains (MIT) and
+[KJNodes](https://github.com/kijai/ComfyUI-KJNodes) by kijai (GPL-3.0). None of them is included here: Install
+downloads each from its author's repository at the commit pinned in `engine/engine-manifest.json`, with its licence.
+
 ComfyUI and the configured model library are separate installations and are
 not included in this source checkout's app bundle. Consult
 [the declared workflow license inventory](docs/LICENSE-INVENTORY.md) and each

@@ -33,6 +33,33 @@ const EXACT = {
   /* SAM 3 quantized for sam3.cpp by its author (scripts/part-grid/concepts.py, the word search helper). */
   "sam3cpp/sam3-q4_0.ggml": { repo: "PABannier/sam3.cpp", path: "sam3-q4_0.ggml" },
 };
+/* Models of the featured tools that sit in their makers' own repositories, pinned to the revision that was checked.
+   Terms: pi-H3, the 8 step adapter and the character swap adapter follow the MiniMax H3 community licence; SAM 2.1 and
+   the Turbo v4 adapter are Apache-2.0. */
+const at = (repo, revision, file) => [file, { repo, revision, path: file }];
+Object.assign(EXACT, Object.fromEntries([
+  at("Lakonik/pi-H3", "dc5e89e06d898f014f705e6b1108fa5b25f3b396", "pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors"),
+  at("lightx2v/Minimax-h3-Turbo", "ff0edf44b7a96e1b1b4a0c84287dfe9f6a7d133e", "minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors"),
+  at("akatz-ai/MiniMax-H3-Character-Swap-LoRA", "2bc2ba34ec8b9f5bee7bddf33aa1522b8534a60f", "h3_character_swap_v1.5.safetensors"),
+  at("larryvrh/MiniMax-H3-Turbo-Lora", "43a74557ac3f6539db8e0f2a959d03feb7a81480", "minimax_h3_turbo_v4_step600_ema.safetensors"),
+  at("wertz6969/MOSSFET", "30755bde023fbbbe19dc7dd960628d15643a2df5", "mossfet_v2.safetensors"),
+  at("Kijai/sam2-safetensors", "f885607d88bb3f9145efa49c3e3c50a9e5bf13eb", "sam2.1_hiera_tiny-fp16.safetensors"),
+]));
+/* Repositories whose publisher asks for a free Hugging Face sign-in. */
+const GATED_REPOS = ["ideogram-ai/Ideogram-4.6-dev-Comfy", "black-forest-labs/flux-3-image-klein-comfy"];
+/* Open copies of the very same bytes (SHA-256 compared 2026-12-21), tried in order when the publisher asks for a sign-in.
+   Only copies that carry the publisher's licence and notice, as section 3 of Ideogram's Non-Commercial Model Agreement
+   (9 December 2026) requires of anyone who passes the model on; copies without them are not listed. FLUX 3 Klein has none. */
+const IDEOGRAM_TERMS = { name: "Ideogram Non-Commercial Model Agreement", url: "https://huggingface.co/ausboss/Ideogram-4.6-dev-Comfy/blob/460b90b26f1da1e2a15200b10e9d82925f5f192a/LICENSE" };
+const MIRRORS = {
+  "ideogram_4.6_int8_convrot.safetensors": { license: IDEOGRAM_TERMS, mirrors: [
+    "https://huggingface.co/ausboss/Ideogram-4.6-dev-Comfy/resolve/460b90b26f1da1e2a15200b10e9d82925f5f192a/diffusion_models/ideogram_4.6_int8_convrot.safetensors",
+    "https://huggingface.co/digitalartdynamics/facadelab-ideogram-4-6/resolve/ec3da50c10cb35f1505987057d85935993edfec6/ideogram-4.6-dev-comfy/diffusion_models/ideogram_4.6_int8_convrot.safetensors",
+  ] },
+  "qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors": { license: IDEOGRAM_TERMS, mirrors: [
+    "https://huggingface.co/ausboss/Ideogram-4.6-dev-Comfy/resolve/460b90b26f1da1e2a15200b10e9d82925f5f192a/loras/qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors",
+  ] },
+};
 /* The word search helper's programs, one per system, built by .github/workflows/sam3serve.yml and published as a
    GitHub release of this repository; size and SHA-256 come from GitHub's asset digest. Raise the number after a
    new build of the helper. */
@@ -46,7 +73,9 @@ const HELPERS = {
 const WITH = { "https://github.com/Video-Rebirth/ComfyUI-HyperFlow-Flash": ["https://github.com/city96/ComfyUI-GGUF"] };
 const NODE_PACKS = {
   "https://github.com/city96/ComfyUI-GGUF": ["UnetLoaderGGUF", "UnetLoaderGGUFAdvanced", "CLIPLoaderGGUF", "DualCLIPLoaderGGUF"],
-  "https://github.com/Video-Rebirth/ComfyUI-HyperFlow-Flash": ["HyperFlowGGUFLoader", "HyperFlowSigmas"],
+  "https://github.com/Video-Rebirth/ComfyUI-HyperFlow-Flash": ["HyperFlowGGUFLoader", "HyperFlowSigmas", "HyperFlowLoader"],
+  // pi-H3 (picture to video, the first choice of every new clip); Apache-2.0. Pinned in engine/engine-manifest.json.
+  "https://github.com/Lakonik/ComfyUI-piFlow": ["Load LakonLab Adapter", "pi-Flow Scheduler", "DWD Decode"],
 };
 
 const api = async (url) => {
@@ -70,12 +99,53 @@ function requiredModels() {
       if (need.kind === "node" && need.name) nodes.add(need.name);
     }
   }
+  /* Models the server itself loads (no manifest names them): the Film Studio reference analysis geometry model,
+     DEFAULT_ANALYSIS_PARAMS in src/film-studio/analysis-contract.ts. */
+  for (const name of ["moge_2_vitl_normal_fp16.safetensors"]) files.add(name);
   return { files, nodes };
 }
 
 const { files, nodes } = requiredModels();
 const repos = [...(await api("https://huggingface.co/api/models?author=Comfy-Org&limit=500")).map((m) => m.id), ...EXTRA_REPOS];
 const models = {};
+// Preserve source revisions for workflow files with explicit hashes.
+for (const [name, source] of Object.entries({
+  "ID4.6_Up_lora.safetensors": {
+    "url": "https://huggingface.co/Mayradai/ID4.6_Upscale_lora/resolve/77b2282c12e0a1102a1b9784c17119142e34b9a1/ID4.6_Up_lora.safetensors",
+    "bytes": 99639576,
+    "sha256": "ef9eb42d86ed5645d36a48113b1fa91ad2be775d247617a22453541e9eb9e374"
+  },
+  "looped-dit-b16.pt": {
+    "url": "https://huggingface.co/sensenova/Looped-DiT-B16/resolve/7436a1994bc9d0d8d176525d0dad2be458fbe4df/looped-dit-b16.pt",
+    "bytes": 1032626174,
+    "sha256": "2da674002833ed6cb7a7e9cceb3a680700ca251d06b6d1b117e083b8c6811eba"
+  },
+  "flan-t5-large/config.json": {
+    "url": "https://huggingface.co/google/flan-t5-large/resolve/0613663d0d48ea86ba8cb3d7a44f0f65dc596a2a/config.json",
+    "bytes": 662,
+    "sha256": "bfa5beeb5a4630a97f043f071b9b5d858c842604cff5db874680f33b56090c8c"
+  },
+  "flan-t5-large/spiece.model": {
+    "url": "https://huggingface.co/google/flan-t5-large/resolve/0613663d0d48ea86ba8cb3d7a44f0f65dc596a2a/spiece.model",
+    "bytes": 791656,
+    "sha256": "d60acb128cf7b7f2536e8f38a5b18a05535c9e14c7a355904270e15b0945ea86"
+  },
+  "flan-t5-large/model.safetensors": {
+    "url": "https://huggingface.co/google/flan-t5-large/resolve/0613663d0d48ea86ba8cb3d7a44f0f65dc596a2a/model.safetensors",
+    "bytes": 3132668804,
+    "sha256": "a9dd06ce490f139af36e9eb77dd3758b4fd07a08a73d5a1abe5ff2591e2d388e"
+  },
+  "moss-lab/kromoss_int8_convrot_OPD-priming.safetensors": {
+    "url": "https://huggingface.co/lodestones/Kromoss/resolve/6aa0ae3503a073dc1b23d506a188972cc3cb8972/diffusion_models/kromoss_int8_convrot_OPD-priming.safetensors",
+    "bytes": 5413698958,
+    "sha256": "25adb080a562b0f47ed240ca3504c1c89512186d38dc43311e288b6ac0fd96dd"
+  },
+  "moss-lab/opd-priming-8-steps-dmd-lora_cfg-static_46000.safetensors": {
+    "url": "https://huggingface.co/lodestones/Kromoss/resolve/6aa0ae3503a073dc1b23d506a188972cc3cb8972/experimental/opd-priming-8-steps-dmd-lora_cfg-static_46000.safetensors",
+    "bytes": 1189176800,
+    "sha256": "4f34b6b9d8e77facc53c005adc0cb116efff7b1f08a21d5d14fe26d8f8c74ba9"
+  }
+})) if (files.has(name)) models[name] = source;
 for (const repo of repos) {
   const tree = await api(`https://huggingface.co/api/models/${repo}/tree/main?recursive=1`);
   for (const entry of Array.isArray(tree) ? tree : []) {
@@ -90,11 +160,11 @@ for (const repo of repos) {
     };
   }
 }
-for (const [name, { repo, path: file }] of Object.entries(EXACT)) {
+for (const [name, { repo, path: file, revision = "main" }] of Object.entries(EXACT)) {
   if (!files.has(name)) continue;
   const folder = path.posix.dirname(file);
-  const entry = (await api(`https://huggingface.co/api/models/${repo}/tree/main${folder === "." ? "" : `/${folder}`}`)).find?.((item) => item.path === file);
-  if (entry) models[name] = { url: `https://huggingface.co/${repo}/resolve/main/${file}`, bytes: entry.size, ...(/^[0-9a-f]{64}$/.test(entry.lfs?.oid ?? "") ? { sha256: entry.lfs.oid } : {}) };
+  const entry = (await api(`https://huggingface.co/api/models/${repo}/tree/${revision}${folder === "." ? "" : `/${folder}`}`)).find?.((item) => item.path === file);
+  if (entry) models[name] = { url: `https://huggingface.co/${repo}/resolve/${revision}/${file}`, bytes: entry.size, ...(/^[0-9a-f]{64}$/.test(entry.lfs?.oid ?? "") ? { sha256: entry.lfs.oid } : {}) };
 }
 const release = await fetch(`https://api.github.com/repos/rhymeas/Creativefield/releases/tags/${HELPER_RELEASE}`, { headers: { "user-agent": "CreativeField-model-sources" } })
   .then((response) => (response.ok ? response.json() : { assets: [] }), () => ({ assets: [] }));
@@ -102,6 +172,10 @@ for (const [name, { asset, platform }] of Object.entries(HELPERS)) {
   const found = release.assets?.find((item) => item.name === asset);
   if (!files.has(name) || !found || !/^sha256:[0-9a-f]{64}$/.test(found.digest ?? "")) continue;
   models[name] = { url: found.browser_download_url, bytes: found.size, sha256: found.digest.slice(7), platform, executable: true };
+}
+for (const [name, source] of Object.entries(models)) {
+  if (GATED_REPOS.some((repo) => source.url.startsWith(`https://huggingface.co/${repo}/`))) source.gated = true;
+  Object.assign(source, MIRRORS[name]);
 }
 const nodeSources = {};
 for (const [repo, classes] of Object.entries(NODE_PACKS)) for (const name of classes) if (nodes.has(name)) nodeSources[name] = { repo, ...(WITH[repo] ? { with: WITH[repo] } : {}) };

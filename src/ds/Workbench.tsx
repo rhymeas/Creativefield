@@ -3,16 +3,18 @@
    their name above, their size below, a toolbar over them and a + handle on the right edge; blocks are cards wired to
    their pictures; results land to the right. These parts draw it; the screen keeps the board and the runs. */
 import "./workbench.css";
-import {Children,useEffect,useLayoutEffect,useRef,useState,type DragEvent,type PointerEvent as ReactPointerEvent,type ReactNode} from "react";
+import {Children,memo,startTransition,useEffect,useLayoutEffect,useRef,useState,type DragEvent,type PointerEvent as ReactPointerEvent,type ReactNode} from "react";
 import {Folder,Info,Minus,Pause,Play,Plus,Send,X} from "lucide-react";
 import {Badge,Button,IconButton,Meta,ShimmerText,SparkleLoader,Tooltip,emitGlitter} from "./components";
 import {toWorld,wheelIntent,zoomAt,type WorkbenchView} from "./workbench-view";
 import {handleStageDrop} from "./workbench-drop";
 import {WrapDots} from "./WrapDots";
+import {copyWidth,firstCopy,hasShownCopy,noteShownCopy} from "./picture-copies";
+import {beginCanvasMotion,endCanvasMotion,enqueueImageDecode,touchCanvasMotion,whenCanvasIdle} from "./canvas-motion";
 
 const cx=(...names:(string|false|null|undefined)[])=>names.filter(Boolean).join(" ");
 /** How long a pan or zoom rests before the board is told its new view (one re-render per gesture, not per frame). */
-const COMMIT_MS=120;
+const COMMIT_MS=260;
 /** The board shows a sparse, faint dot grid: the dots stay 35-80 screen pixels apart at every zoom. */
 const gridStep=(zoom:number)=>{let grid=48*zoom;while(grid<35)grid*=2;while(grid>80)grid/=2;return grid;};
 const typing=(target:EventTarget|null)=>target instanceof HTMLElement&&(target.isContentEditable||["INPUT","TEXTAREA","SELECT"].includes(target.tagName));
@@ -37,61 +39,110 @@ export function WorkbenchStage({view,onView,children,overlay,label,onBackgroundP
   /* The view on screen. During a pan or zoom it runs ahead of the committed `view`: the world, the grid and the zoom
      variable are moved directly every frame and the board is told once the gesture rests (COMMIT_MS), so a board with
      thousands of items pans and zooms without re-rendering them each frame. */
-  const latest=useRef(view),pending=useRef<number|undefined>(undefined),panMoved=useRef(false);
-  const [space,setSpace]=useState(false),[panning,setPanning]=useState(false),[over,setOver]=useState(false);
-  const local=(event:{clientX:number;clientY:number})=>{const r=ref.current!.getBoundingClientRect();return {x:event.clientX-r.left,y:event.clientY-r.top};};
+  const latest=useRef(view),committedZoom=useRef(view.zoom),paintedZoom=useRef<number|null>(null),pending=useRef<number|undefined>(undefined),rafPaint=useRef<number|null>(null),dragging=useRef(false),panMoved=useRef(false),stageRect=useRef<DOMRect|null>(null);
+  const [over,setOver]=useState(false);
+  const readRect=()=>{const el=ref.current;if(!el)return null;const r=el.getBoundingClientRect();stageRect.current=r;return r;};
+  const local=(event:{clientX:number;clientY:number})=>{const r=stageRect.current??readRect();return r?{x:event.clientX-r.left,y:event.clientY-r.top}:{x:event.clientX,y:event.clientY};};
   /* `settled` false (a gesture's frames) moves only the world and the grid: --wb-zoom feeds outlines, wires and labels on
      every item, and setting it restyled the whole board each frame (469 ms per wheel step on 1,600 items against 0.1 ms
-     for the transform alone,). It follows once the gesture rests. */
-  const paint=(v:WorkbenchView,settled=true)=>{if(ref.current&&worldRef.current)paintStage(ref.current,worldRef.current,v,settled);};
-  const tell=useRef(onView);tell.current=onView;
-  const commit=()=>{pending.current=undefined;delete ref.current?.dataset.moving;paint(latest.current);tell.current(latest.current);};
-  const preview=(v:WorkbenchView)=>{
-    latest.current=v;paint(v,false);
-    if(ref.current)ref.current.dataset.moving="";
-    if(pending.current!==undefined)clearTimeout(pending.current);
-    pending.current=window.setTimeout(commit,COMMIT_MS);
+     for the transform alone,). Pure pan commits also skip rewriting --wb-zoom when the zoom did not change. */
+  const paint=(v:WorkbenchView,settled=true)=>{
+    if(!ref.current||!worldRef.current)return;
+    const writeZoom=settled&&paintedZoom.current!==v.zoom;
+    paintStage(ref.current,worldRef.current,v,writeZoom);
+    if(settled)paintedZoom.current=v.zoom;
   };
-  /* A view set from outside (fit, keys, a loaded board) wins over a gesture's preview. */
-  useLayoutEffect(()=>{if(pending.current===undefined){latest.current=view;paint(view);}},[view]);
-  useEffect(()=>()=>{if(pending.current!==undefined)clearTimeout(pending.current);},[]);
+  const tell=useRef(onView);tell.current=onView;
+  const commit=()=>{
+    if(pending.current!==undefined){clearTimeout(pending.current);pending.current=undefined;}
+    if(rafPaint.current!==null){cancelAnimationFrame(rafPaint.current);rafPaint.current=null;}
+    delete ref.current?.dataset.moving;
+    committedZoom.current=latest.current.zoom;
+    paint(latest.current,true);
+    const next=latest.current;
+    startTransition(()=>tell.current(next));
+  };
+  const preview=(v:WorkbenchView,scheduleCommit=true)=>{
+    latest.current=v;
+    if(ref.current)ref.current.dataset.moving="";
+    if(rafPaint.current===null){
+      rafPaint.current=requestAnimationFrame(()=>{
+        rafPaint.current=null;
+        paint(latest.current,false);
+      });
+    }
+    if(scheduleCommit&&!dragging.current){
+      touchCanvasMotion(COMMIT_MS+80);
+      if(pending.current!==undefined)clearTimeout(pending.current);
+      pending.current=window.setTimeout(commit,COMMIT_MS);
+    }
+  };
+  /* A view set from outside (fit, keys, a loaded board) wins over idle state, never clobbering an active gesture. */
+  useLayoutEffect(()=>{
+    if(!dragging.current&&pending.current===undefined){
+      latest.current=view;
+      committedZoom.current=view.zoom;
+      paint(view,true);
+    }
+  },[view]);
+  useEffect(()=>{
+    const el=ref.current;if(!el)return;
+    const syncRect=()=>{stageRect.current=el.getBoundingClientRect();};
+    syncRect();
+    const ro=typeof ResizeObserver!=="undefined"?new ResizeObserver(syncRect):null;
+    ro?.observe(el);
+    window.addEventListener("resize",syncRect);
+    window.addEventListener("scroll",syncRect,true);
+    return()=>{ro?.disconnect();window.removeEventListener("resize",syncRect);window.removeEventListener("scroll",syncRect,true);};
+  },[]);
+  useEffect(()=>()=>{
+    if(pending.current!==undefined){clearTimeout(pending.current);pending.current=undefined;}
+    if(rafPaint.current!==null){cancelAnimationFrame(rafPaint.current);rafPaint.current=null;}
+    if(dragging.current){dragging.current=false;endCanvasMotion();}
+  },[]);
   useEffect(()=>{
     const stage=ref.current;if(!stage)return;
     const wheel=(event:WheelEvent)=>{
       event.preventDefault();const v=latest.current;
       /* About ×1.4 per wheel notch. */
-      if(wheelIntent(event)==="zoom")preview(zoomAt(v,local(event),Math.exp(-event.deltaY*(event.ctrlKey||event.metaKey?.0034:.0034))));
-      else preview({...v,x:v.x-event.deltaX,y:v.y-event.deltaY});
+      if(wheelIntent(event)==="zoom")preview(zoomAt(v,local(event),Math.exp(-event.deltaY*(event.ctrlKey||event.metaKey?.0034:.0034))),true);
+      else preview({...v,x:v.x-event.deltaX,y:v.y-event.deltaY},true);
     };
     stage.addEventListener("wheel",wheel,{passive:false});
     return()=>stage.removeEventListener("wheel",wheel);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- preview reads refs only
   },[]);
   useEffect(()=>{
-    const down=(event:KeyboardEvent)=>{if(event.code==="Space"&&!typing(event.target)){event.preventDefault();setSpace(true);}};
-    const up=(event:KeyboardEvent)=>{if(event.code==="Space")setSpace(false);};
-    window.addEventListener("keydown",down);window.addEventListener("keyup",up);
-    return()=>{window.removeEventListener("keydown",down);window.removeEventListener("keyup",up);};
+    const setHand=(on:boolean)=>{ref.current?.classList.toggle("ds-wb--hand",on);};
+    const down=(event:KeyboardEvent)=>{if(event.code==="Space"&&!typing(event.target)){event.preventDefault();setHand(true);}};
+    const up=(event:KeyboardEvent)=>{if(event.code==="Space")setHand(false);};
+    const blur=()=>setHand(false);
+    window.addEventListener("keydown",down);window.addEventListener("keyup",up);window.addEventListener("blur",blur);
+    return()=>{window.removeEventListener("keydown",down);window.removeEventListener("keyup",up);window.removeEventListener("blur",blur);};
   },[]);
   const pan=(event:ReactPointerEvent<HTMLDivElement>)=>{
     const start={x:event.clientX,y:event.clientY},from=latest.current,target=event.currentTarget;let moved=false;panMoved.current=false;
-    target.setPointerCapture(event.pointerId);setPanning(true);
-    const move=(e:PointerEvent)=>{if(Math.abs(e.clientX-start.x)+Math.abs(e.clientY-start.y)>3){moved=true;panMoved.current=true;}preview({...from,x:from.x+e.clientX-start.x,y:from.y+e.clientY-start.y});};
-    const end=()=>{setPanning(false);target.removeEventListener("pointermove",move);target.removeEventListener("pointerup",end);target.removeEventListener("pointercancel",end);
-      if(pending.current!==undefined){clearTimeout(pending.current);commit();}
-      if(moved)target.addEventListener("contextmenu",e=>e.preventDefault(),{once:true});};
+    if(pending.current!==undefined){clearTimeout(pending.current);pending.current=undefined;}
+    readRect();
+    dragging.current=true;beginCanvasMotion();
+    target.setPointerCapture(event.pointerId);target.classList.add("ds-wb--panning");
+    const move=(e:PointerEvent)=>{if(Math.abs(e.clientX-start.x)+Math.abs(e.clientY-start.y)>3){moved=true;panMoved.current=true;}preview({...from,x:from.x+e.clientX-start.x,y:from.y+e.clientY-start.y},false);};
+    const end=()=>{
+      target.classList.remove("ds-wb--panning");
+      target.removeEventListener("pointermove",move);target.removeEventListener("pointerup",end);target.removeEventListener("pointercancel",end);
+      if(dragging.current){dragging.current=false;commit();endCanvasMotion();}
+      if(moved)target.addEventListener("contextmenu",e=>e.preventDefault(),{once:true});
+    };
     target.addEventListener("pointermove",move);target.addEventListener("pointerup",end);target.addEventListener("pointercancel",end);
   };
-  const shown=latest.current,grid=gridStep(shown.zoom);
   const dropPoint=(event:DragEvent)=>toWorld(latest.current,local(event));
-  return <div ref={ref} className={cx("ds-wb",space&&"ds-wb--hand",panning&&"ds-wb--panning",over&&"ds-wb--drop")} role="application" aria-label={label} tabIndex={0}
-    style={{backgroundSize:`${grid}px ${grid}px`,backgroundPosition:`${shown.x}px ${shown.y}px`}}
-    onPointerDownCapture={event=>{if(space||event.button===1||event.button===2){event.preventDefault();event.stopPropagation();pan(event);}}}
+  return <div ref={ref} className={cx("ds-wb",over&&"ds-wb--drop")} role="application" aria-label={label} tabIndex={0}
+    onPointerDownCapture={event=>{if(ref.current?.classList.contains("ds-wb--hand")||event.button===1||event.button===2){event.preventDefault();event.stopPropagation();pan(event);}}}
     onPointerDown={event=>{if(event.target===event.currentTarget||(event.target as HTMLElement).dataset.wbBackground!==undefined)onBackgroundPointerDown?.(event,toWorld(latest.current,local(event)));}}
     onContextMenu={event=>{event.preventDefault();if(!panMoved.current)onContextMenuAt?.(event);}}
     onDragOver={event=>{if(onDropFiles||onDropAsset){event.preventDefault();setOver(true);onDragAt?.(dropPoint(event));}}} onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null)){setOver(false);onDragAt?.(null);}}}
     onDrop={event=>{event.preventDefault();setOver(false);handleStageDrop(event.dataTransfer,dropPoint(event),{onDropFiles,onDropAsset,onDragAt});}}>
-    <div ref={worldRef} className="ds-wb__world" data-wb-background="" style={{transform:`translate(${shown.x}px,${shown.y}px) scale(${shown.zoom})`,["--wb-zoom" as string]:shown.zoom}}>{children}</div>
+    <div ref={worldRef} className="ds-wb__world" data-wb-background="">{children}</div>
     {overlay}
   </div>;
 }
@@ -128,12 +179,13 @@ export function WorkbenchFrame({far,x,y,w,h,name,meta,selected,hovered,toolbar,p
   kind?:"media"|"block"|"note"|"text"|"section"|"swatch";label:string;
   onPointerDown?:(event:ReactPointerEvent<HTMLDivElement>)=>void;onDoubleClick?:()=>void;onPointerEnter?:()=>void;onPointerLeave?:()=>void;children:ReactNode;
 }){
-  const own=useRef<HTMLDivElement>(null);
+  const own=useRef<HTMLDivElement>(null),tellHeight=useRef(onHeight);tellHeight.current=onHeight;
+  const measuring=!!onHeight;
   useEffect(()=>{
-    const el=own.current;if(!el||!onHeight||far||typeof ResizeObserver==="undefined")return;
+    const el=own.current;if(!el||!measuring||far||typeof ResizeObserver==="undefined")return;
     /* A hidden or detached frame measures 0: never tell that (the board then refused to save, items.N.h must be > 0). */
-    const watch=new ResizeObserver(()=>{if(el.offsetHeight>0)onHeight(el.offsetHeight);});watch.observe(el);return()=>watch.disconnect();
-  },[onHeight,far]);
+    const watch=new ResizeObserver(()=>{if(el.offsetHeight>0)tellHeight.current?.(el.offsetHeight);});watch.observe(el);return()=>watch.disconnect();
+  },[measuring,far]);
   return <div ref={own} className={cx("ds-wb-frame",`ds-wb-frame--${kind}`)} data-far={far||undefined} data-selected={selected||undefined} data-hovered={hovered||undefined} data-carrying={carrying||undefined} data-accepting={accepting||undefined} data-docking={docking?true:undefined} data-arriving={arriving||undefined} data-group={group} aria-label={label} role="group"
     style={{...(kind==="block"&&!far?{left:x,top:y,width:w}:{left:x,top:y,width:w,height:h}),...(docking?{transform:`scale(${docking.scale})`,transformOrigin:`${docking.x}px ${docking.y}px`}:{})}} onPointerDown={onPointerDown} onDoubleClick={onDoubleClick} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}>
     {name!==undefined&&(selected||kind==="section"||renaming)&&(renaming&&onRename
@@ -178,26 +230,49 @@ export function WorkbenchMedia({kind,src,poster,label,children,onSize,at,onStop,
   if(kind==="video")return <WorkbenchClip src={src} poster={poster} label={label} at={at} onStop={onStop}/>;
   return <div className="ds-wb-media ds-wb-media--model">{children}</div>;
 }
-function copyWidth(url:string){const m=/[?&]w=(\d+)/.exec(url);return m?Number(m[1]):Infinity;}
 /** A picture that changes copy (zooming in asks for a larger one) keeps showing the copy it has until the new one is
- *  decoded, never downgrades back to a smaller cached copy, and fades in only when not already decoded. */
-function WorkbenchPicture({src,label,onSize,holding}:{src:string;label:string;onSize?:(width:number,height:number,src:string)=>void;holding?:ReactNode}){
-  const [shown,setShown]=useState(src),[loaded,setLoaded]=useState(false),imgRef=useRef<HTMLImageElement>(null);
+ *  decoded, never downgrades back to a smaller cached copy, and fades in only when not already decoded.
+ *  Mounted again (back in view), it starts from the largest copy it showed before (picture-copies.ts). */
+const WorkbenchPicture=memo(function WorkbenchPicture({src,label,onSize,holding}:{src:string;label:string;onSize?:(width:number,height:number,src:string)=>void;holding?:ReactNode}){
+  const initial=firstCopy(src);
+  const [shown,setShown]=useState<string|undefined>(()=>typeof Image==="undefined"||hasShownCopy(initial)?initial:undefined);
+  const onSizeRef=useRef(onSize);onSizeRef.current=onSize;
+  const reportedRef=useRef<string|null>(null);
   useEffect(()=>{
-    if(src===shown||copyWidth(src)<copyWidth(shown))return;
-    let alive=true;const next=new Image();next.decoding="async";
-    const commit=()=>{if(alive&&next.naturalWidth>0)setShown(src);};
-    if(typeof next.decode==="function"){
-      next.src=src;
-      void next.decode().then(commit,()=>{if(next.complete&&next.naturalWidth>0)commit();});
-    }else{next.onload=commit;next.src=src;}
-    return()=>{alive=false;};
+    const target=shown===undefined?firstCopy(src):src;
+    if(shown!==undefined&&(target===shown||copyWidth(target)<copyWidth(shown)))return;
+    let alive=true,cancelIdle:(()=>void)|undefined;
+    const cancel=enqueueImageDecode(()=>new Promise<void>(resolve=>{
+      if(!alive){resolve();return;}
+      const next=new Image();next.decoding="async";
+      let done=false;
+      const finish=()=>{if(done)return;done=true;resolve();};
+      const commit=()=>{
+        if(alive&&next.naturalWidth>0){
+          noteShownCopy(target);
+          reportedRef.current=target;
+          onSizeRef.current?.(next.naturalWidth,next.naturalHeight,target);
+          cancelIdle=whenCanvasIdle(()=>{if(alive)startTransition(()=>setShown(target));});
+        }
+        finish();
+      };
+      if(typeof next.decode==="function"){
+        next.src=target;
+        void next.decode().then(commit,()=>{if(next.complete&&next.naturalWidth>0)commit();else finish();});
+      }else{next.onload=commit;next.onerror=finish;next.src=target;}
+    }));
+    return()=>{alive=false;cancelIdle?.();cancel();};
   },[src,shown]);
-  useEffect(()=>{if(imgRef.current?.complete&&imgRef.current.naturalWidth>0)setLoaded(true);},[shown]);
-  return <><img ref={imgRef} className="ds-wb-media" data-loaded={loaded||undefined} src={shown} alt={label} draggable={false} decoding="async" loading="lazy"
-    onLoad={event=>{setLoaded(true);onSize?.(event.currentTarget.naturalWidth,event.currentTarget.naturalHeight,shown);}}/>
-    {!loaded&&holding&&<div className="ds-wb-media__hold">{holding}</div>}</>;
-}
+  if(shown===undefined){
+    return <><div className="ds-wb-media" role="img" aria-label={label}/>{holding&&<div className="ds-wb-media__hold">{holding}</div>}</>;
+  }
+  return <img className="ds-wb-media" data-loaded="" src={shown} alt={label} draggable={false} decoding="async"
+    onLoad={event=>{
+      const w=event.currentTarget.naturalWidth,h=event.currentTarget.naturalHeight;
+      noteShownCopy(shown);
+      if(shown===initial&&reportedRef.current!==shown){reportedRef.current=shown;onSizeRef.current?.(w,h,shown);}
+    }}/>;
+},(a,b)=>a.src===b.src&&a.label===b.label&&a.holding===b.holding);
 /** A clip on the board: rests on a lightweight poster image; only mounts and streams `<video>` once Play is pressed (or if poster fails).
  *  A small play button sits in its bottom-left corner while the pointer is on it (user 2026-12-07: "a little play button in the
  *  bottom left corner on hover"), so one press plays it; a click on a selected clip plays or pauses it too. Once it has played,
@@ -260,7 +335,7 @@ export type WorkbenchBlockMessage={tone:WorkbenchBlockTone;text:string;action?:{
  *  opens the settings rows; while it runs only the action turns into the loader (rule 57). */
 export function WorkbenchBlock({icon,title,meta,metaTitle,about,facts,inputs,prompt,body,children,send,message,onPorts}:{
   icon:ReactNode;title:string;/** Beside the title (design A): the model's short name. */meta?:string;/** Its full name, shown on hover. */metaTitle?:string;
-  /** What the block does, one line: shown inside the (i) popover. */about?:string;/** The settings line (design C): model · size · format. */facts?:string;
+  /** What the block does, one line: shown inside the (i) popover. */about?:ReactNode;/** The settings line (design C): model · size · format. */facts?:string;
   inputs?:WorkbenchInput[];
   /** The words: a PromptField (the block's action sits in its last row). */prompt?:ReactNode;
   /** Content that belongs in the card itself, under the box (the Keyframes node's timeline, transitions and options);
@@ -288,6 +363,18 @@ export function WorkbenchBlock({icon,title,meta,metaTitle,about,facts,inputs,pro
     const timer=setTimeout(()=>window.addEventListener("pointerdown",away,true),0);window.addEventListener("keydown",key);
     return()=>{clearTimeout(timer);window.removeEventListener("pointerdown",away,true);window.removeEventListener("keydown",key);};
   },[infoOpen]);
+  const panelOpen=open||infoOpen;
+  useEffect(()=>{
+    if(!panelOpen)return;
+    const frame=root.current?.closest<HTMLElement>(".ds-wb-frame");
+    const stage=root.current?.closest<HTMLElement>(".ds-wb");
+    if(frame)frame.dataset.panelOpen="";
+    if(stage)stage.dataset.panelOpen="";
+    return()=>{
+      if(frame)delete frame.dataset.panelOpen;
+      if(stage)delete stage.dataset.panelOpen;
+    };
+  },[panelOpen]);
   const count=inputs?.length??0;
   /* No Settings button over an empty panel (rows a block leaves out are false or null). */
   const hasSettings=Children.toArray(children).length>0;
@@ -377,7 +464,7 @@ export const wirePath=(a:{x:number;y:number},b:{x:number;y:number})=>{
 const path=wirePath;
 /** Wires from pictures into blocks. They rest quiet and wake when a thing they join is selected or hovered; hover a
  *  wire and press − to disconnect. */
-export function WorkbenchWires({wires,draft,onRemove}:{wires:WorkbenchWire[];/** The wire being dragged from a + handle. */draft?:{from:{x:number;y:number};to:{x:number;y:number}};onRemove?:(id:string)=>void}){
+export const WorkbenchWires=memo(function WorkbenchWires({wires,draft,onRemove}:{wires:WorkbenchWire[];/** The wire being dragged from a + handle. */draft?:{from:{x:number;y:number};to:{x:number;y:number}};onRemove?:(id:string)=>void}){
   /* The − sits where the pointer meets the wire (a long wire's middle may be off screen), snapped onto the curve. */
   const [hover,setHover]=useState<{id:string;at:{x:number;y:number}}|null>(null);
   const shown=hover?wires.find(wire=>wire.id===hover.id):undefined;
@@ -403,7 +490,7 @@ export function WorkbenchWires({wires,draft,onRemove}:{wires:WorkbenchWire[];/**
       onPointerLeave={()=>setHover(null)} onPointerDown={event=>event.stopPropagation()}
       onClick={()=>{onRemove(shown.id);setHover(null);}}><Minus size={12}/></button>}
   </>;
-}
+});
 
 export type WorkbenchMenuItem={id:string;label:string;line?:string;icon?:ReactNode;shortcut?:string};
 /** The menu a + handle or Insert (+) opens: an optional "What are you creating?" field, upload rows, then the blocks

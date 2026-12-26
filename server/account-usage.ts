@@ -5,6 +5,7 @@ import {HttpError} from "./auth";
 import {transaction} from "./db";
 import {historyEvent,hostedUser} from "./account-profile";
 
+import {siteTotals} from "./telemetry";
 import {isOperator} from "./account-operator";
 const area=z.enum(["studio","video","image","audio","3d","canvas","library","projects","chat","other"]);
 const today="(now() AT TIME ZONE 'UTC')::date";
@@ -12,7 +13,7 @@ const windowDays=90;
 async function operator(pool:Pool,request:FastifyRequest) {
   const user=await hostedUser(pool,request);
   const result=await pool.query("SELECT supabase_id FROM users WHERE id=$1",[user.id]);
-  if(!isOperator(result.rows[0]?.supabase_id))throw new HttpError(403,"Operator access required.");
+  if(!isOperator(user.id,result.rows[0]?.supabase_id))throw new HttpError(403,"Operator access required.");
   return user;
 }
 
@@ -22,7 +23,7 @@ export async function overview(pool:Pool) {
     count(*) FILTER(WHERE linked_at>=now()-interval '30 days')::int AS joined,
     count(usage_since)::int AS participating,
     count(deletion_requested_at)::int AS requests
-    FROM users WHERE supabase_id IS NOT NULL`)).rows[0];
+    FROM users WHERE linked_at IS NOT NULL`)).rows[0];
   const active=(await pool.query(`SELECT count(DISTINCT user_id)::int AS monthly,
     count(DISTINCT user_id) FILTER(WHERE day=${today})::int AS daily,
     count(DISTINCT user_id) FILTER(WHERE day>=${today}-6)::int AS weekly
@@ -42,9 +43,10 @@ export async function overview(pool:Pool) {
     count(DISTINCT created_by) FILTER(WHERE state='succeeded')::int AS creators
     FROM runs r JOIN users u ON u.id=r.created_by WHERE u.usage_since IS NOT NULL
     AND r.created_at>=u.usage_since AND r.created_at>=now()-interval '30 days'`)).rows[0];
-  const pending=(await pool.query(`SELECT id, email,deletion_requested_at AS "requestedAt" FROM users
-    WHERE supabase_id IS NOT NULL AND deletion_requested_at IS NOT NULL ORDER BY deletion_requested_at LIMIT 50`)).rows;
-  return {...counts,...active,areas,retention,runs,pending};
+  const pending=(await pool.query(`SELECT id,COALESCE(contact_email,email) AS email,deletion_requested_at AS "requestedAt" FROM users
+    WHERE linked_at IS NOT NULL AND deletion_requested_at IS NOT NULL ORDER BY deletion_requested_at LIMIT 50`)).rows;
+  const totals=await siteTotals(pool);
+  return {...counts,...active,areas,retention,runs,pending,totals};
 }
 
 export function accountUsageRoutes(app:FastifyInstance,pool:Pool) {

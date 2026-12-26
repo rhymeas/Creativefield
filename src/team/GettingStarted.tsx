@@ -15,10 +15,10 @@ export function GettingStartedSteps({admin,workers,onSettings,onModels,onDone,au
   /* In a shared workspace only an admin can connect ComfyUI; the one person on this PC always can. */
   const canConnect=audience==="solo"||admin;
   return <div className="cf-onboarding">
-      <Block><FormSection title="1. Choose your project"><Meta>Keep inputs and results together. Switch projects from the top bar.</Meta><Button variant="secondary" onClick={go("projects")}>Projects</Button></FormSection></Block>
+      <Block><FormSection title="1. Choose your project"><Meta>Keep your inputs and results together. Switch projects from the top bar anytime.</Meta><Button variant="secondary" onClick={go("projects")}>Projects</Button></FormSection></Block>
       <Block><FormSection title={step.title}><Meta>{step.text}</Meta>{canConnect&&<Button variant="secondary" onClick={()=>{onSettings();onDone?.();}}>{connectComfyAction(audience)}</Button>}</FormSection></Block>
-      <Block><FormSection title="3. Check workflow requirements"><Meta>Models lists the required nodes and models. A connected worker may still need dependencies.</Meta><Button variant="secondary" onClick={()=>{if(onModels)onModels();else location.hash="catalogue";onDone?.();}}>Models</Button></FormSection></Block>
-      <Block><FormSection title="4. Choose a tool"><Meta>Close setup, choose a tool and review its inputs before Generate. Cloud is optional; provider access and charges apply.</Meta></FormSection></Block>
+      <Block><FormSection title="3. Check what's ready"><Meta>Models shows what's installed and helps download anything missing when you need it.</Meta><Button variant="secondary" onClick={()=>{if(onModels)onModels();else location.hash="catalogue";onDone?.();}}>Models</Button></FormSection></Block>
+      <Block><FormSection title="4. Make something"><Meta>Close this guide, pick a tool, and press Generate when you're ready. Cloud is optional.</Meta></FormSection></Block>
     </div>;
 }
 

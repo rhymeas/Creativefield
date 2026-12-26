@@ -1,6 +1,7 @@
 {
   "schemaVersion": 2,
   "id": "qwen-image-21-edit",
+  "canvasModify": false,
   "version": "0.2.0",
   "title": "Qwen Image 2.1 guided edit",
   "category": "image",

@@ -9,6 +9,7 @@ import type {AccountAction,AccountNavigation} from "./navigation";
 import {PerformanceMeter,usePerformanceSetting} from "./performance";
 import {ProfileDialog} from "./ProfileDialog";
 import {useHostedProfile} from "./hosted-profile";
+import {HELP_IMPROVE_TEXT} from "../telemetry-events";
 import {RestartNotice} from "./restart-notice";
 
 /** The person's workspace mode: saved on the server, remembered in this browser for the first paint.
@@ -29,6 +30,13 @@ export function useDeveloperMode(user:User,call:Call):[boolean,(on:boolean)=>voi
   return [on,next=>{setOn(next);void call("/auth/me/preferences","PATCH",{developerMode:next}).catch(()=>setOn(!next));}];
 }
 
+/** A yes or no saved on the server for this person, shown at once and put back when saving fails. */
+function useSavedSwitch(name:"fastNextRun"|"helpImprove",start:boolean):[boolean,(on:boolean)=>void]{
+  const [on,setOn]=useState(start);
+  return [on,next=>{setOn(next);void fetch("/api/v1/auth/me/preferences",{method:"PATCH",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({[name]:next})})
+    .then(res=>{if(!res.ok)setOn(!next);},()=>setOn(!next));}];
+}
+
 const MODES:Array<{id:WorkspaceMode;label:string;icon:ReactNode}>=[{id:"studio",label:"Studio",icon:<LayoutGrid size={15}/>},{id:"simple",label:"Simple",icon:<MessageSquare size={15}/>},{id:"canvas",label:"Canvas",icon:<Workflow size={15}/>}];
 /** The Studio / Simple / Canvas switch, in the top bar so a mode is one click away (user 2026-12-01; it was only in the
  *  account menu). On a phone the top bar has no room, so the account menu keeps it there. */
@@ -37,13 +45,18 @@ export function ModeSwitch({mode,onMode,iconOnly=false,caption}:{mode:WorkspaceM
 }
 
 /** The account control in the top bar: Sign in, or the account menu (with the mode switch when the bar has no room). */
-export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMenu=false,developer,runOn,onSignIn,onGuide,onSettings,onComfyKey,onSignOutComfy,onSignOut}:{
+export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMenu=false,hosted:isHosted=false,developer,runOn,onSignIn,onGuide,onSettings,onComfyKey,onSignOutComfy,onSignOut}:{
   user:User;account:CloudAccountFacts|null;menu:AccountNavigation;workspace:Workspace;mode:WorkspaceMode;onMode:(mode:WorkspaceMode)=>void;modeInMenu?:boolean;
+  /** Hosted on the website: hide local GPU/RAM meter and Windows restart watch. */hosted?:boolean;
   /** The Developer Mode switch; absent where it does not apply (hosted). */developer?:{on:boolean;onChange:(on:boolean)=>void};
   /** Where jobs run (Run on), kept in this menu instead of the top bar. */runOn?:ReactNode;
   onSignIn:()=>void;onGuide:()=>void;onSettings:()=>void;onComfyKey:()=>void;onSignOutComfy:()=>void;onSignOut:()=>void;
 }){
   const [performance,setPerformance]=usePerformanceSetting(user.id);
+  /* Fast next run (opt-in, user 2026-12-17): the next picture starts while the last one's faces are searched; the
+     graphics-card lane reads it (face-refine-later.ts). */
+  const [fastNext,setFastNext]=useSavedSwitch("fastNextRun",user.fastNextRun===true);
+  const [helpImprove,setHelpImprove]=useSavedSwitch("helpImprove",user.helpImprove===true);
   const [confirmQuit,setConfirmQuit]=useState(false),[quitting,setQuitting]=useState(false),[stopped,setStopped]=useState(false),[quitError,setQuitError]=useState("");
   const [profileOpen,setProfileOpen]=useState(false);
   const hosted=useHostedProfile(menu.kind==="menu"&&menu.items.includes("profile")?user.id:undefined);
@@ -76,7 +89,7 @@ export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMe
   };
   /* The opt-in performance meter (DS rule 85) places itself at the bottom right (performance.tsx). */
   /* The restart warning (restart-notice.tsx) goes to the problem bar on every screen, the meter on or off. */
-  return <><PerformanceMeter workspaceId={workspace.id} userId={user.id}/><RestartNotice workspaceId={workspace.id}/>{quitError&&<Notice priority={60} title="CreativeField did not stop" actions={<Button variant="secondary" onClick={()=>{setQuitError("");setConfirmQuit(true);}}>Try again</Button>}>{quitError}</Notice>}<UserMenu
+  return <>{!isHosted&&<PerformanceMeter workspaceId={workspace.id} userId={user.id}/>}{!isHosted&&<RestartNotice workspaceId={workspace.id}/>}{quitError&&<Notice priority={60} title="CreativeField did not stop" actions={<Button variant="secondary" onClick={()=>{setQuitError("");setConfirmQuit(true);}}>Try again</Button>}>{quitError}</Notice>}<UserMenu
     photo={hosted.profile?.photo}
     initials={name.slice(0,1).toUpperCase()}
     name={name}
@@ -84,9 +97,11 @@ export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMe
       ?<><Meta>{account.email}</Meta><Meta>{account.workspace}</Meta></>
       :<Meta parts={workspaceFacts(audience,workspace)}/>}
     extra={<>
-      {modeInMenu&&<ModeSwitch mode={mode} onMode={onMode}/>}
+      {modeInMenu&&!isHosted&&<ModeSwitch mode={mode} onMode={onMode}/>}
       {runOn}
-      <ToggleRow label="Show performance" hint="GPU and RAM use, and what each workflow needs here" checked={performance} onChange={setPerformance}/>
+      {!isHosted&&<ToggleRow label="Show performance" hint="GPU and RAM use, and what each workflow needs here" checked={performance} onChange={setPerformance}/>}
+      {developer&&<ToggleRow label="Start the next picture right away" hint="Skip the wait while faces in the last picture are checked; uses a little more graphics memory" checked={fastNext} onChange={setFastNext}/>}
+      {developer&&<ToggleRow label="Help improve CreativeField" hint={HELP_IMPROVE_TEXT} checked={helpImprove} onChange={setHelpImprove}/>}
       {developer&&<ToggleRow label="Developer mode" hint="Node graph, workers and provider keys" checked={developer.on} onChange={developer.onChange}/>}
       {developer?.on&&<LinkButton variant="ghost" href={`/api/v1${workspacePath(workspace.id,"diagnostics.zip")}`} download>Save a report for support</LinkButton>}
       {account?.connected&&<>

@@ -2,12 +2,16 @@
  *  in about half a second, instead of one SAM 3 run per named concept; and, where the pointer rests, SAM's precise levels
  *  at that point (detail, part, whole). A worker without the sidecar answers 404: then the named concepts run as before.
  *  Moved out of ImageEditor.tsx (its object analysis) so the editor stays the composer. */
-import {assetUrl,workspacePath,type Run} from "../../team/api";
-import {guideFromSource,guideFromUrl,type PartMap} from "../part-map";
+import {assetThumbUrl,assetUrl,workspacePath,type Run} from "../../team/api";
+import {guideFromSource,guideFromUrl,keepParts,type PartMap} from "../part-map";
 import {splitByValue} from "../part-split";
-import {partAlphaSmooth,snapSmooth} from "../part-smooth";
+import {partMaskAt} from "../part-smooth";
 import {hitObjectStack,loadPartMap,pickInStack,savePartMap} from "../part-cache";
 import {workMapFromBlob} from "../part-work";
+import {readPointMap,type PartScope} from "../part-read";
+import {readPhoto,rememberPhoto} from "../part-photo-read";
+import {labelAt} from "../part-photo-map";
+import {firstLevel} from "../part-edges";
 import {blankCanvas,loadBitmap} from "./bitmaps";
 import {renderDoc} from "./render";
 import {imageSignature,QUICK_SELECT_FIRST,quickSelectPlan,sameRegion,type ObjectRegion} from "./region-tools";
@@ -19,8 +23,7 @@ const UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid=(value:string|undefined):value is string=>!!value&&UUID_RE.test(value);
 const TRANSIENT_STATUS=new Set([409,502,503]);
 
-type PartScope={workspaceId:string;projectId:string;workerId:string};
-async function readMap(scope:PartScope,path:"part-grid"|"part-grid/point"|"part-grid/box",body:Record<string,unknown>,fetcher:typeof fetch=fetch,signal?:AbortSignal):Promise<{map?:PartMap;status:number}>{
+async function readMap(scope:PartScope,path:"part-grid"|"part-grid/box",body:Record<string,unknown>,fetcher:typeof fetch=fetch,signal?:AbortSignal):Promise<{map?:PartMap;status:number}>{
   const response=await fetcher(`/api/v1${workspacePath(scope.workspaceId,path)}`,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({projectId:scope.projectId,workerId:scope.workerId,...body}),...(signal?{signal}:{})}).catch(()=>undefined);
   if(!response)return {status:0};
@@ -63,8 +66,7 @@ export type FullPicture={rgba:Uint8ClampedArray;width:number;height:number};
 /** One part of a map as a FotoField region at the picture's size (white, its alpha the part, a smooth anti-aliased
  *  edge without grid steps (part-smooth.ts) and, given the picture at that size, laid onto its edges). */
 export function regionOf(map:PartMap,part:number,width:number,height:number,label?:string,picture?:FullPicture):ObjectRegion{
-  const scaled=partAlphaSmooth(map,part,width,height),{rgba}=scaled,canvas=blankCanvas(width,height);
-  const area=picture&&picture.width===width&&picture.height===height?snapSmooth(rgba,picture.rgba,width,height):scaled.area;
+  const {rgba,area}=partMaskAt(map,part,width,height,picture&&picture.width===width&&picture.height===height?picture.rgba:undefined),canvas=blankCanvas(width,height);
   canvas.getContext("2d")!.putImageData(new ImageData(rgba,width,height),0,0);
   return {canvas,alpha:rgba,area,...(label?{label}:{})};
 }
@@ -92,6 +94,8 @@ export const pendingPoint=()=>pending;
 export async function pointRegions(scope:PartScope,assetId:string,u:number,v:number,width:number,height:number){
   if(!isUuid(assetId))return undefined;
   const ask=++newestPoint;
+  const measured=await readPhoto(assetUrl(scope.workspaceId,assetId));
+  if(ask!==newestPoint||measured?.photo&&labelAt(measured.photo.source,u,v)>1)return;
   pending={u,v,since:performance.now(),ask};
   try{return await readPoint(scope,assetId,u,v,width,height,ask);}finally{if(pending?.ask===ask)pending=undefined;}
 }
@@ -116,14 +120,20 @@ export async function boxRegions(scope:PartScope,assetId:string,box:QuickBox,wid
 async function readPoint(scope:PartScope,assetId:string,u:number,v:number,width:number,height:number,ask:number){
   const stale=()=>ask!==newestPoint;
   pointRequest?.abort();const request=pointRequest=new AbortController();
-  const url=assetUrl(scope.workspaceId,assetId),guide=guideFromUrl(url,1024),full=fullPictureOf(url);
-  const {map}=await readMap(scope,"part-grid/point",{assetId,u,v},fetch,request.signal);
-  if(!map?.count||stale())return undefined;
-  map.guide=map.size===1024?await guide:await guideFromUrl(url,map.size);
+  const url=assetUrl(scope.workspaceId,assetId),full=fullPictureOf(url);
+  /* The point read every workspace shares (part-read.ts): the canvas's material drop reads the same levels the same way. */
+  const read=await readPointMap(scope,assetId,u,v,{signal:request.signal});
+  if(!read||stale())return undefined;
+  /* The first part offered is the canvas's (part-edges.ts firstLevel: a real part, never glare or a blob of light; the
+     whole stays one step out): smaller levels below it are no part to pick in either workspace. */
+  const all=Array.from({length:read.map.count},(_,k)=>k),first=await firstLevel(assetThumbUrl(scope.workspaceId,assetId),read.map,all.length>1?all.slice(0,-1):all);
+  const picture=await full;
   if(stale())return undefined;
-  const split=splitByValue(map,map.size<1024?{rgba:(await guideFromUrl(url,1024))??map.guide!,size:1024}:undefined),picture=await full;
-  if(stale())return undefined;
-  return regionsOf(split,width,height,"part",picture);
+  // The native photo already supplied Whole. A second copy tagged "part"
+  // would hold the pointer anywhere on the subject after Whole → Part.
+  const details=all.slice(first).filter(k=>read.map.photo?.channels[k]!==1);
+  if(!details.length)return;
+  return regionsOf(keepParts(read.map,details),width,height,"part",picture);
 }
 
 /** What Quick select looks at: the selected picture layer when the picture has more than one layer (user 2026-12-10:
@@ -158,6 +168,17 @@ export async function analyseRegions(o:{
 }):Promise<{regions:ObjectRegion[];sourceId:string}|undefined>{
   const {doc:snapshot}=o;
   const flat=blankCanvas(snapshot.width,snapshot.height);renderDoc(flat.getContext("2d")!,{...snapshot,selection:null},{background:true});
+  const existing=isUuid(o.sourceAssetId)?o.sourceAssetId:undefined;
+  const measured=await readPhoto(existing?assetUrl(o.workspaceId,existing):undefined,flat);
+  if(!o.current())return;
+  if(measured){
+    o.regions.push(...regionsOf(measured,snapshot.width,snapshot.height));
+    const sourceId=existing??(await o.uploadPng(flat,"image",`objects-source-${Date.now()}.png`)).id;
+    if(!o.current())return;
+    rememberPhoto(assetUrl(o.workspaceId,sourceId),Promise.resolve(measured));
+    keepPictureEncoded({workspaceId:o.workspaceId,projectId:o.projectId,workerId:o.partGridWorkerId??o.segment.workerId},sourceId);
+    return {regions:o.regions,sourceId};
+  }
   for(const key of o.cacheKeys??[]){
     const cached=await loadPartMap(key);
     if(cached?.count&&o.current()){
@@ -200,44 +221,6 @@ export async function analyseRegions(o:{
     o.onProgress(index+1,total);
   }
   return {regions:o.regions,sourceId:source.id};
-}
-
-/** The material drop's instruction in FotoField (@Image 1 is the dropped material, the selection is the part): with the
- *  part, its object, the material and the light when the vision model named them, as the canvas's drop does. */
-export function materialEditPrompt({part,object,material,light}:{part?:string;object?:string;material?:string;light?:string}={}){
-  const name=part||"part",what=part?`the material of the ${part}${object?` of the ${object}`:""} inside the selection`:"the material inside the selection";
-  return `Replace ${what} with ${material?`${material}, as shown in @Image 1`:"the material shown in @Image 1"}: its colour, texture, grain, weave and finish. `
-    +`Follow the folds, seams, edges and curvature of the ${name} so it looks made of it.${light?` Light it as the picture is lit: ${light}.`:""} Keep its shape, the lighting and the shadows.`;
-}
-export const MATERIAL_EDIT_PROMPT=materialEditPrompt();
-
-type UploadPng=(canvas:HTMLCanvasElement,kind:"image"|"mask",name:string,parentId?:string,intermediate?:boolean)=>Promise<{id:string}>;
-/** FotoField's drop instruction from the same local vision model as the canvas (picture-parts): the part tinted in a
- *  crop with room around it (at most 512 px) names the part, its object and the light; the material picture names the
- *  material. Without a vision model or on any failure, the general instruction. */
-export async function namedMaterialPrompt(o:{workspaceId:string;projectId:string;doc:Doc;region:ObjectRegion;material:File;uploadPng:UploadPng}):Promise<string>{
-  try{
-    const {width:W,height:H}=o.doc;let x0=W,y0=H,x1=-1,y1=-1;
-    for(let y=0;y<H;y+=2)for(let x=0;x<W;x+=2)if(o.region.alpha[(y*W+x)*4+3]>127){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}
-    if(x1<0)return MATERIAL_EDIT_PROMPT;
-    const padX=Math.max((x1-x0)/2,W/8),padY=Math.max((y1-y0)/2,H/8),sx=Math.max(0,x0-padX),sy=Math.max(0,y0-padY),sw=Math.min(W,x1+padX)-sx,sh=Math.min(H,y1+padY)-sy;
-    const scale=Math.min(1,512/Math.max(sw,sh)),look=blankCanvas(Math.max(1,Math.round(sw*scale)),Math.max(1,Math.round(sh*scale))),lc=look.getContext("2d")!;
-    const flat=blankCanvas(W,H);renderDoc(flat.getContext("2d")!,{...o.doc,selection:null},{background:true});
-    lc.drawImage(flat,sx,sy,sw,sh,0,0,look.width,look.height);
-    /* The part tinted for the vision model (picture content, as the canvas's crop). */
-    lc.globalAlpha=.6;lc.drawImage(tintedRegion(o.region,"rgb(30,120,255)"),sx,sy,sw,sh,0,0,look.width,look.height);lc.globalAlpha=1;
-    const bitmap=await createImageBitmap(o.material);
-    let swatch:HTMLCanvasElement;
-    try{
-      const mScale=Math.min(1,512/Math.max(bitmap.width,bitmap.height));
-      swatch=blankCanvas(Math.max(1,Math.round(bitmap.width*mScale)),Math.max(1,Math.round(bitmap.height*mScale)));
-      swatch.getContext("2d")!.drawImage(bitmap,0,0,swatch.width,swatch.height);
-    }finally{bitmap.close();}
-    const [part,material]=await Promise.all([o.uploadPng(look,"image",`drop-part-${Date.now()}.png`,undefined,true),o.uploadPng(swatch,"image",`drop-material-${Date.now()}.png`,undefined,true)]);
-    const response=await fetch(`/api/v1${workspacePath(o.workspaceId,"picture-parts")}`,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({projectId:o.projectId,partAssetId:part.id,materialAssetId:material.id})});
-    return materialEditPrompt(response.ok?await response.json() as {part?:string;object?:string;material?:string;light?:string}:{});
-  }catch{return MATERIAL_EDIT_PROMPT;}
 }
 
 /** A region in one colour (the hover light, as on the canvas): its alpha kept, made once per region and colour. */

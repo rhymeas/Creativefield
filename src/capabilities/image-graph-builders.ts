@@ -5,6 +5,8 @@
 import type {ApiGraph} from "../workflow/build";
 import type {GraphBuilderContext} from "./graph-builders";
 import {subjectIndex} from "./prompt-subject";
+import {mossCascade} from "./moss-cascade";
+import {ideogramEdit4k} from "./ideogram-edit-4k";
 
 type ImageGraphBuilder = (graph: ApiGraph, context: GraphBuilderContext) => ApiGraph;
 
@@ -28,6 +30,16 @@ const imageTagReferences: ImageGraphBuilder = (graph, {invocation}) => {
         return pos ? `<image_${pos}>` : match;
       })
       .replace(/\bimage ([1-4])\b/g, "<image_$1>");
+    // The caption writer can turn a directed material transfer into a description
+    // of the donor alone. Only expand an unambiguous two-picture shorthand.
+    const transfer = String(graph["13"].inputs.value).trim().match(
+      /^apply\s+(?:(?:this|the)\s+)?(<image_[12]>)(?:'s)?\s+(?:look\s+(?:and|&)\s+material|material\s+(?:and|&)\s+look)\s+(?:to|onto)\s+(<image_[12]>)[.!]?$/i,
+    );
+    if (transfer && packed.size === 2 && transfer[1] !== transfer[2] && graph["15"]?.inputs.switch === true) {
+      const [, donor, target] = transfer;
+      graph["13"].inputs.value = `Render a single finished product from ${target}. Preserve its exact silhouette, construction, proportions, seams, closures and viewing angle. Use ${donor} only for the surface appearance, color and material. Show only the finished product, centered on a plain background, in one view.`;
+      graph["15"].inputs.switch = false;
+    }
   }
   return graph;
 };
@@ -148,6 +160,8 @@ export const IMAGE_GRAPH_BUILDERS = {
   image_tag_references_v1: imageTagReferences,
   packed_image_references_v1: packedImageReferences,
   h3_low_res_restore_v1: h3LowResRestore,
+  moss_cascade_v1: mossCascade,
+  ideogram_edit_4k_v1: ideogramEdit4k,
 } satisfies Record<string, ImageGraphBuilder>;
 
 /** Builders that draw the pack's own finish, so the generic H3 hires finish (h3-image-mentions.ts) must not run. */

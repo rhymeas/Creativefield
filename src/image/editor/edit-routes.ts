@@ -47,3 +47,13 @@ export function fotoFieldRoutes<R>(catalogue:readonly Pack[],routeFor:(id:string
     detailUpscale:first(taskPacks("image.detail-upscale",catalogue)),
   };
 }
+
+/** Both Modify pickers start with the same editor when it fits. Keep the tool's own
+ * fallback order (including trials) when it is unavailable. Layer redraw is a separate task. */
+export function editPickerOrder<T>(options:readonly T[],manifest:(item:T)=>Pack){
+  const packs=options.map(manifest);
+  const preferred=taskPacks("image.edit")[0];
+  const index=packs.findIndex(pack=>pack.id===preferred);
+  if(index<=0)return options;
+  return [options[index],...options.slice(0,index),...options.slice(index+1)];
+}

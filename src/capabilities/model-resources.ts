@@ -23,6 +23,12 @@ export const readerContracts: readonly ReaderContract[] = [{
     {location:"h3_reader", name:"h3/student/model.safetensors"},
   ],
   acceptsMedia:false,
+},{
+  node:"CreativeFieldLoopHRText",
+  selector:{field:"reader",value:"flan-t5-large"},
+  prompt:"prompt", output:0, consumer:{node:"CreativeFieldLoopHR",input:"conditioning"},
+  weights:["config.json","spiece.model","model.safetensors"].map(file=>({location:"loophr",name:"flan-t5-large/"+file})),
+  acceptsMedia:true,
 }];
 
 /** Resolve the policy from the declared capabilities as well as the actual graph.

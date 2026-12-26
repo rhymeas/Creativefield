@@ -41,13 +41,18 @@ export type RouteInput = {
 };
 
 /** Every hash this app opens a screen for. Anything else is a stale or mistyped link. */
-export const ROUTES = ["make", "chat", "projects", "video", "motion", "image", "imageedit", "characters", "influencer", "marketing", "remix", "audio", "3d", "nodes", "catalogue", "library", "openjutsu", "workflow", "block"];
+export const ROUTES = ["make", "chat", "canvas", "projects", "video", "motion", "image", "imageedit", "characters", "influencer", "marketing", "remix", "audio", "3d", "nodes", "catalogue", "library", "openjutsu", "workflow", "block"];
 
 /** The landing page lives at #home and its sections at #home/<id>. */
 export const LANDING_HASH = "#home";
 const LANDING_KEY = "creativefield.landing.v1";
 
-/** A browser that has never seen the landing page; it opens there once, without a hash. */
+/** The public website, told apart by the server in the page itself, so the first paint needs no request (server/ui.ts). */
+export function hostedSite(): boolean {
+  return typeof document !== "undefined" && document.querySelector<HTMLMetaElement>('meta[name="creativefield-site"]')?.content === "hosted";
+}
+
+/** A browser that has never seen the landing page: the studio then introduces itself (Welcome.tsx). */
 export function firstVisit(): boolean {
   try { return !localStorage.getItem(LANDING_KEY); } catch { return false; }
 }
@@ -55,9 +60,29 @@ export function markLandingSeen() {
   try { localStorage.setItem(LANDING_KEY, "seen"); } catch { /* storage may be unavailable */ }
 }
 
-/** The design system, node prototype and landing page are separate entry views. A first visit without a hash lands on the landing page. */
-export function rootViewFromHash(hash: string, first = false): "app" | "showcase" | "node-design" | "home" {
-  if (hash === LANDING_HASH || hash.startsWith(`${LANDING_HASH}/`) || (first && (hash === "" || hash === "#"))) return "home";
+const STUDIO_KEY = "creativefield.studio.v1";
+/** Remembers the last studio screen, so the landing page can offer Continue. Only addresses the studio knows are kept:
+    a sign-in return (#access_token=...) never reaches storage. */
+export function rememberStudio(hash: string) {
+  const place = hash === "" || hash === "#" ? "#make" : hash;
+  if (!ROUTES.includes(sectionFromHash(place)) || place.length > 200) return;
+  try { localStorage.setItem(STUDIO_KEY, place); } catch { /* storage may be unavailable */ }
+}
+/** Where Continue leads, or null for somebody who has not used the studio in this browser. */
+export function studioPlace(): string | null {
+  try {
+    const place = localStorage.getItem(STUDIO_KEY);
+    if (place?.startsWith("#") && ROUTES.includes(sectionFromHash(place))) return place;
+    /* People from before this key: whoever closed the studio's welcome has been inside. */
+    return localStorage.getItem("creativefield.welcome.v2") === "dismissed" ? "#make" : null;
+  } catch { return null; }
+}
+
+/** The design system, node prototype and landing page are separate entry views. The entry rules (README rule 78):
+    the website's plain address is always the landing page, for everybody; the app on a computer opens its studio there;
+    an address that names something opens that. */
+export function rootViewFromHash(hash: string, hosted = false): "app" | "showcase" | "node-design" | "home" {
+  if (hash === LANDING_HASH || hash.startsWith(`${LANDING_HASH}/`) || (hosted && (hash === "" || hash === "#"))) return "home";
   return hash==="#ds"?"showcase":hash==="#nodedesign"?"node-design":"app";
 }
 

@@ -12,8 +12,8 @@
 import type {Pool} from "pg";
 import type {CapabilityBundle, WorkerInventory} from "../src/capabilities/types";
 import {capabilityReadiness} from "../src/capabilities/readiness";
-import {existsSync} from "node:fs";
 import path from "node:path";
+import {fileState} from "./model-files";
 import {beginInstall, comfyFolders, installJob, installPlan, LOOPBACK_HOSTS, type InstallItem, type InstallJob} from "./model-install";
 import {probeWorker} from "./workers";
 
@@ -27,7 +27,7 @@ const LIVE = {
   onDisk: async (origin: string, item: InstallItem) => {
     const folders = await comfyFolders(origin).catch(() => undefined);
     const folder = folders && (folders.first(item.location ?? "") ?? (folders.base && path.join(folders.base, "models", item.location ?? "")));
-    return !!folder && existsSync(path.join(folder, item.name));
+    return !!folder && fileState(path.join(folder, item.name), item.bytes) === "usable";
   },
   pause: (ms: number) => new Promise(resolve => setTimeout(resolve, ms)),
 };

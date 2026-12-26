@@ -38,3 +38,79 @@ export function startSoon<T>(gate:{request():Promise<void>;live?:boolean},run:T)
   if(gate.live&&(run as {state?:unknown}|null)?.state==="pending")void gate.request().catch(()=>{});
   return run;
 }
+
+export interface AdaptiveLoopOptions {
+  /** Delay before the next pass when work returned `true` or `void`. */
+  activeMs: number;
+  /** Optional delay before the next pass when work explicitly returned `false`. Defaults to `activeMs`. */
+  idleMs?: number;
+  /** Optional error hook; errors are otherwise caught so the loop keeps running. */
+  onError?: (error: unknown) => void;
+}
+
+export interface AdaptiveLoopHandle {
+  stop: () => void;
+  wake: () => void;
+  isRunning: () => boolean;
+}
+
+/** Runs `work` repeatedly with chained `setTimeout` so slow passes never stack or overlap.
+ *  Returning `false` backs off to `idleMs` (when configured); `true` or `void` keeps `activeMs`.
+ *  `wake()` cancels any pending timer and schedules an immediate pass unless stopped or already running. */
+export function startAdaptiveLoop(
+  work: () => Promise<boolean | void>,
+  options: AdaptiveLoopOptions,
+): AdaptiveLoopHandle {
+  const activeMs = Number.isFinite(options.activeMs) ? Math.max(0, options.activeMs) : 0;
+  const idleMs = options.idleMs !== undefined && Number.isFinite(options.idleMs) ? Math.max(0, options.idleMs) : activeMs;
+  let stopped = false;
+  let running = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearTimer = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+
+  const schedule = (delayMs: number) => {
+    if (stopped) return;
+    clearTimer();
+    timer = setTimeout(() => {
+      timer = null;
+      void runOnce();
+    }, delayMs);
+  };
+
+  const runOnce = async () => {
+    if (stopped || running) return;
+    running = true;
+    let delayMs = activeMs;
+    try {
+      const result = await work();
+      if (result === false) delayMs = idleMs;
+    } catch (error) {
+      options.onError?.(error);
+    } finally {
+      running = false;
+      schedule(delayMs);
+    }
+  };
+
+  schedule(activeMs);
+
+  return {
+    stop() {
+      stopped = true;
+      clearTimer();
+    },
+    wake() {
+      if (stopped || running) return;
+      schedule(0);
+    },
+    isRunning() {
+      return running;
+    },
+  };
+}

@@ -10,17 +10,14 @@ import {storageVolume} from "./setup-storage";
 import {listeningPorts} from "./local-ports";
 import type {ServerConfig} from "./config";
 import {modelRoot} from "./paths";
-import {driveOf, fitsOn, recommend, scanHardware, type Hardware} from "./engine/hardware";
+import {driveOf, fitsOn, recommend, scanHardwareCached} from "./engine/hardware";
 import {loadModelCatalog} from "./engine/manifest";
 import {sources} from "./model-install";
 import {engineInstall} from "./engine/routes";
 import type {CapabilityBundle} from "../src/capabilities/types";
 
-/** The computer does not change while the app runs: scan once, on the first welcome screen that asks. */
-let hardwareScan: Promise<Hardware> | undefined;
 async function computer(modelsDirectory: string, catalogue: CapabilityBundle[]) {
-  hardwareScan ??= scanHardware();
-  const hardware = await hardwareScan;
+  const hardware = await scanHardwareCached();
   const recommendation = recommend(hardware, loadModelCatalog(), catalogue, sources.models);
   /* Where the models would go, and whether the starter packs fit there with 5 GB to spare; otherwise the
      drive with the most room is offered instead. */
@@ -39,9 +36,19 @@ const body = z.object({
 
 const TABLE = "CREATE TABLE IF NOT EXISTS onboarding_settings(workspace_id uuid PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE, models_directory text, completed boolean NOT NULL DEFAULT false, dismissed boolean NOT NULL DEFAULT false, updated_at timestamptz NOT NULL DEFAULT now())";
 
-async function ensureTable(pool: Pool) {
-  await pool.query(TABLE);
+const tableReady = new WeakMap<Pool, Promise<void>>();
+export function ensureOnboardingTable(pool: Pool): Promise<void> {
+  let pending = tableReady.get(pool);
+  if (!pending) {
+    pending = pool.query(TABLE).then(() => undefined).catch(error => {
+      tableReady.delete(pool);
+      throw error;
+    });
+    tableReady.set(pool, pending);
+  }
+  return pending;
 }
+const ensureTable = ensureOnboardingTable;
 
 /** Where models live when the person has not chosen a folder here: server/paths.ts decides (env, the first
  *  setup's drive choice, the default). */

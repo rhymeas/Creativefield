@@ -6,9 +6,18 @@ import {
   type DesktopRelease, type DownloadStatus,
 } from "../src/desktop-release";
 
+export function githubApiHeaders(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const token = env.GITHUB_TOKEN?.trim() || env.GH_TOKEN?.trim();
+  return {
+    accept: "application/vnd.github+json",
+    "user-agent": "CreativeField-update-check",
+    ...(token ? {authorization: `Bearer ${token}`} : {}),
+  };
+}
+
 export function latestRelease(signal: AbortSignal) {
   return fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
-    headers: {accept: "application/vnd.github+json", "user-agent": "CreativeField-update-check"},
+    headers: githubApiHeaders(),
     signal,
   });
 }
@@ -106,7 +115,7 @@ export function downloadStatus(load = readDesktopRelease, now = Date.now) {
   };
 }
 
-export function cachedMetadata<T>(load: () => Promise<T>, now = Date.now) {
+export function cachedMetadata<T>(load: () => Promise<T>, now = Date.now, ttlMs = 5 * 60_000) {
   type Snapshot = {data: T | null; stale: boolean};
   let status: Snapshot = {data: null, stale: false};
   let refreshAt = 0;
@@ -114,7 +123,7 @@ export function cachedMetadata<T>(load: () => Promise<T>, now = Date.now) {
   return async () => {
     if (now() < refreshAt) return status;
     pending ??= load().then(data => {
-      refreshAt = now() + 15 * 60_000;
+      refreshAt = now() + ttlMs;
       return status = {data, stale: false};
     }).catch(() => {
       refreshAt = now() + 60_000;

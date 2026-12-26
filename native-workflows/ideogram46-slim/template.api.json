@@ -1,8 +1,12 @@
 {
   "1": {
-    "class_type": "CreativeFieldIdeogramSlimModel",
+    "class_type": "UNETLoader",
     "inputs": {
-      "unet_name": "ideogram_4.6_int8_convrot.safetensors"
+      "unet_name": "ideogram_4.6_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "_meta": {
+      "title": "Ideogram 4.6 picture network (official int8)"
     }
   },
   "2": {
@@ -394,6 +398,132 @@
         "3",
         0
       ]
+    }
+  },
+  "47": {
+    "class_type": "Ideogram4Scheduler",
+    "inputs": {
+      "steps": 8,
+      "width": [
+        "16",
+        0
+      ],
+      "height": [
+        "16",
+        1
+      ],
+      "mu": 1.25,
+      "std": 2.25,
+      "alpha": 0.25
+    },
+    "_meta": {
+      "title": "4K only: 8-step plan for the 4 MP draw"
+    }
+  },
+  "50": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "relayvsr_x2_lightx2v_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "51": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "relayvsr_flash_vae_x2_fp32.safetensors"
+    }
+  },
+  "52": {
+    "class_type": "RelayVSRConditioning",
+    "inputs": {
+      "model": [
+        "50",
+        0
+      ],
+      "images": [
+        "14",
+        0
+      ]
+    }
+  },
+  "53": {
+    "class_type": "ConditioningZeroOut",
+    "inputs": {
+      "conditioning": [
+        "52",
+        0
+      ]
+    }
+  },
+  "54": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": [
+        "50",
+        0
+      ],
+      "seed": 42,
+      "steps": 1,
+      "cfg": 1.0,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "positive": [
+        "52",
+        0
+      ],
+      "negative": [
+        "53",
+        0
+      ],
+      "latent_image": [
+        "52",
+        1
+      ],
+      "denoise": 1.0
+    }
+  },
+  "55": {
+    "class_type": "VSRDecode",
+    "inputs": {
+      "vae": [
+        "51",
+        0
+      ],
+      "samples": [
+        "54",
+        0
+      ],
+      "images": [
+        "14",
+        0
+      ],
+      "detail": 0.3
+    }
+  },
+  "56": {
+    "class_type": "ResizeImageMaskNode",
+    "inputs": {
+      "resize_type": "scale by multiplier",
+      "resize_type.multiplier": 2,
+      "scale_method": "lanczos",
+      "input": [
+        "14",
+        0
+      ]
+    }
+  },
+  "57": {
+    "class_type": "SeedVR2PostProcessing",
+    "inputs": {
+      "images": [
+        "55",
+        0
+      ],
+      "original_resized_images": [
+        "56",
+        0
+      ],
+      "color_correction_method": "wavelet"
     }
   }
 }

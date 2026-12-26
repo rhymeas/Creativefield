@@ -6,7 +6,7 @@
   "tasks": [
     "image.create"
   ],
-  "title": "Ideogram 4.6 text to image",
+  "title": "Ideogram 4.6 INT8 Original",
   "category": "image",
   "description": "Create an image from words with Ideogram 4.6, strong at exact lettering, posters and layouts. Runs on this computer in 12 steps; Improve my prompt (Ideogram's Magic Prompt) is off by default because it doubles the time.",
   "inputs": [

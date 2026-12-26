@@ -49,7 +49,11 @@
       "id": "megapixels",
       "label": "Size",
       "type": "select",
-      "options": [1, 2, 4],
+      "options": [
+        1,
+        2,
+        4
+      ],
       "default": 1,
       "sizeChoice": true,
       "binding": {
@@ -221,6 +225,25 @@
           "bytes": 336000000,
           "source": "https://huggingface.co/Comfy-Org/Fibo-2.0",
           "instructions": "Install flux2-vae.safetensors into ComfyUI models/vae."
+        },
+        {
+          "kind": "node",
+          "id": "node:CreativeFieldMOSSFETV2",
+          "name": "CreativeFieldMOSSFETV2",
+          "optional": true,
+          "instructions": "Full MOSSFET v2 decoder for the final image."
+        },
+        {
+          "kind": "model",
+          "id": "model:mossfet-v2",
+          "name": "mossfet_v2.safetensors",
+          "location": "vae",
+          "optional": true,
+          "bytes": 933561596,
+          "version": "sha256:72a73de0f92d9bc916cc4dfe50d901059d4cbff23fa1782a053637bd01070812",
+          "source": "https://huggingface.co/wertz6969/MOSSFET/resolve/30755bde023fbbbe19dc7dd960628d15643a2df5/mossfet_v2.safetensors",
+          "sourceRevision": "30755bde023fbbbe19dc7dd960628d15643a2df5",
+          "instructions": "Optional MOSSFET v2 detail decoder."
         }
       ],
       "evidence": [
@@ -249,14 +272,25 @@
         "name": "CreativeField Fibo prompt writer (Qwen3-VL-2B, int8)",
         "license": "Apache-2.0 (base Qwen3-VL-2B-Instruct by the Qwen team; distilled from Qwen3-VL-8B-Instruct answers, Apache-2.0).",
         "source": "https://huggingface.co/rhymeas/CreativeField-Fibo-Writer-2B"
+      },
+      {
+        "name": "MOSSFET v2",
+        "source": "https://huggingface.co/wertz6969/MOSSFET",
+        "license": "Apache-2.0"
       }
     ]
   },
+  "credit": {"name": "wertz6969", "url": "https://huggingface.co/wertz6969/MOSSFET", "license": "Apache-2.0", "what": "MOSSFET v2", "usage": "We use it for the final decode when installed."},
   "sources": [
     {
       "url": "https://huggingface.co/briaai/Fibo-2.0-edit-turbo",
       "observedAt": "2026-12-03",
       "kind": "documentation"
+    },
+    {
+      "url": "https://huggingface.co/wertz6969/MOSSFET/tree/30755bde023fbbbe19dc7dd960628d15643a2df5",
+      "observedAt": "2026-12-18",
+      "kind": "implementation"
     }
   ],
   "tickets": [],

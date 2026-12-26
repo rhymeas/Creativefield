@@ -78,8 +78,17 @@ function ask(run:Worker,message:PartWorkAsk&{id:number}):Promise<PartWorkAnswer>
       retire(run,true);
     },PART_WORK_LIMIT_MS);
     waiting.set(message.id,answer=>{clearTimeout(limit);resolve(answer);});
-    try{run.postMessage(message);}catch{retire(run,true);}
+    try{run.postMessage(message,message.kind==="photo"?[message.image]:[]);}catch{retire(run,true);}
   });
+}
+
+/** This optional analysis never falls back to scanning millions of pixels on
+ * the UI thread. On worker failure the existing SAM path remains available. */
+export async function workPhotoMap(image:ImageBitmap):Promise<PartMap|undefined>{
+  const run=partWorker();
+  if(!run)return undefined;
+  const answer=await ask(run,{kind:"photo",id:++asked,image});
+  return answer.map;
 }
 
 /** The first real level of `list` (part-level.ts), its picture's edges and colours given under `key`. */
@@ -107,7 +116,9 @@ export async function workPartMask(map:PartMap,part:number,grow:number,mapKey?:s
   const run=partWorker();
   if(run){
     const sentKey=sendGuide(run,map);
-    const answer=await ask(run,{kind:"mask",id:++asked,mapKey,map:sentKey?plainNoGuide(map):plain(map),part,grow,guideKey:sentKey});
+    const payload=sentKey?plainNoGuide(map):plain(map);
+    if(map.photo)payload.photo=map.photo;
+    const answer=await ask(run,{kind:"mask",id:++asked,mapKey,map:payload,part,grow,guideKey:sentKey});
     if(answer.mask)return answer.mask;
   }
   return new Blob([partMaskSvg(map,part,grow)],{type:"image/svg+xml"});

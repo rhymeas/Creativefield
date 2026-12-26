@@ -16,9 +16,10 @@ export type Binding = { node: string; field: string; transform?: "seconds_to_wan
   /** Numbers only, applied in this order: at least `min`, at most `max`, then times `scale` (shapeBound in compile.ts).
    *  One size feeds a draw step capped at the model's tuned size and a finishing step that goes larger (Ideogram 4.6 native 4K). */
   min?: number; max?: number; scale?: number;
-  /** One number per chosen option (by its text): an option not listed leaves the template's own value. Lets one choice
-   *  set a different field, e.g. Ideogram 4.6's 4K size redraws more of its finishing pass. */
-  pick?: Record<string, number> };
+  /** One number, or one link [node, output] to rewire an input, per chosen option (by its text): an option not listed
+   *  leaves the template's own value. Lets one choice set a different field, e.g. Ideogram Slim's 4K size wires in a 2K
+   *  repair stage that the other sizes never reach (nodes nothing reaches do not run in ComfyUI). */
+  pick?: Record<string, number | [string, number]> };
 export type Port = { id: string; label: string; type: MediaType; required: boolean; binding?: Binding; representation?: "image" | "video"; omitWhenMissing?: boolean;
   /** A wide or tall reference picture goes on a square canvas before upload (H3 scales every picture to a 1024 px short edge). */
   squareReference?: boolean;
@@ -162,6 +163,8 @@ export type CapabilityManifestV2 = {
   feedHidden?: boolean;
   /** Started only by the app with values it owns (a saved style's trained LoRA, src/capabilities/style-lora.ts): never offered in a model picker. */
   appOnly?: boolean;
+  /** False hides this workflow only in the Canvas Modify picker. */
+  canvasModify?: boolean;
   /** What the workflow does for a feature that picks it by this (not by id): "part-grid" returns every part of one
    *  picture packed as bits (canvas material drop); "material-drop" changes only a masked part to a reference's material.
    *  FotoField's single-model tools (src/image/editor/edit-routes.ts): "inpaint" fills a painted mask, "segment" turns a
@@ -194,15 +197,23 @@ export type CapabilityManifestV2 = {
   /** A blend in the graph set by the source picture's size (src/capabilities/size-blend.ts): the server measures the
    *  source, the compiler writes the clean share (0 below `sharpenBelowMegapixels`, 1 above `cleanAboveMegapixels`). */
   sourceSizeBlend?: import("./size-blend").SourceSizeBlend;
+  /** A Real-ESRGAN step on the source that stays only for a small source (size-blend.ts applySharpenSmallSource): the
+   *  server measures the source, the compiler cuts the step out for a large one or an unmeasured one. */
+  sharpenSmallSource?: import("./size-blend").SharpenSmallSource;
+  /** A prompt writer the compiler keeps only for a short prompt without quoted text (edit-prompt.ts applyShortPromptWriter). */
+  shortPromptWriter?: import("./edit-prompt").ShortPromptWriter;
   /** "open_crushed_shadows": the server opens the shadows of a still whose blacks are crushed (server/still-tone.ts),
    *  before it is stored, so every later step (video, edit) starts from the toned picture. */
-  stillTone?: "open_crushed_shadows";
+  stillTone?: "open_crushed_shadows" | "preserve_source_detail";
+  /** Explicit still-image upscale choice. Minimum output side in pixels for its native window. */
+  manualUpscale?: { minSide: number; restoration?: boolean };
   /** true: small faces in a finished still get the SAM 3 search and H3 redraw (server/face-eye-refine.ts). Only models
    *  whose small faces come out soft declare it; the others keep their still as made (user 2026-12-10: of about 170
    *  refines, one redraw was kept, none for Ideogram, Fibo or Flux). "head": each small face's head is redrawn at 2048 px
    *  by the model's own edit graph and only its fine detail kept (server/face-head-pass.ts; user 2026-12-10: Ideogram
    *  faces fall flat at 832 x 1248). "head-light": the same with the Slim edit graph (Ideogram 4.6 CreativeField Slim), so a Slim
    *  picture never loads the 8B reader. */
+  localUhdProfile?: "ideogram-i716";
   faceRefine?: FaceRefineMode;
   /** The finish stage may not add a second model after publication. */
   modelScope?: "graph-only";
@@ -252,7 +263,7 @@ export type CapabilityManifestV2 = {
   licenses: { software: string; weights: Array<{ name: string; license: string; source?: string }> };
   sources: Array<{ url: string; observedAt: string; kind: "research" | "implementation" }>;
   /** Where an imported workflow or idea comes from; shown with a link in the workspace info dialog. `url` is https only. */
-  credit?: { name: string; url: string; license: string; what: string };
+  credit?: { name: string; url: string; license: string; what: string; usage?: string };
   tickets: string[];
   timing?: { fps: number; minSeconds: number; maxSeconds: number; sourceTimed: boolean; frameMapping?: "wan_frames_round_4n1" | "wan_seconds_floor_4n1" | "h3_seconds_17n5" | "hyperflow_seconds_17n5" };
   resolutions?: Record<string, { width: number; height: number }>;
@@ -337,6 +348,23 @@ export type ComfyLibrary = {
   hardware?:WorkerHardware;
   storage?:{app:{volume:string;freeBytes:number}|null;models:{volume:string;freeBytes:number}|null};
 };
+/** Server-derived automatic character-sheet Modify funnel state (server/sheet-modify.ts). */
+export type SheetModifySnapshot = {
+  validationVersion: 1;
+  contract: "sheet_modify_v1";
+  mode: "rebuild" | "scene" | "direct";
+  originalPrompt: string;
+  sourceAssetId: string;
+  box: [number, number, number, number];
+  requestedMegapixels?: number;
+};
+/** Server-derived Stage 2 character-sheet rebuild linked to its hidden Stage 1 anchor run. */
+export type SheetRebuildSnapshot = {
+  validationVersion: 1;
+  contract: "sheet_rebuild_v1";
+  parentRunId: string;
+  anchorAssetId: string;
+};
 export type Invocation = {
   /** Server-derived normalized frame lineage; never accepted from public requests. */
   posePreviewSnapshot?:PosePreviewSnapshot;
@@ -383,6 +411,10 @@ export type Invocation = {
   finishAfter?: FinishStepRequest[];
   /** Server-derived reusable Element bindings; never accepted from public requests. */
   elementInputSnapshots?: Record<string, ElementAssetSnapshotV1>;
+  /** Server-derived automatic character-sheet Modify funnel (server/sheet-modify.ts); never accepted from public requests. */
+  sheetModify?: SheetModifySnapshot;
+  /** Server-derived Stage 2 character-sheet rebuild step; never accepted from public requests. */
+  sheetRebuild?: SheetRebuildSnapshot;
   outputAssetId?: string;
 };
 

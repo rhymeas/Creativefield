@@ -6,7 +6,7 @@ import {MaterialTray,TrayShelf,type MaterialTile} from "../../ds";
 import type {QuickBox} from "../boxes";
 import {MATERIAL_TRAY} from "./shelf";
 
-type Materials={tiles:MaterialTile[];saving:number;fresh?:string;rename:(id:string,name:string)=>void;move:(ids:string[],folder:string|null)=>void;reorder:(ids:string[])=>void;remove:(id:string)=>void};
+type Materials={tiles:MaterialTile[];saving?:number;fresh?:string;rename:(id:string,name:string)=>void;move:(ids:string[],folder:string|null)=>void;reorder:(ids:string[])=>void;remove:(id:string)=>void};
 type Boxes={boxes:QuickBox[];fresh?:string;tiles:(box:QuickBox)=>MaterialTile[];create:(name:string)=>Promise<string|undefined>;rename:(id:string,name:string)=>void;
   remove:(id:string)=>void;add:(id:string,assetId:string)=>Promise<void>;take:(id:string,assetId:string)=>void};
 
@@ -15,9 +15,9 @@ export function nextBoxName(names:readonly string[]){let n=1;while(names.include
 
 export function CanvasShelf({materials,boxes,canEdit,receiving,onSaveMaterial,onMaterialFiles,onBoxFiles}:{
   materials:Materials;boxes:Boxes;canEdit:boolean;
-  /** The tray a picture carried on the board is near (shelf.ts trayAt). */receiving:string|null;
-  /** A Library picture or desktop picture let go on the material tray: name it, then save it. */onSaveMaterial:(assetId:string)=>void;onMaterialFiles:(files:File[])=>void;
-  /** Desktop files let go on a box: uploaded into the project, then put in the box. */onBoxFiles:(boxId:string,files:File[])=>void;
+  /** The tray a picture carried on the board is near (shelf.ts trayAt). */receiving?:string|null;
+  /** A Library picture or desktop picture let go on the material tray: name it, then save it. */onSaveMaterial?:(assetId:string)=>void;onMaterialFiles?:(files:File[])=>void;
+  /** Desktop files let go on a box: uploaded into the project, then put in the box. */onBoxFiles?:(boxId:string,files:File[])=>void;
 }){
   const [named,setNamed]=useState<string>();
   return <TrayShelf onCreate={canEdit?async()=>{const id=await boxes.create(nextBoxName(boxes.boxes.map(b=>b.name)));if(id)setNamed(id);}:undefined}>
@@ -28,6 +28,6 @@ export function CanvasShelf({materials,boxes,canEdit,receiving,onSaveMaterial,on
       items={boxes.tiles(box)} fresh={boxes.fresh} receiving={receiving===box.id}
       onRemove={canEdit?assetId=>boxes.take(box.id,assetId):undefined}
       onRenameTray={canEdit?name=>{setNamed(undefined);boxes.rename(box.id,name);}:undefined} onDeleteTray={canEdit?()=>boxes.remove(box.id):undefined}
-      onDropAsset={canEdit?assetId=>void boxes.add(box.id,assetId):undefined} onDropFiles={canEdit?files=>onBoxFiles(box.id,files):undefined}/>)}
+      onDropAsset={canEdit?assetId=>void boxes.add(box.id,assetId):undefined} onDropFiles={canEdit&&onBoxFiles?files=>onBoxFiles(box.id,files):undefined}/>)}
   </TrayShelf>;
 }

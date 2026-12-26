@@ -1,3 +1,5 @@
+import type {ModelTerms} from "../capabilities/model-terms";
+import {ModelTermsLine} from "./ModelTerms";
 import {isOpenJutsuAdvanced,isOpenJutsuFlash,openJutsuReferenceIssue,openJutsuSceneGuideIssue} from "../capabilities/openjutsu-advanced";
 import {SourceCredit,WorkflowDescription} from "./workflow-info";
 import {InstallNotice,type InstallJob} from "./InstallNotice";
@@ -25,7 +27,7 @@ import {PromptEnhanceTools,usePromptExpander} from "./prompt-enhance";
 import {ToolHero} from "./heroes";
 import {ProductionContent} from "./ProductionWorkspace";
 import type {CapabilityManifestV2,FinishStepRequest} from "../capabilities/types";
-import {ApiError,loadAiText,assetUrl,workspacePath,composerAssets,mergeAssets,type Asset,type Call,type Project,type ReusableElement,type User,type Worker,type Workspace} from "./api";
+import {ApiError,loadAiText,assetUrl,assetForm,uploadAsset,workspacePath,composerAssets,mergeAssets,type Asset,type Call,type Project,type ReusableElement,type User,type Worker,type Workspace} from "./api";
 import {bestWorkerReadiness,composerHyperflowRecoveryWorker,composerReadyWorker,defaultDraft,draftErrors,draftKey,draftPromptForHandoff,h3GeneratedAudio,hyperflowImageHandoff,modelSwitchHandoff,promptOptional,restoreDraft,submissionIntent,workerReadiness,type Draft} from "./state";
 import {plainProblem,plainReasons,workerBlocker} from "./problems";
 import {audienceOf,settingsLabel} from "./audience";
@@ -91,7 +93,7 @@ export function motionClipNotice(seconds:number|null){
   return seconds!==null&&Number.isFinite(seconds)&&seconds>MOTION_MAX_CLIP_SECONDS?`This clip is too long. Use up to ${Math.floor(MOTION_MAX_CLIP_SECONDS)} seconds.`:null;
 }
 
-export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,user,workspace,project,workers,call,canQueue,authorized,onQueued,workflowIds,modelChoice,top,initialInputs,onUseImage,workflowInfo,onWorkerSettings,onModels,onRunLocal,finish,finishPacks,layout}:{/** Make 3D: the reference panel (header, one reference slot, one detail select, Generate Mesh). Text to 3D: the reference-image step with a 3D header. */layout?:"make3d"|"text3d";workflowInfo?:ReactNode;/** Create Video: the ready finishing packs (manifest `finishStep`) the made clip can run through. */finishPacks?:CapabilityManifestV2[];/** Enhance video: one tool for several finishing packs. The tool names itself, shows its own options instead of the model picker and decides the request: step 1 here, the rest as `finish`. */finish?:ComposerFinish;initialInputs?:Record<string,string>;onUseImage?:(assetId:string)=>void;manifest:CapabilityManifestV2;catalogue:CapabilityManifestV2[];onCapability:(id:string)=>void;user:User;workspace:Workspace;project:Project;workers:Worker[];call:Call;canQueue:boolean;authorized:boolean;onQueued:()=>void;/** Restrict the workflow picker, for a workspace with clearly separated modes. */workflowIds?:string[];modelChoice?:{title:string;subtitle:string;options:TeamChoiceOption[]};/** Shown first in the panel, e.g. the Change page's choice of tool. */top?:ReactNode;/** The place that registers ComfyUI, so a missing worker can be added from here. */onWorkerSettings?:()=>void;/** The models and nodes a workflow needs, so a missing file can be added from here. */onModels?:()=>void;/** The same run on this computer, when the chosen cloud route cannot start. */onRunLocal?:()=>void}){
+export function TeamComposer({beforeSend,manifest:chosenManifest,catalogue,onCapability,user,workspace,project,workers,call,canQueue,authorized,onQueued,workflowIds,modelChoice,top,initialInputs,onUseImage,workflowInfo,onWorkerSettings,onModels,onRunLocal,finish,finishPacks,layout}:{/** Changes the inputs right before a new run is sent (Make 3D: the subject cut out on white, canvas/subject.ts). */beforeSend?:(inputs:Record<string,string>)=>Promise<Record<string,string>>;/** Make 3D: the reference panel (header, one reference slot, one detail select, Generate Mesh). Text to 3D: the reference-image step with a 3D header. */layout?:"make3d"|"text3d";workflowInfo?:ReactNode;/** Create Video: the ready finishing packs (manifest `finishStep`) the made clip can run through. */finishPacks?:CapabilityManifestV2[];/** Enhance video: one tool for several finishing packs. The tool names itself, shows its own options instead of the model picker and decides the request: step 1 here, the rest as `finish`. */finish?:ComposerFinish;initialInputs?:Record<string,string>;onUseImage?:(assetId:string)=>void;manifest:CapabilityManifestV2;catalogue:CapabilityManifestV2[];onCapability:(id:string)=>void;user:User;workspace:Workspace;project:Project;workers:Worker[];call:Call;canQueue:boolean;authorized:boolean;onQueued:()=>void;/** Restrict the workflow picker, for a workspace with clearly separated modes. */workflowIds?:string[];modelChoice?:{title:string;subtitle:string;options:TeamChoiceOption[]};/** Shown first in the panel, e.g. the Change page's choice of tool. */top?:ReactNode;/** The place that registers ComfyUI, so a missing worker can be added from here. */onWorkerSettings?:()=>void;/** The models and nodes a workflow needs, so a missing file can be added from here. */onModels?:()=>void;/** The same run on this computer, when the chosen cloud route cannot start. */onRunLocal?:()=>void}){
   /* The end image is optional on Wan 2.2 14B: it is one model for the person, with two graphs behind it. */
   const {manifest,endPair,textDeno}=useMemo(()=>videoManifest(chosenManifest,catalogue),[chosenManifest,catalogue]);
   const key=draftKey(user.id,workspace.id,project.id,manifest.id);
@@ -155,7 +157,7 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
   /* Install: on this computer, CreativeField fetches the missing model files and node packs itself
      (server/model-install.ts). The plan gives the size for the button; the job is followed while it runs. */
   const installWorker=user.localSingleUser&&!user.guest&&workspace.role==="admin"?(worker??workers.find(w=>w.enabled&&w.inventory?.online&&/^http:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(w.origin))):undefined;
-  const [installPlan,setInstallPlan]=useState<{bytes:number;files:number;manual:string[]}>();
+  const [installPlan,setInstallPlan]=useState<{bytes:number;files:number;manual:string[];terms?:ModelTerms[]}>();
   /* The job is followed by the shared hook (InstallProgress.tsx); finished, the ComfyUI that got the files is checked again. */
   const {job:installJob,setJob:setInstallJob,stop:stopInstall}=useInstallJob(call,workspace.id,!!installWorker,()=>onQueued());
   const needsFiles=!!readiness.missing?.length&&readiness.state!=="ready";
@@ -163,7 +165,7 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
     setInstallPlan(undefined);
     if(!installWorker||!needsFiles)return;
     let live=true;
-    call<{bytes:number;files:number;manual:string[]}>(workspacePath(workspace.id,`install/plan?capabilityId=${encodeURIComponent(executionManifest.id)}&workerId=${installWorker.id}`),"GET").then(plan=>{if(live)setInstallPlan(plan);}).catch(()=>{});
+    call<{bytes:number;files:number;manual:string[];terms?:ModelTerms[]}>(workspacePath(workspace.id,`install/plan?capabilityId=${encodeURIComponent(executionManifest.id)}&workerId=${installWorker.id}`),"GET").then(plan=>{if(live)setInstallPlan(plan);}).catch(()=>{});
     return()=>{live=false;};
   },[installWorker?.id,executionManifest.id,needsFiles,readiness.missing?.length]);
   const installing=installJob&&installJob.capabilityId===executionManifest.id?installJob:undefined;
@@ -271,8 +273,7 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
   async function startWith(target:CapabilityManifestV2,port:string,file:File){
     if(locked)return;setBusy("upload");setError("");
     try{
-      const form=new FormData();form.append("file",file);
-      const asset=await call<Asset>(workspacePath(workspace.id,`assets?projectId=${encodeURIComponent(project.id)}`),"POST",form);
+      const asset=await uploadAsset(call,workspace.id,project.id,file);
       await startWithAsset(target,port,asset.id);
     }catch(e){setError((e as Error).message);}finally{setBusy("");}
   }
@@ -289,7 +290,7 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
     if(target.controls.some(control=>control.id==="prompt"))next.controls.prompt=draftPromptForHandoff(manifest,draft,promptOn);
     localStorage.setItem(nextKey,JSON.stringify(next));onCapability(target.id);
   }
-  async function upload(role:string,chosen?:File,isCurrent:()=>boolean=()=>true){const file=chosen??files[role];if(!file)return false;const sourceId=contract&&role===contract.maskInput?draft.inputs[contract.sourceInput]:undefined;if(contract&&role===contract.maskInput&&!sourceId){setError("Add and upload a source clip before validating its mask.");return false;}const current=beginOperation(uploadGate.current,role);setBusy(role);setError("");try{const form=new FormData();form.append("file",file);const path=sourceId?workspacePath(workspace.id,`assets/${sourceId}/mask-sequence`):workspacePath(workspace.id,`assets?projectId=${project.id}`);const asset=await call<Asset>(path,"POST",form,sourceId?{timeoutMs:180000}:undefined);if(!ownsOperation(uploadGate.current,current)||!isCurrent())return false;setAssets(a=>[asset,...a]);setDraft(d=>({...d,inputs:{...d.inputs,[role]:asset.id}}));followPicture(role,asset.id);setFiles(f=>({...f,[role]:null}));return true;}catch(e){if(ownsOperation(uploadGate.current,current)&&isCurrent())setError(`${(e as Error).message} The file is still selected; retry explicitly after checking the requirements.`);return false;}finally{if(finishOperation(uploadGate.current,current))setBusy("");}}
+  async function upload(role:string,chosen?:File,isCurrent:()=>boolean=()=>true){const file=chosen??files[role];if(!file)return false;const sourceId=contract&&role===contract.maskInput?draft.inputs[contract.sourceInput]:undefined;if(contract&&role===contract.maskInput&&!sourceId){setError("Add and upload a source clip before validating its mask.");return false;}const current=beginOperation(uploadGate.current,role);setBusy(role);setError("");try{const asset=sourceId?await call<Asset>(workspacePath(workspace.id,`assets/${sourceId}/mask-sequence`),"POST",assetForm(file),{timeoutMs:180000}):await uploadAsset(call,workspace.id,project.id,file);if(!ownsOperation(uploadGate.current,current)||!isCurrent())return false;setAssets(a=>[asset,...a]);setDraft(d=>({...d,inputs:{...d.inputs,[role]:asset.id}}));followPicture(role,asset.id);setFiles(f=>({...f,[role]:null}));return true;}catch(e){if(ownsOperation(uploadGate.current,current)&&isCurrent())setError(`${(e as Error).message} The file is still selected; retry explicitly after checking the requirements.`);return false;}finally{if(finishOperation(uploadGate.current,current))setBusy("");}}
   function saveIntent(value:Intent|null){setPending(value);try{if(value)sessionStorage.setItem(`${key}:intent`,JSON.stringify(value));else sessionStorage.removeItem(`${key}:intent`);}catch{setError("This request is tracked only while the page stays open; browser storage is unavailable.");}}
   async function queue(){
     if(!canQueue||busy||(!pending&&(!ready||!valid)))return;
@@ -302,7 +303,8 @@ export function TeamComposer({manifest:chosenManifest,catalogue,onCapability,use
     if(seed&&nextSeed!==undefined)setDraft(d=>({...d,controls:{...d.controls,[seed.id]:nextSeed}}));
     const finishRequest=!pending&&finish?finish.request():undefined;
     if(finish&&!pending&&!finishRequest){setBusy("");setError("Choose at least one step.");return;}
-    const intent=pending??(finishRequest?submissionIntent({projectId:project.id,workerId,capabilityId:finishRequest.capabilityId,version:finishRequest.version,routeId:"local",inputs:draft.inputs,elementInputs:draft.elementInputs,controls:finishRequest.controls,audioPolicy:finishRequest.audioPolicy,...(finishRequest.finish?.length?{finish:finishRequest.finish}:{})}):undefined)??submissionIntent(videoRunBody({chosen:chosenManifest,catalogue,draft,projectId:project.id,workerId,promptOn,seed:nextSeed,consent,finish:afterSteps.map(({capabilityId,controls})=>({capabilityId,controls}))}));
+    let sendInputs=draft.inputs;try{if(!pending&&beforeSend)sendInputs=await beforeSend(draft.inputs);}catch(e){setBusy("");setError((e as Error).message);return;}
+    const intent=pending??(finishRequest?submissionIntent({projectId:project.id,workerId,capabilityId:finishRequest.capabilityId,version:finishRequest.version,routeId:"local",inputs:sendInputs,elementInputs:draft.elementInputs,controls:finishRequest.controls,audioPolicy:finishRequest.audioPolicy,...(finishRequest.finish?.length?{finish:finishRequest.finish}:{})}):undefined)??submissionIntent(videoRunBody({chosen:chosenManifest,catalogue,draft:{...draft,inputs:sendInputs},projectId:project.id,workerId,promptOn,seed:nextSeed,consent,finish:afterSteps.map(({capabilityId,controls})=>({capabilityId,controls}))}));
     saveIntent(intent);
     try {await call<{id:string}>(workspacePath(workspace.id,"runs"),"POST",intent);saveIntent(null);setSaved(`Started · ${new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}`);setRunVersion(v=>v+1);onQueued();}
     catch(e){setError((e as Error).message);if(e instanceof ApiError&&e.status>=400&&e.status<500&&e.status!==401&&e.status!==409)saveIntent(null);}
@@ -454,8 +456,7 @@ const advanced=advancedControls(manifest,motionRoute).filter(c=>c.id!==meshDetai
     try{
       const [still]=await readSweepFrames(assetUrl(workspace.id,sourceId),()=>[0]);
       try{
-        const form=new FormData();form.append("file",new File([still.blob],"first-frame.png",{type:"image/png"}));
-        const asset=await call<Asset>(workspacePath(workspace.id,`assets?projectId=${project.id}&kind=image&parentId=${encodeURIComponent(sourceId)}`),"POST",form);
+        const asset=await uploadAsset(call,workspace.id,project.id,new File([still.blob],"first-frame.png",{type:"image/png"}),{kind:"image",parentId:sourceId});
         setInput(port.id,asset.id);
         await mediaEditor.onEdit({src:assetUrl(workspace.id,asset.id),name:"First frame",mediaType:"image",intent:"edit",returnKey:`${key}:${port.id}`});
       }finally{URL.revokeObjectURL(still.url);}
@@ -477,8 +478,8 @@ const advanced=advancedControls(manifest,motionRoute).filter(c=>c.id!==meshDetai
       {make3d&&port.type==="image"&&!referenceSlot&&!!draft.inputs[port.id]&&<Meta>Front</Meta>}{make3d&&filesOver&&port.type==="image"&&!referenceSlot&&<span className="cf-make3d-stack"><DropStack label="Front"/></span>}{trimInput?.role===port.id&&<TrimToFit workspace={workspace} project={project} call={call} assetId={trimInput.assetId} maxSeconds={port.id==="motion_video"&&motionRoute?MOTION_MAX_CLIP_SECONDS:undefined} open onClose={()=>setTrimInput(null)} onTrimmed={id=>{setFiles(old=>({...old,[port.id]:null}));setInput(port.id,id);onQueued();}}/>}</div>;
   }
   return <div className="cf-production"><WorkflowDescription title={finish?.title??manifest.title}>{workflowInfo??<><Meta>{manifest.description}</Meta>{masked&&<MaskHowItWorks/>}{guide&&<HowItWorks compact title={guide.summary} lead="" steps={guide.steps.map(step=>({icon:<WandSparkles size={16}/>,...step}))}/>}<SourceCredit credit={manifest.credit}/></>}</WorkflowDescription><div className="cf-make3d-drop" onDragEnter={make3d?fileDragEnter:undefined} onDragLeave={make3d?fileDragLeave:undefined} onDrop={make3d?fileDrop:undefined}><Panel card={threeD} footer={<div className="cf-form">
-    {installing&&installing.state!=="done"?<InstallNotice job={installing} onStop={stopInstall} onRetry={()=>void startInstall()} onCheck={()=>void call(workspacePath(workspace.id,`workers/${installing.workerId}/probe`),"POST").finally(onQueued)}/>
-      :blocker&&<Notice consequence priority={35} title={blocker.title} actions={blockerAction()} details={blocker.details}>{blocker.text}</Notice>}
+    {installing&&installing.state!=="done"?<InstallNotice inline call={call} workspaceId={workspace.id} job={installing} onStop={stopInstall} onRetry={()=>void startInstall()} onCheck={()=>void call(workspacePath(workspace.id,`workers/${installing.workerId}/probe`),"POST").finally(onQueued)}/>
+      :blocker&&<Notice inline={blocker.cause==="missing-files"} consequence priority={35} title={blocker.title} actions={blockerAction()} details={blocker.details}>{blocker.text}{blocker.cause==="missing-files"&&<ModelTermsLine terms={installPlan?.terms}/>}</Notice>}
     {masked&&requirements&&requirements.state!=="ready"&&<Notice priority={40} title="Installation required" actions={<Button variant="secondary" disabled={locked} onClick={()=>{if(onModels)onModels();else onQueued();}}>Open Models</Button>} details={requirements.missing.join("\n")}>{requirements.missing.join(", ")}. Models shows which files are missing and how to add them{requirements.instructions?`; ${requirements.instructions}`:""}</Notice>}
     {!canQueue&&(workspace.role==="viewer"
       ?<Notice tone="info" title="Viewer access">You can look, but not upload or queue runs.</Notice>

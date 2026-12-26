@@ -1,3 +1,4 @@
+import {insertReferenceMention} from "../prompt-reference";
 import type {ImageAnnotation} from "../../image/annotations";
 
 /** Notes drawn on the free input's reference pictures, by asset id (AnnotationEditor boxes). */
@@ -22,9 +23,8 @@ export function notesInstruction(ids:readonly string[],notes:ReferenceNotes):str
 }
 
 /** Inserts a mention at the caret (or the end), with a space on each side where the words need one. Pure. */
-export function insertMention(text:string,mention:string,caret=text.length):{text:string;caret:number}{
-  const at=Math.max(0,Math.min(caret,text.length)),before=text.slice(0,at),after=text.slice(at);
-  const lead=before&&!/\s$/.test(before)?" ":"",tail=after&&!/^\s/.test(after)?" ":after?"":" ";
-  const next=`${before}${lead}${mention}${tail}${after}`;
-  return {text:next,caret:(before+lead+mention+tail).length};
+export function insertMention(text:string,mention:string,caret=text.length,end=caret):{text:string;caret:number}{
+  const result=insertReferenceMention(text,caret,end,mention);
+  const space=result.caret===result.value.length?" ":"";
+  return {text:result.value+space,caret:result.caret+space.length};
 }

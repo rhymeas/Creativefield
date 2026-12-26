@@ -6,17 +6,13 @@ and `NOTICE` are copied with the installed pack, and CreativeField itself is GPL
 
 ## Install
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-h3-editor.ps1 -WorkerRoot <worker ComfyUI folder> -PythonExe <worker venv python.exe>
-```
+Film Studio installs itself: with the engine, and by **Install** on the Film Studio page for a connected ComfyUI on
+this computer, on whatever port it runs. `server/engine/film-studio-pack.ts` fetches the editor and the node packs its
+renders use at the commits pinned in `engine/engine-manifest.json` (`filmStudio`), applies `h3-editor-cf/apply.py`,
+installs the Python packages, checks them and swaps the finished folder in. A failure at any step leaves the old copy
+as it was. App updates reach an installed copy at the next app start.
 
-Instead of the two arguments you can set `CREATIVEFIELD_H3_WORKER` and `CREATIVEFIELD_H3_PYTHON` once.
-
-The script clones the pinned release into the HyperFlow worker's `custom_nodes/comfyui-h3-editor`,
-copies it without `.git`/tests, applies the two CreativeField adaptations, and checks the worker
-venv dependencies (`imageio-ffmpeg`, `gguf`). It does not edit any ComfyUI workflow graph.
-
-Restart the HyperFlow worker afterwards and verify `http://127.0.0.1:8309/h3take/editor`.
+From a command line: `npx tsx scripts/install-film-studio.ts <ComfyUI folder> <that ComfyUI's python>`.
 
 ## CreativeField adaptations
 

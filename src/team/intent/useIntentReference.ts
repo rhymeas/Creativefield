@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from "react";
-import {assetUrl,workspacePath,type Asset,type Call} from "../api";
+import {assetUrl,uploadAsset,workspacePath,type Asset,type Call} from "../api";
 import {beginOperation,finishOperation,invalidateOperation,operationGate} from "../operation-gate";
 import {currentIntentReference} from "./reference";
 import {addReference,type ReferenceNotes} from "./references";
@@ -32,8 +32,7 @@ export function useIntentReference({workspaceId,projectId,canCreate,call,max=1}:
   const fromAsset=(id:string)=>{if(projectId)void load(()=>call<Asset>(workspacePath(workspaceId,`assets/${encodeURIComponent(id)}`)));};
   const fromFile=(file:File)=>{if(!projectId||!canCreate)return;void load(async()=>{
     if(!["image/png","image/jpeg","image/webp"].includes(file.type))throw new Error("Choose a PNG, JPEG or WebP image.");
-    const form=new FormData();form.append("file",file);
-    return call<Asset>(workspacePath(workspaceId,`assets?projectId=${projectId}`),"POST",form);
+    return uploadAsset(call,workspaceId,projectId,file);
   });};
   const reference:Asset|null=references.length?references[0]:null;
   /** The free input's reference props, the same for Studio and the Simple chat. */

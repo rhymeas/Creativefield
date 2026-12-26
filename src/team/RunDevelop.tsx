@@ -27,7 +27,8 @@ export function aboutTime(seconds:number){
 /** The same Darkroom state contract for the existing Video/Motion run list. */
 export function RunDevelop({ workspaceId, run,caption,actions,onCancel,cancelling }: { workspaceId: string; run: Run;caption?:string;actions?:ReactNode;/** Stops this run; the card then offers Cancel. */onCancel?:()=>void;cancelling?:boolean }) {
   const frame = useDevelopPreview(workspaceId, run);
-  const active=DEVELOP_LIVE_STATES.has(run.state),[now,setNow]=useState(()=>Date.now());
+  const refiningPending=run.state==="succeeded"&&run.refining===true&&!run.output_ids?.length;
+  const active=DEVELOP_LIVE_STATES.has(run.state)||refiningPending,[now,setNow]=useState(()=>Date.now());
   useEffect(()=>{if(!active)return;setNow(Date.now());const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer);},[active,run.id]);
   const elapsed=active?elapsedRunTime(run.created_at,now):null;
   /* How long jobs like this usually take here, asked once per run: the clock reads "5:06 / ~9 min". */
@@ -35,7 +36,7 @@ export function RunDevelop({ workspaceId, run,caption,actions,onCancel,cancellin
   useEffect(()=>{if(!active)return;let current=true;void fetch(`/api/v1${workspacePath(workspaceId,`run-estimate?runId=${encodeURIComponent(run.id)}`)}`,{credentials:"include"}).then(r=>r.ok?r.json():null).then((b:{estimate?:{seconds:number}|null}|null)=>{if(current&&b?.estimate)setUsual(aboutTime(b.estimate.seconds));}).catch(()=>{});return()=>{current=false;};},[active,run.id,workspaceId]);
   const url = `/api/v1${workspacePath(workspaceId, `runs/${encodeURIComponent(run.id)}/preview`)}?v=${frame?.seq ?? 0}`;
   return <div className="cf-run-develop"><ResultTile key={run.id} caption={caption} actions={actions}
-    develop={(()=>{const d=developPresentation(run.state, frame, url);
+    develop={(()=>{const d=developPresentation(run.state, refiningPending ? null : frame, url, refiningPending);
       // While it works, the run's own graph can be watched live in Nodes, as a copy that never touches the job.
       return d&&{...d,onCancel,cancelling,elapsed:elapsed&&<span aria-label={`Elapsed ${elapsed}${usual?`, usually ${usual}`:""}`}>{elapsed}{usual&&` / ${usual}`}</span>,detail:d.active?<LinkButton variant="ghost" href={`#nodes/run/${encodeURIComponent(run.id)}`}>Open in Nodes</LinkButton>:d.detail};})()}
     status={<StatusText tone="idle">No artifact available</StatusText>}

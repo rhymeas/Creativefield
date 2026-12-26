@@ -12,6 +12,22 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
+
+def _load_holes():
+    """holes.py beside this file, loaded by path: the sidecar, ComfyUI and `python -I` tests all find it."""
+    import importlib.util
+    import sys
+    name = "creativefield_part_grid_holes"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, os.path.join(os.path.dirname(os.path.abspath(__file__)), "holes.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        sys.modules[name] = module
+    return sys.modules[name]
+
+
+holes = _load_holes()
+
 OUT = 512
 SIZE = 1024
 
@@ -59,12 +75,14 @@ def find_onnx_model_dir(comfy_dir: str, explicit: str = "") -> str | None:
     return None
 
 
-def _smooth_and_tidy(masks_bin: np.ndarray, island: float = 0.05) -> tuple[np.ndarray, np.ndarray]:
-    """Close then open (3x3) and drop islands / fill small holes; returns `(masks [K,H,W] uint8, areas [K])`."""
+def _smooth_and_tidy(masks_bin: np.ndarray, island: float = 0.05, lab: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """Close then open (3x3) and drop islands / fill small holes; returns `(masks [K,H,W] uint8, areas [K])`. With the
+    picture's `lab` (holes.lab_of), a hole that shows the surroundings (the wall under a chair's arm) stays open."""
     if masks_bin.shape[0] == 0:
         return masks_bin, np.zeros(0, dtype=np.int64)
     h, w = masks_bin.shape[-2:]
     min_hole = max(16, int(h * w * 0.00025))
+    lab_hw = holes.at_size(lab, h, w)
     kernel = np.ones((3, 3), dtype=np.uint8)
     out = []
     areas = []
@@ -80,7 +98,7 @@ def _smooth_and_tidy(masks_bin: np.ndarray, island: float = 0.05) -> tuple[np.nd
         if n > 1:
             hole_areas = stats[1:, cv2.CC_STAT_AREA]
             limit = max(min_hole, int(0.02 * m.sum()))
-            fill = np.nonzero(hole_areas < limit)[0] + 1
+            fill = holes.holes_to_fill(m, labels, hole_areas, limit, min_hole, lab_hw)
             if fill.size:
                 m = np.maximum(m, np.isin(labels, fill).astype(np.uint8))
         area = int(m.sum())
@@ -354,7 +372,7 @@ class OnnxPartEngine:
         outs = self._enc_sess.run(None, {self._enc_in: pixel_values})
         feats_f32 = {name: val.astype(np.float32, copy=False) for name, val in zip(self._enc_outs, outs)}
         feats_fp16 = {name: np.ascontiguousarray(val.astype(np.float16)) for name, val in feats_f32.items()}
-        return {"feats_fp16": feats_fp16, "out_names": self._enc_outs}, feats_f32
+        return {"feats_fp16": feats_fp16, "out_names": self._enc_outs, "lab": holes.lab_of(rgb_uint8)}, feats_f32
 
     def encode(self, rgb_uint8: np.ndarray) -> dict:
         """Encode one RGB uint8 image into compact float16 multi-scale SAM 2.1 feature embeddings."""
@@ -411,7 +429,7 @@ class OnnxPartEngine:
             area = float((masks_256[i] > 0.0).mean())
             if 0.0002 <= area <= 0.98:
                 up = (cv2.resize(masks_256[i], (size, size), interpolation=cv2.INTER_LINEAR) > 0.0)[None]
-                cleaned, _ = _smooth_and_tidy(up)
+                cleaned, _ = _smooth_and_tidy(up, lab=enc.get("lab"))
                 if cleaned.shape[0]:
                     return pack_bits_numpy(cleaned[:1], size, size)
         return np.zeros((size, size, 3), dtype=np.uint8)
@@ -505,7 +523,7 @@ class OnnxPartEngine:
             cv2.resize(logits_stack[i], (OUT, OUT), interpolation=cv2.INTER_LINEAR) > 0.0
             for i in chosen
         ], axis=0)
-        cleaned, areas = _smooth_and_tidy(picked_512)
+        cleaned, areas = _smooth_and_tidy(picked_512, lab=enc.get("lab") if enc.get("lab") is not None else holes.lab_of(rgb_uint8))
         if cleaned.shape[0] == 0:
             return np.zeros((OUT, OUT, 3), dtype=np.uint8), enc, evals
         cleaned = cleaned[np.argsort(areas)]
@@ -527,7 +545,7 @@ class OnnxPartEngine:
             cv2.resize(masks_256[i], (size, size), interpolation=cv2.INTER_LINEAR) > 0.0
             for i in chosen
         ], axis=0)
-        cleaned, areas = _smooth_and_tidy(up)
+        cleaned, areas = _smooth_and_tidy(up, lab=enc.get("lab"))
         if cleaned.shape[0] == 0:
             return np.zeros((size, size, 3), dtype=np.uint8)
         cleaned = cleaned[np.argsort(areas)]

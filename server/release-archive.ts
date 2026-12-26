@@ -1,7 +1,7 @@
 import type {FastifyInstance} from "fastify";
 import {z} from "zod";
 import {archiveChannel, CHECKSUMS, desktopFiles, REPO, type Archive} from "../src/desktop-release";
-import {cachedMetadata, verifyDesktopRelease} from "./desktop-release";
+import {cachedMetadata, githubApiHeaders, verifyDesktopRelease} from "./desktop-release";
 
 const release = z.object({
   tag_name: z.string().max(80),
@@ -35,7 +35,7 @@ export function archiveIndex(input: unknown, more = false) {
 
 async function loadArchive() {
   const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100`, {
-    headers: {accept: "application/vnd.github+json", "user-agent": "CreativeField-update-check"},
+    headers: githubApiHeaders(),
     signal: AbortSignal.timeout(8000),
   });
   if (!res.ok) throw new Error("Archive unavailable");

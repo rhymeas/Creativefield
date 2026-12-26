@@ -13,7 +13,7 @@ import {turnaroundPath} from "./turnaround";
 import {uploadBlockoutClip} from "../../film-studio/stage/handoff";
 import {uploadAsset} from "./boards-api";
 import {frameAt,lastFrame} from "./useCanvasActions";
-import {subjectForMesh,waitForRun} from "./subject";
+import {subjectForMesh} from "./subject";import {awaitRun} from "../run-poll";
 import type {BlockItem,BlockType,MediaItem} from "./board";
 
 type Manifest=CapabilityManifestV2;
@@ -80,7 +80,7 @@ export function ContinueClip({assetId,prompt,onSent,onError,...context}:Pipeline
       const [body]=blockRunBodies(block,[{...frameInput,assetId:frame.id}],model!,context.catalogue,scope);
       const clip=await postRun(context.call,context.workspaceId,body);onSent();
       /* Wait for the continuation, then join the source clip and it (the canvas joins the same way). */
-      const done=await waitForRun(context.call,context.workspaceId,clip,4000);
+      const done=await awaitRun(context.call,context.workspaceId,clip,4000);
       if(done.state!=="succeeded"||!done.output_ids[0])throw new Error("The continuation did not finish, so the clips were not joined.");
       const size=await new Promise<{width:number;height:number}>(resolve=>{const v=document.createElement("video");v.preload="metadata";v.onloadedmetadata=()=>resolve({width:v.videoWidth,height:v.videoHeight});v.onerror=()=>resolve({width:1280,height:720});v.src=assetUrl(context.workspaceId,assetId);});
       await postRun(context.call,context.workspaceId,joinRunBody(join!,context.catalogue,assetId,done.output_ids[0],size,{...scope,workerId:joinWorker,idempotencyKey:`join-${clip.id}`}));onSent();
@@ -119,7 +119,7 @@ export async function viewsFrom3D({modelUrl,pictureId,viewSet="four",method="rep
     const path=turnaroundPath(views,{legFrames:10,holdFrames:4});
     const first=await turnClip(modelUrl,path,pictureId,route,context,scope(route.workerId));
     const later=(async()=>{
-      const done=await waitForRun(context.call,context.workspaceId,first,4000);
+      const done=await awaitRun(context.call,context.workspaceId,first,4000);
       if(done.state!=="succeeded"||!done.output_ids[0])throw new Error("The turnaround clip did not finish, so no views were taken from it.");
       const src=assetUrl(context.workspaceId,done.output_ids[0]),frames:Array<{assetId:string;label:string}>=[];
       for(const mark of path.marks)frames.push({assetId:(await uploadAsset(context.call,context.workspaceId,context.projectId,await frameAt(src,mark.frame/path.fps,`${mark.id}.png`))).id,label:mark.label});

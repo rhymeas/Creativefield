@@ -6,6 +6,7 @@
 import {firstRealLevel,levelGrid} from "./part-level";
 import {bitsList,type PartMap} from "./part-map";
 import {partMaskSvg} from "./part-mask-draw";
+import {photoWord} from "./part-photo-map";
 
 export type BakedPartMap={bestByWord:Map<number,number>;masks:Array<string|undefined>};
 export type BakedPartData={bestEntries:Array<[number,number]>;svgs:string[]};
@@ -53,6 +54,7 @@ export function bakePartMap(map:PartMap,grow:number,edges?:Float32Array,lab?:Flo
 /** Reads the raw 24-bit part word at `(u, v)` (`0..1`), falling back within `reach` for thin parts. */
 export function wordAt(map:PartMap,u:number,v:number,reach=0.015):number{
   if(u<0||u>=1||v<0||v>=1)return 0;
+  if(map.photo)return photoWord(map,u,v);
   const x=Math.floor(u*map.size),y=Math.floor(v*map.size),here=map.bits[y*map.size+x];
   if(here)return here;
   const r=Math.ceil(reach*map.size);let best=0,bestDistance=Infinity;
@@ -64,13 +66,14 @@ export function wordAt(map:PartMap,u:number,v:number,reach=0.015):number{
   return best;
 }
 
-/** Whether the grid map already has a genuine sub-part under `(u, v)` rather than empty space or only a single coarse
- *  whole-object mask (>= 22% area) that needs `/part-grid/point` to recover finer parts. */
+/** Whether the grid map already has nested parts under `(u, v)` (a part inside a larger one), rather than empty space or
+ *  one lone part that needs `/part-grid/point` for SAM's finer levels there. A lone part of any size asks: the fast
+ *  part finder reads about 24 points a picture, so a whole green chair (12 % of the picture) came back as one part, and
+ *  its back, seat and legs could not be picked (user 2026-12-14: "i couldn select the sections"). */
 export function hasSubPartAt(map:PartMap,u:number,v:number,reach=0.015):boolean{
   const word=wordAt(map,u,v,reach);
   if(!word)return false;
-  const list=bitsList(word);
-  return list.length>=2||(map.areas[list[0]]??1)<0.22;
+  return bitsList(word).length>=2;
 }
 
 /** Instant O(1) memory lookup for the pre-baked best part index at `(u, v)`. */

@@ -1,6 +1,7 @@
 {
   "schemaVersion": 2,
   "id": "flux2-klein-t2i",
+  "canvasModify": false,
   "version": "2.0.0",
   "title": "FLUX 3 Klein text to image",
   "category": "image",

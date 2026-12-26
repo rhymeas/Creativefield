@@ -34,6 +34,7 @@
   <button class="close" id="close" aria-label="Close" title="Close">&#x2715;</button>
   <div class="name">CreativeField</div>
   <div class="line shimmer" id="starting">Getting your studio ready</div>
+  <div class="line" id="note" hidden>Still working — the first start sets up everything locally.</div>
   <div class="line problem" id="reason" role="alert" hidden></div>
   <div class="actions" id="actions" hidden>
     <button class="primary" id="retry">Try again</button>
@@ -42,13 +43,23 @@
 </main>
 <script>
   const query = new URLSearchParams(location.search);
-  if (query.get("first") === "1") document.getElementById("starting").textContent = "Setting up your studio. The first start takes about a minute.";
-  if (query.get("view") === "failed") {
-    document.getElementById("starting").hidden = true;
+  const starting = document.getElementById("starting");
+  const note = document.getElementById("note");
+  const failed = query.get("view") === "failed";
+  if (query.get("first") === "1") starting.textContent = "Setting up your studio. The first start takes about a minute.";
+  if (failed) {
+    starting.hidden = true;
+    note.hidden = true;
     const reason = document.getElementById("reason");
     reason.textContent = query.get("reason") || "CreativeField could not start.";
     reason.hidden = false;
     document.getElementById("actions").hidden = false;
+  } else {
+    const slowTimer = setTimeout(() => { note.hidden = false; }, 20_000);
+    window.creativefieldShell?.onSplashStage?.((text) => {
+      if (typeof text === "string" && text.trim()) starting.textContent = text;
+    });
+    window.addEventListener("beforeunload", () => clearTimeout(slowTimer));
   }
   document.getElementById("close").addEventListener("click", () => window.creativefieldShell?.close());
   document.getElementById("retry").addEventListener("click", () => window.creativefieldShell?.retry());

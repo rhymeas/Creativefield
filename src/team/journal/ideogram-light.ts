@@ -4,7 +4,7 @@ const m = (file: string) => `${JOURNAL_MEDIA}/ideogram-light/${file}`;
 
 /* Release notes, 12 December 2026: CreativeField Slim for Ideogram 4.6, called "light" until 12 December (3-bit picture network + 4-bit text model) and the study
    that compared it with full Ideogram 4.6. Every number comes from ideogram-lab results/s15 and m2; the report is on
-   Hugging Face (rhymeas/CreativeField-Slim-for-Ideogram-4.6-dev). Slug and media folder keep the old name so links stay valid. All pictures were made by the two versions; the edit
+   Hugging Face (rhymeas/CreativeField-Ideogram-4.6-dev-w3a8-w4a8). Slug and media folder keep the old name so links stay valid. All pictures were made by the two versions; the edit
    inputs are GEdit-Bench photos (MIT), chosen without people or brands. */
 export const IDEOGRAM_LIGHT: JournalPost = {
   slug: "ideogram-light",
@@ -45,7 +45,7 @@ export const IDEOGRAM_LIGHT: JournalPost = {
     {kind: "figure", wide: true, src: m("sheet_mug_s23.webp"), alt: "A white mug drawn by full Ideogram 4.6 and by CreativeField Slim, then turned into fur, knit, chrome, moss, glass and marble by each", caption: "Bold materials on a mug, full on the left, Slim on the right. Mirror chrome failed on both."},
 
     {kind: "links", items: [
-      {label: "The full report, nodes and workflows on Hugging Face", href: "https://huggingface.co/rhymeas/CreativeField-Slim-for-Ideogram-4.6-dev", external: true},
+      {label: "The full report, nodes and workflows on Hugging Face", href: "https://huggingface.co/rhymeas/CreativeField-Ideogram-4.6-dev-w3a8-w4a8", external: true},
     ]},
   ],
 };

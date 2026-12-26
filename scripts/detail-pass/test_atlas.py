@@ -95,6 +95,34 @@ def test_a_redraw_of_a_different_face_is_not_pasted():
     assert torch.equal(other, images)  # an unrelated redraw keeps the frame's pixels
 
 
+def test_a_push_in_is_redrawn_only_while_the_face_is_small():
+    # 48 frames: a face that grows from 24 px to 120 px (the camera moves in), mask on 7 frames
+    images = torch.full((48, 272, 480, 3), 0.4)
+    mask = torch.zeros((7, 136, 240))
+    for k, side in enumerate([24, 26, 30, 34, 80, 100, 120]):
+        mask[k, 40:40 + side // 2, 90:90 + side // 2] = 1
+    atlas, _, plan = detail.CreativeFieldDetailAtlas().cut(images, mask, images[:1], megapixels=0.5, max_area=0.04)
+    pieces = json.loads(plan)["pieces"]
+    assert len(pieces) == 1 and pieces[0]["w"] < 80, pieces  # sized for the small face, not the close-up
+    weight = pieces[0]["weight"]
+    assert weight[0] == 1 and weight[-1] == 0 and 0 < weight[21] < 1, weight
+    out, = detail.CreativeFieldDetailAtlasPaste().paste(images, torch.ones_like(atlas), plan, feather=4)
+    assert out[0].max() > 0.9 and torch.equal(out[-1], images[-1])  # redrawn at the start, untouched in the close-up
+
+
+def test_a_pull_out_takes_its_reference_from_the_big_face():
+    images = torch.zeros((48, 272, 480, 3))
+    reference = torch.zeros((1, 272, 480, 3))
+    reference[:, 80:200, 180:300] = 1  # the close-up face of the start picture
+    mask = torch.zeros((6, 136, 240))
+    for k, side in enumerate([110, 76, 52, 36, 30, 26]):
+        mask[k, 40:40 + side // 2, 90:90 + side // 2] = 1
+    _, ref_canvas, plan = detail.CreativeFieldDetailAtlas().cut(images, mask, reference, megapixels=0.5, max_area=0.04)
+    p = json.loads(plan)["pieces"][0]
+    assert p["weight"][0] == 0 and p["weight"][-1] == 1
+    assert ref_canvas[0, p["ay"]:p["ay"] + p["ah"], p["ax"]:p["ax"] + p["aw"]].mean() > 0.5
+
+
 if __name__ == "__main__":
     for name, test in sorted(globals().items()):
         if name.startswith("test_"):

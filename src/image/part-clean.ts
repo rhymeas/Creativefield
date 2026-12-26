@@ -178,7 +178,7 @@ function bitClose(src:Uint32Array,words:number,h:number,r:number,lastMask:number
 /* Scanline run-length 4-connected component filter with compact growable run buffers. In place, on a 0/1 mask:
    with val 1, pieces smaller than `limit` times the largest piece are cleared; with val 0, holes of at most `limit`
    pixels that do not touch the border are filled. Also used by the layer decomposition (layer-objects.ts). */
-export function filterComponents(mask:Uint8Array,w:number,h:number,val:0|1,limit:number){
+export function filterComponents(mask:Uint8Array,w:number,h:number,val:0|1,limit:number,opening?:(id:number,start:number,end:number)=>void){
   let cap=Math.min(((w+1)>>>1)*h,Math.max(4096,h*4+256));
   let rY=getI32(0,cap),rX0=getI32(1,cap),rX1=getI32(2,cap),par=getI32(3,cap),sz=getI32(4,cap),ed=getU8(3,cap);
   const grow=()=>{
@@ -212,9 +212,19 @@ export function filterComponents(mask:Uint8Array,w:number,h:number,val:0|1,limit
     prevStart=rowStart;prevEnd=nRuns;
   }
   if(val===0){
-    let any=false;for(let i=0;i<nRuns;i++)if(par[i]===i&&!ed[i]&&sz[i]<=limit){any=true;break;}
-    if(!any)return;
-    for(let i=0;i<nRuns;i++){let r=i;while(par[r]!==r)r=par[r]=par[par[r]];if(!ed[r]&&sz[r]<=limit)mask.fill(1,rY[i]*w+rX0[i],rY[i]*w+rX1[i]);}
+    if(!opening){
+      let any=false;
+      for(let i=0;i<nRuns;i++)if(par[i]===i&&!ed[i]&&sz[i]<=limit){any=true;break;}
+      if(!any)return;
+    }
+    for(let i=0;i<nRuns;i++){
+      let r=i;
+      while(par[r]!==r)r=par[r]=par[par[r]];
+      if(ed[r])continue;
+      const start=rY[i]*w+rX0[i],end=rY[i]*w+rX1[i];
+      if(sz[r]<=limit)mask.fill(1,start,end);
+      else opening?.(r,start,end);
+    }
   }else{
     let largest=0,roots=0;for(let i=0;i<nRuns;i++)if(par[i]===i){roots++;if(sz[i]>largest)largest=sz[i];}
     if(roots<=1)return;

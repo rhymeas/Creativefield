@@ -40,6 +40,8 @@ function visibleIn(owner:string|undefined,current:string){
 /** Which project a browser-only file is currently listed in, so a render restores it into that one. */
 const shownIn=new Map<string,string>();
 let mirroring:Promise<void>=Promise.resolve(),releasing:Promise<void>=Promise.resolve();
+const mirroringIds=new Map<string,number>();
+const unmarkMirror=(id:string)=>{const left=(mirroringIds.get(id)??1)-1;if(left<=0)mirroringIds.delete(id);else mirroringIds.set(id,left);};
 let writes=0,sweeper:ReturnType<typeof setInterval>|undefined,workspaceNow="";
 
 const open=()=>caches.open(CACHE);
@@ -81,7 +83,7 @@ export async function enableBrowserLibrary(accountWorkspaces:string[]=[]){
   finally{clearTimeout(deadline);}
 }
 function resetLibrary(value:boolean){
-  active=value;shownIn.clear();workspaceNow="";if(sweeper)clearInterval(sweeper);sweeper=undefined;
+  active=value;shownIn.clear();mirroringIds.clear();workspaceNow="";if(sweeper)clearInterval(sweeper);sweeper=undefined;
 }
 /** For tests. */
 export function setBrowserLibraryActive(value:boolean){resetLibrary(value);linked.clear();writes=0;}
@@ -96,13 +98,16 @@ const contentPath=(workspaceId:string,id:string)=>`/api/v1/workspaces/${encodeUR
 
 /** Copies files in the background, one at a time; the worker stores each answer as it passes. */
 function mirror(workspaceId:string,items:Asset[]){
+  for(const item of items)mirroringIds.set(item.id,(mirroringIds.get(item.id)??0)+1);
   mirroring=mirroring.then(async()=>{
     const cache=await open();
     for(const item of items){
-      if(await cache.match(fileKey(item.id)))continue;
-      await fetch(contentPath(workspaceId,item.id),{credentials:"same-origin"}).then(response=>response.body?.cancel()).catch(()=>undefined);
+      try{
+        if(await cache.match(fileKey(item.id)))continue;
+        await fetch(contentPath(workspaceId,item.id),{credentials:"same-origin"}).then(response=>response.body?.cancel()).catch(()=>undefined);
+      }finally{unmarkMirror(item.id);}
     }
-  }).catch(()=>undefined);
+  }).catch(()=>{for(const item of items)unmarkMirror(item.id);});
 }
 async function remember(workspaceId:string,items:Asset[]){
   await Promise.all(items.map(async asset=>{
@@ -147,6 +152,8 @@ export async function answerLocally(path:string,method:string,body:unknown):Prom
   if(single&&(method==="GET"||method==="DELETE")){
     const record=await readRecord(single[1]);if(!record||!onlyHere(record,workspaceId))return undefined;
     if(method==="DELETE"){await forget(single[1]);return {};}
+    const cache=await open();
+    if(!await cache.match(fileKey(record.asset.id)))return undefined;
     return {...record.asset,project_id:shownIn.get(record.asset.id)??record.asset.project_id,relations:[]};
   }
   return undefined;
@@ -226,7 +233,12 @@ export async function afterResponse<T>(path:string,method:string,body:unknown,co
     await remember(workspaceId,page.items);
     if(page.nextCursor||!projectId)return content;
     const known=new Set(page.items.map(item=>item.id));
-    const here=(await readAll<LibraryRecord>("/browser-library/record/")).filter(record=>onlyHere(record,workspaceId)&&!known.has(record.asset.id)&&listable(record,query.get("kind")));
+    const candidates=(await readAll<LibraryRecord>("/browser-library/record/")).filter(record=>onlyHere(record,workspaceId)&&!known.has(record.asset.id)&&listable(record,query.get("kind")));
+    const cache=await open(),here:LibraryRecord[]=[];
+    for(const record of candidates){
+      if(await cache.match(fileKey(record.asset.id)))here.push(record);
+      else if(!mirroringIds.has(record.asset.id)){await cache.delete(recordKey(record.asset.id));shownIn.delete(record.asset.id);}
+    }
     for(const record of here)shownIn.set(record.asset.id,projectId);
     const extra=here.map(record=>({...record.asset,project_id:projectId})).sort((a,b)=>b.created_at.localeCompare(a.created_at));
     return {...page,items:[...page.items,...extra]} as T;
@@ -234,10 +246,14 @@ export async function afterResponse<T>(path:string,method:string,body:unknown,co
   if(method==="POST"&&tail==="assets"){await remember(workspaceId,[content as unknown as Asset]);return content;}
   if(method==="POST"&&tail==="assets/lookup"){
     const page=content as unknown as {items:Asset[]},input=body as {projectId:string;ids:string[]},known=new Set(page.items.map(item=>item.id)),extra:Asset[]=[];
+    const cache=await open();
     for(const id of input.ids){
       if(known.has(id))continue;
       const record=await readRecord(id);
-      if(record&&onlyHere(record,workspaceId)){shownIn.set(id,input.projectId);extra.push({...record.asset,project_id:input.projectId});}
+      if(record&&onlyHere(record,workspaceId)){
+        if(await cache.match(fileKey(id))){shownIn.set(id,input.projectId);extra.push({...record.asset,project_id:input.projectId});}
+        else if(!mirroringIds.has(id)){await cache.delete(recordKey(id));shownIn.delete(id);}
+      }
     }
     return {...page,items:[...page.items,...extra]} as T;
   }

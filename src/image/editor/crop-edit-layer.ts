@@ -4,6 +4,7 @@
  *  the picture under it stays visible everywhere else. */
 import {blankCanvas,type Bitmap} from "./bitmaps";
 import type {Rect} from "./ai";
+import {UnchangedSelection} from "./result-change";
 import {cropEditRequest,cropEditLayerPixels,type CropEditRequest,type Pixels} from "../crop-edit";
 
 export type CropEditPlan={request:CropEditRequest;canvas:HTMLCanvasElement};
@@ -49,7 +50,7 @@ export async function cropEditLayer(result:Bitmap,flat:HTMLCanvasElement,plan:Cr
   const layer=await cropEditLayerPixels(pixelsOf(answer),pixelsOf(flat),partMask,box);
   let x0=box.w,y0=box.h,x1=-1,y1=-1;
   for(let y=0;y<box.h;y++)for(let x=0;x<box.w;x++)if(layer[(y*box.w+x)*4+3]){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}
-  if(x1<0)throw new Error("The model returned the selection unchanged.");
+  if(x1<0)throw new UnchangedSelection();
   const patch=canvasOf({data:layer,width:box.w,height:box.h}),bounds={x:box.x+x0,y:box.y+y0,w:x1-x0+1,h:y1-y0+1};
   const canvas=blankCanvas(bounds.w,bounds.h);
   canvas.getContext("2d")!.drawImage(patch,x0,y0,bounds.w,bounds.h,0,0,bounds.w,bounds.h);

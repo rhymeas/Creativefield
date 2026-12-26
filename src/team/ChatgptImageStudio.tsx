@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import {Block,Button,CodeLine,ConfirmDialog,DataRow,GenerateButton,LinkButton,Meta,Notice,Page,Panel,PromptField,Split} from '../ds';
 import {TeamMediaInput} from './TeamMediaInput';
 import {TeamRuns} from './TeamLibrary';
-import {ApiError,composerAssets,mergeAssets,workspacePath,type Asset,type AssetPage,type Call,type Project,type User,type Workspace} from './api';
+import {ApiError,composerAssets,mergeAssets,uploadAsset,workspacePath,type Asset,type AssetPage,type Call,type Project,type User,type Workspace} from './api';
 import {insertReferenceMention,modelPromptReferences} from './prompt-reference';
 
 type Account={connected:boolean;pending?:boolean;busy?:boolean;email?:string;plan?:string;verificationUrl?:string;userCode?:string};
@@ -37,7 +37,7 @@ export function ChatgptImageStudio({feature,workspace,project,user,call,version,
  useEffect(()=>{try{localStorage.setItem(key,JSON.stringify(draft));if(!draft.pending)localStorage.setItem(sharedKey(key),JSON.stringify({inputs:draft.inputs}));}catch{}},[key,draft]);
  useEffect(()=>{let active=true;const epoch=++assetEpoch.current;setAssetCursor(null);setAssetPageError('');void composerAssets(call,workspace.id,project.id,selected.split(',').filter(Boolean)).then(r=>{if(active&&epoch===assetEpoch.current){setAssets(r.items);setAssetCursor(r.nextCursor);}}).catch(e=>{if(active)setError((e as Error).message);});return()=>{active=false;assetEpoch.current++;};},[call,workspace.id,project.id,version,selected]);
  async function moreAssets(){if(!assetCursor||loadingAssetsRef.current)return;const epoch=assetEpoch.current;loadingAssetsRef.current=true;setLoadingAssets(true);setAssetPageError('');try{const page=await call<AssetPage>(workspacePath(workspace.id,`assets?projectId=${encodeURIComponent(project.id)}&cursor=${encodeURIComponent(assetCursor)}`));if(epoch===assetEpoch.current){setAssets(old=>mergeAssets(old,page.items));setAssetCursor(page.nextCursor);}}catch{if(epoch===assetEpoch.current)setAssetPageError('Could not load more files. Try again.');}finally{loadingAssetsRef.current=false;setLoadingAssets(false);}}
- async function upload(role:string,file:File){setBusy(role);setError('');try{const form=new FormData();form.append('file',file);const asset=await call<Asset>(workspacePath(workspace.id,`assets?projectId=${project.id}`),'POST',form);setAssets(old=>[asset,...old]);setDraft(d=>({...d,inputs:{...d.inputs,[role]:asset.id}}));}catch(e){setError((e as Error).message);}finally{setBusy('');}}
+ async function upload(role:string,file:File){setBusy(role);setError('');try{const asset=await uploadAsset(call,workspace.id,project.id,file);setAssets(old=>[asset,...old]);setDraft(d=>({...d,inputs:{...d.inputs,[role]:asset.id}}));}catch(e){setError((e as Error).message);}finally{setBusy('');}}
  async function queue(){if(gate.current)return;gate.current=true;setBusy('queue');setConfirm(false);setError('');
   const request=draft.pending??{projectId:project.id,idempotencyKey:crypto.randomUUID(),feature,inputs:Object.fromEntries(roles.filter(r=>draft.inputs[r.id]).map(r=>[r.id,draft.inputs[r.id]])),prompt:modelPromptReferences(draft.prompt,'plain',roles.flatMap((r,index)=>draft.inputs[r.id]?[index+1]:[])),consent:{subscriptionQuota:true as const}};
   const pending={...draft,pending:request};setDraft(pending);try{localStorage.setItem(key,JSON.stringify(pending));}catch{}

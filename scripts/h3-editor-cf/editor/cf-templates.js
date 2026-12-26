@@ -26,16 +26,17 @@ const inline = (text) => bare(text).replace(/^(A|An|The)\s/, (_, word) => word.t
 
 export const SHEET_BACKDROP = "#808080";   // mid-grey paper: no white or black exposure bias downstream
 export const SHEET_HEAD = "Character reference sheet, one 16:9 photograph made of three panels side by side on one continuous mid-grey seamless paper backdrop, no borders, no gutters, no labels.";
-// The character sheet is the user's template word for word (user 2026-12-14: "the correct character sheet that is
-// supposed to be applied, always when it comes to character creation"); only the bracketed parts are filled in.
+// Layout (user 2026-12-14, second word): the earlier format again, THE PERSON on its own line and the panels saying
+// "this person", WARDROBE and SKIN AND DETAIL with their fixed rules; the person changes of that day stay (shoes, bare
+// feet in Avoid, the fuller wardrobe and skin wording, the person slot filled from wired pictures).
 export const SHEET_PANELS = [
-  "LEFT PANEL: 3/4 headshot of {who}, head turned about 35 degrees to camera {turn}, head and shoulders filling the panel from just above the hair to mid-chest, neutral expression, mouth closed.",
-  "CENTRE PANEL: the same person, full body head to toe at the same 3/4 turn, standing relaxed, arms at the sides, hands visible, both feet flat on the floor with a soft contact shadow.",
+  "LEFT PANEL: 3/4 headshot of this person, head turned about 35 degrees to camera {turn}, head and shoulders filling the panel from just above the hair to mid-chest, neutral expression, mouth closed.",
+  "CENTRE PANEL: the same person, full body head to toe at the same 3/4 turn, standing relaxed, arms at the sides, hands visible, both feet in shoes, flat on the floor with a soft contact shadow.",
   "RIGHT PANEL: the same person, full body from directly behind at the same scale, showing the back of the head, hair and the back of the wardrobe.",
 ];
 export const SHEET_LIGHT = "LIGHT: flat, soft, even frontal light with fill, identical in all three panels, no directional key, no rim light, no coloured light.";
 export const SHEET_CAMERA = "CAMERA: real full-frame photograph, 85mm for the headshot and 50mm for the full-body panels, chest height, sharp focus, natural colour. Photographed, not generated: real camera, real materials, no CGI, no AI smoothness.";
-export const SHEET_AVOID = "Avoid: text, logos, name tags, labels or numbers anywhere; panel borders; smiling or posed expressions; beauty retouching or poreless skin; props other than those listed; dramatic or coloured lighting; cropped feet; different scale between the centre and right panels.";
+export const SHEET_AVOID = "Avoid: text, logos, name tags, labels or numbers anywhere; panel borders; smiling or posed expressions; beauty retouching or poreless skin; props other than those listed; dramatic or coloured lighting; cropped feet; bare feet; different scale between the centre and right panels.";
 // The person chooses: for a photo the app did not make, Canvas and Studio ask before redrawing it.
 export const REAL_PERSON_RULE = "A real person is best photographed, not drawn: three photos (3/4 head, 3/4 full body, from behind) against a plain wall in flat light. Image models do not hold a real face reliably, so for a photo the app did not make the person chooses: redraw it as a sheet, or keep the photo as it is on the grey backdrop.";
 
@@ -46,19 +47,20 @@ export const REAL_PERSON_RULE = "A real person is best photographed, not drawn: 
  *  @Image 1), change (a variant: the one thing that differs from @Image 1, as a physical material or measurement). */
 export function characterSheet(input) {
   const f = typeof input === "string" ? { who: input } : { ...(input || {}) };
-  const who = inline(f.who), change = bare(f.change);
+  const who = bare(f.who), change = bare(f.change);
   const person = f.reference
-    ? "the exact person in @Image 1, with the same face, hair, skin tone, build and every piece of clothing" + (who ? "; " + who : "")
-    : who || "a person";
+    ? "the exact person in @Image 1, with the same face, hair, skin tone, build and every piece of clothing" + (who ? "; " + who : "") + "."
+    : sentence(who || "a person");
   const turn = f.turn === "right" ? "right" : f.turn && f.turn !== "left" ? bare(f.turn) : "left";
   const wardrobe = bare(f.wardrobe) || (f.reference ? "every garment exactly as worn in @Image 1, same colours, fit and length" : "the exact garments and exact colours given for this person, fit, length, any always-carried prop");
   const detail = bare(f.detail) || "visible pores, age-true texture, one or two specific small imperfections";
   return [
     SHEET_HEAD, "",
-    ...SHEET_PANELS.map((line) => line.replace("{who}", person).replace("{turn}", turn)),
-    ...(change ? ["THE CHANGE: only this differs from @Image 1, described as a physical material or measurement: " + change + ". Same three angles, backdrop and light."] : []), "",
-    "WARDROBE: " + wardrobe + ".",
-    "SKIN AND DETAIL: " + detail + ", real fabric creases at elbows and knees.",
+    "THE PERSON: " + person,
+    ...(change ? ["THE CHANGE: only this differs from @Image 1, described as a physical material or measurement: " + change + ". Same three angles, backdrop and light."] : []),
+    ...SHEET_PANELS.map((line) => line.replace("{turn}", turn)), "",
+    "WARDROBE: " + wardrobe + ". Only props the person always carries; no print, logo, name tag or text on any garment, a badge stays blank.",
+    "SKIN AND DETAIL: " + detail + ", real fabric creases at elbows and knees; hoods, collars and straps lie as stiff real material.",
     SHEET_LIGHT,
     SHEET_CAMERA, "",
     SHEET_AVOID,

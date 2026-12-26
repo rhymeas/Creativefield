@@ -67,6 +67,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "New-Item -ItemType Directory -Force '.comfyfield' | Out-Null;" ^
   "if (Test-Path '.comfyfield\node') { Remove-Item -Recurse -Force '.comfyfield\node' };" ^
   "Move-Item (Get-ChildItem '.comfyfield\node-tmp' | Select-Object -First 1).FullName '.comfyfield\node';" ^
-  "Remove-Item -Recurse -Force '.comfyfield\node-tmp'; Remove-Item $zip"
+  "Remove-Item -Recurse -Force '.comfyfield\node-tmp',$zip -ErrorAction SilentlyContinue"
 if exist ".comfyfield\node\node.exe" set "PATH=%CD%\.comfyfield\node;%PATH%"
 exit /b 0

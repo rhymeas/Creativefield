@@ -1,6 +1,8 @@
 import {useEffect,useState} from "react";
 import {Button,ConfirmDialog,DataRow,Dialog,FormSection,Meta,Notice,SegmentedTabs,StatusText,TextField,ToggleRow,Toolbar,UploadSlot} from "../ds";
 import {accountPhoto,exportProfile,type Overview,type Profile} from "./hosted-profile";
+import {COUNTING_TEXT} from "../telemetry-events";
+import {AccountSecurity} from "./AccountSecurity";
 import {request} from "./api";
 
 function StudioOverview(){
@@ -18,6 +20,13 @@ function StudioOverview(){
       <DataRow title="Joined in 30 days" status={<Meta>{data.joined}</Meta>}/>
       <DataRow title="Sharing activity" status={<Meta>{data.participating}</Meta>}/>
     </FormSection>
+    <FormSection title="This site · last 30 days">
+      <Meta>Daily totals of everybody, without people. Outside reports can be made up, so read them as a trend.</Meta>
+      <Totals rows={data.totals.filter(row=>row.source==="web")}/>
+    </FormSection>
+    {data.totals.some(row=>row.source==="desktop")&&<FormSection title="Installed apps that help improve">
+      <Totals rows={data.totals.filter(row=>row.source==="desktop")}/>
+    </FormSection>}
     <FormSection title="Active participants">
       <Meta>Unique accounts sharing activity. Days start at midnight UTC.</Meta>
       <DataRow title="Today" status={<Meta>{data.daily}</Meta>}/>
@@ -41,12 +50,20 @@ function StudioOverview(){
   </>;
 }
 
+const EVENTS:Record<string,string>={landing_visit:"Landing page visits",studio_opened:"Studio opened",area_opened:"Area",download_click:"Download",run_choice:"Cannot run here",
+  signup:"Sign-ups",render_started:"Renders started",render_finished:"Renders finished",render_canceled:"Renders cancelled",render_failed:"Renders failed",install_step:"Installation"};
+function Totals({rows}:{rows:Overview["totals"]}){
+  if(!rows.length)return <Meta>Nothing counted yet</Meta>;
+  return <>{rows.map(row=><DataRow key={row.event+row.detail} title={(EVENTS[row.event]??row.event)+(row.detail?" · "+row.detail.replaceAll("_"," "):"")} status={<Meta>{row.count.toLocaleString()}</Meta>}/>)}</>;
+}
+
 type Tab="profile"|"privacy"|"overview";
 type Action={kind:"idle"}|{kind:"busy"}|{kind:"error";message:string}|{kind:"saved";message:string};
 const labels:Record<string,string>={
   linked:"Account created",signed_in:"Signed in",recovered:"Password reset",profile_updated:"Profile updated",
   sessions_revoked:"Other sessions closed",deletion_requested:"Deletion requested",deletion_cancelled:"Deletion cancelled",
-  exported:"Profile exported",usage_enabled:"Activity sharing enabled",usage_disabled:"Activity sharing disabled"
+  exported:"Profile exported",usage_enabled:"Activity sharing enabled",usage_disabled:"Activity sharing disabled",
+  password_changed:"Password changed",recovery_code_made:"New recovery code"
 };
 export function ProfileDialog({profile,failed,refresh,onClose}:{
   profile?:Profile;failed:boolean;refresh:()=>Promise<void>;onClose:()=>void;
@@ -66,7 +83,7 @@ export function ProfileDialog({profile,failed,refresh,onClose}:{
   if(!profile)return <Dialog open className="ds-dialog--choice ds-account" title="Your account" onClose={onClose}>{failed?
     <Notice inline title="Couldn’t load your profile" actions={<><Button onClick={()=>void refresh().catch(()=>{})}>Retry</Button></>}/>:
     <StatusText>Opening profile…</StatusText>}</Dialog>;
-  const {displayName,photo,email,sharing,deletionRequestedAt,sessions,history}=profile;
+  const {displayName,photo,email,sharing,deletionRequestedAt}=profile;
   function save(){
     void run(async()=>{
       await request("/auth/profile","PATCH",{displayName:name??displayName,photo:picture});
@@ -89,25 +106,25 @@ export function ProfileDialog({profile,failed,refresh,onClose}:{
     {action.kind==="error"&&<Notice inline title="Couldn’t finish">{action.message}</Notice>}
     {action.kind==="saved"&&<StatusText>{action.message}</StatusText>}
     {tab==="profile"&&<>
-      <DataRow title={email} meta={<Meta>{"Member since "+new Date(profile.linkedAt).toLocaleDateString()}</Meta>}/>
+      <DataRow title={email} meta={<Meta>{"Member since "+new Date(profile.linkedAt).toLocaleDateString()+(profile.emailVerified===false?" · email not confirmed":"")}</Meta>}/>
       <div className="ds-account__identity">
       <UploadSlot tile label="Profile picture" accept="image/jpeg,image/png,image/webp" hint="A square JPG, PNG or WebP" disabled={busy}
         preview={picture===undefined?photo:picture} onFile={file=>void select(file)}/>
       <TextField label="Display name" value={name??displayName} placeholder="How you want to appear" maxLength={60} onChange={setName} disabled={busy}/>
       </div>
-      <FormSection title="Sessions">
-        <DataRow title={sessions===1?"This session":sessions+" active sessions"}
-          actions={sessions>1&&<Button disabled={busy} onClick={()=>setConfirm("revoke")}>Sign out others</Button>}/>
-        {history.slice(0,3).map((event,index)=><DataRow key={index} title={labels[event.action]??"Account activity"} meta={<Meta>{new Date(event.at).toLocaleString()}</Meta>}/>)}
-      </FormSection>
+      <AccountSecurity profile={profile} labels={labels} busy={busy} onOthers={()=>setConfirm("revoke")} refresh={refresh}/>
     </>}
     {tab==="privacy"&&<>
       <ToggleRow label="Share product activity" checked={sharing} disabled={busy}
         hint="Share daily studio sections for up to 90 days and include recent run outcomes in totals. No prompts or files. Turning this off clears your activity."
         onChange={enabled=>void run(()=>request("/auth/profile/usage","PUT",{enabled}),enabled?"Activity sharing enabled":"Activity cleared")}/>
+      <Meta>{COUNTING_TEXT}</Meta>
       <FormSection title="Your data">
         <Meta>Download your profile, account history, activity and workspace roles as JSON. Project files are separate.</Meta>
         <Toolbar><Button disabled={busy} onClick={()=>void run(exportProfile,"Export prepared")}>Export profile</Button></Toolbar>
+      </FormSection>
+      <FormSection title="Account number">
+        <Meta>{profile.id}</Meta>
       </FormSection>
       <FormSection title="Account deletion">
         <Meta>{deletionRequestedAt?"Your request is awaiting review. Your account is still active.":"Send a request for review. You can cancel it until it is processed."}</Meta>

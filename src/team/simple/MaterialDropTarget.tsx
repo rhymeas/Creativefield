@@ -9,11 +9,11 @@ import {WorkbenchMaskOverlay} from "../../ds";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {assetThumbUrl,assetUrl,type Call,type Worker} from "../api";
 import {bakedPartIndexAt,hasSubPartAt} from "../../image/part-bake";
-import {firstLevel,firstLevelNow} from "../../image/part-edges";
+import {firstLevelNow} from "../../image/part-edges";
 import {uploadAsset} from "../canvas/boards-api";
-import {askAgainLater,bakeParts,bakedPartsOf,dropRoute,partMaskReady,partMaskUrl,partsAt,prepareDrop,readParts,readPoint,restingAt,sendDrop,type DropContext,type PartMap,type PointerSpot} from "../canvas/material-drop";
-import {hoverLevels,isWholeLevel} from "../canvas/useMaterialDrop";
-import {finishDrop} from "../canvas/drop-resume";
+import {askAgainLater,bakeParts,bakedPartsOf,dropRoute,partMaskReady,partMaskUrl,partsAt,readParts,readPoint,restingAt,type DropContext,type PartMap,type PointerSpot} from "../canvas/material-drop";
+import {dropMaterialAt,dropPartAt,NO_PART_THERE} from "../canvas/drop-at";
+import {hoverLevels} from "../canvas/useMaterialDrop";
 
 const reads=new BoundedCache<string,Promise<PartMap|undefined>>(8);
 const assetOf=(event:DragEvent)=>{try{const data=JSON.parse(event.dataTransfer.getData("application/json")||"null");return data?.type==="asset"&&typeof data.value==="string"?data.value as string:undefined;}catch{return undefined;}};
@@ -66,20 +66,17 @@ export function MaterialDropTarget({assetId,children,call,workspaceId,projectId,
     event.preventDefault();clearTimeout(timer.current);asked.current=null;
     const {u,v}=at(event),file=[...event.dataTransfer.files].find(f=>f.type.startsWith("image/")),given=assetOf(event),h=hover;setHover(null);
     if(!file&&!given)return;
-    const map=h?.point&&partsAt(h.point,u,v,0).includes(0)?h.point:await read(),list=hoverLevels(map?partsAt(map,u,v):[]);
-    /* The first real part under the point, as on the canvas (part-level.ts): a blob cut out of a plain surface is skipped. */
-    const level=map&&list.length?await firstLevel(assetThumbUrl(workspaceId,assetId),map,list):0,part=list[level];
-    if(!map||part===undefined){onError("No part of the picture was found there. Drop the material on the part itself.");return;}
+    /* The same drop as FotoField's (canvas/drop-at.ts): the first real part under the point, its names, the edit, the paste. */
+    const picked=await dropPartAt(context,assetId,u,v,h?.point??(await read()));
+    if(!picked){onError(NO_PART_THERE);return;}
+    const {map,part}=picked;
     /* The part glitters while the drop is made (the canvas's placeholder). */
     setBusy(await partMaskReady(`${assetId}@drop`,map,part));
     let runId:string|undefined;
     try{
       /* A saved material is used where it is (a library picture of any project: server/library-assets.ts), never copied. */
-      const material=given??(await uploadAsset(call,workspaceId,projectId,file!)).id;
-      const prepared=await prepareDrop(context,assetId,map,part,material,{whole:isWholeLevel(list.length,level)});
-      const run=await sendDrop(context,{sourceAssetId:assetId,prepared,materialAssetId:material,scale:1});
-      runId=run.id;onStitching(run.id,true);onSent();
-      await finishDrop(context,assetId,prepared,run);
+      await dropMaterialAt(context,{assetId,map,part,whole:picked.whole,material:async()=>given??(await uploadAsset(call,workspaceId,projectId,file!)).id,
+        onRun:run=>{runId=run.id;onStitching(run.id,true);onSent();}});
     }catch(error){onError((error as Error).message);}finally{setBusy(null);if(runId)onStitching(runId,false);onSent();}
   };
   const map=hover?.point&&partsAt(hover.point,hover.u,hover.v,0).includes(0)?hover.point:hover?.map,list=hover&&map?hoverLevels(partsAt(map,hover.u,hover.v)):[];

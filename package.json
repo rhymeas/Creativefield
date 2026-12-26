@@ -7,6 +7,7 @@
   "description": "CreativeField: a simple creative studio for ComfyUI workflows, running on your computer",
   "scripts": {
     "journal:prepare": "node --import tsx scripts/journal-films/pipeline.ts --prepare",
+    "journal:film": "node scripts/journal-films/film.mjs",
     "journal:check": "node --import tsx scripts/journal-films/pipeline.ts",
     "journal:verify": "npm run journal:check && node scripts/journal-films/verify.mjs",
     "prebuild:web": "npm run journal:check",
@@ -64,27 +65,23 @@
     "@fastify/http-proxy": "^11.6.5",
     "@fastify/multipart": "^10.1.4",
     "@fastify/static": "^8.3.0",
-    "@fontsource/inter": "^5.1.0",
     "@fontsource/space-grotesk": "^5.1.0",
-    "@react-three/drei": "^9.122.0",
-    "@react-three/fiber": "^8.18.0",
-    "ag-psd": "^34.1.0",
     "electron-updater": "^6.8.11",
     "embedded-postgres": "^18.4.0-beta.17",
     "fastify": "^5.12.7",
-    "lucide-react": "^0.460.0",
     "opentype.js": "1.3.4",
     "pg": "^8.23.1",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
     "sharp": "^0.35.5",
     "three": "^0.180.0",
     "tsx": "^4.23.15",
-    "uqr": "^0.1.3",
+    "ws": "^8.18.0",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@fontsource/inter": "^5.1.0",
+    "@react-three/drei": "^9.122.0",
+    "@react-three/fiber": "^8.18.0",
     "@types/node": "^22.9.0",
     "@types/opentype.js": "^1.3.8",
     "@types/pg": "^8.23.1",
@@ -93,13 +90,30 @@
     "@types/three": "^0.180.0",
     "@types/ws": "^8.5.13",
     "@vitejs/plugin-react": "^4.3.3",
+    "ag-psd": "^34.1.0",
     "electron": "^45.7.0",
     "electron-builder": "^26.18.0",
+    "lucide-react": "^0.460.0",
     "playwright-core": "^1.64.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
     "typescript": "^5.6.3",
+    "uqr": "^0.1.3",
     "vite": "^5.4.10",
-    "vitest": "^2.1.4",
-    "ws": "^8.18.0"
+    "vitest": "^2.1.4"
+  },
+  "allowScripts": {
+    "@embedded-postgres/darwin-arm64@18.4.0-beta.17": true,
+    "@embedded-postgres/darwin-x64@18.4.0-beta.17": true,
+    "@embedded-postgres/linux-arm@18.4.0-beta.17": true,
+    "@embedded-postgres/linux-arm64@18.4.0-beta.17": true,
+    "@embedded-postgres/linux-ia32@18.4.0-beta.17": true,
+    "@embedded-postgres/linux-ppc64@18.4.0-beta.17": true,
+    "@embedded-postgres/linux-x64@18.4.0-beta.17": true,
+    "@embedded-postgres/windows-x64@18.4.0-beta.17": true,
+    "esbuild@0.21.5 || 0.28.2": true,
+    "electron-winstaller": false,
+    "fsevents": false
   },
   "engines": {
     "node": ">=22"
@@ -135,7 +149,12 @@
       "LICENSE",
       "NOTICE.md",
       "!scripts/**/__pycache__/**",
-      "!**/*.test.ts"
+      "!**/*.test.ts",
+      "!**/*.map",
+      "!node_modules/three/{examples,src}/**",
+      "!node_modules/@embedded-postgres/*/native/bin/wx*.dll",
+      "!node_modules/@embedded-postgres/*/native/lib/*.lib",
+      "!node_modules/@embedded-postgres/*/native/share/locale/**"
     ],
     "publish": [
       {
@@ -153,7 +172,13 @@
           ]
         }
       ],
-      "icon": "build/icon.png"
+      "icon": "build/icon.png",
+      "extraResources": [
+        {
+          "from": "release/windows-runtime",
+          "to": "app/node_modules/@embedded-postgres/windows-x64/native/bin"
+        }
+      ]
     },
     "nsis": {
       "oneClick": true,
@@ -182,6 +207,9 @@
     "dmg": {
       "artifactName": "CreativeField-${version}-${arch}.${ext}"
     },
-    "npmRebuild": false
+    "npmRebuild": false,
+    "electronLanguages": [
+      "en-US"
+    ]
   }
 }

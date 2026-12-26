@@ -11,6 +11,7 @@ import { groupModels, groupNodes, libraryFilters, modelRole as modelRoleFor, nod
 import { libraryProblem } from "./problems";
 import { ModelTrialsPanel } from "./ModelTrials";
 import { isSetupFile, useSetupFile } from "./SetupFile";
+import { ToolSetDialog } from "./ToolSet";
 import "./comfy-library.css";
 
 type Props = { workspace: Workspace; workers: Worker[]; call: Call; controls?: CatalogueControls; /** The place that registers workers, so a missing one can be added from here. */ onWorkerSettings?: () => void };
@@ -63,6 +64,7 @@ function ComfyLibraryView({ workspace, workers, call, controls, onWorkerSettings
   const query = controls?.query ?? "";
   const [filter, setFilter] = useState<LibraryFilter>("all");
   const [inspect, setInspect] = useState<Inspect | null>(null);
+  const [toolSet, setToolSet] = useState(false);
 
   useEffect(() => {
     if (!enabled.some(worker => worker.id === workerId)) setWorkerId(libraryWorkerId(enabled));
@@ -191,6 +193,7 @@ function ComfyLibraryView({ workspace, workers, call, controls, onWorkerSettings
   const bar = <Toolbar className="cf-library__bar">
     {library?.online && <SegmentedTabs quiet label="Library sections" value={filter} onChange={setFilter} items={libraryFilters} />}
     <div className="cf-library__end">
+      {canSetup && <Button variant="secondary" onClick={() => setToolSet(true)}>Get the main tools</Button>}
       {canSetup && setupFiles.actions}
       {library && <StatusText tone={health?.tone ?? (library.online ? "ok" : "warn")}>{health?.label ?? (library.online ? "Online" : "Offline")}</StatusText>}
       {library && <InfoButton title="ComfyUI library details">
@@ -267,6 +270,7 @@ function ComfyLibraryView({ workspace, workers, call, controls, onWorkerSettings
       {!!(emptyFolders || supportFiles) && <Meta parts={[...(emptyFolders ? [`${emptyFolders} empty folders hidden`] : []), ...(supportFiles ? [`${supportFiles} config and custom-node files hidden`] : [])]} />}
     </>}
 
+    {toolSet && worker && <ToolSetDialog call={call} workspaceId={workspace.id} workerId={worker.id} onClose={() => setToolSet(false)}/>}
     {canSetup && setupFiles.overlay}
     {inspect && <Dialog open title={inspect.title} onClose={() => setInspect(null)}><Meta parts={inspect.parts} /></Dialog>}
   </div>;

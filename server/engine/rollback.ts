@@ -64,7 +64,7 @@ export const rollbackRunning = () => busy;
 export function installOf(root: string, engine: string): Extract<ComfyInstall, {kind: "portable"}> | undefined {
   const paths = enginePaths(root, engine), home = path.join(paths.runtime, "ComfyUI");
   return existsSync(path.join(home, "main.py")) && existsSync(paths.python(paths.runtime))
-    ? {kind: "portable", home, python: paths.python(paths.runtime), main: path.join(home, "main.py"), args: engineArgs(root)} : undefined;
+    ? {kind: "portable", home, python: paths.python(paths.runtime), main: path.join(home, "main.py"), args: engineArgs(root, home)} : undefined;
 }
 
 const writePointer = (file: string, pointer: Pointer) => writeFileSync(file, JSON.stringify(pointer, null, 2));

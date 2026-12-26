@@ -1,6 +1,7 @@
 {
   "slug": "canvas-workbench",
   "covers": [
+    "route.canvas",
     "mode.canvas"
   ],
   "area": "Canvas",

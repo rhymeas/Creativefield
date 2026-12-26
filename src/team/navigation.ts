@@ -7,7 +7,7 @@ import {finishRoleOf,roleCandidates} from "../capabilities/roles";
 import {VIDEO_REFRAME_ID} from "../capabilities/video-reframe";
 import {isMaskedEdit} from "./masked-state";
 import {resolveOpenJutsu} from "./openjutsu-navigation";
-import {rootViewFromHash,routeState,sectionFromHash,type RouteState} from "./route-state";
+import {LANDING_HASH,rootViewFromHash,routeState,sectionFromHash,type RouteState} from "./route-state";
 import {changeChoiceFromHash,startTasks} from "./start-tasks";
 import {imageTo3DWorkflows,NATIVE_THREE_D_TOOLS,threeDTool,type ThreeDTool} from "./three-d/tools";
 import {videoModeFromHash} from "./video-edit/state";
@@ -323,7 +323,7 @@ function resolveMenu(input:NavigationInput,models:Models,router:RouterAvailabili
   const tools=startTasks(hosted?{
     block:router("restyle"),h3effects:router("effects"),audio:router("talk"),
     replace:router("replace-character")||router("openjutsu"),motion:router("motion-transfer"),edit:router("object-swap"),
-    restyle:router("restyle"),video:router("video-create"),image:router("image-create"),
+    restyle:router("restyle"),video:router("video-create"),film:router("video-create"),image:router("image-create"),
     vfx:router("video-upscale")||cloudJobs&&upscale?.routes.some(route=>route.execution==="comfy_cloud"),
   }:{
     block:hasSurface("video-effect"),h3effects:input.ready.has(FLASH_EFFECT_CLIPS_ID),
@@ -333,7 +333,8 @@ function resolveMenu(input:NavigationInput,models:Models,router:RouterAvailabili
     restyle:hasSurface("video-effect"),video:canMakeVideo,film:canMakeVideo,image:models.image.length>0,vfx:finishing||!!upscale,
     remiximage:models.imageStudios.remix.some(manifest=>localReady.has(manifest.id)),
     adimage:models.imageStudios.marketing.some(manifest=>localReady.has(manifest.id)),
-  }).filter(task=>input.filmStudioInstalled||task.href!=="#block/film")
+  }).filter(task=>(!hosted&&input.filmStudioInstalled)||task.href!=="#block/film")
+    .filter(task=>!(hosted&&task.id==="keyframes"&&!router("keyframes")))
     .filter(task=>!(unifiedSwap&&(task.id==="swap-person"||task.id==="new-look")))
     .map(task=>unifiedSwap&&task.id==="swap-thing"?{...task,text:"Say what should change: a person, a thing or the whole look."}:task)
     /* Upscale opens the Upscale tool on this computer; a guest has no local chain, so it takes the Router tool,
@@ -365,9 +366,11 @@ function resolveMenu(input:NavigationInput,models:Models,router:RouterAvailabili
   const settings:SettingsNavigation={
     tabs:settingsTabs,workerSetup,engineControls:ownComputerDeveloper,logs:ownComputerDeveloper,updateChannel:ownComputerDeveloper,layerModels:ownComputerDeveloper,canSignOut:account.kind==="menu"&&account.items.includes("sign-out"),
   };
+  /* The website's named ways out of the studio, beside Library (a phone keeps them in More); the app on a computer has none. */
+  const site=hosted?[{label:"Home",href:LANDING_HASH},{label:"Download",href:`${LANDING_HASH}/download`}]:[];
   /* No free input in the top bar: Simple and Canvas are the free-input workspaces (user 2026-12-01). */
   const topBar={jobs,workspacePicker:(input.workspaceCount??0)>1,addProject:input.canCreate};
-  return {sections,video,image,threeD,tools,account,settings,topBar,
+  return {sections,video,image,threeD,tools,account,settings,topBar,site,
     videoWorkflows:videoWorkflows.filter(manifest=>!finishing||!finishRoleOf(manifest)).map(manifest=>manifest.id),imageWorkflows:hosted?[]:models.image.map(manifest=>manifest.id),
     videoFooter:footer,imageFooter:footer};
 }
@@ -544,10 +547,10 @@ export function resolveScreen(input:NavigationInput){
       const imageEditor=selectReadyWorkflow(editors,localReady,taskPacks("image.edit")[0]);
       return {kind:"characters",tab:characterTab,imageEditor};
     }
-    if(filmStudio)return input.filmStudioInstalled?
+    if(filmStudio)return !hosted&&input.filmStudioInstalled?
       // The studio hands a shot to the same Grey-block-to-video delivery the generator uses,
       // so the two screens never pick different Make-it-real targets.
-      {kind:"film-studio",delivery:!hosted&&input.canCreate&&models.previs?{kind:"previs",manifest:models.previs}:undefined}:
+      {kind:"film-studio",delivery:input.canCreate&&models.previs?{kind:"previs",manifest:models.previs}:undefined}:
       missing("Film Studio is unavailable here","You can draw a layout and make a shot in Block.","#block","Open Block");
     if(block){
       if(blockTarget==="router")return {kind:"block",delivery:{kind:"router"}};
@@ -596,7 +599,8 @@ export function resolveScreen(input:NavigationInput){
     if(named&&!catalogueReady(input))return {kind:"checking"};
     if((named||section==="video"&&modeFromHash==="transform")&&availability.kind==="missing")return availability;
     if(target==="chatgpt"&&(section==="video"||motion))return {kind:"chatgpt-unavailable"};
-    if(trim&&target==="router"&&(!named||namedVideo))return {kind:"router",feature:"unsupported"};
+    if(trim&&hosted&&input.requirements.trim==="unavailable")return missing("Video editing is temporarily unavailable here","Try another tool from All tools.");
+    if(trim&&!hosted&&target==="router"&&(!named||namedVideo))return {kind:"router",feature:"unsupported"};
     if(target==="chatgpt"&&(section==="image"||editingImage))return {
       kind:"chatgpt",feature:imageTab==="angles"?"image-angles":imageTab==="relight"?"image-relight":"image-edit",
       assetId:remoteEditAssetId,

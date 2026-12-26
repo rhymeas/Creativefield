@@ -3,6 +3,7 @@ import {
   createDecipheriv,
   createHash,
   randomBytes,
+  randomInt,
   randomUUID,
   scrypt as nodeScrypt,
   timingSafeEqual,
@@ -10,7 +11,10 @@ import {
 
 const SCRYPT_N = 16_384;
 const SCRYPT_R = 8;
-const SCRYPT_P = 1;
+/** N=2^14, r=8, p=5 is one of OWASP's equal scrypt settings: 16 MB a check, five times the work of the former p=1. */
+const SCRYPT_P = 5;
+/** Hashes made before still verify; accounts get a new one at their next sign-in. */
+const SCRYPT_P_ACCEPTED = [1, SCRYPT_P];
 const SCRYPT_KEY_LENGTH = 64;
 const SCRYPT_MAX_MEMORY = 64 * 1024 * 1024;
 const SALT_BYTES = 16;
@@ -49,13 +53,13 @@ export function validateNewPassword(password: string): void {
   }
 }
 
-function scrypt(password: string, salt: Buffer): Promise<Buffer> {
+function scrypt(password: string, salt: Buffer, p = SCRYPT_P): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     nodeScrypt(
       password,
       salt,
       SCRYPT_KEY_LENGTH,
-      { N: SCRYPT_N, r: SCRYPT_R, p: SCRYPT_P, maxmem: SCRYPT_MAX_MEMORY },
+      { N: SCRYPT_N, r: SCRYPT_R, p, maxmem: SCRYPT_MAX_MEMORY },
       (error, derived) => {
         if (error) reject(error);
         else resolve(derived);
@@ -85,18 +89,45 @@ export async function verifyPassword(password: string, encoded: string): Promise
   const n = Number(parts[1]);
   const r = Number(parts[2]);
   const p = Number(parts[3]);
-  if (n !== SCRYPT_N || r !== SCRYPT_R || p !== SCRYPT_P) return false;
+  if (n !== SCRYPT_N || r !== SCRYPT_R || !SCRYPT_P_ACCEPTED.includes(p)) return false;
 
   try {
     const salt = Buffer.from(parts[4], "base64url");
     const expected = Buffer.from(parts[5], "base64url");
     if (salt.length !== SALT_BYTES || expected.length !== SCRYPT_KEY_LENGTH) return false;
-    const actual = await scrypt(password, salt);
+    const actual = await scrypt(password, salt, p);
     return actual.length === expected.length && timingSafeEqual(actual, expected);
   } catch {
     return false;
   }
 }
+
+/** A password column that no password opens: guests and provider sign-ins. */
+export const NO_PASSWORD = "none";
+export const outdatedPasswordHash = (encoded: string) => encoded.split("$")[3] !== String(SCRYPT_P);
+
+let decoy: Promise<string> | undefined;
+/** Checks a password and takes as long when there is no such account, so the answer time gives nothing away. */
+export async function verifyPasswordEvenly(password: string, encoded: string | undefined): Promise<boolean> {
+  if (encoded && encoded !== NO_PASSWORD) return verifyPassword(password, encoded);
+  await verifyPassword(password || "-", await (decoy ??= hashPassword(generateOpaqueToken())));
+  return false;
+}
+
+/** Compares a secret with its stored SHA-256 in constant time; an absent hash never matches. */
+export function matchesTokenHash(token: string, stored: string | null | undefined): boolean {
+  const actual = Buffer.from(hashToken(token), "hex"), expected = Buffer.from(stored ?? "", "hex");
+  return timingSafeEqual(actual, expected.length === actual.length ? expected : Buffer.alloc(actual.length)) && expected.length === actual.length;
+}
+
+/* No 0/O, 1/I/L or U: easy to read back from paper. 25 of 30 signs are about 122 random bits. */
+const CODE_SIGNS = "23456789ABCDEFGHJKMNPQRSTVWXYZ";
+export function newRecoveryCode(): string {
+  const signs = Array.from({length: 25}, () => CODE_SIGNS[randomInt(CODE_SIGNS.length)]).join("");
+  return signs.match(/.{5}/g)!.join("-");
+}
+/** What was typed, without spaces, dashes or small letters. */
+export const plainRecoveryCode = (typed: string) => typed.toUpperCase().replace(/[^A-Z0-9]/g, "");
 
 export type ProviderSecretContext = {
   workspaceId: string;

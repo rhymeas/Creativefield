@@ -1,6 +1,7 @@
 {
   "schemaVersion": 2,
   "id": "flux2-klein-edit",
+  "canvasModify": false,
   "version": "2.0.0",
   "graphBuilder": "packed_image_references_v1",
   "title": "FLUX 3 Klein image edit",

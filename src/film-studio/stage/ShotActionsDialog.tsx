@@ -1,3 +1,4 @@
+import {assetUrl,request,uploadAsset} from "../../team/api";
 /*
  * The shot popup from the reference studio: a rectangular wireframe still of
  * the shot, its facts, and the arrow that records the grey-block clip and hands
@@ -45,12 +46,8 @@ export function ShotActionsDialog({session, shot, still, onClose}: {session: Fil
       if (!workspace || !project) throw new Error("Choose a project before rendering the studio look.");
       const bytes = Uint8Array.from(atob(png.split(",")[1] ?? ""), (character) => character.charCodeAt(0));
       const name = `${session.score.id}-shot-${String(shot.shotNumber).padStart(2, "0")}-studio.png`;
-      const form = new FormData();
-      form.append("file", new File([bytes], name, {type: "image/png"}));
-      const uploaded = await fetch(`/api/v1/workspaces/${encodeURIComponent(workspace.id)}/assets?projectId=${encodeURIComponent(project.id)}`, {method: "POST", body: form, credentials: "same-origin"});
-      if (!uploaded.ok) throw new Error(`The shot still could not be saved (${uploaded.status}).`);
-      const asset = (await uploaded.json()) as {id: string};
-      const stillUrl = `/api/v1/workspaces/${encodeURIComponent(workspace.id)}/assets/${encodeURIComponent(asset.id)}/content`;
+      const asset = await uploadAsset(request,workspace.id,project.id,new File([bytes],name,{type:"image/png"}));
+      const stillUrl = assetUrl(workspace.id,asset.id);
       const open = recreateMedia({
         capabilityId: "minimax-h3-image-edit",
         inputs: {

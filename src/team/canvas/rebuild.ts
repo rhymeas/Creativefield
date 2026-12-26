@@ -1,3 +1,4 @@
+import {mapPictureMentions} from "../prompt-reference";
 /** Pure 1-click "Rebuild block" from any Canvas output (run record or embedded PNG recipe).
  *  Zero hardcoded workflow IDs: infers block kind and controls strictly from manifest schema and invocation. */
 import type { CapabilityManifestV2 } from "../../capabilities/types";
@@ -22,7 +23,7 @@ import {
 import { blockControls } from "./blocks";
 
 export function mentionsToCanvas(prompt: string): string {
-  return prompt.replace(/@Image\s+(\d)\b/gi, "@$1");
+  return mapPictureMentions(prompt,slot=>`@${slot}`);
 }
 
 /** Infer Canvas BlockType from manifest outputs, category, inputs and controls — never by workflow ID. */

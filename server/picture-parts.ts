@@ -119,9 +119,12 @@ function cacheAssetSha1(workspaceId: string, assetId: string, storageKey: string
   assetSha1.set(cacheKey, {sha1, storageKey});
   while (assetSha1.size > SHA1_CACHE) assetSha1.delete(assetSha1.keys().next().value!);
 }
+/** The part finder's answer version: raised whenever the finder answers differently for the same picture (2026-12-14:
+ *  holes that show the surroundings stay open, holes.py), so answers kept on disk before are read again. */
+export const PART_ANSWERS = 3;
 export function partGridDiskPath(sha256: string, root = thumbsRoot()): string | undefined {
   if (!/^[a-f0-9]{64}$/i.test(sha256)) return undefined;
-  return nodePath.join(root, "part-grids", `v2-${sha256.toLowerCase()}.png`);
+  return nodePath.join(root, "part-grids", `v${PART_ANSWERS}-${sha256.toLowerCase()}.png`);
 }
 export async function readCachedPartGrid(sha256: string, root = thumbsRoot()): Promise<Buffer | undefined> {
   const filePath = partGridDiskPath(sha256, root);
@@ -148,7 +151,7 @@ export function pointCell(u: number, v: number) {
 export function pointDiskPath(sha256: string, ix: number, iy: number, owner: string, root = thumbsRoot()): string | undefined {
   if (!/^[a-f0-9]{64}$/i.test(sha256)) return undefined;
   const scope = createHash("sha256").update(owner).digest("hex").slice(0, 16);
-  return nodePath.join(root, "part-grids", `p2-${scope}-${sha256.toLowerCase()}-${ix}-${iy}.png`);
+  return nodePath.join(root, "part-grids", `p${PART_ANSWERS}-${scope}-${sha256.toLowerCase()}-${ix}-${iy}.png`);
 }
 /** Only a part map is kept: a PNG whose header says square, 256 to 2048 a side. */
 export function looksLikePartMap(png: Buffer): boolean {
@@ -337,7 +340,7 @@ export async function picturePartsRoutes(app: FastifyInstance, pool: Pool, store
     if (!worker) throw new HttpError(404, "No worker here can find a picture's parts");
     const asset = (await pool.query("SELECT storage_key,sha256,content_type FROM assets WHERE workspace_id=$1 AND project_id=$2 AND id=$3", [workspaceId, body.projectId, body.assetId])).rows[0];
     if (!asset || !["image/png", "image/jpeg", "image/webp"].includes(asset.content_type)) throw new HttpError(404, "Picture not found");
-    const gridKey = `v2|${worker.origin}|${asset.sha256}`;
+    const gridKey = `v${PART_ANSWERS}|${worker.origin}|${asset.sha256}`;
     if (body.cacheOk) {
       let cached = grids.get(gridKey);
       if (!cached && typeof asset.sha256 === "string") {

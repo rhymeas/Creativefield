@@ -7,6 +7,7 @@
    canvas readback: hovering stays as fast as before (partAlpha's own reason). */
 import {partShape,type PartMap} from "./part-map";
 import {snapEdge} from "./part-edge";
+import {applyPhotoAlpha} from "./part-photo-map";
 
 /** The part's grid shape softened (values 0..1), cached per map and part: hovering asks again and again. */
 const softened=new WeakMap<PartMap,Map<number,Float32Array>>();
@@ -61,4 +62,19 @@ export function snapSmooth(rgba:Uint8ClampedArray,picture:ArrayLike<number>,widt
     if(rgba[k*4+3]>127)area++;
   }
   return area;
+}
+
+/** One part as a mask at a picture's size: the quick-select shape (smooth, anti-aliased, laid onto the picture's own
+ *  edges when `picture` is given). The one shape every workspace uses for a picked part: FotoField quick select, the
+ *  canvas and chat material drop (its drop mask and colour swatch). User 2026-12-14: a feature built in one workspace is
+ *  the same module in every other; the canvas drop had its own stepped version (partAlpha + snapEdge). */
+export function partMaskAt(map:PartMap,part:number,width:number,height:number,picture?:ArrayLike<number>):{rgba:Uint8ClampedArray;area:number}{
+  if(map.photo && (map.photo.native||map.photo.channels[part]>0)){
+    const rgba=new Uint8ClampedArray(width*height*4).fill(255);
+    return {rgba,area:applyPhotoAlpha(map,part,width,height,rgba)};
+  }
+  const scaled=partAlphaSmooth(map,part,width,height);
+  if(picture&&picture.length===width*height*4)scaled.area=snapSmooth(scaled.rgba,picture,width,height);
+  if(map.photo)scaled.area=applyPhotoAlpha(map,part,width,height,scaled.rgba);
+  return scaled;
 }

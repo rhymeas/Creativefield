@@ -276,7 +276,7 @@
       "resize_type.megapixels": 2,
       "scale_method": "lanczos",
       "input": [
-        "55",
+        "96",
         0
       ]
     },
@@ -499,5 +499,35 @@
     "_meta": {
       "title": "Sharpen small faces (read by the app server after the run, server/face-refine-later.ts)"
     }
-  }
+  },
+  "80": {
+    "inputs": {
+      "aspect_ratio": "1:1 (Square)",
+      "megapixels": 2,
+      "multiple": 32
+    },
+    "class_type": "ResolutionSelector",
+    "_meta": {
+      "title": "Format (only when not Same as Picture 1)"
+    }
+  },
+  "81": {
+    "inputs": {
+      "width": [
+        "80",
+        0
+      ],
+      "height": [
+        "80",
+        1
+      ],
+      "batch_size": 1
+    },
+    "class_type": "EmptyFlux2LatentImage",
+    "_meta": {
+      "title": "Empty latent in the picked Format"
+    }
+  },
+  "95": {"inputs":{"model_name":"RealESRGAN_x4plus.safetensors"},"class_type":"UpscaleModelLoader","_meta":{"title":"Sharpening enlarger (only for a small source)"}},
+  "96": {"inputs":{"upscale_model":["95",0],"image":["55",0]},"class_type":"ImageUpscaleWithModel","_meta":{"title":"Sharpen a small source before the edit"}}
 }

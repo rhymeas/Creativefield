@@ -1,20 +1,34 @@
 {
   "schemaVersion": 2,
   "id": "ideogram46-slim-edit",
+  "canvasModify": true,
   "faceRefine": "head-light",
-  "version": "0.2.0",
+  "localUhdProfile": "ideogram-i716",
+  "version": "0.5.0",
+  "graphBuilder": "ideogram_edit_4k_v1",
   "tasks": [
     "image.edit",
     "image.modify",
     "image.detail-upscale",
     "image.layers.draw"
   ],
-  "title": "Ideogram 4.6 CreativeField Slim edit",
+  "title": "Ideogram 4.6 Slim edit",
   "category": "image",
   "editFrame": "source",
   "mask": "crop",
   "editPrompt": "direct",
-  "description": "Change a picture by saying what to change, with the small Ideogram 4.6: Ideogram's own text model at 4 bits and the 3-bit picture network, both built on this computer from the int8 files (they load as about 10 GB instead of 19). Pixels you did not ask to change are restored (Ideogram's snapback). Up to three reference pictures: the prompt calls the picture being edited image 1 and the references image 2 to 4. Runs on this computer in 12 steps at the chosen size.",
+  "sharpenSmallSource": {
+    "node": "96",
+    "sizeControl": "megapixels",
+    "belowShare": 0.5,
+    "maxMegapixels": 1.5
+  },
+  "shortPromptWriter": {
+    "node": "7",
+    "textNode": "9",
+    "maxWords": 6
+  },
+  "description": "Change a picture by saying what to change with Ideogram 4.6: Ideogram's official int8 picture network and its own text model at 4 bits, built on this computer from the int8 file (about 15.6 GB to load instead of 19). Pixels you did not ask to change are restored (Ideogram's snapback). Up to three reference pictures: the prompt calls the picture being edited image 1 and the references image 2 to 4. Runs on this computer in 12 steps at the chosen size.",
   "inputs": [
     {
       "id": "source_image",
@@ -70,20 +84,44 @@
   ],
   "controls": [
     {
+      "id": "aspect_ratio",
+      "label": "Resolution",
+      "type": "select",
+      "default": "Same as Picture 1",
+      "options": [
+        "Same as Picture 1",
+        "1:1 (Square)",
+        "2:3 (Portrait Photo)",
+        "3:2 (Photo)",
+        "3:4 (Portrait Standard)",
+        "4:3 (Standard)",
+        "9:16 (Portrait Widescreen)",
+        "16:9 (Widescreen)",
+        "21:9 (Ultrawide)"
+      ],
+      "binding": {
+        "node": "80",
+        "field": "aspect_ratio"
+      }
+    },
+    {
       "id": "megapixels",
       "label": "Size",
       "type": "select",
       "options": [
         1,
         2,
-        4
+        4,
+        12
       ],
       "sizeChoice": true,
       "default": 2,
       "binding": {
         "node": "54",
-        "field": "resize_type.megapixels"
-      }
+        "field": "resize_type.megapixels",
+        "max": 4
+      },
+      "nativeFourK": true
     },
     {
       "id": "prompt",
@@ -162,7 +200,7 @@
         {
           "id": "node:UNETLoader",
           "kind": "node",
-          "name": "CreativeFieldIdeogramSlimModel",
+          "name": "UNETLoader",
           "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
         },
         {
@@ -284,6 +322,123 @@
           "source": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy",
           "sourceRevision": "d93b2476272e07ca999f8931ed950b7d8691c2ac",
           "instructions": "Install qwen3vl_8b_int8_convrot.safetensors into ComfyUI models/text_encoders."
+        },
+        {
+          "id": "node:UpscaleModelLoader",
+          "kind": "node",
+          "name": "UpscaleModelLoader",
+          "instructions": "Use ComfyUI 0.48.0 or newer."
+        },
+        {
+          "id": "node:ImageUpscaleWithModel",
+          "kind": "node",
+          "name": "ImageUpscaleWithModel",
+          "instructions": "Use ComfyUI 0.48.0 or newer."
+        },
+        {
+          "id": "model:realesrgan-x4plus",
+          "kind": "model",
+          "name": "RealESRGAN_x4plus.safetensors",
+          "location": "upscale_models",
+          "source": "https://huggingface.co/Comfy-Org/Real-ESRGAN_repackaged",
+          "instructions": "Install RealESRGAN_x4plus.safetensors into ComfyUI models/upscale_models."
+        },
+        {
+          "id": "node:Ideogram46MagicPrompt",
+          "kind": "node",
+          "name": "Ideogram46MagicPrompt",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "node:LoraLoader",
+          "kind": "node",
+          "name": "LoraLoader",
+          "instructions": "Use ComfyUI 0.48.0 or newer (Ideogram 4.6 nodes)."
+        },
+        {
+          "id": "model:ideogram46-magic-prompt-lora",
+          "kind": "model",
+          "name": "qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors",
+          "location": "loras",
+          "bytes": 840052936,
+          "source": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy",
+          "sourceRevision": "d93b2476272e07ca999f8931ed950b7d8691c2ac",
+          "instructions": "Install qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors into ComfyUI models/loras."
+        },
+        {
+          "id": "node:RelayVSRConditioning",
+          "kind": "node",
+          "name": "RelayVSRConditioning",
+          "instructions": "Use ComfyUI 0.48.0 or newer: ComfyUI core (RelayVSR)."
+        },
+        {
+          "id": "node:ConditioningZeroOut",
+          "kind": "node",
+          "name": "ConditioningZeroOut",
+          "instructions": "Use ComfyUI 0.48.0 or newer: ComfyUI core."
+        },
+        {
+          "id": "node:KSampler",
+          "kind": "node",
+          "name": "KSampler",
+          "instructions": "Use ComfyUI 0.48.0 or newer: ComfyUI core."
+        },
+        {
+          "id": "node:VSRDecode",
+          "kind": "node",
+          "name": "VSRDecode",
+          "instructions": "Use ComfyUI 0.48.0 or newer: ComfyUI core (RelayVSR)."
+        },
+        {
+          "id": "node:SeedVR2PostProcessing",
+          "kind": "node",
+          "name": "SeedVR2PostProcessing",
+          "instructions": "Use ComfyUI 0.48.0 or newer: ComfyUI core (SeedVR2 colour transfer)."
+        },
+        {
+          "id": "node:ImageScaleToTotalPixels",
+          "kind": "node",
+          "name": "ImageScaleToTotalPixels",
+          "instructions": "Use ComfyUI 0.48.0 or newer: ComfyUI core."
+        },
+        {
+          "id": "model:relayvsr-2x",
+          "kind": "model",
+          "name": "relayvsr_x2_lightx2v_int8_convrot.safetensors",
+          "location": "diffusion_models",
+          "version": "sha256:240e75e0c17cf2845d559b25254a230ff7458f81449d7a8c5e7e3fb8275c7b3c",
+          "source": "https://huggingface.co/Comfy-Org/RelayVSR",
+          "instructions": "Place relayvsr_x2_lightx2v_int8_convrot.safetensors (5,163,295,248 bytes) in models/diffusion_models.",
+          "bytes": 5163295248
+        },
+        {
+          "id": "model:relayvsr-vae-2x",
+          "kind": "model",
+          "name": "relayvsr_flash_vae_x2_fp32.safetensors",
+          "location": "vae",
+          "version": "sha256:b5bb0339acb5b52545911ea29a51b4c5b805776a779222b5a14591571f42e21c",
+          "source": "https://huggingface.co/Comfy-Org/RelayVSR",
+          "instructions": "Place relayvsr_flash_vae_x2_fp32.safetensors (127,759,464 bytes) in models/vae.",
+          "bytes": 127759464
+        },
+        {
+          "kind": "node",
+          "id": "node:CreativeFieldMOSSFETV2",
+          "name": "CreativeFieldMOSSFETV2",
+          "optional": true,
+          "instructions": "Full MOSSFET v2 decoder for the final image."
+        },
+        {
+          "kind": "model",
+          "id": "model:mossfet-v2",
+          "name": "mossfet_v2.safetensors",
+          "location": "vae",
+          "optional": true,
+          "bytes": 933561596,
+          "version": "sha256:72a73de0f92d9bc916cc4dfe50d901059d4cbff23fa1782a053637bd01070812",
+          "source": "https://huggingface.co/wertz6969/MOSSFET/resolve/30755bde023fbbbe19dc7dd960628d15643a2df5/mossfet_v2.safetensors",
+          "sourceRevision": "30755bde023fbbbe19dc7dd960628d15643a2df5",
+          "instructions": "Optional MOSSFET v2 detail decoder."
         }
       ],
       "evidence": [
@@ -291,8 +446,12 @@
         "2026-12-11 stage 6 (ideogram-lab experiments/s6_edit_reader.py, results/s6): the q1.7s adapter could not follow edit instructions (with 'remove the person' the 3-bit network removed her when the 8B reader read the prompt and redrew her with the small reader, 4/4 each). Adapter q1.7e = q1.7s trained 3000 more steps on 5.8k edit instructions (incl. CreativeField's own Decompose, remove, extend and head prompts) plus 6k replayed description captions, against ComfyUI's Qwen3-VL 8B int8 rows: held-out cosine on edit prompts 0.883 -> 0.986, on descriptions 0.980 -> 0.980. 7 edit cases x 2 seeds: q1.7e behaves as the full route (person and chopsticks removed, text changed, colour, replace); lettering 10/10 clean as before (results/s6/check).",
         "2026-12-11 stage 7 (ideogram-lab experiments/s7_text_reader.py, results/s7): q1.7e spelled 'PLAIN COMFYUI TEST' as PLAAN 3 of 4 on the 3-bit network (right with the 8B reader). Adapter q1.7t = q1.7e trained 1000 more steps on 4k quoted-text prompts with a wide word mix (made-up words, rare letter pairs; PLAIN and COMFYUI held out) plus 1.2k replayed edit and description prompts: held-out cosine text 0.948 -> 0.976, edits 0.984 -> 0.983, descriptions 0.983 -> 0.980. Read back by Qwen3-VL-2B: PLAIN 4/4 (was 1/4), 12 unseen phrases 24/24 (was 22/24); removal, replace, colour and look edits unchanged (results/s7/check/sheet.jpg).",
         "2026-12-12: the small reader (q1.7t) replaced by Ideogram's own 8B text model re-stored at 4 bits (CreativeFieldIdeogramLightText + CLIPTextEncode, built once from qwen3vl_8b_int8_convrot.safetensors, 6.0 GB). The 1.7B reader drew the AURA vacuum prompt as another object 0 of 3 and dropped material edits 0 of 3; the 4-bit 8B got both 3 of 3, peak 6.4 GB on a card limited to 8 GB (ideogram-lab experiments/s13_text_bits.py, results/s13, s9).",
-        "2026-12-12: benchmarked against ideogram46-create/-edit (same seed, paired bootstrap 95 % CI): 239 PartiPrompts CLIPScore -0.22 [-0.48, 0.04], PickScore -0.01 [-0.07, 0.05], blind Qwen3-VL judge 12/12/215 ties, exact lettering 61.4 vs 63.6 % [-9.1, 4.5]; 165 GEdit-Bench EN edits overall -0.03 [-0.27, 0.22] on 0-10. Report and nodes: huggingface.co/rhymeas/CreativeField-Slim-for-Ideogram-4.6-dev.",
-        "2026-12-12: renamed from \"Ideogram 4.6 light\" to CreativeField Slim; the text model node is now CreativeFieldIdeogramSlimTextEncoder (the old id CreativeFieldIdeogramLightText still loads saved graphs)."
+        "2026-12-12: benchmarked against ideogram46-create/-edit (same seed, paired bootstrap 95 % CI): 239 PartiPrompts CLIPScore -0.22 [-0.48, 0.04], PickScore -0.01 [-0.07, 0.05], blind Qwen3-VL judge 12/12/215 ties, exact lettering 61.4 vs 63.6 % [-9.1, 4.5]; 165 GEdit-Bench EN edits overall -0.03 [-0.27, 0.22] on 0-10. Report and nodes: huggingface.co/rhymeas/CreativeField-Ideogram-4.6-dev-w3a8-w4a8.",
+        "2026-12-12: renamed from \"Ideogram 4.6 light\" to CreativeField Slim; the text model node is now CreativeFieldIdeogramSlimTextEncoder (the old id CreativeFieldIdeogramLightText still loads saved graphs).",
+        "2026-12-14 (user decision after the int8-vs-ours re-test, ideogram-lab results/ideogram/vs_full): the picture network loads as Ideogram's official int8 file through ComfyUI's UNETLoader; only the text model stays at 4 bits. Same seed, 4 prompts: the pictures keep the official composition (the 3-bit network changed layouts and weakened light shafts), blind judge 4 ties; 2 MP 8.7 s with a new prompt vs 10.4 s official, VRAM peak 11.8 GB vs 17.1 GB (3-bit: 9.5 GB). The 3-bit node stays available for saved graphs.",
+        "2026-12-17 (u7,): 4K for edits and pictures wired into a canvas Create card: the edit runs at 4 MP as before (node 54 capped at 4), then the result after snapback is enlarged x2 by RelayVSR x2 int8 in one step at detail 0.3 (nodes 100-105), the edit's own colours put back with a wavelet transfer (106-107) and enlarged to 12.6 MP (108), as ideogram46-slim's 4K. Replaces the canvas's separate MiniMax H3 Refine upscale for this model (user: a jacket edit at 4K made a second picture and took 85-170 s while three upscales shared the card).",
+        "2026-12-17: 4K edits keep the research timing. At the 4K choice the picture goes in as a 1 MP reference (node 121/122) while the edit is drawn at 4 MP from an empty latent of the picture's size (120) in 8 steps (123); the snapback still restores from the full 4 MP picture. Same seed on the worker: jacket 45.6 -> 23.2 s, cafe portrait 47.1 -> 31.0 s, copper car 42.5 -> 26.9 s, likeness, freckles, lettering and rims as before (labelled A/B sheets in the Ideogram lab,).",
+        "2026-12-17 (later): a pencil sketch with \"imagine this as a realistic fashion jacket for woman, velvet color\" stayed pencil at 4K. Same seed on the worker: the edit follows such a change at 1 MP, half at 2 MP and not from 3 MP on (4 MP with a 1 MP or full reference, 8 or 12 steps, schedule mu 1.25/2/3: pencil lines every time). The 4K choice now edits at 1 MP and enlarges (graph builder ideogram_edit_4k_v1, src/capabilities/ideogram-edit-4k.ts): RelayVSR x2, the snapback against the 4 MP source, RelayVSR x2, 12.6 MP. Sketch 36 -> 22 s and a real velvet jacket; jacket patches 19 s (small lettering cruder than the 4 MP edit), cafe coat 22 s (follows 'wool coat', face and freckles kept), car 19 s unchanged. Replaces the 1 MP reference + 8 step 4 MP edit above."
       ]
     }
   ],
@@ -307,9 +466,20 @@
         "name": "Ideogram 4.6 dev int8, Qwen3-VL 8B int8 encoder, Ideogram 4.6 magic prompt LoRA, FLUX 2 VAE, Qwen3 1.7B base and CreativeField's slim reader adapter (in place of the Qwen3-VL 8B encoder and Magic Prompt)",
         "license": "Ideogram 4.6 Non-Commercial license (model_licenses/LICENSE-IDEOGRAM-4-6-NON-COMMERCIAL): non-commercial use, commercial use only under US$1M total annual revenue; offering the model as an API or hosting service is not covered. Also governs use of generated images. Qwen3-VL 8B (Comfy-Org/Qwen3-VL): Apache-2.0. Qwen3 1.7B: Apache-2.0. The adapter is trained on Ideogram 4.6 dev's own reader outputs and is treated under the Ideogram 4.6 license.",
         "source": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy"
+      },
+      {
+        "name": "RelayVSR x2 int8 and its x2 VAE (the 4K enlargement)",
+        "license": "Apache-2.0",
+        "source": "https://huggingface.co/Comfy-Org/RelayVSR"
+      },
+      {
+        "name": "MOSSFET v2",
+        "source": "https://huggingface.co/wertz6969/MOSSFET",
+        "license": "Apache-2.0"
       }
     ]
   },
+  "credit": {"name": "wertz6969", "url": "https://huggingface.co/wertz6969/MOSSFET", "license": "Apache-2.0", "what": "MOSSFET v2", "usage": "We use it for the final decode when installed."},
   "sources": [
     {
       "url": "https://github.com/Comfy-Org/workflow_templates/blob/3e8383770ee8e4e7fb0665a7184e149f78fb7a5c/templates/image_ideogram_4_6_image_edit.json",
@@ -325,6 +495,11 @@
       "url": "https://huggingface.co/Qwen",
       "observedAt": "2026-12-11",
       "kind": "documentation"
+    },
+    {
+      "url": "https://huggingface.co/wertz6969/MOSSFET/tree/30755bde023fbbbe19dc7dd960628d15643a2df5",
+      "observedAt": "2026-12-18",
+      "kind": "implementation"
     }
   ],
   "tickets": [],

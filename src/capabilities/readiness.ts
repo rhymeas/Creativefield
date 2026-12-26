@@ -2,6 +2,7 @@ import type { CapabilityManifestV2, Readiness, Requirement, WorkerInventory } fr
 import { assertRoutePolicy } from "./policy";
 import { isEffectClips } from "./tasks";
 import H3_TEXT_ENCODERS from "../../native-workflows/h3-text-encoders.json";
+import SLIM from "../../scripts/ideogram-slim/slim-files.json";
 
 /** The MiniMax H3 32B text encoders stand in for each other: a graph naming one runs on the first of them the worker
  *  has (server/memory-guard.ts preferInstalledEncoder), so a requirement on one is met by any of them. Every H3 pack
@@ -10,6 +11,13 @@ const H3_ENCODER_FILES: readonly string[] = H3_TEXT_ENCODERS.order;
 export function hasH3Encoder(requirement: Pick<Requirement, "name" | "location">, models: readonly string[]): boolean {
   return requirement.location === "text_encoders" && H3_ENCODER_FILES.includes(requirement.name)
     && H3_ENCODER_FILES.some(name => models.includes(`text_encoders/${name}`));
+}
+
+const SLIM_FILES: Record<string, {suffix: string; node: string} | undefined> = SLIM.files;
+/** The smaller copy stands in for the int8 file a requirement names, in a route that loads it with its Slim node. */
+export function hasSlimCopy(requirement: Pick<Requirement, "name" | "location">, nodes: readonly string[], models: readonly string[]): boolean {
+  const entry = SLIM_FILES[requirement.name];
+  return !!entry && nodes.includes(entry.node) && models.includes(`${requirement.location}/${requirement.name.replace(/\.safetensors$/, entry.suffix)}`);
 }
 
 /** Where a worker's model files live. A local ComfyUI lists them under /models; Comfy Cloud
@@ -48,9 +56,10 @@ export function capabilityReadiness(manifest: CapabilityManifestV2, routeId: str
   /* A cloud route runs on the Comfy Cloud worker and nowhere else, so a local worker is not
      something to install on: the answer is to pick the cloud worker. */
   if (cloudRoute && !cloudModels) return { state: "unsupported", reasons: [CLOUD_ONLY_REASON], missing: [] };
+  const routeNodes = route.requirements.filter(r => r.kind === "node").map(r => r.name);
   const hasModel = (r: Requirement) => cloudModels
     ? !cloudFiles || cloudFiles.includes(r.name) || inventory.models.includes(r.name) || inventory.models.includes(`${r.location}/${r.name}`)
-    : inventory.models.includes(`${r.location}/${r.name}`) || hasH3Encoder(r, inventory.models);
+    : inventory.models.includes(`${r.location}/${r.name}`) || hasH3Encoder(r, inventory.models) || hasSlimCopy(r, routeNodes, inventory.models);
   // The H3 effect embeddings are alternatives, not a bundle used by every run.
   // Optional files only speed a tool up (the word search helper): never what makes it ready or not.
   const needed=route.requirements.filter(r=>!r.optional);

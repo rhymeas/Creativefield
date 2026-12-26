@@ -1,0 +1,41 @@
+{
+  "1": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "input.png"
+    }
+  },
+  "2": {
+    "class_type": "CreativeFieldLoopHRText",
+    "inputs": {
+      "reader": "flan-t5-large",
+      "prompt": "A detailed high resolution image, fine natural textures, sharp edges, consistent colors and light."
+    }
+  },
+  "3": {
+    "class_type": "CreativeFieldLoopHR",
+    "inputs": {
+      "image": [
+        "1",
+        0
+      ],
+      "conditioning": [
+        "2",
+        0
+      ],
+      "megapixels": 4,
+      "seed": 42,
+      "skip_flat": true
+    }
+  },
+  "4": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "3",
+        0
+      ],
+      "filename_prefix": "ComfyField/loophr-upscale"
+    }
+  }
+}

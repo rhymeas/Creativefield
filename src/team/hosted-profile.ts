@@ -3,13 +3,14 @@ import {request} from "./api";
 
 export type Profile={
   id:string; email:string; displayName:string; photo:string|null; sessions:number; sharing:boolean;
-  operator:boolean; linkedAt:string; deletionRequestedAt:string|null; history:{action:string;at:string}[];
+  operator:boolean; hasPassword?:boolean; emailVerified?:boolean; linkedAt:string; deletionRequestedAt:string|null; history:{action:string;at:string}[];
 };
 export type Overview={
   accounts:number;joined:number;participating:number;daily:number;weekly:number;monthly:number;
   areas:{area:string;people:number}[];retention:{gap:number;eligible:number;returned:number}[];
   runs:{total:number;failed:number;creators:number};requests:number;
   pending:{id:string;email:string;requestedAt:string}[];
+  totals:{source:"web"|"desktop";event:string;detail:string;count:number}[];
 };
 
 export function activityArea(hash:string){

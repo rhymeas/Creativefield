@@ -5,6 +5,9 @@ import { BlockList, isIP } from "node:net";
    COMFYFIELD_PUBLIC_TRYOUT=1 therefore refuses addresses that lead inside the host: loopback, private ranges,
    link-local (cloud metadata), carrier-grade NAT and internal names. The name is resolved here and checked again
    right before a probe, so a name that later points inward is stopped as well (a tiny window remains between check and request). */
+/** The one address inside the host a hosted server may use itself: its bridge to the rented graphics card (shared-gpu.ts).
+ *  Not 127.0.0.1, so nothing takes it for a ComfyUI with a card on this computer. Visitors still cannot add it. */
+export const SHARED_GPU_ORIGIN = "http://127.0.0.2:28790";
 export const publicTryout = (env: NodeJS.ProcessEnv = process.env) => env.COMFYFIELD_PUBLIC_TRYOUT === "1";
 
 const blocked = new BlockList();

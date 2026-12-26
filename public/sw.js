@@ -30,22 +30,34 @@ async function serve(request, url, id, workspace) {
     /* Always the whole file: the Cache API refuses a partial answer, and a video asks in ranges. */
     const fresh = await fetch(url.pathname, { credentials: "same-origin" });
     if (!fresh.ok) return fresh;
-    try { await cache.put(key, fresh.clone()); stored = await cache.match(key); } catch { return fresh; }
-    if (!stored) return fresh;
+    const fallbackFresh = () => {
+      if (request.headers.has("range")) { void fresh.body?.cancel?.().catch(() => {}); return fetch(request); }
+      if (!url.searchParams.has("download")) return fresh;
+      const h = new Headers(fresh.headers);
+      h.set("Content-Disposition", (h.get("Content-Disposition") ?? "attachment").replace(/^inline/, "attachment"));
+      return new Response(fresh.body, { status: fresh.status, statusText: fresh.statusText, headers: h });
+    };
+    try { await cache.put(key, fresh.clone()); stored = await cache.match(key); } catch { return fallbackFresh(); }
+    if (!stored) return fallbackFresh();
+    void fresh.body?.cancel?.().catch(() => {});
   }
   const headers = new Headers(stored.headers);
   if (url.searchParams.has("download")) headers.set("Content-Disposition", (headers.get("Content-Disposition") ?? "attachment").replace(/^inline/, "attachment"));
   headers.set("Accept-Ranges", "bytes");
   const range = request.headers.get("range");
   if (!range) return new Response(stored.body, { status: 200, headers });
-  const blob = await stored.blob(), size = blob.size, parts = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
-  const suffix = parts && !parts[1] && parts[2] ? Number(parts[2]) : 0;
-  const start = parts ? (suffix ? Math.max(size - suffix, 0) : Number(parts[1] || 0)) : NaN;
-  const end = parts && parts[1] && parts[2] ? Math.min(Number(parts[2]), size - 1) : size - 1;
-  if (!(start <= end) || start >= size) { headers.set("Content-Range", `bytes */${size}`); headers.delete("Content-Length"); return new Response(null, { status: 416, headers }); }
-  headers.set("Content-Range", `bytes ${start}-${end}/${size}`);
-  headers.set("Content-Length", String(end - start + 1));
-  return new Response(blob.slice(start, end + 1), { status: 206, headers });
+  try {
+    const blob = await stored.blob(), size = blob.size, parts = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+    const suffix = parts && !parts[1] && parts[2] ? Number(parts[2]) : 0;
+    const start = parts ? (suffix ? Math.max(size - suffix, 0) : Number(parts[1] || 0)) : NaN;
+    const end = parts && parts[1] && parts[2] ? Math.min(Number(parts[2]), size - 1) : size - 1;
+    if (!(start <= end) || start >= size) { headers.set("Content-Range", `bytes */${size}`); headers.delete("Content-Length"); return new Response(null, { status: 416, headers }); }
+    headers.set("Content-Range", `bytes ${start}-${end}/${size}`);
+    headers.set("Content-Length", String(end - start + 1));
+    return new Response(blob.slice(start, end + 1), { status: 206, headers });
+  } catch {
+    return fetch(request);
+  }
 }
 
 // Share only the in-flight read. Never keep a permission result across sign-outs.

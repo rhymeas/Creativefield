@@ -218,6 +218,26 @@ def _is_big(track, margin, min_pad, max_area, width, height):
     return (bw * (1 + 2 * margin) + 2 * min_pad) * (bh * (1 + 2 * margin) + 2 * min_pad) > max_area * width * height
 
 
+def push_ins(track, n, k_count, margin, min_pad, max_area, width, height, fade=6):
+    """A face the camera moves in on (or away from) is too big only in part of the clip. Returns the track's frames that
+    stay under `max_area` and, per video frame, how much of the redraw to paste: 0 where the area is too big, rising over
+    `fade` frames inside the small part, so the hand-over does not pop. None when the track is small or big throughout
+    (the size fade by face size as in FaceFix / H3-FaceRefine, LATER-2458; until 2026-12-22 such a face was skipped for
+    the whole clip)."""
+    import numpy as np
+    ks = sorted(track)
+    fits = {k: not _is_big({k: track[k]}, margin, min_pad, max_area, width, height) for k in ks}
+    small = {k: track[k] for k in ks if fits[k]}
+    if len(small) < min(2, k_count) or len(small) == len(ks):
+        return None
+    tks = [round(k * (n - 1) / (k_count - 1)) if k_count > 1 else 0 for k in ks]
+    frames = np.arange(n)
+    inside = np.interp(frames, tks, [float(fits[k]) for k in ks]) > 0.999
+    outside = frames[~inside]
+    dist = np.abs(frames[:, None] - outside[None, :]).min(axis=1) if len(outside) else np.full(n, fade)
+    return small, [round(float(v), 3) for v in np.clip(dist / fade, 0, 1)]
+
+
 def merge_tracks(tracks, margin, min_pad, share=0.5, width=None, height=None, max_w=0.45, max_h=0.6, max_area=1.0):
     """Join tracks that belong to one person or object. Tracks are taken in rank order (present in the most mask frames,
     then the largest); each one joins the first-ranked earlier piece it is near (see _near) in more than `share` of the
@@ -395,7 +415,16 @@ class CreativeFieldDetailAtlas:
             # Under ~25 px a face is a few blobs; the redraw darkened an old man's face in a station crowd (2026-12-14).
             tracks = [t for t in tracks if max(max(b[2] - b[0], b[3] - b[1]) for b in t.values()) >= min_side]
         before = len(tracks)
-        tracks = merge_tracks(tracks, margin, min_pad, width=w, height=h, max_area=max_area)
+        # Areas that are too big for only part of the clip keep a piece of their own for the rest of it.
+        split = [push_ins(t, n, k_count, margin, min_pad, max_area, w, h) for t in tracks]
+        fading = [(s, t) for s, t in zip(split, tracks) if s]
+        tracks = merge_tracks([t for s, t in zip(split, tracks) if not s], margin, min_pad, width=w, height=h, max_area=max_area)
+        weights, starts = [None] * len(tracks), [None] * len(tracks)
+        for (small, weight), whole in fading:
+            tracks.append(small)
+            weights.append(weight)
+            # The start picture shows this face big: its reference is that face, not a corner of it.
+            starts.append(whole[0] if 0 in whole and 0 not in small else None)
         paths = [track_path(t, n, k_count, w, h, margin, min_pad) for t in tracks]
         present = [len(t) for t in tracks]
         # Only small areas are redrawn (user 2026-11-28: SH090's whole ferry, 1097x673, was taken as lettering, redrawn
@@ -405,6 +434,7 @@ class CreativeFieldDetailAtlas:
             print(f"[CreativeFieldDetailAtlas] left alone: {len(big)} area(s) bigger than {max_area:.1%} of the frame")
             keep_small = [i for i in range(len(paths)) if i not in big]
             paths, present, tracks = [paths[i] for i in keep_small], [present[i] for i in keep_small], [tracks[i] for i in keep_small]
+            weights, starts = [weights[i] for i in keep_small], [starts[i] for i in keep_small]
         found = len(paths)
         keep, scale = [], 0.0
         if paths:
@@ -434,8 +464,13 @@ class CreativeFieldDetailAtlas:
             x0, y0 = path[0]
             rx0, ry0 = min(rw - 1, round(x0 * kx)), min(rh - 1, round(y0 * ky))
             rx1, ry1 = max(rx0 + 1, round((x0 + pw) * kx)), max(ry0 + 1, round((y0 + ph) * ky))
+            if starts[i]:
+                bx0, by0, bx1, by1 = _grown(starts[i], margin, min_pad)
+                rx0, ry0 = max(0, min(rw - 1, round(bx0 * kx))), max(0, min(rh - 1, round(by0 * ky)))
+                rx1, ry1 = max(rx0 + 1, round(bx1 * kx)), max(ry0 + 1, round(by1 * ky))
             ref_canvas[:, ay:ay + ph_a, ax:ax + pw_a] = _resize(reference[:1, ry0:ry1, rx0:rx1], pw_a, ph_a)
-            pieces.append({"w": pw, "h": ph, "ax": ax, "ay": ay, "aw": pw_a, "ah": ph_a, "path": path})
+            pieces.append({"w": pw, "h": ph, "ax": ax, "ay": ay, "aw": pw_a, "ah": ph_a, "path": path,
+                           **({"weight": weights[i]} if weights[i] else {})})
         print(f"[CreativeFieldDetailAtlas] {before} track(s), {found} after merge, {len(pieces)} piece(s) kept, {found - len(pieces)} dropped, "
               f"{[(p['w'], p['h']) for p in pieces]} at {scale:.2f}x into {cw}x{ch} ({cw * ch / 1e6:.2f} MP), {n} frames")
         return (canvas, ref_canvas, json.dumps({"skip": False, "width": w, "height": h, "pieces": pieces}))
@@ -526,6 +561,10 @@ class CreativeFieldDetailAtlasPaste:
                 crops = _resize(detail[i:j, ay:ay + ah, ax:ax + aw].float(), bw, bh)
                 for t in range(i, j):
                     x, y = path[t]
+                    weight = piece.get("weight")
+                    share = weight[t] if weight else 1.0
+                    if share <= 0:
+                        continue
                     region = out[t, y:y + bh, x:x + bw]
                     if min_aligned > 0:
                         score = aligned(region[None].float(), crops[t - i][None].float())
@@ -534,7 +573,7 @@ class CreativeFieldDetailAtlasPaste:
                             continue
                         print(f"[CreativeFieldDetailAtlasPaste] piece {piece['w']}x{piece['h']} aligned {score:.2f}")
                     piece_px = crops[t - i] if detail_sigma <= 0 else detail_only(region[None].float(), crops[t - i][None], detail_sigma)[0].to(region)
-                    out[t, y:y + bh, x:x + bw] = alpha * piece_px + (1 - alpha) * region
+                    out[t, y:y + bh, x:x + bw] = alpha * share * piece_px + (1 - alpha * share) * region
         print(f"[CreativeFieldDetailAtlasPaste] {len(p['pieces'])} piece(s) put back on {n} of {images.shape[0]} frames")
         return (out,)
 

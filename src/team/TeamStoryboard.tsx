@@ -7,7 +7,7 @@ import {isSelectedVideoCreate, routeTask, type TaskId} from "../capabilities/tas
 import {storyboardImageControls,storyboardImageSibling} from "../capabilities/storyboard-image-route";
 import {acceptsMediaType,readExampleFile} from "../ds/example-media";
 import {resolveImageReference} from "../image/image-reference";
-import {ApiError,assetUrl,composerAssets,mergeAssets,workspacePath,type Asset,type AssetPage,type Call,type Project,type ReusableElement,type User,type Worker,type Workspace} from "./api";
+import {ApiError,assetUrl,composerAssets,mergeAssets,uploadAsset,workspacePath,type Asset,type AssetPage,type Call,type Project,type ReusableElement,type User,type Worker,type Workspace} from "./api";
 import {StoryboardStills,approvedTakes,type StillTake} from "./StoryboardStills";
 import {plainProblem} from "./problems";
 import {workerReadiness} from "./state";
@@ -152,7 +152,7 @@ export function BoardEditor({board,picker,user,workspace,project,catalogue,worke
   /* An image sent here from elsewhere becomes a shot as soon as the board can take it. */
   const takenIncoming=useRef<string|undefined>(undefined);
   useEffect(()=>{if(!incomingAssetId){takenIncoming.current=undefined;return;}if(takenIncoming.current===incomingAssetId||locked||!imageShotModel)return;takenIncoming.current=incomingAssetId;void resolveImageReference(incomingAssetId,assets,workspace.id,project.id,call).then(()=>{if(alive.current)addImageShots([incomingAssetId]);}).catch(e=>{if(alive.current)setError((e as Error).message);}).finally(()=>onIncomingConsumed?.());},[incomingAssetId,locked,imageShotModel]);
-  async function uploadImage(file:File){const form=new FormData();form.append("file",file);const asset=await call<Asset>(workspacePath(workspace.id,`assets?projectId=${project.id}`),"POST",form);if(alive.current)setAssets(a=>mergeAssets([asset],a));return asset.id;}
+  async function uploadImage(file:File){const asset=await uploadAsset(call,workspace.id,project.id,file);if(alive.current)setAssets(a=>mergeAssets([asset],a));return asset.id;}
   /** Media dropped on the shot strip: library pictures, examples and files, in drop order. */
   async function dropMedia(drop:ShotMediaDrop){
     if(locked||!imageShotModel)return;
@@ -180,7 +180,7 @@ export function BoardEditor({board,picker,user,workspace,project,catalogue,worke
     try{await call(workspacePath(workspace.id,`storyboards/${board.id}/renders`),"POST",intent);if(alive.current){persistIntent("render",null);setVersion(v=>v+1);setNotice("Rendering started.");}}
     catch(e){if(!alive.current)return;setError((e as Error).message);if(e instanceof ApiError&&e.status>=400&&e.status<500&&e.status!==401){persistIntent("render",null);if(e.status===409){const b=await fetchBoard().catch(()=>null);if(alive.current&&b)setConflict(b.revision);}}}finally{if(alive.current)setBusy("");}
   }
-  async function upload(role:string){if(!shot||!canEdit)return;const key=shot.key,file=files[key]?.[role];if(!file)return;setBusy("upload");try{const form=new FormData();form.append("file",file);const asset=await call<Asset>(workspacePath(workspace.id,`assets?projectId=${project.id}`),"POST",form);if(!alive.current)return;setAssets(a=>mergeAssets([asset],a));setDraft(d=>({...d,shots:d.shots.map(s=>s.key===key?{...s,assets:[...s.assets.filter(a=>a.role!==role),{role,assetId:asset.id}]}:s)}));setFiles(f=>({...f,[key]:{...f[key],[role]:null}}));}catch(e){if(alive.current)setError((e as Error).message);}finally{if(alive.current)setBusy("");}}
+  async function upload(role:string){if(!shot||!canEdit)return;const key=shot.key,file=files[key]?.[role];if(!file)return;setBusy("upload");try{const asset=await uploadAsset(call,workspace.id,project.id,file);if(!alive.current)return;setAssets(a=>mergeAssets([asset],a));setDraft(d=>({...d,shots:d.shots.map(s=>s.key===key?{...s,assets:[...s.assets.filter(a=>a.role!==role),{role,assetId:asset.id}]}:s)}));setFiles(f=>({...f,[key]:{...f[key],[role]:null}}));}catch(e){if(alive.current)setError((e as Error).message);}finally{if(alive.current)setBusy("");}}
   const chosenSize=outputSizes.find(s=>s.width===draft.assembly.width&&s.height===draft.assembly.height);
   /** The still a shot shows: its approved take, else a finished candidate for the same prompt. */
   const shotTake=(s:(typeof draft.shots)[number])=>approvals[s.key]??stills.find(t=>t.plan_key===s.key&&t.prompt===s.prompt&&t.state==="succeeded"&&!t.rejected_at);

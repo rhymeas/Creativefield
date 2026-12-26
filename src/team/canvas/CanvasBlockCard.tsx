@@ -12,6 +12,8 @@ import {ViewsBody} from "./ViewsBody";
 import {CAMERA_MOVES,DRAWING_INFLUENCE,RENDER_FINISH,FORMS,MESH_DETAIL,MESH_DETAIL_NAMES,nearestSize,sizeSteps,sizeTag,blockControls,blockDef,blockViews,controlDefault,controlChoices,segmentPrompt,variateCount,type ExtractTab} from "./blocks";
 import type {SavedStyle} from "./styles";
 import type {BlockItem,BlockType,MediaItem} from "./board";
+import {canRestore} from "./restoration";
+import {SourceCredit} from "../workflow-info";
 import {modelSelects} from "../model-option";
 import {FOUR_K,nativeFourK} from "./four-k";
 import {modelName,splitModelTitle} from "../../capabilities/model-names";
@@ -24,7 +26,8 @@ export const extraIcons={upload:<ImagePlus size={16}/>,phone:<Smartphone size={1
 
 const label=(value:string|number)=>typeof value==="number"?String(value):value.replace(/\s*\(.*\)$/,"");
 
-export const CanvasBlockCard=memo(function CanvasBlockCard({block,inputs,thumb,models,model,missing,missingTone,message,busy,onChange,onSend,onFocusInput,onRemoveInput,onSwap,onReorderInputs,styles=[],onSaveStyle,onPorts,fourK=false}:{
+export const CanvasBlockCard=memo(function CanvasBlockCard({block,inputs,thumb,models,model,missing,missingTone,message,busy,onChange,onSend,onFocusInput,onRemoveInput,onSwap,onReorderInputs,styles=[],onSaveStyle,onPorts,fourK=false,restorers=[]}:{
+  restorers?:readonly CapabilityManifestV2[];
   /** Resolution offers 4K: the model's largest size, then the canvas upscaler (four-k.ts). */fourK?:boolean;
   /** Where its ports sit, for the wires. */onPorts?:(ports:WorkbenchPorts)=>void;
   /** Style: the workspace's saved styles, and saving the wired pictures as one. */styles?:SavedStyle[];onSaveStyle?:()=>void;
@@ -61,8 +64,10 @@ export const CanvasBlockCard=memo(function CanvasBlockCard({block,inputs,thumb,m
   const facts=blockControls(model).map(control=>{const value=valueOf(control);return value===undefined?undefined:control.id==="length"?`${value} s`:control.id==="megapixels"?(value===FOUR_K?"4K":block.block==="animate"?sizeTag(Number(value),[],false,true).label:sizeTag(nearestSize(Number(value),sizeSteps(controlChoices(control).map(Number))),[]).label):control.id==="strength"?`${Math.round(Number(value)*100)} %`:control.id==="train_steps"?(trained?"Trained":`${value} steps`):label(value as string|number);})
     .concat(block.block==="animate"&&block.params.camera?[CAMERA_MOVES.find(m=>m.id===block.params.camera)?.label]:[])
     .concat(block.block==="animate"&&block.params.format&&block.params.format!==ORIGINAL_FORMAT?[String(block.params.format)]:[]).filter(Boolean).join(" · ");
+  const restoration=usesModel&&canRestore(model)&&!!(restorers.length||block.params.restoreWith);
+  const active=restorers.find(m=>m.id===block.params.restoreWith);
   const formats=block.block==="animate"?videoFormats(model):[];
-  return <WorkbenchBlock icon={blockIcons[block.block]} title={def.label} about={def.line} facts={usesModel&&block.block!=="keyframes"?facts:undefined} onPorts={onPorts}
+  return <WorkbenchBlock icon={blockIcons[block.block]} title={def.label} about={<>{def.line}{model?.credit?.usage&&<SourceCredit credit={model.credit}/>}{restoration&&restorers.map(r=><SourceCredit key={r.id} credit={r.credit}/>)}</>} facts={usesModel&&block.block!=="keyframes"?[facts,restoration&&active?.title].filter(Boolean).join(" · "):undefined} onPorts={onPorts}
     meta={usesModel&&model?splitModelTitle(model.title).model??modelName(model.title):undefined} metaTitle={usesModel&&model?model.title:undefined} message={message}
     inputs={inputs.map((item,index)=>({key:item.id,kind:item.kind==="model"?"model":item.kind==="video"?"video":"image",src:item.kind==="model"?undefined:thumb(item),
       name:`${frameLabel(index)} ${item.name??(item.kind==="model"?"3D model":item.kind==="video"?"Clip":"Picture")} (${role(item,index)})`,onActivate:()=>onFocusInput(item),
@@ -104,7 +109,7 @@ export const CanvasBlockCard=memo(function CanvasBlockCard({block,inputs,thumb,m
       const own=controlChoices(control).filter(choice=>native===undefined||Number(choice)!==native),sizes=own.map(Number),choices=fourKHere?[...own,FOUR_K]:own;if(choices.length<2)return null;
       const value=valueOf(control)??choices[0];
       /* Rows say what they set in plain words, whatever a model's manifest calls the control. */
-      const detail=control.id in MESH_DETAIL,name=detail?"Mesh detail":control.id==="aspect_ratio"?"Aspect ratio":control.id==="megapixels"?"Resolution":control.label;
+      const detail=control.id in MESH_DETAIL,name=detail?"Mesh detail":control.id==="aspect_ratio"?"Aspect ratio":control.id==="megapixels"?"Resolution":control.id==="length"?control.label.replace(/\s*\(seconds\)$/i,""):control.label;
       /* Aspect ratio as tiles of their shape. */
       if(control.id==="aspect_ratio")return <WorkbenchRow key={control.id} label={name}><WorkbenchAspectGrid label={name} value={String(value)} options={choices.map(String)} onChange={next=>setParam(control.id,next)}/></WorkbenchRow>;
       /* Resolution as tags in the same grid: one click, every size in view; the hint is the tooltip. A picture's sizes
@@ -121,5 +126,9 @@ export const CanvasBlockCard=memo(function CanvasBlockCard({block,inputs,thumb,m
         onChange={next=>setParam(control.id,typeof choices[0]==="number"?Number(next):next)}
         options={choices.map(choice=>({value:String(choice),label:detail?MESH_DETAIL_NAMES[MESH_DETAIL[control.id].indexOf(Number(choice))]??String(choice):control.id==="length"?`${choice} s`:control.id==="strength"?`${Math.round(Number(choice)*100)} %`:control.id==="train_steps"?`${choice} steps`:label(choice)}))}/></WorkbenchRow>;
     })}
+    {restoration&&<WorkbenchRow label="Restore"><InlineSelect label="Restore" value={String(block.params.restoreWith||"off")}
+      options={[{value:"off",label:"Off"},...restorers.map(r=>({value:r.id,label:r.title+" · non-commercial"})),
+        ...(!active&&block.params.restoreWith?[{value:String(block.params.restoreWith),label:"Unavailable · choose Off"}]:[])]}
+      onChange={value=>setParam("restoreWith",value==="off"?"":value)}/></WorkbenchRow>}
   </WorkbenchBlock>;
 });

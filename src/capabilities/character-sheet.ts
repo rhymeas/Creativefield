@@ -36,3 +36,13 @@ export function characterSheetControls(manifest: CapabilityManifestV2): Record<s
 /** Only a model that can draw a 16:9 frame from a picture of any shape makes the sheet. */
 export const canDrawSheet = (manifest: CapabilityManifestV2) =>
   !!manifest.controls.find(c => /aspect|ratio/i.test(c.id))?.options?.some(opt => /16:9/.test(String(opt)));
+
+/** Edits keep the source style, including illustrated sheets. No photo-specific creation template. */
+export function directSheetPrompt(change: string): string {
+  return [
+    "Edit the entire character reference sheet in @Image 1. Apply the requested change to the same character in all three panels.",
+    change.trim(),
+    "Left: preserve the portrait framing and head angle. Centre: full body head to toe in a front three-quarter pose, shoulders, hips and feet turned 45 degrees from facing the camera, face visible. Right: full body directly from behind.",
+    "Match facial features, skin tone, hair, outfit and held objects across views. Keep objects in the same anatomical hand. Preserve the original layout, background, style and all details outside the requested changes."
+  ].join("\n");
+}

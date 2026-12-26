@@ -1,0 +1,183 @@
+// The Film Studio's part of ComfyUI: H3 Editor by Igor LS (GPL-3.0) with CreativeField's additions, and the node packs
+// its renders use. Pinned in engine/engine-manifest.json `filmStudio`, fetched from their own repositories (never
+// shipped with the app), placed without git or a command line on Windows, Mac and Linux.
+//
+// Placing the editor:
+//   fetch the pinned commit into <name>.new.disabled   (ComfyUI skips folders ending in .disabled)
+//   -> scripts/h3-editor-cf/apply.py on that copy      (all or nothing: any mismatch throws, nothing was placed)
+//   -> its Python packages, checked by importing them
+//   -> stamp (.creativefield-pack.json: commit + hash of the additions) -> swapped in for the old folder
+//   What is there      -> what happens
+//   absent             -> placed
+//   stamped, same      -> current (nothing fetched)
+//   stamped, older     -> placed again (an app update changed the additions or the pin)
+//   unstamped          -> kept at app start; replaced by an Install, and the old folder stays beside it as
+//                         <name>.before-creativefield.disabled
+//   link or junction   -> kept: a developer linked it on purpose
+// Who calls it: the engine install (install.ts), every app start (engine/routes.ts), Film Studio's Install
+// (server/film-studio-install.ts through model-install.ts).
+import {execFile} from "node:child_process";
+import {createHash} from "node:crypto";
+import {existsSync, readdirSync, readFileSync} from "node:fs";
+import {mkdtemp, rename, rm, writeFile} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import path from "node:path";
+import {promisify} from "node:util";
+import {UTF8_PYTHON} from "../comfy-install";
+import {fetchRepoAt} from "./install";
+import {loadEngineManifest, type EngineManifest} from "./manifest";
+import {appRoot, installRequirements, isLink, noteRequirementsInstalled, placeOwnPack, readStamp, removeFolder, requirementsText, SKIP, STAMP_FILE, swapFolder, textHash, type PlaceResult, type Stamp, type SyncTarget} from "./own-packs";
+
+const run = promisify(execFile);
+export type FilmStudioParts = NonNullable<EngineManifest["filmStudio"]>;
+type Repo = FilmStudioParts["editor"];
+type Python = NonNullable<SyncTarget["python"]>;
+
+/** What this app version installs; undefined when the manifest cannot be read. */
+export function filmStudioParts(): FilmStudioParts | undefined {
+  try { return loadEngineManifest().filmStudio; } catch { return undefined; }
+}
+
+/** Everything apply.py reads. native-workflows counts as a whole: apply.py picks its workflows by their role. */
+const INPUTS = ["scripts/h3-editor-cf", "scripts/h3-editor-theme.css", "scripts/h3-editor-embed.js", "scripts/h3-editor-grade.js", "scripts/prompt-interpreter/interpreter.json", "native-workflows"];
+
+/** The editor's stamp: the pinned commit and the additions of this app version, line endings normalised. */
+export function editorHash(commit: string, root = appRoot()) {
+  const hash = createHash("sha256").update(commit);
+  const add = (relative: string) => {
+    const full = path.join(root, relative);
+    let entries;
+    try { entries = readdirSync(full, {withFileTypes: true}); }
+    catch { if (existsSync(full)) hash.update(relative).update("\0").update(readFileSync(full, "utf8").replace(/\r\n/g, "\n")).update("\0"); return; }
+    for (const entry of entries.sort((a, b) => a.name < b.name ? -1 : 1)) {
+      if (SKIP(entry.name) || /^test[-_]/.test(entry.name) || entry.isFile() && !/\.(py|js|json)$/.test(entry.name)) continue;
+      add(`${relative}/${entry.name}`);
+    }
+  };
+  for (const input of INPUTS) add(input);
+  return hash.digest("hex");
+}
+
+export type EnsureOptions = {
+  /** The Python of that ComfyUI. */ python: Python;
+  root?: string; log?: (line: string) => void; signal?: AbortSignal;
+  /** An Install the person asked for also replaces a copy the app did not place. */ replaceUnstamped?: boolean;
+  /** Installs a requirements file; the engine install leaves it to its own packages step (`false`). */
+  install?: ((files: string[], python: Python) => Promise<void>) | false;
+  fetchRepo?: typeof fetchRepoAt; parts?: FilmStudioParts;
+};
+
+const lastLine = (error: unknown) => {
+  const {stderr, message} = error as {stderr?: string; message: string};
+  return (stderr || message).trim().split(/\r?\n/).pop() ?? message;
+};
+const python = (tool: Python, args: string[]) =>
+  run(tool.python, ["-B", ...args], {env: {...tool.env ?? process.env, ...UTF8_PYTHON}, timeout: 5 * 60_000, maxBuffer: 1 << 26, windowsHide: true});
+
+/** Folders in custom_nodes that hold the same pack: its folder name or its repository's name, in any case. */
+function copiesOf(repo: Repo, customNodes: string, editor: boolean) {
+  const names = new Set([repo.name.toLowerCase(), path.basename(repo.repo).toLowerCase()]);
+  return readdirSync(customNodes).filter(name => !name.endsWith(".disabled") && (names.has(name.toLowerCase())
+    /* The editor can also sit under a name of its own (ComfyUI Manager): two copies would fight over one address. */
+    || editor && existsSync(path.join(customNodes, name, "editor_api.py")) && existsSync(path.join(customNodes, name, "editor", "editor.js"))));
+}
+
+async function placeRepo(repo: Repo, customNodes: string, sha256: string, options: EnsureOptions, prepare?: (folder: string) => Promise<void>): Promise<{result: PlaceResult; requirements?: string}> {
+  const {log = () => undefined, install = installRequirements, fetchRepo = fetchRepoAt} = options;
+  const signal = options.signal ?? new AbortController().signal;
+  const copies = copiesOf(repo, customNodes, !!prepare);
+  const target = path.join(customNodes, copies.find(name => name.toLowerCase() === repo.name.toLowerCase()) ?? repo.name);
+  const stamp = existsSync(target) ? readStamp(target) : undefined;
+  const wanted = (folder: string) => { const text = requirementsText(folder); return text && stamp?.requirements !== textHash(text) ? path.join(folder, "requirements.txt") : undefined; };
+  if (isLink(target)) { log(`${repo.name}: linked by hand, left as it is`); return {result: "kept"}; }
+  if (stamp?.sha256 === sha256) {
+    const requirements = wanted(target);
+    if (requirements && install) { await install([requirements], options.python); await noteRequirementsInstalled(requirements); return {result: "current"}; }
+    return {result: "current", requirements};
+  }
+  /* Another copy, or one the app did not place. The node packs work as they are; the editor needs our additions. */
+  const foreign = copies.filter(name => !readStamp(path.join(customNodes, name)));
+  if (foreign.length && (!options.replaceUnstamped || !prepare && foreign.some(name => existsSync(path.join(customNodes, name, "__init__.py"))))) {
+    log(`${repo.name}: a copy not placed by the app, left as it is`);
+    return {result: "kept"};
+  }
+  const fresh = `${path.join(customNodes, repo.name)}.new.disabled`;
+  const downloads = await mkdtemp(path.join(tmpdir(), "creativefield-pack-"));
+  let requirements: string | undefined;
+  try {
+    await removeFolder(fresh);
+    try { await fetchRepo(repo.repo, repo.commit, fresh, downloads, signal, log); }
+    catch (error) { throw new Error(`Could not download ${repo.name}: ${(error as Error).message}`); }
+    if (!existsSync(path.join(fresh, "__init__.py"))) throw new Error(`The download of ${repo.name} is not complete. Try again.`);
+    for (const extra of ["tests", ".github", "colab"]) await removeFolder(path.join(fresh, extra));
+    await prepare?.(fresh);
+    requirements = wanted(fresh);
+    let installed = stamp?.requirements;
+    if (requirements && install) { await install([requirements], options.python); installed = textHash(requirementsText(fresh)!); }
+    if (prepare && install) await python(options.python, ["-c", "import imageio_ffmpeg, gguf"])
+      .catch(error => { throw new Error(`The Film Studio's Python packages did not load: ${lastLine(error)}`); });
+    signal.throwIfAborted();
+    await writeFile(path.join(fresh, STAMP_FILE), `${JSON.stringify({pack: repo.name, source: `${repo.repo}@${repo.commit}`, sha256, ...(installed ? {requirements: installed} : {})} satisfies Stamp, null, 2)}\n`);
+    /* Somebody's own copies are moved aside, not deleted. */
+    for (const name of foreign) {
+      const own = path.join(customNodes, name);
+      if (own !== target) await rename(own, asideFor(own));
+    }
+    const keep = existsSync(target) && !stamp;
+    await swapFolder(fresh, target, keep ? asideFor(target) : `${target}.old.disabled`, log, keep);
+  } catch (error) {
+    await removeFolder(fresh).catch(() => undefined);
+    throw error;
+  } finally { await rm(downloads, {recursive: true, force: true}).catch(() => undefined); }
+  log(`${repo.name}: ${stamp ? "updated" : "placed"}`);
+  return {result: "placed", requirements: requirements && !install ? path.join(target, "requirements.txt") : undefined};
+}
+
+function asideFor(folder: string) {
+  for (let count = 1; ; count++) {
+    const name = `${folder}.before-creativefield${count > 1 ? `-${count}` : ""}.disabled`;
+    if (!existsSync(name)) return name;
+  }
+}
+
+/** Brings the whole Film Studio into one custom_nodes folder. Throws with a plain reason; what was there still works. */
+export async function ensureFilmStudio(customNodes: string, options: EnsureOptions) {
+  const parts = options.parts ?? filmStudioParts(), root = options.root ?? appRoot(), install = options.install ?? installRequirements;
+  if (!parts) throw new Error("This app version does not say what the Film Studio needs. Reinstall CreativeField.");
+  const placed: string[] = [], requirements: string[] = [];
+  const took = (name: string, outcome: {result: PlaceResult; requirements?: string}) => {
+    if (outcome.result === "placed") placed.push(name);
+    if (outcome.requirements) requirements.push(outcome.requirements);
+  };
+  for (const pack of parts.packs) took(pack.name, await placeRepo(pack, customNodes, textHash(pack.commit), options));
+  const own = loadEngineManifest().ownNodes.filter(pack => parts.own.includes(pack.name));
+  for (const pack of own) {
+    const outcome = await placeOwnPack(pack, customNodes, {root, log: options.log, replaceUnstamped: options.replaceUnstamped});
+    if (outcome.requirements && install) { await install([outcome.requirements], options.python); await noteRequirementsInstalled(outcome.requirements); outcome.requirements = undefined; }
+    took(pack.name, outcome);
+  }
+  /* The editor last: when it answers, everything it uses is there. */
+  took(parts.editor.name, await placeRepo(parts.editor, customNodes, editorHash(parts.editor.commit, root), options, async folder => {
+    try { await python(options.python, [path.join(root, "scripts", "h3-editor-cf", "apply.py"), folder]); }
+    catch (error) {
+      options.log?.(`apply.py: ${(error as {stderr?: string}).stderr ?? (error as Error).message}`);
+      throw new Error("CreativeField's part of the Film Studio did not fit the editor it downloaded, so nothing was changed. Update CreativeField, then try again.");
+    }
+  }));
+  return {placed, requirements};
+}
+
+/** At app start: the engine always gets the Film Studio; another ComfyUI only when the app placed its editor. Never
+    throws: offline or in use, the copy there keeps working and the next start tries again. */
+export async function syncFilmStudio(targets: SyncTarget[], options: Omit<EnsureOptions, "python"> = {}) {
+  const {log = () => undefined} = options, parts = options.parts ?? filmStudioParts();
+  if (!parts) return;
+  for (const target of targets) {
+    if (!target.python || !existsSync(target.python.python) || !existsSync(target.customNodes)) continue;
+    if (!target.engine && !readStamp(path.join(target.customNodes, parts.editor.name))) continue;
+    try {
+      const {placed} = await ensureFilmStudio(target.customNodes, {...options, parts, python: target.python});
+      if (placed.length) log(`Film Studio in ${target.customNodes}: ${placed.join(", ")}; loads at the next ComfyUI start`);
+    } catch (error) { log(`Film Studio in ${target.customNodes}: ${(error as Error).message}`); }
+  }
+}

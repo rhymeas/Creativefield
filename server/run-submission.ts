@@ -5,6 +5,7 @@ import type {VideoExtensionPlan} from "./video-extension-plan";
 import type {PoolClient} from "pg";
 import {z} from "zod";
 import type {CapabilityBundle,Invocation,WorkerInventory} from "../src/capabilities/types";
+import {supportsDetail} from "./prepare-image-graph";
 import {compileLocal} from "../src/capabilities/compile";
 import {readShot,SUBMIT_WAIT_MS} from "./prompt-interpreter";
 import {capabilityReadiness} from "../src/capabilities/readiness";
@@ -45,7 +46,7 @@ export const consentSchema=z.object({webcam:z.boolean().optional(),voice:z.boole
 export const finishStepsSchema=z.array(z.object({capabilityId:z.string().max(120),controls:scalarControls}).strict()).min(1).max(2);
 /** Every idempotency-key prefix the server uses for runs it creates itself; a public request may not take one, or it
     could stand in for (and so block) that internal run. Add a prefix here when new server code writes such a key. */
-export const INTERNAL_KEY_PREFIXES=["storyboard:","storyboard-still:","video-extension:","pose-preview:","upscale:","finish:","keep-face:","replace-anchor:"] as const;
+export const INTERNAL_KEY_PREFIXES=["storyboard:","storyboard-still:","video-extension:","pose-preview:","upscale:","finish:","keep-face:","replace-anchor:","sheet-rebuild:"] as const;
 export const requestSchema=z.object({projectId:z.uuid(),workerId:z.uuid(),idempotencyKey:z.string().min(8).max(128).refine(key=>!INTERNAL_KEY_PREFIXES.some(prefix=>key.startsWith(prefix)),"Internal execution prefixes are reserved"),capabilityId:z.string().max(120),version:z.string().max(40),routeId:z.string().max(80),inputs:z.record(z.string(),z.uuid()),elementInputs:elementInputsSchema.optional(),controls:scalarControls,presetId:z.string().min(1).max(80).optional(),consent:consentSchema.optional(),audioPolicy:z.enum(["preserve","replace","mix","mute"]),tracking:trackingRequestSchema.optional(),finish:finishStepsSchema.optional(),fromDraftRun:z.uuid().optional()}).strict();
 export type RunRequest=z.infer<typeof requestSchema>;
 /** A run the server queues itself (an Enhance chain step): its key is server-owned and its prefix is reserved for
@@ -185,6 +186,9 @@ export async function prepareInvocation(client:PoolClient,catalogue:CapabilityBu
   const workflowSha256=hashToken(canonical(bundle));
   const revision=(await client.query("INSERT INTO workflow_revisions(id,workspace_id,capability_id,version,sha256,manifest,graph) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(workspace_id,capability_id,sha256) DO UPDATE SET sha256=EXCLUDED.sha256 RETURNING id",[newId(),workspaceId,body.capabilityId,body.version,workflowSha256,JSON.stringify(bundle.manifest),JSON.stringify(bundle.template)])).rows[0].id;
   const requestedControls={...Object.fromEntries(bundle.manifest.controls.filter(c=>!c.disabledReason&&c.default!==undefined).map(c=>[c.id,c.default])),...body.controls};
+  // Older open Canvas tabs and saved cards still send the former decoder selector.
+  if(supportsDetail(bundle.manifest) && ["Auto","Off"].includes(String(requestedControls.detail_decoder)))
+    delete requestedControls.detail_decoder;
   /* Enhance step 1: a rate the pack takes from the clip (FILM's output rate) is the clip's own rate times the step's multiplier. */
   const controls=body.finish?await firstStepControls(bundle.manifest,requestedControls,assets.source_video,async key=>{if(!store)return undefined;return (await probeVideo(await store.file(workspaceId,key))).frameRate;}):requestedControls;
   const preset=body.presetId?bundle.manifest.presets.find(candidate=>candidate.id===body.presetId):undefined;
@@ -203,7 +207,7 @@ export async function prepareInvocation(client:PoolClient,catalogue:CapabilityBu
   /* H3 Image edits and the FLUX edit family keep Picture 1's proportions; the chosen megapixel count
      becomes the canvas, so the server measures the source once and lets the compiler size it. A workflow with a
      source-size blend (the Z-Image 2K upscale) is measured the same way. */
-  if(store&&(["minimax-h3-image-edit","flux2-klein-edit","flux2-klein-angles","flux2-klein-relight","qwen-image-21-edit","qwen-image-21-angles","qwen-image-21-masked-edit","fibo2-edit"].includes(bundle.manifest.id)||!!bundle.manifest.sourceSizeBlend||bundle.manifest.controls.some(c=>c.id==="megapixels"&&c.sizeChoice))){
+  if(store&&(["minimax-h3-image-edit","flux2-klein-edit","flux2-klein-angles","flux2-klein-relight","qwen-image-21-edit","qwen-image-21-angles","qwen-image-21-masked-edit","fibo2-edit"].includes(bundle.manifest.id)||!!bundle.manifest.sourceSizeBlend||!!bundle.manifest.sharpenSmallSource||bundle.manifest.controls.some(c=>c.id==="megapixels"&&c.sizeChoice))){
     /* FLUX 3 Klein edit: the picture the words change sets the frame ("render @2 in the style of @1", prompt-subject.ts). */
     const framed=EDIT_PORTS[framePicture(bundle.manifest.id,String(controls.prompt??""),EDIT_PORTS.length)];
     const source=(framed&&assets[framed]?.storage_key?assets[framed]:undefined)??assets.source_image;
@@ -317,6 +321,12 @@ export async function cancelRun(client:PoolClient,workspaceId:string,id:string){
   if(result.rowCount){
     if(result.rows[0].state==="canceled")await client.query("UPDATE run_artifact_slots SET state='discarded',updated_at=now() WHERE workspace_id=$1 AND run_id=$2 AND state IN ('planned','staged')",[workspaceId,id]);
     await client.query("INSERT INTO run_events(workspace_id,run_id,state) VALUES($1,$2,$3)",[workspaceId,id,result.rows[0].state]);
+  }
+  const children=await client.query("UPDATE runs SET state=CASE WHEN state='pending' THEN 'canceled' ELSE 'cancel_requested' END,updated_at=now() WHERE workspace_id=$1 AND invocation->'sheetRebuild'->>'parentRunId'=$2 AND state IN ('pending','submitting','submission_unknown','queued','running') RETURNING id,state,invocation->'sheetRebuild'->>'anchorAssetId' AS anchor_id",[workspaceId,id]);
+  for(const child of children.rows){
+    if(child.state==="canceled")await client.query("UPDATE run_artifact_slots SET state='discarded',updated_at=now() WHERE workspace_id=$1 AND run_id=$2 AND state IN ('planned','staged')",[workspaceId,child.id]);
+    await client.query("INSERT INTO run_events(workspace_id,run_id,state) VALUES($1,$2,$3)",[workspaceId,child.id,child.state]);
+    if(child.anchor_id)await client.query("UPDATE assets SET metadata=metadata-'libraryHidden'-'sheetRebuildPending' WHERE workspace_id=$1 AND id=$2",[workspaceId,child.anchor_id]);
   }
   return result.rows[0]?.state as string|undefined;
 }

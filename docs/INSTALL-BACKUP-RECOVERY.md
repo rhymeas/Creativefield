@@ -6,6 +6,10 @@ uses the embedded PostgreSQL path described here.
 
 ## 1. Install
 
+Most people need only the installer from the
+[latest release](https://github.com/rhymeas/Creativefield/releases/latest); it brings
+everything this section describes. The rest is for running the source.
+
 Requirements: Windows 10/11 x64, Node.js 22+ (the official Comfy SDK requires
 it) and free ports `55433` (PostgreSQL) and `8787` (app). No admin rights, no
 separate PostgreSQL, no ComfyUI needed to open the app.
@@ -17,8 +21,15 @@ npm start
 The first run installs dependencies, downloads the embedded PostgreSQL build,
 initialises a cluster, writes secrets, builds the UI, starts both processes,
 waits for `/api/v1/health` and opens http://127.0.0.1:8787. Later runs skip the
-setup work. `Ctrl+C` stops server and database. The same steps can be run
-separately: `npm install`, then `npm run setup`, then `npm start`.
+setup work. `Ctrl+C` stops server and database.
+
+Every start also checks that the database and the program that runs the app really
+start on this computer. An interrupted `npm install` is finished, install scripts that a
+newer npm skipped are run, a missing Microsoft Visual C++ runtime is installed, and a
+damaged package is fetched again. Only if that fails does the start stop, with one
+sentence. npm 12 and later run install scripts only for the packages listed under
+`allowScripts` in `package.json`; when one of those packages is updated, update its
+version there too (`test/install-health.test.ts` checks this).
 
 Environment switches:
 
@@ -88,8 +99,7 @@ It writes `release/comfyfield-<version>-<UTC timestamp>.tar.gz` and a sibling
 license, setup docs, native workflow manifests/templates, server, UI and scripts.
 It excludes `node_modules/`, `dist/`, `.comfyfield/`, `release/`, renders,
 screenshots, model weights and secret-looking files such as `app.env`, `.env`,
-keys and certificates. Extract it, then run `npm install`, `npm run doctor`,
-`npm start`. This is packaging, not a rehearsal on a fresh machine.
+keys and certificates. Extract it, then run `npm start`. This is packaging, not a rehearsal on a fresh machine.
 
 ### Run the rendering somewhere else
 

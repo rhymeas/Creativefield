@@ -7,6 +7,20 @@ export function insertReferenceMention(value:string,start:number,end:number,labe
 }
 
 
+/** Read both visible spellings. Already compiled H3 tokens participate only when packing slots. */
+export function mapPictureMentions(value:string,resolve:(slot:number,original:string)=>string|undefined,packed=false){
+  const pattern=packed?/(?<![A-Za-z0-9_])(?:@Image\s*|@)(\d{1,2})\b|<Picture\s+(\d+)>/gi
+    :/(?<![A-Za-z0-9_])(?:@Image\s*|@)(\d{1,2})\b/gi;
+  return value.replace(pattern,(original,number,token)=>resolve(Number(number??token),original)??original);
+}
+
+export function mappedReferences(value:string,positions:ReadonlyMap<number,number>,style:"h3"|"plain",packed=false){
+  return mapPictureMentions(value,slot=>{
+    const position=positions.get(slot);
+    if(position!==undefined)return style==="h3"?`<Picture ${position}>`:`image ${position}`;
+  },packed);
+}
+
 export function h3PromptReferences(value:string):string { return modelPromptReferences(value,"h3",1); }
 
 /** An end frame is a timed guide, not a numbered image in H3's reference list. */
@@ -18,7 +32,10 @@ export function describeEndFrameMention(value:string,slot:number,hasEnd:boolean)
 /** The mention as the model reads it: MiniMax H3 names pictures <Picture N>; other models read "image N".
  *  Only mentions of bound pictures are translated; missing slots stay as typed. */
 export function modelPromptReferences(value:string,style:"h3"|"plain",available:number|readonly number[]):string {
-  return value.replace(/(?<![A-Za-z0-9_])(?:@Image\s*|@)(\d{1,2})\b/gi,(m,n:string)=>{const index=Number(n),exists=typeof available==="number"?index>=1&&index<=available:available.includes(index);return !exists?m:style==="h3"?`<Picture ${n}>`:`image ${n}`;});
+  return mapPictureMentions(value,index=>{
+    const exists=typeof available==="number"?index>=1&&index<=available:available.includes(index);
+    if(exists)return style==="h3"?`<Picture ${index}>`:`image ${index}`;
+  });
 }
 
 /** The image reader sees a packed list; keep its labels aligned with the editor's
@@ -36,10 +53,7 @@ export function promptPicturesToSlots(value:string,referenceSlots:readonly numbe
 export function promptSlotsToPictures(value:string,referenceSlots:readonly number[]):string {
   const positions=new Map<number,number>([[1,1]]);
   referenceSlots.forEach((slot,index)=>positions.set(slot+2,index+2));
-  return value.replace(/(?<![A-Za-z0-9_])(?:@Image\s*|@)(\d{1,2})\b|<Picture\s+(\d+)>/gi,(match,mention:string|undefined,picture:string|undefined)=>{
-    const position=positions.get(Number(mention??picture));
-    return position===undefined?match:`<Picture ${position}>`;
-  });
+  return mappedReferences(value,positions,"h3",true);
 }
 
 /** A pack whose manifest says `promptStyle: "h3"` reads <Picture N>. Packs without the field (imported workflows,

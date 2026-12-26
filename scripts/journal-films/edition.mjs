@@ -6,7 +6,13 @@ export const articles="src/team/journal/workspaces";
 export const indexFile="src/team/journal/workspace-list.ts";
 export const receiptFile="scripts/journal-films/edition.json";
 export const output=film=>"public/examples/journal/"+film.collection+"/"+film.slug;
-export const files=film=>[".mp4",".webp","-thumb.webp"].map(ext=>output(film)+ext);
+// A studio film: wide, upright for phones, short loops (studio/README.md). A guide has one loop per step,
+// a note or story in episodes.mjs says how many: {slug, loops}.
+export const loops=film=>film.loops??film.steps?.length;
+export const isStudio=film=>Number.isInteger(loops(film));
+const studioFiles=film=>["-phone.mp4","-phone.webp",...Array.from({length:loops(film)},(_,i)=>["-"+(i+1)+".mp4","-"+(i+1)+".webp"]).flat(),
+  ...(film.compare?["-before.webp","-after.webp"]:[])];
+export const files=film=>[".mp4",".webp","-thumb.webp",...(isStudio(film)?studioFiles(film):[])].map(ext=>output(film)+ext);
 const digest=data=>createHash("sha256").update(data).digest("hex");
 const hashes=new Map();
 // The first edition recorded the Windows serialization of the logo. Keep those
@@ -19,7 +25,7 @@ export function hash(file){
   if(!hashes.has(file)){
     const bytes=readFileSync(file);
     if(file==="public/favicon.svg")hashes.set(file,logoDigest(bytes.toString("utf8")));
-    else hashes.set(file,digest(/\.(ts|json|mjs)$/.test(file)?bytes.toString("utf8").replace(/\r\n/g,"\n"):bytes));
+    else hashes.set(file,digest(/\.(tsx?|json|mjs)$/.test(file)?bytes.toString("utf8").replace(/\r\n/g,"\n"):bytes));
   }
   return hashes.get(file);
 }
@@ -39,6 +45,26 @@ export function registry(guides){
 export function checkFilm(g){
   const bad=why=>{throw Error("Journal "+g.slug+" · "+why)};
   if(!/^[a-z][a-z0-9-]+$/.test(g.slug))bad("invalid slug");
+  if(isStudio(g))checkStudio(g,bad);
+  else checkBeats(g,bad);
+  if(g.collection!=="workspace-films")return;
+  if(!Number.isInteger(g.order)||!Array.isArray(g.covers)||!g.covers.length)bad("supply placement and coverage");
+  const words=isStudio(g)?{area:2,title:10,lead:32,example:40,check:32,alt:40}:{area:2,title:10,lead:32,action:48,example:40,check:32,alt:16};
+  for(const [k,n] of Object.entries(words)){
+    if(typeof g[k]!=="string"||g[k].trim().length<n||/TODO|FIXME|REPLACE_ME/.test(g[k]))bad("finish "+k);
+  }
+  if(!/^\d\d? [A-Z][a-z]+ \d{4}$/.test(g.date))bad("supply a publication date");
+}
+const studioSource=slug=>["studio/src/films/"+slug+".tsx","studio/src/theme.ts"].map(f=>"scripts/journal-films/"+f);
+function checkStudio(g,bad){
+  if(g.shots)bad("a studio film has no shots");
+  if(!existsSync(studioSource(g.slug)[0]))bad("missing film "+studioSource(g.slug)[0]);
+  if(loops(g)<0||loops(g)>3)bad("a film has up to three loops");
+  if(g.collection==="workspace-films"&&(g.steps?.length!==3||g.steps.some(s=>!s.title?.trim()||s.title.length>40||!(s.text?.trim().length>=32))))bad("supply three steps with a short title and a line");
+  if(g.sound&&!/export const sound = true/.test(readFileSync(studioSource(g.slug)[0],"utf8")))bad("a guide with sound needs a film with sound");
+  if(g.collection==="workspace-films"&&g.compare&&!(g.compare.before?.trim()&&g.compare.after?.trim()))bad("name both sides of the comparison");
+}
+function checkBeats(g,bad){
   if(!Array.isArray(g.shots)||g.shots.length!==4)bad("supply four visual beats");
   for(const scene of g.shots){
     if(typeof scene.line!=="string"||!scene.line.trim()||scene.line.length>62)bad("supply short, legible screen copy");
@@ -46,20 +72,24 @@ export function checkFilm(g){
       scene.src.includes("..")||/journal\/(field-notes|workspace-films)\//.test(scene.src)||!existsSync(scene.src))bad("missing or unapproved source "+scene.src);
     if(!Number.isFinite(scene.at)||scene.at<0)bad("invalid in point");
   }
-  if(g.collection!=="workspace-films")return;
-  if(!Number.isInteger(g.order)||!Array.isArray(g.covers)||!g.covers.length)bad("supply placement and coverage");
-  for(const [k,n] of Object.entries({area:2,title:10,lead:32,action:48,example:40,check:32,alt:16})){
-    if(typeof g[k]!=="string"||g[k].trim().length<n||/TODO|FIXME|REPLACE_ME/.test(g[k]))bad("finish "+k);
-  }
-  if(!/^\d\d? [A-Z][a-z]+ \d{4}$/.test(g.date))bad("supply a publication date");
 }
 export function films(guides){
-  const all=[...episodes.map(e=>({...e,collection:"field-notes"})),...guides.map(g=>({...g,collection:"workspace-films"}))];
+  const all=[...episodes.map(e=>({...e,collection:e.collection??"field-notes"})),...guides.map(g=>({...g,collection:"workspace-films"}))];
   if(new Set(all.map(g=>g.slug)).size!==all.length)throw Error("Repeated film slug");
   all.forEach(checkFilm);
   return all;
 }
+// A studio film goes stale with its own scene, its recording or the shared look (theme.ts holds EDITION: raise it when a
+// change to the shared parts has to redraw every film). Its words live in the article and in the scene.
+function studioFingerprint(film){
+  const scene=studioSource(film.slug),text=readFileSync(scene[0],"utf8");
+  const takes=[...text.matchAll(/"\.\.\/takes\/([\w-]+\.json)"/g)].map(m=>"scripts/journal-films/studio/src/takes/"+m[1]);
+  const sources=[...scene,...takes].map(hash);
+  if(sources.includes(null))throw Error("Missing recording for "+film.slug);
+  return digest(JSON.stringify([sources,loops(film),Boolean(film.compare)]));
+}
 export function fingerprint(film){
+  if(isStudio(film))return studioFingerprint(film);
   const code=["render.mjs","score.mjs"].map(n=>hash("scripts/journal-films/"+n));
   if(code.includes(null))throw Error("Missing film builder");
   return digest(JSON.stringify([code,hash("public/favicon.svg"),film,film.shots.map(s=>hash(s.src))]));

@@ -33,6 +33,17 @@ const key = (origin: string) => origin.replace(/\/$/, "").toLowerCase();
 function commands(): Record<string, Remembered> { try { return JSON.parse(readFileSync(commandsFile(), "utf8")) as Record<string, Remembered>; } catch { return {}; } }
 export const rememberedCommand = (origin: string): Remembered | undefined => commands()[key(origin)];
 
+/** Only a previously observed Python ComfyUI on this exact port may be replayed at login.
+ * Other local tools (including test servers) also appear in the worker inventory. */
+export function comfyCommand(command:Remembered,port:string){
+  const [exe,...args]=splitCommandLine(command.commandLine);
+  if(exe?.toLowerCase()!==command.exe.toLowerCase()||!/[\\/]python(?:w)?\.exe$/i.test(exe))return false;
+  const script=args[0]==="-s"?args[1]:args[0];
+  if(!script||!/(^|[\\/])main\.py$/i.test(script))return false;
+  const at=args.indexOf("--port"),listen=args.indexOf("--listen");
+  return (at<0?"8188":args[at+1])===port && (listen<0||LOOPBACK.has(args[listen+1]));
+}
+
 export type ReviveWorker = { origin: string; kind?: string; enabled?: boolean; inventory?: { online?: boolean; probeFailures?: number; lastOnlineAt?: string } };
 export type ReviveInput = { worker: ReviveWorker; env: NodeJS.ProcessEnv; platform: NodeJS.Platform; now: number; lastStart?: number; starts: number; startable: boolean; stoppedOnPurpose?: boolean };
 
@@ -56,11 +67,11 @@ export function reviveRefusal({ worker, env, platform, now, lastStart, starts, s
 }
 
 /** How this worker is started again: its start script, its last command line, or its remembered install. */
-export function startMethod(origin: string, env: NodeJS.ProcessEnv = process.env): { says: string; start: () => Promise<unknown> } | undefined {
+export function startMethod(origin: string, env: NodeJS.ProcessEnv = process.env, boot=false): { says: string; start: () => Promise<unknown> } | undefined {
   const family = managedLocalComfyFamily(origin, env);
-  if (family === "hyperflow") return { says: "with its start script", start: () => startLocalComfy(origin) };
+  if (family === "hyperflow" || (boot && family==="default" && env.COMFYFIELD_COMFY_START_SCRIPT?.trim())) return { says: "with its start script", start: () => startLocalComfy(origin) };
   const command = rememberedCommand(origin);
-  if (command && existsSync(command.exe)) {
+  if (command && existsSync(command.exe) && (!boot||comfyCommand(command,new URL(origin).port))) {
     const [exe, ...args] = splitCommandLine(command.commandLine);
     const rest = command.commandLine.slice(command.commandLine.indexOf(exe) + exe.length).replace(/^"/, "").trim();
     return { says: "with the command line it last ran with", start: () => launchOutsideServer(exe || command.exe, rest, launchFolder(command.exe, args)) };
@@ -73,6 +84,34 @@ export function startMethod(origin: string, env: NodeJS.ProcessEnv = process.env
 
 /** The worker monitor's side: what it saw running is remembered, what died is started again. */
 export class WorkerReviver {
+  private launching=new Set<string>();
+  /** A fresh app session intentionally reopens workers stopped by Quit.
+   * Do not use stale inventory, the crash age limit or the previous session's stop marker. */
+  async open(worker:ReviveWorker){
+    const env=this.deps.env??process.env;
+    if(env.LOCAL_SINGLE_USER!=="1"||(this.deps.platform??process.platform)!=="win32"||
+       worker.kind!=="local"||!worker.enabled)return;
+    const origin=key(worker.origin);
+    if(!/^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):\d+$/.test(origin))return;
+    const method=(this.deps.method??startMethod)(origin,env,true);
+    if(!method)return;
+    const url=new URL(origin),port=url.port;
+    if(this.launching.has(port))return "already_starting";
+    this.launching.add(port);
+    try{
+      if(supervisedOrigin(origin)||await (this.deps.listening??listens)(port,url.hostname==="[::1]"?"::1":"127.0.0.1"))return "already_online";
+      const now=(this.deps.now??Date.now)(),last=this.starts.get(origin);
+      if(last&&now-last.at<REVIVE_GAP_MS)return "already_starting";
+      this.starts.set(origin,{at:now,count:1});
+      await method.start();
+      (this.deps.markStarted??(target=>markWorkerStartedByApp(target,env.COMFYFIELD_HOME)))(origin);
+      (this.deps.log??console.log)(`[workers] Started ${origin} ${method.says}`);
+      return "launch_requested";
+    }catch(error){
+      this.starts.delete(origin);
+      throw error;
+    }finally{this.launching.delete(port);}
+  }
   private starts = new Map<string, { at: number; count: number }>();
   private noted = new Set<string>();
   constructor(private deps: { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform; now?: () => number; listening?: (port: string) => Promise<boolean>; method?: typeof startMethod; note?: (origin: string) => Promise<void>; log?: (line: string) => void; isStopped?: (origin: string) => boolean; clearStopped?: (origin: string) => void; markStarted?: (origin: string) => void } = {}) {}

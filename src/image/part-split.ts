@@ -14,6 +14,7 @@
 import type {PartMap} from "./part-map";
 import {linePixels,linesAt} from "./part-lines";
 import {dropRagged} from "./part-ragged";
+import {dropTorn} from "./part-torn";
 
 export const SPLIT={
   /** Parts larger than this share of the picture are the object or the background: never split. */
@@ -88,10 +89,10 @@ function boxesOf(map:PartMap):Box[]{
  *  2. Zones that touch directly and look alike (mean colours closer than SPLIT.minGap) are one surface again: what keeps
  *     two zones apart is a clear colour difference or a line between them (a copper fender and a copper bumper).
  *  3. Line pixels join the zone beside them, so a part's outline has no gap where the line ran. */
-export function valuePieces(map:PartMap,part:number,lab:Float32Array,box=boxesOf(map)[part],zone=new Int32Array(map.size*map.size),lines?:Uint8Array):Int32Array[]{
+export function valuePieces(map:PartMap,part:number,lab:Float32Array,box=boxesOf(map)[part],zone=new Int32Array(map.size*map.size),lines?:Uint8Array,step=SPLIT.step):Int32Array[]{
   const {size}=map,bit=1<<part,{area,x0,y0,x1,y1}=box;
   const share=area/(size*size);if(!area||share<SPLIT.minArea||share>SPLIT.maxArea)return [];
-  const limit=SPLIT.step*SPLIT.step,wall=(i:number)=>lines!==undefined&&lines[i]===1;
+  const limit=step*step,wall=(i:number)=>lines!==undefined&&lines[i]===1;
   const find=(i:number)=>{let r=i;while(zone[r]!==r)r=zone[r];while(zone[i]!==r){const n=zone[i];zone[i]=r;i=n;}return r;};
   const join=(i:number,j:number)=>{const a=find(i),b=find(j);if(a!==b)zone[a]=b;};
   const near=(i:number,j:number)=>{const a=lab[i*3]-lab[j*3],b=lab[i*3+1]-lab[j*3+1],c=lab[i*3+2]-lab[j*3+2];return a*a+b*b+c*c<limit;};
@@ -170,7 +171,7 @@ function onceFor<T extends Float32Array|Uint8Array>(owner:ArrayLike<number>,key:
  *  guide to split; `detail` is the same picture at more pixels (a 1024 guide for a 512 map), where thin lines are found. */
 export function splitByValue(map:PartMap,detail?:{rgba:ArrayLike<number>;size:number}):PartMap{
   const {size,guide}=map,{split,pieces}=splitOnly(map,detail);
-  return dropRagged(split,guide&&guide.length===size*size*4?labOf(guide,size):undefined,pieces);
+  return dropTorn(dropRagged(split,guide&&guide.length===size*size*4?labOf(guide,size):undefined,pieces));
 }
 /** The guide's colours in CIELAB, lightly blurred: worked out once per guide. */
 const labOf=(guide:ArrayLike<number>,size:number)=>onceFor(guide,`lab${size}`,()=>blurLab(labPixels(guide,size*size),size));
@@ -204,4 +205,47 @@ function splitOnly(map:PartMap,detail?:{rgba:ArrayLike<number>;size:number}):{sp
   for(let i=0;i<bits.length;i++){let out=0;for(let v=map.bits[i],k=0;v;k++,v>>>=1)if(v&1)out|=1<<moved[k];bits[i]=out>>>0;}
   order.forEach((o,k)=>{if(!o.piece)return;const bit=1<<k;for(const i of o.piece)bits[i]=(bits[i]|bit)>>>0;});
   return {split:{...map,bits,count:order.length,areas:order.map(o=>o.area/(size*size))},pieces:new Set(order.flatMap((o,k)=>o.piece?[k]:[]))};
+}
+
+/** Compare a point mask with the whole surface on both sides of its boundary.
+ * A small overlap with a much larger neighbouring colour zone is a spill.
+ * Keep ambiguous divisions and never trim the zone under the pointer. */
+const bodyZones=new WeakMap<Uint8ClampedArray,Int32Array[]>();
+export function trimPhotoSpill(map:PartMap,u:number,v:number):PartMap{
+  const {guide,size,photo}=map;
+  if(!guide||!photo||!photo.channels.includes(-1))return map;
+  let zones=bodyZones.get(guide);
+  if(!zones){
+    const {width,height,labels}=photo.source;
+    const body=new Uint32Array(size*size);
+    for(let y=0;y<size;y++){
+      const row=Math.floor((y+.5)*height/size)*width;
+      for(let x=0;x<size;x++)if(labels[row+Math.floor((x+.5)*width/size)]===1)body[y*size+x]=1;
+    }
+    const lines=onceFor(guide,`lines${size}>${size}`,()=>linesAt(linePixels(guide,size),size,size));
+    // Blurring can bridge a narrow rim between a backrest and an arm.
+    // Use unblurred neighbours within one just-visible colour step (2 ΔE).
+    zones=valuePieces({size,bits:body,count:1,areas:[1]},0,labPixels(guide,size*size),undefined,undefined,lines,2);
+    bodyZones.set(guide,zones);
+  }
+  if(!zones.length)return map;
+  const hit=Math.floor(v*size)*size+Math.floor(u*size);
+  const bits=map.bits.slice(),areas=map.areas.slice();
+  photo.channels.forEach((channel,k)=>{
+    if(channel!==-1)return;
+    const bit=1<<k,area=areas[k]*size*size;
+    let lost=0;
+    const spills=zones.filter(zone=>{
+      if(zone.includes(hit))return false;
+      let overlap=0;
+      for(const i of zone)if(bits[i]&bit)overlap++;
+      if(!overlap||overlap>zone.length*.25)return false;
+      lost+=overlap;
+      return true;
+    });
+    if(!lost||lost>area*.2)return;
+    for(const zone of spills)for(const i of zone)bits[i]&=~bit;
+    areas[k]=(area-lost)/(size*size);
+  });
+  return {...map,bits,areas};
 }

@@ -11,6 +11,9 @@ export type BlockType="create"|"modify"|"style"|"view"|"variate"|"extract"|"swap
 
 type Box={id:string;x:number;y:number;w:number;h:number;name?:string};
 export type MediaItem=Box&{kind:MediaKind;assetId:string;/** The run that made it, when a block made it. */runId?:string;prompt?:string;
+  /** Automatic 4K finishes the existing picture. Keep its draft for replay and provenance. */
+  finish?:{runId:string;draftRun:string;draftAsset:string};
+  /** The run's own result this picture had before an edit replaced it: a replayed run must not place it again. */editedFrom?:string;
   /** Runs sent from this picture itself (quick actions, Smart Dropper): their results land right of it. */runs?:string[];labels?:Record<string,string>;
   /** A 3D card's camera, projection, lens, zoom & lighting as last turned on the card: a picture block or pass export uses this view. */camera?:{azimuth:number;elevation:number;projection?:"perspective"|"orthographic";lens?:number;zoom?:number;lightAzimuth?:number;lightElevation?:number;lightPreset?:string};
   /** A clip's position where it was last stopped (seconds, user 2026-12-07): a picture block it is wired into takes that frame. */at?:number;
@@ -22,6 +25,8 @@ export type DropRecord={source:string;part:string;mask:string;/** Sent, its stit
 export type BlockItem=Box&{kind:"block";block:BlockType;prompt:string;/** The block's own choices (tab, view, length…), by control id. */params:Record<string,string|number|boolean>;/** A model the person picked; otherwise the task's first ready one. */model?:string;/** Runs this block sent, oldest first. */runs:string[];/** A name for a run's result (Extract › Material: the material it shows), by run id. */labels?:Record<string,string>;
   /** Clips to join into one, in order (Key frames with 3-4 pictures, Continue): each part is a run id or "asset:<id>";
    *  steps are the join runs sent so far, step i joining everything up to part i+1. */chain?:{parts:string[];steps:string[]};
+  /** Frozen when submitted. Never substitute another provider on reopen. */
+  restores?:Record<string,{id:string;version:string;enlarge:boolean}>;
   /** Runs sent at Resolution 4K whose pictures still go through the upscaler (four-k.ts), by run id. */fourK?:string[]};
 /** A post-it: its words and its paper colour (DS NOTE_COLORS; yellow when unset). */
 export type NoteItem=Box&{kind:"note";text:string;color?:"yellow"|"peach"|"mint"|"sky"|"paper"};
@@ -115,7 +120,10 @@ export function forgetRun(board:Board,runId:string):Board{
 export function removeItems(board:Board,ids:readonly string[]):Board{
   const gone=new Set(ids);
   const removedRuns=new Set<string>();
-  for(const item of board.items)if(gone.has(item.id)&&isMedia(item)&&item.runId)removedRuns.add(item.runId);
+  for(const item of board.items)if(gone.has(item.id)&&isMedia(item)&&item.runId){
+    removedRuns.add(item.runId);
+    if(item.finish)removedRuns.add(item.finish.draftRun);
+  }
   const items=board.items.filter(item=>!gone.has(item.id)).map(item=>{
     if(!removedRuns.size||(!isBlock(item)&&!isMedia(item))||!item.runs?.some(r=>removedRuns.has(r)))return item;
     return {...item,runs:item.runs.filter(r=>!removedRuns.has(r))};
@@ -275,17 +283,35 @@ export function reserveRow(board:Board,runId:string,ownerId:string,aspect:number
 
 /** The run results a board has not placed yet: one media item per output, beside the block that sent the run. */
 /** `blockId`: the block or picture that sent the run. */
-export type RunOutput={runId:string;blockId:string;assetId:string;kind:MediaKind;aspect?:number;size?:{w:number;h:number};prompt?:string;name?:string};
+export type RunOutput={runId:string;blockId:string;assetId:string;kind:MediaKind;aspect?:number;size?:{w:number;h:number};prompt?:string;name?:string;replaces?:readonly string[]};
 export function placeResults(board:Board,outputs:readonly RunOutput[]):Board{
   if(!outputs.length)return board;
   const seen=new Set<string>();
-  for(const item of board.items)if(isMedia(item)&&item.runId)seen.add(`${item.runId}\0${item.assetId}`);
+  for(const item of board.items)if(isMedia(item)&&item.runId){
+    seen.add(`${item.runId}\0${item.assetId}`);if(item.editedFrom)seen.add(`${item.runId}\0${item.editedFrom}`);
+    if(item.finish)seen.add(`${item.finish.draftRun}\0${item.finish.draftAsset}`);
+  }
   let next=board;
   for(const output of outputs){
     const key=`${output.runId}\0${output.assetId}`;
     if(seen.has(key))continue;
     const owner=itemById(next,output.blockId);
     if(!isBlock(owner)&&!isMedia(owner))continue;
+    if(isMedia(owner)&&owner.finish?.runId===output.runId){
+      // The board also uses this function to lay out temporary pending cards.
+      if(output.assetId.startsWith("pending-")||owner.assetId!==owner.finish.draftAsset)continue;
+      next=updateItem<MediaItem>(next,owner.id,{assetId:output.assetId,runId:output.runId});
+      continue;
+    }
+    if(output.replaces?.length){
+      const superseded=new Set(output.replaces);
+      const existing=next.items.find(item=>isMedia(item)&&item.runId===output.runId&&superseded.has(item.assetId));
+      if(existing){
+        seen.add(key);
+        next=updateItem<MediaItem>(next,existing.id,{assetId:output.assetId});
+        continue;
+      }
+    }
     seen.add(key);
     const natural=output.size??(output.kind==="model"?{w:MEDIA_SIZE,h:MEDIA_SIZE}:mediaSize(output.aspect)),moved=next.spots?.[output.runId],id=newItemId("r");
     /* A placeholder the person resized: the result keeps its own shape at that width. */

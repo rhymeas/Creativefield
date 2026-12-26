@@ -13,8 +13,9 @@ import {applyContinuationSize} from "./video-continuation";
 import {omitMissingReferences} from "./optional-image-references";
 import {applyH3PictureMentions,applyH3LargeCanvas,applyH3SourceSize,applyH3HiresFinish} from "./h3-image-mentions";
 import {applyFluxEditCanvas} from "./flux-edit-size";
-import {applyEditCanvas} from "./edit-size";
-import {applySourceSizeBlend} from "./size-blend";
+import {applyEditAspect,applyEditCanvas} from "./edit-size";
+import {applySharpenSmallSource,applySourceSizeBlend} from "./size-blend";
+import {applyShortPromptWriter} from "./edit-prompt";
 import {applyH3VideoPrompt} from "./h3-video-prompt";
 import {applySaid} from "./prompt-interpreter";
 import {isOpenJutsuAdvanced,OPENJUTSU_SCENE_GUIDE,prepareOpenJutsuAdvancedCharacters} from "./openjutsu-advanced";
@@ -40,6 +41,9 @@ export function compileLocal(bundle: CapabilityBundle, invocation: Invocation,op
   if (!route || (route.execution !== "local_comfy" && !cloud) || !allowed || !template) throw new Error("Selected route is unavailable");
   const graphPolicy = cloud ? assertCloudGraphPolicy : (graph: ApiGraph) => assertLocalGraphPolicy(graph, localWorkflowClasses(manifest.id));
   assertRoutePolicy(route); graphPolicy(template);
+  // Reject a conflicting reader before binding media, and check the final wires again below.
+  const templateErrors=modelResourceErrors(manifest,route,template);
+  if(templateErrors.length)throw new Error(templateErrors.join(". "));
   const silentImageOperation=manifest.imageArtifacts&&manifest.audioPolicies.length===0&&invocation.audioPolicy==="mute";
   if (!silentImageOperation&&!manifest.audioPolicies.includes(invocation.audioPolicy)) throw new Error("Audio policy is not supported by this workflow");
   if (manifest.resolutions) {
@@ -111,13 +115,16 @@ export function compileLocal(bundle: CapabilityBundle, invocation: Invocation,op
     graph[binding.node].inputs[binding.field] = shapeBound(value, binding);
     for (const also of control.alsoBindings ?? []) {
       if (!graph[also.node] || !(also.field in graph[also.node].inputs)) throw new Error(`Unbound control: ${control.id}`);
-      if (also.pick) { if (String(value) in also.pick) graph[also.node].inputs[also.field] = also.pick[String(value)]; continue; }
+      if (also.pick) { const picked = also.pick[String(value)]; if (picked !== undefined) graph[also.node].inputs[also.field] = Array.isArray(picked) ? [...picked] : picked; continue; }
       graph[also.node].inputs[also.field] = shapeBound(value, also);
     }
   }
   applyFluxEditCanvas(graph, values, manifest.controls, invocation.sourceSize);
+  applyEditAspect(graph, values, manifest.controls);
   applyEditCanvas(graph, values, manifest.controls, invocation.sourceSize);
   applySourceSizeBlend(graph, manifest.sourceSizeBlend, invocation.sourceSize);
+  applySharpenSmallSource(graph, manifest.sharpenSmallSource, values, manifest.controls, invocation.sourceSize);
+  applyShortPromptWriter(graph, manifest.shortPromptWriter);
   applyH3PictureMentions(graph, manifest.inputs, invocation.inputs);
   applyH3LargeCanvas(graph);
   applyH3SourceSize(graph, values, manifest.controls, invocation.sourceSize);

@@ -3,8 +3,7 @@ import {DREAMINA_IMAGE_MODELS} from './dreamina-native';
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { createHash } from "node:crypto";
-import { createReadStream, openAsBlob } from "node:fs";
-import {withVideoAudio} from "./silent-video-audio";
+import { createReadStream } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { Readable } from "node:stream";
 import type { WebSocket } from "ws";
@@ -15,6 +14,7 @@ import {developRoutes} from "./develop-routes";
 import {onThisComputer,usesGraphicsCard,gpuLaneEnabled,familyOf} from "./gpu-lane";import {gpuLaneOpen,type GpuLaneState} from "./gpu-lane-open";
 import sharp from "sharp";
 import type { CapabilityBundle,Invocation } from "../src/capabilities/types";
+import { prepareImageGraph } from "./prepare-image-graph";
 import type { ApiGraph } from "../src/workflow/build";
 import { compileLocal } from "../src/capabilities/compile";
 import {compileAnchorStill} from "../src/capabilities/anchor-still";
@@ -22,10 +22,14 @@ import {compileScailChunks,planScailChunks,SCAIL_CHUNK_FRAMES} from "../src/capa
 import {compileJutsuRelay,planJutsuRelay} from "../src/capabilities/jutsu";
 import {inspectReplaceClip} from "./replace-clip-check";
 import {isOpenJutsuAdvanced,OPENJUTSU_ADVANCED_FLASH_ID} from "../src/capabilities/openjutsu-advanced";
-import {openJutsuFlashSourceFrames,withPaddedOpenJutsuFlashSource} from "./openjutsu-flash-timeline";
+import {openJutsuFlashSourceFrames} from "./openjutsu-flash-timeline";
 import {readOpenJutsuTracking} from "./openjutsu-tracking";
 import {prepareOpenJutsuFlashGraph} from "./openjutsu-flash-graph";
-import {inspectCharacterReference,needsOpenJutsuReferencePreparation,prepareOpenJutsuUpload} from "./openjutsu-reference";
+import {inspectCharacterReference} from "./openjutsu-reference";
+import {stripSnapback} from "./sheet-modify";
+import {markSheetOutputs,prepareSheetModifyRun,publishSheetRebuild,queueSheetRebuild} from "./sheet-modify-run";
+import {uploadRunInputs} from "./run-input-upload";
+import {watchRunCancel} from "./run-cancel-watch";
 import {requestSchema,serverRunRequest,publicColumns,canonical,extension,prepareInvocation,enqueuePreparedRun,cancelRun} from "./run-submission";
 import {applyStoredRunGraphEdits} from "./run-graph-edits";
 import {editedRunRoutes} from "./edited-run";
@@ -72,11 +76,9 @@ import type {ImageArtifactDeclarationV1,ImageArtifactsContractV1} from "../src/c
 import {PngValidationError} from "./image-artifacts-validation";
 import {alignedImageInputSnapshotSchema} from "./image-input-admission";
 import {isObjectSwapWorkflow,isOpenJutsuSingleSwap} from "../src/capabilities/tasks";
-import {hyperflowStillReference} from "./hyperflow-reference";
 import {withSourceAudio,withUpscaledH3Audio} from "./h3-audio-polish";
 import {finishVideo,localComfyOrigins,startFinishReads} from "./video-finish";
 import {finishStill} from "./image-finish";import {FACE_REFINE_PENDING,faceRefineFor,refineFacesAfterPublish} from "./face-refine-later";import {TickGate,startSoon} from "./tick-gate";
-import {squareReference} from "./square-reference";
 /** Input roles whose wide or tall pictures go on a square canvas before upload (manifest `squareReference`). */
 const squareReferenceRoles=(manifest:{inputs:Array<{id:string;squareReference?:boolean}>})=>new Set(manifest.inputs.filter(port=>port.squareReference).map(port=>port.id));
 import {type FaceCropPlan,withStitchedFace} from "./face-crop";
@@ -465,6 +467,8 @@ export class ExecutionService {
   }
   private async compileWorkerGraph(worker:any,bundle:CapabilityBundle,invocation:Invocation,inputs:Record<string,string>,sourceFrames?:number,runId=""){
     const graph=worker.kind==="cloud"?compileRunGraph(bundle,invocation,inputs,sourceFrames):preferInstalledEncoder(compileRunGraph(bundle,invocation,inputs,sourceFrames),await this.fetch(worker,"/object_info/CLIPLoader").then(r=>r.ok?r.json():null).then((i:any)=>i?.CLIPLoader?.input?.required?.clip_name?.[0]).catch(()=>null));  // the preferred installed H3 encoder
+    if(worker.kind!=="cloud" && bundle.manifest.category==="image")
+      return prepareImageGraph(graph,bundle.manifest,path=>this.fetch(worker,path).then(r=>r.ok?r.json():null),invocation.sheetModify?.mode!=="rebuild");
     if(worker.kind==="cloud"||bundle.manifest.id!==OPENJUTSU_ADVANCED_FLASH_ID)return graph;
     return prepareOpenJutsuFlashGraph(graph,bundle.manifest,runId,nodeClass=>this.fetch(worker,`/object_info/${nodeClass}`)
       .then(response=>response.ok?response.json():null).then((info:any)=>!!info?.[nodeClass]).catch(()=>false));
@@ -481,51 +485,13 @@ export class ExecutionService {
    * Stop waiting for the vision result if this run is canceled. Never interrupt the
    * worker globally: another user may have work in its queue. */
   private async inspectCharacterForRun(run:any,worker:any,image:Buffer){
-    const controller=new AbortController();
-    let checking=false;
-    const timer=setInterval(()=>{
-      if(checking)return;
-      checking=true;
-      void this.pool.query("SELECT state FROM runs WHERE workspace_id=$1 AND id=$2",[run.workspace_id,run.id])
-        .then(result=>{if(["cancel_requested","canceled"].includes(result.rows[0]?.state))controller.abort();})
-        .catch(()=>{}).finally(()=>{checking=false;});
-    },1500);
-    timer.unref();
-    try{return await inspectCharacterReference(worker,image,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(240000)])});}
-    finally{clearInterval(timer);}
+    const watch=watchRunCancel(this.pool,run);
+    try{return await inspectCharacterReference(worker,image,{signal:AbortSignal.any([watch.signal,AbortSignal.timeout(240000)])});}
+    finally{watch.stop();}
   }
-  private async uploadInputs(run:any,worker:any,assets:any[],motion?:{role:string;storageKey:string;filename:string},addSilentAudio=false,padAudioTail=false,workflowId="",squareRoles:ReadonlySet<string>=new Set()):Promise<Record<string,string>>{
-    const inputs:Record<string,string>={};
-    for(const asset of assets){
-      const isMotion=motion?.role===asset.role;
-      const filename=isMotion?motion!.filename:`comfyfield-${run.id}-${asset.id}.${extension(asset.content_type)}`;
-      if(Object.values(inputs).includes(filename)){inputs[asset.role]=filename;continue;}
-      const source=await this.store.file(run.workspace_id,isMotion?motion!.storageKey:asset.storage_key);
-      if(needsOpenJutsuReferencePreparation(workflowId,asset.role)){
-        const bytes=await readFile(source);
-        const prepared=await prepareOpenJutsuUpload(bytes,asset.content_type,(image)=>this.inspectCharacterForRun(run,worker,image));
-        if(prepared.kind==="ambiguous")throw new Error(prepared.reason);
-        const uploadName=prepared.kind==="isolated"?filename.replace(/\.[^.]+$/, ".png"):filename;
-        inputs[asset.role]=await this.uploadInput(worker,uploadName,new Blob([new Uint8Array(prepared.bytes)],{type:prepared.mediaType}),asset.role);
-      }else if(workflowId===OPENJUTSU_ADVANCED_FLASH_ID&&asset.role==="source_video"&&onThisComputer(worker)){
-        inputs[asset.role]=await withPaddedOpenJutsuFlashSource(source,async(file,suffix)=>
-          this.uploadInput(worker,filename.replace(/\.[^.]+$/,suffix),await openAsBlob(file,{type:"video/mp4"}),asset.role));
-      }else if(addSilentAudio&&asset.role==="source_video"){
-        inputs[asset.role]=await withVideoAudio(source,async file=>{
-          const prepared=file!==source;
-          const uploadName=prepared?filename.replace(/\.[^.]+$/, ".mkv"):filename;
-          return this.uploadInput(worker,uploadName,await openAsBlob(file,{type:prepared?"video/x-matroska":asset.content_type}),asset.role);
-        },{padTail:padAudioTail});
-      }else{
-        const squared=squareRoles.has(asset.role)&&asset.content_type?.startsWith("image/")?await squareReference(await readFile(source)):undefined;
-        if(squared){inputs[asset.role]=await this.uploadInput(worker,filename.replace(/\.[^.]+$/, "-square.png"),new Blob([new Uint8Array(squared)],{type:"image/png"}),asset.role);continue;}
-        const still=await hyperflowStillReference(source,workflowId,asset.role,asset.content_type);
-        const uploadName=still?filename.replace(/\.[^.]+$/, "-still.png"):filename;
-        inputs[asset.role]=Object.values(inputs).includes(uploadName)?uploadName:await this.uploadInput(worker,uploadName,
-          still?new Blob([new Uint8Array(still)],{type:"image/png"}):await openAsBlob(source,{type:isMotion?"video/mp4":asset.content_type}),asset.role);
-      }
-    }
-    return inputs;
+  private prepareSheetModify(run:any,worker:any,bundle:CapabilityBundle,assets:any[]){return prepareSheetModifyRun({pool:this.pool,store:this.store},run,worker,bundle,assets);}
+  private uploadInputs(run:any,worker:any,assets:any[],motion?:{role:string;storageKey:string;filename:string},addSilentAudio=false,padAudioTail=false,workflowId="",squareRoles:ReadonlySet<string>=new Set(),assetOverrides?:ReadonlyMap<string,{bytes:Buffer;mediaType:string}>):Promise<Record<string,string>>{
+    return uploadRunInputs({store:this.store,upload:(filename,data,role)=>this.uploadInput(worker,filename,data,role),inspect:image=>this.inspectCharacterForRun(run,worker,image)},run,worker,assets,{motion,addSilentAudio,padAudioTail,workflowId,squareRoles,assetOverrides});
   }
   private async submitMotion(run:any,worker:any,pinned:any,contract:MotionContract){
     const bundle={manifest:pinned.manifest,template:pinned.graph} as CapabilityBundle;
@@ -627,8 +593,12 @@ export class ExecutionService {
         }
       }
       const sourceFrames=await this.replaceSourceFrames(run,assets,bundle.manifest);
-      const inputs=await this.uploadInputs(run,worker,assets,undefined,(isObjectSwapWorkflow(bundle.manifest.id)||isOpenJutsuAdvanced(bundle.manifest.id)),(isObjectSwapWorkflow(bundle.manifest.id)||isOpenJutsuAdvanced(bundle.manifest.id)),worker.kind!=="cloud"?bundle.manifest.id:"",squareReferenceRoles(bundle.manifest));
-      const graph=await applyStoredRunGraphEdits(this.pool,run.workspace_id,run.id,await this.compileWorkerGraph(worker,bundle,run.invocation,inputs,sourceFrames,run.id),bundle.manifest);
+      const sheetPrepared=await this.prepareSheetModify(run,worker,bundle,assets);
+      const runInvocation=sheetPrepared?.invocation??run.invocation;
+      const inputs=await this.uploadInputs(run,worker,assets,undefined,(isObjectSwapWorkflow(bundle.manifest.id)||isOpenJutsuAdvanced(bundle.manifest.id)),(isObjectSwapWorkflow(bundle.manifest.id)||isOpenJutsuAdvanced(bundle.manifest.id)),worker.kind!=="cloud"?bundle.manifest.id:"",squareReferenceRoles(bundle.manifest),sheetPrepared?.overrides);
+      const compiled=await this.compileWorkerGraph(worker,bundle,runInvocation,inputs,sourceFrames,run.id);
+      if(sheetPrepared)stripSnapback(compiled);
+      const graph=await applyStoredRunGraphEdits(this.pool,run.workspace_id,run.id,compiled,bundle.manifest);
       // A cancellation before prompt submission can complete without touching the worker queue.
       const current=(await this.pool.query("SELECT state FROM runs WHERE workspace_id=$1 AND id=$2",[run.workspace_id,run.id])).rows[0];
       if(current.state==="cancel_requested") { await this.finish(run,"canceled");return; }
@@ -681,9 +651,13 @@ export class ExecutionService {
          the loader fields carry their references. The graph compiles first, because compileLocal
          only accepts the names the server made, and the stored graph keeps those names. */
       const cloud=worker.kind==="cloud";
+      const sheetPrepared=cloud?undefined:await this.prepareSheetModify(run,worker,bundle,assets);
+      const runInvocation=sheetPrepared?.invocation??run.invocation;
       const named=Object.fromEntries(assets.map(asset=>[asset.role,`comfyfield-${run.id}-${asset.id}.${extension(asset.content_type)}`]));
-      const inputs=cloud?named:await this.uploadInputs(run,worker,assets,undefined,(isObjectSwapWorkflow(bundle.manifest.id)||isOpenJutsuAdvanced(bundle.manifest.id)),(isObjectSwapWorkflow(bundle.manifest.id)||isOpenJutsuAdvanced(bundle.manifest.id)),bundle.manifest.id,squareReferenceRoles(bundle.manifest));
-      const graph=await applyStoredRunGraphEdits(this.pool,run.workspace_id,run.id,await this.compileWorkerGraph(worker,bundle,run.invocation,inputs,sourceFrames,run.id),bundle.manifest);
+      const inputs=cloud?named:await this.uploadInputs(run,worker,assets,undefined,(isObjectSwapWorkflow(bundle.manifest.id)||isOpenJutsuAdvanced(bundle.manifest.id)),(isObjectSwapWorkflow(bundle.manifest.id)||isOpenJutsuAdvanced(bundle.manifest.id)),bundle.manifest.id,squareReferenceRoles(bundle.manifest),sheetPrepared?.overrides);
+      const compiled=await this.compileWorkerGraph(worker,bundle,runInvocation,inputs,sourceFrames,run.id);
+      if(sheetPrepared)stripSnapback(compiled);
+      const graph=await applyStoredRunGraphEdits(this.pool,run.workspace_id,run.id,compiled,bundle.manifest);
       const current=(await this.pool.query("SELECT state FROM runs WHERE workspace_id=$1 AND id=$2",[run.workspace_id,run.id])).rows[0];
       if(current.state==="cancel_requested"){await this.finish(run,"canceled");return;}
       await this.pool.query("UPDATE runs SET graph=$1,updated_at=now() WHERE workspace_id=$2 AND id=$3",[JSON.stringify(graph),run.workspace_id,run.id]);
@@ -835,6 +809,8 @@ export class ExecutionService {
       await client.query("UPDATE runs SET state=$1,error=$2,updated_at=now() WHERE workspace_id=$3 AND id=$4",[finalState,finalError,run.workspace_id,run.id]);
       await client.query("UPDATE run_artifact_slots SET state='discarded',updated_at=now() WHERE workspace_id=$1 AND run_id=$2 AND state IN ('planned','staged')",[run.workspace_id,run.id]);
       await client.query("INSERT INTO run_events(workspace_id,run_id,state) VALUES($1,$2,$3)",[run.workspace_id,run.id,finalState]);
+      const anchorId=run.invocation?.sheetRebuild?.anchorAssetId;
+      if(anchorId)await client.query("UPDATE assets SET metadata=metadata-'libraryHidden'-'sheetRebuildPending' WHERE workspace_id=$1 AND id=$2",[run.workspace_id,anchorId]);
     });
     this.clearDevelop(run.id,true);
   }
@@ -1184,8 +1160,9 @@ export class ExecutionService {
           if(onThisComputer(worker)&&last.contentType==="video/mp4")filename=await finishVideo(this.store,run.workspace_id,manifest,last,filename,{stitched:faceCropAudio!==undefined,polishAudio:!upscaleAudio&&video.hasAudio,comfyOrigins:()=>localComfyOrigins(this.pool,run.workspace_id,worker.origin),early:earlyReads});
         }
       }
+      const {sheetRebuild,sheetRebuildTarget}=await markSheetOutputs(this.pool,this.catalogue,run,manifest,declaredMedia,saved);
       const parentRole=declaredMedia==="image"||declaredMedia==="model3d"?manifest.inputs.find(input=>input.required&&input.type==="image")?.id:undefined;
-      const parentId=parentRole?(await this.pool.query("SELECT asset_id FROM run_inputs WHERE workspace_id=$1 AND run_id=$2 AND role=$3",[run.workspace_id,run.id,parentRole])).rows[0]?.asset_id??null:null;
+      const parentId=sheetRebuild?.anchorAssetId??(parentRole?(await this.pool.query("SELECT asset_id FROM run_inputs WHERE workspace_id=$1 AND run_id=$2 AND role=$3",[run.workspace_id,run.id,parentRole])).rows[0]?.asset_id??null:null);
       const result=await transaction(this.pool,async client=>{
         const gate=await this.publicationGate(client,run);if(gate!=="publish")return gate;
         for(const asset of saved)await client.query("INSERT INTO assets(id,workspace_id,project_id,name,media_type,content_type,storage_key,sha256,bytes,created_by,parent_id,metadata) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",[asset.id,run.workspace_id,run.project_id,asset.name,declaredMedia,asset.contentType,asset.key,asset.sha256,asset.bytes,run.created_by,parentId,JSON.stringify(asset.metadata)]);
@@ -1198,12 +1175,14 @@ export class ExecutionService {
           await client.query("UPDATE runs SET output_ids=$1::jsonb||output_ids,updated_at=now() WHERE workspace_id=$2 AND id=$3 AND state='succeeded'",[JSON.stringify([saved[0].id]),run.workspace_id,finish.parentRunId]);
         if(declaredMedia==="video"&&typeof chained?.parentRunId==="string")
           await client.query("UPDATE runs SET output_ids=$1::jsonb||output_ids,updated_at=now() WHERE workspace_id=$2 AND id=$3 AND state='succeeded'",[JSON.stringify([saved[0].id]),run.workspace_id,chained.parentRunId]);
+        if(declaredMedia==="image")await publishSheetRebuild(client,run,saved,sheetRebuild);
         return "publish" as const;
       });
       this.clearDevelop(run.id);
       if(result!=="publish")for(const asset of saved)await this.store.remove(run.workspace_id,asset.key).catch(()=>{});
       else if(declaredMedia==="video"){await this.continueFinishChain(run,saved[0]);await this.chainUpscale(run,manifest,saved[0]);this.chainKeepFace(run,manifest,saved[0]);}
-      else if(declaredMedia==="image")void refineFacesAfterPublish({pool:this.pool,store:this.store},{...run,faceRefine:faceRefineFor(manifest.faceRefine,run.invocation?.controls)},saved);  // small faces redrawn after the still is shown
+      else if(declaredMedia==="image"&&sheetRebuildTarget&&saved.length>0)await queueSheetRebuild(this.pool,run,sheetRebuildTarget,saved[0].id,(step,key,stamp)=>this.queueChainedStep(step,key,sheetRebuildTarget.bundle,sheetRebuildTarget.routeId,sheetRebuildTarget.inputs,sheetRebuildTarget.controls,stamp));
+      else if(declaredMedia==="image")void refineFacesAfterPublish({pool:this.pool,store:this.store},{...run,faceRefine:faceRefineFor(manifest.faceRefine,run.invocation?.controls),parentRunId:sheetRebuild?.parentRunId},saved);  // small faces redrawn after the still is shown
     } catch(e) {
       // A COMMIT acknowledgement can be lost. Never remove a possibly published artifact.
       for(const asset of saved){

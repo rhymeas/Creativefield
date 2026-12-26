@@ -1,7 +1,7 @@
 /** The opt-in performance view (DS rule 85, LATER-2988): "Show performance" in the account menu, kept per browser and
  *  person; while it is on, the top bar's UsageMeter asks the server every few seconds what each local worker holds and
  *  what each workflow used when it ran here (server/usage.ts). Nothing polls while it is off. */
-import {useEffect,useState,useSyncExternalStore} from "react";
+import {Component,useEffect,useState,useSyncExternalStore,type ReactNode} from "react";
 import {createPortal} from "react-dom";
 import {UsageMeter,type UsageSection} from "../ds";
 import {workspacePath} from "./api";
@@ -58,11 +58,24 @@ const subscribeSlot=(listener:()=>void)=>{slotListeners.add(listener);return()=>
 /** Put this where the meter should stand on a screen (it takes no room of its own). */
 export function PerformanceSlot(){return <span className="ds-usage-slot" ref={setSlot}/>;}
 
-/** The meter, shown only while the setting is on: in a screen's slot, else docked at the bottom right. */
+/** A meter that breaks leaves, switches its own setting off and never takes the page with it. */
+class MeterGuard extends Component<{onBreak:()=>void;children:ReactNode},{broken:boolean}>{
+  state={broken:false};
+  static getDerivedStateFromError(){return {broken:true};}
+  componentDidCatch(){this.props.onBreak();}
+  render(){return this.state.broken?null:this.props.children;}
+}
+
+/** The meter, shown only while the setting is on: in a screen's slot, else docked at the bottom right. The switch and
+ *  the meter are two components, so turning it on never changes how many hooks one of them runs: that ended in a
+ *  black page until a reload (GitHub issue #2). */
 export function PerformanceMeter({workspaceId,userId}:{workspaceId:string;userId:string}){
-  const [on]=usePerformanceSetting(userId),[usage,setUsage]=useState<Usage|null>(null);
+  const [on,setOn]=usePerformanceSetting(userId);
+  return on?<MeterGuard onBreak={()=>setOn(false)}><LiveMeter workspaceId={workspaceId}/></MeterGuard>:null;
+}
+function LiveMeter({workspaceId}:{workspaceId:string}){
+  const [usage,setUsage]=useState<Usage|null>(null),host=useSyncExternalStore(subscribeSlot,()=>slot,()=>null);
   useEffect(()=>{
-    if(!on){setUsage(null);return;}
     let alive=true,timer:ReturnType<typeof setTimeout>|undefined;
     const read=async()=>{
       if(document.visibilityState==="visible"){
@@ -73,10 +86,8 @@ export function PerformanceMeter({workspaceId,userId}:{workspaceId:string;userId
     };
     void read();
     return()=>{alive=false;clearTimeout(timer);};
-  },[on,workspaceId]);
-  if(!on)return null;
+  },[workspaceId]);
   const view=usageView(usage);
-  const host=useSyncExternalStore(subscribeSlot,()=>slot,()=>null);
   const meter=<UsageMeter summary={view.summary} warn={view.warn} sections={view.sections}
     note="Peaks of the whole computer while each workflow ran here, other programs included."/>;
   return createPortal(host?meter:<div className="ds-usage-dock">{meter}</div>,host??document.body);

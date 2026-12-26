@@ -6,6 +6,7 @@ import {disposeSceneObject,loadGlbBytes,parseGlbScene} from "./glb-loader";
 import {focalToVerticalFov,orbitDistanceForSphere,orthoHalfExtents,type OrbitProjection} from "./orbit-render";
 import type {OrbitCameraState} from "./OrbitPreview";
 import {orbitPosition} from "./true-angles";
+import {waitForCanvasIdle} from "../ds/canvas-motion";
 
 const SNAP_SIZE=448;
 const SNAP_QUALITY=0.88;
@@ -188,11 +189,14 @@ export function getGlbSnapshot(url:string,cam?:OrbitCameraState,bg=DEFAULT_BG):P
 
     const prev=tail;
     const renderJob=prev.then(async()=>{
+      await waitForCanvasIdle();
       await new Promise<void>(r=>typeof requestAnimationFrame==="function"?requestAnimationFrame(()=>r()):setTimeout(r,0));
       const again=await readIdbThumb(key);
       if(again)return again;
       const buf=await loadGlbBytes(url);
+      await waitForCanvasIdle();
       const gltf=await parseGlbScene(buf);
+      await waitForCanvasIdle();
       const subject=gltf.scene;
       if(idle)clearTimeout(idle);
       try{

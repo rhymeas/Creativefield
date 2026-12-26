@@ -22,7 +22,7 @@ const final = (message: string, status: number): DownloadError => Object.assign(
 /** The error for an answer that brought no file. 408, 429 and 5xx may try again; every other answer is final. */
 export function answerError(response: Response): DownloadError {
   const {status} = response;
-  if (status === 401 || status === 403) return final("This model needs a Hugging Face sign-in. Set HF_TOKEN, then try again.", status);
+  if (status === 401 || status === 403) return final("This model needs your free Hugging Face permission.", status);
   if (status === 404 || status === 410) return final("This file is no longer at its download address. Update CreativeField, then try again.", status);
   if (status === 408 || status === 429 || status >= 500) return Object.assign(new Error(`The download answered ${status}.`), {status, retryAfterMs: retryAfterMs(response.headers.get("retry-after"))});
   return final(`The download answered ${status}.`, status);

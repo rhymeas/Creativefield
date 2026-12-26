@@ -5,7 +5,7 @@
 import {useEffect,useMemo,useRef,useState,type ReactNode} from "react";
 import {Maximize2,Timer} from "lucide-react";
 import {Button,Collapsible,GenerateButton,Meta,Notice,ParamButton,Params,PromptField,SegmentedTabs,UploadSlot} from "../ds";
-import {assetUrl,composerAssets,workspacePath,type Asset,type Call,type Project,type Workspace} from "./api";
+import {assetUrl,composerAssets,uploadAsset,workspacePath,type Asset,type Call,type Project,type Workspace} from "./api";
 import {TeamMediaInput} from "./TeamMediaInput";
 import {routeSwap,type SwapRoute} from "./intent/swap-route";
 import {referenceFromClip,swapStep,type SwapPicks} from "./swap-flow";
@@ -39,8 +39,7 @@ export function SwapPanel({workspace,project,call,canEdit,picks,onChanged,top}:{
     void call<{estimate:{seconds:number}|null}>(workspacePath(workspace.id,`run-estimate?${q}`)).then(body=>{if(current)setUsual(body.estimate?aboutTime(body.estimate.seconds):undefined);},()=>{});
     return()=>{current=false;};},[pick?.manifest.id,seconds,workspace.id]);
   async function upload(file:File,kind:"image"|"video"){
-    const form=new FormData();form.append("file",file);
-    const asset=await call<Asset>(workspacePath(workspace.id,`assets?projectId=${encodeURIComponent(project.id)}&kind=${kind}`),"POST",form);
+    const asset=await uploadAsset(call,workspace.id,project.id,file,{kind});
     setAssets(old=>[asset,...old.filter(item=>item.id!==asset.id)]);onChanged();return asset.id;
   }
   /* One attempt at a time: a second press while one runs does nothing (state updates arrive a tick later). */

@@ -1,0 +1,295 @@
+{
+  "schemaVersion": 2,
+  "id": "ideogram46-restore",
+  "version": "0.1.0",
+  "title": "Mayradai Restore",
+  "category": "image",
+  "tasks": [
+    "image.upscale"
+  ],
+  "manualUpscale": {
+    "minSide": 512,
+    "restoration": true
+  },
+  "description": "Restore a picture from any model with Ideogram 4.6. May redraw faces, textures and lettering. Review the non-commercial license before use.",
+  "inputs": [
+    {
+      "id": "source_image",
+      "label": "Picture",
+      "type": "image",
+      "required": true,
+      "binding": {
+        "node": "load",
+        "field": "image"
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "id": "image",
+      "label": "Enlarged picture",
+      "type": "image",
+      "required": true
+    }
+  ],
+  "controls": [
+    {
+      "id": "megapixels",
+      "label": "Size",
+      "type": "select",
+      "options": [
+        1,
+        2,
+        4,
+        6,
+        8,
+        12,
+        16
+      ],
+      "default": 4,
+      "sizeChoice": true,
+      "binding": {
+        "node": "3",
+        "field": "megapixels"
+      }
+    },
+    {
+      "id": "keep_size",
+      "label": "Keep input dimensions",
+      "type": "boolean",
+      "default": false,
+      "binding": {
+        "node": "target",
+        "field": "switch"
+      }
+    },
+    {
+      "id": "seed",
+      "label": "Seed",
+      "type": "integer",
+      "min": 0,
+      "max": 2147483647,
+      "default": 42,
+      "binding": {
+        "node": "noise",
+        "field": "noise_seed"
+      }
+    }
+  ],
+  "presets": [],
+  "routes": [
+    {
+      "id": "local",
+      "execution": "local_comfy",
+      "provider": "comfy-local",
+      "upstreamProviders": [],
+      "implementation": "implemented",
+      "workflowId": "ideogram46-restore",
+      "requirements": [
+        {
+          "id": "node:EmptyLatentImage",
+          "kind": "node",
+          "name": "EmptyLatentImage",
+          "instructions": "Use a ComfyUI version with EmptyLatentImage."
+        },
+        {
+          "id": "node:ImageScaleToTotalPixels",
+          "kind": "node",
+          "name": "ImageScaleToTotalPixels",
+          "instructions": "Use a ComfyUI version with ImageScaleToTotalPixels."
+        },
+        {
+          "id": "node:GetImageSize",
+          "kind": "node",
+          "name": "GetImageSize",
+          "instructions": "Use a ComfyUI version with GetImageSize."
+        },
+        {
+          "id": "node:VAELoader",
+          "kind": "node",
+          "name": "VAELoader",
+          "instructions": "Use a ComfyUI version with VAELoader."
+        },
+        {
+          "id": "node:VAEDecode",
+          "kind": "node",
+          "name": "VAEDecode",
+          "instructions": "Use a ComfyUI version with VAEDecode."
+        },
+        {
+          "id": "node:Ideogram4Scheduler",
+          "kind": "node",
+          "name": "Ideogram4Scheduler",
+          "instructions": "Use a ComfyUI version with Ideogram4Scheduler."
+        },
+        {
+          "id": "node:CLIPTextEncode",
+          "kind": "node",
+          "name": "CLIPTextEncode",
+          "instructions": "Use a ComfyUI version with CLIPTextEncode."
+        },
+        {
+          "id": "node:SamplerCustomAdvanced",
+          "kind": "node",
+          "name": "SamplerCustomAdvanced",
+          "instructions": "Use a ComfyUI version with SamplerCustomAdvanced."
+        },
+        {
+          "id": "node:BasicGuider",
+          "kind": "node",
+          "name": "BasicGuider",
+          "instructions": "Use a ComfyUI version with BasicGuider."
+        },
+        {
+          "id": "node:LoraLoaderModelOnly",
+          "kind": "node",
+          "name": "LoraLoaderModelOnly",
+          "instructions": "Use a ComfyUI version with LoraLoaderModelOnly."
+        },
+        {
+          "id": "node:KSamplerSelect",
+          "kind": "node",
+          "name": "KSamplerSelect",
+          "instructions": "Use a ComfyUI version with KSamplerSelect."
+        },
+        {
+          "id": "node:UNETLoader",
+          "kind": "node",
+          "name": "UNETLoader",
+          "instructions": "Use a ComfyUI version with UNETLoader."
+        },
+        {
+          "id": "node:RandomNoise",
+          "kind": "node",
+          "name": "RandomNoise",
+          "instructions": "Use a ComfyUI version with RandomNoise."
+        },
+        {
+          "id": "node:LoadImage",
+          "kind": "node",
+          "name": "LoadImage",
+          "instructions": "Use a ComfyUI version with LoadImage."
+        },
+        {
+          "id": "node:ResizeImageMaskNode",
+          "kind": "node",
+          "name": "ResizeImageMaskNode",
+          "instructions": "Use a ComfyUI version with ResizeImageMaskNode."
+        },
+        {
+          "id": "node:ReferenceMultiLatent",
+          "kind": "node",
+          "name": "ReferenceMultiLatent",
+          "instructions": "Use a ComfyUI version with ReferenceMultiLatent."
+        },
+        {
+          "id": "node:CLIPLoader",
+          "kind": "node",
+          "name": "CLIPLoader",
+          "instructions": "Use a ComfyUI version with CLIPLoader."
+        },
+        {
+          "id": "node:SaveImage",
+          "kind": "node",
+          "name": "SaveImage",
+          "instructions": "Use a ComfyUI version with SaveImage."
+        },
+        {
+          "id": "node:ComfySwitchNode",
+          "kind": "node",
+          "name": "ComfySwitchNode",
+          "instructions": "Use a ComfyUI version with ComfySwitchNode."
+        },
+        {
+          "id": "node:ImageScale",
+          "kind": "node",
+          "name": "ImageScale",
+          "instructions": "Use a ComfyUI version with ImageScale."
+        },
+        {
+          "id": "model:ideogram46-int8",
+          "kind": "model",
+          "name": "ideogram_4.6_int8_convrot.safetensors",
+          "location": "diffusion_models",
+          "bytes": 9588217306,
+          "source": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy/resolve/main/diffusion_models/ideogram_4.6_int8_convrot.safetensors",
+          "sourceRevision": "d93b2476272e07ca999f8931ed950b7d8691c2ac",
+          "instructions": "Install ideogram_4.6_int8_convrot.safetensors into ComfyUI models/diffusion_models.",
+          "version": "sha256:065b12b2ccd96cf7a79a89d8bb8bd932e7fd756b24ed249c980d1a712042d5af"
+        },
+        {
+          "id": "model:qwen3vl-8b-int8",
+          "kind": "model",
+          "name": "qwen3vl_8b_int8_convrot.safetensors",
+          "location": "text_encoders",
+          "bytes": 9350798360,
+          "source": "https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+          "sourceRevision": "d93b2476272e07ca999f8931ed950b7d8691c2ac",
+          "instructions": "Install qwen3vl_8b_int8_convrot.safetensors into ComfyUI models/text_encoders.",
+          "version": "sha256:8bfd0f6e12abf2d2d697ecc888e5e90b0d6741d6708f05799f53afa560452e8f"
+        },
+        {
+          "id": "model:flux2-vae",
+          "kind": "model",
+          "name": "flux2-vae.safetensors",
+          "location": "vae",
+          "bytes": 336211292,
+          "source": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/vae/flux2-vae.safetensors",
+          "sourceRevision": "d93b2476272e07ca999f8931ed950b7d8691c2ac",
+          "instructions": "Install flux2-vae.safetensors into ComfyUI models/vae.",
+          "version": "sha256:868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3"
+        },
+        {
+          "id": "model:mayradai",
+          "kind": "model",
+          "name": "ID4.6_Up_lora.safetensors",
+          "location": "loras",
+          "version": "sha256:ef9eb42d86ed5645d36a48113b1fa91ad2be775d247617a22453541e9eb9e374",
+          "source": "https://huggingface.co/Mayradai/ID4.6_Upscale_lora/resolve/77b2282c12e0a1102a1b9784c17119142e34b9a1/ID4.6_Up_lora.safetensors",
+          "instructions": "Install the Mayradai restoration LoRA for Ideogram 4.6."
+        }
+      ],
+      "evidence": [
+        "Reference image at 1 MP, fixed RSTRX instruction, strength 1, Euler 12. No Magic Prompt or Snapback.",
+        "The local comparison used the INT8 ConvRot model and encoder at 4 and 16 MP."
+      ]
+    }
+  ],
+  "coverage": {
+    "local": "implemented",
+    "hosted": "planned"
+  },
+  "licenses": {
+    "software": "ComfyUI core under GPL-3.0. Workflow adapted from Mayradai.",
+    "weights": [
+      {
+        "name": "Ideogram 4.6 Restore with Mayradai ID4.6 Upscale LoRA",
+        "license": "Ideogram 4.6 Non-Commercial",
+        "source": "https://huggingface.co/Mayradai/ID4.6_Upscale_lora"
+      },
+      {
+        "name": "Ideogram 4.6 dev INT8 ConvRot, Qwen3-VL encoder and Flux2 VAE",
+        "license": "Ideogram 4.6 Non-Commercial license (model_licenses/LICENSE-IDEOGRAM-4-6-NON-COMMERCIAL): non-commercial use, commercial use only under US$1M total annual revenue; offering the model as an API or hosting service is not covered. Also governs use of generated images. Qwen3-VL 8B (Comfy-Org/Qwen3-VL): Apache-2.0.",
+        "source": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy"
+      }
+    ]
+  },
+  "sources": [
+    {
+      "url": "https://huggingface.co/Mayradai/ID4.6_Upscale_lora/blob/77b2282c12e0a1102a1b9784c17119142e34b9a1/workflow_ideogram46_restore_4mp.json",
+      "observedAt": "2026-12-21",
+      "kind": "implementation"
+    }
+  ],
+  "credit": {
+    "name": "Mayradai",
+    "url": "https://huggingface.co/Mayradai/ID4.6_Upscale_lora",
+    "what": "ID4.6 Upscale LoRA",
+    "license": "Ideogram 4.6 Non-Commercial",
+    "usage": "Restores images from any model in a separate Ideogram pass. Faces and text may change."
+  },
+  "tickets": [],
+  "audioPolicies": [
+    "mute"
+  ]
+}

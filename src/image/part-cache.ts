@@ -3,7 +3,8 @@ import type { PartMap } from "./part-map";
 
 const MEM_CAP = 16;
 const IDB_CAP = 32;
-const DB_NAME = "cf-part-maps-v2";
+/* v3 (2026-12-14): the part finder keeps holes that show the surroundings open; maps kept before are read again. */
+const DB_NAME = "cf-part-maps-v3";
 const STORE_NAME = "maps";
 
 const memory = new Map<string, PartMap>();
@@ -81,7 +82,9 @@ export async function loadPartMap(key: string): Promise<PartMap | undefined> {
 }
 
 export async function savePartMap(key: string, map: PartMap): Promise<void> {
-  if (!key || !map.count) return;
+  // Photo layers are regenerated from the actual pixels. Persisting just
+  // their coarse bits would lose the original alpha and poison the SAM cache.
+  if (!key || !map.count || map.photo) return;
   const stripped: PartMap = { size: map.size, bits: map.bits, count: map.count, areas: map.areas };
   touchMemory(key, stripped);
   const db = await openDb();

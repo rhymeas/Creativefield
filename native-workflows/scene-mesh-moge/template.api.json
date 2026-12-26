@@ -73,7 +73,7 @@
   "6": {
     "class_type": "LoadMoGeModel",
     "inputs": {
-      "model_name": "moge_2_vitl_normal_fp16.safetensors"
+      "model_name": "moge_3_vitg_fp16.safetensors"
     },
     "_meta": {
       "title": "MoGe model (checkpoint)"

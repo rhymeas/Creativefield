@@ -84,5 +84,15 @@
 /* Mini references above FotoField's free input (the same Thumbs as the Modify card). */
 .cf-command-references { display: flex; gap: var(--gap-inline); }
 .cf-command-references > * { width: 44px; }
-/* The material library over the picture (MaterialShelf): bottom left, above the picture. */
-.cf-editor-materials { position: absolute; left: var(--space-4); bottom: var(--space-4); z-index: 3; max-width: 60%; }
+/* Keep every edge of the picture available for part selection and drops. */
+.cf-editor .ds-canvas__body > .cf-editor-materials {
+  flex: none;
+  align-self: flex-start;
+  margin-top: var(--space-2);
+}
+@media (max-width: 1000px) {
+  .cf-editor .ds-canvas__body > .cf-editor-materials {
+    align-self: flex-end;
+    max-width: 66%;
+  }
+}

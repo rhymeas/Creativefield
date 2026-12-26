@@ -1,3 +1,4 @@
+import {mappedReferences} from "../team/prompt-reference";
 import type {ApiGraph} from "../workflow/build";
 import type {Port} from "./types";
 
@@ -6,17 +7,12 @@ import type {Port} from "./types";
  * skipped, so the pictures after it move up. The prompt is written against the editor's stable slots
  * (@Image n, or <Picture n> typed by hand, where n is the nth image input), so translate each mention of an
  * attached picture to its packed position. Mentions of empty slots stay as typed.
- * Note: src/team/prompt-reference.ts has a similar promptSlotsToPictures for the video composer (uncommitted
- * at the time of writing); merge the two once it lands.
  */
 export function packH3PictureMentions(prompt:string,imagePorts:readonly Port[],inputs:Record<string,string>):string {
   const positions=new Map<number,number>();
   let next=1;
   imagePorts.forEach((port,index)=>{if(inputs[port.id])positions.set(index+1,next++);});
-  return prompt.replace(/(?<![A-Za-z0-9_])(?:@Image\s*|@)(\d{1,2})\b|<Picture\s+(\d{1,2})>/gi,(match,mention:string|undefined,picture:string|undefined)=>{
-    const position=positions.get(Number(mention??picture));
-    return position===undefined?match:`<Picture ${position}>`;
-  });
+  return mappedReferences(prompt,positions,"h3",true);
 }
 
 /** The format choice that keeps Picture 1's proportions instead of a fixed aspect ratio. */

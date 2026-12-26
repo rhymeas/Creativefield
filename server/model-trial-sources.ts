@@ -7,6 +7,8 @@ import path from "node:path";
 import type {CapabilityManifestV2} from "../src/capabilities/types";
 import type {ObjectInfo, UiWorkflow} from "../src/workflow/ui-to-api";
 import {TEMPLATE_ROOT} from "./comfy-templates";
+import {answerError} from "./download-retry";
+import {hubHeaders} from "./hf-access";
 import {FOLDER_FALLBACK} from "./model-install";
 import {checkCandidate, indexEntries, isHuggingFaceUrl, templateModels, type TemplateIndexEntry, type TemplateModel} from "./template-models";
 import {previewWorkflowImport, type WorkflowImportPreview} from "./workflow-import";
@@ -178,10 +180,8 @@ export async function templateModelLinks(origin: string): Promise<Map<string, Te
 /** The size of one Hugging Face file without downloading it: the hub answers HEAD with X-Linked-Size. */
 export async function remoteSize(url: string, signal: AbortSignal): Promise<number> {
   if (!isHuggingFaceUrl(url)) throw new Error("Only files on huggingface.co are downloaded.");
-  const headers: Record<string, string> = {"user-agent": "CreativeField"};
-  if (process.env.HF_TOKEN) headers.authorization = `Bearer ${process.env.HF_TOKEN}`;
-  const first = await fetch(url, {method: "HEAD", redirect: "manual", headers, signal});
-  if (first.status === 401 || first.status === 403) throw new Error("This model needs a Hugging Face sign-in. Set HF_TOKEN, then try again.");
+  const first = await fetch(url, {method: "HEAD", redirect: "manual", headers: hubHeaders(url), signal});
+  if (first.status === 401 || first.status === 403) throw answerError(first);
   const linked = Number(first.headers.get("x-linked-size"));
   if (linked > 0) return linked;
   if (first.ok) { const length = Number(first.headers.get("content-length")); if (length > 0) return length; }

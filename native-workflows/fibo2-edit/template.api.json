@@ -320,5 +320,16 @@
     "_meta": {
       "title": "Keep what the edit did not change (core snapback, as the Ideogram edit route)"
     }
+  },
+  "80": {
+    "class_type": "ResolutionSelector",
+    "inputs": {
+      "aspect_ratio": "1:1 (Square)",
+      "megapixels": 1,
+      "multiple": 16
+    },
+    "_meta": {
+      "title": "Format, used when a Format other than the picture's own is picked (edit-size.ts applyEditAspect)"
+    }
   }
 }

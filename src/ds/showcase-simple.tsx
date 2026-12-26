@@ -10,7 +10,7 @@ const STILL="/examples/landing/jump.webp";
 
 export function SimpleModeDemos({Section}:{Section:SectionFrame}){
   return <>
-    <Section title="Simple mode chat (rule 80): ThreadLayout, ItemList compact, ThreadView, ThreadTurn"><div className="ds-thread-demo"><ChatDemo/></div></Section>
+    <Section title="Simple mode chat (rule 80): ThreadLayout, ItemList compact, ThreadView, ThreadTurn · project list above the chat on phones"><div className="ds-thread-demo"><ChatDemo/></div></Section>
     <Section title="Simple mode, new chat: Hero question above the free input"><div className="ds-thread-demo"><ThreadView label="New chat" input={<DemoInput/>}
       empty={<Hero title="What do you want to make?" text="Describe a scene, a character, a mood or a style."/>}/></div></Section>
     {/* A top-bar part kept here so Showcase.tsx does not grow. */}

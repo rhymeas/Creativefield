@@ -4,8 +4,7 @@ export { PillMenu } from "./PillMenu";
 import {ProblemContext} from "./problem-bar";
 import {EXAMPLE_DRAG,readExampleFile} from "./example-media";
 import { isTopmostModal,useModalFocus } from "./useModalFocus";
-import {useNearScreen} from "./use-near-screen";
-import {useReducedMotion} from "./preview-motion";
+import {useReducedMotion} from "./preview-motion";import {LazyVideo} from "./LazyVideo";export {LazyVideo};
 export {useReducedMotion, useStillPreviews} from "./preview-motion";
 export {RotatingVideo} from "./RotatingVideo";
 import { adjacentMedia,MediaSequence,MediaSequenceContext,type MediaDirection } from "./MediaSequence";
@@ -14,7 +13,7 @@ import {MediaPlaceButton,MediaQuickTools,MediaToolbar,MediaToolChooser,type Medi
 import {linkMediaPlayback} from "./linked-playback";
 import {useMasonry} from "./masonry";
 import {VIEWER_FIT,panViewer,wheelZoomFactor,zoomViewer,type ViewerTransform} from "./viewer-zoom";
-import {CROP_RATIOS,dragCrop,fitCrop,ratioOf,type CropRatio} from "./crop-ratio";
+import {CROP_RATIOS,dragCrop,fitCrop,ratioOf,type CropRatio} from "./crop-ratio"; import {barClicker} from "./media-card-open";
 import "./media-input-paste.css";
 import {
   Children,
@@ -386,37 +385,6 @@ export function AmbientReel({ src, className }: { src?: string; className?: stri
   );
 }
 
-/**
- * A video in a feed, tile or thumbnail (rule 68): nothing loads until it is near the screen, a looping
- * preview plays only while it is visible, and reduced motion keeps it still. With `controls` it loads
- * its first frame near the screen and waits for the viewer to press play.
- */
-export function LazyVideo({ src, poster, label, controls, autoPlay = true, className, draggable }: { src: string; poster?: string; label?: string; controls?: boolean; autoPlay?: boolean; className?: string; draggable?: boolean }) {
-  const video = useRef<HTMLVideoElement>(null);
-  const reduced = useReducedMotion();
-  const near = useNearScreen(video);
-  useEffect(() => {
-    const el = video.current;
-    if (!el || typeof IntersectionObserver === "undefined" || controls || reduced || !autoPlay) return;
-    const player = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) void el.play().catch(() => {});
-      else el.pause();
-    }, { threshold: 0.1 });
-    player.observe(el);
-    return () => player.disconnect();
-  }, [controls, reduced, src, autoPlay]);
-  // The player may have seen the tile before its source arrived; start it once the source is there.
-  useEffect(() => {
-    const el = video.current;
-    if (!near || !el || controls || reduced || !autoPlay) return;
-    const r = el.getBoundingClientRect();
-    if (r.bottom > 0 && r.top < innerHeight) void el.play().catch(() => {});
-  }, [near, controls, reduced, autoPlay]);
-  // A still tile shows its first frame, not black (Safari paints nothing for preload="metadata" alone).
-  const shown = near ? (poster || src.includes("#") ? src : `${src}#t=0.1`) : undefined;
-  return <video ref={video} className={className} src={shown} data-preview-src={src} poster={poster} muted={!controls} loop={!controls} controls={controls} playsInline preload={near ? "metadata" : "none"} draggable={draggable} aria-label={label} aria-hidden={label ? undefined : true} />;
-}
-
 /* ── Panel ──────────────────────────────────────────────────── */
 
 export function Panel({ header, children, footer, video, card }: { header?: ReactNode; children: ReactNode; footer?: ReactNode; video?: string; /** A framed card on the surface panel colour (the 3D tools' reference panel). */ card?: boolean }) {
@@ -495,14 +463,7 @@ export function acceptsFile(accept: string, file: { type: string; name: string }
   );
 }
 
-/** The first file on the clipboard, named so it can be told apart in the Library. */
-export function clipboardFile(data: DataTransfer | null): File | null {
-  const raw = data ? Array.from(data.files)[0] ?? Array.from(data.items).find((i) => i.kind === "file")?.getAsFile() ?? null : null;
-  if (!raw) return null;
-  if (raw.name && raw.name !== "image.png") return raw;
-  const ext = raw.type.split("/")[1]?.replace("jpeg", "jpg") || "bin";
-  return new File([raw], `pasted-${new Date().toISOString().replace(/[:.]/g, "-")}.${ext}`, { type: raw.type });
-}
+export {clipboardFile,clipboardFiles} from "./clipboard-files";
 
 const isTextField = (el: EventTarget | null) => {
   const t = el as HTMLElement | null;
@@ -530,7 +491,11 @@ function usePasteTarget(accept: string, disabled: boolean, onFile: (f: File) => 
   useEffect(() => {
     const target: PasteTarget = {
       get accept() { return latest.current.accept; },
-      disabled: () => latest.current.disabled,
+      disabled: () => {
+        if (latest.current.disabled) return true;
+        const el = filledRef?.current ?? ref.current;
+        return !el || !el.isConnected || !!el.closest("[hidden]");
+      },
       focused: () => !!(filledRef?.current ?? ref.current)?.contains(document.activeElement),
       hovered: () => hovered.current,
       onFile: (f) => latest.current.onFile(f),
@@ -1260,11 +1225,11 @@ export function LinkButton({ variant = "secondary", ...rest }: AnchorHTMLAttribu
 }
 
 /* MediaCard: one stored file in a grid (shared assets). Preview, name, facts, actions. */
-export function MediaCard({ media, title, meta, actions, tag, info, details, detailsTitle, quiet, onView, viewLabel = "View media", dragAsset, onRemove, removeLabel = "Remove", onRecreate, onRename }: { /** Double-click the title to rename it in place (rule 84). */ onRename?: (title: string) => void; /** Opens the tool this was made in with the same inputs and settings: the hover button bottom right. */ onRecreate?: () => void; /** A small round X on the card's top-right corner (rule 65). */ onRemove?: () => void; removeLabel?: string; /** Makes the card draggable onto any upload slot or reference tray. */ dragAsset?: { id: string; url: string; contentType?: string }; media: ReactNode; title?: ReactNode; meta?: ReactNode; actions?: ReactNode; /** Small quiet tag top left, the same as a result tile's mode label. */ tag?: ReactNode; info?: ReactNode; /** What the (i) opens: the full details (default: info), titled `detailsTitle`. */ details?: ReactNode; detailsTitle?: string; quiet?: boolean; onView?: () => void; viewLabel?: string }) {
-  const preview=useSurfacePreview({onRecreate});
+export function MediaCard({ media, title, meta, actions, tag, info, details, detailsTitle, quiet, onView, viewLabel = "View media", dragAsset, onRemove, removeLabel = "Remove", onRecreate, onRename, whole }: { /** Double-click the title to rename it in place (rule 84). */ onRename?: (title: string) => void; /** The whole card opens onView: the title bar too, not just the media (board cards). A click on a renamable name waits out the double-click (rule 84). */ whole?: boolean; /** Opens the tool this was made in with the same inputs and settings: the hover button bottom right. */ onRecreate?: () => void; /** A small round X on the card's top-right corner (rule 65). */ onRemove?: () => void; removeLabel?: string; /** Makes the card draggable onto any upload slot or reference tray. */ dragAsset?: { id: string; url: string; contentType?: string }; media: ReactNode; title?: ReactNode; meta?: ReactNode; actions?: ReactNode; /** Small quiet tag top left, the same as a result tile's mode label. */ tag?: ReactNode; info?: ReactNode; /** What the (i) opens: the full details (default: info), titled `detailsTitle`. */ details?: ReactNode; detailsTitle?: string; quiet?: boolean; onView?: () => void; viewLabel?: string }) {
+  const preview=useSurfacePreview({onRecreate}),[barClick]=useState(barClicker); const openFromBar=whole&&onView?(event:{target:EventTarget;detail:number})=>barClick(event,onView):undefined;
   const mediaKind=isValidElement(media)&&typeof media.type==="string"?(media.type==="img"?"image":media.type):undefined;
   return (
-    <article className={cx("ds-mediacard", quiet && "ds-mediacard--quiet")} draggable={!!dragAsset} onDragStart={dragAsset ? (e) => setAssetDrag(e, dragAsset.id, dragAsset.url, dragAsset.contentType??(mediaKind?`${mediaKind}/*`:undefined)) : undefined}>
+    <article className={cx("ds-mediacard", quiet && "ds-mediacard--quiet", whole && onView && "ds-mediacard--whole")} draggable={!!dragAsset} onDragStart={dragAsset ? (e) => setAssetDrag(e, dragAsset.id, dragAsset.url, dragAsset.contentType??(mediaKind?`${mediaKind}/*`:undefined)) : undefined}>
       <div className="ds-mediacard__media" ref={preview.ref}>
         {isValidElement(media)&&media.type==="audio"?media:<button type="button" className="ds-mediacard__view" aria-label={viewLabel} onClick={onView??preview.open}>{media}</button>}
         {tag&&<span className="ds-media__mode">{tag}</span>}
@@ -1273,7 +1238,7 @@ export function MediaCard({ media, title, meta, actions, tag, info, details, det
         {onRecreate && <Button variant="brand" className="ds-media__recreate" onClick={onRecreate}><Repeat size={14} />Recreate</Button>}
       </div>
       {!quiet && (title || meta) && (
-        <div className="ds-mediacard__body">
+        <div className="ds-mediacard__body" onClick={openFromBar}>
           {title && <span className="ds-mediacard__title" title={typeof title === "string" ? title : undefined}>{onRename && typeof title === "string" ? <RenameText value={title} label={`Rename ${title}`} onRename={onRename}/> : title}</span>}
           {meta}
         </div>
@@ -3265,6 +3230,7 @@ export function DensityControl() {
 
 import {AnnotationEditor} from "./AnnotationEditor";
 import type {ImageAnnotation} from "../image/annotations";
+import {clipboardFile} from "./clipboard-files";
 /** `returnKey`: the slot that opened the edit; the edited picture comes back into that slot. */
 export type MediaEditSource={src:string;name:string;mediaType:"image"|"video";intent:"edit"|"modify"|"annotate";annotations?:ImageAnnotation[];returnKey?:string};
 type CropResult={src:string;name:string};
@@ -3273,7 +3239,7 @@ type SaveCrop=(file:File)=>Promise<CropResult|void>|CropResult|void;
 export type MediaToolChoice={id:string;label:string;note?:string;icon?:ReactNode;run:()=>Promise<void>|void};
 /** What the app can do with one picture or clip. A button is drawn only for what is present (rule 26). */
 export type MediaGenerationInfo={/** Absent for a file no run made: its origin is the mode. */model?:string;prompt?:string;facts?:Array<{label:string;value:string}>;inputs?:Array<{src:string;label:string;video?:boolean}>;date?:string;mode?:string;recreate?:()=>Promise<void>|void};
-export type MediaToolSet={animate?:()=>Promise<void>|void;openIn?:MediaToolChoice[];reference?:MediaToolChoice[];upscale?:()=>Promise<void>|void;downloadHref?:string;generation?:()=>Promise<MediaGenerationInfo|undefined>;/** Where the piece sits (its board or chat), to jump there. */place?:()=>Promise<{kind:"board"|"chat";label:string;run:()=>void}|undefined>};
+export type MediaToolSet={animate?:()=>Promise<void>|void;openIn?:MediaToolChoice[];reference?:MediaToolChoice[];upscale?:()=>Promise<void>|void;upscaleChoices?:()=>Promise<MediaToolChoice[]>;downloadHref?:string;generation?:()=>Promise<MediaGenerationInfo|undefined>;/** Where the piece sits (its board or chat), to jump there. */place?:()=>Promise<{kind:"board"|"chat";label:string;run:()=>void}|undefined>};
 type MediaToolMedia={src:string;name:string;mediaType:"image"|"video";/** The chat the media sits in: runs started from it are filed there. */threadId?:string};
 const mediaEditContext=createContext<{onEdit?:(source:MediaEditSource)=>Promise<void>|void;saveCrop?:SaveCrop;canAnnotate?:boolean;tools?:(media:MediaToolMedia)=>MediaToolSet|undefined}>({});
 export function MediaEditProvider({children,onEdit,saveCrop,canAnnotate=false,tools}:{children:ReactNode;onEdit?:(source:MediaEditSource)=>Promise<void>|void;saveCrop?:SaveCrop;canAnnotate?:boolean;tools?:(media:MediaToolMedia)=>MediaToolSet|undefined}){
@@ -3482,7 +3448,7 @@ export function MediaViewer({ open, src, name, onClose, actions, onActivate, med
         </div>}
         <div className="ds-viewer__actions">
           {crop?<><SegmentedTabs quiet label="Crop shape" value={ratio} items={CROP_RATIOS.map(id=>({id,label:id}))} onChange={shapeCrop}/><Button variant="primary" disabled={busy||!crop.w||!crop.h} onClick={()=>void applyCrop()}>Apply crop</Button><Button disabled={busy} onClick={()=>setCrop(null)}>Cancel crop</Button></>:<>
-          {mediaType==="image"&&<MediaQuickTools busy={busy} canAnnotate={!!editor.onEdit&&!!editor.canAnnotate} onStart={quick} onModify={editor.onEdit?()=>void edit("modify"):undefined}/>}
+          {mediaType==="image"&&<MediaQuickTools busy={busy||deleting} onOpenIn={tools?.openIn?.length?()=>setChooser("openIn"):undefined} canAnnotate={!!editor.onEdit&&!!editor.canAnnotate} onStart={quick} onModify={editor.onEdit?()=>void edit("modify"):undefined}/>}
           {/* Where the piece sits ("Open in Canvas · Board"), up here beside Close (user 2026-12-07; it replaced the safe-zone Guides). */}
           <MediaPlaceButton tools={tools} src={current.src} onRun={run=>void go(run)}/>
           {compare&&<Button aria-pressed={showCompare} onClick={()=>setShowCompare(value=>!value)}><ArrowLeftRight size={14}/>Compare</Button>}
@@ -3502,7 +3468,7 @@ export function MediaViewer({ open, src, name, onClose, actions, onActivate, med
         <div className="ds-viewer__info" onMouseDown={event=>{if(event.target===event.currentTarget)onClose();}}>{info??(generationInfo?<MediaViewerInfo {...generationInfo}/>:<MediaViewerInfo facts={[{label:"Name",value:current.name}]}/>)}</div>
         <div className="ds-viewer__tools">
           <MediaToolbar tools={tools} mediaType={mediaType} src={current.src} name={current.name} busy={busy||deleting} recreate={generationInfo?.recreate??onRecreate}
-            placeElsewhere onEdit={editor.onEdit?()=>void edit("edit"):undefined} onRun={run=>void go(run)} onChoose={setChooser} onDelete={onDelete?()=>setRemoving(true):undefined}/>
+            placeElsewhere openInElsewhere={mediaType==="image"&&!crop} onEdit={editor.onEdit?()=>void edit("edit"):undefined} onRun={run=>void go(run)} onChoose={setChooser} onDelete={onDelete?()=>setRemoving(true):undefined}/>
         </div>
       </aside>
       <MediaToolChooser tools={tools} which={chooser} onRun={run=>void go(run)} onClose={()=>setChooser(null)}/>

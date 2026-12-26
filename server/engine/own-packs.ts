@@ -30,7 +30,7 @@ export const STAMP_FILE = ".creativefield-pack.json";
 /** `requirements`: the hash of the requirements.txt installed into this ComfyUI's Python, set only after that install
     succeeded (noteRequirementsInstalled). A copy placed where no Python was known keeps the older hash, so the next
     Install still installs them (seen 2026-12-13: an app-start update marked bitsandbytes as installed; it was not). */
-type Stamp = {pack: string; source: string; sha256: string; requirements?: string};
+export type Stamp = {pack: string; source: string; sha256: string; requirements?: string};
 
 /** The app's own folder (scripts/ lives there in a checkout and in the installed app). */
 export const appRoot = () => fileURLToPath(new URL("../../", import.meta.url));
@@ -46,7 +46,7 @@ export const ownPackProviding = (nodeClass: string, packs = ownPacks()) => packs
 /** The own pack that registers this model folder (sams, inpaint), if any. */
 export const ownPackFolder = (folder: string, packs = ownPacks()) => packs.find(pack => pack.folders?.includes(folder));
 
-const SKIP = (name: string) => name === "__pycache__" || name === "acceptance" || name.endsWith(".pyc") || /^test_.*\.py$/.test(name) || name === STAMP_FILE;
+export const SKIP = (name: string) => name === "__pycache__" || name === "acceptance" || name.endsWith(".pyc") || /^test_.*\.py$/.test(name) || name === STAMP_FILE;
 
 /** The files a pack ships, relative and sorted ("/" separated). */
 export function packFiles(source: string): string[] {
@@ -74,8 +74,8 @@ export function packHash(source: string): string {
   return hash.digest("hex");
 }
 
-const requirementsText = (folder: string) => { try { return readFileSync(path.join(folder, "requirements.txt"), "utf8").replace(/\r\n/g, "\n").trim(); } catch { return undefined; } };
-const textHash = (text: string) => createHash("sha256").update(text).digest("hex");
+export const requirementsText = (folder: string) => { try { return readFileSync(path.join(folder, "requirements.txt"), "utf8").replace(/\r\n/g, "\n").trim(); } catch { return undefined; } };
+export const textHash = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /** Records in the pack's stamp that its requirements.txt (`file`, inside the placed pack) is installed. */
 export async function noteRequirementsInstalled(file: string) {
@@ -89,10 +89,10 @@ export function readStamp(target: string): Stamp | undefined {
   catch { return undefined; }
 }
 
-const isLink = (target: string) => { try { return lstatSync(target).isSymbolicLink(); } catch { return false; } };
+export const isLink = (target: string) => { try { return lstatSync(target).isSymbolicLink(); } catch { return false; } };
 
 /** Deletes a folder, retrying while Windows (virus scanner, a running ComfyUI's cache) holds a file in it. */
-async function removeFolder(folder: string) { await rm(folder, {recursive: true, force: true, maxRetries: 10, retryDelay: 500}); }
+export async function removeFolder(folder: string) { await rm(folder, {recursive: true, force: true, maxRetries: 10, retryDelay: 500}); }
 
 async function renameWhenFree(from: string, to: string) {
   for (let attempt = 0; ; attempt++) {
@@ -102,6 +102,23 @@ async function renameWhenFree(from: string, to: string) {
       await new Promise(resolve => setTimeout(resolve, 500));
     }
   }
+}
+
+/** Puts a finished folder in the place of the old one. The old one is moved to `aside` first and deleted afterwards,
+    unless `keep` says it is somebody's own copy. When the last step fails, the old one goes back. */
+export async function swapFolder(fresh: string, target: string, aside: string, log: (line: string) => void = () => undefined, keep = false) {
+  const name = path.basename(target), had = existsSync(target);
+  if (!keep) await removeFolder(aside).catch(() => undefined);
+  if (had) {
+    try { await renameWhenFree(target, aside); }
+    catch (error) {
+      await removeFolder(fresh).catch(() => undefined);
+      throw new Error(`${name} is in use by a running program, so it was left as it is; it is updated at the next start. (${(error as NodeJS.ErrnoException).code ?? (error as Error).message})`);
+    }
+  }
+  try { await renameWhenFree(fresh, target); }
+  catch (error) { if (had) await renameWhenFree(aside, target).catch(() => undefined); throw error; }
+  if (had && !keep) await removeFolder(aside).catch(error => log(`${name}: the old copy stays in ${aside} for now (${(error as Error).message})`));
 }
 
 export type PlaceOptions = {root?: string; log?: (line: string) => void; replaceUnstamped?: boolean};
@@ -122,19 +139,10 @@ export async function placeOwnPack(pack: OwnPack, customNodes: string, {root = a
      emptied in place. */
   const fresh = `${target}.new.disabled`, aside = `${target}.old.disabled`;
   await removeFolder(fresh);
-  await removeFolder(aside).catch(() => undefined);
   await mkdir(fresh, {recursive: true});
   for (const rel of packFiles(source)) await cp(path.join(source, rel), path.join(fresh, rel), {force: true});
   await writeFile(path.join(fresh, STAMP_FILE), `${JSON.stringify({pack: pack.name, source: pack.path, sha256, ...(stamp?.requirements ? {requirements: stamp.requirements} : {})} satisfies Stamp, null, 2)}\n`);
-  if (existsSync(target)) {
-    try { await renameWhenFree(target, aside); }
-    catch (error) {
-      await removeFolder(fresh).catch(() => undefined);
-      throw new Error(`${pack.name} is in use by a running program, so it was left as it is; it is updated at the next start. (${(error as NodeJS.ErrnoException).code ?? (error as Error).message})`);
-    }
-  }
-  await renameWhenFree(fresh, target);
-  await removeFolder(aside).catch(error => log(`own pack ${pack.name}: the old copy stays in ${aside} for now (${(error as Error).message})`));
+  await swapFolder(fresh, target, aside, log);
   log(`own pack ${pack.name}: ${stamp ? "updated" : "placed"}`);
   /* Requirements only when they are new, changed or never installed: an update that touched only code installs nothing. */
   return {result: "placed", requirements: pending()};

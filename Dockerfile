@@ -1,5 +1,5 @@
 # CreativeField try-out image for Railway (or any container host). No GPU: the app, the library and FotoField
-# run here; generating needs a ComfyUI worker, which you add later under Team settings -> Workers.
+# run here. Renders use the visitor's Comfy key, or a rented card you switch on yourself (docs/HOSTED-GPU.md).
 FROM node:22-bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
@@ -10,6 +10,7 @@ COPY src ./src
 COPY server ./server
 COPY workflow-candidates/controlfoley-video-sound.api.json ./workflow-candidates/
 COPY native-workflows ./native-workflows
+COPY engine ./engine
 COPY pipelines ./pipelines
 COPY public ./public
 COPY scripts ./scripts

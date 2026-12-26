@@ -5,11 +5,14 @@
 import {useCallback, useEffect, useRef, useState, type ReactNode} from "react";
 import {Button, chooseDeviceFiles, Dialog, InfoButton, Meta, Notice, StatusText} from "../ds";
 import {downloadBlob} from "../film-studio/download";
+import type {ModelTerms} from "../capabilities/model-terms";
 import {workspacePath, type Call} from "./api";
+import {ModelTermsLine} from "./ModelTerms";
 import {InstallNotice, type InstallJob} from "./InstallNotice";
+import {subscribeInstallJob} from "./InstallProgress";
 
 type Line = {kind: "model" | "node"; name: string; bytes: number; reason?: string};
-type Plan = {name: string; present: number; install: Line[]; yours: Line[]; refused: Line[]; bytes: number};
+type Plan = {name: string; present: number; install: Line[]; yours: Line[]; refused: Line[]; bytes: number; terms?: ModelTerms[]};
 
 const gb = (bytes: number) => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(0.1, bytes / 1e6).toFixed(1)} MB`;
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -28,18 +31,39 @@ export function useSetupFile({workspaceId, workerId, call, onInstalled}: {worksp
   const installed = useRef(onInstalled);
   installed.current = onInstalled;
 
+  const lastState = useRef<InstallJob["state"] | undefined>(undefined);
+  const handle = useCallback((update: InstallJob | {state: "idle"}) => {
+    if (update.state === "idle" || (update as InstallJob).capabilityId !== "setup") return false;
+    const found = update as InstallJob;
+    const prev = lastState.current;
+    lastState.current = found.state;
+    setJob(found);
+    if (found.state === "done" && prev !== "done") installed.current();
+    return found.state === "installing" || found.state === "restarting";
+  }, []);
   const poll = useCallback(async () => {
     const next = await call<InstallJob | {state: "idle"}>(workspacePath(workspaceId, "install"), "GET").catch(() => undefined);
-    if (!next || next.state === "idle" || (next as InstallJob).capabilityId !== "setup") return;
-    setJob(next as InstallJob);
-    if (next.state === "done") installed.current();
-  }, [call, workspaceId]);
-  useEffect(() => { void poll(); }, [poll]);
+    if (!next) return false;
+    return handle(next);
+  }, [call, workspaceId, handle]);
   useEffect(() => {
-    if (job?.state !== "installing" && job?.state !== "restarting") return;
-    const timer = window.setTimeout(() => void poll(), 2000);
-    return () => window.clearTimeout(timer);
-  }, [job, poll]);
+    lastState.current = undefined;
+    let live = true, fallback = false, timer: number | undefined;
+    const runPoll = async () => {
+      const running = await poll();
+      if (live && running) timer = window.setTimeout(() => void runPoll(), 2000);
+    };
+    const unsubscribe = subscribeInstallJob(
+      workspaceId,
+      next => { if (live) handle(next); },
+      () => {
+        if (!live || fallback) return;
+        fallback = true;
+        void runPoll();
+      },
+    );
+    return () => { live = false; unsubscribe(); if (timer !== undefined) window.clearTimeout(timer); };
+  }, [workspaceId, handle, poll]);
 
   async function save() {
     setBusy("saving"); setProblem(null);
@@ -79,7 +103,7 @@ export function useSetupFile({workspaceId, workerId, call, onInstalled}: {worksp
   const models = plan?.install.filter(line => line.kind === "model") ?? [], nodes = plan?.install.filter(line => line.kind === "node") ?? [];
   const overlay: ReactNode = <>
     {problem && <Notice priority={35} title={problem.title} actions={<Button variant="secondary" onClick={() => setProblem(null)}>Close</Button>}>{problem.text}</Notice>}
-    {job && !(job.state === "done") && <InstallNotice job={job} onStop={stop} onRetry={() => void install()} onCheck={() => void poll()} />}
+    {job && !(job.state === "done") && <InstallNotice call={call} workspaceId={workspaceId} job={job} onStop={stop} onRetry={() => void install()} onCheck={() => void poll()} />}
     <Dialog open={!!plan} title={`Load setup “${plan?.name ?? ""}”`} onClose={() => setPlan(null)} footer={<>
       <Button variant="ghost" onClick={() => setPlan(null)}>Cancel</Button>
       <Button variant="primary" disabled={!plan?.install.length || !!busy} onClick={() => void install()}>{busy === "starting" ? "Starting…" : plan?.install.length ? "Install" : "Nothing to install"}</Button>
@@ -90,6 +114,7 @@ export function useSetupFile({workspaceId, workerId, call, onInstalled}: {worksp
           <Meta parts={[`Installs ${[models.length && `${count(models.length, "file")} (${gb(plan.bytes)})`, nodes.length && count(nodes.length, "add-on")].filter(Boolean).join(" and ")}`]} />
           <InfoButton title="What installs"><Meta parts={plan.install.map(line => `${line.name}${line.bytes ? ` · ${gb(line.bytes)}` : ""}`)} /></InfoButton>
         </div>}
+        <ModelTermsLine terms={plan.terms}/>
         {!!plan.yours.length && <Notice inline priority={5} title={`${count(plan.yours.length, "item")} ${plan.yours.length === 1 ? "stays" : "stay"} with you`} details={listOf(plan.yours)}>They have no public download. Copy them from the computer that made the setup into the same folders.</Notice>}
         {!!plan.refused.length && <Notice inline priority={6} title={`${count(plan.refused.length, "item")} not installed by itself`} details={listOf(plan.refused)}>Add-ons from sources CreativeField does not know, and file formats that can run code, are left to you.</Notice>}
       </>}

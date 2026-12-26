@@ -14,7 +14,8 @@ import { spawn } from "node:child_process";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { requireSupportedNode, SERVER_PORT, parseEnvContent, pgPort, resolveHomeDir } from "./local-setup-lib.mjs";
+import { ensureUsable, pagesBuilt } from "./install-health.mjs";
+import { requireSupportedNode, UNFINISHED_DATABASE, SERVER_PORT, parseEnvContent, pgPort, resolveHomeDir } from "./local-setup-lib.mjs";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const homeDir = resolveHomeDir(projectRoot);
@@ -65,13 +66,16 @@ async function choosePort() {
   }
   throw new Error(`Ports ${serverPort} to ${serverPort + 40} are all in use. Close other programs or restart the computer, then start again.`);
 }
-/** npm install with one repair: a broken download cache is the usual cause, and npm can check it itself. */
-async function installOnce() {
-  try { await run("npm", ["install"]); return; }
+/** npm with one repair: a broken download cache is the usual cause, and npm can check it itself. "clean" installs
+ *  exactly the lockfile from nothing; "update" keeps what fits. Development packages are asked for by name because
+ *  the pages are built here, also on a computer with NODE_ENV=production. */
+async function installOnce(mode) {
+  const options = ["--include=dev", "--no-audit", "--no-fund"];
+  try { await run("npm", [mode === "clean" ? "ci" : "install", ...options]); return; }
   catch {
     console.log("[start] Installing failed. Checking the download cache and trying once more...");
     try { await run("npm", ["cache", "verify"]); } catch { /* the retry below says what is wrong */ }
-    try { await run("npm", ["install"]); }
+    try { await run("npm", ["ci", ...options]); }
     catch { throw new Error("Installing failed twice. Check the internet connection (a VPN or firewall can block it), then start again."); }
   }
 }
@@ -103,6 +107,11 @@ function startWatchdog(dbPort) {
       "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=$env:CF_WATCHDOG; CurrentDirectory=$env:CF_WATCHDOG_CWD} | Out-Null"],
       { stdio: "ignore", windowsHide: true, env: { ...process.env, CF_WATCHDOG: commandLine, CF_WATCHDOG_CWD: projectRoot } }).unref();
   } catch { /* without a watchdog a force-close leaves the database running; the next start takes it over */ }
+}
+
+export function healthRetryDelayMs(attempt) {
+  const n = Number.isFinite(attempt) ? Math.max(0, Math.floor(attempt)) : 0;
+  return Math.min(400, 50 * 2 ** Math.min(n, 3));
 }
 
 export const SERVER_RESTART_LIMIT = 3;
@@ -142,25 +151,24 @@ export async function clearStalePostmaster(directory, io = {}) {
 async function main() {
   requireSupportedNode();
 
-  // A source download (GitHub ZIP or clone) has no built app yet: install and build once, so nobody
-  // has to run npm install / npm run build by hand (GitHub issue #1: ENOENT on dist/index.html).
-  if (!existsSync(path.join(projectRoot, "node_modules"))) {
-    console.log("[start] First start: installing CreativeField. This takes a few minutes...");
-    await installOnce();
-  }
-  if (!existsSync(path.join(projectRoot, "dist", "index.html"))) {
-    console.log("[start] First start: building the app. This takes a minute or two...");
-    try { await run("npm", ["run", "build"]); }
-    catch {
-      // A half-finished install is the usual cause: repair it once, then build again.
-      console.log("[start] Building failed. Repairing the install and building once more...");
-      await installOnce();
-      try { await run("npm", ["run", "build"]); }
-      catch { throw new Error("Building the app failed twice. Delete the node_modules folder and start again; if it still fails, open an issue with the lines above."); }
-    }
+  // Already running from here or another folder: open it. Never repair files a running copy is using.
+  if (!process.send && await creativeFieldAt(serverPort)) {
+    console.log(`[start] CreativeField is already running. Opening it: ${appUrl()}`);
+    openBrowser(appUrl());
+    return;
   }
 
-  if (!existsSync(envPath) || !existsSync(path.join(pgDataDir, "PG_VERSION"))) {
+  // A source download (GitHub ZIP or clone) has no built app yet: install and build once, so nobody
+  // has to run npm install / npm run build by hand (GitHub issue #1: ENOENT on dist/index.html). Every start then
+  // asks the database and esbuild whether they really run (GitHub issue #2: npm skipped their install scripts).
+  await ensureUsable(projectRoot, { install: installOnce });
+  if (!pagesBuilt(projectRoot)) {
+    console.log("[start] First start: building the app. This takes a minute or two...");
+    try { await run("npm", ["run", "build"]); }
+    catch { throw new Error("Building the app failed. Delete the node_modules folder and start again; if it still fails, open an issue with the lines above."); }
+  }
+
+  if (!existsSync(envPath) || !existsSync(path.join(pgDataDir, "PG_VERSION")) || existsSync(path.join(homeDir, UNFINISHED_DATABASE))) {
     // A first setup beside another CreativeField (or any program on the database port) takes the next free port.
     if (!await portFree(pgPort())) {
       let free = pgPort() + 1;
@@ -169,6 +177,7 @@ async function main() {
       process.env.COMFYFIELD_PG_PORT = String(free);
     }
     console.log("[start] First run: running automated setup...");
+    tellShell({ type: "stage", text: "Setting up your local database (first time only)" });
     await run(process.execPath, [path.join(projectRoot, "scripts", "setup-local.mjs")]);
   }
 
@@ -203,6 +212,7 @@ async function main() {
     port: dbPort,
     persistent: true,
   });
+  tellShell({ type: "stage", text: "Starting your local database" });
   try { await pg.start(); }
   catch (error) { throw new Error(`The local database did not start (${error.message}). Restart the computer and start again; your projects are safe in the .comfyfield folder.`); }
   console.log("[start] Local PostgreSQL running.");
@@ -311,21 +321,26 @@ async function main() {
     });
     return child;
   }
+  tellShell({ type: "stage", text: "Opening your studio" });
   server = spawnServer();
 
   async function waitForHealth() {
-    for (let attempt = 0; attempt < 60; attempt++) {
+    const deadline = Date.now() + 60_000;
+    for (let attempt = 0; Date.now() < deadline; attempt++) {
       try {
         const response = await fetch(`http://127.0.0.1:${serverPort}/api/v1/health`);
         if (response.ok) return true;
       } catch { /* server not up yet */ }
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      await new Promise((resolve) => setTimeout(resolve, Math.min(healthRetryDelayMs(attempt), remaining)));
     }
     return false;
   }
 
   if (await waitForHealth()) {
     healthyOnce = true;
+    tellShell({ type: "stage", text: "Almost ready" });
     console.log(`[start] CreativeField is ready at ${appUrl()}`);
     openBrowser(appUrl());
   } else {

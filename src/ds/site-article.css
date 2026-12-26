@@ -8,9 +8,10 @@
   padding-block: calc(72px * var(--ui-scale)) 0;
 }
 .ds-article > * { grid-column: 2; min-width: 0; }
-.ds-article > [data-wide] { grid-column: 1 / -1; }
+.ds-article > [data-wide] { grid-column: 1 / -1; margin-block: var(--space-6); }
 
 .ds-article__head { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-5); margin-bottom: var(--space-6); }
+.ds-article__head > .ds-btn { margin-left: calc(-1 * var(--space-4)); } /* the words of the back link start on the column edge */
 .ds-article__kicker { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .ds-article__title {
   margin: 0;
@@ -35,6 +36,15 @@
 .ds-article__figure { margin: 0; display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .ds-article__media { overflow: hidden; border-radius: var(--radius-md); background: var(--surface-panel); }
 .ds-article__media > img, .ds-article__media > video { display: block; width: 100%; height: auto; }
+.ds-article__media { position: relative; }
+/* The pause button of a silent loop: there for a finger, and for a pointer once it is over the loop. */
+.ds-article__pause { position: absolute; right: var(--space-3); bottom: var(--space-3); color: var(--text-primary); background: var(--site-scrim-strong); transition: opacity var(--dur-fast) var(--ease); }
+@media (hover: hover) {
+  .ds-article__pause { opacity: 0; }
+  .ds-article__media:hover > .ds-article__pause, .ds-article__pause:focus-visible, .ds-article__pause[aria-label="Play"] { opacity: 1; }
+}
+/* A lead film never grows taller than the window. */
+.ds-article__row[data-wide] > .ds-article__figure:only-child { width: min(100%, calc(80dvh * 16 / 9)); margin-inline: auto; }
 .ds-article__caption { font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--text-tertiary); }
 .ds-article__figures { display: grid; grid-template-columns: repeat(var(--article-cols, 2), minmax(0, 1fr)); gap: var(--space-5); align-items: start; }
 .ds-article__figures[data-count="3"] { --article-cols: 3; }
@@ -44,6 +54,13 @@
 .ds-article__steps li { counter-increment: article-step; display: grid; grid-template-columns: calc(32px * var(--ui-scale)) minmax(0, 1fr); column-gap: var(--space-3); }
 .ds-article__steps li::before { content: counter(article-step); grid-row: span 2; font-size: var(--site-body); line-height: var(--lh-site-body); color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
 .ds-article__steps strong, .ds-article__facts strong { font-weight: var(--weight-medium); color: var(--text-primary); }
+
+/* Steps that show their own loop: the picture, then number, title and line. */
+.ds-article__steps.ds-article__walk { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-6); }
+.ds-article__walk li { align-content: start; row-gap: var(--space-1); }
+.ds-article__walk li::before { grid-row: 2 / span 2; }
+.ds-article__walk .ds-article__media { border: 1px solid var(--line-hairline); }
+.ds-article__walk .ds-article__figure { grid-column: 1 / -1; margin-bottom: var(--space-3); }
 
 .ds-article__facts {
   margin: 0; padding: var(--space-5) 0; list-style: none;

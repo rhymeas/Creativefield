@@ -3,22 +3,13 @@
  *  (`image.cutout`, BiRefNet), and the cut-out is laid on white, centred in a square with a 15 % border, as Hunyuan3D's
  *  own preprocessor does. The canvas's Make 3D block and the Simple chat's Make 3D both call this, so they send the same
  *  picture. Without a ready cut-out model the picture is used as it is. */
-import {assetUrl,postRun,workspacePath,type Call,type Run} from "../api";
+import {assetUrl,postRun} from "../api";
 import {composerReadyWorker} from "../state";
-import {RUN_POLL_MS} from "../run-poll";
+import {RUN_POLL_MS,awaitRun} from "../run-poll";
 import {blockModel,pictureRunBodies} from "./blocks";
 import {uploadAsset} from "./boards-api";
 import type {MediaItem} from "./board";
 import type {PipelineContext} from "./PipelineActions";
-
-/** Wait for a run to end; the chat's Continue and the cut-out before Make 3D use it. */
-/** `onPoll` hears each state read on the way (a drop's stage chip). */
-export async function waitForRun(call:Call,workspaceId:string,run:Run,interval=3000,onPoll?:(run:Run)=>void):Promise<Run>{
-  let done=run;
-  onPoll?.(done);
-  while(!["succeeded","failed","canceled"].includes(done.state)){await new Promise(r=>setTimeout(r,interval));done=await call<Run>(workspacePath(workspaceId,`runs/${run.id}`));onPoll?.(done);}
-  return done;
-}
 
 /** The box of the pixels that are not see-through, or undefined when the whole picture is the subject. */
 export function alphaBounds(alpha:ArrayLike<number>,width:number,height:number,threshold=16){
@@ -53,7 +44,7 @@ export async function subjectForMesh(assetId:string,context:Pick<PipelineContext
   if(!model||!workerId)return assetId;
   /* Filed in the Library only, so the chat or board does not show the in-between cut-out as a result of its own. */
   const [body]=pictureRunBodies("cutout",[input],model,{projectId:context.projectId,workerId,idempotencyKey:crypto.randomUUID(),threadId:"",seed:0});
-  const done=await waitForRun(context.call,context.workspaceId,await postRun(context.call,context.workspaceId,{...body,threadId:undefined}),RUN_POLL_MS);
+  const done=await awaitRun(context.call,context.workspaceId,await postRun(context.call,context.workspaceId,{...body,threadId:undefined}),RUN_POLL_MS);
   if(done.state!=="succeeded"||!done.output_ids[0])throw new Error("The subject could not be cut out of the picture, so no 3D model was started.");
   const file=await flatten(assetUrl(context.workspaceId,done.output_ids[0]));
   if(!file)throw new Error("No subject was found in the picture, so no 3D model was started.");

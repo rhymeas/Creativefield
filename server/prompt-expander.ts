@@ -4,6 +4,7 @@ import { z } from "zod";
 import { member, HttpError } from "./auth";
 import { assertWorkerUrl } from "../src/capabilities/policy";
 import { aiTextSettings, generateText } from "./ai-text";
+import { gpuLaneEnabled, localQueueState, onThisComputer } from "./gpu-lane";
 import { GENERATION_PITFALLS, H3_VIDEO_STYLE } from "./cinematography";
 
 /** One shared prompt expander for every workflow: the small Qwen3.5 9B caption model that already
@@ -45,8 +46,7 @@ function expanderWorker(rows: WorkerRow[]): WorkerRow | undefined {
 
 /** The model list in the worker row only covers workflows' required models, so a shared prompt
  *  expander may be installed but absent from the inventory. Ask the worker's own loader list. */
-/* A worker that had the model recently is used without asking again: a HyperFlow worker does not answer HTTP while it
-   renders or loads, and its request then waits in its queue instead of failing (2026-12-02). */
+/* Cache model discovery only. Check the queue separately before sending optional work. */
 const HAD_MODEL_MS = 10 * 60_000;
 const hadModel = new Map<string, number>();
 /** The worker to use, or why each one was passed over (shown in the error, so a missing model is told from a busy worker). */
@@ -73,7 +73,11 @@ async function workerWithModel(rows: WorkerRow[], checked: string[] = []): Promi
   return undefined;
 }
 
-function graph(prompt: string, system: string) {
+// An optional caption can hold the same GPU that an interactive image needs.
+// Bound elaboration on short local image requests only. Keep long briefs,
+// lettering-heavy instructions and the video writer at the original budget.
+export function localCaptionGraph(prompt: string, system: string) {
+  const compact = system === PROMPT_EXPANDER_SYSTEM && prompt.length <= 240 && prompt.split(/\s+/).length <= 48;
   return {
     "1": { class_type: "CLIPLoader", inputs: { clip_name: PROMPT_EXPANDER_MODEL, type: "flux3", device: "default" } },
     "2": {
@@ -81,8 +85,8 @@ function graph(prompt: string, system: string) {
       inputs: {
         clip: ["1", 0],
         prompt,
-        system_prompt: system,
-        max_length: 2048,
+        system_prompt: compact ? system + " Use a single concise paragraph of about 60 to 90 words. Give priority to the requested details and stop once they are covered." : system,
+        max_length: compact ? 320 : 2048,
         sampling_mode: "on",
         "sampling_mode.temperature": 0.7,
         "sampling_mode.top_k": 40,
@@ -114,7 +118,7 @@ async function expand(origin: string, prompt: string, system: string, timeoutMs 
   const submit = await fetch(`${origin}/prompt`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ prompt: graph(prompt, system), client_id: "comfyfield-prompt-expander" }),
+    body: JSON.stringify({ prompt: localCaptionGraph(prompt, system), client_id: "comfyfield-prompt-expander" }),
   });
   const submitted = await submit.json().catch(() => ({})) as { prompt_id?: string; error?: { message?: string } };
   if (!submit.ok || !submitted.prompt_id) throw new HttpError(502, `The prompt expander worker rejected the request${submitted.error?.message ? `: ${submitted.error.message}` : "."}`);
@@ -130,6 +134,23 @@ async function expand(origin: string, prompt: string, system: string, timeoutMs 
     if (status?.status_str === "error") throw new HttpError(502, "The prompt expander could not write a caption.");
   }
   throw new HttpError(504, "The prompt expander took too long; try again.");
+}
+
+/** Optional writing must yield to renders, including jobs submitted outside the app. */
+export async function checkCaptionQueue(origin: string, workers: { origin: string }[], shared = gpuLaneEnabled(), request = fetch) {
+  const origins = new Set([origin]);
+  if (shared && onThisComputer({ origin })) {
+    for (const worker of workers) {
+      if (!onThisComputer(worker)) continue;
+      try { origins.add(assertWorkerUrl(worker.origin).origin); } catch { continue; }
+    }
+  }
+  await Promise.all([...origins].map(async url => {
+    const state = await localQueueState(() => request(url + "/queue", { signal: AbortSignal.timeout(1500) }));
+    if (state === "busy" || (url === origin && state === "unavailable")) {
+      throw new HttpError(409, "Help me write is busy. You can generate with your original prompt or try again later.");
+    }
+  }));
 }
 
 /** Mount the one shared prompt expander route. */
@@ -158,6 +179,7 @@ export async function promptExpanderRoutes(app: FastifyInstance, pool: Pool) {
     const checked: string[] = [];
     const found = await workerWithModel(workers, checked);
     if (!found) throw new HttpError(422, `No worker could expand the prompt with ${PROMPT_EXPANDER_MODEL}${checked.length ? ` (${checked.join("; ")})` : " (no enabled local worker)"}.`);
+    await checkCaptionQueue(found.origin, workers);
     const expanded = await expand(found.origin, prompt, system);
     return { text: expanded.text, model: PROMPT_EXPANDER_MODEL, worker: found.row.name, seconds: expanded.seconds };
   });

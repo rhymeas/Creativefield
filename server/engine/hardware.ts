@@ -67,6 +67,33 @@ export async function scanHardware(): Promise<Hardware> {
   return {platform, arch, cpu: os.cpus()[0]?.model?.trim() ?? arch, ramGb, gpus, drives: await drives(platform)};
 }
 
+const DEFAULT_HARDWARE_CACHE_MS = 300_000;
+let hardwareCache: {value: Hardware; at: number} | undefined;
+let hardwareInflight: Promise<Hardware> | undefined;
+
+export function scanHardwareCached(options?: {maxAgeMs?: number; force?: boolean}): Promise<Hardware> {
+  const maxAgeMs = options?.maxAgeMs ?? DEFAULT_HARDWARE_CACHE_MS;
+  const force = options?.force === true;
+  if (!force && hardwareCache && Date.now() - hardwareCache.at < maxAgeMs) return Promise.resolve(hardwareCache.value);
+  if (!force && hardwareInflight) return hardwareInflight;
+  const pending = scanHardware().then(
+    value => {
+      if (hardwareInflight === pending) hardwareCache = {value, at: Date.now()};
+      return value;
+    },
+    error => { throw error; },
+  ).finally(() => {
+    if (hardwareInflight === pending) hardwareInflight = undefined;
+  });
+  hardwareInflight = pending;
+  return pending;
+}
+
+export function clearHardwareCache(): void {
+  hardwareCache = undefined;
+  hardwareInflight = undefined;
+}
+
 /** Systems report a little less than the printed size (64 GB RAM shows as 63.9, a 16 GB card as 15.99). */
 const SLACK = 0.95;
 

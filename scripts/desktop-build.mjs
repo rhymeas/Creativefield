@@ -5,6 +5,7 @@
 import { spawnSync } from "node:child_process";
 import { readdirSync, statSync } from "node:fs";
 import path from "node:path";
+import { provePackedDatabase, stageWindowsRuntime, trimPages } from "./desktop-trim.mjs";
 
 const env = process.env;
 /* GitHub passes a secret that is not set as an empty value; electron-builder would read an empty CSC_LINK as a
@@ -16,11 +17,13 @@ const pages = path.join("release", "app-dist");
 
 if (run("npx", ["tsc", "--noEmit"]) !== 0) process.exit(1);
 if (run("npx", ["vite", "build", "--outDir", pages, "--emptyOutDir"]) !== 0) process.exit(1);
+trimPages(pages);
+if (process.platform === "win32") console.log(`[desktop-build] Windows runtime files from ${stageWindowsRuntime(path.join("release", "windows-runtime"))}`);
 const megabytes = (dir) => readdirSync(dir, { recursive: true }).reduce((sum, name) => { const s = statSync(path.join(dir, name)); return s.isFile() ? sum + s.size : sum; }, 0) / 2 ** 20;
 const size = megabytes(pages);
 console.log(`[desktop-build] pages: ${Math.round(size)} MB`);
-// A sane build is a few hundred MB; far more means stale files crept in again.
-if (size > 600) { console.error(`[desktop-build] the page build is ${Math.round(size)} MB; something unintended is in ${pages}.`); process.exit(1); }
+// A sane build is about 170 MB; far more means stale files or new media crept in.
+if (size > 300) { console.error(`[desktop-build] the page build is ${Math.round(size)} MB; something unintended is in ${pages}.`); process.exit(1); }
 
 const args = ["electron-builder", "--publish", "never", ...process.argv.slice(2)];
 if (process.platform === "win32" && env.AZURE_SIGNING_ENDPOINT && env.AZURE_SIGNING_ACCOUNT && env.AZURE_SIGNING_PROFILE && env.AZURE_CLIENT_ID) {
@@ -39,4 +42,8 @@ else if (process.platform === "darwin") {
   args.push("-c.mac.identity=-", "-c.mac.hardenedRuntime=false");
   console.log("[desktop-build] macOS signing: ad-hoc only (no Developer ID). macOS will show its unidentified-developer warning.");
 }
-process.exit(run("npx", args));
+if (run("npx", args) !== 0) process.exit(1);
+const packed = process.platform === "win32" ? path.join("release", "desktop", "win-unpacked", "resources", "app")
+  : path.join("release", "desktop", "mac-arm64", "CreativeField.app", "Contents", "Resources", "app");
+provePackedDatabase(packed);
+console.log("[desktop-build] The packed database starts.");

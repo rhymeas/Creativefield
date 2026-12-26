@@ -1,9 +1,10 @@
 import {useEffect, useRef, useState} from "react";
-import {Button,Dialog,Meta,Notice,StatusText,TextField,useToast} from "../ds";
+import {Button,Dialog,ItemList,ListItem,Meta,Notice,StatusText,TextField,useToast} from "../ds";
 import {workspacePath, type Call} from "./api";
-import {computerLine, roomLine, type Computer} from "./computer-line";
-import {engineBusy, useEngineInstall} from "./engine-install";
+import {computerLine, type Computer} from "./computer-line";
+import {engineBusy, etaText, setupLine, useEngineInstall, type SetupTimelineStep} from "./engine-install";
 import {StarterChoice, starterChoice} from "./StarterChoice";
+import {ToolSetDialog} from "./ToolSet";
 import {WELCOME_CLOSED, welcomeShowing} from "./Welcome";
 
 type Install = {kind: "portable" | "desktop"; home: string};
@@ -17,7 +18,7 @@ type OnboardingState = {
   system: {comfyWorkers: {total: number; online: number; names: string[]}};
   computer?: Computer | null;
 };
-type Worker = {id: string; origin: string};
+type Worker = {id: string; origin: string; kind?: string; inventory?: {online?: boolean} | null};
 /* First start asks for one thing: which ComfyUI to use. States (Pad, Current state: onboarding):
    checking -> connected (a worker is online: closes by itself) | found (ComfyUI answers: connects by itself, no
    question) | installed (on disk, not running) | missing (nothing found).
@@ -32,22 +33,36 @@ type Worker = {id: string; origin: string};
    files with Change (only while nothing is installed or downloaded). installing shows its step (Not now / Close
    closes the dialog, the install goes on; Stop ends it), then the server starts and connects it and downloads the
    chosen packs one tool after another (first-setup.ts), and the dialog opens the picture tool; Later ends connected,
-   with nothing downloaded. failed shows the reason with Try again (same choice). It waits while the welcome is open. */
+   with nothing downloaded. A ComfyUI the person already had: once connected, the same choice for what its main tools
+   still lack (ToolSet.tsx, "offering"); nothing missing closes by itself. failed shows the reason with Try again (same choice). It waits while the welcome is open. */
 type Phase = "checking" | "connected" | "found" | "installed" | "starting" | "missing" | "connecting";
 
 const START_WAIT_MS = 120_000, POLL_MS = 3_000;
 const label = (origin: string) => origin.endsWith(":8000") ? "ComfyUI Desktop" : "ComfyUI";
+const STEP_STATUS: Record<SetupTimelineStep["state"], {tone: "idle" | "active" | "ok" | "warn"; text: string}> = {
+  done: {tone: "ok", text: "Done"},
+  active: {tone: "active", text: "Working"},
+  pending: {tone: "idle", text: "Next"},
+  failed: {tone: "warn", text: "Stopped"},
+};
+const PAUSED_NOTE = "Downloaded files are kept, so Try again picks up right where it left off.";
 
 export function OnboardingGate({open,workspaceId,call,onClose}:{open: boolean; workspaceId: string; call: Call; onClose: () => void}) {
   const [state, setState] = useState<OnboardingState | null>(null);
   const [phase, setPhase] = useState<Phase>("checking");
   const [address, setAddress] = useState("http://127.0.0.1:8188");
   const [error, setError] = useState<{title: string; text: string; details?: string}>();
+  /* The connected ComfyUI whose missing tools are offered before this closes. */
+  const [offering, setOffering] = useState<string>();
   const alive = useRef(true);
+  const openRef = useRef(open);
+  openRef.current = open;
+  const startAttempt = useRef(0);
   const toast = useToast();
   useEffect(() => () => { alive.current = false; }, []);
 
   const finish = async (completed: boolean) => {
+    startAttempt.current++;
     try { await call(workspacePath(workspaceId, "onboarding"), "PUT", completed ? {completed: true} : {dismissed: true}); } catch { /* the setup stays reachable in the workspace bar */ }
     onClose();
   };
@@ -56,7 +71,7 @@ export function OnboardingGate({open,workspaceId,call,onClose}:{open: boolean; w
       its models and nodes once. Every ComfyUI found is connected: each tool then runs on the one that has its files. */
   const connect = async (origins = [address.trim()]) => {
     setPhase("connecting"); setError(undefined);
-    let origin = origins[0];
+    let origin = origins[0], first: string | undefined;
     try {
       const saved = await call<Worker[]>(workspacePath(workspaceId, "workers"), "GET");
       for (const [index, next] of origins.entries()) {
@@ -65,14 +80,22 @@ export function OnboardingGate({open,workspaceId,call,onClose}:{open: boolean; w
         const name = index === 0 ? "This computer" : `This computer, port ${new URL(origin).port}`;
         const worker = known ?? await call<Worker>(workspacePath(workspaceId, "workers"), "POST", {name, origin, kind: "local"});
         await call(workspacePath(workspaceId, `workers/${worker.id}/probe`), "POST");
+        first ??= worker.id;
       }
       /* Say which ComfyUIs were taken on, and that they stay as they are (walkthrough finding 5). */
       toast(origins.length === 1 ? "Found your ComfyUI and connected it. Nothing in it changes." : `Found ${origins.length} ComfyUIs on this computer and connected them. Nothing in them changes.`);
-      await finish(true);
+      setOffering(first);
     } catch (cause) {
       setError({title: `${label(origin)} did not answer`, text: "Check that ComfyUI is running at this address, then try again.", details: (cause as Error).message});
       setPhase(state?.detected?.length ? "found" : state?.installs?.length ? "installed" : "missing");
     }
+  };
+
+  /** A ComfyUI that was connected before this first start: its missing tools are offered too. */
+  const offerTools = async () => {
+    const workers = await call<Worker[]>(workspacePath(workspaceId, "workers"), "GET").catch(() => []);
+    const mine = workers.find(worker => worker.kind !== "cloud" && worker.inventory?.online && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/.test(worker.origin));
+    if (mine) setOffering(mine.id); else await finish(true);
   };
 
   const read = () => call<OnboardingState>(workspacePath(workspaceId, "onboarding"), "GET");
@@ -83,7 +106,7 @@ export function OnboardingGate({open,workspaceId,call,onClose}:{open: boolean; w
       setState(next);
       if (next.detected?.length) setAddress(next.detected[0]);
       /* Already connected: nothing to ask, so the first start goes straight to the studio. */
-      if (next.system.comfyWorkers.online > 0) { setPhase("connected"); if (!next.completed) await finish(true); return; }
+      if (next.system.comfyWorkers.online > 0) { setPhase("connected"); if (!next.completed) await offerTools(); return; }
       /* ComfyUI already answers on this computer: there is nothing to decide, so it connects without a question. */
       if (next.detected?.length) { await connect(next.detected); return; }
       setPhase(next.installs?.length ? "installed" : "missing");
@@ -96,25 +119,34 @@ export function OnboardingGate({open,workspaceId,call,onClose}:{open: boolean; w
 
   /** Starts the install found on disk, then waits until it answers and connects it by itself. */
   const start = async () => {
+    const attempt = ++startAttempt.current;
+    const current = () => alive.current && openRef.current && startAttempt.current === attempt;
     setPhase("starting"); setError(undefined);
     try { await call(workspacePath(workspaceId, "onboarding/start-comfy"), "POST", {home: install?.home}); }
-    catch (cause) { setError({title: "ComfyUI could not be started", text: "Start it yourself (its start file or app), then check again.", details: (cause as Error).message}); setPhase("installed"); return; }
+    catch (cause) {
+      if (!current()) return;
+      setError({title: "ComfyUI could not be started", text: "Start it yourself (its start file or app), then check again.", details: (cause as Error).message});
+      setPhase("installed");
+      return;
+    }
     const until = Date.now() + START_WAIT_MS;
-    while (alive.current && Date.now() < until) {
+    while (current() && Date.now() < until) {
       await new Promise(resolve => setTimeout(resolve, POLL_MS));
+      if (!current()) return;
       try {
         const next = await read();
+        if (!current()) return;
         if (next.detected?.length) { setState(next); setAddress(next.detected[0]); await connect(next.detected); return; }
       } catch { /* the app restarts or is busy: keep waiting */ }
     }
-    if (alive.current) { setError({title: "ComfyUI did not start", text: "It did not answer within 2 minutes. Its own window shows why; fix that, then check again."}); setPhase("installed"); }
+    if (current()) { setError({title: "ComfyUI did not start", text: "It did not answer within 2 minutes. Its own window shows why; fix that, then check again."}); setPhase("installed"); }
   };
 
   const install = state?.installs?.[0];
   const busy = phase === "checking" || phase === "connecting" || phase === "starting";
   const {engine, error: engineError, install: installEngine, stop: stopEngine} = useEngineInstall(call, workspaceId, open && phase === "missing", next => {
     /* The server connected the new engine (first-setup.ts): on to the starter picture tool, where its download shows. */
-    if ((next.setup?.step === "downloading" || next.setup?.step === "done") && next.setup.tool) location.hash = `#image/${next.setup.tool}`;
+    if (openRef.current && (next.setup?.step === "downloading" || next.setup?.step === "done") && next.setup.tool) location.hash = `#image/${next.setup.tool}`;
     void check();
   });
   const setup = engine?.setup;
@@ -150,23 +182,40 @@ export function OnboardingGate({open,workspaceId,call,onClose}:{open: boolean; w
       {primary}</>;
 
   const asks = phase === "installed" || phase === "starting" || phase === "missing" || !!error;
-  return <Dialog open={open && asks && !welcomeUp} title={offerEngine && !own || working ? "Set up this computer" : "Connect ComfyUI"} onClose={() => void finish(false)} footer={footer}>
+  if (open && offering && !welcomeUp) return <ToolSetDialog quiet call={call} workspaceId={workspaceId} workerId={offering} onClose={() => { setOffering(undefined); void finish(true); }}/>;
+  const timeline = engine?.timeline ?? undefined;
+  const remaining = timeline ? etaText(timeline.etaSeconds) : undefined;
+  return <Dialog open={open && asks && !welcomeUp} title={working ? "Setting up your studio" : offerEngine && !own ? "Set up this computer" : "Connect ComfyUI"} onClose={() => void finish(false)} footer={footer}>
     {error && <Notice inline priority={10} title={error.title} details={error.details}>{error.text}</Notice>}
     {state?.computer?.recommendation.driverTooOld && <Notice inline priority={5} title="Graphics driver is too old">Update the NVIDIA driver (version 580 or newer), then restart the computer.</Notice>}
     {state?.computer && phase !== "checking" && !choosing && <Meta>{computerLine(state.computer)}</Meta>}
-    {state?.computer && !choosing && roomLine(state.computer) && <Meta>{roomLine(state.computer)}</Meta>}
     {phase === "checking" && <StatusText tone="active">Checking this computer…</StatusText>}
     {phase === "connected" && <StatusText tone="ok">Ready. Your ComfyUI is connected.</StatusText>}
     {(phase === "found" || phase === "connecting" && !!state?.detected?.length) && <StatusText tone="ok">Found {label(address)} on this computer.</StatusText>}
     {phase === "installed" && install && <Meta>Your {install.kind === "desktop" ? "ComfyUI Desktop" : "ComfyUI"} is installed but not running.</Meta>}
     {phase === "starting" && <StatusText tone="active">Starting ComfyUI. A window opens; leave it open. This takes up to a minute.</StatusText>}
-    {installing && engine?.state === "installing" && <StatusText tone="active">Setting up. This takes 15 to 30 minutes; you can keep working or close this window.</StatusText>}
-    {settingUp && <StatusText tone="active">Almost ready…</StatusText>}
-    {phase === "missing" && engine?.state === "failed" && <Notice inline priority={10} title="Setup did not finish" details={engine.details}>{engine.reason}</Notice>}
-    {phase === "missing" && failedSetup && <Notice inline priority={10} title="Setup did not finish">{failedSetup.reason}</Notice>}
-    {engineError && <Notice inline priority={10} title="Setup did not finish">{engineError}</Notice>}
+    {working && timeline && <>
+      <StatusText tone="active">{timeline.headline}</StatusText>
+      {timeline.sublabel && <Meta>{timeline.sublabel}</Meta>}
+      {remaining && <Meta>{remaining}</Meta>}
+      {timeline.steps.length > 0 && <ItemList label="Setup progress">
+        {timeline.steps.map(step => {
+          const badge = STEP_STATUS[step.state];
+          return <ListItem key={step.id} title={step.label} status={<StatusText tone={badge.tone}>{badge.text}</StatusText>}/>;
+        })}
+      </ItemList>}
+      <Meta>We'll take it from here. You can close this window and keep browsing — setup keeps running automatically.</Meta>
+    </>}
+    {working && !timeline && <>
+      {installing && engine?.state === "installing" && <StatusText tone="active">{setupLine(engine.step)}</StatusText>}
+      {settingUp && <StatusText tone="active">Almost ready…</StatusText>}
+      <Meta>We'll take it from here. You can close this window and keep browsing — setup keeps running automatically.</Meta>
+    </>}
+    {phase === "missing" && engine?.state === "failed" && <Notice inline priority={10} title="Setup paused" details={engine.details}>{`${engine.reason} ${PAUSED_NOTE}`}</Notice>}
+    {phase === "missing" && failedSetup && <Notice inline priority={10} title="Setup paused">{`${failedSetup.reason} ${PAUSED_NOTE}`}</Notice>}
+    {engineError && <Notice inline priority={10} title="Setup paused">{engineError}</Notice>}
     {choosing && <StarterChoice starter={starter!} picked={picked} onPick={setPicked} drive={drive} onDrive={setDrive}/>}
-    {offerEngine && !own && <Meta>CreativeField installs what it needs. This takes about 30 minutes; you can keep working meanwhile.</Meta>}
+    {offerEngine && !own && <Meta>Before the download, CreativeField sets itself up. That takes 10 to 30 minutes.</Meta>}
     {manual && <>
       <Meta>Start your ComfyUI (portable or Desktop), then check again, or type its address.</Meta>
       <TextField label="ComfyUI address" value={address} onChange={setAddress} disabled={phase === "connecting"}/>

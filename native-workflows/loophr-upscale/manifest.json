@@ -1,0 +1,200 @@
+{
+  "schemaVersion": 2,
+  "id": "loophr-upscale",
+  "version": "0.1.0",
+  "title": "LoopHR",
+  "category": "image",
+  "tasks": [
+    "image.upscale"
+  ],
+  "modelScope": "graph-only",
+  "manualUpscale": { "minSide": 512 },
+  "stillTone": "preserve_source_detail",
+  "description": "Enlarge a finished draft in overlapping windows. Keep the composition and let the model add texture. Check faces and lettering for changes.",
+  "inputs": [
+    {
+      "id": "source_image",
+      "label": "Picture",
+      "type": "image",
+      "required": true,
+      "binding": {
+        "node": "1",
+        "field": "image"
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "id": "image",
+      "label": "Enlarged picture",
+      "type": "image",
+      "required": true
+    }
+  ],
+  "controls": [
+    {
+      "id": "megapixels",
+      "label": "Size",
+      "type": "select",
+      "options": [
+        2,
+        4,
+        6,
+        8,
+        12,
+        16
+      ],
+      "default": 4,
+      "sizeChoice": true,
+      "binding": {
+        "node": "3",
+        "field": "megapixels"
+      }
+    },
+    {
+      "id": "prompt",
+      "label": "Image description",
+      "type": "string",
+      "default": "A detailed high resolution image, fine natural textures, sharp edges, consistent colors and light.",
+      "binding": {
+        "node": "2",
+        "field": "prompt"
+      }
+    },
+    {
+      "id": "seed",
+      "label": "Seed",
+      "type": "integer",
+      "min": 0,
+      "max": 2147483647,
+      "default": 42,
+      "binding": {
+        "node": "3",
+        "field": "seed"
+      }
+    },
+    {
+      "id": "skip_flat",
+      "label": "Skip plain areas",
+      "type": "boolean",
+      "default": true,
+      "binding": {
+        "node": "3",
+        "field": "skip_flat"
+      }
+    }
+  ],
+  "presets": [],
+  "routes": [
+    {
+      "id": "local",
+      "execution": "local_comfy",
+      "provider": "comfy-local",
+      "upstreamProviders": [],
+      "implementation": "implemented",
+      "workflowId": "loophr-upscale",
+      "requirements": [
+        {
+          "id": "node:LoadImage",
+          "kind": "node",
+          "name": "LoadImage",
+          "instructions": "Install a ComfyUI version providing LoadImage."
+        },
+        {
+          "id": "node:CreativeFieldLoopHRText",
+          "kind": "node",
+          "name": "CreativeFieldLoopHRText",
+          "instructions": "Install the included LoopHR add-on."
+        },
+        {
+          "id": "node:CreativeFieldLoopHR",
+          "kind": "node",
+          "name": "CreativeFieldLoopHR",
+          "instructions": "Install the included LoopHR add-on."
+        },
+        {
+          "id": "node:SaveImage",
+          "kind": "node",
+          "name": "SaveImage",
+          "instructions": "Install a ComfyUI version providing SaveImage."
+        },
+        {
+          "id": "model:looped-dit-b16",
+          "kind": "model",
+          "name": "looped-dit-b16.pt",
+          "location": "loophr",
+          "version": "sha256:2da674002833ed6cb7a7e9cceb3a680700ca251d06b6d1b117e083b8c6811eba",
+          "source": "https://huggingface.co/sensenova/Looped-DiT-B16/blob/7436a1994bc9d0d8d176525d0dad2be458fbe4df/looped-dit-b16.pt",
+          "instructions": "Use Install to download the verified Looped-DiT model."
+        },
+        {
+          "id": "model:flan-config",
+          "kind": "model",
+          "name": "flan-t5-large/config.json",
+          "location": "loophr",
+          "version": "sha256:bfa5beeb5a4630a97f043f071b9b5d858c842604cff5db874680f33b56090c8c",
+          "source": "https://huggingface.co/google/flan-t5-large/blob/0613663d0d48ea86ba8cb3d7a44f0f65dc596a2a/config.json",
+          "instructions": "Use Install to download the verified FLAN-T5 reader files."
+        },
+        {
+          "id": "model:flan-tokenizer",
+          "kind": "model",
+          "name": "flan-t5-large/spiece.model",
+          "location": "loophr",
+          "version": "sha256:d60acb128cf7b7f2536e8f38a5b18a05535c9e14c7a355904270e15b0945ea86",
+          "source": "https://huggingface.co/google/flan-t5-large/blob/0613663d0d48ea86ba8cb3d7a44f0f65dc596a2a/spiece.model",
+          "instructions": "Use Install to download the verified FLAN-T5 reader files."
+        },
+        {
+          "id": "model:flan-weights",
+          "kind": "model",
+          "name": "flan-t5-large/model.safetensors",
+          "location": "loophr",
+          "version": "sha256:a9dd06ce490f139af36e9eb77dd3758b4fd07a08a73d5a1abe5ff2591e2d388e",
+          "source": "https://huggingface.co/google/flan-t5-large/blob/0613663d0d48ea86ba8cb3d7a44f0f65dc596a2a/model.safetensors",
+          "instructions": "Use Install to download the verified FLAN-T5 reader files."
+        }
+      ],
+      "evidence": [
+        "Adapted the upstream image reference path. Each window is 512 pixels square with a stride of 256. Fully masked windows can skip inference.",
+        "2026-12-18: Local app run bdf89c13, 1024 by 1536 to 2048 by 3072, seed 4399. The raw redraw added grain and changed illustrated facial shading. The source-detail finish was added after this run."
+      ]
+    }
+  ],
+  "coverage": {
+    "local": "implemented",
+    "hosted": "planned"
+  },
+  "licenses": {
+    "software": "LoopHR, Looped-DiT and MiniT2I contributions under MIT. ComfyUI core under GPL-3.0.",
+    "weights": [
+      {
+        "name": "Looped-DiT B/16",
+        "license": "MIT",
+        "source": "https://huggingface.co/sensenova/Looped-DiT-B16"
+      },
+      {
+        "name": "FLAN-T5 large",
+        "license": "Apache-2.0",
+        "source": "https://huggingface.co/google/flan-t5-large"
+      }
+    ]
+  },
+  "sources": [
+    {
+      "url": "https://github.com/YeyingLab/LoopHR/tree/71b0b9992c3dc4abeb1ff97ee51a70b949cdd810",
+      "observedAt": "2026-12-18",
+      "kind": "implementation"
+    }
+  ],
+  "credit": {
+    "name": "YeyingLab · LoopHR",
+    "url": "https://github.com/YeyingLab/LoopHR/tree/71b0b9992c3dc4abeb1ff97ee51a70b949cdd810",
+    "license": "MIT",
+    "what": "Reference-guided generation and adaptive loop allocation"
+  },
+  "tickets": [],
+  "audioPolicies": [
+    "mute"
+  ]
+}

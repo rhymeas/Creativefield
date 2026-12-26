@@ -11,8 +11,9 @@ export function WorkflowDescription({title,children}:{title:string;children:Reac
  const owner=useId(),{set,clear}=useContext(Context);useEffect(()=>{set({owner,title,content:children});return()=>clear(owner);},[owner,title,children,set,clear]);return null;
 }
 /** Where a workflow or idea comes from, with a link to it. Shown at the end of the workspace info dialog. */
-export function SourceCredit({credit}:{credit?:{name:string;url:string;license:string;what:string}}){
+export function SourceCredit({credit}:{credit?:{name:string;url:string;license:string;what:string;usage?:string}}){
  if(!credit||!credit.url.startsWith("https://"))return null;
+ if(credit.usage)return <><br/>Thanks to {credit.name} for <LinkButton href={credit.url} target="_blank" rel="noopener noreferrer">{credit.what}</LinkButton> ({credit.license}). {credit.usage}</>;
  return <><Meta>{credit.what} comes from {credit.name} ({credit.license}).</Meta><LinkButton href={credit.url} target="_blank" rel="noopener noreferrer">Open {credit.name} on GitHub</LinkButton></>;
 }
 export function WorkflowInfoButton({title="Workspace guide",children}:{title?:string;children?:ReactNode}){

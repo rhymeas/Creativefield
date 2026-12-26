@@ -2,7 +2,7 @@ import type {CapabilityManifestV2} from "../src/capabilities/types";
 import type {ApiGraph} from "../src/workflow/build";
 import { readFile } from "node:fs/promises";
 import { Comfy } from "@comfyorg/sdk";
-import { browserCredential, cloudKeyFor } from "./cloud-keys";
+import { browserCredential, cloudKeyFor, missingCloudKeyReason } from "./cloud-keys";
 import {BoundedCache} from "../src/bounded-cache";
 
 /** The facts the transport needs about a worker: where it is and whether it is Comfy Cloud. */
@@ -53,7 +53,7 @@ export function sdkTransportConfigured(worker?: string | SdkWorker): boolean {
 export function sdkClient(worker?: string | SdkWorker): Comfy {
   const target = sdkTarget(worker);
   if (!target) {
-    if (typeof worker === "object" && worker.kind === "cloud") throw new Error("COMFY_CLOUD_API_KEY or COMFY_CLOUD_API_KEY_FILE is not configured");
+    if (typeof worker === "object" && worker.kind === "cloud") throw new Error(missingCloudKeyReason());
     throw new Error("COMFY_SDK_BASE_URL is not configured");
   }
   const owner=typeof worker==="object"&&worker.kind==="cloud"?browserCredential(worker.workspace_id):undefined;

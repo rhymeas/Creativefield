@@ -1,7 +1,22 @@
 import type {ComponentProps,FunctionComponent} from "react";
-import {Button,useToast} from "./index";
+import {useState} from "react";
+import {Sparkles,Video} from "lucide-react";
+import {Button,Row,useToast} from "./index";
 
 /* Small #ds showcase demos (hooks only: every DS component stays named in Showcase.tsx), in their own file so Showcase.tsx does not grow past its size. */
+
+/** Every dropdown in the app (a Row with options, the team's choice triggers) opens this dialog of boxes. */
+export function ChoiceDialogDemo({ChoiceDialog}:{ChoiceDialog:typeof import("./index").ChoiceDialog}){
+  const [open,setOpen]=useState(false),[picked,setPicked]=useState("wan-14b");
+  return <>
+    <Row label="Model" display={picked==="wan-14b"?"Wan 2.2 14B (image to video)":"Object replacement"} onClick={()=>setOpen(true)} />
+    <ChoiceDialog open={open} title="Model" value={picked} onPick={value=>{setPicked(value);setOpen(false);}} onClose={()=>setOpen(false)} options={[
+      {value:"wan-14b",label:"Wan 2.2 14B (image to video)",note:"Image to video · 14B · 480p",icon:<Video size={16}/>,status:"ready"},
+      {value:"replace",label:"Object replacement",note:"Products, clothes and props via masked edit.",icon:<Sparkles size={16}/>,status:"ready"},
+      {value:"soon",label:"Needs a node",note:"Install it to use this one.",icon:<Video size={16}/>,status:"missing",detail:"The worker has no RTX node yet."},
+    ]}/>
+  </>;
+}
 
 export function ToastDemo(){
   const toast=useToast();

@@ -11,7 +11,7 @@
 import type {Pool} from "pg";
 import type {CapabilityBundle} from "../src/capabilities/types";
 import {launchInstall, savedInstall} from "./comfy-install";
-import {beginInstall, installPlan, LOOPBACK_HOSTS} from "./model-install";
+import {beginInstall, installPlan, LOOPBACK_HOSTS, toolNodes} from "./model-install";
 import {forgetPending, readPending, writePending} from "./pending-install";
 import {probeWorker} from "./workers";
 
@@ -58,7 +58,7 @@ export async function resumePendingInstall(input: {pool: Pool; catalogue: Capabi
   const inventory = await parts.probe(pool, catalogue, worker);
   const plan = installPlan(bundle, inventory);
   if (!plan.items.length) { forgetPending(); return "complete"; }
-  await parts.begin({capabilityId: bundle.manifest.id, workerId: worker.id, title: bundle.manifest.title, origin: worker.origin, items: plan.items});
+  await parts.begin({capabilityId: bundle.manifest.id, workerId: worker.id, title: bundle.manifest.title, origin: worker.origin, items: plan.items, nodes: toolNodes(bundle)});
   log(`== download of ${bundle.manifest.id} resumed: ${(plan.bytes / 1e9).toFixed(1)} GB still to fetch`);
   return "resumed";
 }

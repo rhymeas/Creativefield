@@ -1,4 +1,4 @@
-import { assertPublicHost, publicTryout } from "./public-host";
+import { assertPublicHost, publicTryout, SHARED_GPU_ORIGIN } from "./public-host";
 import type {Pool} from "pg";
 import type {CapabilityBundle,WorkerInventory} from "../src/capabilities/types";
 import type {ProbedInventory} from "../src/capabilities/readiness";
@@ -6,8 +6,9 @@ import {parseWorkerHardware} from "../src/capabilities/hardware";
 import {MIN_FREE_RAM_SHARE} from "./memory-guard";
 import {cloudKeyFor} from "./cloud-keys";
 import {hashToken} from "./crypto";
+import {honestModels} from "./honest-inventory";
 import type {CloudSubmitAccess} from "./cloud-readiness";
-import {WorkerReviver} from "./worker-revive";
+import {listens,WorkerReviver,type ReviveWorker} from "./worker-revive";
 
 /** A probed inventory plus what the probe learned about the key's own account. */
 export type ProbedCloudInventory = ProbedInventory & CloudSubmitAccess;
@@ -111,7 +112,7 @@ export async function probeWorker(pool:Pool,catalogue:CapabilityBundle[],worker:
      only reads offline once two probes in a row have failed. */
   const cloud=worker.kind==="cloud";
   /* A public try-out checks the address again right before it is contacted: a refused address reads as offline. */
-  const blocked=publicTryout()?await assertPublicHost(new URL(worker.origin).hostname).then(()=>false,()=>true):false;
+  const blocked=publicTryout()&&worker.origin!==SHARED_GPU_ORIGIN?await assertPublicHost(new URL(worker.origin).hostname).then(()=>false,()=>true):false;
   const previous=worker.inventory as (ProbedCloudInventory&{probeFailures?:number})|undefined;
   const previousFailures=Number(previous?.probeFailures??0);
   const inventory:ProbedCloudInventory={online:false,nodes:[],models:[],credentials:[],objectInfoChecked:false,checkedModelFolders:[],inventoryIssues:[],...(cloud?{modelInventory:"cloud" as const}:{})};
@@ -137,6 +138,7 @@ export async function probeWorker(pool:Pool,catalogue:CapabilityBundle[],worker:
           inventory.checkedModelFolders!.push(folder);inventory.models.push(...files.map(file=>`${folder}/${modelName(file)}`));
         }catch(error){inventory.inventoryIssues!.push({scope:"models",folder,code:error instanceof Error&&error.message==="invalid_response"?"invalid_response":"request_failed"});}
       }
+      inventory.models=await honestModels(worker.origin,inventory.models);
     }else{
       /* Cloud keeps its own model files and has no folder endpoint, so the files its node list
          offers are the inventory. The probe's own view of the key's account is asked once per
@@ -166,17 +168,47 @@ export async function probeWorker(pool:Pool,catalogue:CapabilityBundle[],worker:
   return inventory;
 }
 export class WorkerMonitor {
+  private warming=new Map<string,number>();
+  private booted=false;
+  async open(worker:ReviveWorker){
+    const state=await this.reviver.open(worker);
+    if(state)this.warming.set(worker.origin,Date.now()+180_000);
+    return state;
+  }
+  async startup(){
+    if(this.booted||this.stopped)return;
+    this.booted=true;
+    const result=await this.pool.query("SELECT DISTINCT origin,kind,enabled FROM workers WHERE enabled=true AND kind='local'");
+    await Promise.all(result.rows.map(async worker=>{
+      try{if(!this.stopped)await this.open(worker);}
+      catch{console.warn(`[workers] Could not start ${worker.origin}. Check the configured local installation.`);}
+    }));
+    await this.tick();
+  }
+  get starting(){return this.warming.size>0;}
   private pending:Promise<void>|null=null;private stopped=false;
   /* A local worker that died is started again (worker-revive.ts,). */
   constructor(private pool:Pool,private catalogue:CapabilityBundle[],private reviver=new WorkerReviver()){}
   tick(){if(this.stopped)return Promise.resolve();if(this.pending)return this.pending;this.pending=this.refresh().finally(()=>{this.pending=null;});return this.pending;}
   async close(){this.stopped=true;await this.pending;}
   private async refresh(){
-    const workers=(await this.pool.query("SELECT * FROM workers WHERE enabled=true AND (checked_at IS NULL OR checked_at<now()-interval '1 minute')")).rows;
+    for(const [origin,until] of this.warming)if(Date.now()>until){
+      this.warming.delete(origin);
+      console.warn(`[workers] ${origin} has not answered after three minutes. Returning to normal monitoring.`);
+    }
+    const workers=(await this.pool.query("SELECT * FROM workers WHERE enabled=true AND (checked_at IS NULL OR checked_at<now()-interval '1 minute' OR origin=ANY($1::text[]))",[[...this.warming.keys()]])).rows;
     /* A Comfy Cloud worker whose visitor key the server does not hold (after a restart, until the browser sends it
        again) is left as it was: probing it without a key would only mark it offline. */
     for(const worker of workers)if(!this.stopped&&(worker.kind!=="cloud"||cloudKey(worker.workspace_id))){
+      if(this.warming.has(worker.origin)&&worker.inventory?.online===false){
+        const url=new URL(worker.origin);
+        if(!await listens(url.port,url.hostname==="[::1]"?"::1":"127.0.0.1"))continue;
+      }
       const inventory=await probeWorker(this.pool,this.catalogue,worker);
+      // A tolerated first failure still carries the previous session's online flag.
+      // Only a live object_info response proves that the new process is ready.
+      if(this.warming.has(worker.origin)&&inventory.probeFailures)continue;
+      if(inventory.online)this.warming.delete(worker.origin);
       if(worker.kind==="local")void this.reviver.afterProbe({...worker,inventory}).catch(()=>undefined);
     }
   }

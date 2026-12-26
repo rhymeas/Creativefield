@@ -1,7 +1,8 @@
-﻿import {SourceCredit,WorkflowDescription} from "../team/workflow-info";
+import {SourceCredit,WorkflowDescription} from "../team/workflow-info";
 import {lazy,Suspense,useEffect,useMemo,useRef,useState} from "react";
 import {Block,Button,Dialog,EmptyState,Meta,Notice,PromptField,StatusText,Thumb,ThumbGrid} from "../ds";
-import {workspacePath,type Call,type Project,type Worker,type Workspace} from "../team/api";
+import {workspacePath,type Call,type Project,type Workspace} from "../team/api";
+import {FilmStudioSetup,useFilmStudio} from "./FilmStudioSetup";
 import {compileShotDirection,type VideoHandoff} from "../capabilities/shot-direction";
 import {scanReferenceClip} from "./analysis-client";
 import {shotBatches,type AnalysisScan,type ShotDecision} from "./analysis-contract";
@@ -119,13 +120,13 @@ const shotFacts=(scan:AnalysisScan,shotIndex:number)=>{
 
 type BriefEntry={label:string;shotNumber:number;brief:ReturnType<typeof shotBrief>};
 
-/** Film Studio, hosted on the H3 Editor custom node of the HyperFlow H3 Flash worker.
+/** Film Studio, hosted on the H3 Editor inside a connected ComfyUI (server/engine/film-studio-pack.ts installs it).
  *  CreativeField maps the open project to cf-<projectId>, and this host adds the video-analysis
  *  bridge: it reads H3 clips through the workspace API and writes the analysis back as a note. */
 export function H3FilmStudio({workspace,project,call,canCreate,onOpenShotGenerator,onSendToVideo}:H3FilmStudioProps){
-  const [origin,setOrigin]=useState("");
-  const [worker,setWorker]=useState<Worker|null>(null);
-  const [error,setError]=useState("");
+  const studio=useFilmStudio(call,workspace.id);
+  const worker=studio.status?.state==="ready"?studio.status.worker:undefined;
+  const ready=studio.status?.state==="ready";
   const [legacy,setLegacy]=useState(false);
   const [about,setAbout]=useState(false);   // the studio's own info, asked for from the editor's ... menu
   const [clips,setClips]=useState<H3Clip[]>([]);
@@ -172,20 +173,7 @@ export function H3FilmStudio({workspace,project,call,canCreate,onOpenShotGenerat
   useEffect(()=>{if(!scanning&&!measuring)setBriefDraft(briefLines.join("\n\n"));},[briefLines,scanning,measuring]);
 
   useEffect(()=>{
-    let current=true;
-    void call<Worker[]>(workspacePath(workspace.id,"workers")).then(workers=>{
-      const local=workers.filter(item=>item.enabled&&(item as Worker&{kind?:string}).kind!=="cloud");
-      const preferred=local.find(item=>/HyperFlow H3 Flash/i.test(item.name))??local.find(item=>/H3/i.test(item.name))??local[0];
-      if(!current)return;
-      if(!preferred){setError("No local HyperFlow H3 Flash worker is connected. Open Settings to connect it.");return;}
-      setWorker(preferred);
-      setOrigin(preferred.origin.replace(/\/+$/,""));
-    }).catch(cause=>{if(current)setError((cause as Error).message);});
-    return()=>{current=false;};
-  },[call,workspace.id]);
-
-  useEffect(()=>{
-    if(!origin)return;
+    if(!ready)return;
     let live=true;
     const load=async()=>{
       try{
@@ -198,7 +186,7 @@ export function H3FilmStudio({workspace,project,call,canCreate,onOpenShotGenerat
     };
     void load();
     return()=>{live=false;if(retry.current)window.clearTimeout(retry.current);};
-  },[origin,workspace.id,name]);
+  },[ready,workspace.id,name]);
 
   async function refreshClips(){
     const response=await fetch(`/api/v1/workspaces/${encodeURIComponent(workspace.id)}/h3-editor/project/${encodeURIComponent(name)}`,{credentials:"same-origin"});
@@ -360,26 +348,27 @@ export function H3FilmStudio({workspace,project,call,canCreate,onOpenShotGenerat
   useEffect(()=>{
     const listen=(event:MessageEvent)=>{
       if(event.origin!==location.origin||typeof event.data?.type!=="string")return;
-      if(event.data.type==="creativefield:analyze"&&origin)void openAnalysisRef.current();
+      if(event.data.type==="creativefield:analyze"&&ready)void openAnalysisRef.current();
       if(event.data.type==="creativefield:about")setAbout(true);
       if(event.data.type==="creativefield:newtab")window.open(`/h3-editor/${workspace.id}/h3take/editor?project=${encodeURIComponent(name)}`,"_blank","noopener");
     };
     addEventListener("message",listen);return()=>removeEventListener("message",listen);
-  },[origin,workspace.id,name]);
+  },[ready,workspace.id,name]);
   if(legacy)return <LegacyFilmStudio workspace={workspace} project={project} canCreate={canCreate} onOpenShotGenerator={onOpenShotGenerator} onSendToVideo={onSendToVideo}/>;
   // The Film Studio has no workspace bar (the editor's bar is its bar): its info opens from the editor's ... menu.
   const info=<>
     <Meta>Edit clips on one timeline. Analyze clip measures a clip's camera and adds a grey-block previs of it. More actions are in the editor's ... menu next to the project name.</Meta>
-    <Meta>{worker?`Runs on ${worker.name}`:"Looking for HyperFlow H3 Flash"}</Meta>
+    <Meta>{worker?`Runs in ${worker.name}`:"Not running yet"}</Meta>
     <SourceCredit credit={{name:"H3 Editor by Igor LS",url:"https://github.com/igorls/comfyui-h3-editor",license:"GPL-3.0",what:"The timeline editor"}}/>
   </>;
   return <div className="cf-h3studio">
     <WorkflowDescription title="Film Studio">{info}</WorkflowDescription>
     <Dialog open={about} title="Film Studio" onClose={()=>setAbout(false)}>{info}</Dialog>
-    {error&&<Notice priority={10} title="The H3 Editor is not reachable" actions={<Button variant="secondary" onClick={()=>{setError("");setLegacy(true);}}>Use classic studio</Button>} details={error}>The editor runs inside the HyperFlow H3 Flash worker. Connect a local worker in Settings and try again.</Notice>}
-    {origin
-      ?<iframe className="cf-h3studio__frame" title="H3 Editor" src={`/h3-editor/${workspace.id}/h3take/editor?project=${encodeURIComponent(name)}&cf_project=${encodeURIComponent(project.id)}&cf_name=${encodeURIComponent(project.name)}`} allow="clipboard-write; fullscreen"/>
-      :!error&&<Meta>Looking for the HyperFlow H3 Flash worker…</Meta>}
+    {ready
+      ?<iframe key={studio.opened} className="cf-h3studio__frame" title="H3 Editor" src={`/h3-editor/${workspace.id}/h3take/editor?project=${encodeURIComponent(name)}&cf_project=${encodeURIComponent(project.id)}&cf_name=${encodeURIComponent(project.name)}`} allow="clipboard-write; fullscreen"
+        // The page can also answer with an error (ComfyUI closed meanwhile): ask where it stands instead of showing it.
+        onLoad={event=>{const type=event.currentTarget.contentDocument?.contentType;if(type&&type!=="text/html")studio.recheck();}}/>
+      :<FilmStudioSetup call={call} workspaceId={workspace.id} status={studio.status} onStatus={studio.setStatus} onClassic={()=>setLegacy(true)}/>}
     <Dialog wide={!!scan} open={analysisOpen} title={scan&&(scanClip||youtube)?`Analyze ${scanClip?(scanClip.name||"clip"):youtube?.name}`:"Analyze a clip"} onClose={()=>setAnalysisOpen(false)}
       footer={!scan&&!scanning?(youtubeRunOf(link)?<Button variant="primary" onClick={analyseYoutube}>Analyze</Button>:undefined):scan&&!scanning?<>
         {previsBusy(previs)?<StatusText tone="active">{previs.step==="rendering"?previs.text:previs.step==="encoding"?"Encoding the clip":"Adding it to the timeline"}</StatusText>

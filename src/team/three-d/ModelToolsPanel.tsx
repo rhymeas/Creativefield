@@ -6,7 +6,7 @@ import type {StudioShading} from "../../image/Studio3DViewer";
 import type {CleanMeshPreset} from "./mesh-pipeline";
 import type {MeshMetrics} from "../../image/mesh-clean";
 
-import {assetUrl,composerAssets,workspacePath,type Asset,type Call,type Project,type Workspace} from "../api";
+import {assetUrl,composerAssets,uploadAsset,workspacePath,type Asset,type Call,type Project,type Workspace} from "../api";
 
 import {WorkflowDescription} from "../workflow-info";
 import {LibraryChoice} from "../LibraryChoice";
@@ -38,7 +38,7 @@ export function ModelToolsPanel({mode,workspace,project,call,canEdit,onChanged,i
 
   if(!file||working.current||!canEdit)return;working.current=true;setBusy("Saving input to Library");setError("");
 
-  try{if(kind==="model3d"&&(!/\.glb$/i.test(file.name)||file.size>64*1024*1024))throw new Error("Choose a self-contained GLB smaller than 64 MB.");const data=new FormData();data.append("file",kind==="model3d"?new File([file],file.name,{type:"model/gltf-binary"}):file);const a=await call<Asset>(workspacePath(workspace.id,`assets?projectId=${project.id}&kind=${kind}`),"POST",data);if(mounted.current){setAssets(old=>[a,...old]);if(kind==="model3d"){setPreviewStatus("loading");setSource(a.id);setResult(undefined);}else setTexture(a.id);onChanged();}}catch(e){if(mounted.current)setError((e as Error).message);}finally{working.current=false;if(mounted.current)setBusy("");}
+  try{if(kind==="model3d"&&(!/\.glb$/i.test(file.name)||file.size>64*1024*1024))throw new Error("Choose a self-contained GLB smaller than 64 MB.");const a=await uploadAsset(call,workspace.id,project.id,kind==="model3d"?new File([file],file.name,{type:"model/gltf-binary"}):file,{kind});if(mounted.current){setAssets(old=>[a,...old]);if(kind==="model3d"){setPreviewStatus("loading");setSource(a.id);setResult(undefined);}else setTexture(a.id);onChanged();}}catch(e){if(mounted.current)setError((e as Error).message);}finally{working.current=false;if(mounted.current)setBusy("");}
 
  }
 
@@ -60,7 +60,7 @@ export function ModelToolsPanel({mode,workspace,project,call,canEdit,onChanged,i
      if(mounted.current&&mode==="mesh")setCleanStats(null);
     }
 
-   if(!mounted.current)return;if(blob.size>64*1024*1024)throw new Error("The edited model exceeds 64 MB. Use a smaller model or texture.");setBusy("Saving result to Library");const form=new FormData();form.append("file",new File([blob],`${selected.name.replace(/\.glb$/i,"")}-${mode==="texture"?"textured":"edited"}.glb`,{type:"model/gltf-binary"}));const saved=await call<Asset>(workspacePath(workspace.id,`assets?projectId=${project.id}&kind=model3d&parentId=${selected.id}`),"POST",form);if(mounted.current){setResult(saved);setAssets(old=>[saved,...old]);onChanged();}
+   if(!mounted.current)return;if(blob.size>64*1024*1024)throw new Error("The edited model exceeds 64 MB. Use a smaller model or texture.");setBusy("Saving result to Library");const saved=await uploadAsset(call,workspace.id,project.id,new File([blob],`${selected.name.replace(/\.glb$/i,"")}-${mode==="texture"?"textured":"edited"}.glb`,{type:"model/gltf-binary"}),{kind:"model3d",parentId:selected.id});if(mounted.current){setResult(saved);setAssets(old=>[saved,...old]);onChanged();}
 
   }catch(e){if(mounted.current)setError((e as Error).message);}finally{working.current=false;if(mounted.current)setBusy("");}
 
@@ -70,10 +70,9 @@ export function ModelToolsPanel({mode,workspace,project,call,canEdit,onChanged,i
   const active=shown;if(working.current||!canEdit||!active||previewStatus!=="ready")return;working.current=true;setError("");setSavedNotice("");
   try{
    const blob=await preview.current?.capturePng();if(!blob)throw new Error("The camera view is not ready yet.");setBusy("Saving camera view to Library");
-   const form=new FormData(),name=active.name.replace(/\.glb$/i,"").replace(/[^a-z0-9._-]+/gi,"-").replace(/^-+|-+$/g,"")||"3d-model";
+   const name=active.name.replace(/\.glb$/i,"").replace(/[^a-z0-9._-]+/gi,"-").replace(/^-+|-+$/g,"")||"3d-model";
    const suffix=activeShading==="textured"?"view":activeShading;
-   form.append("file",new File([blob],`${name}-${suffix}.png`,{type:"image/png"}));
-   const saved=await call<Asset>(workspacePath(workspace.id,`assets?projectId=${project.id}&kind=image&parentId=${active.id}`),"POST",form);onChanged();
+   const saved=await uploadAsset(call,workspace.id,project.id,new File([blob],`${name}-${suffix}.png`,{type:"image/png"}),{kind:"image",parentId:active.id});onChanged();
    if(target==="save"){
     if(mounted.current)setSavedNotice(`Saved ${activeShading==="textured"?"camera view":`${activeShading} pass`} to Library`);
     return;

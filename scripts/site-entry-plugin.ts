@@ -5,7 +5,7 @@ import {workspaceGuides} from "../src/team/journal/workspace-list";
 /** Keep the article list and anchor geometry, without shipping all the article bodies.
  * Vite watches these data imports as config dependencies. */
 export function siteEntry(): Plugin {
-  const summaries = JOURNAL.map(({slug, title, lead, thumb, kind}) => ({slug, title, lead, thumb, kind}));
+  const summaries = JOURNAL.map(({slug, title, lead, thumb, kind, loop}) => ({slug, title, lead, thumb, kind, loop}));
   const id = "virtual:journal-index";
   return {
     name: "creativefield-site-entry",

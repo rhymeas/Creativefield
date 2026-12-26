@@ -2,16 +2,16 @@
    finished file needs nothing, a .part already holds its bytes on the disk. Each drive needs that plus 5 GB to spare.
    When a drive is too full, the sentence names it and, if another local drive has room, that drive too; the drive
    scan is the one of the welcome screen (server/engine/hardware.ts). */
-import {existsSync} from "node:fs";
 import {mkdir, stat, statfs} from "node:fs/promises";
 import path from "node:path";
-import {fitsOn, scanHardware, type Drive} from "./engine/hardware";
+import {fileState} from "./model-files";
+import {fitsOn, scanHardwareCached, type Drive} from "./engine/hardware";
 
 export const DISK_SPARE_BYTES = 5e9;
 
 /** What a file still has to bring: nothing once it is there, the rest after what its .part already holds. */
 export async function stillToDownload(bytes: number, dest: string) {
-  if (existsSync(dest)) return 0;
+  if (fileState(dest, bytes) === "usable") return 0;
   const have = await stat(`${dest}.part`).then(info => info.size, () => 0);
   return Math.max(0, bytes - Math.min(have, bytes));
 }
@@ -32,23 +32,30 @@ type RoomOptions = {freeAt?: (folder: string) => Promise<number>; scan?: () => P
 const freeSpace = async (folder: string) => { await mkdir(folder, {recursive: true}); const disk = await statfs(folder); return disk.bavail * disk.bsize; };
 
 /** The sentence for the first drive without room for its files, or undefined when everything fits. */
-export async function roomProblem(targets: Map<{bytes: number}, string>, options: RoomOptions = {}) {
+export async function roomProblem(targets: Map<{bytes: number; temporary?: boolean; keeps?: number}, string>, options: RoomOptions = {}) {
   const freeAt = options.freeAt ?? freeSpace;
-  const scan = options.scan ?? (async () => (await scanHardware()).drives);
-  const drives = new Map<string, {folder: string; need: number}>();
+  const scan = options.scan ?? (async () => (await scanHardwareCached()).drives);
+  const drives = new Map<string, {folder: string; need: number; extraPeak: number}>();
   for (const [item, dest] of targets) {
     const key = letter(path.resolve(dest)) ?? "";
-    const group = drives.get(key) ?? {folder: path.dirname(dest), need: 0};
-    group.need += await stillToDownload(item.bytes, dest);
+    const group = drives.get(key) ?? {folder: path.dirname(dest), need: 0, extraPeak: 0};
+    const missing = await stillToDownload(item.bytes, dest);
+    group.need += missing;
+    /* A temporary original is converted on disk before it is deleted: reserve at least the 0.65x slim-build peak. */
+    if (item.temporary) {
+      const copyPeak = Math.max(item.keeps && item.keeps > 0 ? item.keeps : 0, Math.ceil(item.bytes * 0.65));
+      if (copyPeak > 0) group.extraPeak = Math.max(group.extraPeak, copyPeak);
+    }
     drives.set(key, group);
   }
-  for (const [key, {folder, need}] of drives) {
-    if (!need) continue;
+  for (const [key, {folder, need, extraPeak}] of drives) {
+    const required = need + extraPeak;
+    if (!required) continue;
     const free = await freeAt(folder);
-    if (free >= need + DISK_SPARE_BYTES) continue;
-    const roomy = (await scan().catch(() => [] as Drive[])).filter(found => letter(found.path) && letter(found.path) !== key && fitsOn(found, need))
+    if (free >= required + DISK_SPARE_BYTES) continue;
+    const roomy = (await scan().catch(() => [] as Drive[])).filter(found => letter(found.path) && letter(found.path) !== key && fitsOn(found, required))
       .sort((a, b) => b.freeGb - a.freeGb)[0];
-    return roomSentence({drive: key ? `${key}:` : undefined, free, need, other: roomy ? {drive: `${letter(roomy.path)}:`, free: roomy.freeGb * 1024 ** 3} : undefined});
+    return roomSentence({drive: key ? `${key}:` : undefined, free, need: required, other: roomy ? {drive: `${letter(roomy.path)}:`, free: roomy.freeGb * 1024 ** 3} : undefined});
   }
   return undefined;
 }

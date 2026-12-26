@@ -2,14 +2,16 @@
 
     python scripts/h3-editor-cf/apply.py <editor folder>      (the worker's custom_nodes/comfyui-h3-editor)
 
-Copies the cf_*.py modules beside the editor and adds small hooks to its Python files. Each hook is a literal
-replacement of upstream text; a hook already present is skipped, and upstream text that no longer matches stops
-the run with the name of the hook, so an editor update never gets a half-applied patch.
+The one way a plain H3 Editor (the commit pinned in engine/engine-manifest.json) becomes the Film Studio; the app runs
+it on a copy beside the installed one (server/engine/h3-editor-pack.ts). First the base steps (apply_base.py: project
+from the address, the app's own address, theme, embed scripts), then the cf_*.py and cf-*.js modules and small hooks.
+Each hook is a literal replacement of upstream text; a hook already present is skipped. Everything is built and checked
+in memory: when any text does not match, all of them are named and no file is written.
 """
+import hashlib
 import json
 import os
 import re
-import shutil
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -19,7 +21,7 @@ MARK = "CreativeField:"     # "# CreativeField: ..." in Python, "// CreativeFiel
 # Earlier versions of a hook's marked line, swapped for the current one on an editor that already has them.
 UPGRADES = {
     # Its first form read titleOf(folder), which only knows the editor's own titles, not the app's project name.
-    "export file name from the project title": ['  $("exporterName").value = (titleOf(state.folder) || "").replace(/[\/:*?"<>|]+/g, " ").trim() || state.folder;  // CreativeField: the project title\n'],
+    "export file name from the project title": ['  $("exporterName").value = (titleOf(state.folder) || "").replace(/[\\/:*?"<>|]+/g, " ").trim() || state.folder;  // CreativeField: the project title\n'],
     # A final from its draft is cut to what the cut shows and fitted to the card (cf_fromdraft.route); only a fresh final
     # is refused (user 2026-11-30: a trimmed, nested clip was refused).
     "a final too long for the GPU is refused": ['    if quality == "final":\n'
@@ -89,10 +91,6 @@ HOOKS = [
     ("project.py", "sounds and VFX move with the cut",
      'def shift_from(project, frame, by, skip=None):\n    for other in project.get("timeline", []):\n        if other is not skip and other["start"] >= frame:\n            other["start"] += by\n',
      'def shift_from(project, frame, by, skip=None):\n    for other in project.get("timeline", []):\n        if other is not skip and other["start"] >= frame:\n            other["start"] += by\n    cf_studio.sync_lock(project, frame, by)  # CreativeField: sounds and VFX move with the cut\n'),
-    ("project.py", "a final too long for the GPU is refused",
-     '    cf_draft = cf_fromdraft.source_take(project, clip, quality, active_take)  # CreativeField: a final keeps the approved draft\n',
-     '    cf_draft = cf_fromdraft.source_take(project, clip, quality, active_take)  # CreativeField: a final keeps the approved draft\n'
-     '    if quality == "final" and not cf_draft: cf_fromdraft.fit_fresh(graph, project, clip)  # CreativeField: a fresh final is cut to what the cut shows and fitted to the GPU, refused only when it still does not fit (2026-11-30)\n'),
     ("project.py", "a shifted VFX clip stays current",
      '    return bool(take) and take.get("stamp") != effect_stamp(project, effect)\n',
      '    return bool(take) and not cf_studio.same_stamp(take.get("stamp"), effect_stamp(project, effect))  # CreativeField: a VFX clip moved with the cut stays current\n'),
@@ -127,7 +125,7 @@ HOOKS = [
     # people expect.
     ("editor/editor.js", "export file name from the project title",
      '  $("exporterName").value = state.folder;\n',
-     '  $("exporterName").value = ($("projectName")?.textContent || "").replace(/[\/:*?"<>|]+/g, " ").trim() || state.folder;  // CreativeField: the project title, as the picker shows it\n'),
+     '  $("exporterName").value = ($("projectName")?.textContent || "").replace(/[\\/:*?"<>|]+/g, " ").trim() || state.folder;  // CreativeField: the project title, as the picker shows it\n'),
     ("editor/editor.js", "echo slider",
      '        typeof sound[key] === "number" ? sound[key] : 0, [0, Math.min(10, sound.frames / FPS)], 0, (v) => (live()[key] = v))];\n    }),\n    lane,\n',
      '        typeof sound[key] === "number" ? sound[key] : 0, [0, Math.min(10, sound.frames / FPS)], 0, (v) => (live()[key] = v))];\n    }),\n    ...(() => {  // CreativeField: echo fade-out (user 2026-11-29); the repeats follow echo_delay, one beat keeps them in time\n      const title = document.createElement("label");\n      title.className = "field";\n      const text = document.createElement("span");\n      text.textContent = "Echo out, seconds";\n      title.append(text);\n      return [title, strengthSlider("Sound echo_out", sound.name + " echo out",\n        typeof sound.echo_out === "number" ? sound.echo_out : 0, [0, 8], 0, (v) => (live().echo_out = v))];\n    })(),\n    lane,\n'),
@@ -636,10 +634,22 @@ HOOKS = [
      '    for (const [quality, label, style] of [["draft", "Render draft", "quiet"], ["final", "Render final", "primary"]]) {\n'),
 ]
 
+# Dragging a clip onto another and long filter graphs: later hooks extend their text.
+from hooks_drag import HOOKS as DRAG_HOOKS, UPGRADES as DRAG_UPGRADES  # noqa: E402
+HOOKS += DRAG_HOOKS
+UPGRADES.update(DRAG_UPGRADES)
 # The references panel's hooks live in their own file.
 sys.path.insert(0, HERE)
+from apply_base import STEPS, Mismatch, read_text  # noqa: E402
 from hooks_refs import HOOKS as REFERENCE_HOOKS  # noqa: E402
 HOOKS += REFERENCE_HOOKS
+# After the reference hooks: its anchor is the line their "a final keeps the approved draft" adds.
+HOOKS += [
+    ("project.py", "a final too long for the GPU is refused",
+     '    cf_draft = cf_fromdraft.source_take(project, clip, quality, active_take)  # CreativeField: a final keeps the approved draft\n',
+     '    cf_draft = cf_fromdraft.source_take(project, clip, quality, active_take)  # CreativeField: a final keeps the approved draft\n'
+     '    if quality == "final" and not cf_draft: cf_fromdraft.fit_fresh(graph, project, clip)  # CreativeField: a fresh final is cut to what the cut shows and fitted to the GPU, refused only when it still does not fit (2026-11-30)\n'),
+]
 # The effects panel's hooks (user 2026-11-29) too.
 from hooks_effects import HOOKS as EFFECT_HOOKS  # noqa: E402
 HOOKS += EFFECT_HOOKS
@@ -681,77 +691,104 @@ def signs():
 WORKFLOWS = ("minimax-h3-image-t2i", "minimax-h3-image-edit", "flux2-klein-t2i", "flux2-klein-edit", "qwen-image-21-t2i", "qwen-image-21-edit")
 
 
-def apply(editor):
-    signs()
+REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
+NATIVE = os.path.join(REPO, "native-workflows")
+
+
+def own_files():
+    """CreativeField's own files beside the editor, {path in the editor: text}, all read before anything is written."""
+    files = {}
     for name in sorted(os.listdir(HERE)):
         if name.startswith("cf_") and name.endswith(".py"):
-            shutil.copyfile(os.path.join(HERE, name), os.path.join(editor, name))
+            files[name] = read_text(os.path.join(HERE, name))
     for name in sorted(os.listdir(os.path.join(HERE, "editor"))):   # the editor's own CreativeField modules
         if name.startswith("cf-") and name.endswith(".js"):
-            shutil.copyfile(os.path.join(HERE, "editor", name), os.path.join(editor, "editor", name))
-    # CreativeField: the prompt interpreter's one definition (scripts/prompt-interpreter), read by cf_interpret.py
-    shutil.copyfile(os.path.join(HERE, "..", "prompt-interpreter", "interpreter.json"), os.path.join(editor, "cf_interpreter.json"))
-    # CreativeField: the app's own image workflows, read by editor/cf-workflows.js (one source: native-workflows)
-    for workflow in WORKFLOWS:
-        target = os.path.join(editor, "editor", "cf-workflows", workflow)
-        os.makedirs(target, exist_ok=True)
-        for file in ("manifest.json", "template.api.json"):
-            shutil.copyfile(os.path.join(HERE, "..", "..", "native-workflows", workflow, file), os.path.join(target, file))
-    # CreativeField: the preferred H3 text encoders, read by cf-workflows.js and the MODEL_CHOICES hook
-    shutil.copyfile(os.path.join(HERE, "..", "..", "native-workflows", "h3-text-encoders.json"),
-                    os.path.join(editor, "editor", "cf-workflows", "h3-text-encoders.json"))
-    # CreativeField: the one H3 sound clean-up (app and Film Studio), read by cf_audio.py
-    shutil.copyfile(os.path.join(HERE, "..", "..", "native-workflows", "h3-audio-polish.json"),
-                    os.path.join(editor, "editor", "cf-workflows", "h3-audio-polish.json"))
-    # CreativeField: the one picture finish per clip, toe hold and Cinema Clean (app and Film Studio), read by cf_finish.py
-    shutil.copyfile(os.path.join(HERE, "..", "..", "native-workflows", "video-finish.json"),
-                    os.path.join(editor, "editor", "cf-workflows", "video-finish.json"))
-    # CreativeField: the one video ladder (app and Film Studio), read by cf_ladder.py
-    shutil.copyfile(os.path.join(HERE, "..", "..", "native-workflows", "video-tiers.json"),
-                    os.path.join(editor, "editor", "cf-workflows", "video-tiers.json"))
-    # CreativeField: the one Clip-to-SFX workflow (app and Film Studio), read by cf_sfx.py
-    shutil.copyfile(os.path.join(HERE, "..", "..", "native-workflows", "clip-sfx-hunyuan-foley", "template.api.json"),
-                    os.path.join(editor, "editor", "cf-workflows", "clip-sfx-hunyuan-foley.json"))
-    # CreativeField: the app's upscale packs, so the Film Studio's 4K is the ladder's own step (cf_ladder.upscale_step)
-    native = os.path.join(HERE, "..", "..", "native-workflows")
-    for workflow in sorted(os.listdir(native)):
-        manifest = os.path.join(native, workflow, "manifest.json")
-        if os.path.exists(manifest) and os.path.exists(os.path.join(native, workflow, "template.api.json")):
-            with open(manifest, encoding="utf-8-sig") as handle:
-                role = json.load(handle).get("role") or {}
+            files["editor/" + name] = read_text(os.path.join(HERE, "editor", name))
+    # The prompt interpreter's one definition (scripts/prompt-interpreter), read by cf_interpret.py
+    files["cf_interpreter.json"] = read_text(os.path.join(HERE, "..", "prompt-interpreter", "interpreter.json"))
+    # The app's own image workflows, read by editor/cf-workflows.js, and its upscale packs, so the Film Studio's 4K is the
+    # ladder's own step (cf_ladder.upscale_step). One source: native-workflows.
+    upscale = []
+    for workflow in sorted(os.listdir(NATIVE)):
+        manifest = os.path.join(NATIVE, workflow, "manifest.json")
+        if os.path.exists(manifest) and os.path.exists(os.path.join(NATIVE, workflow, "template.api.json")):
+            role = json.loads(read_text(manifest)).get("role") or {}
             if role.get("tool") == "upscale" and role.get("task") == "upscale":
-                target = os.path.join(editor, "editor", "cf-workflows", workflow)
-                os.makedirs(target, exist_ok=True)
-                for file in ("manifest.json", "template.api.json"):
-                    shutil.copyfile(os.path.join(native, workflow, file), os.path.join(target, file))
-    texts = {}
+                upscale.append(workflow)
+    for workflow in [*WORKFLOWS, *upscale]:
+        for file in ("manifest.json", "template.api.json"):
+            files["editor/cf-workflows/%s/%s" % (workflow, file)] = read_text(os.path.join(NATIVE, workflow, file))
+    # The preferred H3 text encoders (; cf-workflows.js and the MODEL_CHOICES hook), the one H3 sound clean-up
+    # (cf_audio.py), the one picture finish per clip (cf_finish.py) and the one video ladder (cf_ladder.py).
+    for file in ("h3-text-encoders.json", "h3-audio-polish.json", "video-finish.json", "video-tiers.json"):
+        files["editor/cf-workflows/" + file] = read_text(os.path.join(NATIVE, file))
+    # The one Clip-to-SFX workflow (app and Film Studio), read by cf_sfx.py
+    files["editor/cf-workflows/clip-sfx-hunyuan-foley.json"] = read_text(os.path.join(NATIVE, "clip-sfx-hunyuan-foley", "template.api.json"))
+    return files
+
+
+def hooked(files, log):
+    """Puts every hook into `files` (changed in place). Collects all mismatches and stops with them."""
+    missing = []
     for file, hook, old, new in HOOKS:
-        path = os.path.join(editor, file)
-        # Module imports carry a content stamp (./cf-refs.js?v=1a2b3c4d, stamp_modules); hooks are matched without it and
-        # stamp_modules stamps them again at the end, so a second run finds its own lines.
-        text = texts.get(file) or re.sub(r'("\./cf-[\w-]+\.js)\?v=[0-9a-f]+"', r'\1"', open(path, encoding="utf-8").read())
+        text = files[file]
         # A hook is in when its first marked line is: a later hook may add lines inside an earlier one's text.
         # The sign is the first marked line the hook adds (its anchor may itself be an earlier hook's line).
-        sign = next(line for line in new.splitlines() if MARK in line and line not in old.splitlines())
+        sign = hook_sign(old, new)
         older = [o for o in UPGRADES.get(hook, []) if o in text]
         if older:
-            text = text.replace(older[0], sign + "\n")
-            print("  %s: %s upgraded" % (file, hook))
+            files[file] = text.replace(older[0], sign + "\n")
+            log("  %s: %s upgraded" % (file, hook))
         elif sign in text:
-            print("  %s: %s already applied" % (file, hook))
+            log("  %s: %s already applied" % (file, hook))
         elif text.count(old) == 1:
-            text = text.replace(old, new)
-            print("  %s: %s applied" % (file, hook))
+            files[file] = text.replace(old, new)
+            log("  %s: %s applied" % (file, hook))
         elif superseded(file, hook, sign, text):
-            print("  %s: %s already applied (rewritten by a later hook)" % (file, hook))
+            log("  %s: %s already applied (rewritten by a later hook)" % (file, hook))
         else:
-            raise SystemExit("%s: the upstream text for '%s' does not match (found %d times); update scripts/h3-editor-cf/apply.py"
-                             % (file, hook, text.count(old)))
-        texts[file] = text
-    for file, text in texts.items():
-        with open(os.path.join(editor, file), "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(text)
-    stamp_modules(editor)
+            missing.append("%s: the upstream text for '%s' does not match (found %d times)" % (file, hook, text.count(old)))
+    if missing:
+        raise Mismatch("\n".join(missing))
+
+
+def build(editor, log=lambda line: None):
+    """Every file apply writes, {path in the editor: text}. Raises Mismatch; the editor folder is only read."""
+    signs()
+    files = own_files()
+    for file in sorted({file for file, _, _, _ in HOOKS} | set(STEPS)):
+        path = os.path.join(editor, *file.split("/"))
+        if not os.path.isfile(path):
+            raise Mismatch("%s is missing from the editor" % file)
+        # Module imports carry a content stamp (./cf-refs.js?v=1a2b3c4d); hooks are matched without it and stamp_modules
+        # stamps them again at the end, so a second run finds its own lines.
+        text = re.sub(r'("\./cf-[\w-]+\.js)\?v=[0-9a-f]+"', r'\1"', read_text(path))
+        files[file] = STEPS[file](text) if file in STEPS else text
+    hooked(files, log)
+    stamp_modules(files)
+    for file, text in files.items():
+        if file.endswith(".py"):
+            compile(text, file, "exec")
+    return files
+
+
+def apply(editor, log=print):
+    """All or nothing: everything is built and checked in memory first. Returns the files that changed."""
+    changed = []
+    for file, text in build(editor, log).items():
+        path = os.path.join(editor, *file.split("/"))
+        data = text.encode("utf-8")
+        if os.path.isfile(path):
+            with open(path, "rb") as handle:
+                if handle.read() == data:
+                    continue
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path + ".cf-new", "wb") as handle:
+            handle.write(data)
+        changed.append((path, file))
+    for path, _ in changed:
+        os.replace(path + ".cf-new", path)
+    return [file for _, file in changed]
 
 
 def hook_sign(old, new):
@@ -770,48 +807,42 @@ def superseded(file, hook, sign, text):
     return False
 
 
-def stamp_modules(editor):
+def stamp_modules(files):
     """editor.js and cf-*.js import CreativeField modules with content hashes (./cf-refs.js?v=1a2b3c4d), so a browser
     takes a changed module at once instead of a cached one."""
-    import hashlib
-    import re
-    editor_dir = os.path.join(editor, "editor")
+    def digest(text):
+        return hashlib.sha1(text.encode("utf-8")).hexdigest()[:8]
 
     def stamped(match):
-        module = os.path.join(editor_dir, "cf-%s.js" % match.group(1))
-        if not os.path.isfile(module):
-            return match.group(0)
-        return '"./cf-%s.js?v=%s"' % (match.group(1), hashlib.sha1(open(module, "rb").read()).hexdigest()[:8])
+        module = "editor/cf-%s.js" % match.group(1)
+        return '"./cf-%s.js?v=%s"' % (match.group(1), hashes[module]) if module in hashes else match.group(0)
 
-    targets = [os.path.join(editor_dir, "editor.js")]
-    targets += [
-        os.path.join(editor_dir, name)
-        for name in sorted(os.listdir(editor_dir))
-        if name.startswith("cf-") and name.endswith(".js")
-    ]
-    for path in targets:
-        if not os.path.isfile(path):
-            continue
-        text = open(path, encoding="utf-8").read()
-        new = re.sub(r'"\./cf-([\w-]+)\.js(?:\?v=[0-9a-f]+)?"', stamped, text)
-        if new != text:
-            with open(path, "w", encoding="utf-8", newline="\n") as handle:
-                handle.write(new)
+    modules = [file for file in files if file.startswith("editor/cf-") and file.endswith(".js")]
+    # A module's stamp covers its own text (without stamps) and that of every module it imports, so a change deep down
+    # gives each importer a new address too.
+    imports = {file: {"editor/cf-%s.js" % name for name in re.findall(r'"\./cf-([\w-]+)\.js"', files[file])} & set(modules)
+               for file in modules}
+
+    def reach(file, seen):
+        for other in imports[file] - seen:
+            seen.add(other)
+            reach(other, seen)
+        return seen
+    hashes = {file: digest("".join(files[name] for name in [file, *sorted(reach(file, {file}) - {file})])) for file in modules}
+    for file in ["editor/editor.js", *modules]:
+        files[file] = re.sub(r'"\./cf-([\w-]+)\.js(?:\?v=[0-9a-f]+)?"', stamped, files[file])
     # index.html (served without cache) loads editor.js and editor.css by the editor's version only: add their hashes.
-    page = os.path.join(editor, "editor", "index.html")
-    html = open(page, encoding="utf-8").read()
-
-    def hashed(match):
-        data = open(os.path.join(editor, "editor", match.group(1)), "rb").read()
-        return "/h3take/editor-files/%s?v=__VERSION__&cf=%s" % (match.group(1), hashlib.sha1(data).hexdigest()[:8])
-    stamped_html = re.sub(r"/h3take/editor-files/(editor\.(?:js|css))\?v=__VERSION__(?:&cf=[0-9a-f]+)?", hashed, html)
-    if stamped_html != html:
-        with open(page, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(stamped_html)
+    files["editor/index.html"] = re.sub(
+        r"/h3take/editor-files/(editor\.(?:js|css))\?v=__VERSION__(?:&cf=[0-9a-f]+)?",
+        lambda match: "/h3take/editor-files/%s?v=__VERSION__&cf=%s" % (match.group(1), digest(files["editor/" + match.group(1)])),
+        files["editor/index.html"])
 
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or not os.path.isfile(os.path.join(sys.argv[1], "project.py")):
         raise SystemExit("usage: apply.py <the installed comfyui-h3-editor folder>")
-    apply(sys.argv[1])
-    print("CreativeField additions applied to", sys.argv[1])
+    try:
+        CHANGED = apply(sys.argv[1])
+    except Mismatch as error:
+        raise SystemExit("%s\nNothing was changed; update scripts/h3-editor-cf/apply.py." % error)
+    print("CreativeField additions applied to %s: %d hooks, %d files changed" % (sys.argv[1], len(HOOKS), len(CHANGED)))

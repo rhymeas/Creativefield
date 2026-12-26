@@ -6,6 +6,12 @@ import {hashToken} from "./crypto";
 import {sessionToken} from "./session-cookie";
 import {isOperator} from "./account-operator";
 import {transaction} from "./db";
+import type {ServerConfig} from "./config";
+import {clientAddress} from "./client-address";
+import {signInRules,type RateLimiter} from "./rate-limit";
+import {sessionCookieName} from "./session-cookie";
+import {changePassword,replaceRecoveryCode} from "./native-accounts";
+import {openSession} from "./account-routes";
 
 export async function hostedUser(pool:Pool, request:FastifyRequest) {
   const user=await principal(pool,request);
@@ -33,17 +39,18 @@ const update=z.object({
   photo:z.string().max(300000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/).nullable().optional()
 }).strict();
 
-export function profileRoutes(app:FastifyInstance,pool:Pool) {
+export function profileRoutes(app:FastifyInstance,pool:Pool,config:ServerConfig,limits:RateLimiter) {
   const url="/api/v1/auth/profile";
   app.get(url,async request=>{
     const {id}=await hostedUser(pool,request);
-    const profile=(await pool.query(`SELECT id,email,supabase_id,usage_since IS NOT NULL AS sharing,display_name AS "displayName",profile_photo AS photo,
+    const profile=(await pool.query(`SELECT id,COALESCE(contact_email,email) AS email,supabase_id,password_set_at IS NOT NULL AS "hasPassword",email_verified_at IS NOT NULL AS "emailVerified",usage_since IS NOT NULL AS sharing,display_name AS "displayName",profile_photo AS photo,
       linked_at AS "linkedAt",deletion_requested_at AS "deletionRequestedAt",
       (SELECT count(*)::int FROM sessions WHERE user_id=$1 AND expires_at>now()) AS sessions
       FROM users WHERE id=$1`,[id])).rows[0];
+    if(!profile)throw new HttpError(404,"Account not found");
     const history=(await pool.query("SELECT action,occurred_at AS at FROM account_history WHERE user_id=$1 ORDER BY id DESC LIMIT 10",[id])).rows;
     const {supabase_id,...details}=profile;
-    return {...details,operator:isOperator(supabase_id),history};
+    return {...details,operator:isOperator(id,supabase_id),history};
   });
   app.patch(url,async request=>{
     const {id}=await hostedUser(pool,request);
@@ -56,13 +63,40 @@ export function profileRoutes(app:FastifyInstance,pool:Pool) {
     });
     return {saved:true};
   });
-  app.post(url+"/revoke",async request=>{
+  app.post(url+"/revoke",async (request,reply)=>{
     const {id}=await hostedUser(pool,request);
+    const {everywhere}=z.object({everywhere:z.boolean().default(false)}).strict().parse(request.body??{});
+    if(everywhere){
+      reply.clearCookie(sessionCookieName(),{path:"/"});
+      return transaction(pool,async client=>{
+        const revoked=await client.query("DELETE FROM sessions WHERE user_id=$1",[id]);
+        await historyEvent(client,id,"sessions_revoked");
+        return {revoked:revoked.rowCount,signedOut:true};
+      });
+    }
     return transaction(pool,async client=>{
       const revoked=await client.query("DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2",[id,hashToken(sessionToken(request)!)]);
       await historyEvent(client,id,"sessions_revoked");
       return {revoked:revoked.rowCount};
     });
+  });
+  /* Both ask for the current password and count as a sign-in attempt: an open browser must not become a guessing tool. */
+  app.post(url+"/password",async (request,reply)=>{
+    const {id}=await hostedUser(pool,request);
+    const input=z.object({current:z.string().min(1).max(256),next:z.string().min(1).max(256)}).strict().parse(request.body);
+    const undo=limits.take(signInRules(clientAddress(request),"id:"+id));
+    await changePassword(pool,id,input.current,input.next);
+    undo();
+    await openSession(pool,config,request,reply,id);
+    return {changed:true};
+  });
+  app.post(url+"/recovery-code",async request=>{
+    const {id}=await hostedUser(pool,request);
+    const input=z.object({password:z.string().min(1).max(256)}).strict().parse(request.body);
+    const undo=limits.take(signInRules(clientAddress(request),"id:"+id));
+    const recoveryCode=await replaceRecoveryCode(pool,id,input.password);
+    undo();
+    return {recoveryCode};
   });
   app.put(url+"/deletion",async request=>{
     const {id}=await hostedUser(pool,request);
@@ -77,11 +111,12 @@ export function profileRoutes(app:FastifyInstance,pool:Pool) {
     const {id}=await hostedUser(pool,request);
     const data=await transaction(pool,async client=>{
       await historyEvent(client,id,"exported");
-      const account=(await client.query("SELECT id,email,display_name,profile_photo,workspace_mode,usage_since,linked_at,deletion_requested_at FROM users WHERE id=$1",[id])).rows[0];
+      const account=(await client.query("SELECT id,COALESCE(contact_email,email) AS email,email_verified_at,display_name,profile_photo,workspace_mode,usage_since,linked_at,deletion_requested_at FROM users WHERE id=$1",[id])).rows[0];
       const history=(await client.query("SELECT action,occurred_at FROM account_history WHERE user_id=$1 ORDER BY id",[id])).rows;
       const memberships=(await client.query("SELECT workspace_id,role FROM memberships WHERE user_id=$1",[id])).rows;
+      const signInWith=(await client.query("SELECT provider,created_at FROM user_identities WHERE user_id=$1",[id])).rows;
       const activity=(await client.query("SELECT day::text,area FROM account_usage WHERE user_id=$1 ORDER BY day DESC,area",[id])).rows;
-      return {account,history,memberships,activity};
+      return {account,signInWith,history,memberships,activity};
     });
     reply.header("Content-Disposition",'attachment; filename="creativefield-profile.json"');
     return data;

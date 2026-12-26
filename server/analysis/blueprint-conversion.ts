@@ -113,7 +113,8 @@ function completeBlueprint(workflow: UiWorkflow, loader: UiNode, linkId: number,
   };
 }
 
-/** MoGe-2 metric single-image geometry (GPU pass A). */
+/** MoGe-2 metric single-image geometry (GPU pass A). MoGe-3 ViT-G was tried 2026-12-17: finer detail, but the
+ *  camera/floor measurement was mixed (wrong on pillarboxed clips) and ~40 % slower, so the analysis stays on MoGe-2. */
 export function mogeCompletion(params: {imageFile: string; modelName: string} = {
   imageFile: "analysis-keyframe.jpg",
   modelName: "moge_2_vitl_normal_fp16.safetensors",

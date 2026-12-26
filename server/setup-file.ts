@@ -19,6 +19,7 @@ import {z} from "zod";
 import {HttpError, member} from "./auth";
 import type {ServerConfig} from "./config";
 import {loadComfyLibrary} from "./comfy-library";
+import {termsOf} from "../src/capabilities/model-terms";
 import {GITHUB_REPO} from "./engine/install";
 import {loadEngineManifest} from "./engine/manifest";
 import {beginInstall, comfyFolders, FOLDER_FALLBACK, sources, type InstallItem} from "./model-install";
@@ -204,8 +205,8 @@ export async function setupFileRoutes(app: FastifyInstance, pool: Pool, config: 
   app.post(`${base}/plan`, {bodyLimit: 8 << 20}, async request => {
     const input = withSetup.parse(request.body);
     const worker = await localWorker(request, input.workerId, "viewer");
-    const {items: _items, ...plan} = await planSetup(readSetup(input.setup), worker.origin);
-    return plan;
+    const {items, ...plan} = await planSetup(readSetup(input.setup), worker.origin);
+    return {...plan, terms: termsOf(items.map(item => item.name))};
   });
 
   app.post(`${base}/install`, {bodyLimit: 8 << 20}, async request => {

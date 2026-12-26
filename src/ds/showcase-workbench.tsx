@@ -53,7 +53,7 @@ function Demo(){
       <WorkbenchBlock icon={<WandSparkles size={16}/>} title="Modify" about="Change a picture with words; more pictures guide it"
         inputs={[{key:"p1",kind:"image",src:STILL,name:"@1 Shoe sketch"}]}
         prompt={<PromptField compact label="Modify" placeholder="Describe your changes" value="Render in brushed aluminium" onChange={()=>undefined}/>}
-        send={{label:"Generate",onSend:()=>undefined,missing:"Fibo 2.0 is installed, but its ComfyUI is not answering. Start it, then try again",missingTone:"error"}}/>
+        send={{label:"Generate",onSend:()=>undefined,missing:"Fibo 2.0 cannot run because ComfyUI is not answering. Start it, then try again",missingTone:"error"}}/>
     </WorkbenchFrame>
     <WorkbenchFrame x={820} y={0} w={320} h={220} name="Result" label="Result" selected={selected==="r1"} onPointerDown={()=>setSelected("r1")}><WorkbenchMedia kind="image" src={STILL} label="Result"/><WorkbenchMaskOverlay at={{x:.5,y:.45}} label="Reading the picture"/></WorkbenchFrame>
     {/* A part being worked on: the dot glitter wraps around the part (crowded and flatter where it turns away), the light rises. */}

@@ -6,7 +6,7 @@ import {ClipSfxPanel,resolveClipSfxTarget} from "./ClipSfxPanel";
 import {TeamChoice} from "../TeamChoice";
 import {TeamMediaInput} from "../TeamMediaInput";
 import {TrimToFit} from "../TrimToFit";
-import {assetUrl,mergeAssets,workspacePath,type Asset,type AssetPage,type Call,type Project,type Worker,type Workspace} from "../api";
+import {assetUrl,mergeAssets,uploadAsset,workspacePath,type Asset,type AssetPage,type Call,type Project,type Worker,type Workspace} from "../api";
 import {audioDraftIssues,audioOperationActive,audioOperationLabels,buildAudioRequest,defaultAudioDraft,needsDurationPolicy,needsExternalAudio,needsSourceAudio,type AudioDraft,type AudioOperation,type AudioOperationKind,type AudioRequirements} from "./state";
 import {ToolHero} from "../heroes";
 import {ProductionContent} from "../ProductionWorkspace";
@@ -74,7 +74,7 @@ export function AudioStudio({workspace,project,userId,call,requirements,onChange
     const valid=role==="audio"?file.type.startsWith("audio/"):file.type.startsWith("video/");
     if(!valid){setError(role==="audio"?"Choose an audio file.":"Choose a video.");return;}
     setUploading(role);setError("");
-    try{const form=new FormData();form.append("file",file);const asset=await call<Asset>(workspacePath(workspace.id,`assets?projectId=${project.id}`),"POST",form);setAssets(old=>[asset,...old.filter(item=>item.id!==asset.id)]);if(role==="audio"){if(asset.media_type!=="audio")throw new Error("Choose an audio file.");update("audioAssetId",asset.id);}else if(asset.media_type==="video")update("videoAssetId",asset.id);else throw new Error("Choose a video.");onChanged();}
+    try{const asset=await uploadAsset(call,workspace.id,project.id,file);setAssets(old=>[asset,...old.filter(item=>item.id!==asset.id)]);if(role==="audio"){if(asset.media_type!=="audio")throw new Error("Choose an audio file.");update("audioAssetId",asset.id);}else if(asset.media_type==="video")update("videoAssetId",asset.id);else throw new Error("Choose a video.");onChanged();}
     catch(e){setError((e as Error).message);}finally{setUploading("");}
   }
   async function cancel(){if(!operation||!audioOperationActive(operation.state))return;try{const result=await call<{state:string}>(workspacePath(workspace.id,`audio-operations/${operation.id}/cancel`),"POST");setOperation({...operation,state:result.state});}catch(e){setError((e as Error).message);}}

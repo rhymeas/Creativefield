@@ -1,8 +1,12 @@
 {
   "1": {
-    "class_type": "CreativeFieldIdeogramSlimModel",
+    "class_type": "UNETLoader",
     "inputs": {
-      "unet_name": "ideogram_4.6_int8_convrot.safetensors"
+      "unet_name": "ideogram_4.6_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "_meta": {
+      "title": "Ideogram 4.6 picture network (official int8)"
     }
   },
   "2": {
@@ -153,7 +157,7 @@
       "resize_type.megapixels": 2,
       "scale_method": "lanczos",
       "input": [
-        "55",
+        "96",
         0
       ]
     },
@@ -376,5 +380,46 @@
     "_meta": {
       "title": "Sharpen small faces (read by the app server after the run, server/face-refine-later.ts)"
     }
-  }
+  },
+  "80": {
+    "inputs": {
+      "aspect_ratio": "1:1 (Square)",
+      "megapixels": 2,
+      "multiple": 32
+    },
+    "class_type": "ResolutionSelector",
+    "_meta": {
+      "title": "Format (only when not Same as Picture 1)"
+    }
+  },
+  "81": {
+    "inputs": {
+      "width": [
+        "80",
+        0
+      ],
+      "height": [
+        "80",
+        1
+      ],
+      "batch_size": 1
+    },
+    "class_type": "EmptyFlux2LatentImage",
+    "_meta": {
+      "title": "Empty latent in the picked Format"
+    }
+  },
+  "95": {"inputs":{"model_name":"RealESRGAN_x4plus.safetensors"},"class_type":"UpscaleModelLoader","_meta":{"title":"Sharpening enlarger (only for a small source)"}},
+  "96": {"inputs":{"upscale_model":["95",0],"image":["55",0]},"class_type":"ImageUpscaleWithModel","_meta":{"title":"Sharpen a small source before the edit"}},
+  "4": {"inputs":{"lora_name":"qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors","strength_model":0,"strength_clip":1,"model":["1",0],"clip":["2",0]},"class_type":"LoraLoader","_meta":{"title":"Prompt writer LoRA (short prompts only)"}},
+  "7": {"inputs":{"prompt":"","seed":42,"max_length":8192,"temperature":0.7,"top_k":20,"top_p":0.8,"clip":["4",1],"images.image1":["54",0],"width":["60",0],"height":["60",1],"images.image2":["72",0],"images.image3":["74",0],"images.image4":["76",0]},"class_type":"Ideogram46MagicPrompt","_meta":{"title":"Prompt writer (short prompts only)"}},
+  "100": {"inputs":{"unet_name":"relayvsr_x2_lightx2v_int8_convrot.safetensors","weight_dtype":"default"},"class_type":"UNETLoader"},
+  "101": {"inputs":{"vae_name":"relayvsr_flash_vae_x2_fp32.safetensors"},"class_type":"VAELoader"},
+  "102": {"inputs":{"model":["100",0],"images":["61",0]},"class_type":"RelayVSRConditioning"},
+  "103": {"inputs":{"conditioning":["102",0]},"class_type":"ConditioningZeroOut"},
+  "104": {"inputs":{"model":["100",0],"seed":42,"steps":1,"cfg":1.0,"sampler_name":"euler","scheduler":"simple","positive":["102",0],"negative":["103",0],"latent_image":["102",1],"denoise":1.0},"class_type":"KSampler"},
+  "105": {"inputs":{"vae":["101",0],"samples":["104",0],"images":["61",0],"detail":0.3},"class_type":"VSRDecode"},
+  "106": {"inputs":{"resize_type":"scale by multiplier","resize_type.multiplier":2,"scale_method":"lanczos","input":["61",0]},"class_type":"ResizeImageMaskNode"},
+  "107": {"inputs":{"images":["105",0],"original_resized_images":["106",0],"color_correction_method":"wavelet"},"class_type":"SeedVR2PostProcessing"},
+  "108": {"inputs":{"image":["107",0],"upscale_method":"lanczos","megapixels":12.582912,"resolution_steps":32},"class_type":"ImageScaleToTotalPixels"}
 }

@@ -9,7 +9,7 @@ assert.equal(words, BOARD_STYLE + " Close-up, 85mm. a deckhand in a yellow jacke
 assert.ok(BOARD_STYLE.includes("grey marker") && BOARD_STYLE.includes("no text"));
 
 const sheet = characterSheet("A ferry captain, 63, navy pea coat.");
-for (const part of ["three panels", "LEFT PANEL: 3/4 headshot", "RIGHT PANEL", "mid-grey seamless", "no rim light", "3/4 headshot of a ferry captain, 63, navy pea coat, head turned", "Avoid: text"]) assert.ok(sheet.includes(part), part);
+for (const part of ["three panels", "LEFT PANEL: 3/4 headshot", "RIGHT PANEL", "mid-grey seamless", "no rim light", "THE PERSON: A ferry captain, 63, navy pea coat.", "Avoid: text"]) assert.ok(sheet.includes(part), part);
 const plate = locationPlate("A 1980s ferry wheelhouse.");
 for (const part of ["Empty a 1980s ferry wheelhouse, photographed", "ACTION ZONE", "60-30-10", "PLANES", "Avoid: people"]) assert.ok(plate.includes(part), part);
 const prop = propSheet("A small 1980s Norwegian car ferry, white hull.");

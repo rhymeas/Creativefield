@@ -14,7 +14,7 @@ export async function compressWeb(root) {
     if (bytes.length < 1024) continue;
     const compact = brotliCompressSync(bytes, {params: {
       [constants.BROTLI_PARAM_MODE]: constants.BROTLI_MODE_TEXT,
-      [constants.BROTLI_PARAM_QUALITY]: 6,
+      [constants.BROTLI_PARAM_QUALITY]: 11,
     }});
     const zipped = gzipSync(bytes, {level: 7});
     await writeFile(file + ".br", compact);

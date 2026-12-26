@@ -4,7 +4,8 @@
 // States (Current state: desktop-install):
 //   idle | failed | ready --install--> installing(uv -> python -> source -> packages -> check)
 //   installing(check) --ComfyUI answers and no node pack failed to load--> ready
-//   (source places the pinned packs, then CreativeField's own packs from the app: own-packs.ts)
+//   (source places the pinned packs, then CreativeField's own packs from the app: own-packs.ts, then the Film Studio:
+//   film-studio-pack.ts; without it the engine still installs, and the next app start or Film Studio's Install adds it)
 //   installing(any)   --error, no sign of life for 10 min, 2 h in total, or stop--> failed
 // Folders (<engine> = server/paths.ts engineRoot):
 //   tools/uv, python/ (uv's own Pythons), cache/, data/{input,output,user} (kept across engine versions)
@@ -15,21 +16,35 @@
 // pack invents, lands outside the engine and survives an engine update.
 import {spawn, type ChildProcess} from "node:child_process";
 import {createHash} from "node:crypto";
-import {createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync} from "node:fs";
+import {createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, statfsSync} from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import {rm} from "node:fs/promises";
 import {UTF8_PYTHON} from "../comfy-install";
 import type {Gpu} from "./hardware";
 import type {EngineManifest, TorchTarget} from "./manifest";
-import {placeOwnPacks} from "./own-packs";
+import {ensureFilmStudio} from "./film-studio-pack";
+import {isLink, placeOwnPacks} from "./own-packs";
+import {modelRoot as sharedModels} from "../paths";
 import {afterInstall, staleRuntimes, type Pointer} from "./pointer";
 
 export type EngineStep = "uv" | "python" | "source" | "packages" | "check";
 export const STEPS: EngineStep[] = ["uv", "python", "source", "packages", "check"];
 export type EngineState =
   | {state: "idle"}
-  | {state: "installing"; step: EngineStep; detail: string; engine: string}
+  | {
+      state: "installing";
+      step: EngineStep;
+      detail: string;
+      engine: string;
+      phaseIndex?: number;
+      totalPhases?: number;
+      label?: string;
+      sublabel?: string;
+      bytesDone?: number;
+      bytesTotal?: number;
+      etaSeconds?: number;
+    }
   | {state: "ready"; engine: string; runtime: string}
   | {state: "failed"; step: EngineStep; reason: string; details?: string};
 
@@ -40,7 +55,48 @@ const STEP_TEXT: Record<EngineStep, string> = {
   uv: "Getting the installer", python: "Setting up Python", source: "Getting ComfyUI and its add-ons",
   packages: "Installing PyTorch and the rest (the big part)", check: "Starting it once to check",
 };
+const STEP_LABEL: Record<EngineStep, string> = {
+  uv: "Setting up the AI engine",
+  python: "Setting up the AI engine",
+  source: "Getting ComfyUI and add-ons",
+  packages: "Preparing your graphics card",
+  check: "Checking everything starts cleanly",
+};
 export const stepText = (step: EngineStep) => STEP_TEXT[step];
+
+const ETA_MAX_SECONDS = 86_400;
+
+/** Estimates remaining seconds from cumulative bytes and elapsed time; undefined when too early, invalid, or complete. */
+export function computeEtaSeconds(bytesDone: number, bytesTotal: number, elapsedMs: number): number | undefined {
+  if (!Number.isFinite(bytesDone) || !Number.isFinite(bytesTotal) || !Number.isFinite(elapsedMs)) return undefined;
+  if (bytesTotal <= 0 || bytesDone <= 0 || elapsedMs < 500 || bytesDone >= bytesTotal) return undefined;
+  const rate = bytesDone / (elapsedMs / 1000);
+  if (!Number.isFinite(rate) || rate <= 0) return undefined;
+  const remaining = (bytesTotal - bytesDone) / rate;
+  if (!Number.isFinite(remaining)) return undefined;
+  return Math.min(ETA_MAX_SECONDS, Math.max(1, Math.round(remaining)));
+}
+
+const INSTALL_ERROR_RULES: Array<[RegExp, string]> = [
+  [/\bENOSPC\b|disk full|no space left/i, "Not enough free disk space to finish setup. Free up some space and try again."],
+  [/\b(?:EPERM|EBUSY|EACCES)\b|permission denied|being used by another process/i, "Another program is holding one of the setup files. Close any conflicting apps and try again."],
+  [/download failed \((?:401|403)\)|\bHTTP\s*(?:401|403)\b|\bunauthorized\b|\bforbidden\b/i, "Access to a required download was denied. Check your connection or try again later."],
+  [/download failed \(404\)|\bHTTP\s*404\b/i, "A required setup file could not be found. Check for an app update and try again."],
+  [/\b(?:ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND)\b|\bnetwork\s+(?:error|timeout|unreachable)\b|fetch failed|download interrupted|stopped moving/i, "The connection dropped while downloading setup files. Check your internet and try again."],
+  [/driver[^\n]{0,40}(?:<|below|older|minimum|required)[^\n]{0,20}580|driver[^\n]{0,30}\b5[0-7]\d\.\d+/i, "Your graphics driver needs an update before local rendering can start. Update it and try again."],
+];
+
+/** Maps raw installer/network/OS errors to a calm, plain-language one-sentence message. */
+export function friendlyInstallError(raw: string): string {
+  return matchFriendlyInstallError(raw) ?? "Something interrupted setup. Try again, and if it keeps happening, open Details.";
+}
+
+function matchFriendlyInstallError(raw: string): string | undefined {
+  for (const [pattern, message] of INSTALL_ERROR_RULES) {
+    if (pattern.test(raw)) return message;
+  }
+  return undefined;
+}
 
 /** Which engine build fits this computer; null means no local engine (no supported graphics card): use the cloud. */
 export function torchTarget(platform: NodeJS.Platform, arch: string, gpus: Gpu[]): TorchTarget | null {
@@ -76,36 +132,89 @@ export function runtimeOf(root: string, comfyFolder: string): string | undefined
 
 export const readPointer = (file: string): Pointer => { try { return JSON.parse(readFileSync(file, "utf8")) as Pointer; } catch { return {}; } };
 
-/** The arguments a runtime starts with: data folders outside the version folder. */
-export function engineArgs(root: string) {
+/** The arguments a runtime starts with: data folders outside the version folder, and the shared models folder where the
+ *  drive cannot hold a link to it (`linkModels`). */
+export function engineArgs(root: string, comfy: string, models = sharedModels()) {
   const data = path.join(root, "data");
-  return ["--input-directory", path.join(data, "input"), "--output-directory", path.join(data, "output"), "--user-directory", path.join(data, "user")];
+  return ["--input-directory", path.join(data, "input"), "--output-directory", path.join(data, "output"), "--user-directory", path.join(data, "user"),
+    ...(isLink(path.join(comfy, "models")) ? [] : ["--models-directory", models])];
+}
+
+/** Links ComfyUI/models to the shared models folder. A drive formatted as exFAT (many external drives, seen 2026-12-22)
+ *  cannot hold a link: then nothing is there and engineArgs names the folder at every start. */
+export function linkModels(models: string, link: string, log: (line: string) => void, make: typeof symlinkSync = symlinkSync) {
+  try { make(models, link, "junction"); }
+  catch (error) { log(`models folder not linked on this drive (${(error as NodeJS.ErrnoException).code ?? (error as Error).message}); ComfyUI is told where it is instead`); }
 }
 
 const UV_ASSET: Record<TorchTarget, string> = {
   "win32-nvidia": "uv-x86_64-pc-windows-msvc.zip", "linux-nvidia": "uv-x86_64-unknown-linux-gnu.tar.gz", "darwin-arm64": "uv-aarch64-apple-darwin.tar.gz",
 };
 
-/** Windows' own tar (it also opens zip files); another tar earlier on the PATH may not. */
+/** Windows' own tar (it also opens zip files); another tar earlier on the PATH may not. Called with -m: it cannot set a
+    file's old date on an exFAT drive and would end with an error although everything was unpacked. */
 const TAR = process.platform === "win32" && process.env.SystemRoot
   ? path.join(process.env.SystemRoot, "System32", "tar.exe")
   : "tar";
 
 class StepError extends Error { constructor(message: string, readonly details?: string) { super(message); } }
 
-/** Runs a program, ends it when it prints nothing for STALL_MS, and keeps its last lines for the reason. */
-function watched(command: string, args: string[], options: {cwd?: string; env?: NodeJS.ProcessEnv; signal: AbortSignal; log: (line: string) => void; onLine?: (line: string) => void}) {
+/** Windows' "file in use" and "access denied" for a moment, in uv's own words. */
+export const heldByAnotherProgram = (output = "") => /\(os error (5|32|33)\)/.test(output);
+
+/** Whether the drive's free space moved since the last look: a silent program that still writes is at work. uv says
+ *  nothing while it unpacks PyTorch, 9.5 minutes on a slow external drive (2026-12-22). */
+export function diskMoves(folder: string, free: (folder: string) => number = place => { const disk = statfsSync(place); return disk.bfree * disk.bsize; }) {
+  let last: number | undefined;
+  return () => {
+    let now: number;
+    try { now = free(folder); } catch { return false; }
+    const moved = last !== undefined && Math.abs(now - last) > 1e6;
+    last = now;
+    return moved;
+  };
+}
+
+/** Runs a program, ends it when it prints nothing for STALL_MS and `folder`'s drive stands still too, and keeps its last
+ *  lines for the reason. TOTAL_MS still ends an install that never finishes. */
+export function watched(command: string, args: string[], options: {cwd?: string; env?: NodeJS.ProcessEnv; signal: AbortSignal; log: (line: string) => void; onLine?: (line: string) => void; folder?: string; stallMs?: number}) {
+  if (options.signal.aborted) return Promise.reject(new StepError("Stopped."));
   return new Promise<void>((resolve, reject) => {
     const child = spawn(command, args, {cwd: options.cwd, env: options.env ?? process.env, windowsHide: true});
     const tail: string[] = [];
     let timer: NodeJS.Timeout;
-    const stop = (error: Error) => { clearTimeout(timer); void killTree(child).then(() => reject(error)); };
-    const alive = () => { clearTimeout(timer); timer = setTimeout(() => stop(new StepError("No progress for 10 minutes, so it was stopped.", tail.join("\n"))), STALL_MS); };
+    const moved = options.folder ? diskMoves(options.folder) : undefined, look = moved && setInterval(() => { if (moved()) alive(); }, 30_000);
+    /* The program we end exits with a code too; the reason it was ended is the one to report. */
+    let stopped = false;
+    const onAbort = () => stop(new StepError("Stopped."));
+    const cleanupAbort = () => options.signal.removeEventListener("abort", onAbort);
+    const stop = (error: Error) => {
+      if (stopped) return;
+      stopped = true;
+      cleanupAbort();
+      clearTimeout(timer);
+      clearInterval(look);
+      void killTree(child).then(() => reject(error));
+    };
+    const alive = () => { clearTimeout(timer); timer = setTimeout(() => stop(new StepError("No progress for 10 minutes, so it was stopped.", tail.join("\n"))), options.stallMs ?? STALL_MS); };
     const read = (chunk: Buffer | string) => { alive(); for (const line of String(chunk).split(/\r?\n/).filter(Boolean)) { options.log(line); options.onLine?.(line); tail.push(line); if (tail.length > 30) tail.shift(); } };
     (child.stdout as NodeJS.ReadableStream | null)?.on("data", read); (child.stderr as NodeJS.ReadableStream | null)?.on("data", read);
-    options.signal.addEventListener("abort", () => stop(new StepError("Stopped.")), {once: true});
-    child.on("error", error => stop(new StepError(`${path.basename(command)} could not start: ${error.message}`)));
-    child.on("exit", code => { clearTimeout(timer); code === 0 ? resolve() : reject(new StepError(`${path.basename(command)} ended with code ${code}.`, tail.join("\n"))); });
+    options.signal.addEventListener("abort", onAbort, {once: true});
+    child.on("error", error => {
+      cleanupAbort();
+      stop(new StepError(matchFriendlyInstallError(error.message) ?? `${path.basename(command)} could not start: ${error.message}`, error.message));
+    });
+    child.on("exit", code => {
+      cleanupAbort();
+      clearTimeout(timer);
+      clearInterval(look);
+      if (stopped) return;
+      if (code === 0) return resolve();
+      const details = tail.join("\n");
+      const fallback = command === TAR ? "The downloaded files could not be unpacked." : `${path.basename(command)} ended with code ${code}.`;
+      reject(new StepError(matchFriendlyInstallError(details) ?? fallback, details));
+    });
+    moved?.();
     alive();
   });
 }
@@ -137,36 +246,122 @@ export async function removeQuietly(folder: string, log: (line: string) => void)
   catch (error) { log(`could not remove ${folder} yet: ${(error as Error).message}`); }
 }
 
-/** Downloads with a stall rule and an optional SHA-256 check. */
+/** Downloads with a stall rule and an optional SHA-256 check into a .part file before moving into place. */
 async function download(url: string, file: string, signal: AbortSignal, sha256?: string, onBytes?: (done: number, total: number) => void) {
   mkdirSync(path.dirname(file), {recursive: true});
+  const part = `${file}.part`;
   const stall = new AbortController();
   let timer = setTimeout(() => stall.abort(), STALL_MS);
-  const response = await fetch(url, {signal: AbortSignal.any([signal, stall.signal]), redirect: "follow"});
-  if (!response.ok || !response.body) throw new StepError(`Download failed (${response.status}) for ${new URL(url).hostname}.`);
-  const total = Number(response.headers.get("content-length")) || 0, hash = createHash("sha256"), out = createWriteStream(file);
+  let response: Response;
+  try {
+    response = await fetch(url, {signal: AbortSignal.any([signal, stall.signal]), redirect: "follow"});
+  } catch (error) {
+    clearTimeout(timer);
+    if (signal.aborted && !stall.signal.aborted) throw new StepError("Stopped.");
+    const raw = (error as Error).message;
+    throw new StepError(stall.signal.aborted ? "The download stopped moving for 10 minutes. Check your connection and try again." : friendlyInstallError(raw), raw);
+  }
+  if (!response.ok || !response.body) {
+    clearTimeout(timer);
+    const raw = `Download failed (${response.status}) for ${new URL(url).hostname}.`;
+    throw new StepError(friendlyInstallError(raw), raw);
+  }
+  const total = Number(response.headers.get("content-length")) || 0, hash = createHash("sha256"), out = createWriteStream(part);
+  let streamError: Error | undefined;
+  out.on("error", err => { streamError = err; });
   let done = 0;
+  let ok = false;
   try {
     for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+      if (streamError) throw streamError;
       clearTimeout(timer); timer = setTimeout(() => stall.abort(), STALL_MS);
       hash.update(chunk); done += chunk.length; onBytes?.(done, total);
-      if (!out.write(chunk)) await new Promise(resolve => out.once("drain", resolve));
+      if (!out.write(chunk)) {
+        await new Promise<void>((resolve, reject) => {
+          if (streamError) return reject(streamError);
+          const onDrain = () => { out.off("error", onErr); resolve(); };
+          const onErr = (err: Error) => { out.off("drain", onDrain); reject(err); };
+          out.once("drain", onDrain);
+          out.once("error", onErr);
+        });
+      }
     }
+    if (streamError) throw streamError;
+    ok = true;
   } catch (error) {
-    throw new StepError(stall.signal.aborted ? "The download stopped moving for 10 minutes." : `Download interrupted: ${(error as Error).message}`);
-  } finally { clearTimeout(timer); await new Promise(resolve => out.end(resolve)); }
-  if (sha256 && hash.digest("hex") !== sha256) throw new StepError("The download did not match its checksum, so it was not used.");
+    if (signal.aborted && !stall.signal.aborted) throw new StepError("Stopped.");
+    const raw = (error as Error).message;
+    throw new StepError(stall.signal.aborted ? "The download stopped moving for 10 minutes. Check your connection and try again." : friendlyInstallError(raw), raw);
+  } finally {
+    clearTimeout(timer);
+    await new Promise<void>(resolve => {
+      if (out.destroyed || out.writableEnded) return resolve();
+      out.once("error", () => resolve());
+      out.end(resolve);
+    });
+    if (!ok) rmSync(part, {force: true});
+  }
+  if (sha256 && hash.digest("hex") !== sha256) {
+    rmSync(part, {force: true});
+    throw new StepError("The download did not match its checksum, so it was not used.");
+  }
+  rmSync(file, {force: true});
+  renameSync(part, file);
 }
 
 export const GITHUB_REPO = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/;
 
-/** A GitHub repository at one commit, unpacked into `into`, without git (the engine and setup files use it). */
-export async function fetchRepoAt(repo: string, commit: string, into: string, downloads: string, signal: AbortSignal, log: (line: string) => void = () => undefined) {
+async function downloadRepoArchive(
+  repo: string,
+  commit: string,
+  downloads: string,
+  signal: AbortSignal,
+  onBytes?: (done: number, total: number) => void,
+): Promise<string> {
   if (!GITHUB_REPO.test(repo) || !/^[0-9a-f]{40}$/.test(commit)) throw new StepError("Only a GitHub repository at a full commit can be fetched.");
   const archive = path.join(downloads, `${path.basename(repo)}-${commit}.tar.gz`);
-  if (!existsSync(archive)) await download(`${repo.replace("https://github.com/", "https://codeload.github.com/")}/tar.gz/${commit}`, archive, signal);
+  if (!existsSync(archive)) {
+    await download(`${repo.replace("https://github.com/", "https://codeload.github.com/")}/tar.gz/${commit}`, archive, signal, undefined, onBytes);
+  }
+  return archive;
+}
+
+async function unpackRepoArchive(archive: string, into: string, signal: AbortSignal, log: (line: string) => void = () => undefined): Promise<void> {
   mkdirSync(into, {recursive: true});
-  await watched(TAR, ["-xzf", archive, "-C", into, "--strip-components=1"], {signal, log});
+  await watched(TAR, ["-xmzf", archive, "-C", into, "--strip-components=1"], {signal, log});
+}
+
+async function runWithConcurrency<T>(items: T[], limit: number, signal: AbortSignal, worker: (item: T, index: number, localSignal: AbortSignal) => Promise<void>): Promise<void> {
+  let cursor = 0;
+  let failed = false;
+  let firstError: unknown;
+  const local = new AbortController();
+  const combined = AbortSignal.any([signal, local.signal]);
+  const count = Math.min(Math.max(1, limit), items.length);
+  await Promise.all(Array.from({length: count}, async () => {
+    while (!failed && !combined.aborted) {
+      const index = cursor++;
+      if (index >= items.length) return;
+      try {
+        await worker(items[index], index, combined);
+      } catch (error) {
+        if (!failed) {
+          failed = true;
+          firstError = error;
+          local.abort();
+        }
+        return;
+      }
+    }
+  }));
+  if (failed) throw firstError;
+  if (signal.aborted) throw new StepError("Stopped.");
+}
+
+/** A GitHub repository at one commit, unpacked into `into`, without git (the engine and setup files use it). */
+export async function fetchRepoAt(repo: string, commit: string, into: string, downloads: string, signal: AbortSignal, log: (line: string) => void = () => undefined) {
+  const archive = await downloadRepoArchive(repo, commit, downloads, signal);
+  await unpackRepoArchive(archive, into, signal, log);
 }
 
 const freePort = () => new Promise<number>((resolve, reject) => {
@@ -178,19 +373,66 @@ export type InstallOptions = {root: string; modelRoot: string; manifest: EngineM
 
 /** Installs the engine of the manifest; resolves with the runtime folder, or throws a StepError with a plain reason. */
 export async function installEngine({root, modelRoot, manifest, target, signal, onState, log}: InstallOptions): Promise<string> {
-  const paths = enginePaths(root, manifest.engine), at = (step: EngineStep, detail = stepText(step)) => onState({state: "installing", step, detail, engine: manifest.engine});
+  const paths = enginePaths(root, manifest.engine);
+  let stopped = false;
+  const at = (
+    step: EngineStep,
+    detail = stepText(step),
+    extra?: {sublabel?: string; bytesDone?: number; bytesTotal?: number; etaSeconds?: number},
+  ) => {
+    if (stopped || signal.aborted) return;
+    onState({
+      state: "installing",
+      step,
+      detail,
+      engine: manifest.engine,
+      phaseIndex: STEPS.indexOf(step) + 1,
+      totalPhases: STEPS.length,
+      label: STEP_LABEL[step],
+      ...extra,
+    });
+  };
   const env = uvEnv(paths);
-  const run = (args: string[], cwd?: string, onLine?: (line: string) => void) => watched(paths.uv, args, {cwd, env, signal, log, onLine});
+  /* A virus scanner can hold a file uv has just written (seen 2026-12-22: "being used by another process" ended a whole
+     install). uv keeps what it downloaded and installs the rest, so asking again takes seconds. */
+  const run = async (args: string[], cwd?: string, onLine?: (line: string) => void) => {
+    for (let attempt = 1; ; attempt++) {
+      try { return await watched(paths.uv, args, {cwd, env, signal, log, onLine, folder: root}); }
+      catch (error) {
+        if (attempt >= 5 || signal.aborted || !heldByAnotherProgram((error as StepError).details)) throw error;
+        log(`a file was held by another program; trying again (${attempt})`);
+        await new Promise(resolve => setTimeout(resolve, 3000 * attempt));
+      }
+    }
+  };
   const downloads = path.join(root, "downloads");
   await removeQuietly(paths.partial, log);
 
   at("uv");
   if (!existsSync(paths.uv)) {
     const archive = path.join(downloads, UV_ASSET[target]);
-    await download(`https://github.com/astral-sh/uv/releases/download/${manifest.uv}/${UV_ASSET[target]}`, archive, signal, manifest.uvSha256[target]);
+    const uvStartedAt = Date.now();
+    let lastUvEmit = 0;
+    await download(
+      `https://github.com/astral-sh/uv/releases/download/${manifest.uv}/${UV_ASSET[target]}`,
+      archive,
+      signal,
+      manifest.uvSha256[target],
+      (done, total) => {
+        const now = Date.now();
+        if (now - lastUvEmit < 500 && (total <= 0 || done < total)) return;
+        lastUvEmit = now;
+        const etaSeconds = computeEtaSeconds(done, total, now - uvStartedAt);
+        at("uv", stepText("uv"), {
+          bytesDone: done,
+          ...(total > 0 ? {bytesTotal: total} : {}),
+          ...(etaSeconds !== undefined ? {etaSeconds} : {}),
+        });
+      },
+    );
     const unpack = path.join(downloads, "uv");
     rmSync(unpack, {recursive: true, force: true}); mkdirSync(unpack, {recursive: true});
-    await watched(TAR, ["-xf", archive, "-C", unpack], {signal, log});
+    await watched(TAR, ["-xmf", archive, "-C", unpack], {signal, log});
     const binary = readdirSync(unpack, {recursive: true}).map(String).find(name => path.basename(name) === path.basename(paths.uv));
     if (!binary) throw new StepError("The installer download did not contain uv.");
     mkdirSync(path.dirname(paths.uv), {recursive: true});
@@ -203,41 +445,99 @@ export async function installEngine({root, modelRoot, manifest, target, signal, 
   await run(["python", "install", manifest.python, "--no-bin", "--no-registry"]);
   await run(["venv", path.join(paths.partial, "venv"), "--python", manifest.python]);
 
-  at("source");
+  at("source", stepText("source"), {sublabel: "Downloading ComfyUI and add-on archives"});
   const comfy = path.join(paths.partial, "ComfyUI");
-  const fetchSource = (repo: string, commit: string, into: string) => fetchRepoAt(repo, commit, into, downloads, signal, log);
-  await fetchSource(manifest.comfyui.repo, manifest.comfyui.commit, comfy);
   const packs = manifest.nodes.filter(node => !node.only || node.only.includes(target));
-  for (const [index, node] of packs.entries()) {
-    at("source", `${stepText("source")} (${index + 1} of ${packs.length})`);
-    await fetchSource(node.repo, node.commit, path.join(comfy, "custom_nodes", node.name));
+  const reposToFetch = [
+    {name: "ComfyUI", repo: manifest.comfyui.repo, commit: manifest.comfyui.commit, into: comfy},
+    ...packs.map(node => ({name: node.name, repo: node.repo, commit: node.commit, into: path.join(comfy, "custom_nodes", node.name)})),
+  ];
+  const archives = new Array<string>(reposToFetch.length);
+  const sourceBytes = new Map<number, {done: number; total: number}>();
+  const sourceStartedAt = Date.now();
+  let lastSourceEmit = 0;
+  let downloadedCount = 0;
+  const emitSourceBytes = (force = false) => {
+    const now = Date.now();
+    if (!force && now - lastSourceEmit < 500) return;
+    lastSourceEmit = now;
+    let bytesDone = 0;
+    let bytesTotal = 0;
+    let allTotalsKnown = sourceBytes.size > 0;
+    for (const entry of sourceBytes.values()) {
+      bytesDone += entry.done;
+      if (entry.total > 0) bytesTotal += entry.total;
+      else allTotalsKnown = false;
+    }
+    const etaSeconds = allTotalsKnown ? computeEtaSeconds(bytesDone, bytesTotal, now - sourceStartedAt) : undefined;
+    at("source", `${stepText("source")} (${downloadedCount} of ${reposToFetch.length} downloaded)`, {
+      sublabel: `Downloaded ${downloadedCount} of ${reposToFetch.length} archives`,
+      ...(bytesDone > 0 ? {bytesDone} : {}),
+      ...(allTotalsKnown && bytesTotal > 0 ? {bytesTotal} : {}),
+      ...(etaSeconds !== undefined ? {etaSeconds} : {}),
+    });
+  };
+  try {
+    await runWithConcurrency(reposToFetch, 4, signal, async (item, index, localSignal) => {
+      archives[index] = await downloadRepoArchive(item.repo, item.commit, downloads, localSignal, (done, total) => {
+        sourceBytes.set(index, {done, total});
+        emitSourceBytes();
+      });
+      downloadedCount += 1;
+      emitSourceBytes(true);
+    });
+  } catch (error) {
+    stopped = true;
+    throw error;
+  }
+  for (const [index, item] of reposToFetch.entries()) {
+    at("source", `${stepText("source")} (${index + 1} of ${reposToFetch.length})`, {
+      sublabel: `Unpacking ${index + 1} of ${reposToFetch.length}`,
+    });
+    await unpackRepoArchive(archives[index], item.into, signal, log);
   }
   // CreativeField's own packs ship inside the app (own-packs.ts); placed here so the requirements step and the
   // start check below cover them too.
   const own = manifest.ownNodes;
   if (own.length) {
-    at("source", `${stepText("source")} (CreativeField's own add-ons)`);
+    at("source", `${stepText("source")} (CreativeField's own add-ons)`, {sublabel: "Adding CreativeField add-ons"});
     await placeOwnPacks(own, path.join(comfy, "custom_nodes"), {log, replaceUnstamped: true});
+  }
+  let film: string[] = [];
+  if (manifest.filmStudio) {
+    at("source", `${stepText("source")} (the Film Studio)`);
+    film = await ensureFilmStudio(path.join(comfy, "custom_nodes"), {python: {python: paths.python(paths.partial), uv: paths.uv, env}, parts: manifest.filmStudio, install: false, replaceUnstamped: true, signal, log})
+      .then(done => done.requirements, error => { if (signal.aborted) throw error; log(`Film Studio not added yet: ${(error as Error).message}`); return []; });
   }
   // Models live in the shared folder: keep ComfyUI's folder layout there, then link it in.
   const models = path.join(comfy, "models");
   for (const folder of readdirSync(models)) if (statSync(path.join(models, folder)).isDirectory()) mkdirSync(path.join(modelRoot, folder), {recursive: true});
   rmSync(models, {recursive: true, force: true});
-  symlinkSync(modelRoot, models, "junction");
+  linkModels(modelRoot, models, log);
   for (const folder of ["input", "output", "user"]) mkdirSync(path.join(paths.data, folder), {recursive: true});
 
-  at("packages");
+  at("packages", stepText("packages"), {sublabel: "Installing PyTorch and add-on packages"});
   const torch = manifest.torch[target];
   if (!torch) throw new StepError(`The engine has no PyTorch build for ${target}.`);
   const python = paths.python(paths.partial);
-  await run(["pip", "install", "--python", python, ...torch.packages, ...(torch.index ? ["--index-url", torch.index] : [])], undefined, line => { if (/Downloading|Prepared|Installed/.test(line)) at("packages", `${stepText("packages")}: ${line.trim().slice(0, 80)}`); });
+  let lastPackagesEmit = 0;
+  const emitPackageLine = (line: string) => {
+    if (!/Downloading|Prepared|Installed/.test(line)) return;
+    const now = Date.now();
+    if (now - lastPackagesEmit < 500) return;
+    lastPackagesEmit = now;
+    const trimmed = line.trim().slice(0, 80);
+    at("packages", `${stepText("packages")}: ${trimmed}`, {sublabel: "Installing PyTorch and add-on packages"});
+  };
+  await run(["pip", "install", "--python", python, ...torch.packages, ...(torch.index ? ["--index-url", torch.index] : [])], undefined, emitPackageLine);
   const constraints = path.join(paths.partial, "constraints.txt");
   writeFileSync(constraints, torch.packages.join("\n") + "\n");
-  const requirements = [path.join(comfy, "requirements.txt"), ...[...packs, ...own].map(node => path.join(comfy, "custom_nodes", node.name, "requirements.txt"))].filter(file => existsSync(file));
-  await run(["pip", "install", "--python", python, ...requirements.flatMap(file => ["-r", file]), "-c", constraints]);
+  const requirements = [path.join(comfy, "requirements.txt"), ...[...packs, ...own].map(node => path.join(comfy, "custom_nodes", node.name, "requirements.txt")), ...film]
+    .filter((file, index, all) => existsSync(file) && all.indexOf(file) === index);
+  await run(["pip", "install", "--python", python, ...requirements.flatMap(file => ["-r", file]), "-c", constraints], undefined, emitPackageLine);
 
   at("check");
-  await checkRuntime(python, comfy, root, signal, log);
+  await checkRuntime(python, comfy, engineArgs(root, comfy, modelRoot), signal, log);
 
   // The check passed: the new runtime becomes the active one, the last one stays for going back, older ones go.
   await removeQuietly(paths.runtime, log);
@@ -250,9 +550,9 @@ export async function installEngine({root, modelRoot, manifest, target, signal, 
 }
 
 /** Starts the new ComfyUI once on a free port: ready when it lists its nodes, failed when a pack did not load. */
-async function checkRuntime(python: string, comfy: string, root: string, signal: AbortSignal, log: (line: string) => void) {
+async function checkRuntime(python: string, comfy: string, args: string[], signal: AbortSignal, log: (line: string) => void) {
   const port = await freePort(), failed: string[] = [];
-  const child = spawn(python, ["-s", "main.py", "--listen", "127.0.0.1", "--port", String(port), ...engineArgs(root)], {cwd: comfy, windowsHide: true, env: {...process.env, ...UTF8_PYTHON}});
+  const child = spawn(python, ["-s", "main.py", "--listen", "127.0.0.1", "--port", String(port), ...args], {cwd: comfy, windowsHide: true, env: {...process.env, ...UTF8_PYTHON}});
   const read = (chunk: Buffer | string) => { for (const line of String(chunk).split(/\r?\n/).filter(Boolean)) { log(line); const match = /\(IMPORT FAILED\):\s*(.+)$/.exec(line); if (match) failed.push(path.basename(match[1].trim())); } };
   (child.stdout as NodeJS.ReadableStream | null)?.on("data", read); (child.stderr as NodeJS.ReadableStream | null)?.on("data", read);
   try {
@@ -273,6 +573,9 @@ async function checkRuntime(python: string, comfy: string, root: string, signal:
 
 /** Never throws: turns any error into the failed state with a sentence a person can act on. */
 export function failure(step: EngineStep, error: unknown): EngineState {
-  const reason = error instanceof StepError ? error.message : `Something went wrong: ${(error as Error)?.message ?? String(error)}`;
-  return {state: "failed", step, reason, details: error instanceof StepError ? error.details : undefined};
+  if (error instanceof StepError) return {state: "failed", step, reason: error.message, details: error.details};
+  const raw = (error as Error)?.message ?? String(error);
+  const friendly = matchFriendlyInstallError(raw);
+  if (friendly) return {state: "failed", step, reason: friendly, details: raw};
+  return {state: "failed", step, reason: `Something went wrong: ${raw}`, details: undefined};
 }

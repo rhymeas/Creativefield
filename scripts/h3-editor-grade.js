@@ -1,4 +1,4 @@
-/* CreativeField Film Studio additions, inserted after h3-editor-embed.js by scripts/install-h3-editor.ps1.
+/* CreativeField Film Studio additions, inserted after h3-editor-embed.js by scripts/h3-editor-cf/apply.py.
    - Finish (project menu, and the Grade dialog's main button; user 2026-11-27): one click matches every shot to the most
      typical one, lays the Natural house look on top, and the soft finish, film detail and a fine grain over the cut.
    - Grade (project menu): a look (a house look from cf_looks.py or an own .cube LUT) with its strength, exposure, contrast,

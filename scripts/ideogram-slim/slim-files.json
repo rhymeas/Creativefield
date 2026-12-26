@@ -1,0 +1,52 @@
+{
+  "about": "The smaller copies CreativeField Slim uses in place of an int8 file: read by slim_build.py (the nodes), server/slim-build.ts (Install) and src/capabilities/readiness.ts. 'finished': the ready-made copy, downloaded instead of the int8 file. 'dropOriginal': no finished copy may be passed on, so Install downloads the int8 file, builds the copy (about copyBytes) and deletes the int8 file it downloaded.",
+  "files": {
+    "ideogram_4.6_int8_convrot.safetensors": {
+      "suffix": "_cf_w3a8.safetensors",
+      "plan": "w3a8",
+      "node": "CreativeFieldIdeogramSlimModel",
+      "finished": {
+        "url": "https://huggingface.co/rhymeas/CreativeField-Ideogram-4.6-dev-w3a8-w4a8/resolve/8e137307179f36e838d76311b2b6b9e71f859691/diffusion_models/ideogram_4.6_int8_convrot_cf_w3a8.safetensors",
+        "bytes": 4151289393,
+        "sha256": "1e50e803ff301dcb6852b4e03594f78b862f82af259621ef9ce7bdb574f21a78"
+      }
+    },
+    "qwen3vl_8b_int8_convrot.safetensors": {
+      "suffix": "_cf_w4a8.safetensors",
+      "plan": "text_w4a8",
+      "node": "CreativeFieldIdeogramSlimTextEncoder",
+      "finished": {
+        "url": "https://huggingface.co/rhymeas/CreativeField-Ideogram-4.6-dev-w3a8-w4a8/resolve/8e137307179f36e838d76311b2b6b9e71f859691/text_encoders/qwen3vl_8b_int8_convrot_cf_w4a8.safetensors",
+        "bytes": 6039832088,
+        "sha256": "cc8bc4d1ed31fcbedc9cafdf919bf0d41482d067fb54a94b003446098619c4f1"
+      }
+    },
+    "minimax_h3_image_pruned_int8_convrot.safetensors": {
+      "suffix": "_cf_w4a8.safetensors",
+      "plan": "h3_w4a8",
+      "node": "CreativeFieldSlimH3Image",
+      "dropOriginal": true,
+      "copyBytes": 12500000000
+    },
+    "fibo2_edit_turbo_int8_convrot.safetensors": {
+      "suffix": "_cf_w4a8.safetensors",
+      "plan": "fibo_w4a8",
+      "node": "CreativeFieldSlimFibo2",
+      "finished": {
+        "url": "https://huggingface.co/rhymeas/CreativeField-Fibo-2.0-edit-turbo-w4a8-w4v8/resolve/ae1b3baf3521d30eb7adc2293fef964203ef9668/diffusion_models/fibo2_edit_turbo_int8_convrot_cf_w4a8.safetensors",
+        "bytes": 4885868410,
+        "sha256": "6527d69d70b1017608ccede968a5dc3a32a6e294e2adfdfd6b4b1f7b69cfc2c1"
+      }
+    },
+    "qwen3vl_4b_int8_convrot.safetensors": {
+      "suffix": "_cf_w4v8.safetensors",
+      "plan": "fibo_text_w4v8",
+      "node": "CreativeFieldSlimFiboText",
+      "finished": {
+        "url": "https://huggingface.co/rhymeas/CreativeField-Fibo-2.0-edit-turbo-w4a8-w4v8/resolve/ae1b3baf3521d30eb7adc2293fef964203ef9668/text_encoders/qwen3vl_4b_int8_convrot_cf_w4v8.safetensors",
+        "bytes": 2859046720,
+        "sha256": "5ed46de7cbcbdbcc33d40a3aa383f5dd4e49ac786d0c5f579704d44509f9f004"
+      }
+    }
+  }
+}

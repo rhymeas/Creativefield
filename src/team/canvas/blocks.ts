@@ -1,10 +1,13 @@
+import {mapPictureMentions} from "../prompt-reference";
 /** Canvas mode: what each Workbench block runs. A block never has a model list or a graph of its own:
  *  it names a task of the shared router (`TASKS` / `routeTask`), and its runs come from the same request builders as
  *  the Studio panels (`imageRunBodies`, `videoRunBody`). A model added to a task later appears on the canvas by itself. */
+import {editPickerOrder} from "../../image/editor/edit-routes";
 import {characterSheetControls,characterSheetPrompt} from "../../capabilities/character-sheet";
 import {MAX_PICTURES} from "../../capabilities/reference-ports";
 import {framePicture} from "../../capabilities/prompt-subject";
 import {keyframeModels} from "../keyframe-run";
+import {gapText,type ToolGap} from "../tool-gap";
 import {frameControls} from "../../capabilities/frame-controls";
 import {formatControls,formatShape} from "./video-format";
 import {viewChoices,viewPresets} from "./view-set";
@@ -92,8 +95,8 @@ export function prepare3DViewRun(block:BlockItem,wired:readonly MediaItem[],rend
   const reordered=order.map(i=>rendered[i]);
   const oldToNew=new Map<number,number>();
   order.forEach((oldIdx,newIdx)=>oldToNew.set(oldIdx+1,newIdx+1));
-  const rawUser=block.prompt.trim().replace(/(?<![A-Za-z0-9_])(?:@Image\s*|@)([1-8])\b/gi,(m,d:string)=>{
-    const mapped=oldToNew.get(Number(d));
+  const rawUser=mapPictureMentions(block.prompt.trim(),(slot,m)=>{
+    const mapped=oldToNew.get(slot);
     return mapped?`@Image ${mapped}`:m;
   });
   const viewDesc=describe3DCamera(wired[modelIdx].camera);
@@ -129,7 +132,17 @@ export function blockTask(block:Pick<BlockItem,"block"|"params">,inputs:readonly
 const imagePorts=(manifest:Manifest)=>videoImagePorts(manifest).imagePorts;
 /** The ready models a block can use with these inputs, the router's choice first. A model must take every
  *  picture wired in, so Modify with four pictures lists only models with four picture inputs. */
-export function blockModels(task:BlockTask,ready:readonly Manifest[],inputs:readonly MediaItem[]):Manifest[]{
+export function blockModels(task:BlockTask,ready:readonly Manifest[],inputs:readonly MediaItem[],block?:BlockType):Manifest[]{
+  if(block==="modify"){
+    const available=ready.filter(m=>m.canvasModify!==false);
+    if(task==="image.edit"||task==="image.combine"){
+      // A second wire must not hide an editor that can still accept every image.
+      const editors=blockModels("image.edit",available,inputs);
+      const declared=available.filter(m=>m.canvasModify===true&&imagePorts(m).length>=inputs.filter(i=>i.kind==="image").length);
+      return [...new Set([...editors,...declared,...(task==="image.combine"?blockModels(task,available,inputs):[])])];
+    }
+    return blockModels(task,available,inputs);
+  }
   if(task==="model.from-image")return imageTo3DWorkflows([...ready]);
   if(task==="video.keyframes")return keyframeModels(ready);
   if(task==="video.restyle")return transformCandidates([...ready]).restyle.map(restylePresentation);
@@ -154,11 +167,12 @@ export function blockModels(task:BlockTask,ready:readonly Manifest[],inputs:read
     :task==="image.create"&&pictures>0?[...taskPacks(pictures>=2?"image.combine":"image.edit",ready),...taskPacks("image.edit",ready),...taskPacks("image.combine",ready)]:[];
   const routed=[...new Set([...taskPacks(task,ready),...widened])],order=[...routed,...roleCandidates("create",task,ready).map(m=>m.id).filter(id=>!routed.includes(id))],fits=(m:Manifest)=>imagePorts(m).length>=needed;
   const candidates=ready.filter(m=>order.includes(m.id)&&fits(m)).sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));
+  if(task==="image.edit")return [...editPickerOrder(candidates,model=>model)];
   const first=routeTask(task,candidates)?.pack;
   return first?[first,...candidates.filter(m=>m.id!==first.id)]:candidates;
 }
-export function blockModel(task:BlockTask,ready:readonly Manifest[],inputs:readonly MediaItem[],picked?:string){
-  const list=blockModels(task,ready,inputs);
+export function blockModel(task:BlockTask,ready:readonly Manifest[],inputs:readonly MediaItem[],picked?:string,block?:BlockType){
+  const list=blockModels(task,ready,inputs,block);
   return list.find(m=>m.id===picked)??list[0];
 }
 
@@ -341,7 +355,9 @@ export function dropperPrompt(aspect:DropperAspect){
 /** Everything wired into a block is named @1 to @4, in wire order; our models number pictures only
  *  (@Image 1 …). So @n becomes the n-th input's place among the pictures, and a wired clip is "the video". */
 export function promptMentions(prompt:string,inputs:readonly Pick<MediaItem,"kind">[]=[]){
-  return prompt.replace(/@(\d)\b/g,(match,digit:string)=>{
+  return mapPictureMentions(prompt,(digit,match)=>{
+    // Long labels already refer to packed images (including the 3D camera reorder).
+    if(match.toLowerCase().startsWith("@image"))return match;
     const index=Number(digit)-1,item=inputs[index];
     if(!inputs.length)return `@Image ${digit}`;
     if(!item)return match;
@@ -350,10 +366,10 @@ export function promptMentions(prompt:string,inputs:readonly Pick<MediaItem,"kin
   });
 }
 
-export type BlockProblem={text:string;tone:"info"|"error"};
+export type BlockProblem={text:string;tone:"info"|"error";/** The tool Install brings (ToolInstall.tsx). */install?:Manifest};
 /** A block's problem before it can run, in the words of its one missing step (rule 26), and whether it waits for input or has an error. */
-/** `catalogue` (every installed workflow) tells a model whose ComfyUI is not answering from no model at all. */
-export function blockProblemDetail(block:BlockItem,inputs:readonly MediaItem[],model:Manifest|undefined,catalogue:readonly Manifest[]=[]):BlockProblem|null{
+/** `catalogue` (every workflow) names the tool that is missing; `gapOf` says why it cannot run (tool-gap.ts). */
+export function blockProblemDetail(block:BlockItem,inputs:readonly MediaItem[],model:Manifest|undefined,catalogue:readonly Manifest[]=[],gapOf:(tool:Manifest)=>ToolGap=()=>"files"):BlockProblem|null{
   const def=blockDef(block.block),task=blockTask(block,inputs);
   const need=block.block==="keyframes"?"Connect 2 to 4 pictures as keyframes":block.block==="iterate"?"Connect a video and a picture":block.block==="extend"?"Connect a video":block.block==="style"?"Connect 2 to 4 pictures of one style":block.block==="view"?"Connect a picture or a 3D card":"Connect a picture";
   /* Modify with no picture makes one from its words (image.create, blockTask), as Animate makes a clip from words:
@@ -364,16 +380,16 @@ export function blockProblemDetail(block:BlockItem,inputs:readonly MediaItem[],m
   /* Rendering a 3D card needs no model; repainting the renders does (only when its picture is wired too). */
   if(task==="model.views"&&!inputs.some(item=>item.kind==="image"))return null;
   if(!model){
-    const installed=blockModel(task,catalogue,inputs);
-    return {text:installed?`${installed.title.split(" (")[0]} is installed, but its ComfyUI is not answering. Start it, then try again`:"No ready model for this yet. Set one up in Models",tone:"error"};
+    const tool=blockModel(task,catalogue,inputs,undefined,block.block),gap=tool&&gapOf(tool);
+    return tool&&gap?{text:gapText(tool,gap),tone:"error",...(gap==="files"?{install:tool}:{})}:{text:"No ready model for this yet. Set one up in Models",tone:"error"};
   }
   const has3DRepaint=block.block==="modify"&&inputs.some(item=>(item as MediaItem&{fromModel?:boolean}).fromModel)&&inputs.some(item=>item.kind==="image"&&!(item as MediaItem&{fromModel?:boolean}).fromModel);
   if(def.prompt==="required"&&!block.prompt.trim()&&!has3DRepaint)return {text:block.block==="create"||!inputs.length?"Describe the picture":"Describe your changes",tone:"info"};
   if(block.block==="animate"&&!inputs.length&&!block.prompt.trim())return {text:"Describe the clip or connect a picture",tone:"info"};
   return null;
 }
-export function blockProblem(block:BlockItem,inputs:readonly MediaItem[],model:Manifest|undefined,catalogue:readonly Manifest[]=[]):string|null{
-  return blockProblemDetail(block,inputs,model,catalogue)?.text??null;
+export function blockProblem(block:BlockItem,inputs:readonly MediaItem[],model:Manifest|undefined,catalogue:readonly Manifest[]=[],gapOf?:(tool:Manifest)=>ToolGap):string|null{
+  return blockProblemDetail(block,inputs,model,catalogue,gapOf)?.text??null;
 }
 
 export type RunScope={projectId:string;workerId:string;idempotencyKey:string;threadId:string;seed:number;/** A saved style's LoRA key (style-lora.ts). */styleKey?:string};
@@ -448,6 +464,11 @@ export function upscaleSizes(manifest:Manifest|undefined,picture?:{width:number;
   const opts=manifest?.controls.find(c=>c.id==="megapixels")?.options;
   const nums=(opts??[]).map(Number).filter(n=>Number.isFinite(n)&&n>0);
   const has=picture&&picture.width>0&&picture.height>0?picture.width*picture.height/2**20:0;
+  if(manifest?.manualUpscale){
+    const min=manifest.manualUpscale.minSide;
+    return nums.filter(n=>n>=has*UPSCALE_MIN_GAIN&&(!picture||!has||Math.round(Math.min(picture.width,picture.height)*Math.sqrt(n/has))>=min))
+      .map(n=>({id:`${n}mp`,label:`${n} MP`,megapixels:n}));
+  }
   if(nums.some(n=>n>=8))return nums.filter(n=>(n===2||n===4||n>=8)&&n>=has*UPSCALE_MIN_GAIN).map(n=>({id:`${n}mp`,label:n===2?"2K (2 MP)":n===4?"4K (4 MP)":`${n} MP`,megapixels:n}));
   if(nums.includes(1)&&nums.includes(2))return [{id:"2K",label:"2K",megapixels:1},{id:"4K",label:"4K",megapixels:2}];
   return [];

@@ -1,0 +1,155 @@
+{
+  "9": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "18:8",
+        0
+      ],
+      "filename_prefix": "ComfyField/moss-kromoss-create"
+    },
+    "_meta": {
+      "title": "SaveImage"
+    }
+  },
+  "19": {
+    "class_type": "ResolutionSelector",
+    "inputs": {
+      "aspect_ratio": "1:1 (Square)",
+      "megapixels": 1,
+      "multiple": 16
+    },
+    "_meta": {
+      "title": "ResolutionSelector"
+    }
+  },
+  "18:17": {
+    "class_type": "PrimitiveStringMultiline",
+    "inputs": {
+      "value": ""
+    },
+    "_meta": {
+      "title": "Text (User Prompt)"
+    }
+  },
+  "18:1": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "moss-lab/kromoss_int8_convrot_OPD-priming.safetensors",
+      "weight_dtype": "default"
+    },
+    "_meta": {
+      "title": "UNETLoader"
+    }
+  },
+  "18:4": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": [
+        "18:17",
+        0
+      ],
+      "clip": [
+        "18:2",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "Positive Prompt"
+    }
+  },
+  "18:2": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen3.5_9b_w4a8_gptq.safetensors",
+      "type": "moss_image",
+      "device": "default"
+    },
+    "_meta": {
+      "title": "CLIPLoader"
+    }
+  },
+  "18:7": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": [
+        "adapter",
+        0
+      ],
+      "seed": 42,
+      "steps": 6,
+      "cfg": 1,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "positive": [
+        "18:4",
+        0
+      ],
+      "negative": [
+        "18:4",
+        0
+      ],
+      "latent_image": [
+        "18:6",
+        0
+      ],
+      "denoise": 1
+    },
+    "_meta": {
+      "title": "KSampler"
+    }
+  },
+  "18:3": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "flux2-vae_small.safetensors"
+    },
+    "_meta": {
+      "title": "VAELoader"
+    }
+  },
+  "18:6": {
+    "class_type": "EmptyFlux2LatentImage",
+    "inputs": {
+      "width": [
+        "19",
+        0
+      ],
+      "height": [
+        "19",
+        1
+      ],
+      "batch_size": 1
+    },
+    "_meta": {
+      "title": "EmptyFlux2LatentImage"
+    }
+  },
+  "18:8": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "18:7",
+        0
+      ],
+      "vae": [
+        "18:3",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "VAEDecode"
+    }
+  },
+  "adapter": {
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": {
+      "model": [
+        "18:1",
+        0
+      ],
+      "lora_name": "moss-lab/opd-priming-8-steps-dmd-lora_cfg-static_46000.safetensors",
+      "strength_model": 1
+    }
+  }
+}

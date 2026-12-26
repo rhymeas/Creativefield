@@ -21,7 +21,7 @@ import {IdentityPhotoset} from "./IdentityPhotoset";
 import {useRunInputs} from "./use-run-inputs";
 import {MAX_PICTURES,PICTURE_PORTS} from "../capabilities/reference-ports";
 import type {AngleBatchAction} from "./angle-batch-action";
-import { assetUrl, workspacePath, type Call, type Asset, type Project, type Run, type Workspace, type CharacterRecord } from "../team/api";
+import { assetUrl, uploadAsset,workspacePath, type Call, type Asset, type Project, type Run, type Workspace, type CharacterRecord } from "../team/api";
 import {PromptEnhanceTools,usePromptExpander} from "../team/prompt-enhance";
 import { characterPath } from "../team/characters/state";
 import { activeRun, runLabel, type ElementInputBinding } from "../team/state";
@@ -257,8 +257,7 @@ export function ImageStudio({
     try{
       const uploaded:Asset[]=[];
       for(const file of files){
-        const form=new FormData();form.append("file",file);
-        uploaded.push(await batchContext.call<Asset>(workspacePath(workspace.id,`assets?projectId=${encodeURIComponent(project.id)}`),"POST",form));
+        uploaded.push(await uploadAsset(batchContext.call,workspace.id,project.id,file));
       }
       batchContext.onChanged();await startFromAssets(uploaded.map(asset=>asset.id),uploaded);
     }catch(e){toast((e as Error).message);}
@@ -367,8 +366,7 @@ export function ImageStudio({
     if (!batchContext) { toast("Uploading is unavailable right now."); return; }
     setBatchBusy(true);
     try {
-      const form = new FormData(); form.append("file", file);
-      const asset = await batchContext.call<Asset>(workspacePath(workspace.id, `assets?projectId=${encodeURIComponent(project.id)}`), "POST", form);
+      const asset = await uploadAsset(batchContext.call,workspace.id,project.id,file);
       batchContext.onChanged();
       if(isCurrent(portId,request,originalScope))await chooseImage(portId, asset.id,asset);
     } catch (error) { toast((error as Error).message); }
@@ -441,7 +439,6 @@ export function ImageStudio({
     <form className="cf-image-studio" onSubmit={(event) => event.preventDefault()} onKeyDown={onKeyDown}>
       <WorkflowDescription title={manifest.title}><Meta>{manifest.description}</Meta><SourceCredit credit={manifest.credit}/></WorkflowDescription>
       <div className="cf-production">
-        {install?.(setInstallLine)}
         {(cancelError || latest?.state === "failed") && <Notice priority={30} title={cancelError ? "Cancellation failed" : "Image generation failed"}
           actions={<>{latest?.state === "failed" && onRetake && <Button variant="secondary" disabled={busy} onClick={() => onRetake(latest)}>Retake</Button>}{latest && <Button variant="ghost" onClick={() => setDetails(latest)}>Details</Button>}</>}>
           {cancelError || latest?.error || "The worker did not produce an image. The original assets are unchanged."}
@@ -449,6 +446,7 @@ export function ImageStudio({
           <Panel
             footer={
               <>
+                {install?.(setInstallLine)}
                 <HintButton id={hintId}>
                   <StatusText tone={actionEnabled ? "ok" : installLine ? "active" : readiness.state === "ready" ? "idle" : "warn"}>{actionHint}</StatusText>
                   <Meta parts={["Ctrl+Enter to generate", manifest.version]} />

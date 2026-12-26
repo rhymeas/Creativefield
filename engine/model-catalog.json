@@ -10,12 +10,13 @@
     {
       "id": "pictures",
       "title": "Pictures",
-      "summary": "Make a picture from words and change it with a sentence; cut out backgrounds.",
+      "summary": "Make a picture from words and change it with a sentence.",
       "starter": true,
+      "recommended": true,
       "workflows": {
-        "S": ["qwen-image-21-t2i", "qwen-image-21-edit", "bg-remove-birefnet"],
-        "A": ["moss-image-t2i", "flux2-klein-edit", "bg-remove-birefnet"],
-        "B": ["moss-image-t2i", "bg-remove-birefnet"]
+        "S": ["fibo2-t2i", "fibo2-edit", "bg-remove-birefnet"],
+        "A": ["moss-image-t2i", "fibo2-edit", "bg-remove-birefnet"],
+        "B": ["moss-image-t2i", "bg-remove-birefnet", "fibo2-edit"]
       }
     },
     {
@@ -25,8 +26,18 @@
       "starter": true,
       "with": ["pictures"],
       "workflows": {
-        "S": ["hyperflow-h3-flash-i2v", "hyperflow-h3-flash-t2v"],
-        "A": ["hyperflow-h3-flash-i2v"]
+        "S": ["pi-h3-i2v", "pi-h3-t2v"],
+        "A": ["pi-h3-i2v", "pi-h3-t2v"]
+      }
+    },
+    {
+      "id": "everything",
+      "title": "Everything",
+      "summary": "All the main tools, and the models the Film Studio films with.",
+      "starter": true,
+      "with": ["video"],
+      "workflows": {
+        "S": ["previs-to-video-hyperflow", "minimax-h3-image-edit"]
       }
     },
     {

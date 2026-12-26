@@ -1,12 +1,14 @@
-import type {ReactNode} from "react";
-import {Download,ExternalLink} from "lucide-react";
-import {LazyVideo,LinkButton,Meta,Tag,useCopy} from "./components";
+import {useState,type ReactNode} from "react";
+import {Download,ExternalLink,Pause,Play} from "lucide-react";
+import {IconButton,LazyVideo,LinkButton,Meta,Tag,useCopy,useReducedMotion} from "./components";
+import {CompareWipe} from "./PrecisionCompare";
+import {usePhone} from "./gestures";
 import "./site-article.css";
 
 /* A journal article on the landing page (README rule 79): one reading column with a header, and typed blocks that
    the screen fills with words and media. Media may break out of the column (`wide`). Looks live here only. */
 
-export type ArticleMedia = {src: string; /** A loop (muted, plays while visible) or, with `film`, a film with sound and controls. */ video?: string; film?: boolean; alt?: string; caption?: string};
+export type ArticleMedia = {src: string; /** A loop (muted, plays while visible) or, with `film`, a film with sound and controls. */ video?: string; film?: boolean; alt?: string; caption?: string; /** The upright version a phone gets instead. */ phone?: {src: string; video: string}};
 
 export type ArticleBlock =
   | {kind: "text"; text: string}
@@ -14,7 +16,10 @@ export type ArticleBlock =
   | ({kind: "figure"; wide?: boolean} & ArticleMedia)
   | {kind: "figures"; items: ArticleMedia[]; wide?: boolean}
   | {kind: "list"; items: string[]}
-  | {kind: "steps"; items: Array<{title: string; text: string}>}
+  /** Numbered steps. With media each step shows its own loop: three in a row, stacked on a phone. */
+  | {kind: "steps"; items: Array<{title: string; text: string; media?: ArticleMedia}>}
+  /** Before and after of one picture under a divider to drag. */
+  | {kind: "compare"; before: string; after: string; beforeLabel: string; afterLabel: string; wide?: boolean}
   | {kind: "facts"; items: Array<{value: string; label: string}>}
   /** Text to copy as it is: a prompt, a script page. */
   | {kind: "quote"; label: string; text: string}
@@ -22,10 +27,24 @@ export type ArticleBlock =
   | {kind: "status"; works: string[]; open: string[]}
   | {kind: "links"; items: Array<{label: string; href: string; external?: boolean; download?: boolean}>};
 
+/** A silent loop with its own pause button; under reduced motion it waits for Play. */
+function Loop({src, poster, label}: {src: string; poster: string; label?: string}) {
+  const reduced = useReducedMotion();
+  const [chosen, setChosen] = useState<boolean>();
+  const playing = chosen ?? !reduced;
+  return <>
+    <LazyVideo src={src} poster={poster} label={label} playing={playing}/>
+    <IconButton className="ds-article__pause" label={playing ? "Pause" : "Play"} onClick={() => setChosen(!playing)}>{playing ? <Pause size={14}/> : <Play size={14}/>}</IconButton>
+  </>;
+}
+
 function Media({media}: {media: ArticleMedia}) {
+  const phone = usePhone();
+  const {src, video} = phone && media.phone ? media.phone : media;
   return <figure className="ds-article__figure">
-    <div className="ds-article__media" data-no-hover-preview={media.film||undefined}>
-      {media.video ? <LazyVideo src={media.video} poster={media.src} controls={media.film} label={media.film ? media.alt : undefined}/> : <img src={media.src} alt={media.alt ?? ""} loading="lazy"/>}
+    <div className="ds-article__media" data-no-hover-preview={media.video ? "" : undefined}>
+      {!video ? <img src={src} alt={media.alt ?? ""} loading="lazy"/>
+        : media.film ? <LazyVideo src={video} poster={src} controls label={media.alt}/> : <Loop key={video} src={video} poster={src} label={media.alt}/>}
     </div>
     {media.caption && <figcaption className="ds-article__caption">{media.caption}</figcaption>}
   </figure>;
@@ -49,8 +68,9 @@ function Block({block}: {block: ArticleBlock}) {
     case "figure": return <div className="ds-article__row" data-wide={block.wide || undefined}><Media media={block}/></div>;
     case "figures": return <div className="ds-article__row ds-article__figures" data-wide={block.wide || undefined} data-count={block.items.length === 4 ? 2 : Math.min(block.items.length, 3)}>{block.items.map(m => <Media key={m.src} media={m}/>)}</div>;
     case "list": return <ul className="ds-article__list">{block.items.map(i => <li key={i}>{i}</li>)}</ul>;
-    case "steps": return <ol className="ds-article__steps">{block.items.map(s => <li key={s.title}><strong>{s.title}</strong><span>{s.text}</span></li>)}</ol>;
+    case "steps": return block.items.some(s => s.media) ? <ol className="ds-article__steps ds-article__walk" data-wide>{block.items.map(s => <li key={s.title}>{s.media && <Media media={s.media}/>}<strong>{s.title}</strong><span>{s.text}</span></li>)}</ol> : <ol className="ds-article__steps">{block.items.map(s => <li key={s.title}><strong>{s.title}</strong><span>{s.text}</span></li>)}</ol>;
     case "facts": return <ul className="ds-article__facts">{block.items.map(f => <li key={f.label}><strong>{f.value}</strong><span>{f.label}</span></li>)}</ul>;
+    case "compare": return <div className="ds-article__row" data-wide={block.wide || undefined}><CompareWipe plain before={block.before} after={block.after} beforeLabel={block.beforeLabel} afterLabel={block.afterLabel}/></div>;
     case "quote": return <Quote label={block.label} text={block.text}/>;
     case "status": return <div className="ds-article__status">
       <section><span className="ds-site__eyebrow">What works</span><ul className="ds-article__list">{block.works.map(i => <li key={i}>{i}</li>)}</ul></section>

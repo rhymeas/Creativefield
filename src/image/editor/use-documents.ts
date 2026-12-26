@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from "react";
-import {assetUrl,workspacePath,type Asset,type Call} from "../../team/api";
+import {assetUrl,uploadAsset,workspacePath,type Call} from "../../team/api";
 import {blankCanvas,getBitmap,loadBitmap,sizeOf} from "./bitmaps";
 import {DOCUMENT_FORMAT,documentKeys,mapDocumentKeys} from "./document-keys";
 import type {Doc} from "./doc";
@@ -30,8 +30,7 @@ export function useDocuments({workspaceId,projectId,call,doc,getRoot,enabled,onL
         const {w,h}=sizeOf(bitmap);if(w*h>67108864)throw new Error("A source bitmap exceeds the document save budget.");
         const canvas=blankCanvas(w,h);canvas.getContext("2d")!.drawImage(bitmap,0,0);
         const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error("Document pixels could not be encoded.")),"image/png"));
-        const form=new FormData();form.append("file",new File([blob],"document-layer.png",{type:"image/png"}));
-        id=(await call<Asset>(workspacePath(workspaceId,`assets?projectId=${projectId}&kind=layer&purpose=editor-document`),"POST",form)).id;assets.current.set(cacheKey,id);
+        id=(await uploadAsset(call,workspaceId,projectId,new File([blob],"document-layer.png",{type:"image/png"}),{kind:"layer",purpose:"editor-document"})).id;assets.current.set(cacheKey,id);
       }
       refs.set(key,`asset:${id}`);
     }

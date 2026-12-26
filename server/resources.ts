@@ -121,26 +121,33 @@ export async function attachGenerationFacts(pool:Pool,workspaceId:string,items:A
   for(const row of rows)if(!latest.has(row.asset_id))latest.set(row.asset_id,row);
   const parentIds=[...new Set([...latest.values()].flatMap(row=>row.upscale_chain?.parentRunId?[row.upscale_chain.parentRunId]:[]))];
   const sourceIds=[...new Set([...latest.values()].flatMap(row=>row.upscale_chain?.sourceAssetId?[row.upscale_chain.sourceAssetId]:[]))];
-  const parents=new Map<string,{capability_id:string;created_at:Date;updated_at:Date}>();
-  if(parentIds.length){
-    const parentRows=(await pool.query<{id:string;capability_id:string;created_at:Date;updated_at:Date}>("SELECT id,capability_id,created_at,updated_at FROM runs WHERE workspace_id=$1 AND id=ANY($2::uuid[])",[workspaceId,parentIds])).rows;
-    for(const parent of parentRows)parents.set(parent.id,parent);
-  }
   /* Every step of a chain that ran before this file (Smooth, then Upscale), so the card can name them all,
      not only the last one. A chain's steps share its root run: the first step's own run, or the Create Video
      run that ordered them. */
   const roots=new Map<string,string>();
   for(const row of latest.values())if(row.upscale_chain?.sourceAssetId)roots.set(row.run_id,row.upscale_chain.rootRunId??row.run_id);
-  const stepRuns=roots.size?(await pool.query<{id:string;root:string;capability_id:string;created_at:Date}>(`SELECT id,COALESCE(invocation->'finishChain'->>'rootRunId',id::text) AS root,capability_id,created_at FROM runs
-    WHERE workspace_id=$1 AND state='succeeded' AND (invocation ? 'finishChain' OR invocation ? 'upscaleChain') AND (id::text=ANY($2::text[]) OR invocation->'finishChain'->>'rootRunId'=ANY($2::text[])) ORDER BY created_at`,[workspaceId,[...new Set(roots.values())]])).rows:[];
-  const stepsBefore=(runId:string,until:Date)=>{const root=roots.get(runId);return root?stepRuns.filter(step=>step.root===root&&step.created_at<=until).map(step=>step.capability_id):undefined;};
   type FileRow={id:string;created_at:Date;content_type:string|null;width:string|null;height:string|null;duration_seconds:string|null};
-  const files=new Map<string,FileRow>();
   const fileIds=[...new Set([...ids,...sourceIds])];
-  if(fileIds.length){
-    const fileRows=(await pool.query<FileRow>(`SELECT id,created_at,content_type,COALESCE(metadata->>'width',metadata->'imageValidation'->>'width') AS width,COALESCE(metadata->>'height',metadata->'imageValidation'->>'height') AS height,metadata->>'durationSeconds' AS duration_seconds FROM assets WHERE workspace_id=$1 AND id=ANY($2::uuid[])`,[workspaceId,fileIds])).rows;
-    for(const file of fileRows)files.set(file.id,file);
-  }
+  /* The four lookups only depend on `ids` and `latest`, so run them together. */
+  const [parentRows,stepRuns,fileRows,upscaled]=await Promise.all([
+    parentIds.length
+      ? pool.query<{id:string;capability_id:string;created_at:Date;updated_at:Date}>("SELECT id,capability_id,created_at,updated_at FROM runs WHERE workspace_id=$1 AND id=ANY($2::uuid[])",[workspaceId,parentIds]).then(res=>res.rows)
+      : Promise.resolve([]),
+    roots.size
+      ? pool.query<{id:string;root:string;capability_id:string;created_at:Date}>(`SELECT id,COALESCE(invocation->'finishChain'->>'rootRunId',id::text) AS root,capability_id,created_at FROM runs
+        WHERE workspace_id=$1 AND state='succeeded' AND (invocation ? 'finishChain' OR invocation ? 'upscaleChain') AND (id::text=ANY($2::text[]) OR invocation->'finishChain'->>'rootRunId'=ANY($2::text[])) ORDER BY created_at`,[workspaceId,[...new Set(roots.values())]]).then(res=>res.rows)
+      : Promise.resolve([]),
+    fileIds.length
+      ? pool.query<FileRow>(`SELECT id,created_at,content_type,COALESCE(metadata->>'width',metadata->'imageValidation'->>'width') AS width,COALESCE(metadata->>'height',metadata->'imageValidation'->>'height') AS height,metadata->>'durationSeconds' AS duration_seconds FROM assets WHERE workspace_id=$1 AND id=ANY($2::uuid[])`,[workspaceId,fileIds]).then(res=>res.rows)
+      : Promise.resolve([]),
+    pool.query<{source_asset_id:string;upscaled_asset_id:string;scale:string;capability_id:string;created_at:Date;updated_at:Date}>(`SELECT COALESCE(r.invocation->'upscaleChain',r.invocation->'finishChain')->>'sourceAssetId' AS source_asset_id,r.output_ids->>0 AS upscaled_asset_id,r.capability_id,COALESCE(r.invocation->'upscaleChain',r.invocation->'finishChain')->>'scale' AS scale,r.created_at,r.updated_at
+      FROM runs r WHERE r.workspace_id=$1 AND r.state='succeeded' AND COALESCE(r.invocation->'upscaleChain',r.invocation->'finishChain')->>'sourceAssetId'=ANY($2::text[]) ORDER BY r.created_at DESC`,[workspaceId,ids]).then(res=>res.rows),
+  ]);
+  const parents=new Map<string,{capability_id:string;created_at:Date;updated_at:Date}>();
+  for(const parent of parentRows)parents.set(parent.id,parent);
+  const stepsBefore=(runId:string,until:Date)=>{const root=roots.get(runId);return root?stepRuns.filter(step=>step.root===root&&step.created_at<=until).map(step=>step.capability_id):undefined;};
+  const files=new Map<string,FileRow>();
+  for(const file of fileRows)files.set(file.id,file);
   const seconds=(from:Date,to:Date|undefined)=>to?Math.max(0,Math.round((to.getTime()-from.getTime())/1000)):0;
   const fileMeta=(id:string|undefined)=>{const file=id?files.get(id):undefined;const width=Number(file?.width),height=Number(file?.height),duration=Number(file?.duration_seconds);return file?{sourceWidth:width>0?width:undefined,sourceHeight:height>0?height:undefined,sourceDurationSeconds:duration>0?duration:undefined,sourceContentType:file.content_type??undefined}:{};};
   for(const row of items){
@@ -152,8 +159,6 @@ export async function attachGenerationFacts(pool:Pool,workspaceId:string,items:A
     row.metadata={...row.metadata,generation:{...previous,runId:generation.run_id,capabilityId:generation.capability_id,capabilityVersion:generation.capability_version,routeId:generation.route_id,workerId:generation.worker_id,startedAt:generation.created_at.toISOString(),finishedAt:published.toISOString(),seconds:seconds(generation.created_at,published),...(chain?.sourceAssetId?{upscale:{parentRunId:chain.parentRunId,sourceAssetId:chain.sourceAssetId,capabilityId:generation.capability_id,...(chain.scale?{scale:Number(chain.scale)}:{}),steps:stepsBefore(generation.run_id,generation.created_at),seconds:seconds(generation.created_at,published),parentCapabilityId:parent?.capability_id,parentSeconds:parent?seconds(parent.created_at,sourceFile?.created_at??parent.updated_at):undefined,...fileMeta(chain.sourceAssetId)}}:{})}};
   }
   /* The other side of the link: the upscaled file that was made from this one, so the card can offer a comparison. */
-  const upscaled=(await pool.query<{source_asset_id:string;upscaled_asset_id:string;scale:string;capability_id:string;created_at:Date;updated_at:Date}>(`SELECT COALESCE(r.invocation->'upscaleChain',r.invocation->'finishChain')->>'sourceAssetId' AS source_asset_id,r.output_ids->>0 AS upscaled_asset_id,r.capability_id,COALESCE(r.invocation->'upscaleChain',r.invocation->'finishChain')->>'scale' AS scale,r.created_at,r.updated_at
-    FROM runs r WHERE r.workspace_id=$1 AND r.state='succeeded' AND COALESCE(r.invocation->'upscaleChain',r.invocation->'finishChain')->>'sourceAssetId'=ANY($2::text[]) ORDER BY r.created_at DESC`,[workspaceId,ids])).rows;
   const bySource=new Map<string,(typeof upscaled)[number]>();
   for(const row of upscaled)if(!bySource.has(row.source_asset_id))bySource.set(row.source_asset_id,row);
   for(const row of items){

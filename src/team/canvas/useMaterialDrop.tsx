@@ -19,7 +19,7 @@ import {forgetRun,isMedia,itemById,placeResults,sideBySideSpot,updateItem,type B
 import {uploadAsset} from "./boards-api";
 import {applySwatchToPart,askAgainLater,bakeParts,bakedPartsOf,dropRoute,partMaskReady,partMaskUrl,partsAt,prepareDrop,readParts,readPoint,readPointFast,restingAt,sendDrop,warmParts,keepEncoded,type DropContext,type PartMap,type PointerSpot,type PreparedDrop} from "./material-drop";
 import {markedDrops,preparedOf,stitchRun,unmarkDrop} from "./drop-resume";
-import {waitForRun} from "./subject";
+import {awaitRun} from "../run-poll";
 import {dropStageText,stageOfRun,type DropStage} from "./drop-stage";
 
 type Read={state:"reading"|"ready";map?:PartMap};
@@ -47,7 +47,7 @@ const preDecodeImage=(src:string,maxMs=1500)=>typeof Image==="undefined"?Promise
 /** A material let go on a part, waiting for Apply (user 2026-12-02: drops happened by accident). `list` holds SAM's levels
  *  under the point, smallest first; `level` is the one lit, and the Apply bar or Tab widens it to the whole object (a
  *  tray tile is a native drag, which gets no Tab or wheel while it is carried). */
-type Proposal={target:string;map:PartMap;list:number[];level:number;key:string;kind?:"material"|"swatch";apply:(part:number,initialMask:string|undefined,maskReady:Promise<string>,whole:boolean)=>void};
+type Proposal={target:string;map:PartMap;list:number[];level:number;key:string;/** A lone level inside a larger part of the picture (insideLarger). */inside?:boolean;kind?:"material"|"swatch";apply:(part:number,initialMask:string|undefined,maskReady:Promise<string>,whole:boolean)=>void};
 /** A level's name in the Apply bar: SAM sends detail, part and whole; a part map can have more or fewer. */
 export const levelNames=(count:number):string[]=>{
   return Array.from({length:count},(_,i)=>i===count-1?"Whole":i===0&&count>2?"Detail":count>3?`Part ${i}`:"Part");
@@ -60,13 +60,22 @@ export const MIN_ANALYZE_HINT_MS=250;
 export const analyzeHintRemaining=(startedAt:number,now:number,minMs=MIN_ANALYZE_HINT_MS)=>Math.max(0,minMs-Math.max(0,now-startedAt));
 /** The top level is the whole object, even when it is the only one (then it is lit and named as the whole thing:
  *  asked for a part, the namer called a lit whole mug "handle" and only the handle changed, 2026-12-02). */
-export const isWholeLevel=(count:number,level:number)=>count>0&&level===count-1;
+export const isWholeLevel=(count:number,level:number,inside=false)=>count>0&&level===count-1&&!(count===1&&inside);
+/** A lone level is one part, not the whole object, when the picture's part map holds a much larger part around it: SAM
+ *  answered only the green chair's leg at a point on it, and the drop gilded the whole chair (2026-12-14). */
+export const insideLarger=(grid:PartMap|undefined,area:number,u:number,v:number)=>!!grid&&partsAt(grid,u,v,0).some(k=>grid.areas[k]>=area*1.6);
 /** SAM's levels at the point the pointer rested on (precise, 1024 px), for one picture. */
 type Point={target:string;u:number;v:number;map:PartMap};
 /** A precise answer holds while the pointer stays inside the part it lights (user 2026-12-03: hovering inside one area
  *  jumped to the next; the answer held only inside its smallest level, so the pointer left a tiny Detail while still on
  *  the lit Part, the coarse map took over and the next answer lit something else). */
-export const preciseHolds=(map:PartMap,lit:number,u:number,v:number)=>partsAt(map,u,v,0).includes(lit);
+export const preciseHolds=(map:PartMap,lit:number,u:number,v:number)=>{
+  const hits=partsAt(map,u,v,0);
+  // Whole already exists in the photo grid. A precise Whole may stay lit
+  // over its own detail, but must release the next detail or narrow branch.
+  if(map.photo?.channels[lit]===1)return hits.includes(lit)&&hits.some(k=>map.photo!.channels[k]!==1);
+  return hits.includes(lit);
+};
 const title=(text:string)=>text.charAt(0).toUpperCase()+text.slice(1);
 
 export function useMaterialDrop({board,change,ready,workers,call,workspaceId,projectId,boardId,onError,shownSrc}:{
@@ -415,7 +424,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
       let made:string|undefined;
       if(willStitch)made=await land(id,owner.id,run,record,label,stage,prepared.material,()=>usual,lockedSpot);
       else{
-        const done=await waitForRun(call,workspaceId,run,1500,polled=>stage(old=>stageOfRun(polled.state,old,prepared.material,usual)));
+        const done=await awaitRun(call,workspaceId,run,1500,polled=>stage(old=>stageOfRun(polled.state,old,prepared.material,usual)));
         /* A cancelled drop lands nothing and reports nothing; its picture stays as it was. A failed drop always explains why. */
         if(!stopped.current.has(id)&&done.state==="failed")onError(done.error||"The material drop did not finish.");
         made=!stopped.current.has(id)&&done.state==="succeeded"?done.output_ids[0]:undefined;
@@ -440,7 +449,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
   }
 
   /** Resolve the dropped part and hover key once for either material drops or instant swatch recolours. */
-  async function resolveDroppedPart():Promise<{target:MediaItem;map:PartMap;list:number[];level:number;key:string}|undefined>{
+  async function resolveDroppedPart():Promise<{target:MediaItem;map:PartMap;list:number[];level:number;key:string;inside?:boolean}|undefined>{
     clearHoverRaf();hoverSnap.current=null;
     const h=hoverRef.current;hoverRef.current=null;
     const precise=active(h);setHover(null);clearTimeout(pointTimer.current);pointAsk.current++;asked.current=null;
@@ -452,7 +461,8 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     const bakedIdx=bakedPart!==undefined?fullList.indexOf(bakedPart):-1;
     const level=!map||!dragList.length?-1:h.stepped?Math.min(h.level,dragList.length-1):bakedIdx>=0?Math.min(bakedIdx,dragList.length-1):await firstLevel(assetThumbUrl(workspaceId,target.assetId),map,dragList);
     if(!map||level<0)return undefined;
-    return {target,map,list:fullList,level,key:precise?.key??target.assetId};
+    const inside=fullList.length===1&&insideLarger(reads[target.assetId]?.map,map.areas[fullList[0]],h.u,h.v);
+    return {target,map,list:fullList,level,key:precise?.key??target.assetId,inside};
   }
 
   /** Let go of a material: a picture on the board (its asset) or a file. True when it landed on a part. */
@@ -465,10 +475,10 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
       if(hadHover)onError("No part of the picture was found there. Drop the material on the part itself.");
       return !!hadHover;
     }
-    const {target,map,list:fullList,level,key}=resolved;
+    const {target,map,list:fullList,level,key,inside}=resolved;
     /* The part stays lit (the key it was lit with: part numbers repeat across precise maps) with Apply, Cancel and its
        size in the middle of the picture; nothing is sent (or uploaded) before Apply. */
-    setProposal({target:target.id,map,list:fullList,level,key,apply:(part:number,initialMask:string|undefined,maskReady:Promise<string>,whole:boolean)=>{
+    setProposal({target:target.id,map,list:fullList,level,key,inside,apply:(part:number,initialMask:string|undefined,maskReady:Promise<string>,whole:boolean)=>{
       queue(target,initialMask,async source=>{
         const [mask,asset]=await Promise.all([maskReady,typeof material==="string"?material:typeof material==="function"?material():uploadAsset(call,workspaceId,projectId,material,{intermediate:true}).then(uploaded=>uploaded.id)]);
         return {prepared:await prepareDrop(context,source,map,part,asset,{whole}),mask,material:asset};
@@ -522,7 +532,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
   const apply=()=>{if(!proposal)return;const p=proposal,part=p.list[p.level],initialMask=proposalMask(p);
     if(p.kind!=="swatch"&&!dropRoute("edit",ready,workers)){setProposal(null);onError("No material edit workflow is ready on a worker.");return;}
     setProposal(null);
-    p.apply(part,initialMask,partMaskReady(p.key,p.map,part),isWholeLevel(p.list.length,p.level));};
+    p.apply(part,initialMask,partMaskReady(p.key,p.map,part),isWholeLevel(p.list.length,p.level,p.inside));};
   const widen=(level:number)=>setProposal(p=>p&&{...p,level:Math.max(0,Math.min(level,p.list.length-1))});
   useEffect(()=>{
     if(!proposal)return;

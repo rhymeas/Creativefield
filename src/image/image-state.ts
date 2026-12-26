@@ -1,3 +1,4 @@
+import {mapPictureMentions} from "../team/prompt-reference";
 import type { CapabilityManifestV2, Control, Port, Readiness } from "../capabilities/types";
 import { assetMatchesPort } from "../capabilities/assets";
 import type { CharacterRecord, Run } from "../team/api";
@@ -195,9 +196,9 @@ export function imageRunBody(
                   ports.forEach((p, idx) => {
                     if (draft.inputs?.[p] || draft.elementInputs?.[p]) packed.set(idx + 1, next++);
                   });
-                  return controls.prompt.replace(/@Image\s+([1-4])\b/gi, (match, index) => {
-                    const pos = packed.get(Number(index));
-                    return pos ? `<image_${pos}>` : match;
+                  return mapPictureMentions(controls.prompt,index=>{
+                    const pos=packed.get(index);
+                    if(pos)return `<image_${pos}>`;
                   });
                 })(),
               }

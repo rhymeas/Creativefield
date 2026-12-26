@@ -1,6 +1,7 @@
 {
   "schemaVersion": 2,
   "id": "qwen-image-21-t2i",
+  "canvasModify": false,
   "version": "0.1.0",
   "title": "Qwen Image 2.1 text to image",
   "category": "image",

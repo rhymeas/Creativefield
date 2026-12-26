@@ -14,13 +14,14 @@
 
 import {createPersistentPostgres} from "./postgres-lifecycle.mjs";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   requireSupportedNode,
   PG_DATABASE,
+  UNFINISHED_DATABASE,
   buildDatabaseUrl,
   buildEnvContent,
   generateMasterKey,
@@ -55,7 +56,7 @@ function run(command, args) {
 async function ensureDependencies() {
   if (existsSync(path.join(projectRoot, "node_modules", "embedded-postgres"))) return;
   console.log("[setup] Installing dependencies (first run only)...");
-  await run("npm", ["ci"]);
+  await run("npm", ["ci", "--include=dev"]);
 }
 
 async function ensurePostgres() {
@@ -65,6 +66,11 @@ async function ensurePostgres() {
     const existing = await readFile(envPath, "utf8");
     const match = /postgres:\/\/postgres:([^@]+)@/.exec(existing);
     if (match) password = decodeURIComponent(match[1]);
+  }
+  const unfinished = path.join(homeDir, UNFINISHED_DATABASE);
+  if (existsSync(unfinished)) {
+    console.log("[setup] The first setup of the database was interrupted. Starting it again...");
+    await rm(pgDataDir, { recursive: true, force: true });
   }
   const clusterExists = existsSync(path.join(pgDataDir, "PG_VERSION"));
   if (clusterExists && !password) {
@@ -90,8 +96,10 @@ async function ensurePostgres() {
     initdbFlags: ["--encoding=UTF8", "--locale=C"],
   });
   if (!clusterExists) {
-    console.log("[setup] Downloading and initialising local PostgreSQL (first run only)...");
+    console.log("[setup] Preparing the local PostgreSQL (first run only)...");
+    await writeFile(unfinished, "");
     await pg.initialise();
+    await rm(unfinished, { force: true });
   }
   await pg.start();
   try {

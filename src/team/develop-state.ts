@@ -12,7 +12,16 @@ const STAGE_WORDS: Record<string, string> = { preparing: "Getting ready", thinki
 const MAKING_ROOM = runWaitLabel.memory, STARTING_UP = runWaitLabel.worker;
 
 /** Presentation follows the ledger; requesting cancellation is not confirmation. */
-export function developPresentation(state: string, frame: DevelopPreview | null, previewUrl?: string) {
+export function developPresentation(state: string, frame: DevelopPreview | null, previewUrl?: string, refiningPending?: boolean) {
+  if (refiningPending && state === "succeeded") {
+    return {
+      label: "Building sheet",
+      detail: undefined,
+      progress: undefined,
+      active: true,
+      stage: "Building sheet",
+    };
+  }
   const terminal = state === "failed" || state === "canceled";
   if (!terminal && !DEVELOP_LIVE_STATES.has(state)) return undefined;
   const steps = frame?.value != null && frame.max != null && frame.max > 0

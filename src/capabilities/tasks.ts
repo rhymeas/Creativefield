@@ -78,7 +78,7 @@ export function routeTask<T extends { id: string; inputs?: readonly { id: string
 }
 
 /** What the trial switch reads from a pack: the server's mark and what the pack's own manifest says it does. */
-export type TrialPack = { id: string; trial?: boolean; tasks?: readonly string[]; role?: { task: string } };
+export type TrialPack = { id: string; trial?: boolean; trialOrder?: number; tasks?: readonly string[]; role?: { task: string } };
 /** Does this pack qualify for a task: it is already a candidate, its manifest role names the task, or its `tasks` list does. */
 export const qualifiesFor = (pack: Omit<TrialPack, "trial">, task: TaskId): boolean =>
   TASKS[task].candidates.includes(pack.id) || pack.role?.task === task || !!pack.tasks?.includes(task);
@@ -87,9 +87,17 @@ export const qualifiesFor = (pack: Omit<TrialPack, "trial">, task: TaskId): bool
  *  screen knows (`pool`), the one the server marks as the trial (CREATIVEFIELD_IMAGE_TRIAL, server/catalogue.ts) comes
  *  first in each task it qualifies for; without a trial pack the order is exactly the task's. */
 export function taskPacks(task: TaskId, pool: readonly object[] = []): readonly string[] {
-  const { candidates } = TASKS[task];
-  const trial = (pool as readonly Partial<TrialPack>[]).find((pack): pack is TrialPack => pack?.trial === true && typeof pack.id === "string" && qualifiesFor(pack as TrialPack, task));
-  return trial ? [trial.id, ...candidates.filter(id => id !== trial.id)] : candidates;
+  // Image packs opt in through their role once. Every picker using this task
+  // inherits the same list, retaining the established order and trial preference.
+  const declared = task==="image.create"||task==="image.edit"||task==="image.modify"
+    ? (pool as readonly {id?:string;role?:{tool:string;task:string}}[]).filter(p=>p.role?.tool==="create"&&p.role.task===(task==="image.modify"?"image.edit":task)).flatMap(p=>p.id?[p.id]:[])
+    : [];
+  const candidates = [...new Set([...TASKS[task].candidates,...declared])];
+  // Keep the preferred workflow first even when a comparison pack sorts earlier in the catalogue.
+  const trials = (pool as readonly Partial<TrialPack>[])
+    .filter((pack): pack is TrialPack => pack?.trial === true && typeof pack.id === "string" && qualifiesFor(pack as TrialPack, task))
+    .sort((a,b)=>(a.trialOrder??0)-(b.trialOrder??0));
+  return [...new Set([...trials.map(pack=>pack.id),...candidates])];
 }
 
 const videoCreationTasks = ["video.create", "video.from-image", "video.first-last"] as const;

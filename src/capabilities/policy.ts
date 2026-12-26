@@ -99,6 +99,8 @@ export const APPROVED_LOCAL_CLASSES = new Set([
   "CreateBoundingBoxes", "Flux3LayoutPrompt", "StringTrim", "StringContains", "ModelSamplingFlux", "StringFormat", "ReferenceMultiLatent", "RepeatLatentBatch",
   // ComfyUI core 0.43 Fibo 2.0 text encoder (comfy_extras/nodes_fibo2.py) of the official Fibo 2.0 edit template.
   "TextEncodeFibo2",
+  // Core nodes_ming.py uses the loaded vision encoder and VAE on supplied images only.
+  "TextEncodeMingImageEdit",
   // ComfyUI core 0.48.0 Ideogram 4.6 nodes (comfy_extras/nodes_ideogram4.py at 96489a7, read 2026-12-09: torch, kornia,
   // scipy, PIL in memory and the loaded text encoder's own generate only; no network, file, process or eval access).
   // Ideogram 4.6 trial packs (native-workflows/ideogram46-create, ideogram46-edit); the snapback also closes Fibo 2.0 edits (fibo2-edit).
@@ -226,7 +228,7 @@ const LAMA_REMOVE_CLASSES = new Set(["CreativeFieldRemove"]);
  *  text model with 4-bit weights, both through ComfyUI's own comfy_kitchen into the same model folder once, then loads them
  *  with comfy.sd. CreativeFieldIdeogramSlimText (the older small reader: a Qwen3 from models/ideogram_slim through
  *  transformers, safetensors, no remote code) hooks llm_cond_proj only during each model call. No network, process or eval. */
-const IDEOGRAM_SLIM_CLASSES = new Set(["CreativeFieldIdeogramSlimText", "CreativeFieldIdeogramSlimModel", "CreativeFieldIdeogramSlimTextEncoder",
+const IDEOGRAM_SLIM_CLASSES = new Set(["CreativeFieldMOSSFETV2", "CreativeFieldIdeogramStart", "CreativeFieldIdeogramSlimText", "CreativeFieldIdeogramSlimModel", "CreativeFieldIdeogramSlimTextEncoder",
   "CreativeFieldIdeogramLightText"]);
 /** CreativeField Slim for MiniMax H3 Image (same pack, 2026-12-12, LATER-3744): CreativeFieldSlimH3Image re-stores the official
  *  int8 picture network with 4-bit weights through comfy_kitchen into the same model folder once, then loads it with comfy.sd. */
@@ -242,8 +244,11 @@ const PI_H3_LITE_CLASSES = new Set([...PI_H3_CLASSES, ...H3_LITE_CLASSES, "Empty
 /** CreativeField Slim for Fibo 2.0 (same pack, 2026-12-12,): CreativeFieldSlimFibo2 and CreativeFieldSlimFiboText
  *  re-store the int8 picture network and Qwen3-VL-4B text model with 4-bit weights through comfy_kitchen into the same
  *  model folders once, then load them with comfy.sd. The Qwen3-VL-8B prompt writer stays on CLIPLoader (int8). */
-const FIBO_SLIM_CLASSES = new Set(["CreativeFieldSlimFibo2", "CreativeFieldSlimFiboText"]);
+const FIBO_SLIM_CLASSES = new Set(["CreativeFieldMOSSFETV2", "CreativeFieldSlimFibo2", "CreativeFieldSlimFiboText"]);
 const AUTHORED_WORKFLOW_CLASSES: Readonly<Record<string, ReadonlySet<string>>> = {
+  "loophr-upscale": new Set(["CreativeFieldLoopHRText", "CreativeFieldLoopHR"]),
+  "moss-kromoss-create": new Set(["CreativeFieldMOSSFETV2"]),
+  "moss-kromoss-edit": new Set(["CreativeFieldMOSSFETV2"]),
   "ideogram46-slim": IDEOGRAM_SLIM_CLASSES,
   "ideogram46-slim-edit": IDEOGRAM_SLIM_CLASSES,
   "minimax-h3-image-t2i": H3_SLIM_IMAGE_CLASSES,

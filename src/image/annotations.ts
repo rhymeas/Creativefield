@@ -7,9 +7,22 @@ export const imageAnnotationsSchema=z.array(z.object({
 }).strict().refine(box=>box.x+box.w<=1.000001&&box.y+box.h<=1.000001,"Keep the box inside the image")).min(1).max(8);
 export type ImageAnnotation=z.infer<typeof imageAnnotationsSchema>[number];
 export const annotationStorageKey=(workspace:string,asset:string)=>`comfyfield.annotations.${workspace}.${asset}`;
+const GUIDE_INSTRUCTION="Image 1 is the clean original. Image 2 is a guide: each region to edit is the bright, undimmed area inside a numbered frame; the frame and number sit outside the region. Treat every numbered instruction below as a required edit, not as text to draw. Apply ALL numbered edits to image 1 in one result, matching each instruction to its numbered box in image 2. Change only their indicated regions; keep the image size, composition and everything outside these regions unchanged. Do not include guide boxes, numbers or labels in the result.";
+const GUIDE_COORDINATES="Coordinates are normalized from the top-left.";
+
+/** Read back the words and numbered edits without the model instructions or coordinate data. */
+export function annotationSummary(text:string){
+  const start=text.indexOf("\n"+GUIDE_INSTRUCTION+"\n");
+  if(start<0)return;
+  const end=text.indexOf("\n"+GUIDE_COORDINATES+"\n",start);
+  if(end<0)return;
+  const after=text.indexOf("\n",end+GUIDE_COORDINATES.length+2);
+  return text.slice(0,start)+text.slice(start+1+GUIDE_INSTRUCTION.length,end)+(after<0?"":text.slice(after));
+}
+
 export function annotationInstruction(boxes:ImageAnnotation[],prompt="") {
   const valid=imageAnnotationsSchema.parse(boxes);
-  return `${prompt.trim()}\nImage 1 is the clean original. Image 2 is a guide: each region to edit is the bright, undimmed area inside a numbered frame; the frame and number sit outside the region. Treat every numbered instruction below as a required edit, not as text to draw. Apply ALL numbered edits to image 1 in one result, matching each instruction to its numbered box in image 2. Change only their indicated regions; keep the image size, composition and everything outside these regions unchanged. Do not include guide boxes, numbers or labels in the result.\n${valid.map((box,index)=>`Region ${index+1}: ${box.instruction}`).join("\n")}\nCoordinates are normalized from the top-left.\n${JSON.stringify(valid.map((box,index)=>({region:index+1,...box})))}`.trim();
+  return `${prompt.trim()}\n${GUIDE_INSTRUCTION}\n${valid.map((box,index)=>`Region ${index+1}: ${box.instruction}`).join("\n")}\n${GUIDE_COORDINATES}\n${JSON.stringify(valid.map((box,index)=>({region:index+1,...box})))}`.trim();
 }
 /** One annotated region, edited on its own crop (every edit model can do this; no guide image to read
  *  or copy): the region is the middle of the picture the model gets, and the result is used only inside it. */

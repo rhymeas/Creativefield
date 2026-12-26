@@ -11,8 +11,7 @@ import {conceptAsker} from "../../image/concepts-client";
 import {quickEditor} from "../../image/quick-edit-client";
 import {canvasToPngFile,decomposeImageToCanvases} from "../../image/layer-decompose-dom";
 import {makeSeamlessTile} from "../../image/seamless-tile";
-import {waitForRun} from "./subject";
-import {RUN_POLL_MS} from "../run-poll";
+import {RUN_POLL_MS,awaitRun} from "../run-poll";
 import {useCallback,useEffect,useRef} from "react";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {assetUrl,postRun,type Call,type Run,type Worker} from "../api";
@@ -63,16 +62,27 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
   },[ready,workers]);
 
   /** The runs it sent (their results land beside the owner); none when no model or a send failed. */
-  async function runPicture(action:PictureAction,owner:MediaItem,inputs:readonly MediaItem[],label:string,extra?:Record<string,string|number|boolean>):Promise<Run[]>{
-    const model=pictureModel(action,inputs);if(!model)return [];
+  async function runPicture(action:PictureAction,owner:MediaItem,inputs:readonly MediaItem[],label:string,extra?:Record<string,string|number|boolean>,finishInPlace=false,selected?:CapabilityManifestV2):Promise<Run[]>{
+    const model=selected??pictureModel(action,inputs);if(!model)return [];
     const sent:Run[]=[];
     let end:(()=>void)|undefined;
     try{
-      const bodies=pictureRunBodies(action,inputs,model,scope(composerReadyWorker(model,workers)),extra);
-      end=begin?.(owner.id,bodies.length,"image",action==="sheet"?16/9:owner.w/Math.max(1,owner.h));
+      const worker= composerReadyWorker(model,workers);
+      if(!worker)throw new Error("The selected model is no longer ready.");
+      // Reopening the same draft in another tab must reuse its automatic finish.
+      const automatic=finishInPlace&&selected?.manualUpscale?.restoration&&owner.runId;
+      const context=automatic
+        ?{...scope(worker,`restore-${automatic}-${owner.assetId}`),seed:parseInt(owner.assetId.slice(0,7),16)||1}
+        :scope(worker);
+      const bodies=pictureRunBodies(action,inputs,model,context,extra);
+      if(!finishInPlace)end=begin?.(owner.id,bodies.length,"image",action==="sheet"?16/9:owner.w/Math.max(1,owner.h));
       for(const body of bodies)sent.push(await postRun(call,workspaceId,body));
       const made=sent.map(run=>run.id);
-      change(b=>{const current=itemById(b,owner.id);return isMedia(current)?updateItem<MediaItem>(b,owner.id,{runs:[...current.runs??[],...made],labels:{...current.labels,...Object.fromEntries(made.map(id=>[id,label]))}}):b;},false);
+      const finish=finishInPlace&&owner.runId&&made.length===1?{runId:made[0],draftRun:owner.runId,draftAsset:owner.assetId}:undefined;
+      change(b=>{const current=itemById(b,owner.id);return isMedia(current)?updateItem<MediaItem>(b,owner.id,{
+        runs:[...current.runs??[],...made],labels:{...current.labels,...Object.fromEntries(made.map(id=>[id,label]))},
+        ...(finish?{finish}:{}),
+      }):b;},false);
     }catch(e){onError((e as Error).message);}
     finally{end?.();}
     return sent;
@@ -223,7 +233,7 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
           projectId,workerId,capabilityId:manifest.id,version:manifest.version,routeId:"local",
           idempotencyKey:crypto.randomUUID(),inputs,controls:{...Object.fromEntries(manifest.controls.map(c=>[c.id,c.default])),...controls},audioPolicy:"mute",
         });
-        return waitForRun(call,workspaceId,sent,RUN_POLL_MS);
+        return awaitRun(call,workspaceId,sent,RUN_POLL_MS);
       };
       /* A mask goes up as a mask: the fill block's edit_mask input takes nothing else. */
       const uploadPng=async(canvas:HTMLCanvasElement,kind:"image"|"mask",name:string)=>uploadAsset(call,workspaceId,projectId,await canvasToPngFile(canvas,name),{kind});

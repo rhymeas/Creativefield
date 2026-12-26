@@ -16,14 +16,18 @@ import {defaultImageDraft,imageRunBodies} from "../../image/image-state";
 import {assetThumbUrl,assetUrl,postRun,workspacePath,type Call,type Run,type Worker} from "../api";
 import {composerReadyWorker} from "../state";
 import {uploadAsset} from "./boards-api";
-import {waitForRun} from "./subject";
-import {guideFromUrl,guideKeyOf,isBackdropPart,partAlpha,partBox,partPixels,type PartMap} from "../../image/part-map";
+import {awaitRun} from "../run-poll";
+import {guideFromUrl,guideKeyOf,isBackdropPart,partBox,partPixels,type PartMap} from "../../image/part-map";
 import type {BakedPartMap} from "../../image/part-bake";
 import {splitByValue} from "../../image/part-split";
-import {snapEdge} from "../../image/part-edge";
+import {readPointMap} from "../../image/part-read";
+import {readPhoto} from "../../image/part-photo-read";
+import {partMaskAt} from "../../image/part-smooth";
 import {keepPictureEncoded} from "../../image/editor/part-select";
+import {waitForCanvasIdle} from "../../ds";
+import {pictureSrc} from "./viewport";
 /** The picture at 1024, where the value layer finds thin lines (seams) for a 512 part map (part-lines.ts). */
-const detailOf=async(url:string)=>{const rgba=await guideFromUrl(url,1024);return rgba?{rgba,size:1024}:undefined;};
+const detailOf=async(url:string)=>{const rgba=await guideFromUrl(pictureSrc(url,1280),1024);return rgba?{rgba,size:1024}:undefined;};
 import {pictureFeatures} from "../../image/part-edges";
 import {backdropHoles,isSurroundings} from "../../image/backdrop-holes";
 import {levelGrid} from "../../image/part-level";
@@ -33,15 +37,52 @@ import {workAllowMask,workBakeBestWords,workMapFromBlob,workPartMask,workRecolor
 export {partMapFromPixels,partsAt,partPixels,partsInOrder,partBox,mapFromBlob,type PartMap} from "../../image/part-map";
 
 type Manifest=CapabilityManifestV2;
-export type DropContext={call:Call;workspaceId:string;projectId:string;threadId:string;ready:readonly Manifest[];workers:Worker[]};
+/** `threadId`: the board or chat the drop's run belongs to; FotoField has none. */
+export type DropContext={call:Call;workspaceId:string;projectId:string;threadId?:string;ready:readonly Manifest[];workers:Worker[]};
+
+/** The material reader often calls a fur swatch long-haired wool. Ordinary
+ * woven and knitted wool still needs the precise edge of the selected part. */
+export function raisedFur(material?:string):boolean{
+  return !!material&&/\b(?:fur|sheepskin|shearling|shaggy|mohair pile|(?:long|high)[ -](?:hair(?:ed)?|pile)(?:[ -]wool)?)\b/i.test(material);
+}
+
+/** On opaque photos a whole furry object can change the silhouette and cast
+ * new shadows. Keep transparent cutouts, partial edits and backdrops bounded. */
+export function wholeFurPhoto(material:string|undefined,whole:boolean,backdrop:boolean,pixels:ArrayLike<number>){
+  if(!whole||backdrop||!raisedFur(material)||!pixels.length)return false;
+  for(let i=3;i<pixels.length;i+=4)if(pixels[i]!==255)return false;
+  return true;
+}
 
 /** The instruction the material edit runs on: the part by name, the material in the vision model's words when it gave
  *  them, the folds and light kept. In holistic mode (Fibo 2.0 Edit), @1 is the picture, @2 is the material swatch, and
  *  @3 is a full-frame blue-tinted selection guide so fibers and bounce light render naturally past the old outline.
  *  "crop": a model without a mask input (manifest `mask: "crop"`, src/image/crop-edit.ts) sees a crop around the part
  *  and no mask; the app pastes its answer back through the part's mask. */
-export function materialDropPrompt(part?:string,object?:string,material?:string,light?:string,holistic:boolean|"crop"=false){
+export function materialDropPrompt(part?:string,object?:string,material?:string,light?:string,holistic:boolean|"crop"=false,whole=false){
   const name=part||"marked part",what=object?`the ${name} of the ${object}`:`the ${name}`;
+  if(raisedFur(material)&&part!=="background"){
+    const image=holistic===true?"@1":"image 1",ref=holistic===true?"@2":"image 2";
+    const where=holistic===true?" (blue selection guide @3, never include any blue highlight in the result)":holistic===false?" inside the mask":"";
+    const subject=object||name;
+    const chair=/\b(?:chair|armchair)\b/i.test(subject);
+    const target=whole
+      ?`Make the whole ${subject} in ${image}${where} out of ${material}, as shown in ${ref}. Replace the original material and colour of every part and every surface of it, not only a cushion, cover or pad on it. `
+        +(chair?"All legs from top to floor, feet, armrests, frame, seat and back are entirely made of the same fluffy fur. ":"")
+        +"No part keeps its old material or colour. "
+      :`Replace the material of ${what}${where} with ${material} from ${ref}. Change only this part of ${image}. `;
+    return target+"A thick soft coat grows directly from each surface. Individual fine hairs stand out in airy uneven tufts, falling lengthwise with gravity on vertical surfaces. Wispy tips give every edge a fuzzy silhouette. "
+      +`Keep the exact structure and open gaps, position, framing, light and background of ${image}.${light?` Match the lighting: ${light}.`:""}`;
+  }
+  /* Whole chosen (user 2026-12-14: fur on the whole green chair landed on its seat only, "it is not applying the material
+     to the whole thing"): "change the material of the chair" read as upholstering it. Every part and surface is said. */
+  if(whole){
+    const thing=object||name,image=holistic===true?"@1":"image 1",ref=holistic===true?"@2":"image 2";
+    const look=material?`${material}, as shown in ${ref}`:`the material shown in ${ref}`;
+    const where=holistic===true?` (shown highlighted in blue in the selection guide @3; never include any blue highlight or tint in the output)`:holistic===false?" inside the mask":"";
+    return `Make the whole ${thing} in ${image}${where} out of ${look}: every part and every surface of it, all of it covered in it, not only a cushion, cover or pad on it; no part keeps its old material or colour. `
+      +`Its colour, texture, grain, weave and finish follow ${ref}.${light?` Light it as the picture is lit: ${light}.`:""} Keep its shape, position and size, the framing, the lighting and everything else in ${image} exactly as they are.`;
+  }
   if(holistic==="crop"){
     const look=material?`${material}, as shown in image 2`:"the material shown in image 2";
     return `Change only the material of ${what} in image 1 to ${look}: its colour, texture, grain, weave and finish. `
@@ -88,7 +129,7 @@ export function dropRoute(step:"parts"|"edit",ready:readonly Manifest[],workers:
 const runBody=(context:DropContext,route:{model:Manifest;workerId:string},key:string,inputs:Record<string,string>,controls:Record<string,string|number|boolean>={})=>{
   const base=defaultImageDraft(route.model);
   const [body]=imageRunBodies({projectId:context.projectId,workerId:route.workerId,idempotencyKey:key,routeId:"local"},route.model,{...base,inputs,controls:{...base.controls,...controls}});
-  return {...body,threadId:context.threadId};
+  return {...body,...(context.threadId?{threadId:context.threadId}:{})};
 };
 const bitmapOf=async(context:DropContext,assetId:string)=>createImageBitmap(await (await fetch(assetUrl(context.workspaceId,assetId),{credentials:"same-origin"})).blob());
 
@@ -114,11 +155,18 @@ export async function readParts(
   const route=dropRoute("parts",context.ready,context.workers);
   if(!route)return undefined;
   const fetcher=deps.fetcher??fetch,wait=deps.wait??(ms=>new Promise(resolve=>setTimeout(resolve,ms))),retryDelayMs=deps.retryDelayMs??800;
-  const url=assetUrl(context.workspaceId,assetId),guide=guideFromUrl(url,512);
+  const url=assetUrl(context.workspaceId,assetId);
+  const photo=await readPhoto(url);
+  if(photo)return photo;
+  const guideUrl=pictureSrc(url,512);
+  const guide=guideFromUrl(guideUrl,512);
   const cached=await loadPartMap(assetId);
   if(cached){
     const guideSize=cached.size===512?512:cached.size;
-    return splitByValue({...cached,guide:cached.size===512?await guide:await guideFromUrl(url,cached.size),guideKey:guideKeyOf(url,guideSize)},await detailOf(url));
+    const resolvedGuide=cached.size===512?await guide:await guideFromUrl(guideUrl,cached.size);
+    const detail=await detailOf(url);
+    await waitForCanvasIdle();
+    return splitByValue({...cached,guide:resolvedGuide,guideKey:guideKeyOf(guideUrl,guideSize)},detail);
   }
   /* Fast way: the worker's direct route through the server (about 0.8 s warm). Retry once on transient 409/503 before
      falling back to the queued part grid workflow, which is much slower on the first load. */
@@ -129,16 +177,18 @@ export async function readParts(
   let blob=direct?.ok?await direct.blob():undefined;
   if(!blob){
     const posted=await postRun(context.call,context.workspaceId,runBody(context,route,`part-grid:${assetId}:${route.model.version}`,{source_image:assetId}));
-    const run=await waitForRun(context.call,context.workspaceId,posted,500);
+    const run=await awaitRun(context.call,context.workspaceId,posted,500);
     const packed=run.state==="succeeded"?run.output_ids?.[0]:undefined;
     if(!packed)return undefined;
     blob=await (await fetch(assetUrl(context.workspaceId,packed),{credentials:"same-origin"})).blob();
   }
   const map=await workMapFromBlob(blob);
   void savePartMap(assetId,map);
-  map.guide=map.size===512?await guide:await guideFromUrl(url,map.size);
-  map.guideKey=guideKeyOf(url,map.size);
-  return splitByValue(map,await detailOf(url));
+  map.guide=map.size===512?await guide:await guideFromUrl(guideUrl,map.size);
+  map.guideKey=guideKeyOf(guideUrl,map.size);
+  const detail=await detailOf(url);
+  await waitForCanvasIdle();
+  return splitByValue(map,detail);
 }
 /** The parts at one point, precisely (the pointer rests): SAM's levels there (detail, part, whole), 1024 x 1024,
  *  smallest first; undefined when the worker cannot answer now (busy), then the part map's parts stay. */
@@ -156,22 +206,11 @@ export const POINT_RETRY_MS=500;
 export function askAgainLater(asked:{current:PointerSpot|null},spot:PointerSpot){setTimeout(()=>{if(asked.current===spot)asked.current=null;},POINT_RETRY_MS);}
 export const restingAt=(asked:PointerSpot|null,now:PointerSpot)=>!!asked&&asked.target===now.target&&Math.hypot(asked.u-now.u,asked.v-now.v)<=REST_RADIUS;
 
+/** The point read every workspace shares (image/part-read.ts), on the part finder this board's drop uses. */
 async function fetchPointResponse(context:DropContext,assetId:string,u:number,v:number,cacheOk:boolean,fetcher:typeof fetch=fetch):Promise<{map:PartMap;kind:"grid"|"point"}|undefined>{
   const route=dropRoute("parts",context.ready,context.workers);
   if(!route)return undefined;
-  const url=assetUrl(context.workspaceId,assetId),guide=cacheOk?undefined:guideFromUrl(url,1024);
-  const pu=Math.min(0.9999,Math.max(0,u)),pv=Math.min(0.9999,Math.max(0,v));
-  const response=await fetcher(`/api/v1${workspacePath(context.workspaceId,"part-grid/point")}`,{
-    method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify(cacheOk?{projectId:context.projectId,assetId,workerId:route.workerId,u:pu,v:pv,cacheOk:true}:{projectId:context.projectId,assetId,workerId:route.workerId,u:pu,v:pv}),
-  }).catch(()=>undefined);
-  if(!response?.ok)return undefined;
-  const kind:"grid"|"point"=response.headers.get("x-part-kind")==="grid"?"grid":"point";
-  const map=await workMapFromBlob(await response.blob()).catch(()=>undefined);
-  if(!map)return undefined;
-  map.guide=guide&&map.size===1024?await guide:await guideFromUrl(url,map.size);
-  map.guideKey=guideKeyOf(url,map.size);
-  return {map:splitByValue(map,await detailOf(url)),kind};
+  return readPointMap({workspaceId:context.workspaceId,projectId:context.projectId,workerId:route.workerId},assetId,u,v,{cacheOk,fetcher});
 }
 
 export async function readPoint(context:DropContext,assetId:string,u:number,v:number,fetcher:typeof fetch=fetch):Promise<PartMap|undefined>{
@@ -198,6 +237,14 @@ export function bakeParts(workspaceId:string,assetId:string,map:PartMap):Promise
   if(had){bakedMaps.delete(assetId);bakedMaps.set(assetId,had);return had.made;}
   const entry:{value?:BakedPartMap;made:Promise<BakedPartMap|undefined>}={made:Promise.resolve(undefined)};
   entry.made=(async()=>{
+    if(map.photo?.native){
+      // Every measured hit is a branch + Whole or Whole alone, with no
+      // ambiguous levels to rank. Warm the shared URL cache before hovering.
+      const baked:BakedPartMap={bestByWord:new Map(),masks:new Array(map.count)};
+      entry.value=baked;
+      for(let k=map.count-1;k>=0;k--)await partMaskReady(assetId,map,k);
+      return baked;
+    }
     const grid=levelGrid(map.size),thumb=assetThumbUrl(workspaceId,assetId);
     const features=await pictureFeatures(thumb,grid).catch(()=>undefined);
     const picture=features?{key:`${grid}|${thumb}`,edges:features.edges,lab:features.lab}:undefined;
@@ -265,6 +312,7 @@ const once=(key:string,make:()=>Promise<string>)=>{
 export type PreparedDrop={mask:string;/** Crisp part mask at the patch size, used by stitchDrop for seamless client-side compositing. */partMask?:string;part?:string;object?:string;material?:string;/** The light on the part, as the vision model saw it. */light?:string;
   /** A small part is edited in a crop (crop-stitch.ts): the crop's box in the picture, the cropped source sent instead of
    *  the whole picture (`mask` is then the crop's mask), and the result is stitched back by stitchDrop. */crop?:{box:Box;source:string};
+  /** The whole object was chosen (not one of its parts): the instruction names every part and surface of it. */whole?:boolean;
   /** The edit model got no mask (manifest `mask: "crop"`), only the crop and the part's name: whatever it changed beside
    *  the part is not the part, so stitchDrop pastes back the part alone (user 2026-12-11: a vest named "backrest" got a
    *  wool chair back, and the guided blend kept the wool around the shoulders). */strict?:boolean};
@@ -279,9 +327,15 @@ export async function prepareDrop(context:DropContext,sourceAssetId:string,map:P
   const source=await bitmapOf(context,sourceAssetId);
   try{
     const maskUpload=(async()=>{
-      if(holistic){
-        /* Holistic full-image edit (Fibo 2.0): upload one full-frame selection guide with the target part highlighted in
-           blue on the same neutral backdrop as @1. No partMask or crop, so stitchDrop keeps Fibo's natural full render. */
+      const pixels=holistic?undefined:pixelsOf(source);
+      // A crop-only model can already edit the full picture. Reuse the
+      // full-frame route: no cropped source, no clipping mask on return.
+      const fullFur=edit?.model.mask==="crop"&&pixels&&
+        wholeFurPhoto((await material).material,!!options.whole,backdrop,pixels);
+      if(holistic||fullFur){
+        /* Full-frame drops keep their guide for the board. Only models
+           accepting a third reference receive it. No crop or partMask
+           means Canvas and stitchDrop both keep the full model result. */
         const scale=Math.min(1,768/Math.max(source.width,source.height));
         const gw=Math.max(1,Math.round(source.width*scale)),gh=Math.max(1,Math.round(source.height*scale));
         const guide=new OffscreenCanvas(gw,gh),gc=guide.getContext("2d")!;
@@ -293,13 +347,9 @@ export async function prepareDrop(context:DropContext,sourceAssetId:string,map:P
         gc.drawImage(tint,0,0,gw,gh);
         return {mask:await upload(context,await pngFile(guide,"drop-guide.png"),"image")};
       }
-      /* Draw SAM's part mask at the picture's size and binarize cleanly without hard dilation into the backdrop. */
-      const small=new OffscreenCanvas(map.size,map.size);small.getContext("2d")!.putImageData(new ImageData(partPixels(map,part),map.size,map.size),0,0);
-      const full=new OffscreenCanvas(source.width,source.height),fc=full.getContext("2d",{willReadFrequently:true})!;fc.imageSmoothingQuality="high";fc.drawImage(small,0,0,source.width,source.height);
-      const fullPixels=fc.getImageData(0,0,source.width,source.height),totalFull=source.width*source.height;
-      /* The part's edge laid onto the picture's own edges at full size (part-edge.ts), so the material stops at the seam. */
-      for(let i=0;i<totalFull;i++)fullPixels.data[i*4+3]=fullPixels.data[i*4]>=128?255:0;
-      snapEdge(fullPixels.data,pixelsOf(source),source.width,source.height);
+      /* The part at the picture's size in FotoField quick select's shape (part-smooth.ts partMaskAt: smooth, laid onto
+         the picture's own edges), so the material stops at the seam and both workspaces cut the same part alike. */
+      const fullPixels={data:partMaskAt(map,part,source.width,source.height,pixels).rgba},totalFull=source.width*source.height;
       const binary=new Uint8Array(totalFull);
       for(let i=0;i<totalFull;i++){const on=fullPixels.data[i*4+3]>127;binary[i]=on?1:0;fullPixels.data[i*4]=fullPixels.data[i*4+1]=fullPixels.data[i*4+2]=on?255:0;fullPixels.data[i*4+3]=255;}
 
@@ -352,7 +402,7 @@ export async function prepareDrop(context:DropContext,sourceAssetId:string,map:P
     const [masked,named,materialNamed]=await Promise.all([maskUpload,partName,material]);
     /* A lit backdrop is named by its place, not by what the reader sees in front of it (it said "lounge chair"). */
     const names=backdrop?{part:"background"}:{part:named.part,object:named.object};
-    return {...masked,...names,material:materialNamed.material,...(named.light?{light:named.light}:{}),...(edit?.model.mask==="crop"?{strict:true}:{})};
+    return {...masked,...names,material:materialNamed.material,...(options.whole&&!backdrop?{whole:true}:{}),...(named.light?{light:named.light}:{}),...(edit?.model.mask==="crop"&&masked.partMask?{strict:true}:{})};
   }finally{source.close();}
 }
 
@@ -437,19 +487,19 @@ export async function sendDrop(context:DropContext,request:DropRequest):Promise<
       }finally{bitmap.close();}}),
     request.scale===1?Promise.resolve(request.materialAssetId):scaled(context,request.materialAssetId,request.scale),
   ]);
-  const {mask,part,object,material,light}=request.prepared;
+  const {mask,part,object,material,light,whole}=request.prepared;
   if(cropEdit){
     /* No mask goes to a model without a mask input: the crop (or the whole picture for a large part) and the material;
        stitchDrop pastes the answer back through the part's mask. */
     return postRun(context.call,context.workspaceId,runBody(context,edit,crypto.randomUUID(),
-      {source_image:source,reference_image:reference},{prompt:materialDropPrompt(part,object,material,light,"crop")}));
+      {source_image:source,reference_image:reference},{prompt:materialDropPrompt(part,object,material,light,"crop",whole)}));
   }
   if(holistic){
     return postRun(context.call,context.workspaceId,runBody(context,edit,crypto.randomUUID(),
       {source_image:source,reference_image:reference,...(mask?{reference_image_2:mask}:{})},
-      {prompt:materialDropPrompt(part,object,material,light,true),improve_prompt:true}));
+      {prompt:materialDropPrompt(part,object,material,light,true,whole),improve_prompt:true}));
   }
-  return postRun(context.call,context.workspaceId,runBody(context,edit,crypto.randomUUID(),{source_image:source,reference_image:reference,edit_mask:mask},{prompt:materialDropPrompt(part,object,material,light,false)}));
+  return postRun(context.call,context.workspaceId,runBody(context,edit,crypto.randomUUID(),{source_image:source,reference_image:reference,edit_mask:mask},{prompt:materialDropPrompt(part,object,material,light,false,whole)}));
 }
 
 /** Instant 60 fps zero-GPU CMF recolour: apply a Canvas colour swatch onto a SAM part preserving shading and speculars. */
@@ -460,7 +510,7 @@ export async function applySwatchToPart(context:DropContext,sourceAssetId:string
     const canvas=new OffscreenCanvas(w,h),ctx=canvas.getContext("2d",{willReadFrequently:true})!;
     ctx.drawImage(source,0,0);
     const img=ctx.getImageData(0,0,w,h);
-    const {rgba:maskRgba}=partAlpha(map,part,w,h);snapEdge(maskRgba,img.data,w,h);
+    const {rgba:maskRgba}=partMaskAt(map,part,w,h,img.data);
     const recolored=await workRecolorPartOklab(img.data,maskRgba,w,h,colorHex);
     ctx.putImageData(new ImageData(new Uint8ClampedArray(recolored),w,h),0,0);
     return upload(context,await pngFile(canvas,`swatch-${colorHex.replace("#","")}.png`),"image");

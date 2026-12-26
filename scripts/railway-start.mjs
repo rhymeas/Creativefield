@@ -10,13 +10,18 @@ if (!env.DATABASE_URL) { console.error("Missing variable DATABASE_URL. See docs/
 env.PORT = env.PORT || "8080";
 env.STORAGE_ROOT = env.STORAGE_ROOT || "/data";
 mkdirSync(env.STORAGE_ROOT, { recursive: true });
+env.COMFYFIELD_HOME = env.COMFYFIELD_HOME || path.join(env.STORAGE_ROOT, "home");
+mkdirSync(env.COMFYFIELD_HOME, { recursive: true });
 if (!env.PUBLIC_ORIGIN) {
   const domain = env.RAILWAY_PUBLIC_DOMAIN;
   if (!domain) { console.error("Set PUBLIC_ORIGIN, or give the service a Railway public domain first."); process.exit(1); }
   env.PUBLIC_ORIGIN = `https://${domain}`;
 }
+/* Behind Railway every request comes from its proxy. The proxy overwrites X-Real-IP with the visitor's address, so sign-in
+   limits count per visitor (server/client-address.ts). Another host names its own header, or leaves this unset. */
+if (!env.CREATIVEFIELD_CLIENT_IP_HEADER && (env.RAILWAY_ENVIRONMENT_ID || env.RAILWAY_PUBLIC_DOMAIN)) env.CREATIVEFIELD_CLIENT_IP_HEADER = "x-real-ip";
 /* The node editor listens on its own port, which a public host cannot reach: it stays internal. */
-env.NODE_EDITOR_PORT = env.NODE_EDITOR_PORT || "8788";
+env.NODE_EDITOR_PORT = env.NODE_EDITOR_PORT || (env.PORT.trim() === "8788" ? "8789" : "8788");
 { const editor = new URL(env.PUBLIC_ORIGIN); editor.port = env.NODE_EDITOR_PORT; env.NODE_EDITOR_ORIGIN = env.NODE_EDITOR_ORIGIN || editor.origin; }
 /* The key that protects stored credentials: from the variable, else one made on the first start and kept on the volume. */
 if (!env.MASTER_KEY) {
@@ -50,8 +55,8 @@ if (!existsSync(marker) && !open && env.BOOTSTRAP_EMAIL && env.BOOTSTRAP_PASSWOR
   const api = `http://127.0.0.1:${env.PORT}/api/v1`, origin = new URL(env.PUBLIC_ORIGIN).origin;
   for (let i = 0; i < 90; i++) { try { if ((await fetch(`${api}/health`)).ok) break; } catch { /* not up yet */ } await new Promise((r) => setTimeout(r, 1000)); }
   try {
-    /* Open mode: the first visit signs in and creates the shared workspace. Guest mode: sign in with the guest account. */
-    const login = open ? await fetch(`${api}/auth/me`, { headers: { origin } }) : await fetch(`${api}/auth/login`, { method: "POST", headers: { "content-type": "application/json", origin }, body: JSON.stringify({ email: env.BOOTSTRAP_EMAIL.toLowerCase().trim(), password: env.BOOTSTRAP_PASSWORD }) });
+    /* Guest mode: sign in with the guest account. */
+    const login = await fetch(`${api}/auth/login`, { method: "POST", headers: { "content-type": "application/json", origin }, body: JSON.stringify({ email: env.BOOTSTRAP_EMAIL.toLowerCase().trim(), password: env.BOOTSTRAP_PASSWORD }) });
     if (!login.ok) throw new Error(`login ${login.status}`);
     const cookie = login.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
     const call = async (p, init = {}) => { const r = await fetch(`${api}${p}`, { ...init, headers: { origin, cookie, ...(init.headers ?? {}) } }); if (!r.ok) throw new Error(`${p} ${r.status}`); return r.json(); };
@@ -70,7 +75,11 @@ if (!existsSync(marker) && !open && env.BOOTSTRAP_EMAIL && env.BOOTSTRAP_PASSWOR
       const r = await fetch(`${api}/workspaces/${wid}/assets?projectId=${project.id}&kind=${item.kind}`, { method: "POST", headers: { origin, cookie }, body: form });
       if (r.ok) ok++;
     }
-    writeFileSync(marker, String(ok));
-    console.log(`Library filled with ${ok} example files.`);
+    if (ok > 0) {
+      writeFileSync(marker, String(ok));
+      console.log(`Library filled with ${ok} example files.`);
+    } else {
+      console.error("Library seeding uploaded 0 example files; will retry on next start.");
+    }
   } catch (error) { console.error(`Library seeding skipped: ${error.message}`); }
 }

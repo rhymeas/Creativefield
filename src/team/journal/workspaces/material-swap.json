@@ -6,33 +6,28 @@
   ],
   "area": "Canvas",
   "order": 12,
-  "title": "Canvas · Put a sample on a surface",
-  "date": "13 December 2026",
-  "lead": "One picture supplies the object. A second supplies the material. The mask of the change starts with a clear description.",
-  "action": "Wire the chair first and the sample second into Material swap. Describe the target part by name. Keep the sample large enough for a repeat or grain to be visible.",
-  "example": "Try a woven seat on a wooden chair. Specify the cushion only so the same sample does not spread onto the arms.",
-  "check": "Compare the direction of the weave across the curve. A flat pattern on a rounded edge is a reason to revisit the sample.",
-  "alt": "Canvas · From a swatch to a seat. Connect the object before the sample. Name the cushion as the target. Follow the grain around the bend.",
-  "shots": [
+  "title": "Put a sample on a surface",
+  "date": "26 December 2026",
+  "lead": "Drag a fabric from the tray and drop it on the part you want to change. The app finds the edges, the rest of the picture stays as it was.",
+  "steps": [
     {
-      "src": "public/examples/journal/canvas-mode/material-drop.mp4",
-      "at": 20,
-      "line": "From a swatch to a seat"
+      "title": "Drag a sample onto the part",
+      "text": "Hold it over the picture for a moment. The part that will change turns blue."
     },
     {
-      "src": "public/examples/journal/canvas-mode/material-drop.mp4",
-      "at": 3,
-      "line": "Connect the object before the sample"
+      "title": "Choose Part or Whole",
+      "text": "Part takes the face under the pointer. Whole takes the entire cushion, front and top. Then press Apply."
     },
     {
-      "src": "public/examples/journal/canvas-mode/material-drop.mp4",
-      "at": 14,
-      "line": "Name the cushion as the target"
-    },
-    {
-      "src": "public/examples/journal/canvas-mode/material-drop.mp4",
-      "at": 33,
-      "line": "Follow the grain around the bend"
+      "title": "Look at the edges",
+      "text": "The result lands beside the original, so nothing is lost. Zoom in where the fabric bends."
     }
-  ]
+  ],
+  "check": "Ribs, weave and grain should bend with the shape. If a pattern runs flat over a rounded edge, use a closer photo of the fabric.",
+  "compare": {
+    "before": "Linen",
+    "after": "Yellow corduroy"
+  },
+  "example": "Start with a photo in which the part is clearly visible. Drop the sample in the middle of that part and pick Whole. To compare fabrics, drop the next sample on the original again.",
+  "alt": "An armchair on the canvas. A yellow corduroy sample is dragged onto its seat cushion, the whole cushion is chosen, and the finished chair appears beside the original."
 }

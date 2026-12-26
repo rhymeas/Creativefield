@@ -2,9 +2,9 @@
   "schemaVersion": 2,
   "id": "moss-image-t2i",
   "version": "0.1.0",
-  "title": "MOSS-Image SFT",
+  "title": "MOSS Original SFT",
   "category": "image",
-  "description": "Local MOSS-Image SFT text-to-image generation adapted from the official Comfy-Org workflow. The selectable test path sends the user's prompt directly and keeps the official 25-step, CFG 2.5, er_sde/simple defaults; the current local worker does not yet have the required MOSS support or model files, so live output quality and speed are not qualified.",
+  "description": "MOSS-Image SFT (Comfy-Org INT8). Direct text, 25 steps, CFG 2.5, er_sde/simple. No Kromoss adapter.",
   "inputs": [],
   "outputs": [
     { "id": "image", "label": "Generated image", "type": "image", "required": true }
@@ -19,7 +19,7 @@
       "options": ["1:1 (Square)", "2:3 (Portrait Photo)", "3:2 (Photo)", "3:4 (Portrait Standard)", "4:3 (Standard)", "9:16 (Portrait Widescreen)", "16:9 (Widescreen)", "21:9 (Ultrawide)"],
       "binding": { "node": "19", "field": "aspect_ratio" }
     },
-    { "id": "megapixels", "label": "Megapixels", "type": "number", "min": 0.25, "max": 4, "step": 0.25, "default": 1, "binding": { "node": "19", "field": "megapixels" } },
+    { "id": "megapixels", "label": "Megapixels", "type": "select", "options": [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.25, 3.5, 3.75, 4], "sizeChoice": true, "default": 1, "binding": { "node": "19", "field": "megapixels" } },
     { "id": "batch_size", "label": "Images", "type": "integer", "min": 1, "max": 4, "default": 1, "binding": { "node": "18:6", "field": "batch_size" } },
     { "id": "steps", "label": "Steps", "type": "integer", "min": 1, "max": 100, "default": 25, "binding": { "node": "18:7", "field": "steps" } },
     { "id": "cfg", "label": "Guidance", "type": "number", "min": 1, "max": 10, "step": 0.5, "default": 2.5, "binding": { "node": "18:7", "field": "cfg" } },
@@ -82,7 +82,7 @@
       "evidence": [
         "Adapted official Comfy-Org workflow_templates at 86ce86e92ec77e3c3c6d4a754e69cfce37886542; source SHA-256 91d76c158a1e427c09904c6222978065c1ed965c8b3f40ae323e649808af2198.",
         "Retains the official SFT INT8 model, Qwen 3.5 W4A8 encoder, small Flux 2 VAE, 25-step, CFG 2.5, er_sde/simple defaults. The optional prompt upsampler and skip-layer branches are disabled for a direct, bounded first test.",
-        "Packaged direct-prompt API graph SHA-256: 38ff285e28a2e5832c7402cb3ed461c86da78392575ff04b7ef85db19394398a. Catalogue, schema, graph-policy and readiness integration are tested. The current local worker lacks the moss_image CLIP type and all three model files; no model loading, generation, speed, memory or image-quality qualification has been performed."
+        "Packaged direct-prompt API graph SHA-256: 38ff285e28a2e5832c7402cb3ed461c86da78392575ff04b7ef85db19394398a. Catalogue, schema, graph-policy and readiness integration are tested. At the initial 2026-10-30 packaging review there was no model loading, generation, speed, memory or image-quality qualification. Local availability depends on the selected worker inventory."
       ]
     }
   ],

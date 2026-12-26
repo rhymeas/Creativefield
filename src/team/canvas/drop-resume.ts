@@ -13,7 +13,7 @@
 import {ApiError,workspacePath,type Run} from "../api";
 import {isMedia,itemById,updateItem,type Board,type DropRecord} from "./board";
 import {stitchDrop,UNCHANGED_DROP,type DropContext,type PreparedDrop} from "./material-drop";
-import {waitForRun} from "./subject";
+import {awaitRun} from "../run-poll";
 
 export type DropOutcome={state:"succeeded";made:string;stitched:string}|{state:"failed";error:string}|{state:"canceled"};
 
@@ -31,7 +31,7 @@ export function stitchRun(context:DropContext,run:Run|string,source:string,prepa
     const polls=new Set<(run:Run)=>void>();
     const done=(async():Promise<DropOutcome>=>{
       const first=typeof run==="string"?await context.call<Run>(workspacePath(context.workspaceId,`runs/${encodeURIComponent(run)}`)):run;
-      const finished=await waitForRun(context.call,context.workspaceId,first,1500,polled=>polls.forEach(listen=>listen(polled)));
+      const finished=await awaitRun(context.call,context.workspaceId,first,1500,polled=>polls.forEach(listen=>listen(polled)));
       if(finished.state==="canceled")return {state:"canceled"};
       const made=finished.state==="succeeded"?finished.output_ids[0]:undefined;
       if(!made)return {state:"failed",error:finished.error||"The material drop did not finish."};
@@ -102,7 +102,7 @@ function finishKept(context:DropContext,runId:string,kept:Kept,run?:Run):Promise
  *  Resolves with the stitched picture, or the run's own when there was nothing to stitch. */
 export async function finishDrop(context:DropContext,sourceAssetId:string,prepared:PreparedDrop,run:Run):Promise<string>{
   if(!prepared.crop&&!prepared.partMask){
-    const done=await waitForRun(context.call,context.workspaceId,run,1500);
+    const done=await awaitRun(context.call,context.workspaceId,run,1500);
     const made=done.state==="succeeded"?done.output_ids[0]:undefined;
     if(!made)throw new Error(done.error||"The material drop did not finish.");
     return made;

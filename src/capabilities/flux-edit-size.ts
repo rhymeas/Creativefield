@@ -16,6 +16,8 @@ export function applyFluxEditCanvas(graph:ApiGraph,values:Record<string,unknown>
   for(const node of Object.values(graph)){
     if(node.class_type!=="EmptyFlux2LatentImage")continue;
     if(!Array.isArray(node.inputs.width)||!Array.isArray(node.inputs.height))continue;
+    /* A latent drawn straight from a Format step (Ideogram create, an Ideogram edit in a picked Format) keeps that shape. */
+    if(graph[String(node.inputs.width[0])]?.class_type==="ResolutionSelector")continue;
     node.inputs.width=width;node.inputs.height=height;
   }
 }

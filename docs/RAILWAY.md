@@ -1,10 +1,8 @@
 # Try-out on Railway (no GPU)
 
-This puts the app, its database and FotoField online so anyone can open it in a browser. **Railway has no GPU**, so generating
-(pictures, video, 3D, AI edits) does not run there. Everything that is editing, browsing and organising does: the interface, All
-tools, the Library, FotoField (layers, masks, selections, brushes, crop, download), the model pages and the settings. To
-generate, connect a ComfyUI worker later under *Team settings → Workers* (a Runpod pod, a Comfy Cloud key of a plan that allows
-API use, or your own machine).
+This puts the app, its database and FotoField online so anyone can open it in a browser. **Railway has no GPU.** Editing, browsing
+and organising run there. For anything that needs a graphics card, a visitor sees one choice: their own Comfy key, or the free app.
+You can add free pictures on a rented card with a few variables, see [HOSTED-GPU.md](HOSTED-GPU.md).
 
 ## Steps (about ten minutes)
 
@@ -30,16 +28,45 @@ API use, or your own machine).
 - The ComfyUI node editor listens on its own port and cannot be reached through one public domain; it stays unavailable here.
 - With the sign-in wall, you can delete `BOOTSTRAP_PASSWORD` from the variables after the first start; the account stays.
 
-## Optional hosted accounts
+## Variables
 
-With `OPEN_ACCESS=1`, the default experience remains a guest workspace with optional Comfy Cloud access. The app offers CreativeField sign-in once both Supabase settings are present. Keep the provider separate from the Comfy key used for rendering.
+Only the first two are needed. Everything else has a working default or switches something extra on.
 
-1. Use a dedicated Supabase Auth project. Enable email confirmation, configure production mail, and set the site URL to the canonical HTTPS origin. Allow the application callback at that origin with the `/?cf_state=*` query. Keep the wildcard within that parameter. Test that confirmation, magic and recovery mail each redirect with the original state. Open the latest link in the browser that requested it.
-2. Configure the Railway service with `PUBLIC_ORIGIN` equal to that canonical origin without a trailing slash, `SUPABASE_URL` equal to the project's HTTPS API origin and `SUPABASE_ANON_KEY` equal to its publishable or anonymous key. Never supply a privileged key. Set these together after verifying provider settings.
-3. Configure the OAuth clients and Supabase callback in each provider first. List only verified providers in `CREATIVEFIELD_OAUTH_PROVIDERS`, for example `google,github`. Leave it empty for email only.
-4. To grant the private Overview tab, set `CREATIVEFIELD_OPERATOR_IDS` to the comma-separated Supabase Auth UUIDs of authorized operators. The default grants nobody access. Workspace roles and profile names cannot grant this permission. Review deletion requests there. Processing is manual and includes verifying ownership, handling shared projects and removing provider access. A request by itself deletes no account or project.
-5. Check a new guest, registration, email return, sign-out, returning sign-in, password recovery, opt-in and withdrawal. Check the same browser with another account. A new identity keeps the guest workspace. An existing identity opens its own workspace. Browser copies of media and FotoField documents still depend on that device.
+| Variable | Who supplies it | What it does |
+|---|---|---|
+| `DATABASE_URL` | Railway: `${{Postgres.DATABASE_URL}}` | the database, accounts included |
+| `OPEN_ACCESS` | you: `1` | open site, one private workspace per browser, accounts on |
+| `PUBLIC_ORIGIN` | you: `https://www.creativefield.app` | the address people use. **Needed with your own domain**, otherwise Railway's generated one is used and sign-in from yours is refused |
+| `CREATIVEFIELD_OPERATOR_IDS` | you, after your first sign-up | account numbers that see the Overview (Account → Privacy shows yours), comma separated. Never an email address |
+| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | optional, Google Cloud console, free | "Continue with Google". Callback: `<PUBLIC_ORIGIN>/api/v1/auth/account/callback/google` |
+| `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET` | optional, GitHub developer settings, free | "Continue with GitHub". Callback: `<PUBLIC_ORIGIN>/api/v1/auth/account/callback/github` |
+| `RUNPOD_API_KEY`, `RUNPOD_ENDPOINT_ID`, `CREATIVEFIELD_GPU_DAILY_USD`, `CREATIVEFIELD_GPU_USD_PER_SECOND`, `CREATIVEFIELD_GPU_ACCOUNT_DAILY`, `CREATIVEFIELD_GPU_MAX_SECONDS` | optional, costs money | free pictures on a rented card, all six or none ([HOSTED-GPU.md](HOSTED-GPU.md)) |
+| `MASTER_KEY` | optional | protects stored keys. Without it, one is made on `/data`; losing the volume then loses the stored keys |
+| `GUEST_IDLE_HOURS` | optional, default 24 | when an unvisited guest workspace is deleted. Accounts are never deleted this way |
+| `CREATIVEFIELD_ACCOUNTS` | optional: `off` | no accounts, guests only |
+| `CREATIVEFIELD_TELEMETRY` | optional: `off` | no daily totals |
+| `CREATIVEFIELD_CLIENT_IP_HEADER` | set by the start script on Railway | the header with the visitor's address, for sign-in limits. Set it only behind a proxy that overwrites that header |
+| `BOOTSTRAP_EMAIL`, `BOOTSTRAP_PASSWORD` | only without `OPEN_ACCESS` | the one account behind the sign-in wall |
+| `COMFYFIELD_WORKER_ALLOWLIST` | optional | addresses of your own ComfyUI workers people may connect |
+| `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `CREATIVEFIELD_OAUTH_PROVIDERS` | not needed | use a Supabase project for sign-in instead of the built-in accounts |
 
-The application PostgreSQL migrations store the profile and session history against the original user ID. Supabase supplies verified identity only. No separate profile database or service-role key is required. The JSON export covers profile, role memberships, account history and shared activity. Project files are separate.
+Railway sets `PORT`, `RAILWAY_PUBLIC_DOMAIN` and `RAILWAY_ENVIRONMENT_ID` itself; the image sets the rest.
+
+## Accounts
+
+With `OPEN_ACCESS=1` a visitor starts as a guest and can create an account with an email address and a password. No other service is involved.
+
+- Signing up keeps the guest's work: the guest becomes the account. Signing in to an existing account opens that account's own work; guest work is never moved into it silently.
+- The app sends no email. The address is a name to sign in with, is shown as unconfirmed, and never proves who somebody is. A forgotten password is replaced with the recovery code shown once at sign-up. Without the code nobody can recover the account, you included.
+- The Comfy key for rendering is separate and stays in the visitor's browser.
+- Google and GitHub sign-in appear when both of their variables are set. Only an address the provider has confirmed is accepted, and it never takes over an account that registered the same address with a password.
+- Check once after switching on: sign up as a guest with a file, sign out, sign in, recover with the code, sign in from a second browser.
+- Deletion requests appear in the Overview and are handled by hand.
+
+## Daily totals
+
+The site counts visits, opened areas, downloads, sign-ups, renders and install steps as one number per day. There is no cookie, address, prompt, file name or person in it. "Do not track" and Global Privacy Control are respected, and totals older than 13 months are deleted. An installed app sends its totals only after its owner switches on "Help improve CreativeField". Operators see the numbers in the Overview. Because nobody is identified, a determined person could inflate them; treat them as an indication.
+
+The application PostgreSQL migrations store the profile and session history against the original user ID.  The JSON export covers profile, role memberships, account history and shared activity. Project files are separate.
 
 Optional activity sharing defaults off. It records at most one entry per account, area and UTC date. An initial and then daily sweep removes entries at least 90 UTC days old. Turning off sharing removes all of that account's daily entries and excludes its runs from usage totals. Operational account history remains available. The Overview counts distinct participants, completed-day returns from opt-in and outcomes from retained runs. Never calculate a credit balance from this activity. Future cloud authorizations must verify the user, membership and idempotent job on the server.

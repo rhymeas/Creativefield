@@ -11,7 +11,7 @@
 .ds-wb--hand, .ds-wb--hand * { cursor: grab !important; }
 .ds-wb--panning, .ds-wb--panning * { cursor: grabbing !important; }
 .ds-wb--drop { box-shadow: inset 0 0 0 2px var(--accent-ring); }
-.ds-wb__world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
+.ds-wb__world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; will-change: transform; }
 /* Fixed-size overlays inside the zoomed world: scaled back by the zoom. */
 .ds-wb-fixed { --wb-unscale: calc(1 / var(--wb-zoom, 1)); }
 
@@ -212,7 +212,7 @@ button.ds-wb-block__meta:focus-visible { outline: 2px solid var(--accent-ring); 
   display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4) var(--space-5);
   border-radius: var(--radius-lg); background: var(--surface-tool); box-shadow: var(--shadow-pop);
 }
-.ds-wb-frame:has(.ds-wb-block__pop), .ds-wb-frame:has(.ds-wb-block__info-pop) { z-index: 6; }
+.ds-wb-frame[data-panel-open] { z-index: 6; }
 .ds-wb-block__facts { align-self: flex-start; } /* the one picker look: .ds-picker in components.css (rule 83) */
 .ds-wb-block__body { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 /* A setting sits right after its name (a fixed name column), not pushed to the far edge (user 2026-12-13). */
@@ -279,7 +279,7 @@ button.ds-wb-block__meta:focus-visible { outline: 2px solid var(--accent-ring); 
 /* During a pan or zoom the board has not been told the new view yet: screen-placed overlays hide until it rests. */
 .ds-wb[data-moving] .ds-wb-float, .ds-wb[data-moving] .ds-wb-menu { visibility: hidden; }
 /* A block's own panel (info or settings) is open: the floating "..." tools step aside so the two never overlap. */
-.ds-wb:has(.ds-wb-block__info-pop, .ds-wb-block__pop) .ds-wb-float { visibility: hidden; }
+.ds-wb[data-panel-open] .ds-wb-float { visibility: hidden; }
 
 /* The + handle menu and Insert (+). */
 .ds-wb-menu {

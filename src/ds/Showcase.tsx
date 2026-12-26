@@ -176,7 +176,7 @@ import {
   ProblemHost,
   ChoiceDialog,
 } from "./index";
-import {ClampTextDemo,ToastDemo} from "./showcase-demos";
+import {ChoiceDialogDemo,ClampTextDemo,ToastDemo} from "./showcase-demos";
 import {FirstVisitDemos} from "./showcase-first-visit";import {SimpleModeDemos} from "./showcase-simple";import {WorkbenchDemos} from "./showcase-workbench";import {HoverPreviewDemos} from "./showcase-hover-preview";import {CompareDemos} from "./showcase-compare";import {LogViewDemo,WindowControlsDemo} from "./showcase-desktop";
 
 // Living reference for the design system. Open the app at #ds.
@@ -215,18 +215,6 @@ function AdvancedSettingsDemo(){
   return <><Button onClick={()=>setOpen(true)}>Open compact advanced settings</Button><Dialog className="ds-advanced-dialog" open={open} title="Advanced" onClose={()=>setOpen(false)} footer={<Button onClick={()=>setOpen(false)}>Done</Button>}><TextField label="Seed" type="number" value={seed} onChange={setSeed}/><TextField label="Steps" type="number" value={steps} onChange={setSteps}/></Dialog></>;
 }
 
-/** Every dropdown in the app (a Row with options, the team's choice triggers) opens this dialog of boxes. */
-function ChoiceDialogDemo(){
-  const [open,setOpen]=useState(false),[picked,setPicked]=useState("wan-14b");
-  return <>
-    <Row label="Model" display={picked==="wan-14b"?"Wan 2.2 14B (image to video)":"Object replacement"} onClick={()=>setOpen(true)} />
-    <ChoiceDialog open={open} title="Model" value={picked} onPick={value=>{setPicked(value);setOpen(false);}} onClose={()=>setOpen(false)} options={[
-      {value:"wan-14b",label:"Wan 2.2 14B (image to video)",note:"Image to video · 14B · 480p",icon:<Video size={16}/>,status:"ready"},
-      {value:"replace",label:"Object replacement",note:"Products, clothes and props via masked edit.",icon:<Sparkles size={16}/>,status:"ready"},
-      {value:"soon",label:"Needs a node",note:"Install it to use this one.",icon:<Video size={16}/>,status:"missing",detail:"The worker has no RTX node yet."},
-    ]}/>
-  </>;
-}
 function WordWaveDemo(){const [time,setTime]=useState(0);return <WordWave playback={speechPlaybackFixture as SpeechPlayback} currentTime={time} onSeek={setTime}/>;}
 function VisemeStripDemo(){const [time,setTime]=useState(0);return <VisemeStrip playback={speechVisemeFixture as SpeechPlayback} currentTime={time} onSeek={setTime}/>;}
 function PoseStripDemo(){const [selected,setSelected]=useState(0);return <PoseStrip frames={posePreviewFixture.frames} selected={selected} onSelect={frame=>setSelected(frame.frameIndex)}/>;}
@@ -887,7 +875,7 @@ export default function Showcase() {
       <Section title="Density control and viewer">
         <DensityControl />
         <Tooltip content="View media details without covering the picture."><Button>Hover for details</Button></Tooltip><IconButton label="Upscale"><Maximize2 size={14}/></IconButton><IconButton label="Download"><Download size={14}/></IconButton><Tooltip above content="Brushed steel"><Button>Name tag above</Button></Tooltip>
-        <MediaEditProvider><MediaCard quiet onRecreate={() => {}} media={<img src="/reels/wan22-i2v-5b.png" alt="Preview example"/>}/><Button onClick={() => setViewerOpen(true)}>Open full viewer</Button><MediaViewer open={viewerOpen} src="/reels/wan22-i2v-5b.png" name="Preview example" onClose={() => setViewerOpen(false)} /></MediaEditProvider>
+        <MediaEditProvider tools={()=>({openIn:[{id:"example",label:"New tab",run:()=>{window.open("/reels/wan22-i2v-5b.png","_blank","noopener");}}]})}><MediaCard quiet onRecreate={() => {}} media={<img src="/reels/wan22-i2v-5b.png" alt="Preview example"/>}/><Button onClick={() => setViewerOpen(true)}>Open full viewer</Button><MediaViewer open={viewerOpen} src="/reels/wan22-i2v-5b.png" name="Preview example" onClose={() => setViewerOpen(false)} /></MediaEditProvider>
       </Section>
       <Section title="How it was made (full view column)">
         <Meta>Every full view, results and examples alike, uses this column: mode, reference tiles side by side, prompt, model and settings.</Meta>
@@ -1042,7 +1030,8 @@ export default function Showcase() {
           <ThumbGrid label="Audio asset example"><Thumb audio label="Audio take" onSelect={()=>{}}/></ThumbGrid>
           <PromptField label="Prompt" placeholder="Describe your scene" value={prompt} onChange={setPrompt} tools={<ToolChip icon={<Image size={12} />}>Elements</ToolChip>} />
           <Row label="Model" display="Wan 2.1 I2V 14B" options={[{ value: "a", label: "Wan 2.1" }]} value="a" onChange={() => {}} />
-          <ChoiceDialogDemo />
+          <ChoiceDialogDemo ChoiceDialog={ChoiceDialog} />
+          <MenuButton label="Upscale" icon={<Maximize2 size={16}/>} items={["4K (4 MP)","LoopHR · 6 MP","LoopHR · 12 MP"].map(label=>({id:label,label,onSelect:()=>{}}))}/>
           <AdvancedSettingsDemo />
           <Params>
             {/* Rule 37: Size and Length, side by side above the Advanced row on every video and image tool. */}

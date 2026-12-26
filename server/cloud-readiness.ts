@@ -9,6 +9,7 @@ import type {CapabilityBundle,CapabilityManifestV2,Invocation,Readiness,RouteDef
 import {CLOUD_ONLY_REASON,CLOUD_UNAVAILABLE_REASON,capabilityReadiness,cloudRoute,type ProbedInventory} from "../src/capabilities/readiness";
 import {compileLocal} from "../src/capabilities/compile";
 import {HttpError} from "./auth";
+import {CLOUD_GUEST_KEY_REASON,CLOUD_KEY_REASON,missingCloudKeyReason} from "./cloud-keys";
 import {hashToken,newId} from "./crypto";
 import {resolveRunInputs} from "./element-inputs";
 import {canonical,extension,type PreparedRun,type RunRequest} from "./run-submission";
@@ -22,8 +23,7 @@ export { CLOUD_UNAVAILABLE_REASON, cloudRoute };
 /** What a person reads when their Comfy Cloud plan will not run anything from another app. */
 export const CLOUD_PLAN_BLOCKED_REASON = "Your Comfy Cloud plan does not allow runs from other apps. Upgrade the plan or use a key from a paid account.";
 
-/** What a person reads when this server has no Comfy Cloud key to send the run with. */
-export const CLOUD_KEY_REASON = "Comfy Cloud needs its key on this server. Set COMFY_CLOUD_API_KEY or COMFY_CLOUD_API_KEY_FILE.";
+export { CLOUD_KEY_REASON, CLOUD_GUEST_KEY_REASON, missingCloudKeyReason };
 
 /** What the probe learned about the key itself: whether its account may submit a run at all.
  *  A free-tier account authenticates for reads, uploads and the node probe, and Cloud answers
@@ -81,7 +81,7 @@ export async function prepareCloudInvocation(client: PoolClient, catalogue: Capa
   if (worker.kind !== "cloud") throw new HttpError(422, CLOUD_WORKER_REASON);
   /* Cloud has no ComfyUI input folder: the inputs go up as Cloud assets on the v2 transport, which
      is the one the key is for. Without it the run could only fail after the upload. */
-  if (!sdkTransportConfigured(worker)) throw new HttpError(422, CLOUD_KEY_REASON);
+  if (!sdkTransportConfigured(worker)) throw new HttpError(422, missingCloudKeyReason());
   const readiness = cloudReadiness(manifest, route.id, cloudInventory(worker));
   if (readiness.state !== "ready") throw new HttpError(422, readiness.reasons.join(" "));
   const resolved = await resolveRunInputs(client, manifest, workspaceId, body.projectId, body.inputs, body.elementInputs);

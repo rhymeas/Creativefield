@@ -38,7 +38,7 @@ export function markTrialPack(bundles: CapabilityBundle[], trialId: string | und
   for (const id of ids.filter(id => !known.includes(id))) log(`CREATIVEFIELD_IMAGE_TRIAL names ${id}, which is not in the catalogue: no trial`);
   if (!known.length) return bundles;
   log(`Trial: ${known.join(", ")} ${known.length > 1 ? "are" : "is"} tried first in the tasks ${known.length > 1 ? "they qualify" : "it qualifies"} for (CREATIVEFIELD_IMAGE_TRIAL)`);
-  return bundles.map(bundle => known.includes(bundle.manifest.id) ? { ...bundle, manifest: { ...bundle.manifest, trial: true } } as CapabilityBundle : bundle);
+  return bundles.map(bundle => known.includes(bundle.manifest.id) ? { ...bundle, manifest: { ...bundle.manifest, trial: true, trialOrder: known.indexOf(bundle.manifest.id) } } as CapabilityBundle : bundle);
 }
 
 const exists = (url: URL) => access(url).then(() => true, () => false);
@@ -102,6 +102,10 @@ export async function loadServerCatalogue(options: CatalogueRoots = {}) {
     try{native=await nativePack(folder.name, new URL(`${folder.name}/`, root), log);}
     catch(error){if(!options.onInvalidNative)throw error;options.onInvalidNative(folder.name,(error as Error).message);continue;}
     if (!native) continue;
+    if (native.manifest?.graphBuilder === "moss_cascade_v1") {
+      const legacy=(process.env.COMFYFIELD_MOSS_LEGACY??"").split(",").map(key=>key.trim());
+      if(legacy.includes("all")||legacy.includes(native.manifest.inputs.length?"edit":"text"))continue;
+    }
     if(!native.manifest||typeof native.manifest.id!=="string"||!native.manifest.id.trim()){
       const message=`Invalid capability identity in native-workflows/${folder.name}`;
       if(!options.onInvalidNative)throw new Error(message);

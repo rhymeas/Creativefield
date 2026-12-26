@@ -43,7 +43,8 @@ import comfy.patcher_extension
 import comfy.sd
 import folder_paths
 
-from .quant import convert_fibo_text_model, convert_picture_network, convert_text_model, load_quantized, quantize_linears, save_quantized
+from .quant import load_quantized, quantize_linears, save_quantized
+from .slim_build import slim_copy as _slim_copy
 
 FOLDER = "ideogram_slim"
 TEMPLATE = "<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n"
@@ -235,12 +236,27 @@ class CreativeFieldIdeogramSlimText:
         return (m, [[cond, {}]])
 
 
+def _sources(folder: str, suffix: str) -> list[str]:
+    """The int8 files in a model folder, and those of which only the smaller copy is here."""
+    names = folder_paths.get_filename_list(folder)
+    return [*names, *(n for n in (c[:-len(suffix)] + ".safetensors" for c in names if c.endswith(suffix)) if n not in names)]
+
+
+def _source(folder: str, name: str, suffix: str) -> str:
+    """The int8 file's path; where only its smaller copy is here, the path it would have beside that copy."""
+    if not folder_paths.get_full_path(folder, name):
+        copy = folder_paths.get_full_path(folder, os.path.splitext(name)[0] + suffix)
+        if copy:
+            return os.path.join(os.path.dirname(copy), os.path.basename(name))
+    return folder_paths.get_full_path_or_raise(folder, name)
+
+
 class CreativeFieldIdeogramSlimModel:
     """Loads Ideogram's picture network with 3-bit weights, built once from the int8 file next to it."""
 
     @classmethod
     def INPUT_TYPES(cls):
-        names = [n for n in folder_paths.get_filename_list("diffusion_models") if "ideogram" in n.lower() and "int8" in n.lower()]
+        names = [n for n in _sources("diffusion_models", "_cf_w3a8.safetensors") if "ideogram" in n.lower() and "int8" in n.lower()]
         return {"required": {"unet_name": (names or ["ideogram_4.6_int8_convrot.safetensors"],
                                            {"tooltip": "Ideogram's int8 picture network; the 3-bit copy is made beside it once."})}}
 
@@ -250,17 +266,17 @@ class CreativeFieldIdeogramSlimModel:
     DESCRIPTION = "Ideogram 4.6 picture network at 3 bits (4.2 GB instead of 9.6 GB), made from the int8 file on first use."
 
     def load(self, unet_name):
-        src = folder_paths.get_full_path_or_raise("diffusion_models", unet_name)
-        return (comfy.sd.load_diffusion_model(slim_copy(src, "_cf_w3a8.safetensors", convert_picture_network)),)
+        src = _source("diffusion_models", unet_name, "_cf_w3a8.safetensors")
+        return (comfy.sd.load_diffusion_model(slim_copy(src, "_cf_w3a8.safetensors", "w3a8")),)
 
 
 class CreativeFieldSlimH3Image:
     """Loads MiniMax H3 Image's picture network with 4-bit weights, built once from the official int8 file next to it
-    (LATER-3744). The int8 file stays: it is the source, and the way back is to load it with UNETLoader again."""
+    (LATER-3744). A file Install downloaded for this is deleted afterwards; one that was already here stays."""
 
     @classmethod
     def INPUT_TYPES(cls):
-        names = [n for n in folder_paths.get_filename_list("diffusion_models") if "minimax_h3_image" in n.lower() and n.lower().endswith("int8_convrot.safetensors")]
+        names = [n for n in _sources("diffusion_models", "_cf_w4a8.safetensors") if "minimax_h3_image" in n.lower() and n.lower().endswith("int8_convrot.safetensors")]
         return {"required": {"unet_name": (names or ["minimax_h3_image_pruned_int8_convrot.safetensors"],
                                            {"tooltip": "MiniMax H3 Image's int8 picture network; the 4-bit copy is made beside it once."})}}
 
@@ -270,17 +286,17 @@ class CreativeFieldSlimH3Image:
     DESCRIPTION = "MiniMax H3 Image picture network at 4 bits (12.6 GB instead of 21.0 GB), made from the int8 file on first use."
 
     def load(self, unet_name):
-        src = folder_paths.get_full_path_or_raise("diffusion_models", unet_name)
-        dest = slim_copy(src, "_cf_w4a8.safetensors", lambda s, d: convert_picture_network(s, d, "h3_w4a8"))
+        src = _source("diffusion_models", unet_name, "_cf_w4a8.safetensors")
+        dest = slim_copy(src, "_cf_w4a8.safetensors", "h3_w4a8")
         return (comfy.sd.load_diffusion_model(dest),)
 
 
 class CreativeFieldSlimFibo2:
-    """Loads Fibo 2.0 Edit Turbo's picture network with 4-bit weights, built once from the int8 file next to it. The int8 file stays: it is the source, and the way back is to load it with UNETLoader again."""
+    """Loads Fibo 2.0 Edit Turbo's picture network with 4-bit weights, built once from the int8 file next to it or downloaded ready-made. An int8 file that is here stays."""
 
     @classmethod
     def INPUT_TYPES(cls):
-        names = [n for n in folder_paths.get_filename_list("diffusion_models") if "fibo2" in n.lower() and n.lower().endswith("int8_convrot.safetensors")]
+        names = [n for n in _sources("diffusion_models", "_cf_w4a8.safetensors") if "fibo2" in n.lower() and n.lower().endswith("int8_convrot.safetensors")]
         return {"required": {"unet_name": (names or ["fibo2_edit_turbo_int8_convrot.safetensors"],
                                            {"tooltip": "Fibo 2.0's int8 picture network; the 4-bit copy is made beside it once."})}}
 
@@ -290,8 +306,8 @@ class CreativeFieldSlimFibo2:
     DESCRIPTION = "Fibo 2.0 picture network at 4 bits (4.9 GB instead of 8.4 GB), made from the int8 file on first use."
 
     def load(self, unet_name):
-        src = folder_paths.get_full_path_or_raise("diffusion_models", unet_name)
-        dest = slim_copy(src, "_cf_w4a8.safetensors", lambda s, d: convert_picture_network(s, d, "fibo_w4a8"))
+        src = _source("diffusion_models", unet_name, "_cf_w4a8.safetensors")
+        dest = slim_copy(src, "_cf_w4a8.safetensors", "fibo_w4a8")
         return (comfy.sd.load_diffusion_model(dest),)
 
 
@@ -304,7 +320,7 @@ class CreativeFieldSlimFiboText:
 
     @classmethod
     def INPUT_TYPES(cls):
-        names = [n for n in folder_paths.get_filename_list("text_encoders") if n.lower().startswith("qwen3vl_") and n.lower().endswith("int8_convrot.safetensors")]
+        names = [n for n in _sources("text_encoders", "_cf_w4v8.safetensors") if n.lower().startswith("qwen3vl_") and n.lower().endswith("int8_convrot.safetensors")]
         return {"required": {"clip_name": (names or ["qwen3vl_4b_int8_convrot.safetensors"],
                                            {"tooltip": "The int8 Qwen3-VL file; the 4-bit copy is made beside it once."})}}
 
@@ -314,9 +330,10 @@ class CreativeFieldSlimFiboText:
     DESCRIPTION = "Fibo 2.0 text model at 4 bits with an 8-bit vision part (2.9 GB instead of 4.9 GB), made from the int8 file on first use."
 
     def load(self, clip_name):
-        src = folder_paths.get_full_path_or_raise("text_encoders", clip_name)
-        dest = slim_copy(src, "_cf_w4v8.safetensors", convert_fibo_text_model)
-        _remove_superseded(src, "_cf_w4a8.safetensors")
+        src = _source("text_encoders", clip_name, "_cf_w4v8.safetensors")
+        dest = slim_copy(src, "_cf_w4v8.safetensors", "fibo_text_w4v8")
+        if dest != src:
+            _remove_superseded(src, "_cf_w4a8.safetensors")
         return (comfy.sd.load_clip(ckpt_paths=[dest], embedding_directory=folder_paths.get_folder_paths("embeddings"),
                                    clip_type=comfy.sd.CLIPType.FIBO2),)
 
@@ -332,13 +349,13 @@ def _remove_superseded(src: str, suffix: str) -> None:
             logging.info("CreativeField Slim: could not remove %s yet (%s)", os.path.basename(old), e)
 
 
-def slim_copy(src: str, suffix: str, build) -> str:
-    """The smaller copy beside an int8 file, built once (and again when the int8 file is newer)."""
-    dest = os.path.join(os.path.dirname(src), os.path.splitext(os.path.basename(src))[0] + suffix)
-    if not os.path.isfile(dest) or os.path.getmtime(dest) < os.path.getmtime(src):
-        logging.info("CreativeField Slim: building %s once from %s", os.path.basename(dest), os.path.basename(src))
-        build(src, dest)
-    return dest
+def slim_copy(src: str, suffix: str, plan: str) -> str:
+    """slim_build.py's smaller copy; before a second try, models ComfyUI holds make room."""
+    def free_memory() -> None:
+        comfy.model_management.unload_all_models()
+        comfy.model_management.soft_empty_cache()
+
+    return _slim_copy(src, suffix, plan, free_memory)
 
 
 class CreativeFieldIdeogramSlimTextEncoder:
@@ -347,7 +364,7 @@ class CreativeFieldIdeogramSlimTextEncoder:
 
     @classmethod
     def INPUT_TYPES(cls):
-        names = [n for n in folder_paths.get_filename_list("text_encoders") if "qwen3vl_8b" in n.lower() and n.lower().endswith("int8_convrot.safetensors")]
+        names = [n for n in _sources("text_encoders", "_cf_w4a8.safetensors") if "qwen3vl_8b" in n.lower() and n.lower().endswith("int8_convrot.safetensors")]
         return {"required": {"clip_name": (names or ["qwen3vl_8b_int8_convrot.safetensors"],
                                            {"tooltip": "Ideogram's int8 text model; the 4-bit copy is made beside it once."})}}
 
@@ -357,8 +374,8 @@ class CreativeFieldIdeogramSlimTextEncoder:
     DESCRIPTION = "Ideogram 4.6 text model at 4 bits (6.0 GB instead of 9.4 GB), made from the int8 file on first use."
 
     def load(self, clip_name):
-        src = folder_paths.get_full_path_or_raise("text_encoders", clip_name)
-        dest = slim_copy(src, "_cf_w4a8.safetensors", convert_text_model)
+        src = _source("text_encoders", clip_name, "_cf_w4a8.safetensors")
+        dest = slim_copy(src, "_cf_w4a8.safetensors", "text_w4a8")
         return (comfy.sd.load_clip(ckpt_paths=[dest], embedding_directory=folder_paths.get_folder_paths("embeddings"),
                                    clip_type=comfy.sd.CLIPType.IDEOGRAM4),)
 
@@ -532,7 +549,10 @@ class CreativeFieldSlimH3Text:
         return (cond, {"samples": latent})
 
 
-NODE_CLASS_MAPPINGS = {"CreativeFieldIdeogramSlimText": CreativeFieldIdeogramSlimText,
+from .first_step import CreativeFieldIdeogramStart
+
+NODE_CLASS_MAPPINGS = {"CreativeFieldIdeogramStart": CreativeFieldIdeogramStart,
+                       "CreativeFieldIdeogramSlimText": CreativeFieldIdeogramSlimText,
                        "CreativeFieldIdeogramSlimModel": CreativeFieldIdeogramSlimModel,
                        "CreativeFieldIdeogramSlimTextEncoder": CreativeFieldIdeogramSlimTextEncoder,
                        "CreativeFieldIdeogramLightText": CreativeFieldIdeogramLightText,

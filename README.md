@@ -11,7 +11,7 @@
     <a href="https://github.com/rhymeas/Creativefield/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/rhymeas/Creativefield?style=flat-square&labelColor=0b0b0f&color=FFD200"></a>
   </p>
 
-  <b><a href="#install-it-in-five-steps">Install in five steps</a> · <a href="https://www.creativefield.app/">Try it online</a> · <a href="#what-is-new">What is new</a></b>
+  <b><a href="https://github.com/rhymeas/Creativefield/releases/latest">Download for Windows and Mac</a> · <a href="https://www.creativefield.app/">Try it online</a> · <a href="#what-is-new">What is new</a></b>
 
   [▶ Watch the CreativeField video](https://www.creativefield.app/examples/creativefield-promo-v3.mp4)
 
@@ -22,11 +22,27 @@
 
 **[Try it online at creativefield.app](https://www.creativefield.app/)** — every browser gets its own private try-out workspace. Your library stays in your browser and FotoField documents never leave it. A file reaches the server only while it is needed: the server drops it a few minutes after your browser holds a checked copy, and it goes back up only when a render needs it. Run records stay on the server until a day without a visit. Sign in with your own Comfy API key and renders run on Comfy Router on your Comfy credits, the free plan included: FLUX 2 Pro for pictures, angles and relight, Seedance 2.5 and MiniMax H3 for video and keyframes, Kling V3 Omni for new look, swaps and copied moves, Kling Lip Sync, FLUX video upscale and Bria for upscaling and cut-outs. Online, the menus only show what can really run there. The key is kept in your browser; the server only holds it in memory while it talks to Comfy for you.
 
-### Three steps
+### How it works
 
 | Pick a tool | Add words or a picture | Press Generate |
 |---|---|---|
 | ![Opening the Video and Image menus](docs/screens/creativefield/guide-pick.webp) | ![Typing a prompt in Create Video](docs/screens/creativefield/guide-prompt.webp) | ![Pressing Generate](docs/screens/creativefield/guide-generate.webp) |
+
+<a id="install-it-in-five-steps"></a>
+
+## Download and start
+
+1. **Download.** Open the [latest release](https://github.com/rhymeas/Creativefield/releases/latest) and take **`CreativeField-Setup-….exe`** for Windows or **`CreativeField-…-arm64.dmg`** for a Mac with Apple Silicon.
+2. **Open it.** On Windows, double-click the file: CreativeField installs itself and starts. On a Mac, open the file and drag CreativeField to Applications. The first start takes a minute.
+3. **Follow the first screen.** CreativeField looks at your computer and offers what fits: use the ComfyUI you already have, or let it install one (15 to 30 minutes, you can keep working). Then click **All tools**, pick a tile like **Make a picture**, type what you want to see and press **Generate**.
+
+Models install from inside the app: when a tool needs one, it shows an **Install** button with the size, often 10 to 30 GB. You can stop and continue later.
+
+**What you need:** for making pictures and videos on your own computer, Windows with an NVIDIA graphics card (the stronger, the faster), driver 580 or newer and plenty of free disk space. Without one, FotoField's layers, masks and adjustments still work, and the [online version](https://www.creativefield.app/) generates on your own Comfy account.
+
+**Windows or macOS shows a warning?** The app is not signed with a paid certificate yet, so the system does not know its publisher. Every release lists the checksums of its files in `SHA256SUMS.txt`. On Windows choose **More info**, then **Run anyway**; on a Mac allow it under **System Settings, Privacy & Security**.
+
+**Prefer no installation?** The release also has a portable ZIP for both systems: unpack it anywhere and start CreativeField from there. **Stuck?** [Open an issue](https://github.com/rhymeas/Creativefield/issues) and tell us what you see.
 
 ## What is new
 
@@ -183,40 +199,6 @@ It is an early preview. FotoField covers the everyday layered-editing and AI-edi
 
 On MiniMax H3 a camera move is a direction in the prompt, not a fixed path: the model follows it, but not by an exact amount. When a shot needs one exact path, use **Block a shot**: H3 keeps the camera path of the grey layout frame for frame. The `wan22-fun-camera` workflow, which takes a fixed path, also stays in `native-workflows/`. `scripts/camera-check.mjs` measures how far any clip really moved, and `scripts/motion-check.mjs` tells a living clip from a still one. `scripts/seam-check.mjs` says whether a clip loops cleanly or jumps at the loop point, judges a cut inside a clip, and can trim a clip to its best closing window; it is a port of the Seam Doctor in [OpenField](https://github.com/wexloops/openfield) and the seam check in [Body Double](https://github.com/lucataco/open-source-higgsfield).
 
-## Install it in five steps
-
-No experience needed. If you can download a game mod, you can do this.
-
-**What you need:** a Windows computer with an NVIDIA graphics card (the stronger, the faster), plenty of free disk space (one model is often 10 to 30 GB), and internet for the first start.
-
-1. **Get ComfyUI.** Go to the [ComfyUI download page](https://github.com/comfyanonymous/ComfyUI#installing), take the **Windows portable** version, unzip it, and double-click `run_nvidia_gpu.bat` once. When a browser page with boxes and lines opens, ComfyUI works. Leave that black window open.
-2. **Get CreativeField.** On this page, press the green **Code** button at the top, then **Download ZIP**. Right-click the ZIP, choose **Extract All**, and put the folder somewhere easy, like your Desktop.
-3. **Start it.** Open the folder and double-click **`Start CreativeField.bat`**. The first time it installs what it needs by itself, Node.js included, which takes a few minutes. Your browser then opens CreativeField and finds your ComfyUI: click **Use this ComfyUI** (or **Start ComfyUI** if it is installed but not running). Keep the black window open while you work.
-4. **Add the models.** Open a tool. If its model is not on your computer yet, the bar at the top says so with an **Install** button and the size (often 10 to 30 GB). Press it: CreativeField downloads the files from the official sources into your ComfyUI, checks each one, and adds missing ComfyUI extensions. You can stop and continue later; it picks up where it stopped. A few files have no public download; Models shows those.
-5. **Make something.** Click **All tools**, pick a tile like **Make a picture**, type what you want to see, and press **Generate**.
-
-**Stuck?** Close both black windows and start again from step 3. Still stuck? [Open an issue](https://github.com/rhymeas/Creativefield/issues) and tell us what the black window says.
-
-**No graphics card?** Use the [online version](https://www.creativefield.app/) instead. It runs on your own Comfy account.
-
-## Run it
-
-**Requirements:** Node.js 22 or newer, a desktop browser at 1280 × 720 or larger (phones work for the online version), and ComfyUI on the same machine for generation. Models and custom nodes are installed separately and have their own hardware needs and terms.
-
-1. Install [ComfyUI](https://github.com/comfyanonymous/ComfyUI). The Windows portable build works. To start it from here, set `COMFY_HOME` to its folder and run `scripts/start-comfy.bat`.
-2. From this folder:
-
-```bash
-npm install
-npm start
-```
-
-3. Open [the local studio](http://127.0.0.1:8787). The first start prepares the app and its database.
-4. Open **Models**, pick a workflow and check what it needs. An online worker alone does not mean its models and nodes are installed.
-5. Choose a tool in **All tools**, add your inputs and press **Generate**.
-
-FotoField works without any model for everything except the AI buttons. Copy `.env.example` to `.env` to change ports, storage or the cloud key.
-
 ## Add an app
 
 Every app is a folder in `native-workflows/` with a ComfyUI graph (`template.api.json`) and a `manifest.json` that says which node fields the panel exposes. We do not rewrite graphs: an app is an official, hub or your own ComfyUI workflow with a simplified front. You can also import a saved workflow in the app; it keeps only the controls it needs inline and leaves the rest under **Advanced**.
@@ -233,9 +215,21 @@ Keep generated runtime configuration, credentials, account profiles, project dat
 - **Replace character is experimental.** Reference fidelity, multi-person replacement, the still-to-video handoff and overlay cleanup need further visual qualification.
 - **Online routes need qualification per account.** The menus only show tools with a Comfy Router contract, but a contract is not proof that every model succeeds for your account and credits. Storyboard and the local-only workflows (HyperFlow, Wan, SCAIL, Qwen, Fibo, FLUX 3 Klein, 3D generation) are not online yet.
 - **3D:** the native Image to 3D panel is integrated; other 3D tools remain editor/template entry points. This UI work did not requalify model outputs.
-- **Not yet rehearsed:** a clean install on a fresh machine, and macOS or Linux.
+- **macOS and Linux:** the Mac app is built and started on a clean Mac for every release, but no pictures or videos have been made on one yet. There is no Linux download; Linux can run the source.
 
-## Development
+## Run from source (for developers)
+
+**Windows, without a terminal:** press the green **Code** button, then **Download ZIP**, extract it and double-click **`Start CreativeField.bat`**. It fetches its own Node.js if yours is missing, installs everything, builds the app and opens it. Keep the window open while you work.
+
+**With Node.js 22 or newer**, on any system:
+
+```bash
+npm start
+```
+
+Every start checks the installation first. An interrupted install is finished, a damaged part is fetched again, and if something still cannot run, one sentence says what to do. The app opens at [http://127.0.0.1:8787](http://127.0.0.1:8787). Ports, data folder and backups: [Install, backup and recovery](docs/INSTALL-BACKUP-RECOVERY.md).
+
+Before you send a change:
 
 ```bash
 npm run build

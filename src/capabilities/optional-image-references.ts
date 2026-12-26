@@ -5,6 +5,7 @@ import type {Port} from "./types";
 const REFERENCE_SOCKETS:Record<string,RegExp>={
   TextEncodeQwenImage21:/^images\.image_([1-9]|1[0-6])$/,
   TextEncodeFibo2:/^images\.image_([1-9]|1[0-6])$/,
+  TextEncodeMingImageEdit:/^images\.image_[1-8]$/,
   MiniMaxH3ReferenceToVideo:/^ref_images\.ref_image_[0-9]$/,
   // ComfyUI 0.45.1 nodes_minimax_h3.py: skips empty slots and labels the rest <Picture n> in slot order.
   MiniMaxH3ImageConditioning:/^images\.image_([1-9]|1[0-6])$/,

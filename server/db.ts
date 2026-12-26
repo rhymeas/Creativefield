@@ -31,8 +31,18 @@ export async function queryWithRetry<T extends QueryResultRow = QueryResultRow>(
     return await pool.query<T>(text, values);
   }
 }
+/* On one's own computer the database shares the drive with downloads and installs. Starting a connection there took
+   longer than 5 s while PyTorch was copied to an external disk, and the page said "The server could not complete this
+   request" (2026-12-22). It waits longer there, and keeps open connections instead of starting new ones every 10 s. */
+export function poolTimes(connectionString: string) {
+  let host = "";
+  try { host = new URL(connectionString).hostname; } catch { /* not an address: the general times */ }
+  return ["localhost", "127.0.0.1", "[::1]"].includes(host) ? { connectionTimeoutMillis: 30_000, idleTimeoutMillis: 600_000 } : { connectionTimeoutMillis: 5000 };
+}
 export function database(connectionString: string): Pool {
-  return guardPool(new Pool({ connectionString, max: 10, connectionTimeoutMillis: 5000, statement_timeout: 30000 }));
+  const times = poolTimes(connectionString);
+  /* Remote Postgres (for example Railway wakeups or failovers) can take longer than 5 s to accept a new socket. */
+  return guardPool(new Pool({ connectionString, max: 10, ...times, connectionTimeoutMillis: Math.max(times.connectionTimeoutMillis, 15_000), statement_timeout: 30000 }));
 }
 export async function transaction<T>(pool: Pool, work: (client: PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect();

@@ -1,3 +1,4 @@
+import {mappedReferences} from "../../team/prompt-reference";
 /** How the edit model names its pictures: "image N" for most, <Picture N> for MiniMax H3 Image. */
 import {REFERENCE_PORTS,referencePortsOf} from "../../capabilities/reference-ports";
 
@@ -14,7 +15,7 @@ export function modifyReferenceBindings(source:string,guide:string|undefined,ref
   if(ordered.length+(guide?1:0)>available.length)throw new Error("This model cannot use all references together with these annotations. Remove a reference or choose a compatible model.");
   let next=0;if(guide)inputs[available[next++]]=guide;
   const imageNumbers=new Map<number,number>();for(const ref of ordered){inputs[available[next]]=ref.id;imageNumbers.set(ref.index+1,next+2);next++;}
-  const text=prompt.replace(/@Image\s+([1-8])\b/gi,(match,index)=>{const number=imageNumbers.get(Number(index));return number?(style==="h3"?`<Picture ${number}>`:`image ${number}`):match;});
+  const text=mappedReferences(prompt,imageNumbers,style);
   return {inputs,prompt:text};
 }
 

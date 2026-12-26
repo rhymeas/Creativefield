@@ -1,6 +1,6 @@
 import {lazy,Suspense,useEffect,useRef,useState} from "react";
 import {Button,CameraAngleSheet,ContactSheet,Dialog,InfoButton,Meta,Notice,OrbitLoader,SegmentedTabs,StatusText,Toolbar} from "../ds";
-import {assetUrl,workspacePath,type Asset,type Call,type Project,type Run,type Workspace} from "../team/api";
+import {assetUrl,uploadAsset,workspacePath,type Call,type Project,type Run,type Workspace} from "../team/api";
 import {activeRun} from "../team/state";
 import {freezeTrueAngles,meshCapability,meshRunRequest,paintRunRequest,pendingPaints,recoverTrueAngles,retryPaint,trueAnglesStorageKey,MESH_CAPABILITIES,TRUE_VIEWS,type MeshCapabilityId,type TrueAngles,type TrueViewId} from "./true-angles";
 import {renderOrbitViews} from "./orbit-render";
@@ -43,8 +43,7 @@ export function TrueAnglesPanel({workspace,project,userId,workerId,call,sourceAs
         const views=await renderOrbitViews(assetUrl(workspace.id,meshAsset),TRUE_VIEWS);
         const renders:TrueAngles["renders"]={};
         for(const view of views){
-          const form=new FormData();form.append("file",new File([view.blob],`true-angle-${view.id}.png`,{type:"image/png"}));
-          const asset=await call<Asset>(workspacePath(workspace.id,`assets?projectId=${encodeURIComponent(project.id)}&kind=image&parentId=${encodeURIComponent(state.sourceAssetId)}`),"POST",form);
+          const asset=await uploadAsset(call,workspace.id,project.id,new File([view.blob],`true-angle-${view.id}.png`,{type:"image/png"}),{kind:"image",parentId:state.sourceAssetId});
           renders[view.id as TrueViewId]=asset.id;URL.revokeObjectURL(view.url);
         }
         if(mounted.current){persist({...state,renders});onChanged();}

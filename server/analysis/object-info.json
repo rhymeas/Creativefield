@@ -1204,7 +1204,8 @@
      {
       "multiselect": false,
       "options": [
-       "moge_2_vitl_normal_fp16.safetensors"
+       "moge_2_vitl_normal_fp16.safetensors",
+       "moge_3_vitg_fp16.safetensors"
       ]
      }
     ]

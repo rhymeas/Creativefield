@@ -18,6 +18,7 @@ export function timeLeft(seconds: number) {
 /** How far a running install is: the words, and the share done (0-1) for the Jobs ring. Undefined unless it runs. */
 export function installStatus(job: InstallJob | undefined): {line: string; progress?: number} | undefined {
   if (!job || job.state !== "installing") return undefined;
+  if (job.preparing) return {line: "Getting it ready for this computer. This takes a few minutes"};
   const files = job.items.filter(item => item.kind === "model");
   const current = job.items.find(item => item.state === "working");
   if (current?.kind === "node") return {line: "Installing add-ons"};
@@ -25,6 +26,7 @@ export function installStatus(job: InstallJob | undefined): {line: string; progr
   if (!total) return {line: "Starting the download"};
   const index = current ? files.indexOf(current) + 1 : files.filter(item => item.state === "done").length;
   const left = job.rate ? timeLeft((total - got) / job.rate) : undefined;
-  const parts = [files.length > 1 && index > 0 ? `File ${index} of ${files.length}` : undefined, `${(got / 1e9).toFixed(1)} of ${gb(total)}`, left];
+  const parts = [files.length > 1 && index > 0 ? `File ${index} of ${files.length}` : undefined, `${(got / 1e9).toFixed(1)} of ${gb(total)}`, left,
+    job.after ? `then ${job.after} more ${job.after === 1 ? "tool" : "tools"}` : undefined];
   return {line: parts.filter(Boolean).join(" · "), progress: got / total};
 }

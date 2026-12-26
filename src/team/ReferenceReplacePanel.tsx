@@ -2,7 +2,7 @@ import {insertReferenceMention} from "./prompt-reference";
 import {WorkflowDescription} from "./workflow-info";
 import {useEffect,useRef,useState,type ReactNode} from "react";
 import {Button,FrameStrip,GenerateButton,Meta,ModelCard,Notice,PromptField,Thumb,ToggleRow,Toolbar,UploadPair,UploadSlot} from "../ds";
-import {assetUrl,composerAssets,mergeAssets,workspacePath,type Asset,type AssetPage,type Call,type CharacterRecord,type Project,type Workspace} from "./api";
+import {assetUrl,composerAssets,mergeAssets,uploadAsset,workspacePath,type Asset,type AssetPage,type Call,type CharacterRecord,type Project,type Workspace} from "./api";
 import {characterPath} from "./characters/state";
 import {beginChain,chainKey,clearChain,readChain,runReplaceChain,saveChain,type ChainRecord,type SavedInput} from "./replace-chain";
 import {LibraryChoice} from "./LibraryChoice";
@@ -96,8 +96,7 @@ export function ReferenceReplacePanel({workspace,project,workerId,call,canEdit,o
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[clipProblem]);
   async function upload(file:File,kind:"image"|"video"){
-    const form=new FormData();form.append("file",file);
-    const asset=await call<Asset>(workspacePath(workspace.id,`assets?projectId=${encodeURIComponent(project.id)}&kind=${kind}`),"POST",form);
+    const asset=await uploadAsset(call,workspace.id,project.id,file,{kind});
     setAssets(old=>[asset,...old.filter(a=>a.id!==asset.id)]);onChanged();return asset.id;
   }
   async function guard(task:string,work:()=>Promise<void>){setBusy(task);setError("");try{await work();}catch(e){if(alive.current)setError((e as Error).message);}finally{if(alive.current)setBusy("");}}

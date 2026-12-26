@@ -1,4 +1,4 @@
-/* CreativeField adaptation of the embedded H3 Editor (inserted by scripts/install-h3-editor.ps1; the editor's own files
+/* CreativeField adaptation of the embedded H3 Editor (inserted by scripts/h3-editor-cf/apply.py; the editor's own files
    stay unchanged otherwise). Only when CreativeField embeds the editor (?cf_project=...): one quiet top bar.
    - The project shows its CreativeField name (?cf_name=) instead of the folder name cf-<id>.
    - Render all drafts, Shortcuts and CreativeField's Analyze clip / Open in new tab live in the project menu (...),

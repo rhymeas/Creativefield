@@ -949,7 +949,7 @@ button.ds-thumb__art:disabled { opacity: 0.45; cursor: not-allowed; }
 .ds-infodot:hover + .ds-infosheet, .ds-infosheet[data-open] { display: flex; }
 .ds-mediacard__media { position: relative; }
 .ds-mediacard__view { position: absolute; inset: 0; display: block; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
-.ds-mediacard__view:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.ds-mediacard__view:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; } .ds-mediacard--whole :is(.ds-mediacard__view, .ds-mediacard__body) { cursor: pointer; } .ds-mediacard--whole .ds-mediacard__view:focus-visible { outline: 0; } .ds-mediacard--whole:has(.ds-mediacard__view:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ds-mediacard--quiet { background: var(--surface-control); }
 .ds-mediacard--quiet .ds-mediacard__media { height: 100%; }
 .ds-mediacard__overlay { position: absolute; right: var(--space-2); bottom: var(--space-2); z-index: 1; display: flex; gap: var(--gap-inline); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
@@ -1011,20 +1011,20 @@ button.ds-thumb__art:disabled { opacity: 0.45; cursor: not-allowed; }
 .ds-modetab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-sm); }
 
 /* â”€â”€ Problem bar (the one place for problems) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
-.ds-problembar { flex: none; display: flex; align-items: center; gap: var(--gap-inline); max-width: min(100%, 66ch); margin-left: auto; padding: var(--space-1) var(--space-3); background: var(--status-danger-soft); border: 1px solid var(--status-danger-line); border-radius: var(--radius-lg); }
-.ds-problembar > .ds-iconbtn { width: var(--pill-h); height: var(--pill-h); }
+.ds-problembar { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--gap-inline); max-width: min(100%, 66ch); margin-left: auto; padding: var(--space-1) var(--space-3); background: var(--status-danger-soft); border: 1px solid var(--status-danger-line); border-radius: var(--radius-lg); }
+.ds-problembar > .ds-iconbtn { flex: none; width: var(--pill-h); height: var(--pill-h); }
 .ds-problembar[data-empty] { display: none; }
 .ds-problembar[data-collapsed] { padding: 0; }
 .ds-problembar[data-collapsed] .ds-problemslot { display: none; }
 .ds-problembar__bubble { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--control-h); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-full); background: transparent; color: var(--text-primary); font: inherit; font-size: var(--text-sm); font-weight: var(--weight-semibold); cursor: pointer; }
 .ds-problembar__bubble:hover { background: var(--surface-control-hover); }
 .ds-problembar__bubble:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
-.ds-problemslot { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.ds-problemslot { flex: 1; min-width: 0; overflow: hidden; display: flex; flex-direction: column; gap: var(--space-1); }
 .ds-problemrow { display: flex; align-items: center; gap: var(--gap-block); min-width: 0; }
 .ds-problemrow:not([data-shown]) { display: none; }
 .ds-problemrow__icon { flex: none; color: var(--status-danger); }
 .ds-problemrow__body { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--gap-block); }
-.ds-problemrow__title { flex: none; font-size: var(--text-xs); line-height: var(--lh-xs); font-weight: var(--weight-medium); color: var(--text-primary); }
+.ds-problemrow__title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); line-height: var(--lh-xs); font-weight: var(--weight-medium); color: var(--text-primary); }
 .ds-problemrow__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--text-secondary); }
 .ds-problemslot:has(.ds-problemrow:nth-child(2)[data-shown]) .ds-problemrow__text { white-space: normal; }
 .ds-problemrow__actions { flex: none; display: inline-flex; gap: var(--gap-inline); }

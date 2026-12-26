@@ -5,7 +5,7 @@ import type {Pool} from "pg";
 import type {CapabilityBundle} from "../src/capabilities/types";
 import {onThisComputer,usesGraphicsCard,laneDecision,localQueueState,modelFamily,familyChanged,isLightPack,GPU_BUSY_STATES,GPU_BUSY_STALE_MINUTES} from "./gpu-lane";
 import {commitBook} from "./memory-guard";
-import {faceRefineHolding} from "./face-refine-later";
+import {faceRefineHolding,faceSearchOrigin} from "./face-refine-later";
 
 /** What the lane needs from the executor: its database, catalogue, worker calls, run events and lane memory. */
 export type GpuLaneState={
@@ -37,7 +37,9 @@ export async function gpuLaneOpen(lane:GpuLaneState,run:any,worker:any):Promise<
   const decision=laneDecision(worker.origin,origins,busy,lane.gpuOwner,!needUnload);
   // Other local clients may submit straight to ComfyUI without creating a run
   // in our database. Do not unload or compete with those queued/running jobs.
-  const otherWorkers=origins.filter(origin=>origin!==worker.origin).map(origin=>local.find((w:any)=>w.origin===origin));
+  // Fast next run (opt-in): a face search running on another ComfyUI neither makes this run wait nor gets unloaded mid-search.
+  const search=faceSearchOrigin();
+  const otherWorkers=origins.filter(origin=>origin!==worker.origin&&origin!==search).map(origin=>local.find((w:any)=>w.origin===origin));
   const [externalQueues,workerExternalBusy]=decision.go
     ?await Promise.all([
       Promise.all(otherWorkers.map(other=>localQueueState(()=>lane.fetch(other,"/queue")))),
@@ -48,7 +50,7 @@ export async function gpuLaneOpen(lane:GpuLaneState,run:any,worker:any):Promise<
     if(!lane.gpuWaiting.has(run.id)){lane.gpuWaiting.add(run.id);await lane.event(run.workspace_id,run.id,"pending",{waiting:"gpu",detail:"Waiting for the graphics card: another job is running on this computer"}).catch(()=>{});}
     return false;
   }
-  for(const origin of decision.free){
+  for(const origin of decision.free.filter(origin=>origin!==search)){
     const other=local.find((w:any)=>w.origin===origin);
     try{await lane.fetch(other,"/free",FREE);}catch{/* offline: holds nothing */}
     if(other)commitBook.unloaded(other.id);

@@ -2,7 +2,7 @@ import {useEffect,useRef,useState,type ReactNode} from "react";
 import {Block,Button,Collapsible,GenerateButton,LinkButton,MediaCard,Meta,Notice,Panel,PanelSection,Params,PromptField,ResultSlot,SegmentedTabs,StatusText,TextField,Toolbar,useToast} from "../../ds";
 import {routeTask} from "../../capabilities/tasks";
 import type {CapabilityManifestV2} from "../../capabilities/types";
-import {ApiError,assetUrl,postRun,workspacePath,type Asset,type Call,type Project,type Run,type Worker,type Workspace} from "../api";
+import {ApiError,assetUrl,postRun,uploadAsset,workspacePath,type Asset,type Call,type Project,type Run,type Worker,type Workspace} from "../api";
 import {activeRun} from "../state";
 import {TeamMediaInput} from "../TeamMediaInput";
 import {TrimToFit} from "../TrimToFit";
@@ -90,9 +90,7 @@ export function ClipSfxPanel({workspace,project,call,pack,worker,videos,assetCur
     if(!file.type.startsWith("video/")){setError("Choose a video.");return;}
     setUploading(true);setError("");
     try{
-      const form=new FormData();
-      form.append("file",file);
-      const asset=await call<Asset>(workspacePath(workspace.id,`assets?projectId=${project.id}`),"POST",form);
+      const asset=await uploadAsset(call,workspace.id,project.id,file);
       if(!alive.current)return;
       if(asset.media_type!=="video")throw new Error("Choose a video.");
       onAssetCreated(asset);

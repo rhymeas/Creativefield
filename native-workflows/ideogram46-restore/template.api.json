@@ -1,0 +1,248 @@
+{
+  "2": {
+    "class_type": "EmptyLatentImage",
+    "inputs": {
+      "batch_size": 1,
+      "height": [
+        "4",
+        1
+      ],
+      "width": [
+        "4",
+        0
+      ]
+    }
+  },
+  "3": {
+    "class_type": "ImageScaleToTotalPixels",
+    "inputs": {
+      "resolution_steps": 1,
+      "megapixels": 4,
+      "image": [
+        "load",
+        0
+      ],
+      "upscale_method": "nearest-exact"
+    }
+  },
+  "4": {
+    "class_type": "GetImageSize",
+    "inputs": {
+      "image": [
+        "target",
+        0
+      ]
+    }
+  },
+  "vae": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "flux2-vae.safetensors"
+    }
+  },
+  "dec": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "run",
+        0
+      ],
+      "vae": [
+        "vae",
+        0
+      ]
+    }
+  },
+  "sched": {
+    "class_type": "Ideogram4Scheduler",
+    "inputs": {
+      "width": [
+        "size",
+        0
+      ],
+      "mu": 1.25,
+      "alpha": 0.25,
+      "height": [
+        "size",
+        1
+      ],
+      "std": 2.25,
+      "steps": 12
+    }
+  },
+  "text": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": [
+        "clip",
+        0
+      ],
+      "text": "RSTRX. Restore this image to high quality: make it sharp, remove blur, noise and compression artifacts, and bring back natural fine detail and texture. Keep the content and colors unchanged."
+    }
+  },
+  "run": {
+    "class_type": "SamplerCustomAdvanced",
+    "inputs": {
+      "sigmas": [
+        "sched",
+        0
+      ],
+      "noise": [
+        "noise",
+        0
+      ],
+      "guider": [
+        "guider",
+        0
+      ],
+      "latent_image": [
+        "2",
+        0
+      ],
+      "sampler": [
+        "sampler",
+        0
+      ]
+    }
+  },
+  "size": {
+    "class_type": "GetImageSize",
+    "inputs": {
+      "image": [
+        "resize",
+        0
+      ]
+    }
+  },
+  "guider": {
+    "class_type": "BasicGuider",
+    "inputs": {
+      "model": [
+        "lora",
+        0
+      ],
+      "conditioning": [
+        "ref",
+        0
+      ]
+    }
+  },
+  "lora": {
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": {
+      "model": [
+        "unet",
+        0
+      ],
+      "strength_model": 1,
+      "lora_name": "ID4.6_Up_lora.safetensors"
+    }
+  },
+  "sampler": {
+    "class_type": "KSamplerSelect",
+    "inputs": {
+      "sampler_name": "euler"
+    }
+  },
+  "unet": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "weight_dtype": "default",
+      "unet_name": "ideogram_4.6_int8_convrot.safetensors"
+    }
+  },
+  "noise": {
+    "class_type": "RandomNoise",
+    "inputs": {
+      "noise_seed": 42
+    }
+  },
+  "load": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "input.png"
+    }
+  },
+  "resize": {
+    "class_type": "ResizeImageMaskNode",
+    "inputs": {
+      "resize_type.multiple": 8,
+      "resize_type": "scale to multiple",
+      "input": [
+        "load",
+        0
+      ],
+      "scale_method": "lanczos"
+    }
+  },
+  "ref": {
+    "class_type": "ReferenceMultiLatent",
+    "inputs": {
+      "resolution.megapixels": 1,
+      "positive": [
+        "text",
+        0
+      ],
+      "images.image0": [
+        "resize",
+        0
+      ],
+      "resolution": "resize",
+      "vae": [
+        "vae",
+        0
+      ]
+    }
+  },
+  "clip": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "type": "ideogram4",
+      "device": "default",
+      "clip_name": "qwen3vl_8b_int8_convrot.safetensors"
+    }
+  },
+  "save": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "output",
+        0
+      ],
+      "filename_prefix": "CreativeField/restore"
+    }
+  },
+  "target": {
+    "class_type": "ComfySwitchNode",
+    "inputs": {
+      "switch": false,
+      "on_true": [
+        "load",
+        0
+      ],
+      "on_false": [
+        "3",
+        0
+      ]
+    }
+  },
+  "output": {
+    "class_type": "ImageScale",
+    "inputs": {
+      "image": [
+        "dec",
+        0
+      ],
+      "width": [
+        "4",
+        0
+      ],
+      "height": [
+        "4",
+        1
+      ],
+      "upscale_method": "lanczos",
+      "crop": "disabled"
+    }
+  }
+}

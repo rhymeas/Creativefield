@@ -15,6 +15,8 @@ import sharp from "sharp";
 import template from "../native-workflows/ideogram46-edit/template.api.json";
 import lightTemplate from "../native-workflows/ideogram46-slim-edit/template.api.json";
 import type { ApiGraph } from "../src/workflow/build";
+import { bypassImageNode } from "../src/capabilities/size-blend";
+import { removeNode } from "../src/capabilities/graph-prune";
 
 export const HEAD_SIDE = 2048;
 export const HEAD_STEPS = 12;
@@ -53,13 +55,19 @@ export function buildHeadPassGraph(imageName: string, prefix: string, seed = 42,
       if (key.startsWith("images.") && missing(value)) { delete node.inputs[key]; changed = true; }
     for (const [id, node] of Object.entries(g)) if (Object.values(node.inputs).some(missing)) { delete g[id]; changed = true; }
   }
-  if (light) g["9"].inputs.text = HEAD_PROMPT;
+  if (light) {
+    g["9"].inputs.text = HEAD_PROMPT;
+    // The head prompt is fixed and complete: the Slim pack's writer for short prompts stays out.
+    removeNode(g as unknown as ApiGraph, "7");
+  }
   else {
     delete g["7"];
     g["8"].inputs.on_true = ["5", 0];
     g["5"].inputs.value = HEAD_PROMPT;
     g["6"].inputs.value = false;
   }
+  // The head square is cut from the finished picture at full size: the edit's sharpening of small sources stays out.
+  bypassImageNode(g as unknown as ApiGraph, "96");
   g["55"].inputs.image = imageName;
   g["54"].inputs["resize_type.megapixels"] = (HEAD_SIDE * HEAD_SIDE) / 1_000_000;
   g["15"].inputs.steps = steps;

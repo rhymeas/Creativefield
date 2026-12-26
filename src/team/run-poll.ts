@@ -1,3 +1,5 @@
+import {workspacePath,type Call,type Run} from "./api";
+
 /** How often a screen that waits for its own picture run asks whether it finished. The server picks a
  *  finished ComfyUI job up within about half a second; a 2 s poll of the whole run list added up to 2 s more before
  *  the result showed. Ask for the one run (`runs/:id`, one row), so the faster poll stays cheap. */
@@ -27,4 +29,13 @@ export async function waitForRun<T extends {state: string}>(read: () => Promise<
     if (found && ENDED.includes(found.state)) return found;
   }
   return null;
+}
+
+/** One run, asked by its id until it ends: the wait every screen uses (canvas, chat drop, 3D steps, FotoField through
+ *  waitForRun above). It used to be a second loop in canvas/subject.ts that gave up on the first failed poll. `seen`
+ *  hears the run as given and each state read on the way. */
+export async function awaitRun(call:Call,workspaceId:string,run:Run,pollMs=RUN_POLL_MS,seen?:(run:Run)=>void):Promise<Run>{
+  seen?.(run);
+  if(ENDED.includes(run.state))return run;
+  return (await waitForRun(()=>call<Run>(workspacePath(workspaceId,`runs/${encodeURIComponent(run.id)}`)),()=>true,seen,{pollMs}))!;
 }

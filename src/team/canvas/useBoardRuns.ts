@@ -7,7 +7,7 @@ import {boardRuns} from "./boards-api";
 import {outputKind} from "./blocks";
 
 const working=new Set(["pending","submitting","submission_unknown","queued","running","cancel_requested"]);
-export const runWorking=(run:Pick<Run,"state">|undefined)=>!!run&&working.has(run.state);
+export const runWorking=(run:(Pick<Run,"state">&Partial<Pick<Run,"refining"|"output_ids">>)|undefined)=>!!run&&(working.has(run.state)||(run.refining===true&&!run.output_ids?.length));
 
 /** The outputs of finished runs, each with the block that sent it. */
 export function runOutputs(board:Board,runs:readonly Run[],ignoreRuns?:ReadonlySet<string>):RunOutput[]{
@@ -21,7 +21,15 @@ export function runOutputs(board:Board,runs:readonly Run[],ignoreRuns?:ReadonlyS
     const outputs=run.outputs?.length?run.outputs.map(output=>({id:output.id,type:output.content_type,aspect:output.width&&output.height?output.width/output.height:undefined}))
       :run.output_ids.map(id=>({id,type:run.output_content_type??undefined,aspect:run.output_aspect??undefined}));
     const size=sizes.get(run.id);
-    return outputs.map(output=>({runId:run.id,blockId:owner.get(run.id)!,assetId:output.id,kind:outputKind(output.type??undefined),aspect:output.aspect,...(size?{size}:{}),prompt:String(run.invocation?.controls?.prompt??"")||undefined,name:names.get(run.id)}));
+    const replacesByNew=new Map<string,string[]>();
+    for(const [oldId,newId] of Object.entries(run.replaced_outputs??{})){
+      const list=replacesByNew.get(newId);
+      if(list)list.push(oldId);else replacesByNew.set(newId,[oldId]);
+    }
+    return outputs.map(output=>{
+      const replaces=replacesByNew.get(output.id);
+      return {runId:run.id,blockId:owner.get(run.id)!,assetId:output.id,kind:outputKind(output.type??undefined),aspect:output.aspect,...(size?{size}:{}),prompt:String(run.invocation?.controls?.prompt??"")||undefined,name:names.get(run.id),...(replaces?.length?{replaces}:{})};
+    });
   });
 }
 
@@ -36,7 +44,7 @@ export function useBoardRuns(call:Call,workspace:string,boardId:string,board:Boa
     }catch(e){setError((e as Error).message);}
   },[call,workspace,boardId,place,ignoreRunsRef]);
   const sent=board?.items.reduce((count,item)=>count+(isBlock(item)||isMedia(item)?item.runs?.length??0:0),0)??0;
-  const busy=runs.some(runWorking)||(board?.items.some(item=>(isBlock(item)||isMedia(item))&&(item.runs??[]).some(id=>!runs.some(run=>run.id===id)))??false);
+  const busy=runs.some(run=>runWorking(run)||run.refining===true)||(board?.items.some(item=>(isBlock(item)||isMedia(item))&&(item.runs??[]).some(id=>!runs.some(run=>run.id===id)))??false);
   useEffect(()=>{if(board)void refresh();},[!!board,sent]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(()=>{if(!busy)return;const timer=setInterval(()=>void refresh(),3000);return()=>clearInterval(timer);},[busy,refresh]);
   return {runs,error,refresh};

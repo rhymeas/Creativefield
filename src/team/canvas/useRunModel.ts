@@ -15,6 +15,12 @@ export function runModelName(capabilityId:string,titles:Record<string,string>):s
   return title?modelName(title):undefined;
 }
 
+export function runModelLabel(capabilityId:string,outputCapabilityId:string|null|undefined,titles:Record<string,string>):string|undefined{
+  const first=runModelName(capabilityId,titles);
+  const second=outputCapabilityId&&outputCapabilityId!==capabilityId?runModelName(outputCapabilityId,titles):undefined;
+  return first&&second?`${first} → ${second}`:second??first;
+}
+
 export function useRunModel(call:Call,workspaceId:string,runId:string|undefined,runs:ReadonlyMap<string,Run>,titles:Record<string,string>):string|undefined{
   const id=runId&&!runId.startsWith("frame-")?runId:undefined,own=id?runs.get(id):undefined;
   /* Kept with the run it belongs to, so a newly picked picture never shows the last one's model. */
@@ -28,5 +34,5 @@ export function useRunModel(call:Call,workspaceId:string,runId:string|undefined,
     return()=>{alive=false;};
   },[call,workspaceId,id,own]);
   const capability=own?.capability_id??(id?(fetched?.id===id?fetched.capability:known.get(id)):undefined);
-  return capability?runModelName(capability,titles):undefined;
+  return capability?runModelLabel(capability,own?.output_capability_id,titles):undefined;
 }

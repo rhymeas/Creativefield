@@ -12,17 +12,35 @@ export function EnvironmentScout({scope,manifest,workerId,routeId,call,canEdit,h
   const key=scoutStorageKey(scope),alive=useRef(true),submitting=useRef(false);
   const [batch,setBatch]=useState(()=>{try{return recoverScout(sessionStorage.getItem(key),scope,manifest);}catch{return null;}}),[selected,setSelected]=useState("forest"),[feather,setFeather]=useState(0),[busy,setBusy]=useState(false),[error,setError]=useState(""),[refresh,setRefresh]=useState(0),[review,setReview]=useState(false);
   const [runs,setRuns]=useState<Record<string,Run>>({}),[results,setResults]=useState<Record<string,PreservationRecord>>({});
+  const runsRef=useRef(runs),resultsRef=useRef(results);
+  runsRef.current=runs;resultsRef.current=results;
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
   const ids=Object.values(batch?.runIds??{}),unresolved=ids.some(id=>!runs[id]||activeRun(runs[id].state));
   useEffect(()=>{
-    if(!batch||!ids.length)return;const frozen=batch;let current=true,timer:ReturnType<typeof setTimeout>|undefined;const abort=new AbortController();
-    async function read(){try{
-      const rows=await Promise.all(ids.map(id=>call<Run>(workspacePath(scope.workspaceId,`runs/${id}`),"GET",undefined,{signal:abort.signal})));
-      const entries=await Promise.all(rows.filter(run=>run.state==="succeeded").map(async run=>{if(!run.output_ids[0])throw Error("The preview finished without an image.");const asset=await call<Asset>(workspacePath(scope.workspaceId,`assets/${run.output_ids[0]}`),"GET",undefined,{signal:abort.signal});return [run.id,scoutPreservation(frozen,run,asset)] as const;}));
-      if(!current)return;setRuns(Object.fromEntries(rows.map(run=>[run.id,run])));setResults(Object.fromEntries(entries));
-      if(rows.some(run=>activeRun(run.state)))timer=setTimeout(()=>void read(),2000);
-    }catch(e){if(current)setError((e as Error).message);}}
-    void read();return()=>{current=false;abort.abort();clearTimeout(timer);};
+    if(!batch||!ids.length)return;const frozen=batch;let current=true,inFlight=false,timer:ReturnType<typeof setTimeout>|undefined;const abort=new AbortController();
+    async function read(scheduled=false){
+      if(inFlight)return;
+      if(scheduled&&document.visibilityState==="hidden"){if(current)timer=setTimeout(()=>void read(true),2000);return;}
+      const pollIds=ids.filter(id=>{const r=runsRef.current[id];return !r||activeRun(r.state)||(r.state==="succeeded"&&!resultsRef.current[id]);});
+      if(!pollIds.length)return;
+      inFlight=true;
+      try{
+        const rows=await Promise.all(pollIds.map(id=>call<Run>(workspacePath(scope.workspaceId,`runs/${id}`),"GET",undefined,{signal:abort.signal})));
+        const entries=await Promise.all(rows.filter(run=>run.state==="succeeded"&&!resultsRef.current[run.id]).map(async run=>{if(!run.output_ids[0])throw Error("The preview finished without an image.");const asset=await call<Asset>(workspacePath(scope.workspaceId,`assets/${run.output_ids[0]}`),"GET",undefined,{signal:abort.signal});return [run.id,scoutPreservation(frozen,run,asset)] as const;}));
+        if(!current)return;
+        const nextRuns={...runsRef.current,...Object.fromEntries(rows.map(run=>[run.id,run]))};
+        runsRef.current=nextRuns;
+        setRuns(old=>({...old,...Object.fromEntries(rows.map(run=>[run.id,run]))}));
+        if(entries.length){
+          const added=Object.fromEntries(entries);
+          resultsRef.current={...resultsRef.current,...added};
+          setResults(old=>({...old,...added}));
+        }
+        if(ids.some(id=>{const r=nextRuns[id];return !r||activeRun(r.state);}))timer=setTimeout(()=>void read(true),2000);
+      }catch(e){if(current)setError((e as Error).message);}
+      finally{inFlight=false;}
+    }
+    void read(false);return()=>{current=false;abort.abort();clearTimeout(timer);};
   },[batch?.id,ids.join(","),scope.workspaceId,call,refresh]);
   function persist(next:ScoutBatch){sessionStorage.setItem(key,JSON.stringify(next));if(alive.current)setBatch(next);}
   async function queue(){

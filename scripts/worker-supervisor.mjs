@@ -61,6 +61,8 @@ export function runSupervisor(options, deps = {}) {
     const sink = file => file ? openSync(file, "a") : "ignore", out = sink(options.out), err = sink(options.err);
     try {
       child = spawn(command, args, {cwd: options.cwd, stdio: ["ignore", out, err], windowsHide: true,
+        // Redirected Python logs otherwise use the Windows code page and a node printing ✓ can abort startup.
+        env: {...process.env, PYTHONIOENCODING: process.env.PYTHONIOENCODING || "utf-8"},
         shell: process.platform === "win32" && /\.(cmd|bat|ps1)$/i.test(command)});
     } finally { for (const fd of [out, err]) if (typeof fd === "number") closeSync(fd); }   // the child holds its own copy
     const mine = child;

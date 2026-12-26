@@ -227,30 +227,37 @@ export function buildAddSoundOp(
    of a film's ~400 requests made opening Heist_v11 take 15 s instead of 3.5 s (2026-12-03). The enabled-workers query
    still runs per request, so disabling a worker takes effect at once; only the probe answer is reused. */
 const H3_PROBE_OK_MS = 60_000, H3_PROBE_MISS_MS = 10_000;
-const h3Probes = new Map<string, {until: number; ok: Promise<boolean>}>();
-function probeH3(origin: string): Promise<boolean> {
+const h3Probes = new Map<string, {until: number; ok: Promise<boolean>; missed?: boolean}>();
+function probeH3(origin: string, askAgain = false): Promise<boolean> {
   const known = h3Probes.get(origin), now = Date.now();
-  if (known && now < known.until) return known.ok;
+  if (known && now < known.until && !(askAgain && known.missed)) return known.ok;
   const ok = fetch(`${origin}/h3take/api/projects`, {signal: AbortSignal.timeout(4_000)}).then(r => r.ok, () => false);
   // Requests that arrive while the probe runs share it; a found editor is then trusted for a minute, a miss for 10 s.
-  const entry = {until: now + H3_PROBE_MISS_MS, ok};
+  const entry: {until: number; ok: Promise<boolean>; missed?: boolean} = {until: now + H3_PROBE_MISS_MS, ok};
   h3Probes.set(origin, entry);
-  void ok.then(found => { if (found) entry.until = Date.now() + H3_PROBE_OK_MS; });
+  void ok.then(found => { if (found) entry.until = Date.now() + H3_PROBE_OK_MS; else entry.missed = true; });
   return ok;
 }
 /** Forget a worker's probe answer, so the next request asks again (the proxy calls this when the worker fails). */
 export function forgetH3Worker(origin?: string) { if (origin) h3Probes.delete(origin); else h3Probes.clear(); }
 
-export async function h3WorkerFor(pool: Pool, workspaceId: string) {
+/** The ComfyUI that runs the editor, or undefined. `askAgain`: a remembered miss is asked again (after an install). */
+export async function findH3Worker(pool: Pool, workspaceId: string, askAgain = false): Promise<string | undefined> {
   const rows = (await pool.query(
     "SELECT origin FROM workers WHERE workspace_id=$1 AND enabled=true AND kind='local' ORDER BY name,id",
     [workspaceId],
   )).rows as Array<{origin: string}>;
   for (const row of rows) {
     const origin = row.origin.replace(/\/+$/, "");
-    if (await probeH3(origin)) return origin;
+    if (await probeH3(origin, askAgain)) return origin;
   }
-  throw new HttpError(503, "No local worker with the H3 Editor is available");
+  return undefined;
+}
+
+export async function h3WorkerFor(pool: Pool, workspaceId: string) {
+  const origin = await findH3Worker(pool, workspaceId);
+  if (!origin) throw new HttpError(503, "The Film Studio is not ready. Open Film Studio to install it or to start ComfyUI.");
+  return origin;
 }
 
 /**

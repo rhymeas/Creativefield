@@ -45,6 +45,8 @@ const statsOf=async(worker:WorkerRow,timeoutMs=1500)=>{
 /** And it reads this computer's commit charge (RAM + page file reserved) while a run of a worker here runs: the growth
  *  over the run is how much memory its workflow needs to load (commit-need.ts,). */
 export function startUsageSampler(pool:Pool,everyMs=2000,book:PaceBook=pace,commits:CommitBook=commitBook){
+  /* Hosted try-outs have no local ComfyUI workers to sample; skip the 2 s polling loop entirely. */
+  if(process.env.GUEST_PER_BROWSER==="1")return {tick:async()=>{},close:()=>{}};
   const peaks=new Map<string,Peak>(),owners=new Map<string,{workerId:string;capabilityId:string}>();let busy=false;
   book.loader??=paceBaselineLoader(pool);
   const tick=async()=>{

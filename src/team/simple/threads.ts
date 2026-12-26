@@ -1,3 +1,5 @@
+import {annotationSummary} from "../../image/annotations";
+import {mapPictureMentions} from "../prompt-reference";
 /** Simple mode chats: a chat is a thin record over the project's runs. These helpers read and write
  *  threads and turn a chat message into the same `/runs` bodies the tool tiles send (`intentRunBodies`). */
 import type {CapabilityManifestV2} from "../../capabilities/types";
@@ -44,7 +46,7 @@ export function turnsOf<T extends Pick<Run,"capability_id"|"created_at"|"invocat
   const turns:T[][]=[];
   for(const run of runs){
     const last=turns.at(-1)?.at(-1);
-    const same=!!last&&last.capability_id===run.capability_id&&JSON.stringify(turnOf(last))===JSON.stringify(turnOf(run))
+    const same=!!last&&last.capability_id===run.capability_id&&last.invocation?.controls?.prompt===run.invocation?.controls?.prompt&&JSON.stringify(turnOf(last))===JSON.stringify(turnOf(run))
       &&Math.abs(Date.parse(run.created_at)-Date.parse(last.created_at))<15_000;
     if(same)turns.at(-1)!.push(run);else turns.push([run]);
   }
@@ -93,5 +95,11 @@ export function turnOf(run:Pick<Run,"invocation">,builtIn?:unknown,ports?:Readon
   const words=String(run.invocation?.controls?.prompt??"").replace(/<image_(\d{1,2})>/g,"@Image $1"),prompt=builtIn!==undefined&&words===String(builtIn)?"":words;
   const given=Object.entries(run.invocation?.inputs??{}).filter((entry):entry is [string,string]=>typeof entry[1]==="string"&&entry[1].length>0
     &&!/mask/i.test(entry[0])&&ports?.find(port=>port.id===entry[0])?.type!=="mask");
+  const summary=annotationSummary(prompt);
+  if(summary!==undefined&&given.length>=2){
+    // The second image is the working guide. Restore the reference numbers seen in the input.
+    const shown=mapPictureMentions(summary,slot=>slot>2&&slot<=given.length?`@Image ${slot-1}`:undefined);
+    return {prompt:shown,references:given.filter((_,i)=>i!==1).map(([,id])=>id),videos:[]};
+  }
   return {prompt,references:given.map(([,id])=>id),videos:given.filter(([port])=>/video/.test(port)).map(([,id])=>id)};
 }

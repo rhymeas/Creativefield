@@ -35,6 +35,11 @@ contextBridge.exposeInMainWorld("creativefieldShell", {
   retry: () => ipcRenderer.invoke("cf:splash", "retry"),
   logs: () => ipcRenderer.invoke("cf:splash", "logs"),
   close: () => ipcRenderer.invoke("cf:window", "close"),
+  onSplashStage: (listener) => {
+    const handler = (_event, text) => listener(text);
+    ipcRenderer.on("cf:splash-stage", handler);
+    return () => ipcRenderer.removeListener("cf:splash-stage", handler);
+  },
 });
 // The design system styles the frameless window through this mark (src/ds/desktop.css, rule 92).
 const customFrame = process.argv.includes("--cf-frame=custom");

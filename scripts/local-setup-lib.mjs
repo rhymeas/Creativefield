@@ -9,6 +9,9 @@ export const PG_PORT = 55433;
 export const SERVER_PORT = Number.isInteger(Number(process.env.PORT)) && Number(process.env.PORT) > 0 ? Number(process.env.PORT) : 8787;
 export const PG_DATABASE = "comfyfield";
 export const PG_USER = "postgres";
+// Lies in the settings folder only while the database is created for the first time. Still there at the next start:
+// that first setup was cut off, the folder holds no data yet, and the setup begins it again.
+export const UNFINISHED_DATABASE = "database-setup-unfinished";
 
 export function resolveHomeDir(projectRoot, env = process.env) {
   if (env.COMFYFIELD_HOME) return path.resolve(env.COMFYFIELD_HOME);

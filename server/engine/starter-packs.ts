@@ -3,9 +3,14 @@
 // files and which one is suggested, and the order in which the first setup downloads the packs' tools
 // (first-setup.ts). Reads only; the one write is chooseDrive, which saves the folder through server/paths.ts.
 import {accessSync, constants, existsSync, mkdirSync, readdirSync, statSync} from "node:fs";
+import {readdir, stat} from "node:fs/promises";
 import path from "node:path";
-import type {CapabilityBundle, Requirement} from "../../src/capabilities/types";
-import {FOLDER_FALLBACK} from "../model-install";
+import type {CapabilityBundle, Requirement, WorkerInventory} from "../../src/capabilities/types";
+import {fileState} from "../model-files";
+import {termsOf, type ModelTerms} from "../../src/capabilities/model-terms";
+import H3_TEXT_ENCODERS from "../../native-workflows/h3-text-encoders.json";
+import {FOLDER_FALLBACK, installPlan, keptBytes, toolNodes} from "../model-install";
+import {slimFiles, slimName} from "../slim-build";
 import {defaultModelRoot, engineRoot, modelRoot, modelRootForced, storedModelRoot, storeModelRoot} from "../paths";
 import {driveOf, fitsOn, type Drive, type Gpu} from "./hardware";
 import type {ModelCatalog} from "./manifest";
@@ -61,26 +66,48 @@ const bundleOf = (id: string, bundles: CapabilityBundle[]) => bundles.find(found
 export const modelNeeds = (bundle: CapabilityBundle): Requirement[] =>
   bundle.manifest.routes.find(route => route.execution === "local_comfy")?.requirements.filter(need => need.kind === "model") ?? [];
 
-/** Whether a model file is already in the models folder (in its folder, or where a node pack would look for it). */
-export function onDisk(root: string, need: Requirement): boolean {
+/** ComfyUI's old names of the same folders: it reads both, and earlier versions of the app saved there. */
+const OLD_FOLDERS: Record<string, string> = {diffusion_models: "unet", unet_gguf: "unet", text_encoders: "clip"};
+
+/** Whether a model file is already in the models folder (in its folder, or where a node pack would look for it).
+ *  With its size known, a stub or cut-off file under its name does not count (model-files.ts). */
+export function onDisk(root: string, need: Requirement, bytes?: number): boolean {
   const location = need.location ?? "";
-  return [location, FOLDER_FALLBACK[location]].filter((folder): folder is string => !!folder).some(folder => existsSync(path.join(root, folder, need.name)));
+  return [location, FOLDER_FALLBACK[location], OLD_FOLDERS[location]].filter((folder): folder is string => !!folder).some(folder => { const file = path.join(root, folder, need.name); return bytes ? fileState(file, bytes) === "usable" : existsSync(file); });
 }
+
+type Needed = {name: string; bytes: number; keeps?: number};
+/** The tools a choice fetches and what they still need, each file once. `needs` answers for one tool: what it still
+ *  lacks, or undefined when something it lacks has no download (the setup skips that tool too). */
+export function planQueue<Item extends Needed>(tier: string, packs: string[], catalog: ModelCatalog, needs: (id: string) => Item[] | undefined) {
+  const taken = new Set<string>(), items = new Map<string, Item>();
+  let first = 0;
+  for (const slot of packQueue(tier, packs, catalog)) {
+    const id = pickSlot(slot, taken, found => !!needs(found));
+    if (!id) continue;
+    taken.add(id);
+    for (const item of needs(id)!) items.set(item.name, item);
+    if (taken.size === 1) first = [...items.values()].reduce((sum, item) => sum + item.bytes, 0);
+  }
+  return {tools: [...taken], items: [...items.values()], bytes: [...items.values()].reduce((sum, item) => sum + item.bytes, 0), first};
+}
+
+/** What a tool still downloads before there is a ComfyUI to ask: the install plan itself, against the files on disk. */
+type ToolPlan = (bundle: CapabilityBundle, inventory: WorkerInventory) => {items: Needed[]; manual: string[]};
 
 /** The tools the setup will fetch for a choice and what they still download: the files not on disk yet, each counted
  *  once. A tool with a missing file that has no download address is skipped, as the setup skips it. */
-export function offerPlan(input: {tier: string; packs: string[]; catalog: ModelCatalog; bundles: CapabilityBundle[]; sizes: Sizes; root: string; has?: (root: string, need: Requirement) => boolean}) {
-  const {tier, packs, catalog, bundles, sizes, root, has = onDisk} = input;
-  const missing = (bundle: CapabilityBundle) => modelNeeds(bundle).filter(need => !has(root, need));
-  const usable = (id: string) => { const bundle = bundleOf(id, bundles); return !!bundle && missing(bundle).every(need => !!sizes[need.name]); };
-  const taken = new Set<string>(), names = new Set<string>();
-  for (const slot of packQueue(tier, packs, catalog)) {
-    const id = pickSlot(slot, taken, usable);
-    if (!id) continue;
-    taken.add(id);
-    for (const need of missing(bundleOf(id, bundles)!)) names.add(need.name);
-  }
-  return {tools: [...taken], bytes: [...names].reduce((sum, name) => sum + (sizes[name]?.bytes ?? 0), 0)};
+export function offerPlan(input: {tier: string; packs: string[]; catalog: ModelCatalog; bundles: CapabilityBundle[]; sizes: Sizes; root: string; has?: (root: string, need: Requirement, bytes?: number) => boolean; plan?: ToolPlan}) {
+  const {tier, packs, catalog, bundles, sizes, root, has = onDisk, plan = installPlan} = input, slim = slimFiles();
+  /* The names a file may have here: its own, its smaller copy, another H3 text encoder. */
+  const files = (bundle: CapabilityBundle) => modelNeeds(bundle).flatMap(need => {
+    const small = slim[need.name], names = H3_TEXT_ENCODERS.order.includes(need.name) ? H3_TEXT_ENCODERS.order : [need.name];
+    return [...names.map(name => ({need: {...need, name}, bytes: sizes[name]?.bytes})), ...(small ? [{need: {...need, name: slimName(need.name, small)}, bytes: small.finished?.bytes}] : [])];
+  }).filter(file => has(root, file.need, file.bytes)).map(file => `${file.need.location}/${file.need.name}`);
+  return planQueue(tier, packs, catalog, id => {
+    const bundle = bundleOf(id, bundles), found = bundle && plan(bundle, {online: true, nodes: toolNodes(bundle), models: files(bundle), credentials: []});
+    return found && !found.manual.length ? found.items : undefined;
+  });
 }
 export const offerBytes = (input: Parameters<typeof offerPlan>[0]) => offerPlan(input).bytes;
 
@@ -101,6 +128,23 @@ export function hasModelFiles(root: string, depth = 3): boolean {
   return walk(root, depth);
 }
 
+/** Async version of hasModelFiles so route handlers do not block the event loop. */
+export async function hasModelFilesAsync(root: string, depth = 3): Promise<boolean> {
+  let seen = 0;
+  const walk = async (folder: string, left: number): Promise<boolean> => {
+    let entries: import("node:fs").Dirent[];
+    try { entries = await readdir(folder, {withFileTypes: true}); } catch { return false; }
+    for (const entry of entries) {
+      if (++seen > 5000) return true; // a folder this full is somebody's model collection
+      const file = path.join(folder, entry.name);
+      if (entry.isFile()) { try { if ((await stat(file)).size >= 1024 ** 2) return true; } catch { /* gone */ } }
+      else if (entry.isDirectory() && left > 0 && await walk(file, left - 1)) return true;
+    }
+    return false;
+  };
+  return walk(root, depth);
+}
+
 /** The models folder on a drive: the default folder when it lives there, otherwise CreativeField\models at its root. */
 export function folderOn(drive: Drive, drives: Drive[], fallback = defaultModelRoot()): string {
   return driveOf(fallback, drives)?.path === drive.path ? fallback : path.join(drive.path, "CreativeField", "models");
@@ -113,7 +157,23 @@ export function suggestDrive(drives: Drive[], bytes: number, engineDir = engineR
   return [...drives].sort((a, b) => b.freeGb - a.freeGb)[0] ?? null;
 }
 
-export type StarterOffer = {id: string; title: string; summary: string; with: string[]; bytes: number};
+/** `first`: what has to arrive before the first tool works; the rest follows while the person works. */
+export type StarterOffer = {id: string; title: string; summary: string; with: string[]; bytes: number; first: number;
+  /** What stays once files needed only to make a smaller copy are gone. */ stays: number; /** Where a maker does not license what it brings. */ terms: ModelTerms[]};
+/** The starter packs of this tier with what each still downloads, the recommended (smallest) one first. A pack is offered only
+ *  when at least one of its own tools can be fetched: Video that brings only Pictures is not Video. */
+export function packOffers(tier: string, catalog: ModelCatalog, plan: (packs: string[]) => {tools: string[]; items: Needed[]; bytes: number; first: number}): (StarterOffer & {files: number})[] {
+  if (tier === "C") return [];
+  return [...catalog.packs].sort((a, b) => Number(!!b.recommended) - Number(!!a.recommended)).flatMap(pack => {
+    const own = (pack.workflows as Record<string, string[] | undefined>)[tier];
+    if (!pack.starter || !own) return [];
+    const {tools, items, bytes, first} = plan([pack.id]);
+    const mine = new Set([...own, ...leadCandidates(pack.id, tier, catalog)]);
+    if (!tools.some(id => mine.has(id))) return [];
+    const brings = expandPacks([pack.id], catalog).filter(id => id !== pack.id).map(id => catalog.packs.find(found => found.id === id)!.title);
+    return [{id: pack.id, title: pack.title, summary: pack.summary, with: brings, bytes, first, stays: keptBytes(items), terms: termsOf(items.map(item => item.name)), files: items.length}];
+  });
+}
 export type StarterView = {
   gpu: Pick<Gpu, "vendor" | "name" | "vramGb"> | null;
   offers: StarterOffer[];
@@ -124,20 +184,11 @@ export type StarterView = {
   choosable: boolean;
 };
 
-export function starterView(input: {gpus: Gpu[]; drives: Drive[]; tier: string; catalog: ModelCatalog; bundles: CapabilityBundle[]; sizes: Sizes; engineInstalled: boolean; root?: string}): StarterView {
-  const {gpus, drives, tier, catalog, bundles, sizes, engineInstalled, root = modelRoot()} = input;
+export function starterView(input: {gpus: Gpu[]; drives: Drive[]; tier: string; catalog: ModelCatalog; bundles: CapabilityBundle[]; sizes: Sizes; engineInstalled: boolean; root?: string; plan?: ToolPlan; hasFiles?: boolean}): StarterView {
+  const {gpus, drives, tier, catalog, bundles, sizes, engineInstalled, root = modelRoot(), plan, hasFiles} = input;
   const best = [...gpus].sort((a, b) => b.vramGb - a.vramGb)[0];
-  /* A pack is offered only when at least one of its own tools can be fetched: Video that brings only Pictures is not Video. */
-  const offers = tier === "C" ? [] : catalog.packs.flatMap(pack => {
-    const own = (pack.workflows as Record<string, string[] | undefined>)[tier];
-    if (!pack.starter || !own) return [];
-    const plan = offerPlan({tier, packs: [pack.id], catalog, bundles, sizes, root});
-    const mine = new Set([...own, ...leadCandidates(pack.id, tier, catalog)]);
-    if (!plan.tools.some(id => mine.has(id))) return [];
-    const brings = expandPacks([pack.id], catalog).filter(id => id !== pack.id).map(id => catalog.packs.find(found => found.id === id)!.title);
-    return [{id: pack.id, title: pack.title, summary: pack.summary, with: brings, bytes: plan.bytes}];
-  });
-  const choosable = !modelRootForced() && !engineInstalled && !hasModelFiles(root);
+  const offers: StarterOffer[] = packOffers(tier, catalog, packs => offerPlan({tier, packs, catalog, bundles, sizes, root, plan})).map(({files: _files, ...offer}) => offer);
+  const choosable = !modelRootForced() && !engineInstalled && !(hasFiles ?? hasModelFiles(root));
   const stored = storedModelRoot();
   const largest = Math.max(0, ...offers.map(offer => offer.bytes));
   const drive = !choosable ? driveOf(root, drives) : stored ? driveOf(stored, drives) ?? suggestDrive(drives, largest) : suggestDrive(drives, largest);

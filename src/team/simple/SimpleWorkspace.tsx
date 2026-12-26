@@ -7,7 +7,7 @@ import {IntentDock} from "../intent/IntentDock";
 import {chooseIntent,intentModelItems,intentModelsReady,type IntentModels} from "../intent/plan";
 import {classifyIntent,type IntentOverride,type IntentTarget} from "../intent/router";
 import {useIntentReference} from "../intent/useIntentReference";
-import {notesInstruction} from "../intent/references";
+import {chatAnnotations,chatGuide,type GuideCache} from "./chat-annotations";
 import {rulesPlan,type IntentPlan} from "../intent/planner";
 import {catalogueTitles} from "../job-queue";
 import {TeamRuns} from "../TeamLibrary";
@@ -58,7 +58,7 @@ export function SimpleWorkspace({workspace,call,canEdit,authorized,user,version,
   /* Up to four pictures: pasted (Ctrl+V over or in the input), dropped or chosen; each is @Image n, removable and annotatable. */
   const intent=useIntentReference({workspaceId:workspace.id,projectId:project?.id,canCreate:canEdit,call,max:4}),reference=intent.reference;
   /* A retried send keeps its key and its new chat, so a lost answer never makes a second run or chat. */
-  const pending=useRef<{key:string;thread?:Thread}|null>(null),declined=useRef(""),latest=useRef<string>();
+  const pending=useRef<GuideCache & {key:string;thread?:Thread}|null>(null),declined=useRef(""),latest=useRef<string>();
   const titles=useMemo(()=>catalogueTitles(catalogue),[catalogue]);
   const thread=threads.find(item=>item.id===threadId),working=threads.some(item=>item.active);
 
@@ -106,8 +106,11 @@ export function SimpleWorkspace({workspace,call,canEdit,authorized,user,version,
     try{
       const attempt=pending.current??={key:crypto.randomUUID()};
       const chat=thread??attempt.thread??(attempt.thread=await createThread(call,workspace.id,project.id,threadTitle(words)));
-      const ids=intent.references.map(item=>item.id),asked=words+notesInstruction(ids,intent.notes);
-      const bodies=chatRunBodies(choice,{text:asked,referenceId:reference?.id,moreReferenceIds:ids.slice(1),catalogue,workers,projectId:project.id,idempotencyKey:attempt.key,threadId:chat.id,seed:Math.floor(Math.random()*2147483647)});
+      const prepared=chatAnnotations(choice,words,intent.references.map(item=>item.id),intent.notes);
+      const moreReferenceIds=prepared.guide
+        ?[await chatGuide(call,workspace.id,project.id,prepared.guide,attempt),...prepared.others]
+        :prepared.others;
+      const bodies=chatRunBodies(choice,{text:prepared.text,referenceId:reference?.id,moreReferenceIds,catalogue,workers,projectId:project.id,idempotencyKey:attempt.key,threadId:chat.id,seed:Math.floor(Math.random()*2147483647)});
       if(!bodies)throw new Error("No worker is ready for this model. Open Models in Studio to set it up.");
       for(const body of bodies)await postRun(call,workspace.id,body);
       pending.current=null;setText("");setMode("auto");intent.clear();setSent(v=>v+1);

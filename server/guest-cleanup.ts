@@ -27,7 +27,7 @@ async function workspaceTables(client: PoolClient): Promise<string[]> {
 async function deleteGuest(pool: Pool, storageRoot: string, workspaceId: string, userId: string) {
   const removed = await transaction(pool, async client => {
     // A sign-up may have claimed this guest since the sweep selected it.
-    const guest=await client.query("SELECT 1 FROM users WHERE id=$1 AND supabase_id IS NULL AND email LIKE $2 FOR UPDATE",[userId, `%${GUEST_DOMAIN}`]);
+    const guest=await client.query("SELECT 1 FROM users WHERE id=$1 AND linked_at IS NULL AND supabase_id IS NULL AND email LIKE $2 FOR UPDATE",[userId, `%${GUEST_DOMAIN}`]);
     if(!guest.rowCount)return false;
     /* Provenance tables are append-only by trigger; this flag lets the trigger allow a delete for this
        transaction only (migration 035). The schema has no cascades, so a table whose rows are still
@@ -59,7 +59,7 @@ async function deleteGuest(pool: Pool, storageRoot: string, workspaceId: string,
 export async function sweepIdleGuests(pool: Pool, storageRoot: string, idleHours = guestIdleHours()): Promise<number> {
   const idle = (await pool.query(
     `SELECT m.workspace_id, u.id AS user_id FROM users u JOIN memberships m ON m.user_id=u.id
-     WHERE u.supabase_id IS NULL AND u.email LIKE $1 AND COALESCE(u.last_seen_at,u.created_at) < now() - make_interval(hours => $2::int)
+     WHERE u.linked_at IS NULL AND u.supabase_id IS NULL AND u.email LIKE $1 AND COALESCE(u.last_seen_at,u.created_at) < now() - make_interval(hours => $2::int)
        AND NOT EXISTS (SELECT 1 FROM memberships o WHERE o.workspace_id=m.workspace_id AND o.user_id<>u.id)
        AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.workspace_id=m.workspace_id AND r.state = ANY($3))`,
     [`%${GUEST_DOMAIN}`, Math.ceil(idleHours), ACTIVE_RUN])).rows;

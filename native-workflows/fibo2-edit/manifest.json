@@ -5,7 +5,9 @@
   "graphBuilder": "image_tag_references_v1",
   "title": "Fibo 2.0 image edit",
   "category": "image",
-  "provides": ["material-drop"],
+  "provides": [
+    "material-drop"
+  ],
   "editFrame": "crop",
   "description": "Change a picture by saying what to change; everything else stays. Fibo 2.0 Edit Turbo ranks first among open image editors. Add up to three reference pictures for the look of the change. Runs on this computer in 4 steps.",
   "inputs": [
@@ -63,13 +65,41 @@
   ],
   "controls": [
     {
+      "id": "aspect_ratio",
+      "label": "Resolution",
+      "type": "select",
+      "default": "Same as Picture 1",
+      "options": [
+        "Same as Picture 1",
+        "1:1 (Square)",
+        "2:3 (Portrait Photo)",
+        "3:2 (Photo)",
+        "3:4 (Portrait Standard)",
+        "4:3 (Standard)",
+        "9:16 (Portrait Widescreen)",
+        "16:9 (Widescreen)",
+        "21:9 (Ultrawide)"
+      ],
+      "binding": {
+        "node": "80",
+        "field": "aspect_ratio"
+      }
+    },
+    {
       "id": "megapixels",
       "label": "Size",
       "type": "select",
-      "options": [1, 2, 4],
+      "options": [
+        1,
+        2,
+        4
+      ],
       "default": 1,
       "sizeChoice": true,
-      "binding": {"node":"4","field":"width"}
+      "binding": {
+        "node": "4",
+        "field": "width"
+      }
     },
     {
       "id": "prompt",
@@ -107,7 +137,10 @@
       "id": "sampler",
       "label": "Sampler",
       "type": "select",
-      "options": ["euler", "euler_ancestral"],
+      "options": [
+        "euler",
+        "euler_ancestral"
+      ],
       "default": "euler",
       "binding": {
         "node": "5",
@@ -278,6 +311,25 @@
           "bytes": 336000000,
           "source": "https://huggingface.co/Comfy-Org/Fibo-2.0",
           "instructions": "Install flux2-vae.safetensors into ComfyUI models/vae."
+        },
+        {
+          "kind": "node",
+          "id": "node:CreativeFieldMOSSFETV2",
+          "name": "CreativeFieldMOSSFETV2",
+          "optional": true,
+          "instructions": "Full MOSSFET v2 decoder for the final image."
+        },
+        {
+          "kind": "model",
+          "id": "model:mossfet-v2",
+          "name": "mossfet_v2.safetensors",
+          "location": "vae",
+          "optional": true,
+          "bytes": 933561596,
+          "version": "sha256:72a73de0f92d9bc916cc4dfe50d901059d4cbff23fa1782a053637bd01070812",
+          "source": "https://huggingface.co/wertz6969/MOSSFET/resolve/30755bde023fbbbe19dc7dd960628d15643a2df5/mossfet_v2.safetensors",
+          "sourceRevision": "30755bde023fbbbe19dc7dd960628d15643a2df5",
+          "instructions": "Optional MOSSFET v2 detail decoder."
         }
       ],
       "evidence": [
@@ -306,13 +358,24 @@
         "name": "CreativeField Fibo prompt writer (Qwen3-VL-2B, int8)",
         "license": "Apache-2.0 (base Qwen3-VL-2B-Instruct by the Qwen team; distilled from Qwen3-VL-8B-Instruct answers, Apache-2.0).",
         "source": "https://huggingface.co/rhymeas/CreativeField-Fibo-Writer-2B"
+      },
+      {
+        "name": "MOSSFET v2",
+        "source": "https://huggingface.co/wertz6969/MOSSFET",
+        "license": "Apache-2.0"
       }
     ]
   },
+  "credit": {"name": "wertz6969", "url": "https://huggingface.co/wertz6969/MOSSFET", "license": "Apache-2.0", "what": "MOSSFET v2", "usage": "We use it for the final decode when installed."},
   "sources": [
     {
       "url": "https://github.com/Comfy-Org/workflow_templates/blob/main/templates/image_fibo2_edit_turbo_pe.json",
       "observedAt": "2026-10-31",
+      "kind": "implementation"
+    },
+    {
+      "url": "https://huggingface.co/wertz6969/MOSSFET/tree/30755bde023fbbbe19dc7dd960628d15643a2df5",
+      "observedAt": "2026-12-18",
       "kind": "implementation"
     }
   ],

@@ -70,9 +70,10 @@ export function mergeBoards(base:Board,localBoard:Board,remote:Board):Board{
   return {version:1,items,edges,...(remote.view||local.view?{view:local.view??remote.view}:{}),...(Object.keys(spots).length?{spots}:{})};
 }
 
-export function useBoard(call:Call,workspace:string,boardId:string){
+export function useBoard(call:Call,workspace:string,boardId:string,paused?:()=>boolean){
   const [state,setState]=useState<BoardState>({status:"loading"});
-  const revision=useRef(0),past=useRef<Board[]>([]),future=useRef<Board[]>([]),dirty=useRef(false),current=useRef<Board>(emptyBoard()),synced=useRef<Board>(emptyBoard()),conflictRetries=useRef(0);
+  const revision=useRef(0),past=useRef<Board[]>([]),future=useRef<Board[]>([]),dirty=useRef(false),current=useRef<Board>(emptyBoard()),synced=useRef<Board>(emptyBoard()),conflictRetries=useRef(0),pausedRef=useRef(paused);
+  pausedRef.current=paused;
   const [version,setVersion]=useState(0);
   /** Takes the server's newer board: its changes come in, this tab's unsaved changes and its undo steps are kept on top. */
   const adopt=useCallback((remote:Board,rev:number)=>{
@@ -146,7 +147,7 @@ export function useBoard(call:Call,workspace:string,boardId:string){
     if(!ready)return;
     let stopped=false;
     const check=async()=>{
-      if(stopped||saving.current||document.visibilityState!=="visible")return;
+      if(stopped||saving.current||document.visibilityState!=="visible"||pausedRef.current?.())return;
       try{
         const asked=revision.current,answer=await boardSince(call,workspace,boardId,asked);
         if(stopped||saving.current||"unchanged" in answer||answer.revision<=revision.current||revision.current!==asked)return;
