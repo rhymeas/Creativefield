@@ -36,7 +36,7 @@ import {editedRunRoutes} from "./edited-run";
 import {sdkClient,sdkTransportConfigured,sdkSupportsManifest,cloudInputs,sdkFailureReason} from "./sdk-client";
 import {measurePreservation} from "./edit-preservation";
 import {scailChunksEnabled} from "./config";
-import {cloudKeyFor,guestRouterKey} from "./cloud-keys";
+import {cloudKeyFor,openRouterKey} from "./cloud-keys";
 import {cloudAccountFor} from "./cloud-account";
 import {ComfyError} from "@comfyorg/sdk";
 import type {Job,Output} from "@comfyorg/sdk";
@@ -1386,7 +1386,7 @@ export async function executionRoutes(app:FastifyInstance,pool:Pool,store:DiskSt
     const parsed=admissionSchema.parse(request.body),{threadId,...body}=parsed,requestHash=hashToken(canonical(parsed));
     const scopedCatalogue=await loadWorkspaceCatalogue(pool,catalogue,workspaceId);
     /* A guest with no Comfy credits left gets one plain sentence here instead of a run Comfy refuses. */
-    const guestKey=guestRouterKey(workspaceId),direct=scopedCatalogue.find(b=>b.manifest.id===body.capabilityId)?.manifest.routes.find(r=>r.id===body.routeId)?.execution==="direct_provider";
+    const guestKey=openRouterKey(workspaceId),direct=scopedCatalogue.find(b=>b.manifest.id===body.capabilityId)?.manifest.routes.find(r=>r.id===body.routeId)?.execution==="direct_provider";
     if(guestKey&&direct){const account=await cloudAccountFor(pool,workspaceId,guestKey).catch(()=>undefined);if(typeof account?.credits==="number"&&account.credits<=0)throw new HttpError(402,"Your Comfy credits are used up. Add credits in your Comfy account, then try again.");}
     return startSoon(service.ticks,await transaction(pool,async client=>{
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[`${workspaceId}/${body.idempotencyKey}`]);

@@ -9,6 +9,7 @@ import type { Pool, PoolClient } from "pg";
 import { GUEST_DOMAIN } from "./auth";
 import { transaction } from "./db";
 import { forgetBrowserCloudKey, forgetIdleKeys } from "./cloud-keys";
+import { ACTIVE_FILM } from "./storyboard-execution";
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const ACTIVE_RUN = ["pending","submitting","submission_unknown","queued","running","cancel_requested"];
@@ -55,6 +56,15 @@ async function deleteGuest(pool: Pool, storageRoot: string, workspaceId: string,
   return true;
 }
 
+/** Which of these workspaces have work going that may need their key: a run, unless it is on a local ComfyUI, or a
+ *  film, which keeps it between two shots too. */
+export const busyWorkspaces=(pool:Pool)=>async (ids:string[])=>{
+  const result=await pool.query(`SELECT workspace_id FROM runs r WHERE workspace_id=ANY($1::uuid[]) AND state=ANY($2)
+      AND NOT EXISTS (SELECT 1 FROM workers w WHERE w.workspace_id=r.workspace_id AND w.id=r.worker_id AND w.kind='local')
+    UNION SELECT workspace_id FROM storyboard_renders WHERE workspace_id=ANY($1::uuid[]) AND state=ANY($3)`,[ids,ACTIVE_RUN,ACTIVE_FILM]);
+  return new Set<string>(result.rows.map(row=>row.workspace_id));
+};
+
 /** Deletes every idle guest's workspace. Returns how many were removed. */
 export async function sweepIdleGuests(pool: Pool, storageRoot: string, idleHours = guestIdleHours()): Promise<number> {
   const idle = (await pool.query(
@@ -68,16 +78,20 @@ export async function sweepIdleGuests(pool: Pool, storageRoot: string, idleHours
     try { if(await deleteGuest(pool, storageRoot, row.workspace_id, row.user_id))removed++; }
     catch (error) { console.error(`Guest cleanup skipped a workspace: ${(error as Error).message}`); }
   }
-  await forgetIdleKeys(Date.now()-idleHours*3600_000,async ids=>{
-    const result=await pool.query("SELECT DISTINCT workspace_id FROM runs WHERE workspace_id=ANY($1::uuid[]) AND state=ANY($2)",[ids,ACTIVE_RUN]);
-    return new Set<string>(result.rows.map(row=>row.workspace_id));
-  });
+  await sweepIdleKeys(pool,idleHours);
   return removed;
 }
 
-/** Sweeps once an hour; the timer never keeps the process alive. */
-export function startGuestCleanup(pool: Pool, storageRoot: string): { close: () => void } {
-  const run = () => void sweepIdleGuests(pool, storageRoot).then(n => { if (n) console.info(`Guest cleanup removed ${n} idle workspace(s)`); }).catch(error => console.error(`Guest cleanup failed: ${(error as Error).message}`));
+/** Drops browser keys nobody has sent for a while; no workspace is touched. */
+export async function sweepIdleKeys(pool: Pool, idleHours = guestIdleHours()) {
+  await forgetIdleKeys(Date.now()-idleHours*3600_000,busyWorkspaces(pool));
+}
+
+/** Sweeps once an hour; the timer never keeps the process alive. Only a hosted try-out deletes guests; a team server
+ *  sweeps the keys alone. */
+export function startCleanup(pool: Pool, storageRoot: string, guests: boolean): { close: () => void } {
+  const sweep = () => guests ? sweepIdleGuests(pool, storageRoot).then(n => { if (n) console.info(`Guest cleanup removed ${n} idle workspace(s)`); }) : sweepIdleKeys(pool);
+  const run = () => void sweep().catch(error => console.error(`Cleanup failed: ${(error as Error).message}`));
   const first = setTimeout(run, 60_000), timer = setInterval(run, 60 * 60_000);
   first.unref(); timer.unref();
   return { close: () => { clearTimeout(first); clearInterval(timer); } };

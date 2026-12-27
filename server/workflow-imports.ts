@@ -16,7 +16,7 @@ import { assertLocalGraphPolicy } from "../src/capabilities/policy";
 import { imageTrialId, loadServerCatalogue, markTrialPack } from "./catalogue";
 import { trialStore } from "./model-trial-state";
 import { comfyTemplates, comfyTemplateThumbnail } from "./comfy-templates";
-import { cloudKeyFor } from "./cloud-keys";
+import { cloudKeyEnded, cloudKeyFor } from "./cloud-keys";
 import { checkFeatureEdit, featureFileName, newestFeatureFile, restoreFeatureIds } from "./feature-edit";
 
 const base = "/api/v1/workspaces/:workspaceId/workflow-imports";
@@ -53,7 +53,7 @@ async function workerFor(pool: Pool, workspaceId: string, workerId?: string): Pr
 async function comfyJson<T>(worker: Worker, path: string): Promise<T> {
   /* Comfy Cloud answers the same calls under its /api prefix and wants the account key on each one. */
   const cloud = (worker as { kind?: string }).kind === "cloud";
-  const key = cloud ? cloudKeyFor((worker as { workspace_id?: string }).workspace_id) : undefined;
+  const key = cloud && !cloudKeyEnded(worker.workspace_id) ? cloudKeyFor((worker as { workspace_id?: string }).workspace_id) : undefined;
   if (cloud && !key) throw new HttpError(422, "Sign in to Comfy Cloud to check workflows there");
   const url = cloud ? `${worker.origin}${(worker as { api_prefix?: string }).api_prefix ?? "/api"}${path.replace(/^\/api(?=\/)/, "")}` : `${worker.origin}${path}`;
   let response: Response;

@@ -6,7 +6,7 @@ import {newId} from "../crypto";
 import {requestSchema,publicColumns} from "../run-submission";
 import {elementInputsSchema,resolveRunInputs} from "../element-inputs";
 import type {DirectRegistry} from "./registry";
-import {BROWSER_KEY_CONNECTION,guestRouterKey} from "../cloud-keys";
+import {BROWSER_KEY_CONNECTION,CLOUD_GUEST_KEY_REASON,cloudKeyEnded,guestRouterKey,guestsOnly} from "../cloud-keys";
 import {ROUTER_MODELS,routerInputProblem} from '../../src/capabilities/router-models';
 import {measuredMediaFacts} from "../media";
 
@@ -14,7 +14,7 @@ import {measuredMediaFacts} from "../media";
 export const admissionSchema=requestSchema.extend({workerId:requestSchema.shape.workerId.optional(),elementInputs:elementInputsSchema.optional(),threadId:z.uuid().optional()});
 type Admission=ReturnType<typeof admissionSchema.parse>;
 
-export async function enqueueDirect(client:PoolClient,catalogue:CapabilityBundle[],registry:DirectRegistry,workspaceId:string,userId:string,body:Admission,requestHash:string,storeFile?:(storageKey:string)=>Promise<string>){
+export async function enqueueDirect(client:PoolClient,catalogue:CapabilityBundle[],registry:DirectRegistry,workspaceId:string,userId:string,body:Admission,requestHash:string,storeFile?:(storageKey:string)=>Promise<string>,filmShot=false){
   if(body.workerId!==undefined)throw new HttpError(400,"Direct execution does not use a ComfyUI worker");
   if(body.tracking!==undefined)throw new HttpError(400,"Tracking input is not supported by this route");
   if(!(await client.query("SELECT id FROM projects WHERE workspace_id=$1 AND id=$2",[workspaceId,body.projectId])).rowCount)throw new HttpError(404,"Project not found");
@@ -56,6 +56,8 @@ export async function enqueueDirect(client:PoolClient,catalogue:CapabilityBundle
   if(entry.binding.provider==='comfy-router')invocation.consent={cloudCredits:true};
   let verdict:ReturnType<typeof entry.adapter.validate>|undefined;try{verdict=entry.adapter.validate(structuredClone(invocation));}catch{verdict=undefined;}
   if(verdict?.valid!==true)throw new HttpError(400,verdict&&!verdict.valid&&verdict.reason?verdict.reason:"Provider rejected the input parameters");
+  /* A signed-out person's key only finishes what is going: the next shot of a film, nothing new. */
+  if(!filmShot&&entry.binding.provider==="comfy-router"&&guestsOnly()&&cloudKeyEnded(workspaceId))throw new HttpError(422,CLOUD_GUEST_KEY_REASON);
   const connection=entry.binding.provider==="comfy-router"&&guestRouterKey(workspaceId)?{id:BROWSER_KEY_CONNECTION,credential_revision:0}:(await client.query("SELECT id,credential_revision FROM provider_connections WHERE workspace_id=$1 AND provider_id=$2",[workspaceId,entry.binding.provider])).rows[0];
   if(!connection)throw new HttpError(422,"Workspace provider credentials are required");
   const id=newId();

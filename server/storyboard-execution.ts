@@ -17,7 +17,7 @@ import {modelPromptReferences,usesH3Prompt} from "../src/team/prompt-reference";
 import {ROUTER_MODELS} from "../src/capabilities/router-models";
 import {enqueueDirect} from "./providers/submission";
 import type {DirectRegistry} from "./providers/registry";
-import {guestRouterKey} from "./cloud-keys";
+import {openRouterKey} from "./cloud-keys";
 
 export const generationSchema=z.object({capabilityId:z.string().max(120),version:z.string().max(40),routeId:z.enum(["local","router"]),controls:scalarControls.default({})}).strict();
 /** A shot that runs on Comfy Router: the admission body for the direct route, kept until its turn. */
@@ -25,7 +25,8 @@ type RouterShot={direct:true;body:Record<string,unknown>};
 /** Router video models a storyboard shot may use: they make video from words and an optional first frame. */
 export const storyboardRouterModels=()=>ROUTER_MODELS.filter(m=>m.features.includes("video-create"));
 const base="/api/v1/workspaces/:workspaceId",ws=z.object({workspaceId:z.uuid()}),item=ws.extend({id:z.uuid()});
-const active=["pending","generating","assembling","cancel_requested"],childActive=["pending","submitting","submission_unknown","queued","running","cancel_requested"];
+export const ACTIVE_FILM=["pending","generating","assembling","cancel_requested"];
+const active=ACTIVE_FILM,childActive=["pending","submitting","submission_unknown","queued","running","cancel_requested"];
 const columns="id,project_id,storyboard_id,revision,worker_id,created_by,assembly,state,error,output_asset_id,created_at,updated_at";
 async function setState(client:PoolClient,r:any,state:string,error:string|null=null){
   await client.query("UPDATE storyboard_renders SET state=$1,error=$2,updated_at=now() WHERE workspace_id=$3 AND id=$4",[state,error,r.workspace_id,r.id]);
@@ -70,7 +71,7 @@ export class StoryboardService{
             /* A Router shot goes through the same admission as a cloud render from a panel. */
             if(!this.registry)throw new Error("Cloud shots need the provider registry");
             const body={...prepared.body,idempotencyKey:key} as any;
-            child=await enqueueDirect(client,this.catalogue,this.registry,r.workspace_id,r.created_by,body,hashToken(canonical(body)),k=>this.store.file(r.workspace_id,k));
+            child=await enqueueDirect(client,this.catalogue,this.registry,r.workspace_id,r.created_by,body,hashToken(canonical(body)),k=>this.store.file(r.workspace_id,k),true);
           }else child=await enqueuePreparedRun(client,r.workspace_id,r.created_by,prepared,key,hashToken(canonical(prepared)),{scene:1,shot:s.ordinal+1});
           await client.query("UPDATE storyboard_render_shots SET child_run_id=$1 WHERE workspace_id=$2 AND render_id=$3 AND ordinal=$4",[child.id,r.workspace_id,r.id,s.ordinal]);
           await setState(client,r,"generating");return null;
@@ -144,7 +145,7 @@ export async function storyboardExecutionRoutes(app:FastifyInstance,pool:Pool,st
           const model=storyboardRouterModels().find(m=>m.id===selected.data.capabilityId);
           if(!model)throw new HttpError(422,`Shot ${shot.ordinal+1} needs a Comfy Router video model`);
           if(body.approvedStillTakes||body.assembly.keyframeBoundaries)throw new HttpError(422,"Approved stills and keyframe links run on this computer only");
-          if(!guestRouterKey(workspaceId)&&!(await client.query("SELECT id FROM provider_connections WHERE workspace_id=$1 AND provider_id=$2",[workspaceId,"comfy-router"])).rowCount)throw new HttpError(422,"Sign in with your Comfy key to render cloud shots");
+          if(!openRouterKey(workspaceId)&&!(await client.query("SELECT id FROM provider_connections WHERE workspace_id=$1 AND provider_id=$2",[workspaceId,"comfy-router"])).rowCount)throw new HttpError(422,"Sign in with your Comfy key to render cloud shots");
           const duration=model.controls.find(c=>c.id==="duration"),min=duration?.min??1,max=duration?.max??30;
           const seconds=Number(shot.duration_seconds);
           if(!Number.isFinite(seconds)||seconds<min||seconds>max)throw new HttpError(422,`Shot ${shot.ordinal+1} must be between ${min} and ${max} seconds on ${model.title}`);

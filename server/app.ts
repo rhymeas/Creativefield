@@ -16,7 +16,7 @@ import { clientAddress } from "./client-address";
 import { RateLimiter, guestRules, otherAuthRules } from "./rate-limit";
 import {accountUsageRoutes} from "./account-usage";
 import {profileRoutes} from "./account-profile";
-import { CLOUD_KEY_HEADER, CLOUD_KEY_OWNER_HEADER, browserCloudKey, guestRouterKey, forgetBrowserCloudKey, plausibleCloudKey, rememberBrowserCloudKey } from "./cloud-keys";
+import { CLOUD_KEY_HEADER, CLOUD_KEY_OWNER_HEADER, awaitsCloudKey, browserCloudKey, browserKeySeen, cloudKeyEnded, forgetKeysOf, forgetBrowserCloudKey, openRouterKey, plausibleCloudKey, rememberBrowserCloudKey } from "./cloud-keys";
 import { generateOpaqueToken, hashToken, hashPassword, verifyPassword, verifyPasswordEvenly, newId, encryptProviderSecret } from "./crypto";
 import { guardPool, queryWithRetry, transaction } from "./db";
 import { DiskStore } from "./storage";
@@ -99,7 +99,7 @@ import {dreaminaImageRoutes} from './dreamina-images';
 import {startTurnTitles} from './turn-titles';
 import {dreaminaRunsHook} from './dreamina-catalogue';
 import type {DreaminaNative} from './dreamina-native';
-import { startGuestCleanup } from "./guest-cleanup";
+import { busyWorkspaces, startCleanup } from "./guest-cleanup";
 import type {ChatgptNative} from './chatgpt-native';
 import {ExportProfileError,exportProfile,exportReadiness,exportVideo,type ExportResult} from "./export-profiles";
 import {managedLocalComfyFamily,managedLocalComfyOrigin,startLocalComfy,type LocalComfyStarter} from "./local-comfy-start";
@@ -154,12 +154,13 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
     if (!["GET", "HEAD", "OPTIONS"].includes(request.method) && request.headers.origin !== config.publicOrigin && !sameSite) throw new HttpError(403, "Request origin is not allowed");
   });
   /* A browser that signed in to Comfy Cloud sends its key with every request. After a restart the
-     server has forgotten it, so the next request from the admin who entered it hands it back. */
+     server has forgotten it, so the next request from the admin who entered it hands it back, as it does after
+     they signed out and in again. */
   app.addHook("preHandler", async request => {
     const key = request.headers[CLOUD_KEY_HEADER], workspaceId = /^\/api\/v1\/workspaces\/([^/?]+)/.exec(request.url)?.[1];
-    /* Only a lost key is handed back, by someone who may sign in; a different key needs the sign-in itself. */
-    if (!workspaceId || !plausibleCloudKey(key) || browserCloudKey(workspaceId)) return;
-    try { if ((await member(pool, request, workspaceId, "admin")).id === request.headers[CLOUD_KEY_OWNER_HEADER]) rememberBrowserCloudKey(workspaceId, key); } catch { /* The route answers for itself. */ }
+    /* Only a lost or ended key is handed back, by someone who may sign in; a different key needs the sign-in itself. */
+    if (!workspaceId || !plausibleCloudKey(key) || browserKeySeen(workspaceId, key) || !awaitsCloudKey(workspaceId, key, request.headers[CLOUD_KEY_OWNER_HEADER])) return;
+    try { const user = await member(pool, request, workspaceId, "admin"); if (user.id === request.headers[CLOUD_KEY_OWNER_HEADER]) rememberBrowserCloudKey(workspaceId, key, user.id); } catch { /* The route answers for itself. */ }
   });
   app.get("/api/v1/health", async () => { await queryWithRetry(pool, "SELECT 1"); return { status: "ready", mode: "team", storage: "disk", database: "postgresql" }; });
 
@@ -180,7 +181,8 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
     return { id: user.id, email: user.email };
   });
   app.post("/api/v1/auth/logout", async (request, reply) => {
-    if (sessionToken(request)) await pool.query("DELETE FROM sessions WHERE token_hash=$1", [hashToken(sessionToken(request)!)]);
+    const ended = sessionToken(request) ? (await pool.query("DELETE FROM sessions WHERE token_hash=$1 RETURNING user_id", [hashToken(sessionToken(request)!)])).rows[0] : undefined;
+    if (ended) await forgetKeysOf(ended.user_id, busyWorkspaces(pool));
     reply.clearCookie(sessionCookieName(), { path: "/" }); if (sessionCookieName() !== "cf_session") reply.clearCookie("cf_session", { path: "/" }); return { signedOut: true };
   });
   app.get("/api/v1/auth/me", async (request, reply) => {
@@ -352,26 +354,26 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
      credits, beside the local one. Read-only — no job and no credits — and the key stays here. */
   app.get(`${base}/cloud-account`, async request => {
     const { workspaceId } = workspaceParam.parse(request.params); await member(pool, request, workspaceId);
-    return cloudAccountFor(pool, workspaceId, browserCloudKey(workspaceId) ?? (config.guestPerBrowser ? undefined : config.comfyCloudApiKey));
+    return cloudAccountFor(pool, workspaceId, cloudKeyEnded(workspaceId) ? undefined : browserCloudKey(workspaceId) ?? (config.guestPerBrowser ? undefined : config.comfyCloudApiKey));
   });
   /* Sign in with your own Comfy Cloud key. The browser keeps the key and sends it with each request;
      the server holds it in memory only. The key is checked with Comfy's account read (no job, no
      credits), the workspace gets its Comfy Cloud worker, and that worker is probed once. */
   app.post(`${base}/cloud-key`, async request => {
-    const { workspaceId } = workspaceParam.parse(request.params); await member(pool, request, workspaceId, "admin");
+    const { workspaceId } = workspaceParam.parse(request.params), user = await member(pool, request, workspaceId, "admin");
     const { key } = z.object({ key: z.string().trim().max(512) }).strict().parse(request.body);
     if (!plausibleCloudKey(key)) throw new HttpError(400, "Paste the whole Comfy Cloud API key, without spaces.");
-    const previous = browserCloudKey(workspaceId);
     let worker = (await pool.query("SELECT * FROM workers WHERE workspace_id=$1 AND kind='cloud' AND enabled=true ORDER BY id LIMIT 1", [workspaceId])).rows[0];
     const added = !worker;
     if (added) worker = (await pool.query("INSERT INTO workers(id,workspace_id,name,origin,kind,api_prefix) VALUES($1,$2,'Comfy Cloud','https://cloud.comfy.org','cloud','/api') RETURNING *", [newId(), workspaceId])).rows[0];
-    rememberBrowserCloudKey(workspaceId, key);
     const account = await cloudAccountFor(pool, workspaceId, key);
     if (!account.connected) {
-      if (previous) rememberBrowserCloudKey(workspaceId, previous); else forgetBrowserCloudKey(workspaceId);
       if (added) await pool.query("DELETE FROM workers WHERE workspace_id=$1 AND id=$2", [workspaceId, worker.id]);
       throw new HttpError(400, account.reason === CLOUD_KEY_REFUSED_REASON || !account.reason ? "Comfy Cloud did not accept this key. Copy the whole key from your Comfy account and try again." : account.reason);
     }
+    /* Kept only now that Comfy took it, and only if this person did not sign out meanwhile. */
+    await member(pool, request, workspaceId, "admin");
+    rememberBrowserCloudKey(workspaceId, key, user.id);
     await probeWorker(pool, catalogue, worker).catch(() => undefined);
     return cloudAccountFor(pool, workspaceId, key);
   });
@@ -398,7 +400,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   });
   app.get(`${base}/router-models`,async request=>{
     const {workspaceId}=workspaceParam.parse(request.params);await member(pool,request,workspaceId);
-    const connected=!!guestRouterKey(workspaceId)||!!(await pool.query('SELECT id FROM provider_connections WHERE workspace_id=$1 AND provider_id=$2',[workspaceId,'comfy-router'])).rowCount;
+    const connected=!!openRouterKey(workspaceId)||!!(await pool.query('SELECT id FROM provider_connections WHERE workspace_id=$1 AND provider_id=$2',[workspaceId,'comfy-router'])).rowCount;
     /* BYOK: providers this workspace has its own key for; a model with that route runs on it. */
     const ownKeys=(await pool.query("SELECT provider_id FROM provider_connections WHERE workspace_id=$1 AND provider_id<>'comfy-router'",[workspaceId])).rows.map(r=>String(r.provider_id));
     return {connected,ownKeys,credentialValidation:'not_checked',models:ROUTER_MODELS};
@@ -477,7 +479,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
     const query=z.object({capabilityId:z.string().max(120),routeId:z.string().max(80)}).strict().parse(request.query);
     const manifest=catalogue.find(b=>b.manifest.id===query.capabilityId)?.manifest,entry=manifest?registry.resolve(manifest,query.routeId):null;
     if(!entry)return {state:"unsupported",reasons:["No qualified direct provider adapter is available for this route."],missing:[]};
-    const credential=(entry.binding.provider==="comfy-router"&&!!guestRouterKey(workspaceId))||(await pool.query("SELECT id FROM provider_connections WHERE workspace_id=$1 AND provider_id=$2",[workspaceId,entry.binding.provider])).rowCount;
+    const credential=(entry.binding.provider==="comfy-router"&&!!openRouterKey(workspaceId))||(await pool.query("SELECT id FROM provider_connections WHERE workspace_id=$1 AND provider_id=$2",[workspaceId,entry.binding.provider])).rowCount;
     return {state:credential?"ready":"credentials_required",reasons:credential?[]:["Workspace provider credentials are required."],missing:[],credentialValidation:"not_checked"};
   });
   const chatgptImages=await chatgptImageRoutes(app,pool,store,dependencies.chatgptNative);
@@ -487,7 +489,8 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   const execution = await executionRoutes(app,pool,store,catalogue,registry,async(workspace,id)=>{await chatgptImages.cancel(workspace,id);await dreaminaImages.cancel(workspace,id);});
   const directExecution=new DirectExecutionService(pool,store,config.masterKey,{...dependencies,registry});
   app.addHook("onClose",()=>directExecution.close());
-  if (config.guestPerBrowser) { const guestCleanup = startGuestCleanup(pool, config.storageRoot); app.addHook("onClose", async () => guestCleanup.close()); }
+  /* Browser keys expire on every shared server; only a hosted try-out also deletes idle guests. */
+  if (config.guestPerBrowser || !config.localSingleUser) { const cleanup = startCleanup(pool, config.storageRoot, !!config.guestPerBrowser); app.addHook("onClose", async () => cleanup.close()); }
   await threadRoutes(app,pool);
   /* The opt-in performance view (LATER-2988): runs' measured peaks and each worker's live numbers. */
   await usageRoutes(app,pool,id=>catalogue.find(b=>b.manifest.id===id)?.manifest.title);const usageSampler=startUsageSampler(pool);app.addHook("onClose",async()=>usageSampler.close());
