@@ -24,7 +24,9 @@ export const PART_INSTRUCTION = [
   "Name exactly what lies under the blue tint in one to three plain English words, and name the object it belongs to.",
   "Look only at the tinted area and ignore whatever is around it or behind it. A garment someone wears is that garment, and its object is the person's outfit.",
   "Then describe the light on that area in at most twelve words: where it comes from, how soft it is, the shadows it casts.",
-  'Answer with JSON alone, in this form: {"part":"<what is tinted>","object":"<what it belongs to>","light":"<the light on it>"}.',
+  /* The pieces the edit must keep: named in its words, so the material stays on the chosen part. */
+  "Then list every other piece of that same object that is NOT tinted, above, below, inside and behind the tinted area, smallest pieces too (for example the collar, neck, rim, cuff, zip, sole, strap), each with its colour and material in at most five words. Look closely at what sits directly on top of the tinted area.",
+  'Answer with JSON alone, in this form: {"part":"<what is tinted>","object":"<what it belongs to>","light":"<the light on it>","next_to":["<colour material name>"]}.',
 ].join("\n");
 /** The whole object was chosen (the Apply bar's Whole): naming one part of it sent "handle" and only the handle changed. */
 export const WHOLE_INSTRUCTION = [
@@ -48,18 +50,31 @@ const lightOf = (value: unknown) => {
   const text = typeof value === "string" ? value.replace(/[^A-Za-z0-9 ,.\-]/g, " ").replace(/\s+/g, " ").trim().replace(/\.$/, "") : "";
   return text.length >= 6 && text.split(" ").length <= 16 ? text.charAt(0).toLowerCase() + text.slice(1) : undefined;
 };
-export function partFromAnswer(answer: string): {part: string; object?: string; light?: string} | undefined {
-  let part = "", object = "", light: string | undefined, answered = false;
+export function partFromAnswer(answer: string): {part: string; object?: string; light?: string; next_to?: string[]} | undefined {
+  let part = "", object = "", light: string | undefined, answered = false, nextTo: string[] = [];
   /* The instruction's form has placeholders in angle brackets: one copied back is no name. */
   const named = (value: unknown) => typeof value === "string" && /[<>]/.test(value) ? "" : value;
   const json = answer.match(/\{[\s\S]*\}/)?.[0];
   try {
     const parsed = json ? JSON.parse(json) : undefined;
-    if (parsed && typeof parsed === "object") { answered = true; part = clean(named(parsed.part)); object = clean(named(parsed.object)); light = lightOf(named(parsed.light)); }
-  } catch { /* fall back to the first line */ }
+    if (parsed && typeof parsed === "object") { answered = true; part = clean(named(parsed.part)); object = clean(named(parsed.object)); light = lightOf(named(parsed.light)); nextTo = piecesOf(parsed.next_to); }
+  } catch { /* broken JSON: read below */ }
+  /* A long list can be cut off at the token limit: the names before it still stand, the list is left out. */
+  if (!answered && answer.trim().startsWith("{")) {
+    const field = (name: string) => named(answer.match(new RegExp(`"${name}"\\s*:\\s*"([^"]*)"`))?.[1]);
+    answered = true; part = clean(field("part")); object = clean(field("object")); light = lightOf(field("light"));
+  }
   if (!part && !answered) part = clean(named(answer.split(/\r?\n/).map(line => line.trim()).find(Boolean)?.replace(/^.*?:\s*/, "")));
   if (!short(part)) return undefined;
-  return {part, ...(short(object) && object !== part ? {object} : {}), ...(light ? {light} : {})};
+  const keep = nextTo.filter(piece => piece !== part && piece !== object);
+  return {part, ...(short(object) && object !== part ? {object} : {}), ...(light ? {light} : {}), ...(keep.length ? {next_to: keep} : {})};
+}
+/** The other pieces of the object as short names, at most eight; anything else in the list is left out. */
+function piecesOf(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const pieces = value.map(piece => typeof piece === "string" && !/[<>]/.test(piece) ? clean(piece).replace(/^the /, "") : "")
+    .filter(piece => piece.length >= 2 && piece.length <= 60 && piece.split(" ").length <= 7);
+  return [...new Set(pieces)].slice(0, 8);
 }
 /** A material's few words, or undefined when the answer is not a short phrase. */
 export function materialFromAnswer(answer: string): string | undefined {
@@ -422,10 +437,10 @@ export async function picturePartsRoutes(app: FastifyInstance, pool: Pool, store
       return read && worker ? askPicture(worker, read, instruction, parse, `${workspaceId}|${worker.origin}|${kind}|${read.sha256}`, tokens) : undefined;
     };
     const [named, material] = await Promise.all([
-      ask(body.partAssetId, body.whole ? "whole" : "part", body.whole ? WHOLE_INSTRUCTION : PART_INSTRUCTION, text => {const found = partFromAnswer(text); return found && JSON.stringify(found);}, 60),
+      ask(body.partAssetId, body.whole ? "whole" : "part", body.whole ? WHOLE_INSTRUCTION : PART_INSTRUCTION, text => {const found = partFromAnswer(text); return found && JSON.stringify(found);}, body.whole ? 60 : 160),
       ask(body.materialAssetId, "material", MATERIAL_INSTRUCTION, materialFromAnswer, 40),
     ]);
-    const part = named ? JSON.parse(named) as {part: string; object?: string; light?: string} : undefined;
-    return {part: part?.part, object: part?.object, light: part?.light, material, source: worker ? "local" : "none"};
+    const part = named ? JSON.parse(named) as {part: string; object?: string; light?: string; next_to?: string[]} : undefined;
+    return {part: part?.part, object: part?.object, light: part?.light, next_to: part?.next_to, material, source: worker ? "local" : "none"};
   });
 }

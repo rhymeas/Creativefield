@@ -35,6 +35,6 @@ export function EngineControls({call, workspaceId}: {call: Call; workspaceId: st
       {view.working && <StatusText tone="active">{view.working}</StatusText>}
     </Toolbar>
     {problem && !view.working && <Notice priority={50} title={problem.title} details={problem.details}
-      actions={problem.retry && <Button variant="secondary" disabled={busy} onClick={problem.retry === "back" ? back : update}>Try again</Button>}>{problem.text}</Notice>}
+      actions={problem.retry && <Button data-once variant="secondary" disabled={busy} onClick={problem.retry === "back" ? back : update}>Try again</Button>}>{problem.text}</Notice>}
   </Block>;
 }

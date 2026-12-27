@@ -29,6 +29,8 @@ export function JobQueueMenu({items,total=items.length,loading=false,error=false
   const [cancelling,setCancelling]=useState<Record<string,boolean>>({}),[cancelError,setCancelError]=useState("");
   const cancel=async(itemId:string)=>{if(!onCancel||cancelling[itemId])return;setCancelError("");setCancelling(old=>({...old,[itemId]:true}));
     try{await onCancel(itemId);}catch(cause){setCancelling(old=>{const next={...old};delete next[itemId];return next;});setCancelError((cause as Error).message||"The job could not be cancelled.");}};
+  /* A row that left takes its "Cancelling…" with it: a later row of the same name can be stopped again. */
+  useEffect(()=>{setCancelling(old=>{const ids=Object.keys(old),kept=ids.filter(itemId=>items.some(item=>item.id===itemId));return kept.length===ids.length?old:Object.fromEntries(kept.map(itemId=>[itemId,true]));});},[items]);
   const [offset,setOffset]=useState(0);
   const close=(restore=false)=>{setOpen(false);if(restore)trigger.current?.focus();};
   useLayoutEffect(()=>{

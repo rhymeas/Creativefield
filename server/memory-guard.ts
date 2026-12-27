@@ -1,5 +1,7 @@
 import {readFileSync} from "node:fs";
 import path from "node:path";
+import os from "node:os";
+import {keepFreeShare} from "../src/capabilities/hardware";
 import type {CommitState} from "./commit-charge";
 export {commitState} from "./commit-charge";
 import {commitBook} from "./commit-need";
@@ -15,6 +17,10 @@ export function minFreeRamShare(raw: string | undefined = process.env.COMFYFIELD
   return raw !== undefined && raw.trim() !== "" && Number.isFinite(value) && value >= 0.02 && value <= 0.95 ? value : 0.15;
 }
 export const MIN_FREE_RAM_SHARE = minFreeRamShare();
+/** True while this computer has less free memory than it must keep (4 GB, see keepFreeShare): idle workers unload at once. */
+export function ramBelowFloor(free = os.freemem(), total = os.totalmem()): boolean {
+  return total > 0 && free / total < keepFreeShare(total, 0);
+}
 /** How long a worker may sit idle before its models are unloaded. An operator can keep models
     warm for a recording session with COMFYFIELD_IDLE_UNLOAD_MINUTES (1–1440); anything else
     falls back to five minutes. */
@@ -63,18 +69,22 @@ export type WorkerKind = "local" | "cloud";
 
 /** Free share of system RAM (0..1), or null when the worker does not report it (then the gate stays open). */
 export async function freeRamShare(call: Call, kind: WorkerKind = "local"): Promise<number | null> {
+  const ram = await freeRam(call, kind);
+  return ram && ram.free / ram.total;
+}
+async function freeRam(call: Call, kind: WorkerKind): Promise<{total: number; free: number} | null> {
   if (kind === "cloud") return null;
   const res = await call("/system_stats");
   if (!res.ok) return null;
   const sys = ((await res.json()) as any)?.system;
   const total = Number(sys?.ram_total), free = Number(sys?.ram_free);
-  return total > 0 && Number.isFinite(free) ? free / total : null;
+  return total > 0 && Number.isFinite(free) ? {total, free} : null;
 }
 
 /** What the wait is about, in numbers a person can act on: "5.9 of 64 GB free, needs 9.6 GB". */
 export function memoryWaitNote(total: number, free: number, min = MIN_FREE_RAM_SHARE): string {
   const gb = (bytes: number) => (bytes / 1e9).toFixed(1);
-  return `${gb(free)} of ${Math.round(total / 1e9)} GB free, needs ${gb(total * min)} GB`;
+  return `${gb(free)} of ${Math.round(total / 1e9)} GB free, needs ${gb(total * keepFreeShare(total, min))} GB`;
 }
 export async function ramNote(call: Call, kind: WorkerKind = "local", min = MIN_FREE_RAM_SHARE, commit?: CommitRead): Promise<string | undefined> {
   if (kind === "cloud") return undefined;
@@ -92,7 +102,7 @@ export async function ramNote(call: Call, kind: WorkerKind = "local", min = MIN_
 export async function hasRoomToStart(call: Call, min = MIN_FREE_RAM_SHARE, kind: WorkerKind = "local", commit?: CommitRead): Promise<boolean> {
   try {
     if (kind !== "cloud" && commit && commitLow(await commit().catch(() => null))) return false;
-    const share = await freeRamShare(call, kind); return share === null || share > min;
+    const ram = await freeRam(call, kind); return ram === null || ram.free / ram.total > keepFreeShare(ram.total, min);
   }
   catch { return true; /* an unreachable worker is handled by submit itself */ }
 }
@@ -124,7 +134,7 @@ export class IdleUnloader {
   private unloaded = new Map<string, number>();
   constructor(private readonly idleMs = IDLE_UNLOAD_MS, private readonly now = () => Date.now(), private readonly keepWarm = keepWarmWorkers(), private readonly warmMinFree = keepWarmMinFree()) {}
   /** `hasOwnRuns` is true while ComfyField itself still has an unfinished run on this worker. `pressure` (commit nearly
-      used up on this computer) unloads an idle worker at once instead of after the idle window, and says so in the log.
+      used up on this computer, or less than 4 GB of its memory free) unloads an idle worker at once instead of after the idle window, and says so in the log.
       Under pressure an idle worker is freed again once a minute even after an earlier unload: a job sent to it by
       another program between two checks refills it unseen (2026-12-04: 25 GB held while an H3 load failed,). */
   async check(workerId: string, call: Call, hasOwnRuns: boolean, kind: WorkerKind = "local", pressure = false): Promise<"busy" | "idle" | "unloaded"> {
@@ -139,7 +149,7 @@ export class IdleUnloader {
     const res = await call("/free", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ unload_models: true, free_memory: true }) });
     if (!res.ok) return "idle";
     this.unloaded.set(workerId, t);commitBook.unloaded(workerId);
-    if (pressure && (t - since < this.idleMs || freedAt !== undefined)) console.log(`[memory] Windows commit nearly used up: unloaded idle worker ${workerId} now instead of after the idle window`);
+    if (pressure && (t - since < this.idleMs || freedAt !== undefined)) console.log(`[memory] memory nearly used up: unloaded idle worker ${workerId} now instead of after the idle window`);
     return "unloaded";
   }
 }

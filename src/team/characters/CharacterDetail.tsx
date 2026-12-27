@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from "react";
 import {Block,Button,Collapsible,DataRow,Meta,Notice,PanelSection,SectionHeader,Skeleton,Thumb,ThumbGrid,Toolbar} from "../../ds";
 import {assetUrl,workspacePath,type Asset,type Call,type CharacterRecord,type Workspace} from "../api";
 import {characterPath,characterUsageCaption} from "./state";
+import {plainProblem} from "../problems";
 
 type AssetState={asset:Asset|null;loaded:boolean};
 
@@ -39,8 +40,8 @@ export function CharacterDetail({record,loading,workspace,call,onRemove,onMakeSc
       {onMakeScenes&&<Button variant="primary" onClick={()=>onMakeScenes(record.id)}>Make scenes</Button>}
       {onRemove&&<Button variant="secondary" disabled={removing} onClick={()=>void remove()}>{removing?"Removing…":"Remove from cast"}</Button>}
     </Toolbar>
-    {removeError&&<Notice inline priority={60} title="Could not remove the character">{removeError}</Notice>}
-    {imageError&&<Notice inline priority={60} title="Could not open image creation">{imageError}</Notice>}
+    {removeError&&<Notice inline priority={60} title="The character was not removed" details={removeError} actions={<Button variant="secondary" disabled={removing} onClick={()=>void remove()}>Try again</Button>}>{plainProblem(removeError).text}</Notice>}
+    {imageError&&<Notice inline priority={60} title="Image creation did not open" details={imageError}>{plainProblem(imageError).text}</Notice>}
     <PanelSection label="Reference images" meta={<span title="A character's references are fixed when it is created and cannot be changed."><Meta parts={["Locked",String(count)]}/></span>}>
       <ThumbGrid label="Reference images">
         {record.referencePack.references.map(reference=>{const state=assets[reference.assetId],asset=state?.asset,name=asset?.name??`Reference ${reference.ordinal+1}`;return <Thumb key={reference.assetId} src={state?.loaded&&asset?assetUrl(workspace.id,reference.assetId):undefined} label={name} info={<><span>{name}</span><Meta>{asset?asset.project_id===null?"Shared image":"Project image":state?.loaded?"Unavailable":""}</Meta></>}/>;})}

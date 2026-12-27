@@ -1,5 +1,5 @@
 import {ArrowLeft} from "lucide-react";
-import {LinkButton,ShimmerText,SiteArticle,SiteSection} from "../ds";
+import {LinkButton,ShimmerText,SiteSection} from "../ds";
 import {lazy, Suspense} from "react";
 import ENTRIES from "virtual:journal-index";
 import {splitTitle,topicById,type BlogEntry} from "./journal/topics";
@@ -9,7 +9,8 @@ import {BLOG_HASH,Entries,journalHref} from "./Blog";
    the look is SiteArticle from the design system (rule 79). */
 
 const ArticleBody = lazy(async () => {
-  const {journalPost} = await import("./journal");
+  /* The article's parts and words load when an article is opened, not with the home page. */
+  const [{journalPost}, {SiteArticle}] = await Promise.all([import("./journal"), import("../ds/SiteArticle")]);
   return {default: function Body({entry}: {entry: BlogEntry}) {
     const post = journalPost(entry.slug);
     if(!post)return null;
@@ -20,7 +21,7 @@ const ArticleBody = lazy(async () => {
     return <>
       <SiteArticle kind={[...new Set([topicById(entry.topic)!.title,entry.label])].join(" · ")} date={`${post.date} · ${entry.time}`} title={splitTitle(post.title).title} lead={post.lead} state={post.state} blocks={post.blocks}
         back={<LinkButton variant="ghost" href={BLOG_HASH}><ArrowLeft size={14}/>Blog</LinkButton>}/>
-      <SiteSection title="More from the blog">
+      <SiteSection title="Read next.">
         <Entries entries={others.slice(0,3)} layout="stories"/>
       </SiteSection>
     </>;

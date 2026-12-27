@@ -6,10 +6,11 @@ import {assetUrl,request,uploadAsset} from "../../team/api";
  */
 import {useState} from "react";
 import {ArrowRight, Sparkles} from "lucide-react";
-import {Button, ClampText, Dialog, Meta, Notice} from "../../ds";
+import {Button, ClampText, Dialog, Meta} from "../../ds";
 import type {Shot} from "../score/schema";
 import type {FilmStudioSession} from "../session";
 import {downloadBlob} from "../download";
+import {filmProblem, FilmProblemNotice, type FilmProblem} from "../FilmProblem";
 import {uploadBlockoutClip} from "./handoff";
 import {createShotRenderer, renderShotClipFrames} from "./shot-capture";
 import {useRecreateMedia} from "../../team/recreate";
@@ -23,13 +24,14 @@ const shotNumber = (value: number) => `#${String(value).padStart(2, "0")}`;
 
 export function ShotActionsDialog({session, shot, still, onClose}: {session: FilmStudioSession; shot: Shot; still?: string; onClose: () => void}) {
   const [busy, setBusy] = useState("");
-  const [error, setError] = useState("");
+  const [problem, setProblem] = useState<FilmProblem | null>(null);
   const camera = shot.camera;
   const recreateMedia = useRecreateMedia();
 
   /** Render the shot's middle frame in the studio look and open MiniMax H3 Image edit with it and Squarehead. */
   const studioLook = async () => {
     try {
+      setProblem(null);
       setBusy("Rendering the shot still");
       const shotIndex = session.score.shots.findIndex((entry) => entry.id === shot.id);
       const set = session.analysisGeometries.find((geometry) => geometry.shotIndex === shotIndex)?.set;
@@ -43,7 +45,7 @@ export function ShotActionsDialog({session, shot, still, onClose}: {session: Fil
       // The page policy blocks fetch() of data: and blob: URLs, so the still is uploaded here and handed on by its
       // asset address, which the tool takes as a file already in the project.
       const workspace = session.workspace, project = session.project;
-      if (!workspace || !project) throw new Error("Choose a project before rendering the studio look.");
+      if (!workspace || !project) throw new Error("Choose a project first.");
       const bytes = Uint8Array.from(atob(png.split(",")[1] ?? ""), (character) => character.charCodeAt(0));
       const name = `${session.score.id}-shot-${String(shot.shotNumber).padStart(2, "0")}-studio.png`;
       const asset = await uploadAsset(request,workspace.id,project.id,new File([bytes],name,{type:"image/png"}));
@@ -56,12 +58,12 @@ export function ShotActionsDialog({session, shot, still, onClose}: {session: Fil
         },
         controls: {prompt: STUDIO_LOOK_PROMPT, aspect_ratio: "Same as Picture 1", megapixels: 4},
       });
-      if (!open) throw new Error("MiniMax H3 Image edit is not set up on this computer. Open Models to add it.");
+      if (!open) throw new Error("MiniMax H3 Image is not on this computer yet. Add it under Models.");
       setBusy("Opening MiniMax H3 Image");
       await open();
       onClose();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "The studio look could not be opened.");
+      setProblem(filmProblem("The studio look was not opened", reason, () => void studioLook()));
     } finally {
       setBusy("");
     }
@@ -78,7 +80,7 @@ export function ShotActionsDialog({session, shot, still, onClose}: {session: Fil
   /** Render the shot at exact frame times and let the server encode it to an MP4 asset. */
   const renderClip = async (): Promise<{assetId: string; name: string}> => {
     const workspace = session.workspace;
-    if (!workspace) throw new Error("Choose a workspace before exporting a shot.");
+    if (!workspace) throw new Error("Choose a project first.");
     setBusy("Rendering the shot at 24 fps");
     // The handoff look plus this shot's rebuilt set: the clip a video model reads must show the place
     // and make camera travel visible, not the studio's dark diorama with its marks.
@@ -93,6 +95,7 @@ export function ShotActionsDialog({session, shot, still, onClose}: {session: Fil
 
   const makeReal = async () => {
     if (!session.sendToVideo) return;
+    setProblem(null);
     try {
       const {assetId} = await renderClip();
       setBusy("Preparing the video input");
@@ -100,7 +103,7 @@ export function ShotActionsDialog({session, shot, still, onClose}: {session: Fil
       session.sendToVideo(assetId, {prompt: compileShotDirection(shotBrief(session.score, shot, {sound: true})), aspectRatio: session.score.aspectRatio});
       onClose();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "The clip could not be handed over.");
+      setProblem(filmProblem("The clip was not handed over", reason, () => void makeReal()));
     } finally {
       setBusy("");
     }
@@ -109,17 +112,18 @@ export function ShotActionsDialog({session, shot, still, onClose}: {session: Fil
   const downloadClip = async () => {
     const workspace = session.workspace;
     if (!workspace) {
-      setError("Choose a workspace before exporting a shot.");
+      setProblem(filmProblem("The clip was not downloaded", "Choose a project first."));
       return;
     }
+    setProblem(null);
     try {
       const {assetId, name} = await renderClip();
       setBusy("Downloading the clip");
       const response = await fetch(`/api/v1/workspaces/${encodeURIComponent(workspace.id)}/assets/${encodeURIComponent(assetId)}/content`, {credentials: "same-origin"});
-      if (!response.ok) throw new Error(`The encoded clip could not be downloaded (${response.status}).`);
+      if (!response.ok) throw new Error(`Request failed (${response.status})`);
       downloadBlob(await response.blob(), name);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "The clip could not be exported.");
+      setProblem(filmProblem("The clip was not downloaded", reason, () => void downloadClip()));
     } finally {
       setBusy("");
     }
@@ -165,7 +169,7 @@ export function ShotActionsDialog({session, shot, still, onClose}: {session: Fil
           <Meta>No Grey-block-to-video workflow is ready on this computer. Download the 24 fps MP4 here, or set up the H3 previs workflow in Models to render a shot from it.</Meta>
         )}
         {busy ? <Meta>{busy}…</Meta> : null}
-        {error ? <Notice priority={20} title="The shot could not be handed over" details={error}>Nothing else was changed.</Notice> : null}
+        <FilmProblemNotice problem={problem} />
       </div>
     </Dialog>
   );

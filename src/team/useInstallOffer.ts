@@ -3,7 +3,7 @@
 import {useEffect, useRef, useState} from "react";
 import type {ModelTerms} from "../capabilities/model-terms";
 import {workspacePath, type Call} from "./api";
-import {installStatus} from "./install-words";
+import {afterCurrent, WAITING_WORDS, waitingEntry, waitingLine} from "./install-words";
 import type {InstallJob} from "./InstallNotice";
 import {downloadLine} from "./InstallProgress";
 
@@ -12,15 +12,16 @@ export type InstallPlanView = {bytes: number; files: number; manual: string[]; t
   coming?: {files: number; bytes: number; now: boolean}};
 
 /** `line`: a download covers this tool, so it shows that and no Install. `offer`: what Install would still fetch. */
-export function installOffer(plan: InstallPlanView | undefined, job: InstallJob | undefined, capabilityId: string): {line?: string; offer?: {bytes: number; files: number; manual: number}} {
+export function installOffer(plan: InstallPlanView | undefined, job: InstallJob | undefined, capabilityId: string, workerId?: string): {line?: string; /** The line is this tool's own waiting install, which can be removed. */ waiting?: boolean; /** The ComfyUI that waiting install is for. */ waitingOn?: string; offer?: {bytes: number; files: number; manual: number}} {
   const own = job?.capabilityId === capabilityId ? downloadLine(job) : undefined;
   if (own) return {line: own};
+  const waits = waitingLine(job, capabilityId);
+  if (waits) return {line: waits, waiting: true, waitingOn: waitingEntry(job, capabilityId, workerId)?.workerId};
   if (!plan?.files) return {};
   const coming = plan.coming ?? {files: 0, bytes: 0, now: false};
   if (coming.files >= plan.files && !plan.manual.length) {
     if (coming.now) return {line: downloadLine(job) ?? "Downloading what this tool needs"};
-    const running = installStatus(job);
-    return {line: ["The first setup downloads what this tool needs next", running?.line].filter(Boolean).join(" · ")};
+    return {line: afterCurrent(WAITING_WORDS, job)};
   }
   return {offer: {bytes: plan.bytes - coming.bytes, files: plan.files - coming.files, manual: plan.manual.length}};
 }
@@ -50,7 +51,7 @@ export function useInstallOffer({call, workspaceId, workerId, capabilityId, need
       () => waiting.current, plan => setFound({key, plan}));
   }, [workerId, capabilityId, needsFiles, missing, job?.capabilityId, job?.state]);
   const plan = needsFiles && found?.key === key ? found.plan : undefined;
-  const shown = installOffer(plan, job, capabilityId);
+  const shown = installOffer(plan, job, capabilityId, workerId);
   waiting.current = !!shown.line;
   return {terms: plan?.terms, ...shown};
 }

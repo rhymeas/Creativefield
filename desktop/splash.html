@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src file:" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src file:; img-src file:" />
 <title>CreativeField</title>
 <!-- The start screen of the desktop app, shown before the app itself can answer. It is outside the
      bundle, so it repeats the few design-system values it needs (src/ds/tokens.css): page surface,
@@ -12,7 +12,7 @@
   @font-face { font-family: Inter; font-weight: 700; src: url("../node_modules/@fontsource/inter/files/inter-latin-700-normal.woff2") format("woff2"); }
   html, body { height: 100%; margin: 0; background: transparent; color: #f7f7f8; font-family: Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; user-select: none; -webkit-app-region: drag; }
   main { position: relative; border-radius: 12px; background: #0f1113; border: 1px solid rgba(255, 255, 255, 0.12); height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; box-sizing: border-box; text-align: center; }
-  .name { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; color: #fdd100; }
+  .name { display: block; width: 208px; height: auto; }
   .line { font-size: 13px; color: rgba(255, 255, 255, 0.42); max-width: 460px; line-height: 1.5; }
   .line.problem { color: #f7f7f8; }
   .shimmer { background: linear-gradient(90deg, rgba(255,255,255,.42) 30%, #f7f7f8 50%, rgba(255,255,255,.42) 70%); background-size: 200% 100%; -webkit-background-clip: text; color: transparent; animation: shimmer 2.4s linear infinite; }
@@ -35,7 +35,7 @@
 <body>
 <main>
   <button class="close" id="close" aria-label="Close" title="Close">&#x2715;</button>
-  <div class="name" id="name">CreativeField</div>
+  <img class="name" id="name" src="../src/assets/creativefield-wordmark.svg" alt="CreativeField" />
   <div class="badge" id="badge" aria-hidden="true" hidden>!</div>
   <h1 id="title" hidden>CreativeField stopped</h1>
   <div class="line shimmer" id="starting">Getting your studio ready</div>

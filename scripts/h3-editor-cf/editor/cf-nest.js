@@ -14,6 +14,7 @@
 //
 // Tab states: Sequence (main track) <-> one nest open (click a tab, double-click a nest, Escape-free: click Sequence).
 
+import * as problem from "./cf-problem.js";
 import { startDrag } from "./cf-util.js";
 
 const rateOf = (item) => item.speed || 1;
@@ -346,7 +347,7 @@ export function menu(item, act) {
 function nestThese(ids) {
   t().checkpoint();
   const made = makeNest(S().project, ids, len, t().uid);
-  if (typeof made === "string") return t().toast(made);
+  if (typeof made === "string") return problem.needs("The clips were not nested", made);
   timeline.selected(null);
   S().item = null;
   t().save();

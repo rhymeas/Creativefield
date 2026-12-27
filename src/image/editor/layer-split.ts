@@ -13,6 +13,7 @@ import {imageSignature} from "./region-tools";
 import {keepSourceAlpha} from "./matting";
 import type {AiMode} from "./ai";
 import type {InpaintRoute} from "./ImageEditor";
+import type {useEditorProblems} from "./use-editor-problems";
 import {layerRunner,usesWordSearch} from "../layer-blocks";
 import {conceptAsker} from "../concepts-client";
 import {quickEditor} from "../quick-edit-client";
@@ -32,14 +33,19 @@ export type LayerSplitDeps={
   uploadPng:(canvas:HTMLCanvasElement,kind:"image"|"mask",name:string)=>Promise<Asset>;
   runAndWait:(route:InpaintRoute,inputs:Record<string,string>,extra:Record<string,unknown>)=>Promise<Run|null>;
   setAiBusy:(mode:AiMode|null)=>void;clearOverlay:()=>void;setHist:Dispatch<SetStateAction<History|null>>;
-  clearThumbs:()=>void;refreshBitmaps:()=>void;toast:(text:string)=>void;
+  clearThumbs:()=>void;refreshBitmaps:()=>void;
+  /** Success only; a failure goes to `problems`. */toast:(text:string)=>void;problems:Pick<ReturnType<typeof useEditorProblems>,"fail"|"need"|"clear">;
 };
 
 export function useLayerSplitActions(deps:LayerSplitDeps){
-  const {liveDoc,alive,workspaceId,matte,uploadPng,runAndWait,toast}=deps;
+  const {liveDoc,alive,workspaceId,matte,uploadPng,runAndWait,toast,problems}=deps;
+  /* Try again runs with the state of the latest render. */
+  const latest=useRef({cutOutSubject,decomposeLayers});
   const watchCovered=useUncoverCompletion(deps);
   const finished=async(route:InpaintRoute,inputs:Record<string,string>,extra:Record<string,unknown>={})=>{
     const done=await runAndWait(route,inputs,extra);
+    /* Cancelled by the person: said as such, so no card. */
+    if(done?.state==="canceled")throw new Error("Cancelled");
     return !done||!alive.current||done.state!=="succeeded"?null:done.output_ids[0]??null;
   };
   /** Put the new layers in as one undo step, unless the picture changed while the model ran. */
@@ -56,8 +62,8 @@ export function useLayerSplitActions(deps:LayerSplitDeps){
     const {doc,layer}=deps;
     if(!doc||!layer||layer.kind==="adjust"||!matte||deps.locked)return;
     const snapshot=doc,signature=imageSignature(snapshot),source=layerCanvas(snapshot,layer);
-    if(!source){toast("The selected layer is not loaded yet.");return;}
-    deps.setAiBusy("modify");
+    if(!source){problems.need("The subject was not cut out","The selected layer is still loading. Try again in a moment.");return;}
+    problems.clear();deps.setAiBusy("modify");
     try{
       const uploaded=await uploadPng(source,"image",`cutout-source-${Date.now()}.png`);
       const out=await finished(matte,{source_image:uploaded.id});
@@ -71,8 +77,8 @@ export function useLayerSplitActions(deps:LayerSplitDeps){
       if(!kept)throw new Error("No subject was found on this layer.");
       context.putImageData(pixels,0,0);
       const landed=land(signature,live=>updateLayer(addAiResultLayer(live,stored("cutout",result),`${layer.name} cut-out`),layer.id,{visible:false}));
-      toast(landed?"Subject cut out as its own layer. The original layer is hidden.":"The image changed while cutting out. Please run again.");
-    }catch(error){toast((error as Error).message);}
+      if(landed)toast("Subject cut out as its own layer. The original layer is hidden.");else changed("The subject was not cut out",()=>latest.current.cutOutSubject());
+    }catch(error){problems.fail("The subject was not cut out",error,{retry:()=>latest.current.cutOutSubject()});}
     finally{if(alive.current){deps.setAiBusy(null);deps.clearOverlay();}}
   }
 
@@ -107,7 +113,7 @@ export function useLayerSplitActions(deps:LayerSplitDeps){
     const runner=models();
     if(!runner)return;
     const snapshot=doc,signature=imageSignature(snapshot);
-    prepareDecompose();
+    problems.clear();prepareDecompose();
     const early=ahead.current?.signature===signature?ahead.current:undefined;
     deps.setAiBusy("modify");
     try{
@@ -127,7 +133,7 @@ export function useLayerSplitActions(deps:LayerSplitDeps){
         const covered=one.layer==="text"?textKey:objectKeys[one.layer];
         return covered?[{covered,front:one.front.map(index=>objectKeys[index]),complete:one.complete}]:[];
       }));
-      toast(!landed?"The image changed while decomposing. Please run again.":`Decomposed into Clean plate, ${out.names.join(", ")}${out.text?" and Text":""}`);
+      if(landed)toast(`Decomposed into Clean plate, ${out.names.join(", ")}${out.text?" and Text":""}`);else changed("The picture was not split into layers",()=>latest.current.decomposeLayers());
       /* The layers came back with the fast fill: the redrawn background follows by itself, as one more undo step,
          while that Clean plate layer is still there. */
       if(landed&&out.improvedPlate)void out.improvedPlate.then(better=>{
@@ -138,8 +144,10 @@ export function useLayerSplitActions(deps:LayerSplitDeps){
         deps.clearThumbs();deps.setHist(h=>h&&h.present.layers.some(layer=>layer.id===plate.id)?commit(h,updateLayer(h.present,plate.id,{src:key})):h);deps.refreshBitmaps();
         toast("Clean plate redrawn.");
       });
-    }catch(error){toast((error as Error).message);}
+    }catch(error){ahead.current=null;problems.fail("The picture was not split into layers",error,{retry:()=>latest.current.decomposeLayers()});}
     finally{if(alive.current){deps.setAiBusy(null);deps.clearOverlay();}}
   }
+  function changed(title:string,run:()=>unknown){problems.need(title,"The picture changed while this was running.",{action:{label:"Try again",run}});}
+  latest.current={cutOutSubject,decomposeLayers};
   return {cutOutSubject,decomposeLayers,prepareDecompose};
 }

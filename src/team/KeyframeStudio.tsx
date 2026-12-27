@@ -1,6 +1,10 @@
+import {FieldNote} from '../ds/field-note';
+import {ProblemCard} from '../ds/problem-card';
+import {useActionProblem,useLatest} from './action-problem';
+import {plainProblem} from './problems';
 import {Info} from 'lucide-react';
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {Dialog,GenerateButton,IconButton,InlineSelect,LabeledRow,MediaPickerDialog,Meta,Notice,Panel,PromptField,UploadSlot} from '../ds';
+import {Button,Dialog,GenerateButton,IconButton,InlineSelect,LabeledRow,MediaPickerDialog,Meta,Panel,PromptField,UploadSlot} from '../ds';
 import type {CapabilityManifestV2} from '../capabilities/types';
 import {routeTask} from '../capabilities/tasks';
 import {ApiError,assetUrl,composerAssets,mergeAssets,uploadAsset,workspacePath,type Asset,type AssetPage,type Call,type Project,type User,type Worker,type Workspace} from './api';
@@ -19,7 +23,7 @@ import {acceptsMediaType,readExampleFile} from '../ds/example-media';
 import {resolveImageReference} from '../image/image-reference';
 import {insertReferenceMention} from './prompt-reference';
 import {routerModelsFor,type RouterModel} from '../capabilities/router-models';
-import {routerSegmentRuns} from './keyframe-router';
+import {routerSegmentRuns,sendSegmentRuns,takenClips,type ClipSends} from './keyframe-router';
 import {TeamChoice} from './TeamChoice';
 import {modelChoice} from "./model-option";
 import {modelName} from "../capabilities/model-names";
@@ -42,8 +46,11 @@ export function KeyframeStudio({workspace,project,user,catalogue,workers,call,au
   if(!incoming?.inputs.start_image)return saved;
   return {...saved,modelId:saved?.modelId??'',frames:[{assetId:incoming.inputs.start_image,frame:0},{assetId:incoming.inputs.end_image??'',frame:32}],prompts:[incoming.prompt]};
  });
- const [modelId,setModelId]=useState(initialDraft?.modelId??''),[frames,setFrames]=useState<Keyframe[]>(initialDraft?.frames??[{assetId:'',frame:0},{assetId:'',frame:32}]),[prompts,setPrompts]=useState<string[]>(initialDraft?.prompts??['']),[assets,setAssets]=useState<Asset[]>([]),[picker,setPicker]=useState<number|null>(null),[busy,setBusy]=useState(''),[error,setError]=useState(''),[board,setBoard]=useState<Board|null>(()=>{try{return JSON.parse(localStorage.getItem(storageKey)??'null');}catch{return null;}}),[pending,setPending]=useState<Pending|null>(()=>{try{return JSON.parse(sessionStorage.getItem(`${storageKey}:pending`)??'null');}catch{return null;}}),[version,setVersion]=useState(0);
+ const [modelId,setModelId]=useState(initialDraft?.modelId??''),[frames,setFrames]=useState<Keyframe[]>(initialDraft?.frames??[{assetId:'',frame:0},{assetId:'',frame:32}]),[prompts,setPrompts]=useState<string[]>(initialDraft?.prompts??['']),[assets,setAssets]=useState<Asset[]>([]),[picker,setPicker]=useState<number|null>(null),[busy,setBusy]=useState(''),[board,setBoard]=useState<Board|null>(()=>{try{return JSON.parse(localStorage.getItem(storageKey)??'null');}catch{return null;}}),[pending,setPending]=useState<Pending|null>(()=>{try{return JSON.parse(sessionStorage.getItem(`${storageKey}:pending`)??'null');}catch{return null;}}),[version,setVersion]=useState(0);
  const [creationUncertain,setCreationUncertain]=useState(false),gate=useRef(false);
+ /* A picture or timing that was not taken is said under the keyframes; a render that did not start, above Animate. */
+ const {problem:trouble,fail,clear,card}=useActionProblem(),[reread,setReread]=useState(0),generateAgain=useLatest(generate);
+ const setError=(raw:string)=>raw?fail('The keyframe was not changed',raw,undefined,'frames'):clear();
  const selectionEpoch=useRef<Record<number,number>>({});
  const invalidateSelections=()=>{for(const index of Object.keys(selectionEpoch.current))selectionEpoch.current[Number(index)]++;};
  useEffect(()=>()=>invalidateSelections(),[workspace.id,project.id,modelId]);
@@ -63,7 +70,7 @@ export function KeyframeStudio({workspace,project,user,catalogue,workers,call,au
  const readyWorker=model?workers.find(w=>workerReadiness(model,w).state==='ready'):undefined;
  useEffect(()=>{try{if(board)localStorage.setItem(storageKey,JSON.stringify(board));}catch{}},[storageKey,board]);
  useEffect(()=>{try{localStorage.setItem(`${storageKey}:draft`,JSON.stringify({modelId:model?.id??modelId,frames,prompts,fps,orientation,turbo,steps:chosenSteps,sound}));}catch{}},[storageKey,modelId,model?.id,fps,frames,prompts,orientation,turbo,chosenSteps,sound]);
- useEffect(()=>{let current=true;if(authorized)void composerAssets(call,workspace.id,project.id,[]).then(page=>{if(current){setAssets(page.items);setAssetCursor(page.nextCursor);}}).catch(e=>{if(current)setError((e as Error).message);});return()=>{current=false;};},[authorized,call,workspace.id,project.id]);
+ useEffect(()=>{let current=true;if(authorized)void composerAssets(call,workspace.id,project.id,[]).then(page=>{if(current){setAssets(page.items);setAssetCursor(page.nextCursor);}}).catch(e=>{if(current)fail('Your pictures were not loaded',(e as Error).message,()=>{clear();setReread(v=>v+1);});});return()=>{current=false;};},[authorized,call,workspace.id,project.id,reread]);
  const images=assets.filter(a=>a.media_type==='image');
  let problem='';try{if(!model)throw new Error('No first-and-last-frame model is available.');qualifyKeyframeTiming(model,planKeyframeSegments(frames,prompts),fps);}catch(e){problem=(e as Error).message;}
  const locked=!!busy||!!pending||rendering||!canEdit;
@@ -75,10 +82,13 @@ export function KeyframeStudio({workspace,project,user,catalogue,workers,call,au
  const canGenerateSound=localEnabled&&!!model&&h3GeneratedAudio(model);
  const [sent,setSent]=useState('');
  const [promptFallback,setPromptFallback]=useState(false);
+ /* Kept over a reload too: a clip already paid for is not sent again by Try again. */
+ const clipSends=useRef<ClipSends>((()=>{try{return JSON.parse(sessionStorage.getItem(`${storageKey}:clips`)??'{}');}catch{return {};}})());
+ function keepClips(next:ClipSends){clipSends.current=next;try{sessionStorage.setItem(`${storageKey}:clips`,JSON.stringify(next));}catch{/* this page still keeps them */}}
  async function animateOnRouter(m:RouterModel){
   const runs=routerSegmentRuns(m,project.id,frames,prompts,fps);
-  for(const run of runs)await call(workspacePath(workspace.id,'runs'),'POST',run);
-  setSent(`${runs.length} ${runs.length===1?'clip':'clips'} sent to ${m.title}. They appear in Jobs and in this project's videos.`);onChanged();
+  const count=await sendSegmentRuns(runs,clipSends.current,keepClips,run=>call(workspacePath(workspace.id,'runs'),'POST',run));
+  setSent(`${count} ${count===1?'clip':'clips'} sent to ${m.title}. They appear in Jobs and in this project's videos.`);onChanged();
  }
  function mentionFrame(index:number){if(locked||activeSegment<0||index<activeSegment||index>activeSegment+1||!frames[index]?.assetId)return;const text=prompts[activeSegment]??'',area=segmentPrompt.current,result=insertReferenceMention(text,area?.selectionStart??text.length,area?.selectionEnd??text.length,`@${index-activeSegment+1}`);setPrompts(old=>old.map((value,i)=>i===activeSegment?result.value:value));requestAnimationFrame(()=>{segmentPrompt.current?.focus();segmentPrompt.current?.setSelectionRange(result.caret,result.caret);});}
  const positionsFor=(index:number)=>model&&index>0?keyframePositions(frames,index,model):[];
@@ -108,7 +118,7 @@ export function KeyframeStudio({workspace,project,user,catalogue,workers,call,au
  async function moreAssets(){if(!assetCursor||busy)return;setBusy('library');setLibraryError('');try{const page=await call<AssetPage>(workspacePath(workspace.id,`assets?projectId=${encodeURIComponent(project.id)}&cursor=${encodeURIComponent(assetCursor)}`));setAssets(old=>mergeAssets(old,page.items));setAssetCursor(page.nextCursor);}catch(e){setLibraryError((e as Error).message);}finally{setBusy('');}}
  function changeModel(id:string){if(models.some(m=>m.id===id))setModelId(id);}
  async function send(p:Pending){await call(workspacePath(workspace.id,`storyboards/${p.board.id}/renders`),'POST',p.request);setBoard(p.board);setPending(null);try{sessionStorage.removeItem(`${storageKey}:pending`);}catch{}setVersion(v=>v+1);onChanged();}
- async function generate(){if(gate.current||!canRender)return;gate.current=true;setBusy('render');setError('');setSent('');setPromptFallback(false);try{
+ async function generate(){if(gate.current||!canRender)return;gate.current=true;setBusy('render');clear();setSent('');setPromptFallback(false);try{
   if(routerModel){await animateOnRouter(routerModel);return;}
   if(pending){await send(pending);return;}
   if(!model||!readyWorker)return;
@@ -118,8 +128,10 @@ export function KeyframeStudio({workspace,project,user,catalogue,workers,call,au
   catch(e){if(e instanceof KeyframeBoardError){setCreationUncertain(uncertainKeyframeCreation(e.cause instanceof ApiError?e.cause.status:undefined));throw e.cause;}throw e;}
   setPromptFallback(made.promptFallback);setBusy('render');setBoard(made.board);
   const next:Pending={board:made.board,request:made.request};try{sessionStorage.setItem(`${storageKey}:pending`,JSON.stringify(next));}catch{throw new Error('Request tracking is unavailable; no render was submitted.');}setPending(next);await send(next);
- }catch(e){if(e instanceof ApiError&&definitiveKeyframeRejection(e.status)){setPending(null);try{sessionStorage.removeItem(`${storageKey}:pending`);}catch{}}setError((e as Error).message);}finally{gate.current=false;setBusy('');}}
- return <div className="cf-production cf-keyframes"><Panel footer={<GenerateButton busy={busy==='prompt'||busy==='render'||rendering} label={busy==='prompt'?'Reading keyframes…':pending?'Retry submission':'Animate'} disabled={!canRender||!!busy||rendering||creationUncertain||(routerModel?frames.some(f=>!f.assetId):(!pending&&(!readyWorker||!!problem)))} disabledReason={routerModel?(frames.some(f=>!f.assetId)?'Add a picture to every keyframe':undefined):!localEnabled?'Choose This computer under Run on to animate':!readyWorker?'A ready local model is needed':problem||undefined} onClick={()=>void generate()}/> }>
+ }catch(e){if(e instanceof ApiError&&definitiveKeyframeRejection(e.status)){setPending(null);try{sessionStorage.removeItem(`${storageKey}:pending`);}catch{}}const refused=e instanceof ApiError&&definitiveKeyframeRejection(e.status);fail(refused?'The animation did not start':'The animation may not have started',(e as Error).message,()=>void generateAgain(),'generate');}finally{gate.current=false;setBusy('');}}
+ /* A press that stopped part way: Animate sends the rest, this sends every clip anew. */
+ const clips=routerModel&&frames.every(f=>f.assetId)?routerSegmentRuns(routerModel,project.id,frames,prompts,fps):[],taken=takenClips(clips,clipSends.current);
+ return <div className="cf-production cf-keyframes"><Panel footer={<>{!creationUncertain&&card('generate')}<GenerateButton busy={busy==='prompt'||busy==='render'||rendering} label={busy==='prompt'?'Reading keyframes…':pending?'Retry submission':'Animate'} disabled={!canRender||!!busy||rendering||creationUncertain||(routerModel?frames.some(f=>!f.assetId):(!pending&&(!readyWorker||!!problem)))} disabledReason={routerModel?(frames.some(f=>!f.assetId)?'Add a picture to every keyframe':undefined):!localEnabled?'Choose This computer under Run on to animate':!readyWorker?'A ready local model is needed':problem||undefined} onClick={()=>void generate()}/></> }>
   <div className="cf-form">{routerModel&&routerModels.length>1&&<TeamChoice label="Model" display={modelName(routerModel.title)} value={routerModel.id} disabled={!!busy||rendering} options={routerModels.map(m=>modelChoice(m,'Comfy Router'))} onChange={setRouterId}/>}{!localEnabled&&<Meta>{routerModel?`Animates on ${routerModel.title} through Comfy Router, one clip per segment, on your Comfy credits.`:'Choose This computer under Run on to use local keyframe models.'}</Meta>}
    <KeyframeStrip frames={frames.map(f=>({frame:f.frame,filled:!!f.assetId}))} fps={fps} maxFrame={15*fps} disabled={locked} activeSegment={Math.min(activeSegment,frames.length-2)} positions={positionsFor} insertPositions={insertPositions} onMove={moveFrame} onReorder={reorder} onInsert={insertFrame} onRemove={frames.length>2?removeFrame:undefined} mention={mentionLabel} onMention={mentionFrame} end={<IconButton label="About keyframes" onClick={()=>setInfoOpen(true)}><Info size={16}/></IconButton>}
     media={index=><UploadSlot tile label={`Frame ${index+1}`} hint="" accept={imageTypes} kinds={['image']} preview={frames[index].assetId?assetUrl(workspace.id,frames[index].assetId):null} previewKind="image" disabled={locked} removeLabel={frames.length>2?`Remove frame ${index+1}`:`Clear frame ${index+1}`} onBrowse={()=>setPicker(index)} onFile={file=>{if(!file&&frames.length>2)removeFrame(index);else void upload(index,file);}} onAsset={id=>choose(index,id)}/>}/>
@@ -130,8 +142,10 @@ export function KeyframeStudio({workspace,project,user,catalogue,workers,call,au
     {canGenerateSound&&<InlineSelect label="Audio" value={sound?'on':'off'} disabled={locked} onChange={value=>setSound(value==='on')} options={[{value:'on',label:'Sound'},{value:'off',label:'Muted'}]}/>}
    </KeyframeOptions>
    {sent&&<Meta>{sent}</Meta>}
+   {taken>0&&<><Meta>{taken} of {clips.length} clips are already sent. Animate sends only the rest.</Meta><Button data-once variant="ghost" disabled={!canRender||!!busy} onClick={()=>{keepClips({});void generate();}}>Render all {clips.length} again, paying for each</Button></>}
    {promptFallback&&<Meta>Some images could not be read by the local prompt model. Their transitions use the keyframes directly.</Meta>}
-   {error&&<Notice inline title="Animation did not start" details={error}>{creationUncertain?'Check your storyboards before trying again; creation may have succeeded.':pending?'Retry keeps the same request.':'Check the inputs and try again.'}</Notice>}
+   {trouble?.at==='frames'&&<FieldNote>{plainProblem(trouble.raw).text}</FieldNote>}{card()}
+   {creationUncertain&&<ProblemCard tone="needs" title="The animation may have started" text="Look at your results before making another one." details={trouble?.raw}/>}
   </div>
  </Panel><ProductionContent><ToolHero kind="keyframes"/>{board&&<StoryboardResults key={`${board.id}:${version}`} boardId={board.id} boardRevision={board.revision} workspace={workspace} user={user} call={call} authorized={authorized} canEdit={canEdit} version={version} onActiveChange={setRendering}/>}<StoryboardLibrary workspace={workspace.id} assets={assets} disabled={locked} onSelect={id=>{const empty=frames.findIndex(f=>!f.assetId);void choose(empty<0?Math.max(0,activeSegment):empty,id);}}/><ExampleTiles kind="video"/></ProductionContent>
  <Dialog open={infoOpen} title="Key frames" onClose={()=>setInfoOpen(false)}><Meta>Add two to four images, position the keyframes and describe each transition. The timeline snaps near whole seconds. If the model cannot end at the requested time, the closest supported time is shown.</Meta><LabeledRow label="Model"><InlineSelect label="Keyframe model" value={model?.id??''} disabled={locked||!models.length} onChange={changeModel} options={models.map(m=>modelChoice(m))}/></LabeledRow></Dialog>

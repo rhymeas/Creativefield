@@ -2,10 +2,15 @@ import {spawn} from "node:child_process";
 import {readFile,realpath} from "node:fs/promises";
 import path from "node:path";
 
+/** How PostgreSQL's control program is started. On Windows `detached` cancels `windowsHide`: the program then has no
+ *  console, so the command window it opens for the database gets a visible one of its own (black window at every start,
+ *  user 2026-12-27). Hidden without `detached` it has its own invisible console, which also keeps Ctrl+C away; elsewhere
+ *  the separate process group does that. The database is a grandchild and outlives this program either way. */
+export const hiddenControl={windowsHide:true,detached:process.platform!=="win32",stdio:"ignore"};
+
 function control(file,args,options){
   return new Promise((resolve,reject)=>{
-    // A separate process group keeps console Ctrl+C away from the postmaster.
-    const child=spawn(file,args,{windowsHide:true,detached:true,stdio:"ignore"});
+    const child=spawn(file,args,hiddenControl);
     let settled=false;
     const finish=(error)=>{if(settled)return;settled=true;clearTimeout(timer);error?reject(error):resolve();};
     const timer=setTimeout(()=>{child.kill();finish(new Error("PostgreSQL control command timed out; inspect this cluster before continuing."));},options.timeout);
@@ -49,7 +54,7 @@ export async function createPersistentPostgres(options,dependencies={}){
       const {pg_ctl}=await binaries();
       /* Up to 3 minutes: after an unclean shutdown PostgreSQL first recovers and syncs its files. On 2026-12-02 that took
          36 s after a reboot; with a 30 s wait the app gave up and told the person to restart the computer again. */
-      await execute(pg_ctl,["-D",directory,"-l",path.join(directory,"launcher.log"),"-o",`-p ${options.port}`,"-w","-t","180","start"],{windowsHide:true,detached:true,timeout:185000,maxBuffer:262144});
+      await execute(pg_ctl,["-D",directory,"-l",path.join(directory,"launcher.log"),"-o",`-p ${options.port}`,"-w","-t","180","start"],{...hiddenControl,timeout:185000,maxBuffer:262144});
       owned=await identity();
     }finally{starting=false;}
   };
@@ -69,7 +74,7 @@ export async function createPersistentPostgres(options,dependencies={}){
       if(current.pid!==owned.pid||current.startedAt!==owned.startedAt)throw new Error("PostgreSQL ownership changed; refusing to stop a different process.");
       const {pg_ctl}=await binaries();
       try{
-        await execute(pg_ctl,["-D",directory,"-m","fast","-w","-t","30","stop"],{windowsHide:true,detached:true,timeout:35000,maxBuffer:262144});
+        await execute(pg_ctl,["-D",directory,"-m","fast","-w","-t","30","stop"],{...hiddenControl,timeout:35000,maxBuffer:262144});
       }catch(error){
         // Console Ctrl+C can also reach PostgreSQL directly before pg_ctl does.
         try{await read(path.join(directory,"postmaster.pid"),"utf8");}catch(lookup){if(lookup.code==="ENOENT"){owned=null;return;}throw lookup;}

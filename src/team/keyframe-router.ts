@@ -16,3 +16,24 @@ export function routerSegmentRuns(m:RouterModel,projectId:string,frames:Keyframe
    audioPolicy:'mute' as const,consent:{cloudCredits:true as const}};
  });
 }
+
+/** What a press that stopped part way keeps of each clip: its send key, and whether the server took it. */
+export type ClipSends=Record<string,{key:string;accepted?:boolean}>;
+const clipKey=(index:number,{idempotencyKey:_,...what}:ReturnType<typeof routerSegmentRuns>[number])=>JSON.stringify([index,what]);
+/** How many of these clips an earlier press already paid for: the next press leaves them out. */
+export const takenClips=(runs:ReturnType<typeof routerSegmentRuns>,kept:ClipSends)=>runs.filter((run,index)=>kept[clipKey(index,run)]?.accepted).length;
+
+/** Sends the clips one after another and says how many it sent. Pressed again after a failure, a taken clip is left out and an unanswered one goes
+    under its old key, so nothing is paid for twice. A changed clip is a new one; once all are taken, nothing is kept. */
+export async function sendSegmentRuns(runs:ReturnType<typeof routerSegmentRuns>,kept:ClipSends,keep:(next:ClipSends)=>void,send:(run:ReturnType<typeof routerSegmentRuns>[number])=>Promise<unknown>){
+ let sent=0;
+ for(const [index,run] of runs.entries()){
+  const known=kept[clipKey(index,run)]??={key:run.idempotencyKey};
+  if(known.accepted)continue;
+  keep(kept);
+  await send({...run,idempotencyKey:known.key as typeof run.idempotencyKey});
+  known.accepted=true;keep(kept);sent++;
+ }
+ keep({});
+ return sent;
+}

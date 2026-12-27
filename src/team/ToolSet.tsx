@@ -5,6 +5,7 @@
 import {useEffect, useRef, useState} from "react";
 import {Button, Dialog, Meta, Notice, StatusText, useToast} from "../ds";
 import {workspacePath, type Call} from "./api";
+import {plainProblem} from "./problems";
 import {engineBusy, type FirstSetup, type Starter} from "./engine-install";
 import {StarterChoice, starterChoice} from "./StarterChoice";
 
@@ -13,17 +14,18 @@ const running = (setup?: FirstSetup) => setup?.step === "downloading" || engineB
 
 export function ToolSetDialog({call, workspaceId, workerId, quiet = false, onClose}: {call: Call; workspaceId: string; workerId: string; /** Right after connecting: shows only when there is something to choose. */ quiet?: boolean; onClose: () => void}) {
   const [offers, setOffers] = useState<Offers>(), [picked, setPicked] = useState<string>(), [drive, setDrive] = useState<string>();
-  const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [readFailed, setReadFailed] = useState(""), [round, setRound] = useState(0);
   const toast = useToast(), close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
     let live = true;
+    setReadFailed("");
     call<Offers>(workspacePath(workspaceId, `engine/tools?workerId=${encodeURIComponent(workerId)}`), "GET").then(next => {
       if (!live) return;
       if (quiet && (!next.offers.length || running(next.setup))) close.current(); else setOffers(next);
-    }, cause => { if (!live) return; if (quiet) close.current(); else setError((cause as Error).message); });
+    }, cause => { if (!live) return; if (quiet) close.current(); else setReadFailed((cause as Error).message); });
     return () => { live = false; };
-  }, [workspaceId, workerId, quiet]);
+  }, [workspaceId, workerId, quiet, round]);
   if (quiet && !offers) return null;
   const waiting = running(offers?.setup), choosing = !!offers?.offers.length && !waiting;
   const choice = choosing ? starterChoice(offers!, picked, drive) : undefined;
@@ -38,14 +40,15 @@ export function ToolSetDialog({call, workspaceId, workerId, quiet = false, onClo
   return <Dialog open title="Get the main tools ready" onClose={onClose} footer={choosing
     ? <><Button variant="ghost" onClick={onClose}>Not now</Button><Button variant="primary" disabled={busy || !choice?.room} onClick={() => void start()}>{busy ? "Starting…" : "Download"}</Button></>
     : <Button variant="secondary" onClick={onClose}>Close</Button>}>
-    {!offers && !error && <StatusText tone="active">Checking what is missing…</StatusText>}
+    {!offers && !readFailed && <StatusText tone="active">Checking what is missing…</StatusText>}
     {waiting && <StatusText tone="active">Already downloading. The Jobs menu shows how far it is.</StatusText>}
     {choosing && <>
       <StarterChoice starter={offers!} picked={picked} onPick={setPicked} drive={drive} onDrive={setDrive} later={false}/>
       <Meta>The download continues when you close and open CreativeField again.</Meta>
     </>}
     {offers && !offers.offers.length && !waiting && !offers.outdated && <StatusText tone="ok">Everything the main tools need is on this computer.</StatusText>}
-    {offers?.outdated && <Notice inline priority={8} title="Your ComfyUI is too old for some tools">Update ComfyUI, then open this again to add them.</Notice>}
-    {error && <Notice inline priority={10} title="The download did not start">{error}</Notice>}
+    {offers?.outdated && <Notice inline tone="info" priority={8} title="Your ComfyUI is too old for some tools">Update ComfyUI, then open this again to add them.</Notice>}
+    {readFailed && <Notice inline priority={10} title="Could not check what is missing" details={readFailed} actions={<Button variant="secondary" onClick={() => setRound(value => value + 1)}>Try again</Button>}>{plainProblem(readFailed).text}</Notice>}
+    {error && <Notice inline priority={10} title="The download did not start" details={error} actions={<Button data-once variant="secondary" disabled={busy || !choice?.room} onClick={() => void start()}>Try again</Button>}>{plainProblem(error).text}</Notice>}
   </Dialog>;
 }

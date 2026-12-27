@@ -8,6 +8,7 @@
 // A dropped picture is: uploading -> sorting -> sorted. Sorting that fails leaves it a person and says so, so the
 // user picks the kind. Only the sorting state lives here; everything else is the project's cast.
 
+import * as problem from "./cf-problem.js";
 import { askPicture } from "./cf-vision.js";
 import * as vt from "./cf-viewertools.js";
 import { isPicture } from "./cf-paste.js";   // PNG, JPEG or WebP, and not empty
@@ -53,11 +54,19 @@ export async function sortPicture(asset) {
 // clip, when given, takes every new reference into its cast.
 export async function addPictures(files, ed, clip = null) {
   const pictures = [...files].filter(isPicture);
-  if (!pictures.length) return ed.toast("Drop pictures: PNG, JPEG or WebP files.", true);
+  if (!pictures.length) return problem.needs("That file was not added", "Drop pictures: PNG, JPEG or WebP files.");
   const added = [];
-  for (const file of pictures) {
+  const folder = ed.state?.folder;   // another project opened meanwhile: nothing of this one lands there
+  const switched = () => folder !== ed.state?.folder;
+  const left = (n) => {
+    for (const [person] of added) sorting.delete(person.id);
+    problem.tellBehind(problem.behindFiles(pictures.slice(n), "added"));
+  };
+  for (const [n, file] of pictures.entries()) {
+    if (switched()) return left(n);
     try {
       const asset = await ed.upload(file);
+      if (switched()) return left(n);
       const cast = (ed.project().cast = ed.project().cast || []);
       const person = { id: ed.uid("p"), name: nextName(cast, "person"), description: "", kind: "person", ...asset };
       cast.push(person);
@@ -69,18 +78,20 @@ export async function addPictures(files, ed, clip = null) {
       }
       sorting.add(person.id);
       added.push([person, asset]);
+      ed.save();   // at once: a switch during the next upload keeps this one
     } catch (error) {
-      ed.toast(file.name + ": " + error.message, true);
+      if (switched()) return left(n);
+      problem.failed(file.name + " was not added", error, { retry: () => addPictures([file], ed, clip) });
     }
   }
   if (!added.length) return;
   if (!clip && added.length === 1) ed.select(added[0][0].id);
-  ed.save();
   ed.render();
   let unsure = 0;
   for (const [person, asset] of added) {
     const kind = await sortPicture(asset);
     sorting.delete(person.id);
+    if (switched()) return added.forEach(([other]) => sorting.delete(other.id));   // they are saved there, as people
     const live = (ed.project().cast || []).find((p) => p.id === person.id);
     if (!live) continue;   // removed while it was being sorted
     if (!kind) unsure += 1;
@@ -103,6 +114,7 @@ export async function addPictures(files, ed, clip = null) {
 // caret. The local model then sorts it like a dropped picture; when that renames it (Person 3 -> Location 1), every
 // @Person 3 in the shots' text follows. rename(old, new) lets the caller keep its caret. Returns the reference.
 export async function pasteReference(file, ed, clip, rename = () => {}) {
+  const folder = ed.state?.folder;
   if (!isPicture(file)) throw new Error("Paste a PNG, JPEG or WebP picture.");
   const asset = await ed.upload(file);
   ed.checkpoint();
@@ -114,6 +126,7 @@ export async function pasteReference(file, ed, clip, rename = () => {}) {
   sorting.add(person.id);
   sortPicture(asset).then((kind) => {
     sorting.delete(person.id);
+    if (folder !== ed.state?.folder) return;   // saved there as a person
     const now = (ed.project().cast || []).find((p) => p.id === person.id);
     if (!now || !kind || kind === now.kind) return;
     const old = now.name;
@@ -393,12 +406,11 @@ function dress(tile, person) {
 }
 
 // The main picture of a reference swapped for another; its name, kind, clips and other pictures stay.
-export async function replacePicture(person, files) {
+export async function replacePicture(person, files, t = tools()) {
   const file = [...files].find(isPicture);
-  if (!file) return tools().toast("Drop a picture: a PNG, JPEG or WebP file.", true);
-  const t = tools();
+  if (!file) return problem.needs("That file was not added", "Drop a picture: a PNG, JPEG or WebP file.");
   try {
-    const asset = await t.upload(file);
+    const asset = await t.upload(file, "The new picture of " + person.name);
     const live = (t.project().cast || []).find((p) => p.id === person.id);
     if (!live) return;
     t.checkpoint();
@@ -408,7 +420,7 @@ export async function replacePicture(person, files) {
     t.toast("Replaced the picture of " + live.name + ".", false, t.undoAction);
     return live;
   } catch (error) {
-    t.toast(error.message, true);
+    problem.failed("The picture was not replaced", error, { retry: () => replacePicture(person, files) });
     return null;
   }
 }
@@ -447,17 +459,16 @@ export function replaceButton(person) {
 // name, replace(files) saves another and returns it, button() is the Replace button.
 const castHolder = (person) => ({
   current: () => (tools().project().cast || []).find((p) => p.id === person.id) || person,
-  replace: (files) => replacePicture(person, files),
+  replace: (files, t) => replacePicture(person, files, t),
   button: () => replaceButton(person),
 });
 export function frameHolder(clip, side, label) {
   const live = () => tools().clipOf(clip.id) || clip;
-  const replace = async (files) => {
+  const replace = async (files, t = tools()) => {
     const file = [...files].find(isPicture);
-    const t = tools();
-    if (!file) return t.toast("Drop a picture: a PNG, JPEG or WebP file.", true);
+    if (!file) return problem.needs("That file was not added", "Drop a picture: a PNG, JPEG or WebP file.");
     try {
-      const asset = await t.upload(file);
+      const asset = await t.upload(file, "The new " + label.toLowerCase() + " of " + clip.name);
       const now = t.clipOf(clip.id);
       if (!now) return null;
       t.checkpoint();
@@ -467,7 +478,7 @@ export function frameHolder(clip, side, label) {
       t.toast("Replaced the " + label.toLowerCase() + " of " + now.name + ".", false, t.undoAction);
       return { ...asset, name: label + " of " + now.name };
     } catch (error) {
-      t.toast(error.message, true);
+      problem.failed("The picture was not replaced", error, { retry: () => replace(files) });
       return null;
     }
   };
@@ -549,7 +560,7 @@ export function view(person, holder = castHolder(person)) {
     if (busy) return;
     try { stage.setPointerCapture(event.pointerId); } catch (_) {}
     if (mode === "annotate" || mode === "crop") {
-      if (mode === "annotate" && boxes.length >= 8) return t.toast("Up to 8 boxes at once.", true);
+      if (mode === "annotate" && boxes.length >= 8) return problem.needs("No more boxes", "Up to 8 boxes at once.");
       const r = layer.getBoundingClientRect();
       const fx = (event.clientX - r.left) / r.width, fy = (event.clientY - r.top) / r.height;
       if (fx < 0 || fy < 0 || fx > 1 || fy > 1) return;
@@ -635,9 +646,12 @@ export function view(person, holder = castHolder(person)) {
   async function work(what, job, looks = "") {
     busy = what;
     draw();
+    const folder = t.state?.folder;
     try {
       const blob = await job();
-      const done = await holder.replace([new File([blob], "edited.png", { type: "image/png" })]);
+      // With the viewer's own toolbox, so the edited picture goes to the project it was opened in.
+      const done = await holder.replace([new File([blob], "edited.png", { type: "image/png" })], t);
+      if (folder !== t.state?.folder) return;
       // A reference drawn anew from words is described by them from now on.
       const member = looks && (t.project().cast || []).find((p) => p.id === live().id);
       if (done && member) { member.description = looks; t.save(); }
@@ -648,7 +662,7 @@ export function view(person, holder = castHolder(person)) {
         fit();
       }
     } catch (error) {
-      t.toast(error.message || String(error), true);
+      problem.failed("The picture was not changed", error, { retry: () => work(what, job, looks) });
     } finally {
       busy = "";
       draw();
@@ -707,89 +721,5 @@ export function view(person, holder = castHolder(person)) {
   if (!dialog.open) dialog.showModal();
 }
 
-// Notes rendered as a change (IDEA-2616): a clip's open notes with a box, pin or drawing on its shown take are sent to
-// the server, which renders the clip again holding that take and regenerating only the marked areas (cf_region.py).
-// A note can be rendered when it marks a spot on the picture or covers a range of frames (I and O).
-const renderable = (note) => note.status !== "resolved" && (note.shape || note.range);
-
-// Render a clip again from its open notes: only what they mark changes, it arrives as a new take.
-export async function renderNotes(clip, quality, t) {
-  try {
-    await t.flush();
-    const result = await t.postJson("/project/" + t.state.folder + "/render_notes", { clip: clip.id, quality, client_id: t.clientId });
-    t.state.jobs.set(result.job.id, { ...result.job, step: 0, max: 0, progress: 0 });
-    t.adopt(result.project);
-    t.updateQueue();
-    t.renderAll();
-    t.toast(clip.name + " renders again with " + result.notes.length + (result.notes.length === 1 ? " note" : " notes")
-      + ": only the marked areas change. It arrives as a new take; hold B to compare.");
-  } catch (error) {
-    t.toast(error.message, true);
-  }
-}
-
-// Right after a note is saved: render from it at once, without looking for the Notes section.
-export function noteSaved(note, t) {
-  const clip = t.clipOf(note.clip);
-  if (!clip || !renderable(note)) return t.toast("Note saved.");
-  t.toast("Note saved." + (note.range ? " It covers frames " + note.range.from + " to " + note.range.to + "." : ""), false,
-    { label: "Render draft", run: () => renderNotes(clip, "draft", t) });
-}
-
-// One row per clip with notes to render: in the Notes section for all clips, in a clip's panel for that clip (only).
-export function notesActions(notes, t, only = null) {
-  const byClip = new Map();
-  for (const note of notes) {
-    if (!renderable(note)) continue;
-    const clip = t.clipOf(note.clip);
-    if (!clip || (only && clip.id !== only.id) || t.activeTake(clip)?.id !== note.take) continue;
-    byClip.set(clip, [...(byClip.get(clip) || []), note]);
-  }
-  return [...byClip].map(([clip, rows]) => {
-    const row = document.createElement("div");
-    row.className = "cf-notes-render";
-    const what = document.createElement("span");
-    what.textContent = (only ? "" : clip.name + ": ") + rows.length + (rows.length === 1 ? " note to render" : " notes to render");
-    const draft = document.createElement("button");
-    draft.className = "quiet";
-    draft.textContent = "Render draft";
-    draft.title = "Hold this take and regenerate only what the notes mark";
-    draft.addEventListener("click", () => renderNotes(clip, "draft", t));
-    const final = document.createElement("button");
-    final.className = "primary";
-    final.textContent = "Render final";
-    final.title = "The same at final size";
-    final.addEventListener("click", () => renderNotes(clip, "final", t));
-    row.append(what, draft, final);
-    return row;
-  });
-}
-
-// A note's words sit at its mark (user 2026-11-26): the saved note's line under the box, pin or drawing on the frame,
-// and the writing box under the shape being drawn, or above it when there is no room below.
-function boundsOf(shape) {
-  if (!shape) return null;
-  if (shape.type === "rect") return { x: shape.x, y: shape.y, w: shape.w, h: shape.h };
-  const points = shape.type === "pin" ? [[shape.x, shape.y]] : (shape.paths || []).flat();
-  if (!points.length) return null;
-  const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
-  const x = Math.min(...xs), y = Math.min(...ys);
-  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
-}
-function placeAt(el, bounds, rect) {
-  const host = el.offsetParent || el.parentElement;
-  if (!bounds || !rect || !host || el.hidden) {
-    el.style.left = el.style.top = el.style.right = "";
-    return;
-  }
-  const gap = 8, w = el.offsetWidth, h = el.offsetHeight;
-  const left = Math.max(gap, Math.min(host.clientWidth - w - gap, rect.left + bounds.x * rect.width));
-  let top = rect.top + (bounds.y + bounds.h) * rect.height + gap;
-  if (top + h > host.clientHeight - gap) top = Math.max(gap, rect.top + bounds.y * rect.height - h - gap);
-  Object.assign(el.style, { left: left + "px", top: top + "px", right: "auto" });
-}
-export function placeNotes(tag, box, here, rect, writing) {
-  placeAt(tag, boundsOf(here.find((n) => n.shape)?.shape), rect);
-  if (box.classList.contains("moved")) return;   // the user dragged it somewhere: it stays there
-  placeAt(box, writing && !writing.drawing ? boundsOf(writing.shape) : null, rect);
-}
+// A note's rendering and where its words sit (cf-notes.js); editor.js reaches them through this module.
+export { renderNotes, noteSaved, notesActions, placeNotes } from "./cf-notes.js";

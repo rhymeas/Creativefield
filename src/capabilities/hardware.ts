@@ -4,9 +4,13 @@ const bytes=(v:unknown):number|null=>typeof v==="number"&&Number.isSafeInteger(v
 const object=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const text=(v:unknown,max:number)=>typeof v==="string"?v.replace(/[\x00-\x1f\x7f]/g,"").slice(0,max):"Unknown";
 export const DEFAULT_MIN_FREE_SHARE=0.15;
+/** Memory that stays free whatever the percentage says, so the computer stays usable (user direction 2026-12-26).
+    A computer with less than 16 GB keeps a quarter free instead, or it could never start anything. */
+export const KEEP_FREE_BYTES=4*2**30;
+export const keepFreeShare=(total:number,share:number)=>Math.max(share,Math.min(KEEP_FREE_BYTES/total,0.25));
 export function parseWorkerHardware(value:unknown,minFreeShare?:number):WorkerHardware{
   const raw=object(value),system=object(raw.system),ramTotal=bytes(system.ram_total),ramFree=bytes(system.ram_free);
-  return {checkedAt:new Date().toISOString(),...(minFreeShare!==undefined?{minFreeShare}:{}),ramTotal,ramFree:ramTotal!==null&&ramFree!==null&&ramFree<=ramTotal?ramFree:null,
+  return {checkedAt:new Date().toISOString(),...(minFreeShare!==undefined?{minFreeShare:ramTotal?keepFreeShare(ramTotal,minFreeShare):minFreeShare}:{}),ramTotal,ramFree:ramTotal!==null&&ramFree!==null&&ramFree<=ramTotal?ramFree:null,
     devices:(Array.isArray(raw.devices)?raw.devices:[]).slice(0,8).map(item=>{const d=object(item),total=bytes(d.vram_total),free=bytes(d.vram_free);return {name:text(d.name,160),type:text(d.type,24),vramTotal:total,vramFree:total!==null&&free!==null&&free<=total?free:null};})};
 }
 export const gib=(bytes:number|null|undefined)=>bytes===null||bytes===undefined?"Not reported":`${(bytes/2**30).toFixed(1)} GiB`;

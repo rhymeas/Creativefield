@@ -3,22 +3,36 @@
  *  pipeline (`blocks.ts`), filed under this board, so it is also in the Library and in Jobs. */
 import {lazy,startTransition,Suspense,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,type PointerEvent as ReactPointerEvent} from "react";
 import {MAX_PICTURES} from "../../capabilities/reference-ports";
-import {ArrowLeft,Box as Box3D,Gem,Grid2x2,PencilLine,BookmarkPlus,Layers,MoreHorizontal,Repeat,Type,CircleHelp,Copy,Download,LayoutGrid,LayoutPanelLeft,Maximize2,Pipette,Scissors,Trash2,MousePointer2,Plus,Redo2,SquareDashed,StickyNote,Undo2} from "lucide-react";
-import {clipboardFiles,isCanvasMoving,whenCanvasIdle,WorkbenchEdgeHints,ContextMenu,MenuButton,PromptHelp,OrbitLoader,RenameText,ShortcutSheet,WorkbenchTip,WorkbenchText,WorkbenchSketch,WorkbenchSketchPad,TextField,ResultSlot,SparkleLoader,chooseDeviceFiles,WorkbenchMedia,Button,Dialog,EmptyState,IconButton,Meta,Notice,PillMenu,ShimmerText,WorkbenchBar,WorkbenchCorner,WorkbenchDivider,WorkbenchFar,WorkbenchFrame,WorkbenchMarquee,WorkbenchMaskOverlay,WorkbenchFloat,WorkbenchFolder,WorkbenchMenu,WorkbenchNote,WorkbenchNoteColors,WorkbenchStage,WorkbenchSwatch,WorkbenchTool,WorkbenchToolbar,WorkbenchWires,MediaViewer,fitView,toScreen,toWorld,zoomAt,type WorkbenchView,type WorkbenchWire} from "../../ds";
+import {ArrowLeft,Box as Box3D,PencilLine,BookmarkPlus,MoreHorizontal,Type,CircleHelp,Copy,LayoutGrid,Pipette,Trash2,MousePointer2,Plus,Redo2,SquareDashed,StickyNote,Undo2} from "lucide-react";
+import {clipboardFiles,isCanvasMoving,whenCanvasIdle,WorkbenchEdgeHints,ContextMenu,PromptHelp,OrbitLoader,RenameText,ShortcutSheet,WorkbenchTip,WorkbenchText,WorkbenchSketch,WorkbenchSketchPad,TextField,ResultSlot,SparkleLoader,chooseDeviceFiles,WorkbenchMedia,Button,Dialog,EmptyState,IconButton,Meta,PillMenu,ShimmerText,WorkbenchBar,WorkbenchCorner,WorkbenchDivider,WorkbenchFar,WorkbenchFrame,WorkbenchMarquee,WorkbenchFloat,WorkbenchFolder,WorkbenchMenu,WorkbenchNote,WorkbenchNoteColors,WorkbenchStage,WorkbenchSwatch,WorkbenchTool,WorkbenchToolbar,WorkbenchWires,MediaViewer,fitView,toScreen,toWorld,zoomAt,type WorkbenchView,type WorkbenchWire} from "../../ds";
 import {expandPromptText,templateFromPictures} from "../prompt-enhance";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {beginCanvasEdit,takeCanvasEdit,takeCanvasFocus} from "../reference-return";
 import {iterationLayers} from "./iterations";
-import {assetUrl,postRun,workspacePath,type Call,type Project,type Run,type Worker,type Workspace} from "../api";
+import {assetThumbUrl,assetUrl,postRun,workspacePath,type Call,type Project,type Run,type Worker,type Workspace} from "../api";
 import {readPngRecipe} from "../png-recipe";
 import {rebuildBlockFromPngRecipe,rebuildBlockFromRun} from "./rebuild";
 import {noteModifyPrompt,noteTargetPicture,strokesToMotionPrompt} from "./spatial-intent";
 import {composerReadyWorker} from "../state";
+import {ProblemCard} from "../../ds/problem-card";
+import {modalOpen} from "../../ds/useModalFocus";
+import {plainProblem} from "../problems";
 import {toolGap} from "../tool-gap";
+import {blockAlert,cardProblem} from "./block-alert";
+import {CanvasProblems,useCanvasProblem} from "./CanvasProblems";
+import {retryAll,retryOnBoard} from "./retry-run";
+import {keepRest,sendRecorded,type Left,type Made,type Record as PressRecord} from "./send";
+import {useNewBlock} from "./useNewBlock";
+import {PictureToolbar} from "./PictureToolbar";
+import {GhostFrames} from "./GhostFrames";
+import type {BoardRecord} from "./boards-api";
+import {useStartComfy} from "./start-comfy";
+import {isTyping,measure} from "./measure";
+import {placeholders} from "./placeholders";
 import {useToolInstall} from "../ToolInstall";
-import {pasteItems,reorder,reorderInput,addBlock,addItems,arrange,bounds,connect,connectProblem,disconnect,duplicate,growBlock,inputsOf,isBlock,isMedia,itemById,mediaSize,moveItems,newItemId,placeResults,placeSwatches,removeItems,updateItem,within,wrapSection,type BlockItem,type BlockType,type Board,type Item,type MediaItem,type NoteItem,type RunOutput} from "./board";
-import {expectedRuns,isStarting,resultKind,startingOutputs,useStarting} from "./starting";
-import {BLOCKS,materialParts,blockModel,blockModels,blockProblemDetail,blockRunBodies,blockTask,continueVideoModel,pendingAspect,pictureInputs,canFeed,isClipFrame,prepare3DViewRun} from "./blocks";
+import {addRuns,pasteItems,reorder,reorderInput,addBlock,addItems,arrange,bounds,connect,connectProblem,disconnect,duplicate,growBlock,inputsOf,isBlock,isMedia,itemById,mediaSize,moveItems,newItemId,placeResults,placeSwatches,removeItems,updateItem,within,wrapSection,type BlockItem,type BlockType,type Board,type Item,type MediaItem,type NoteItem} from "./board";
+import {expectedRuns,resultKind,useStarting} from "./starting";
+import {BLOCKS,materialParts,blockModel,blockChoices,extendModel,blockProblemDetail,blockRunBodies,blockTask,pendingAspect,pictureInputs,canFeed,isClipFrame,prepare3DViewRun} from "./blocks";
 import {uploadAsset} from "./boards-api";
 import {usePhoneLink} from "./PhoneUpload";
 import {useMaterialLibrary} from "./useMaterialLibrary";
@@ -28,7 +42,7 @@ import {MATERIAL_TRAY,dropTipShows,trayAt,trayRects,type TrayRect} from "./shelf
 import {PerformanceSlot} from "../performance";
 import {PictureDetails} from "./PictureDetails";
 import {resizeBox,scaleGroup,type Corner,type GroupPart} from "./resize";
-import {storyboardRunId,useKeyframeNode} from "./useKeyframeNode";
+import {useKeyframeNode} from "./useKeyframeNode";
 import {useEdgeHints} from "./useEdgeHints";
 import {boardMenuItems} from "./context-menu";
 import {FOLDER_SIZE,drawOrder,foldGroup,forgetRun,ghostId,groupItems,hiddenInFolders,inside,moveSpot,splitGhosts,topItemAt,type SectionItem} from "./board";
@@ -36,25 +50,21 @@ import {SKETCH_INKS,SKETCH_WIDTH_PX,addPoint,findSketchUnderlay,sketchFile,snapP
 import {isOriginal,pictureSrc,progressiveItems,seenFar,viewRect,visibleItems} from "./viewport";
 import {inHiddenScreen} from "../kept-screens";
 import {MAX_STYLE_PICTURES,listStyles,markStyleTrained,saveStyle,styleInputs,styleRun,type SavedStyle} from "./styles";
-import {MESH_FORMATS,type MeshFormat} from "../../image/mesh-export";
 import {turntable,viewsFrom3D} from "./PipelineActions";
-import {ClipFrameButtons} from "./ClipFrameButtons";
 import {dockAt,dockTarget} from "./drag-dock";
 import {subjectForMesh} from "./subject";import {awaitRun} from "../run-poll";
 import {CanvasBlockCard,blockIcons,extraIcons} from "./CanvasBlockCard";
-import {dropStageText,type DropStage} from "./drop-stage";
 import {readPalette} from "./palette";
 import {useMaterialDrop} from "./useMaterialDrop";
 import {useBoard} from "./useBoard";
-import {pictureMenu} from "./picture-menu";
 import {usePixelSize} from "./usePixelSize";
 import {useRunModel} from "./useRunModel";
 import {useDropEmptyText} from "./useDropEmptyText";
 import {runWorking,useBoardRuns} from "./useBoardRuns";
+import type {RetryConsent} from "../run-failures";
 import {WEB_CANVAS_CLIP_MIME,writeImageToClipboard} from "./clipboard-image";
 import {clipSeconds,useCanvasActions} from "./useCanvasActions";
 import {useSheetSource} from "../../image/useSheetSource";
-import {RunDevelop} from "../RunDevelop";
 import type {DropperAspect} from "./blocks";
 import {FOUR_K,nativeFourK,offersFourK} from "./four-k";
 import {selectedRestorer,pendingFinish} from "./restoration";
@@ -76,21 +86,26 @@ const Studio3DViewer=lazy(()=>import("../../image/Studio3DViewer").then(m=>({def
 type Menu={at:{x:number;y:number};world:{x:number;y:number};inputs:string[];kind:"handle"|"insert";/** The + handle the wire came from: it stays drawn to the menu. */from?:string};
 type Drag={kind:"resize";id:string;corner:Corner;start:{x:number;y:number};box:{x:number;y:number;w:number;h:number};keep:boolean;/** Several picked: all scale together. */group?:GroupPart[]}|{kind:"move";ids:string[];start:{x:number;y:number};last:{x:number;y:number};moved:boolean;/** Pressed inside a larger selection: a click without moving picks only this. */pick?:string}|{kind:"spotsize";runId:string;corner:Corner;start:{x:number;y:number};box:{x:number;y:number;w:number;h:number}}|{kind:"marquee";start:{x:number;y:number};end:{x:number;y:number};add:boolean}|{kind:"wire";from:string;to:{x:number;y:number}}|{kind:"spot";runId:string;grab:{x:number;y:number}};
 
-export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalogue,ready,workers,onBack,onRename}:{
-  workspace:Workspace;project:Project;call:Call;canEdit:boolean;boardId:string;title:string;
-  catalogue:CapabilityManifestV2[];/** Every ready capability. */ready:readonly CapabilityManifestV2[];workers:Worker[];onBack:()=>void;/** Double-click the board's name to rename it (rule 84). */onRename?:(title:string)=>void;
+export function CanvasBoard({workspace,project,call,canEdit,offline=false,boardId,title,catalogue,ready,workers:givenWorkers,onBack,onRename,userId,onNewBoard}:{
+  workspace:Workspace;project:Project;call:Call;canEdit:boolean;/** The server is not answering. */offline?:boolean;boardId:string;title:string;
+  catalogue:CapabilityManifestV2[];/** Every ready capability. */ready:readonly CapabilityManifestV2[];workers:Worker[];onBack:()=>void;/** Whose unsaved changes this browser keeps. */userId?:string;/** Changes this board would not take were saved as a new one. */onNewBoard?:(made:BoardRecord)=>void;/** Double-click the board's name to rename it (rule 84). */onRename?:(title:string)=>void;
 }){
   const stage=useRef<HTMLDivElement>(null);
-  const {state,change,checkpoint,undo,redo,flush}=useBoard(call,workspace.id,boardId,()=>isCanvasMoving()||inHiddenScreen(stage.current));
+  const starter=useStartComfy(call,workspace.id,givenWorkers),workers=starter.workers;
+  const {state,change,checkpoint,undo,redo,flush,retrySave,takeOffer,discardOffer,saveAsNew,reload}=useBoard(call,workspace.id,boardId,()=>isCanvasMoving()||inHiddenScreen(stage.current),{canEdit,userId});
+  const newBoard=useRef<BoardRecord>();
+  /* The new board is made once: a second press saves into the same one. */
+  const goOnAsNew=async()=>{try{const made=await saveAsNew(project.id,`${title} (copy)`,newBoard.current) as BoardRecord;newBoard.current=undefined;onNewBoard?.(made);location.hash=`canvas/${made.id}`;}catch(e){newBoard.current=(e as {made?:BoardRecord}).made??newBoard.current;throw e;}};
   const board=state.status==="ready"?state.board:undefined;
   const place=useCallback((update:(b:Board)=>Board)=>change(update,false),[change]);
   const activeDropRunsRef=useRef<ReadonlySet<string>>(new Set());
-  const {runs,error:runsError}=useBoardRuns(call,workspace.id,boardId,board,place,activeDropRunsRef);
+  const {runs,error:runsError,refresh,gone}=useBoardRuns(call,workspace.id,boardId,board,place,activeDropRunsRef);
+  const {said,say,clear}=useCanvasProblem();
   const [dropper,setDropper]=useState<{aspect:DropperAspect;source?:string}|null>(null);
   /** Workflow titles by id, for the Details panel. */
   const titles=useMemo(()=>Object.fromEntries(catalogue.map(m=>[m.id,m.title])),[catalogue]);
   const {starting,begin}=useStarting();/* a placeholder the moment a run is asked for (starting.ts) */
-  const actions=useCanvasActions({board,change,runs,ready,catalogue,workers,call,workspaceId:workspace.id,projectId:project.id,boardId,onError:message=>setError(message),begin});
+  const actions=useCanvasActions({board,change,runs,ready,catalogue,workers,call,workspaceId:workspace.id,projectId:project.id,boardId,onError:say,begin,canEdit});
   /* Resolution 4K: the canvas upscaler enlarges each result of a 4K card once it lands (four-k.ts). */
   const upscaler=actions.pictureModel("upscale",[]);
   const restorers=manualUpscalers(ready,workers).filter(m=>m.manualUpscale?.restoration);
@@ -98,15 +113,15 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
   const install=useToolInstall({call,workspace,workers,canInstall:canEdit});
   const sheetSource=useSheetSource({call,workspaceId:workspace.id});
   /* Keyframes node: Studio's Keyframes pipeline on the canvas (useKeyframeNode.ts). */
-  const keyframeNode=useKeyframeNode({board,change,place,call,workspaceId:workspace.id,projectId:project.id,workers,onError:message=>setError(message)});
+  const keyframeNode=useKeyframeNode({board,change,place,call,workspaceId:workspace.id,projectId:project.id,workers,onError:(message,blockId)=>setBlockError(blockId,message)});
   /* Material drop: carry a picture or a file onto a part of another picture (useMaterialDrop.tsx). */
   /* The board's zoom when a drop's result lands, so the result is decoded at the copy the board will draw. */
   const zoomRef=useRef(1);
-  const drop=useMaterialDrop({board,change,ready,workers,call,workspaceId:workspace.id,projectId:project.id,boardId,onError:message=>setError(message),
+  const drop=useMaterialDrop({board,change,ready,workers,call,workspaceId:workspace.id,projectId:project.id,boardId,onError:say,
     shownSrc:(assetId,width)=>pictureSrc(assetUrl(workspace.id,assetId),width*zoomRef.current,window.devicePixelRatio||1)});
   activeDropRunsRef.current=useMemo(()=>new Set(drop.waiting.map(w=>w.runId).filter((id):id is string=>!!id)),[drop.waiting]);
   /* Material part maps are primed strictly on user intent (selecting a picture, hovering the shelf, dragging a picture or file), never automatically on reload so initial pan/zoom stay free of /part-grid and full-res original fetches. */
-  const copyPictureToClipboard=async(item:MediaItem)=>{if(!await writeImageToClipboard(assetUrl(workspace.id,item.assetId)))setError("Could not copy that image to the clipboard.");};
+  const copyPictureToClipboard=async(item:MediaItem)=>{if(!await writeImageToClipboard(assetUrl(workspace.id,item.assetId)))say("The picture could not be copied to the clipboard.","The picture was not copied",()=>copyPictureToClipboard(item));};
   const copySelection=(ids:readonly string[],data?:DataTransfer|null)=>{if(board)copyBoardItems(board,ids,project.id,id=>assetUrl(workspace.id,id),data);};
   const pointerAt=useRef<{x:number;y:number}|null>(null);
   const pasteAt=(at:{x:number;y:number})=>{const clip=canvasClip(project.id);if(!clip)return;let made:string[]=[];change(b=>{const r=pasteItems(b,clip,at);made=r.ids;return r.board;});setTimeout(()=>setSelected(made));};
@@ -128,17 +143,19 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
   const {ports,reportPorts}=useBatchedPorts(),[pointerOn,setPointerOn]=useState<string|null>(null);
   const handleStageView=useCallback((next:WorkbenchView)=>{startTransition(()=>setView(next));},[]);
   const [styles,setStyles]=useState<SavedStyle[]>([]),[styleDialog,setStyleDialog]=useState<{blockId:string;assetIds:string[];name:string}|null>(null);
-  useEffect(()=>{void listStyles(call,workspace.id).then(setStyles).catch(()=>{});},[call,workspace.id]);
+  const [stylesError,setStylesError]=useState("");
+  const loadStyles=useCallback(()=>listStyles(call,workspace.id).then(list=>{setStyles(list);setStylesError("");},e=>setStylesError((e as Error).message)),[call,workspace.id]);
+  useEffect(()=>{void loadStyles();},[loadStyles]);
   /* The material library: saved materials as tiles (bottom left) to drag onto parts; a picture saves itself as one,
      and gets its extracted swatch in the background (useMaterialLibrary). */
   const [materialDialog,setMaterialDialog]=useState<{assetId:string;name:string}|null>(null);
-  const library=useMaterialLibrary({call,workspaceId:workspace.id,projectId:project.id,boardId,ready,catalogue,workers,onError:message=>setError(message)});
+  const library=useMaterialLibrary({call,workspaceId:workspace.id,projectId:project.id,boardId,ready,catalogue,workers,onError:say});
   const saveAsMaterial=(assetId:string,name:string)=>void library.save(assetId,name);
   /* Desktop files dropped on the tray are uploaded and saved under their file names. */
-  const boxes=useQuickBoxes({call,workspaceId:workspace.id,onError:message=>setError(message)});
-  const boxFiles=async(boxId:string,files:File[])=>{for(const file of files){try{const asset=await uploadAsset(call,workspace.id,project.id,file);await boxes.add(boxId,asset.id);}catch(e){setError((e as Error).message);}}};
-  const materialFiles=async(files:File[])=>{for(const file of files){try{const asset=await uploadAsset(call,workspace.id,project.id,file);saveAsMaterial(asset.id,file.name.replace(/\.[^.]+$/,""));}catch(e){setError((e as Error).message);}}};
-  const [error,setError]=useState(""),[blockErrors,setBlockErrors]=useState<Record<string,string>>({}),[sending,setSending]=useState<string[]>([]),[uploading,setUploading]=useState(0),[viewer,setViewer]=useState<MediaItem|null>(null),[model3d,setModel3d]=useState<MediaItem|null>(null),[details,setDetails]=useState<MediaItem|null>(null),[help,setHelp]=useState(false);
+  const boxes=useQuickBoxes({call,workspaceId:workspace.id,onError:say});
+  const boxFiles=async(boxId:string,files:File[])=>{for(const file of files){try{const asset=await uploadAsset(call,workspace.id,project.id,file);await boxes.add(boxId,asset.id);}catch(e){say((e as Error).message,"The picture was not put in the box",()=>boxFiles(boxId,[file]));}}};
+  const materialFiles=async(files:File[])=>{for(const file of files){try{const asset=await uploadAsset(call,workspace.id,project.id,file);saveAsMaterial(asset.id,file.name.replace(/\.[^.]+$/,""));}catch(e){say((e as Error).message,"The material was not saved",()=>materialFiles([file]));}}};
+  const [blockErrors,setBlockErrors]=useState<Record<string,string>>({}),[sending,setSending]=useState<string[]>([]),[uploading,setUploading]=useState(0),[viewer,setViewer]=useState<MediaItem|null>(null),[model3d,setModel3d]=useState<MediaItem|null>(null),[details,setDetails]=useState<MediaItem|null>(null),[help,setHelp]=useState(false);
   const setBlockError=(id:string,msg:string|null)=>setBlockErrors(old=>{if(!msg){if(!(id in old))return old;const{[id]:_,...rest}=old;return rest;}return old[id]===msg?old:{...old,[id]:msg};});
   const fitted=useRef(false),[pixels,setPixels]=useState<Record<string,string>>({}),[trayNear,setTrayNear]=useState<string|null>(null);
   const {stageSize,stageRectRef}=useStageSize(stage,!!board);
@@ -208,7 +225,7 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
   async function addFiles(files:File[],at:{x:number;y:number}){
     if(!canEdit)return;
     const usable=files.filter(f=>/^(image|video)\//.test(f.type)||/\.(glb|gltf)$/i.test(f.name));
-    if(!usable.length){setError("Drop pictures, videos or .glb 3D files.");return;}
+    if(!usable.length){say("Drop pictures, videos or .glb 3D files.","That file was not added");return;}
     setUploading(n=>n+usable.length);
     let x=at.x;
     for(const f of usable){
@@ -219,7 +236,7 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
         const box={x,y:at.y,...mediaSize(aspect)};x+=box.w+24;
         const item:MediaItem={id:newItemId("m"),kind,assetId:asset.id,name:f.name.replace(/\.[^.]+$/,""),...box};
         change(b=>addItems(b,[item]));setSelected([item.id]);
-      }catch(e){setError((e as Error).message);}
+      }catch(e){say((e as Error).message,"The file was not added",()=>addFiles([f],at));}
       finally{setUploading(n=>n-1);}
     }
   }
@@ -240,13 +257,13 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
         const response=await fetch(url(pic),{credentials:"include"});
         if(!response.ok)throw new Error("Could not read image metadata.");
         const recipe=readPngRecipe(new Uint8Array(await response.arrayBuffer()));
-        if(!recipe){setError("No generation recipe was found in this file.");return;}
+        if(!recipe){say("No generation recipe was found in this file.","The block was not rebuilt");return;}
         let nextId="";
         checkpoint();
         change(b=>{const made=rebuildBlockFromPngRecipe(b,pic,recipe);nextId=made.blockId;return made.board;});
         if(nextId)setSelected([nextId]);
       }
-    }catch(e){setError((e as Error).message);}
+    }catch(e){say((e as Error).message,"The block was not rebuilt",()=>rebuildFromPicture(pic));}
   }
   async function cropOnBoard(file:File){
     const item=viewer;if(!item||!canEdit)return;
@@ -267,8 +284,9 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
     for(const runId of cancel){
       change(x=>forgetRun(x,runId));
       const render=runId.startsWith("storyboard:")?runId.slice("storyboard:".length):null;
-      void call(workspacePath(workspace.id,render?`storyboard-renders/${encodeURIComponent(render)}/cancel`:`runs/${encodeURIComponent(runId)}/cancel`),"POST",{})
-        .catch(e=>setError(`Could not stop that run: ${(e as Error).message}`));
+      const run=runsById.get(runId);if(run&&!runWorking(run))continue;/* a failed one is only taken off */
+      const stopIt=()=>call(workspacePath(workspace.id,render?`storyboard-renders/${encodeURIComponent(render)}/cancel`:`runs/${encodeURIComponent(runId)}/cancel`),"POST",{});
+      void stopIt().catch(e=>say((e as Error).message,"The run was not stopped",stopIt));
     }
     setSelected([]);
     void flush();
@@ -282,7 +300,7 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
   };
   const pasteRef=useRef<(event:ClipboardEvent)=>void>(()=>{});
   pasteRef.current=(event:ClipboardEvent)=>{
-    if(event.defaultPrevented||isTyping(event.target)||inHiddenScreen(stage.current)||!board||!canEdit||viewer||model3d||details||help)return;
+    if(event.defaultPrevented||isTyping(event.target)||inHiddenScreen(stage.current)||!board||!canEdit||viewer||model3d||details||help||modalOpen())return;
     const data=event.clipboardData;
     const text=data?.getData("text/plain")??"";
     const clipToken=data?.getData(CANVAS_CLIP_MIME)||data?.getData(WEB_CANVAS_CLIP_MIME)||(text.startsWith(CANVAS_CLIP_PREFIX)?text.slice(CANVAS_CLIP_PREFIX.length):"");
@@ -298,11 +316,13 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
     return()=>{window.removeEventListener("copy",copy);window.removeEventListener("paste",paste);};
   },[]);
   const autoSend=useRef<string|null>(null);
+  const {opened:newBlockAt,holding}=useNewBlock(stage,board,view,setView,()=>!!dragRef.current||isCanvasMoving());
   function newBlock(type:BlockType,inputs:string[],at?:{x:number;y:number},prompt="",run=false){
     if(!board)return;
     let id="";change(b=>{const made=addBlock(b,type,inputs,at,prompt);id=made.id;return made.board;});
     setSelected([id]);setMenu(null);setQuery("");
     if(run)autoSend.current=id;
+    newBlockAt(id,!run);
   }
   /* Words typed into the + handle menu make the block and run it at once. */
   useEffect(()=>{const id=autoSend.current,block=id&&board?itemById(board,id):undefined;if(isBlock(block)){autoSend.current=null;void send(block);}},[board]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -316,8 +336,8 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
     const center=centre(),span=Math.max(400,size().w/Math.max(0.2,view.zoom)*0.9);
     const pt=snapPoint(cur.points[0],raw,{shift:event.shiftKey||cur.straight,vanishingPoints:perspectiveSnap?[{x:center.x-span,y:center.y},{x:center.x+span,y:center.y}]:undefined});
     return [...s.slice(0,-1),addPoint(cur,pt,view.zoom,event.timeStamp)];});};
-  async function finishSketch(){
-    const strokes=sketch;setSketch(null);if(!strokes?.length||!canEdit)return;
+  async function finishSketch(strokes=sketch){
+    setSketch(null);if(!strokes?.length||!canEdit)return;
     setUploading(n=>n+1);
     try{
       const under=board?findSketchUnderlay(strokes,board.items.filter(isMedia)):undefined;
@@ -329,7 +349,7 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
       const made=await sketchFile(strokes,underlay);if(!made)return;
       const asset=await uploadAsset(call,workspace.id,project.id,made.file),item:MediaItem={id:newItemId("m"),kind:"image",assetId:asset.id,name:under?"Trace sketch":"Sketch",...made.box};
       change(b=>addItems(b,[item]));setSelected([item.id]);
-    }catch(e){setError((e as Error).message);}finally{setUploading(n=>n-1);}
+    }catch(e){say((e as Error).message,"The sketch was not placed",()=>finishSketch(strokes));}finally{setUploading(n=>n-1);}
   }
   /* Upload from phone (Insert menu): a QR link; what arrives is placed in a row from where the menu opened. */
   const phoneAt=useRef({x:0,y:0}),phonePlaced=useRef(0);
@@ -354,15 +374,19 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
 
   /* ── running blocks ── */
   const modelFor=(block:BlockItem,inputs:MediaItem[])=>{
-    if(block.block==="extend"&&inputs.some(i=>i.kind==="video")){
-      const direct=continueVideoModel(ready);
-      if(direct&&(!block.model||block.model===direct.id))return direct;
-    }
+    const direct=extendModel(block.block,ready,inputs);
+    if(direct&&(!block.model||block.model===direct.id))return direct;
     const task=blockTask(block,inputs);
     return task&&task!=="palette"?blockModel(task,ready,inputs,block.model,block.block):undefined;
   };
-  async function send(block:BlockItem){
+  /* A press that stopped part way, by block: its Try again (`again`) sends only what is left. */
+  const left=useRef<Left>(new Map());
+  /* How many are still to send stays on the block: a reload forgets the requests, and the block then says so. */
+  const noteRest=(id:string)=>change(b=>{const notSent=left.current.get(id)?.jobs.length;return b.items.some(i=>i.id===id&&isBlock(i)&&i.notSent!==notSent)?updateItem<BlockItem>(b,id,{notSent}):b;},false);
+  async function send(block:BlockItem,again=false){
     if(!board||sending.includes(block.id))return;
+    /* A new press forgets it. */
+    const waiting=again?left.current.get(block.id):undefined;if(!again)left.current.delete(block.id);
     const wired=inputsOf(board,block.id),listed=styleInputs(block,pictureInputs(block,wired),styles),task=blockTask(block,listed),model=modelFor(block,listed);
     if(blockProblemDetail(block,listed,model,catalogue))return;
     /* 4K on a model that offers it now; a card left on 4K after switching to a model that does not draws at that model's default. */
@@ -371,8 +395,12 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
     const wantsFourK=block.params.megapixels===FOUR_K&&offersFourK(model,restorers.find(r=>r.id===block.params.restoreWith)??upscaler),fourK=wantsFourK&&nativeFourK(model)===undefined;
     if(block.params.megapixels===FOUR_K&&!wantsFourK){const {megapixels:_,...params}=block.params;block={...block,params};}
     setSending(s=>[...s,block.id]);setBlockError(block.id,null);
-    const end=task==="palette"||task==="video.keyframes"?undefined:begin(block.id,expectedRuns(block,listed,model,catalogue),resultKind(block),pendingAspect(board,block));
+    const end=task==="palette"||task==="video.keyframes"?undefined:begin(block.id,waiting?.jobs.length??expectedRuns(block,listed,model,catalogue),resultKind(block),pendingAspect(board,block));
+    /* The views' runs carry their own names and add up over several sends. */
+    const recordViews:PressRecord=(fresh,all)=>change(b=>addRuns(b,block.id,fresh.map(r=>r.id),Object.fromEntries(fresh.map(r=>[r.id,r.label!])),{more:all.length>fresh.length}),false);
+    let viewsBefore:Made[]|undefined;
     try{
+      if(waiting){await sendRecorded(left.current,block.id,waiting.jobs,waiting.record,waiting.made);return;}
       const provider=selectedRestorer(block,model,restorers);
       /* A clip standing for its stopped frame becomes that frame now, after the placeholder is up. */
       const inputs=await Promise.all(listed.map(async item=>isClipFrame(item)?{...item,assetId:await actions.clipPicture(item)}:item));
@@ -381,25 +409,26 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
       if(task==="video.keyframes"&&model){await keyframeNode.send(block,inputs,model);return;}
       /* New view of a 3D card: render its angles here (Studio's True angles views); with its picture wired too, each render
          is repainted on the image editor to look like the picture (True angles' own instruction). */
-      if(task==="video.views"){await actions.viewsFromClip(block,inputs);return;}
+      if(task==="video.views"){viewsBefore=[];const made=await actions.viewsFromClip(block,inputs);recordViews(made,made,true);return;}
       if(task==="model.views"){
         const mesh=inputs.find(item=>item.kind==="model")!,picture=inputs.find(item=>item.kind==="image");
+        viewsBefore=[];
         const made=await viewsFrom3D({modelUrl:url(mesh),pictureId:picture?.assetId,viewSet:String(block.params.views??"four"),method:block.params.subject==="person"?"turnaround":"repaint",block,
           context:{catalogue,ready,workers,call,workspaceId:workspace.id,projectId:project.id,threadId:boardId}});
-        const place=(part:Omit<typeof made,"later">)=>{
+        const place=(part:Omit<typeof made,"later">,more=false)=>{
           if(part.renders.length)change(b=>placeResults(b,part.renders.map(render=>({runId:`render-${render.assetId}`,blockId:block.id,assetId:render.assetId,kind:"image" as const,aspect:1,name:render.label}))));
-          if(part.runs.length)change(b=>{const current=itemById(b,block.id);return isBlock(current)?updateItem<BlockItem>(b,block.id,{runs:[...current.runs,...part.runs.map(r=>r.id)],labels:{...current.labels,...Object.fromEntries(part.runs.map(r=>[r.id,r.label]))}}):b;},false);
+          if(part.runs.length)change(b=>addRuns(b,block.id,part.runs.map(r=>r.id),Object.fromEntries(part.runs.map(r=>[r.id,r.label])),{more}),false);
         };
         place(made);
         /* A turnaround's pictures come once its clip is made; the block is free for another press meanwhile. */
-        made.later?.then(place,e=>setBlockError(block.id,(e as Error).message));
+        made.later?.then(part=>place(part,true),e=>{keepRest(left.current,block.id,e,made.runs,recordViews);noteRest(block.id);setBlockError(block.id,(e as Error).message);});
         return;
       }
       /* Animate › Turntable: a 3D card and its picture make one full turn, as the subject of the picture. */
       const mesh=wired.find(item=>item.kind==="model"),still=wired.find(item=>item.kind==="image");
       if(block.block==="animate"&&block.params.mode==="turntable"&&mesh&&still){
         const made=await turntable({modelUrl:url(mesh),pictureId:still.assetId,context:{catalogue,ready,workers,call,workspaceId:workspace.id,projectId:project.id,threadId:boardId}});
-        change(b=>{const current=itemById(b,block.id);return isBlock(current)?updateItem<BlockItem>(b,block.id,{runs:[...current.runs,made.id],labels:{...current.labels,[made.id]:"Turntable"}}):b;},false);
+        change(b=>addRuns(b,block.id,[made.id],{[made.id]:"Turntable"}),false);
         return;
       }
       if(!model)return;
@@ -424,22 +453,23 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
         :task==="model.from-image"?[{...inputs[0],assetId:await subjectForMesh(inputs[0].assetId,{ready,workers,call,workspaceId:workspace.id,projectId:project.id})}]:prepared3D.inputs;
       const bodies=blockRunBodies(prepared3D.block,runInputs,plan.model,catalogue,{projectId:project.id,workerId,idempotencyKey:crypto.randomUUID(),threadId:boardId,seed:Math.floor(Math.random()*2147483647),styleKey:plan.styleKey})
         .map(body=>directExtend?{...body,audioPolicy:"preserve"}:body);
-      const made:string[]=[];
-      for(const body of bodies)made.push((await postRun(call,workspace.id,body)).id);
-      /* A saved style's training run, once it succeeded, is recorded on the style: later uses skip the training. */
-      if(savedStyle&&plan.trains&&made[0])void awaitRun(call,workspace.id,{id:made[0],state:"queued"} as Parameters<typeof awaitRun>[2],3000)
-        .then(run=>run.state==="succeeded"?markStyleTrained(call,workspace.id,savedStyle.id,run.id):undefined)
-        .then(trained=>{if(trained)setStyles(list=>list.map(style=>style.id===savedStyle.id?{...style,trained}:style));},()=>{});
-      /* Key frames (3-4 pictures) and VACE Continue end as one clip: the board joins the parts in order.
-         Native H3 Video Extend returns the seam-and-audio-stitched video in one single run. */
-      if(block.block==="extend"&&!directExtend)actions.startChain(block,[`asset:${inputs[0].assetId}`,...made],Object.fromEntries(made.map(id=>[id,"Continuation"])));
-      else if(block.block==="animate"&&made.length>1)actions.startChain(block,made,Object.fromEntries(made.map((id,index)=>[id,`Key frames ${index+1} to ${index+2}`])));
       /* Extract › Material: each result is named after the material it shows. */
       const parts=block.block==="extract"&&block.params.tab==="material"?materialParts(block.prompt):[];
-      const labels=parts.length===made.length?Object.fromEntries(made.map((id,index)=>[id,parts[index]])):{};
-      change(b=>{const current=itemById(b,block.id);return isBlock(current)?updateItem<BlockItem>(b,block.id,{runs:[...current.runs,...made],labels:{...current.labels,...labels},...pendingFinish(current,made,fourK,provider)}):b;},false);
-    }catch(e){setBlockError(block.id,(e as Error).message);}
-    finally{setSending(s=>s.filter(id=>id!==block.id));end?.();}
+      await sendRecorded(left.current,block.id,bodies.map(body=>()=>postRun(call,workspace.id,body)),(fresh,all,whole)=>{
+        const made=all.map(run=>run.id),ids=fresh.map(run=>run.id);
+        /* A saved style's training run, once it succeeded, is recorded on the style: later uses skip the training. */
+        if(savedStyle&&plan.trains&&made.length===ids.length&&made[0])void awaitRun(call,workspace.id,{id:made[0],state:"queued"} as Parameters<typeof awaitRun>[2],3000)
+          .then(run=>run.state==="succeeded"?markStyleTrained(call,workspace.id,savedStyle.id,run.id):undefined)
+          .then(trained=>{if(trained)setStyles(list=>list.map(style=>style.id===savedStyle.id?{...style,trained}:style));},()=>{});
+        /* Key frames (3-4 pictures) and VACE Continue end as one clip: the board joins the parts in order, only once
+           all of them were sent. Native H3 Video Extend returns the seam-and-audio-stitched video in one single run. */
+        if(whole&&block.block==="extend"&&!directExtend)actions.startChain(block,[`asset:${inputs[0].assetId}`,...made],Object.fromEntries(made.map(id=>[id,"Continuation"])));
+        else if(whole&&block.block==="animate"&&made.length>1)actions.startChain(block,made,Object.fromEntries(made.map((id,index)=>[id,`Key frames ${index+1} to ${index+2}`])));
+        const labels=parts.length===bodies.length?Object.fromEntries(made.map((id,index)=>[id,parts[index]])):{};
+        change(b=>addRuns(b,block.id,ids,labels,{more:made.length>ids.length,patch:current=>pendingFinish(current as BlockItem,ids,fourK,provider)}),false);
+      });
+    }catch(e){if(viewsBefore)keepRest(left.current,block.id,e,viewsBefore,recordViews);setBlockError(block.id,(e as Error).message);}
+    finally{noteRest(block.id);setSending(s=>s.filter(id=>id!==block.id));end?.();}
   }
 
   /* ── pointer: move, marquee, wires ── */
@@ -454,7 +484,7 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
   const captureRects=()=>{const r=stage.current?.getBoundingClientRect();if(r)stageRectRef.current=r;dragRects.current={stage:r,trays:trayRects(stage.current)};};
   function pressItem(event:ReactPointerEvent<HTMLDivElement>,item:Item){
     if(event.button!==0||!canEdit||editing===item.id)return;
-    if((event.target as HTMLElement).closest("input,textarea,select,button,[role=tab],[role=menu],.ds-thumb,canvas"))return;
+    if((event.target as HTMLElement).closest("input,textarea,select,button,dialog,[role=dialog],[role=tab],[role=menu],.ds-thumb,canvas"))return;
     event.stopPropagation();
     if(isTyping(document.activeElement))(document.activeElement as HTMLElement).blur();
     /* Smart Dropper (Y): first the picture to sample, then the picture to change. */
@@ -578,7 +608,7 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
   /* ── keys ── */
   const keyRef=useRef<(event:KeyboardEvent)=>void>(()=>{});
   keyRef.current=(event:KeyboardEvent)=>{
-    if(isTyping(event.target)||inHiddenScreen(stage.current)||!board||viewer||model3d||details||help)return;
+    if(isTyping(event.target)||holding()||inHiddenScreen(stage.current)||!board||viewer||model3d||details||help)return;
     const mod=event.ctrlKey||event.metaKey,k=event.key.toLowerCase();
     const media=selected.filter(id=>isMedia(itemById(board,id)));
     const run=(fn:()=>void)=>{event.preventDefault();fn();};
@@ -686,30 +716,9 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
   const blockItems=useMemo(()=>BLOCKS.map(def=>({id:def.type,label:def.label,line:def.line,icon:blockIcons[def.type]})),[]);
   /* Runs whose placeholder was on the board: their results keep it over them until the picture has loaded. */
   const seenGhostRuns=useRef(new Set<string>());
-  const {ghosts,dropGhosts}=useMemo(()=>{
-    const dg=new Map<string,{owner:MediaItem;mask?:string;id:string;stage:DropStage}>();
-    if(!board)return {ghosts:[] as MediaItem[],dropGhosts:dg};
-    const activeDropRuns=new Set(drop.waiting.map(w=>w.runId).filter((id):id is string=>!!id));
-    const placedRuns=new Set(board.items.filter((i):i is MediaItem=>isMedia(i)&&!!i.runId).map(i=>i.runId!));
-    const pending:RunOutput[]=board.items.flatMap(i=>isBlock(i)||isMedia(i)?(i.runs??[]).filter(id=>{if(activeDropRuns.has(id)||placedRuns.has(id))return false;const r=runsById.get(id);return !r||runWorking(r);}).map(id=>({runId:id,blockId:i.id,assetId:`pending-${id}`,
-      kind:isBlock(i)?resultKind(i):"image" as const,
-      aspect:pendingAspect(board,i,runsById.get(id)),
-      ...(isMedia(i)&&i.drops?.[id]?{size:{w:i.w,h:i.h}}:{})})):[]);
-    pending.push(...startingOutputs(starting));
-    for(const w of keyframeNode.waiting)pending.push({runId:storyboardRunId(w.renderId),blockId:w.blockId,assetId:`pending-${w.renderId}`,kind:"video",aspect:16/9});
-    const fixedGhosts:MediaItem[]=[];
-    for(const w of drop.waiting){
-      const owner=itemById(board,w.target);
-      if(!isMedia(owner))continue;
-      const ghostRunId=`drop:${w.id}`;
-      dg.set(ghostRunId,{owner,mask:w.mask,id:w.id,stage:w.stage});
-      if(w.spot)fixedGhosts.push({id:`drop-ghost-${w.id}`,kind:"image",assetId:`pending-drop-${w.id}`,runId:ghostRunId,...w.spot});
-      else pending.push({runId:ghostRunId,blockId:w.target,assetId:`pending-drop-${w.id}`,kind:"image",aspect:owner.w/owner.h,size:{w:owner.w,h:owner.h}});
-    }
-    const g=[...(pending.length?placeResults(board,pending).items.slice(board.items.length).filter(isMedia):[]),...fixedGhosts];
-    for(const ghost of g)if(ghost.runId)seenGhostRuns.current.add(ghost.runId);
-    return {ghosts:g,dropGhosts:dg};
-  },[board,runsById,keyframeNode.waiting,drop.waiting,starting]);
+  const {ghosts,dropGhosts}=useMemo(()=>placeholders(board,runsById,keyframeNode.waiting,drop.waiting,starting,seenGhostRuns.current,gone),[board,runsById,keyframeNode.waiting,drop.waiting,starting,gone]);
+  /* The picture a failed action was run on stands dimly behind its failure. */
+  const failedPicture=(runId:string)=>{const owner=board?.items.find(i=>isMedia(i)&&i.runs?.includes(runId));return owner&&isMedia(owner)?assetThumbUrl(workspace.id,owner.assetId):undefined;}; const retryAgain=(runId:string,consent?:RetryConsent)=>retryOnBoard(call,workspace.id,runId,update=>change(update,false),consent);
   const edge=useEdgeHints(board?.items,ghosts,effectiveView,stageSize,setView);
   /* Zoom straight into both the source picture and its side-by-side placeholder while a drop runs. */
   const zoomedDrops=useRef(new Set<string>());
@@ -727,7 +736,8 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
   },[board,drop.waiting,ghosts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if(state.status==="loading")return <div className="cf-canvas__stage"><EmptyState stage plain title="Opening the board" text="Laying out its pictures and blocks."/></div>;
-  if(state.status==="failed")return <EmptyState stage title="This board did not open" text={state.error} action={<Button variant="primary" onClick={onBack}>Back to boards</Button>}/>;
+  if(state.status==="failed"){const why=plainProblem(state.error);
+    return <div className="cf-canvas__stage"><ProblemCard size="page" title="This board did not open" text={why.text} details={why.details} action={{label:"Try again",onClick:reload}} actions={<Button variant="ghost" onClick={onBack}>Back to boards</Button>}/></div>;}
   const b=state.board,single=selected.length===1?itemById(b,selected[0]):undefined;
   const chosen=b.items.filter(i=>selectedSet.has(i.id)),pic=single&&isMedia(single)?single:undefined,note=single?.kind==="note"&&canEdit?single:undefined;
   /* A single block or section gets a floating …. */
@@ -765,9 +775,9 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
     drop.prime(picked.length?picked.slice(0,1):picturesInView(centre()).slice(0,1));
   };
   /* The larger prompt editor's Help me write: the app's one prompt writer (prompt-expand); a failure goes to the ProblemBar. */
-  const helpWrite=async(text:string)=>{try{return (await expandPromptText(call,workspace.id,text)).text;}catch(e){setError((e as Error).message);return null;}};
+  const helpWrite=async(text:string)=>{try{return (await expandPromptText(call,workspace.id,text)).text;}catch(e){say((e as Error).message,"The words were not written");return null;}};
   /* A picked template on a block with pictures wired in is written from them (template-from-pictures.ts). */
-  const helpFill=(imageIds:string[])=>imageIds.length&&canEdit?async(template:string,direction:string)=>{try{return (await templateFromPictures(call,workspace.id,project.id,imageIds,template,direction)).prompt;}catch(e){setError((e as Error).message);return null;}}:null;
+  const helpFill=(imageIds:string[])=>imageIds.length&&canEdit?async(template:string,direction:string)=>{try{return (await templateFromPictures(call,workspace.id,project.id,imageIds,template,direction)).prompt;}catch(e){say((e as Error).message,"The words were not written");return null;}}:null;
   return <PromptHelp write={canEdit?helpWrite:null}><div className="cf-canvas__stage" ref={stage} onPointerMove={event=>{pointerAt.current=world(event);}}>
     <WorkbenchStage label={`Board ${title}`} view={effectiveView} onView={handleStageView} onBackgroundPointerDown={pressBackground}
       onContextMenuAt={event=>{const id=itemAt(event);setMenu(null);
@@ -824,38 +834,9 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
           <WorkbenchTip title="Material drop" text="Drag a material picture onto a part of another picture. The part lights up (Tab or the wheel for a larger part); let go and only that part takes the material." onClose={()=>{setTipOpen(false);try{localStorage.setItem(TIP_KEY,"1");}catch{/* private mode */}}}/>
         </WorkbenchCorner>}
         <WorkbenchCorner place="bottom-right"><PerformanceSlot/><IconButton label="Keyboard shortcuts" onClick={()=>setHelp(true)}><CircleHelp size={16}/></IconButton></WorkbenchCorner>
-        {multi&&!drag&&pic&&(()=>{
-          const menu=pictureMenu({call,workspace:workspace.id,pic,src:url(pic),pixels:lonePixels,ready,workers,actions,canEdit,onError:setError});
-          return <WorkbenchFloat x={multi.x} y={multi.y} below={multi.below}><WorkbenchToolbar label="Picture tools">
-            {/* Details first, Edit last (user 2026-12-14): Details opens the full view with how it was made beside it;
-                a 3D card's details stay in the small dialog (its full view is the 3D viewer). */}
-            <Button variant="ghost" onClick={()=>pic.kind==="model"?setDetails(pic):setViewer(pic)}>Details</Button>
-            {pic.kind==="model"?<>
-              <PillMenu label="Download" name="Download as" align="left" items={MESH_FORMATS.map(f=>({id:f.id,label:f.label}))}
-                onPick={id=>void import("../../image/mesh-export").then(m=>m.downloadMesh(url(pic),id as MeshFormat,pic.name??"model")).catch(e=>setError((e as Error).message))}/>
-              {canEdit&&<PillMenu label="Render pass" name="Render pass" align="left" items={[
-                {id:"depth",label:"Z-Depth"},{id:"normal",label:"World normals"},{id:"edges",label:"Crease edges"},
-                {id:"all",label:"All 3 passes"},{id:"ortho-sheet",label:"Ortho sheet (4 views)"},
-              ]} onPick={id=>void actions.export3dPasses(pic,id as "depth"|"normal"|"edges"|"all"|"ortho-sheet")}/>}
-              {canEdit&&<PillMenu label="Clean 3D" name="Clean 3D" align="left" items={[
-                {id:"low-15k",label:"Clean 15K + Clean UVs"},{id:"clean-40k",label:"Clean 40K + Clean UVs"},{id:"uv-only",label:"Clean UVs only"},
-              ]} onPick={id=>void actions.clean3dCard(pic,id as "low-15k"|"clean-40k"|"uv-only")}/>}
-            </>
-            :<MenuButton label="Download" icon={<Download size={16}/>} align="left" items={menu.downloads}/>}
-            {menu.upscales.length>1?<MenuButton label="Upscale" icon={<Maximize2 size={16}/>} align="left" items={menu.upscales}/>
-              :menu.upscales[0]&&<IconButton label={menu.singleLabel} onClick={menu.upscales[0].onSelect}><Maximize2 size={16}/></IconButton>}
-            {canEdit&&pic.kind==="image"&&actions.pictureModel("cutout",[pic])&&<IconButton label="Remove background" onClick={()=>void actions.runPicture("cutout",pic,[pic],"Cut out")}><Scissors size={16}/></IconButton>}
-            {canEdit&&pic.kind==="image"&&actions.canDecompose&&<IconButton label="Decompose into layers" onClick={()=>void actions.decomposePicture(pic)}><Layers size={16}/></IconButton>}
-            {canEdit&&pic.kind==="image"&&actions.pictureModel("sheet",[pic])&&<IconButton label="Character sheet (mid-grey)" onClick={()=>void sheetSource.decide([pic.assetId],pic.runId?[pic.assetId]:[]).then(source=>{if(source==="redraw")void actions.runPicture("sheet",pic,[pic],"Character sheet");else if(source==="keep")void actions.photoSheet(pic,[pic]);})}><LayoutPanelLeft size={16}/></IconButton>}
-            {canEdit&&pic.kind==="video"&&<ClipFrameButtons clip={pic} onSave={actions.saveFrame} onRender={actions.renderFrame}/>}
-            {canEdit&&pic.kind==="image"&&<IconButton label="Make seamless tile" onClick={()=>void actions.makeTileable(pic)}><Grid2x2 size={16}/></IconButton>}
-            {canEdit&&pic.kind==="image"&&<IconButton label="Save as material" onClick={()=>setMaterialDialog({assetId:pic.assetId,name:pic.name??""})}><Gem size={16}/></IconButton>}
-            {canEdit&&(pic.runId&&!pic.runId.startsWith("frame-")&&!pic.runId.startsWith("render-")||pic.kind==="image")&&<IconButton label="Rebuild block" onClick={()=>void rebuildFromPicture(pic)}><Repeat size={16}/></IconButton>}
-            {canEdit&&<IconButton label="Delete" onClick={()=>removeSelection([pic.id])}><Trash2 size={16}/></IconButton>}
-            {canEdit&&moreButton([pic.id])}
-            {canEdit&&pic.kind==="image"&&<Button variant="ghost" onClick={()=>openInEditor(pic)}>Edit</Button>}
-          </WorkbenchToolbar></WorkbenchFloat>;
-        })()}
+        {multi&&!drag&&pic&&<PictureToolbar at={multi} pic={pic} workspaceId={workspace.id} call={call} src={url(pic)} pixels={lonePixels} ready={ready} workers={workers} actions={actions} canEdit={canEdit}
+          sheetSource={sheetSource} say={say} more={moreButton([pic.id])} onDetails={()=>pic.kind==="model"?setDetails(pic):setViewer(pic)} onSaveMaterial={()=>setMaterialDialog({assetId:pic.assetId,name:pic.name??""})}
+          onRebuild={()=>void rebuildFromPicture(pic)} onDelete={()=>removeSelection([pic.id])} onEdit={()=>openInEditor(pic)}/>}
         {multi&&!drag&&note&&<WorkbenchFloat x={multi.x} y={multi.y} below={multi.below}><WorkbenchToolbar label="Note tools">
           <WorkbenchNoteColors value={note.color} onChange={color=>change(x=>updateItem<NoteItem>(x,note.id,{color}))}/>
           {(()=>{const target=noteTargetPicture(b,note);return canEdit&&target&&note.text.trim()?<Button variant="ghost" onClick={()=>newBlock("modify",[target.picture.id],undefined,noteModifyPrompt(note.text,target.region))}>Apply as Modify</Button>:null;})()}
@@ -872,7 +853,7 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
         {multi&&!drag&&solo&&<WorkbenchFloat x={multi.x} y={multi.y} below={multi.below}><WorkbenchToolbar label={isBlock(solo)?"Block tools":"Section tools"}>{moreButton([solo.id])}</WorkbenchToolbar></WorkbenchFloat>}
         {more&&(()=>{const items=more.at?boardItems(more.at,{x:more.x,y:more.y}):moreItems(more.ids);return items.length?<ContextMenu x={more.x} y={more.y} onClose={()=>setMore(null)} items={items}/>:null;})()}
         {drag?.kind==="marquee"&&<WorkbenchMarquee x={drag.start.x} y={drag.start.y} w={drag.end.x-drag.start.x} h={drag.end.y-drag.start.y}/>}
-        {menu&&<WorkbenchMenu at={menu.at} label={menu.kind==="insert"?"Insert":"Add a block"} tiles={menu.kind==="insert"}
+        {menu&&<WorkbenchMenu at={menu.at} beside={menu.kind==="handle"} label={menu.kind==="insert"?"Insert":"Add a block"} tiles={menu.kind==="insert"}
           query={menu.kind==="handle"?{value:query,onChange:setQuery,placeholder:"What are you creating?",onSubmit:queryRun}:undefined}
           rows={menu.kind==="insert"?[{id:"upload",label:"Upload a file",shortcut:"I",icon:extraIcons.upload},{id:"phone",label:"Upload from phone",icon:extraIcons.phone}]:undefined}
           items={blockItems.filter(item=>{const def=BLOCKS.find(d=>d.type===item.id)!,kinds=menu.inputs.map(id=>itemById(b,id)?.kind);
@@ -884,15 +865,12 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
       </>}>
       <WorkbenchWires wires={wires} onRemove={canEdit?id=>change(x=>disconnect(x,id)):undefined}
         draft={wireFrom&&wireTo?{from:{x:wireFrom.x+wireFrom.w,y:wireFrom.y+wireFrom.h/2},to:wireTo}:undefined}/>
-      {ghosts.map(ghost=><WorkbenchFrame key={ghost.id} x={ghost.x} y={ghost.y} w={ghost.w} h={ghost.h} kind="media" label="Generating" selected={!!ghost.runId&&selectedSet.has(ghostId(ghost.runId))}
-        onResizeStart={canEdit&&ghost.runId&&!ghost.runId.startsWith("drop:")&&!isStarting(ghost.runId)?(corner,event)=>{captureRects();checkpoint();
-          setDrag({kind:"spotsize",runId:ghost.runId!,corner,start:world(event),box:{x:ghost.x,y:ghost.y,w:ghost.w,h:ghost.h}});}:undefined}
-        onPointerDown={canEdit&&ghost.runId&&!ghost.runId.startsWith("drop:")&&!isStarting(ghost.runId)?event=>{if(event.button!==0||(event.target as HTMLElement).closest("button,a"))return;event.stopPropagation();const id=ghostId(ghost.runId!);setSelected(old=>event.shiftKey?old.includes(id)?old.filter(x=>x!==id):[...old,id]:[id]);setMenu(null);
+      <GhostFrames ghosts={ghosts} dropGhosts={dropGhosts} runsById={runsById} selected={selectedSet} canEdit={canEdit} zoom={view.zoom} workspaceId={workspace.id} src={url}
+        onResize={(ghost,corner,event)=>{captureRects();checkpoint();setDrag({kind:"spotsize",runId:ghost.runId!,corner,start:world(event),box:{x:ghost.x,y:ghost.y,w:ghost.w,h:ghost.h}});}}
+        onPress={(ghost,event)=>{const id=ghostId(ghost.runId!);setSelected(old=>event.shiftKey?old.includes(id)?old.filter(x=>x!==id):[...old,id]:[id]);setMenu(null);
           /* A placeholder moves like a picture; the result lands where it was put. */
-          if(!event.shiftKey){captureRects();const p=world(event);checkpoint();setDrag({kind:"spot",runId:ghost.runId!,grab:{x:p.x-ghost.x,y:p.y-ghost.y}});}}:undefined}>{(()=>{const made=ghost.runId?dropGhosts.get(ghost.runId):undefined,liveRun=ghost.runId&&!made?runsById.get(ghost.runId):undefined;
-            return made?<><WorkbenchMedia kind="image" src={pictureSrc(url(made.owner),ghost.w*view.zoom,window.devicePixelRatio||1)} label="Generating"/><WorkbenchMaskOverlay mask={made.mask} photo={url(made.owner)} pending dim stage={{text:dropStageText(made.stage),onCancel:()=>drop.stop(made.id)}}/></>
-              :liveRun?<RunDevelop workspaceId={workspace.id} run={liveRun} onCancel={canEdit?()=>removeSelection([ghostId(liveRun.id)]):undefined}/>
-              :<ResultSlot status={<SparkleLoader size="sm" label="Generating"/>}><ShimmerText>Generating</ShimmerText></ResultSlot>;})()}</WorkbenchFrame>)}
+          if(!event.shiftKey){captureRects();const p=world(event);checkpoint();setDrag({kind:"spot",runId:ghost.runId!,grab:{x:p.x-ghost.x,y:p.y-ghost.y}});}}}
+        onStopDrop={id=>drop.stop(id)} onStop={runId=>removeSelection([ghostId(runId)])} picture={failedPicture} onRetry={retryAgain}/>
       {renderedVisible.map(item=>{
         const resize=canEdit&&!isBlock(item)?(corner:Corner,event:ReactPointerEvent<HTMLElement>)=>{captureRects();checkpoint();
           const picked=selected.length>1&&selectedSet.has(item.id)?(board?.items??[]).filter(other=>selectedSet.has(other.id)&&!hidden.has(other.id)):[];
@@ -903,23 +881,22 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
         const far=seenFar(item,effectiveView.zoom)&&!isSel&&editing!==item.id&&renaming!==item.id;
         const common={key:item.id,arriving:arriving.has(item.id),onResizeStart:resize,x:item.x,y:item.y,w:item.w,h:item.h,selected:isSel,hovered:hover===item.id&&isBlock(item),accepting:dock===item.id,onPointerDown:(e:ReactPointerEvent<HTMLDivElement>)=>pressItem(e,item),
           onPointerEnter:()=>{if(!isCanvasMoving())setPointerOn(item.id);},onPointerLeave:()=>{if(!isCanvasMoving())setPointerOn(on=>on===item.id?null:on);}};
-        if(isBlock(item)&&far)return <div key={item.id} data-item={item.id}><WorkbenchFrame {...common} far kind="block" label={BLOCKS.find(d=>d.type===item.block)?.label??item.block}>
-          <WorkbenchFar icon={blockIcons[item.block]} title={BLOCKS.find(d=>d.type===item.block)?.label??item.block}/></WorkbenchFrame></div>;
         if(isBlock(item)){
-          const wired=inputsOf(b,item.id),inputs=styleInputs(item,pictureInputs(item,wired),styles),task=blockTask(item,inputs),models=task&&task!=="palette"?blockModels(task,ready,inputs,item.block):[],model=modelFor(item,inputs);
+          const wired=inputsOf(b,item.id),inputs=styleInputs(item,pictureInputs(item,wired),styles),task=blockTask(item,inputs),models=!far&&task&&task!=="palette"?blockChoices(task,ready,inputs,item.block):[],model=modelFor(item,inputs);
           /* Only the request locks the arrow: pressing again while takes render adds another take; the takes hold their places. */
           const busy=sending.includes(item.id);
-          const problem=canEdit?blockProblemDetail(item,inputs,model,catalogue,tool=>toolGap(tool,workers)):{text:"Viewers cannot run blocks",tone:"error" as const};
-          const lastRunId=item.runs.at(-1);
-          const blockFailed=lastRunId?(() => {const r=runsById.get(lastRunId);return r?.state==="failed"?r:undefined;})():undefined;
-          const blockErrText=blockErrors[item.id]||(blockFailed?(blockFailed.error??"The run stopped without a result."):undefined);
-          const blockMessage=blockErrText?{tone:"error" as const,text:blockErrText,action:problem?undefined:{label:"Try again",onClick:()=>void send(item)}}:install.message(problem);
+          const problem=cardProblem(canEdit,offline,()=>blockProblemDetail(item,inputs,model,catalogue,tool=>toolGap(tool,workers)));
+          /* What failed or is missing is said on the block itself (block-alert.tsx). */
+          const alert=canEdit?blockAlert({block:busy?{...item,notSent:undefined}:item,inputs,model,catalogue,workers,runs:runsById,sendError:blockErrors[item.id],problem:offline?null:problem,install,starter,admin:workspace.role==="admin",
+            onRetry:(failed,consent)=>failed.length?retryAll(failed,retryAgain,consent):void send(item,true),onModels:()=>{location.hash="catalogue";},
+            onRemove:failed=>{setBlockError(item.id,null);left.current.delete(item.id);noteRest(item.id);keyframeNode.forget(item.id);change(x=>failed.reduce(forgetRun,x),false);}}):null;
+          if(far){const title=BLOCKS.find(d=>d.type===item.block)?.label??item.block;return <div key={item.id} data-item={item.id}><WorkbenchFrame {...common} far kind="block" label={title}><WorkbenchFar icon={blockIcons[item.block]} title={title} state={alert?.state}/></WorkbenchFrame></div>;}
           return <div key={item.id} data-item={item.id}><WorkbenchFrame {...common} kind="block" label={BLOCKS.find(d=>d.type===item.block)?.label??item.block}
             onHeight={height=>{if(Math.abs(height-item.h)>8)change(x=>growBlock(x,item.id,Math.round(height)),false);}}>
             <PromptHelp fill={helpFill(wired.filter(w=>w.kind==="image"&&!w.at&&w.assetId).map(w=>w.assetId))}><CanvasBlockCard block={item} inputs={wired} thumb={input=>pictureSrc(input.kind==="video"&&input.at?`${url(input)}?t=${input.at.toFixed(1)}`:url(input),96)} models={models}
               onPorts={next=>reportPorts(item.id,next)} model={model} busy={busy} restorers={restorers} fourK={offersFourK(model,restorers.find(r=>r.id===item.params.restoreWith)??upscaler)}
-              missing={problem?.text??null} missingTone={problem?.tone} message={blockMessage}
-              onChange={patch=>{setBlockError(item.id,null);change(x=>updateItem<BlockItem>(x,item.id,patch));}} onSend={()=>void send(item)} onFocusInput={input=>setSelected([input.id])}
+              missing={problem?.text??null} missingTone={problem?.tone} problem={alert?.card} fix={alert?.fix}
+              onChange={patch=>{setBlockError(item.id,null);left.current.delete(item.id);change(x=>updateItem<BlockItem>(x,item.id,patch));}} onSend={()=>void send(item)} onFocusInput={input=>setSelected([input.id])}
               onRemoveInput={canEdit?(input=>change(x=>{const edge=x.edges.find(e=>e.from===input.id&&e.to===item.id);return edge?disconnect(x,edge.id):x;})):undefined}
               onSwap={canEdit?()=>change(x=>reorderInput(x,item.id,0,1)):undefined}
               onReorderInputs={canEdit?(from,to)=>change(x=>reorderInput(x,item.id,from,to)):undefined}
@@ -967,12 +944,12 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
       <TextField label="Name" value={materialDialog.name} onChange={name=>setMaterialDialog(d=>d&&{...d,name})} placeholder="Cognac leather" autoFocus/>
     </Dialog>}
     {styleDialog&&<Dialog open title="Save style" onClose={()=>setStyleDialog(null)} footer={<><Button variant="secondary" onClick={()=>setStyleDialog(null)}>Cancel</Button>
-      <Button variant="primary" disabled={!styleDialog.name.trim()} onClick={()=>{const draft=styleDialog;setStyleDialog(null);void saveStyle(call,workspace.id,project.id,draft.name.trim(),draft.assetIds)
-        .then(saved=>{setStyles(list=>[saved,...list]);change(x=>{const current=itemById(x,draft.blockId);return isBlock(current)?updateItem<BlockItem>(x,draft.blockId,{params:{...current.params,style:saved.id}}):x;});})
-        .catch(e=>setError((e as Error).message));}}>Save</Button></>}>
+      <Button variant="primary" disabled={!styleDialog.name.trim()} onClick={()=>{const draft=styleDialog;setStyleDialog(null);
+        const save=()=>saveStyle(call,workspace.id,project.id,draft.name.trim(),draft.assetIds).then(saved=>{setStyles(list=>[saved,...list]);change(x=>{const current=itemById(x,draft.blockId);return isBlock(current)?updateItem<BlockItem>(x,draft.blockId,{params:{...current.params,style:saved.id}}):x;});});
+        void save().catch(e=>say((e as Error).message,"The style was not saved",save));}}>Save</Button></>}>
       <TextField label="Name" value={styleDialog.name} onChange={name=>setStyleDialog(d=>d&&{...d,name})} placeholder="Golden hour film" autoFocus/>
     </Dialog>}
-    {(error||state.error||runsError)&&<Notice priority={40} title="The canvas could not do that" actions={<Button variant="secondary" onClick={()=>setError("")}>Dismiss</Button>}>{error||state.error||runsError}</Notice>}
+    <CanvasProblems save={{error:state.error??"",stopped:state.stopped,retry:retrySave,saveAsNew:canEdit?goOnAsNew:undefined,offer:canEdit&&state.offer?{restore:takeOffer,discard:discardOffer}:undefined}} said={said} onClear={clear} runs={{error:runsError,retry:refresh}} styles={{error:stylesError,retry:loadStyles}}/>
     <MediaViewer open={!!viewer} src={viewer?url(viewer):""} name={viewer?.name??"Picture"} mediaType={viewer?.kind==="video"?"video":"image"} onClose={()=>setViewer(null)} onCrop={canEdit&&viewer?.kind==="image"?cropOnBoard:undefined}
       info={viewer?<PictureDetails call={call} workspaceId={workspace.id} item={viewer} titles={titles} drop={drop.dropOf(viewer)?.record}/>:undefined}/>
     <Dialog open={!!model3d} wide title={model3d?.name??"3D model"} onClose={()=>setModel3d(null)} footer={<Button onClick={()=>setModel3d(null)}>Close</Button>}>
@@ -986,11 +963,3 @@ export function CanvasBoard({workspace,project,call,canEdit,boardId,title,catalo
   </div></PromptHelp>;
 }
 
-const isTyping=(target:EventTarget|null)=>target instanceof HTMLElement&&(target.isContentEditable||["INPUT","TEXTAREA","SELECT"].includes(target.tagName));
-/** Width / height of a picture or clip, for its box on the board. */
-function measure(src:string,kind:"image"|"video"|"model"):Promise<number>{
-  return new Promise(resolve=>{
-    if(kind==="video"){const v=document.createElement("video");v.preload="metadata";v.onloadedmetadata=()=>resolve(v.videoWidth/v.videoHeight||16/9);v.onerror=()=>resolve(16/9);v.src=src;return;}
-    const i=new Image();i.onload=()=>resolve(i.naturalWidth/i.naturalHeight||1);i.onerror=()=>resolve(1);i.src=src;
-  });
-}

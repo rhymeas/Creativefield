@@ -12,7 +12,8 @@ const teamMode=loadEnv(mode,process.cwd(),"VITE_").VITE_TEAM_MODE==="1"||process
 return {
   // Open editor tabs may still lazy-load chunks from the previous build.
   // Keep hashed assets; a fresh checkout remains the clean release-build path.
-  build:{emptyOutDir:false},
+  // The logo is one cached file, never copied into the code and the styles as text.
+  build:{emptyOutDir:false,assetsInlineLimit:(file:string)=>file.endsWith("/creativefield-wordmark.svg")?false:undefined},
   plugins: [
     react(),
     workflowIndex(),

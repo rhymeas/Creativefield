@@ -7,8 +7,10 @@ type Shared=Omit<ComponentProps<typeof SimpleWorkspaceType>,"threadId">;
 
 /** The two workspace modes besides Studio (,) take the same props from the app: the projects,
  *  the catalogue, the ready models and workers. Simple shows them as a chat, Canvas as boards; neither has a render
- *  path of its own. */
-export function ModeScreen({screen,...props}:Shared&{screen:{kind:string;threadId?:string;boardId?:string}}){
+ *  path of its own. Both hold typed work, so they ask only whether the person may edit at all: offline or signed out
+ *  for a moment keeps them open and editable, and what needs the server says so when it is pressed. */
+export function ModeScreen({screen,...given}:Shared&{screen:{kind:string;threadId?:string;boardId?:string}}){
+  const props={...given,canEdit:given.workspace.role!=="viewer"};
   return screen.kind==="canvas"?<CanvasWorkspace {...props} boardId={screen.boardId}/>:<SimpleWorkspace {...props} threadId={screen.threadId}/>;
 }
 

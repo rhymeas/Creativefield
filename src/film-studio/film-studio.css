@@ -41,7 +41,7 @@
 .fs-shots { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; gap:var(--gap-block); }
 .fs-shots__row { display:flex; flex-direction:column; align-items:flex-start; gap:var(--gap-inline); min-width:0; }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 499px) and (pointer: coarse) {
   .fs-studio__main { flex-direction:column; overflow:auto; }
   .fs-boxes { width:100%; }
   .fs-studio__main > .ds-canvas { min-height:calc(320px * var(--ui-scale)); }
@@ -86,5 +86,5 @@
 .cf-h3analysis__stage canvas { display: block; width: 100%; height: 100%; }
 .cf-h3analysis__clip { display: grid; gap: var(--space-1); min-width: 0; }
 .cf-h3analysis__facts { display: flex; flex-direction: column; gap: var(--gap-block); min-width: 0; max-height: 62vh; overflow: auto; }
-@media (max-width: 760px) { .cf-h3analysis__layout { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px), (max-height: 499px) and (pointer: coarse) { .cf-h3analysis__layout { grid-template-columns: minmax(0, 1fr); } }
 

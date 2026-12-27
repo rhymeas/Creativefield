@@ -78,7 +78,7 @@ export function SwapPanel({workspace,project,call,canEdit,picks,onChanged,top}:{
     <Collapsible title="Details">
       <SegmentedTabs quiet label="Way" value={override||"auto"} onChange={value=>setOverride(value==="auto"?"":value as Exclude<SwapRoute,"picture">)} items={[{id:"auto",label:"Automatic"},...ROUTES]}/>
     </Collapsible>
-    {error&&<Notice priority={25} title="The change didn't finish" details={error} actions={<Button variant="secondary" disabled={locked} onClick={()=>void generate()}>Try again</Button>}>Nothing else changed in your clip.</Notice>}
+    {error&&<Notice priority={25} title="The change didn't finish" details={error} actions={<Button data-once variant="secondary" disabled={locked} onClick={()=>void generate()}>Try again</Button>}>Nothing else changed in your clip.</Notice>}
     <GenerateButton label={doing?"Generating…":"Generate"} estimate={doing?undefined:usual} busy={!!doing} disabled={locked||!!missing||!decision.ready} disabledReason={missing||undefined} onClick={()=>void generate()}/>
     {doing?<Meta>{doing}</Meta>:line?<Meta>{line}</Meta>:missing?<Meta>{missing}</Meta>:null}
     {runId&&<Button variant="secondary" disabled={cancelling} onClick={()=>void cancel()}>{cancelling?"Cancelling…":"Cancel"}</Button>}

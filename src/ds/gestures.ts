@@ -4,9 +4,10 @@
  * them: every hook is idle unless the phone query matches.
  */
 import {useEffect,useSyncExternalStore,type RefObject} from "react";
+import {useBackClose} from "./back-close";
 
 /** The one phone breakpoint. CSS uses the same width in `mobile.css`; keep them equal. */
-export const PHONE_QUERY="(max-width: 760px)";
+export const PHONE_QUERY="(max-width: 760px), (max-height: 499px) and (pointer: coarse)";
 
 const subscribe=(change:()=>void)=>{if(typeof matchMedia==="undefined")return()=>{};const q=matchMedia(PHONE_QUERY);q.addEventListener("change",change);return()=>q.removeEventListener("change",change);};
 /** True on a phone-sized window; follows rotation and resizing. */
@@ -28,6 +29,7 @@ const reduced=()=>typeof matchMedia!=="undefined"&&matchMedia("(prefers-reduced-
  */
 export function useDragDismiss(ref:RefObject<HTMLElement|null>,onClose:()=>void,active=true){
   const phone=usePhone();
+  useBackClose(onClose,active&&phone);
   useEffect(()=>{
     const root=ref.current;if(!root||!active||!phone)return;
     let start:{y:number;t:number;id:number}|null=null,sheet:HTMLElement|null=null,dy=0;
@@ -50,7 +52,8 @@ export function useDragDismiss(ref:RefObject<HTMLElement|null>,onClose:()=>void,
       if(!start||e.pointerId!==start.id||!sheet)return;
       const done=pullFinishes(dy,performance.now()-start.t),el=sheet;start=null;
       el.style.transition=reduced()?"none":"transform var(--dur-med) var(--ease)";
-      if(done){el.style.transform="translateY(100%)";setTimeout(onClose,reduced()?0:160);}
+      /* A close that is refused (the dialog is still there) brings the sheet back instead of leaving it off the screen. */
+      if(done){el.style.transform="translateY(100%)";setTimeout(()=>{onClose();setTimeout(()=>{el.style.transform=el.style.transition="";},220);},reduced()?0:160);}
       else{el.style.transform="";setTimeout(()=>{el.style.transition="";},220);}
     };
     root.addEventListener("pointerdown",down);

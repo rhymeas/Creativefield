@@ -1,11 +1,11 @@
 /** Restart warning (user 2026-12-04): when Windows itself holds memory no program owns and renders would fail for it,
- *  the one problem bar says so (server/windows-leak.ts writes the sentence). Always on, unlike the performance meter:
+ *  the app-wide problems say so (server/windows-leak.ts writes the sentence). Always on, unlike the performance meter:
  *  the person needs it most when they are not looking at numbers. "Restart soon" can wait a day; "now" cannot. */
 import {useEffect,useState} from "react";
 import {Button,Notice} from "../ds";
 import {workspacePath} from "./api";
 
-export type RestartWarning={level:"now"|"soon";title:string;text:string;heldGb:number;perDayGb:number;days?:number};
+export type RestartWarning={level:"now"|"soon";title:string;text:string;details?:string;heldGb:number;perDayGb:number;days?:number};
 const READ_MS=10*60_000,LATER_MS=24*3_600_000,KEY="creativefield.restart-later";
 
 const later=()=>{try{return Number(localStorage.getItem(KEY))||0;}catch{return 0;}};
@@ -14,6 +14,9 @@ const later=()=>{try{return Number(localStorage.getItem(KEY))||0;}catch{return 0
 export function restartShown(warning:RestartWarning|null,laterUntil:number,now=Date.now()):boolean{
   return !!warning&&(warning.level==="now"||now>=laterUntil);
 }
+
+/** Only a restart that is due today opens the card; one that can wait days is listed in Jobs. */
+export const restartQuiet=(warning:RestartWarning)=>warning.level==="soon"&&(warning.days??1)>=1;
 
 export function RestartNotice({workspaceId}:{workspaceId:string}){
   const [warning,setWarning]=useState<RestartWarning|null>(null),[until,setUntil]=useState(later);
@@ -32,7 +35,7 @@ export function RestartNotice({workspaceId}:{workspaceId:string}){
   },[workspaceId]);
   if(!warning||!restartShown(warning,until))return null;
   const wait=()=>{const next=Date.now()+LATER_MS;try{localStorage.setItem(KEY,String(next));}catch{/* private mode */}setUntil(next);};
-  return <Notice title={warning.title} priority={warning.level==="now"?6:1}
+  return <Notice title={warning.title} priority={warning.level==="now"?6:1} quiet={restartQuiet(warning)} details={warning.details}
     actions={warning.level==="soon"?<Button variant="ghost" onClick={wait}>Remind me tomorrow</Button>:undefined}>
     {warning.text}
   </Notice>;

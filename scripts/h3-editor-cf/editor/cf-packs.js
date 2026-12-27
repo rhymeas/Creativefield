@@ -8,6 +8,8 @@
 //
 // What is saved: the selected clip's references, or every reference of the project when no clip is selected.
 
+import * as problem from "./cf-problem.js";
+
 let tools = null;            // () => the editor's toolbox, from editor.js
 let packs = null;            // the packs as the server lists them; null until the dialog first loads them
 let busy = "";               // what is running, shown in the dialog; the dialog's buttons wait for it
@@ -57,14 +59,15 @@ function redraw() {
 }
 const $ = (id) => document.getElementById(id);
 
-async function run(what, work) {
+let confirming = "", loadFailed = false;
+async function run(what, work, failure = "The reference pack was not saved") {
   if (busy) return;
   busy = what;
   redraw();
   try {
     await work();
   } catch (error) {
-    tools().toast(error.message || String(error), true);
+    problem.failed(failure, error, { retry: () => run(what, work, failure) });
   } finally {
     busy = "";
     redraw();
@@ -111,7 +114,7 @@ export function autoPack() {
       const reply = await t.postJson("/ref-packs/save", existing ? { id: existing.id, name, members: ids, mode: "overwrite" } : { name, members: ids, mode: "new" });
       packs = reply.packs || packs;
     } catch (error) {
-      t.toast("The references could not be packed: " + (error.message || error), true);
+      problem.failed("The references were not saved to your library", error, { retry: autoPack });
     }
   }, 2500);
 }
@@ -126,12 +129,14 @@ async function usePack(pack, clipId) {
     if (!here) ops.push({ op: "add_cast_from_catalog", catalog: m.catalog });
     else if (t.catalogState(here) === "newer") ops.push({ op: "update_cast_from_catalog", cast: here.id });
   }
+  const folder = t.state.folder;
   if (ops.length && !(await t.catalogOps(ops, () => pack.name + ": " + ops.length + (ops.length === 1 ? " reference" : " references") + " brought in."))) return;
   const ids = pack.members.map((m) => cast().find((p) => p.catalog?.id === m.catalog)?.id).filter(Boolean);
   if (!clipId) {
     if (!ops.length) t.toast("Every reference of " + pack.name + " is already in this project.");
     return;
   }
+  if (folder !== t.state.folder) return;   // the references arrived there; this project's shots are not touched
   const clip = t.clipOf(clipId);   // after the operations the project was read again: take the live clip
   if (!clip) return;
   t.checkpoint();
@@ -152,7 +157,7 @@ let loading = null;
 export function panelRow(clip) {
   const t = tools?.();
   if (!t || !clip) return null;
-  if (packs === null) {
+  if (packs === null && !loadFailed) {
     loading ||= load().then(() => t.renderAll()).catch(() => {}).finally(() => { loading = null; });
     return null;
   }
@@ -237,20 +242,36 @@ function card(pack, scoped) {
       "Bring the pack in and make its references exactly the references of " + scoped.clip.name));
   }
   ways.append(
-    button("Add to project", () => run("Bringing in " + pack.name, () => usePack(pack, null)), !scoped.clip,
+    button("Add to project", () => run("Bringing in " + pack.name, () => usePack(pack, null), pack.name + " was not added"), !scoped.clip,
       "Bring every reference of the pack into this project, or bring copies up to date"),
     button("Overwrite", () => run("Overwriting", () => savePack({ id: pack.id, mode: "overwrite" }, pack.name + " now holds " + what + ".")), false,
       "Replace the pack's references with " + what),
     button("Add these", () => run("Adding", () => savePack({ id: pack.id, mode: "extend" }, "Added " + what + " to " + pack.name + ".")), false,
       "Add " + what + " to the pack, keeping what it holds"),
-    button("Delete", () => {
-      if (!window.confirm("Delete the pack " + pack.name + "? Its references stay in the catalog and in every project.")) return;
+  );
+  // Asked on the card itself. Delete turns into Cancel in the same place, and the question covers the pictures above, so
+  // nothing moves and a double click only opens and closes it.
+  const asking = confirming === pack.id;
+  const last = button(asking ? "Cancel" : "Delete", () => { confirming = asking ? "" : pack.id; redraw(); });
+  last.classList.add("cf-pack-last");
+  ways.append(last);
+  if (asking) {
+    const sure = document.createElement("div");
+    sure.className = "cf-pack-sure";
+    sure.setAttribute("role", "alert");
+    const said = document.createElement("p");
+    said.textContent = "Delete the pack " + pack.name + "? Only the pack is lost. Its references stay in the catalog and in every project.";
+    const remove = button("Delete for good", (event) => {
+      if (event?.detail > 1) return;   // the second click of a double click never deletes
+      confirming = "";
       run("Deleting", async () => {
         packs = (await t.postJson("/ref-packs/remove", { id: pack.id })).packs || [];
         t.toast("Deleted the pack " + pack.name + ".");
-      });
-    }),
-  );
+      }, pack.name + " was not deleted");
+    });
+    sure.append(said, remove);
+    text.append(sure);
+  }
   row.append(text, ways);
   return row;
 }
@@ -272,7 +293,7 @@ function draw() {
   input.addEventListener("input", () => { name = input.value; });
   const go = button("Save as new pack", () => {
     const n = input.value.trim();
-    if (!n) return tools().toast("Give the pack a name.", true);
+    if (!n) return problem.needs("The pack has no name", "Give the pack a name.", { at: make });
     run("Saving " + n, async () => { await savePack({ mode: "new", name: n }, "Saved the pack " + n + "."); name = ""; });
   }, true);
   go.disabled = Boolean(busy) || !scoped.members.length;
@@ -284,17 +305,17 @@ function draw() {
     doing.textContent = busy + "...";
     parts.push(doing);
   }
-  if (packs === null) {
+  if (packs === null && !loadFailed) {
     const wait = document.createElement("p");
     wait.className = "hint";
     wait.textContent = "Loading the packs...";
     parts.push(wait);
-  } else if (!packs.length) {
+  } else if (packs && !packs.length) {
     const none = document.createElement("p");
     none.className = "hint";
     none.textContent = "No packs yet. Name one above to keep these references together for any project.";
     parts.push(none);
-  } else {
+  } else if (packs) {
     const grid = document.createElement("div");
     grid.className = "catalog-grid";
     grid.append(...packs.map((p) => card(p, scoped)));
@@ -305,5 +326,11 @@ function draw() {
 
 export function open() {
   tools().openPanelDialog("RefPacks", draw);
-  load().then(redraw).catch((error) => tools().toast(error.message, true));
+  loadFailed = false;
+  confirming = "";
+  load().then(redraw).catch((error) => {
+    loadFailed = true;
+    redraw();
+    problem.failed("The packs did not load", error, { retry: open });
+  });
 }

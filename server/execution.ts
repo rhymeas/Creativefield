@@ -32,11 +32,11 @@ import {uploadRunInputs} from "./run-input-upload";
 import {watchRunCancel} from "./run-cancel-watch";
 import {requestSchema,serverRunRequest,publicColumns,canonical,extension,prepareInvocation,enqueuePreparedRun,cancelRun} from "./run-submission";
 import {applyStoredRunGraphEdits} from "./run-graph-edits";
-import {editedRunRoutes} from "./edited-run";
+import {editedRunRoutes} from "./edited-run";import {retryRunRoutes} from "./retry-run";
 import {sdkClient,sdkTransportConfigured,sdkSupportsManifest,cloudInputs,sdkFailureReason} from "./sdk-client";
 import {measurePreservation} from "./edit-preservation";
 import {scailChunksEnabled} from "./config";
-import {cloudKeyFor,openRouterKey} from "./cloud-keys";
+import {cloudKeyFor,openRouterKey,takeKeyOwner} from "./cloud-keys";import {holdsForSignIn} from "./cloud-key-wait";
 import {cloudAccountFor} from "./cloud-account";
 import {ComfyError} from "@comfyorg/sdk";
 import type {Job,Output} from "@comfyorg/sdk";
@@ -47,7 +47,7 @@ import { member, HttpError } from "./auth";
 import { transaction } from "./db";
 import { hashToken, newId } from "./crypto";
 import type { DiskStore } from "./storage";
-import {hasRoomToStart,IdleUnloader,freeIdleWorkerForMemory,MIN_FREE_RAM_SHARE,ramNote,preferInstalledEncoder,commitState,commitLow,commitBook} from "./memory-guard";
+import {hasRoomToStart,IdleUnloader,freeIdleWorkerForMemory,MIN_FREE_RAM_SHARE,ramNote,preferInstalledEncoder,commitState,commitLow,commitBook,ramBelowFloor} from "./memory-guard";
 import { MediaProbeUnavailableError,probeVideo } from "./media";
 import {BackgroundMaskValidationError,assertBackgroundMaskRegions,fileSha256,inspectMaskCoverage,sourceLinkedMaskSchema,validateMaskPair,verifyMaskedOutput} from "./masked-media";
 import {AlignedMaskInputError,verifyAlignedMaskInputs} from "./aligned-mask-input";
@@ -245,9 +245,9 @@ function sdkFailure(job:Job):string{
 /** Comfy Cloud answers the same calls as a local ComfyUI but wants the key in a header on every one.
  *  A local worker sends no header at all, exactly as before; without a key nothing is sent, so the
  *  worker answers 401 instead of the request quietly looking anonymous. */
-export function workerRequestHeaders(worker:{kind?:string|null;workspace_id?:string},headers?:HeadersInit):HeadersInit|undefined{
+export function workerRequestHeaders(worker:{kind?:string|null;workspace_id?:string;cloudKeyOwner?:string|null},headers?:HeadersInit):HeadersInit|undefined{
   if(worker?.kind!=="cloud")return headers;
-  const key=cloudKeyFor(worker.workspace_id);
+  const key=cloudKeyFor(worker.workspace_id,worker.cloudKeyOwner);
   if(!key)return headers;
   const merged=new Headers(headers);
   merged.set("X-API-Key",key);
@@ -298,7 +298,7 @@ export class ExecutionService {
     if(run.state!=="failed"||!/^Worker returned \d+ image artifacts; this run accepts at most \d+$/.test(run.error??"")||!run.remote_id||!run.graph||!manifest||manifest.imageArtifacts||run.transport==="sdk")throw new HttpError(409,"This run has no recoverable image publication");
     const worker=(await this.pool.query("SELECT * FROM workers WHERE workspace_id=$1 AND id=$2 AND enabled=true",[workspaceId,run.worker_id])).rows[0];
     if(!worker)throw new HttpError(409,"The original worker is unavailable");
-    const response=await this.fetch(worker,`/history/${encodeURIComponent(run.remote_id)}`);
+    const response=await this.fetch({...worker,cloudKeyOwner:run.cloud_key_owner},`/history/${encodeURIComponent(run.remote_id)}`);
     if(!response.ok)throw new HttpError(503,"Completed worker history is unavailable");
     const entry=(await response.json() as Record<string,HistoryEntry>)[run.remote_id];
     if(entry?.status?.status_str!=="success"||canonical(entry.prompt?.[2])!==canonical(run.graph))throw new HttpError(409,"Completed worker graph does not match this run");
@@ -397,18 +397,18 @@ export class ExecutionService {
   }
   private async reconcileAll():Promise<void> {
       const workers=(await this.pool.query("SELECT DISTINCT w.* FROM workers w JOIN runs r ON r.workspace_id=w.workspace_id AND r.worker_id=w.id WHERE r.state IN ('pending','submitting','submission_unknown','queued','running','cancel_requested') AND w.enabled=true")).rows;
-      for(const worker of workers) {
+      for(const row of workers) {
         const lock=await this.pool.connect();
         try {
-          const acquired=(await lock.query("SELECT pg_try_advisory_lock(hashtextextended($1,0)) AS acquired",[`worker:${worker.id}`])).rows[0].acquired;
+          const acquired=(await lock.query("SELECT pg_try_advisory_lock(hashtextextended($1,0)) AS acquired",[`worker:${row.id}`])).rows[0].acquired;
           if(!acquired)continue;
           try {
-            const runs=(await this.pool.query("SELECT * FROM runs WHERE workspace_id=$1 AND worker_id=$2 AND state IN ('pending','submitting','submission_unknown','queued','running','cancel_requested') ORDER BY created_at",[worker.workspace_id,worker.id])).rows;
+            const runs=(await this.pool.query("SELECT * FROM runs WHERE workspace_id=$1 AND worker_id=$2 AND state IN ('pending','submitting','submission_unknown','queued','running','cancel_requested') ORDER BY created_at",[row.workspace_id,row.id])).rows;
             let gpuBlocked=false;
-            for(const run of runs) {
+            for(const run of runs) {const worker={...row,cloudKeyOwner:run.cloud_key_owner};  // the key this run was accepted on, never another (cloud-keys.ts)
               try {
                 this.watchDevelop(run,worker);
-                if(run.state==="pending"){if(gpuBlocked)continue;if(await workerBreaker.stopsPending(this.pool,run,worker,path=>this.fetch(worker,path)))continue;  // a broken or silent worker gets no run (worker-breaker.ts)
+                if(run.state==="pending"){if(await holdsForSignIn(this.pool,run,worker,reason=>this.finish(run,"failed",reason))||gpuBlocked)continue;if(await workerBreaker.stopsPending(this.pool,run,worker,path=>this.fetch(worker,path)))continue;  // a broken or silent worker gets no run (worker-breaker.ts)
                   const call=(path:string,init?:RequestInit)=>this.fetch(worker,path,init);
                   let room=usesGraphicsCard(worker)?await hasRoomToStart(call,undefined,workerKind(worker),onThisComputer(worker)?commitState:undefined)&&(!onThisComputer(worker)||await commitBook.room(this.pool,run,worker.id,commitState,id=>familyOf(this.catalogue,id))):true;  // a worker without a graphics card loads no models; one here also waits for its workflow's memory need (commit-need.ts)
                   if(!room&&!this.memoryReliefAttempted.has(worker.id)){
@@ -429,7 +429,7 @@ export class ExecutionService {
               }
               catch { /* Offline workers retain durable state for the next reconciliation. */ }
             }
-          } finally { await lock.query("SELECT pg_advisory_unlock(hashtextextended($1,0))",[`worker:${worker.id}`]); }
+          } finally { await lock.query("SELECT pg_advisory_unlock(hashtextextended($1,0))",[`worker:${row.id}`]); }
         } finally { lock.release(); }
       }
       await this.unloadIdleModels();
@@ -452,7 +452,7 @@ export class ExecutionService {
     this.lastIdleCheck=Date.now();
     const all=(await this.pool.query("SELECT w.*, EXISTS(SELECT 1 FROM runs r WHERE r.workspace_id=w.workspace_id AND r.worker_id=w.id AND r.state IN ('pending','submitting','submission_unknown','queued','running','cancel_requested')) AS has_runs FROM workers w WHERE w.enabled=true OR w.kind='local'")).rows.filter((w:any)=>w.enabled||onThisComputer(w));  // a disabled (retired) ComfyUI on this computer unloads too
     for(const worker of all){
-      try{if(await this.idle.check(worker.id,(path,init)=>this.fetch(worker,path,init),worker.has_runs,workerKind(worker),onThisComputer(worker)&&(commitLow(await commitState())||commitBook.waiting()))==="unloaded")this.gpuFamily.delete(worker.origin);}catch{/* offline worker: nothing to unload */}  // commit nearly used up, or a run waits for its memory need: idle workers here unload at once (,)
+      try{if(await this.idle.check(worker.id,(path,init)=>this.fetch(worker,path,init),worker.has_runs,workerKind(worker),onThisComputer(worker)&&(ramBelowFloor()||commitLow(await commitState())||commitBook.waiting()))==="unloaded")this.gpuFamily.delete(worker.origin);}catch{/* offline worker: nothing to unload */}  // commit nearly used up, or a run waits for its memory need: idle workers here unload at once (,)
       /* A job this ComfyUI still runs although its CreativeField run has ended (stopped, cancelled) is frozen: it holds the card. */
       if(onThisComputer(worker))try{
         const queue=await (await this.fetch(worker,"/queue")).json() as {queue_running?:any[][]};
@@ -978,7 +978,7 @@ export class ExecutionService {
       const prepared=await prepareInvocation(client,this.catalogue,run.workspace_id,body,this.store);
       stamp(prepared.invocation);
       // The step belongs to this run, so it keeps the run's slate.
-      await enqueuePreparedRun(client,run.workspace_id,run.created_by,prepared,key,requestHash,{scene:run.scene??1,shot:run.shot??1});
+      await enqueuePreparedRun(client,run.workspace_id,run.created_by,prepared,key,requestHash,{scene:run.scene??1,shot:run.shot??1},run.cloud_key_owner);
     });
   }
   private async ingest(run:any,worker:any,entry:HistoryEntry) {
@@ -1379,14 +1379,14 @@ export class ExecutionService {
 export async function executionRoutes(app:FastifyInstance,pool:Pool,store:DiskStore,catalogue:CapabilityBundle[],registry:DirectRegistry=productionDirectRegistry,cancelNative?:(workspace:string,id:string)=>Promise<void>) {
   const service=new ExecutionService(pool,store,catalogue);
   const developHub=developRoutes(app,pool,service);
-  await editedRunRoutes(app,pool);
+  await editedRunRoutes(app,pool);retryRunRoutes(app,pool,store,catalogue,registry,service.ticks);
   jobFeedRoutes(app,pool,id=>service.developFrame(id));
   app.post(`${base}/runs`,async request=>{
     const {workspaceId}=ws.parse(request.params),user=await member(pool,request,workspaceId,"creator");
     const parsed=admissionSchema.parse(request.body),{threadId,...body}=parsed,requestHash=hashToken(canonical(parsed));
     const scopedCatalogue=await loadWorkspaceCatalogue(pool,catalogue,workspaceId);
     /* A guest with no Comfy credits left gets one plain sentence here instead of a run Comfy refuses. */
-    const guestKey=openRouterKey(workspaceId),direct=scopedCatalogue.find(b=>b.manifest.id===body.capabilityId)?.manifest.routes.find(r=>r.id===body.routeId)?.execution==="direct_provider";
+    const guestKey=openRouterKey(workspaceId,user.id),checked=guestKey?takeKeyOwner(workspaceId,user.id):undefined,direct=scopedCatalogue.find(b=>b.manifest.id===body.capabilityId)?.manifest.routes.find(r=>r.id===body.routeId)?.execution==="direct_provider";
     if(guestKey&&direct){const account=await cloudAccountFor(pool,workspaceId,guestKey).catch(()=>undefined);if(typeof account?.credits==="number"&&account.credits<=0)throw new HttpError(402,"Your Comfy credits are used up. Add credits in your Comfy account, then try again.");}
     return startSoon(service.ticks,await transaction(pool,async client=>{
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[`${workspaceId}/${body.idempotencyKey}`]);
@@ -1398,7 +1398,7 @@ export async function executionRoutes(app:FastifyInstance,pool:Pool,store:DiskSt
         if(tools.state!=="ready")throw new HttpError(422,tools.state==="install_required"?`Masked editing installation required: ${tools.missing.join(", ")}. ${tools.instructions}`:`Masked editing check incomplete. ${tools.instructions}`);
       }
       const route=bundle?.manifest.routes.find(r=>r.id===body.routeId);
-      if(route?.execution==="direct_provider")return linkThread(client,workspaceId,threadId,await enqueueDirect(client,scopedCatalogue,registry,workspaceId,user.id,body,requestHash,key=>store.file(workspaceId,key)));
+      if(route?.execution==="direct_provider")return linkThread(client,workspaceId,threadId,await enqueueDirect(client,scopedCatalogue,registry,workspaceId,user.id,body,requestHash,key=>store.file(workspaceId,key),undefined,checked));
       /* A cloud route is admitted here, with the cloud worker's own probe as its readiness. A panel
          that only knows the pack's local route still reaches the cloud: prepareInvocation asks the
          chosen worker, so every chain and storyboard step keeps the worker a person picked. */
@@ -1412,7 +1412,7 @@ export async function executionRoutes(app:FastifyInstance,pool:Pool,store:DiskSt
     }));
   });
   app.get(`${base}/runs`,async request=>{const {workspaceId}=ws.parse(request.params);await member(pool,request,workspaceId);const query=z.object({projectId:z.uuid().optional()}).strict().parse(request.query);return listRuns(pool,workspaceId,{projectId:query.projectId});});
-  app.get(`${base}/runs/:id`,async request=>{const {workspaceId,id}=item.parse(request.params);await member(pool,request,workspaceId);const row=(await pool.query(`SELECT ${publicColumns},invocation FROM runs WHERE workspace_id=$1 AND id=$2`,[workspaceId,id])).rows[0];if(!row)throw new HttpError(404,"Run not found");if(!row.worker_id)row.remote_id=null;Object.assign(row,runWaiting(service,id,row.state));
+  app.get(`${base}/runs/:id`,async request=>{const {workspaceId,id}=item.parse(request.params);const viewer=(await member(pool,request,workspaceId)).id;const row=(await pool.query(`SELECT ${publicColumns},deleted_at,invocation FROM runs WHERE workspace_id=$1 AND id=$2`,[workspaceId,id])).rows[0];if(!row)throw new HttpError(404,"Run not found");if(!row.worker_id)row.remote_id=null;Object.assign(row,runWaiting(service,id,row.state,viewer));
     /* The pinned workflow's model requirements travel with the result so its details can say what ran. */
     const revision=(await pool.query("SELECT manifest FROM workflow_revisions WHERE workspace_id=$1 AND id=(SELECT workflow_revision_id FROM runs WHERE workspace_id=$1 AND id=$2)",[workspaceId,id])).rows[0];
     const requirements=((revision?.manifest as {routes?:Array<{requirements?:Array<{kind?:string;name?:string}>}>;modelFiles?:string[]}|undefined)?.routes??[]).flatMap(route=>route.requirements??[]);

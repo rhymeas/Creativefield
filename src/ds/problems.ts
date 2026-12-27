@@ -22,3 +22,12 @@ export function arrangeProblems(entries: ProblemEntry[], dismissed: ReadonlySet<
   const open = closed ? selected.filter(index => !closed.has(entries[index].key)) : selected;
   return { shown: new Set(closed ? open.slice(at % (open.length || 1)).slice(0, 1) : open), listed: selected.map(index => entries[index].key) };
 }
+
+/** The app-wide causes. While one is named to ProblemHost, the other cards that only report it again are not drawn. */
+export type ProblemCause = "server" | "session";
+export function causeOf(raw?: string): ProblemCause | undefined {
+  const text = (raw ?? "").trim();
+  if (/^Team server unavailable\b|^Failed to fetch\.?$|^Request failed \(50[234]\)$/i.test(text)) return "server";
+  if (/^(?:Session expired|Sign in to your team workspace|Request failed \(401\))\.?$/i.test(text)) return "session";
+  return undefined;
+}

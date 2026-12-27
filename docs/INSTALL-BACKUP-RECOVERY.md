@@ -40,7 +40,7 @@ Environment switches:
 | `COMFYFIELD_NO_BROWSER=1` | Do not open a browser on start |
 | `PORT` | App port for `npm run server`. The one-command `npm start` always serves `127.0.0.1:8787` |
 | `COMFYFIELD_IDLE_UNLOAD_MINUTES` | Minutes a worker may sit idle before its models unload. Default `5`; accepts `1`–`1440`. Raise it to keep models warm through a recording session |
-| `COMFYFIELD_MIN_FREE_RAM_SHARE` | Share of system RAM that must stay free before a run starts. Default `0.15`; accepts `0.02`–`0.95` |
+| `COMFYFIELD_MIN_FREE_RAM_SHARE` | Share of system RAM that must stay free before a run starts. Default `0.15`; accepts `0.02`–`0.95`. At least 4 GB stay free whatever it says (a quarter of the RAM on a computer below 16 GB) |
 | `COMFYFIELD_MODEL_ROOT` | Your ComfyUI `models` folder. The app reads it for the model inventory and the licence checks; without it those checks report `WARN` |
 
 ### What the home directory holds

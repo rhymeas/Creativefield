@@ -7,8 +7,8 @@ import {FieldNote} from "./field-note";
 export {Notice,EmptyState,FieldNote};
 export {ToastHost,useToast} from "./toast";
 import {EXAMPLE_DRAG,readExampleFile} from "./example-media";
-import { isTopmostModal,useModalFocus } from "./useModalFocus";
-import {useReducedMotion} from "./preview-motion";import {LazyVideo} from "./LazyVideo";export {LazyVideo};
+import { behindModal,isTopmostModal,keepKeys,useModalFocus } from "./useModalFocus";
+import {useReducedMotion} from "./preview-motion";import {LazyVideo,hasMediaNode,tagOf} from "./LazyVideo";export {LazyVideo};
 export {useReducedMotion, useStillPreviews} from "./preview-motion";
 export {RotatingVideo} from "./RotatingVideo";
 import { adjacentMedia,MediaSequence,MediaSequenceContext,type MediaDirection } from "./MediaSequence";
@@ -45,7 +45,7 @@ import {
 import {createPortal} from "react-dom";
 import { AlertCircle, MessageSquarePlus, Trash2, ArrowLeftRight, Repeat, Download, Pencil, Grid3X3, Menu as GripIcon, Link2, Pause, Play, ArrowRight, Check, Copy, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, ImageIcon, Info, Maximize2, Music2, Plus, Search, Sparkles, Video, X } from "lucide-react";
 
-import { ItemList, ListItem } from "./ItemList";
+import { ItemList, ListItem } from "./ItemList"; import { WorkspaceTabs } from "./WorkspaceTabs";
 import { RenameText } from "./Rename";
 import { InfoDot } from "./InfoDot";
 import { FloatingRail } from "./floating-rail";
@@ -231,7 +231,7 @@ function FunctionTile({ tile, onPick }: { tile: MenuTile; onPick: (t: MenuTile) 
       {tile.badge && <span className="ds-fnmenu__badge">{tile.badge}</span>}
       <span className="ds-fnmenu__cap">
         <span className="ds-fnmenu__name">{tile.title}</span>
-        {tile.model ? <span className="ds-fnmenu__model"><ModelMark name={tile.model} size="sm" />{tile.model}</span> : tile.text && <span className="ds-fnmenu__model">{tile.text}</span>}
+        {tile.model ? <span className="ds-fnmenu__model"><ModelMark name={tile.model} size="sm" /><span>{tile.model}</span></span> : tile.text && <span className="ds-fnmenu__model"><span>{tile.text}</span></span>}
       </span>
     </button>
   );
@@ -241,7 +241,7 @@ function FunctionTile({ tile, onPick }: { tile: MenuTile; onPick: (t: MenuTile) 
 export function FunctionMenu({ groups, footer, onPick }: { groups: MenuGroup[]; footer?: { label: string; onSelect: () => void }; onPick: (t: MenuTile) => void }) {
   /* Functions flow side by side and wrap when a line is full (at most FN_LINE tiles a line). The menu is as wide
      as its widest line, so a short menu stays compact and a long one gets full rows. */
-  const FN_LINE = 5;
+  const FN_LINE = 4;
   let line = 0, parts = 0, widest = 0, widestParts = 1;
   for (const g of groups) { const n = Math.min(g.tiles.length, FN_LINE); if (line + n > FN_LINE) { line = n; parts = 1; } else { line += n; parts += 1; } if (line > widest || (line === widest && parts > widestParts)) { widest = line; widestParts = parts; } }
   return (
@@ -497,7 +497,7 @@ function usePasteTarget(accept: string, disabled: boolean, onFile: (f: File) => 
       disabled: () => {
         if (latest.current.disabled) return true;
         const el = filledRef?.current ?? ref.current;
-        return !el || !el.isConnected || !!el.closest("[hidden]");
+        return !el || !el.isConnected || !!el.closest("[hidden]") || behindModal(el);
       },
       focused: () => !!(filledRef?.current ?? ref.current)?.contains(document.activeElement),
       hovered: () => hovered.current,
@@ -848,7 +848,7 @@ function Menu<T extends string | number>({
   useEffect(()=>{if(position)(menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')??menu.current?.querySelector<HTMLButtonElement>("button"))?.focus();},[!!position]);
   return createPortal(
     <div ref={menu} className="ds-menu" role="menu" data-comfy-menu data-placement={placement} style={{position:"fixed",bottom:"auto",zIndex:100,overflowY:"auto",...position,visibility:position?"visible":"hidden"}} onKeyDown={e=>{
-      if(e.key==="Tab"){e.preventDefault();onDismiss();anchor.current?.querySelector<HTMLButtonElement>('button')?.focus();return;}
+      keepKeys(e);if(e.key==="Tab"){e.preventDefault();onDismiss();anchor.current?.querySelector<HTMLButtonElement>('button')?.focus();return;}
       const buttons=Array.from(menu.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")??[]),index=buttons.indexOf(document.activeElement as HTMLButtonElement);
       if(!buttons.length||!["ArrowDown","ArrowUp","Home","End"].includes(e.key))return;e.preventDefault();
       buttons[e.key==="Home"?0:e.key==="End"?buttons.length-1:(index+(e.key==="ArrowDown"?1:-1)+buttons.length)%buttons.length]?.focus();
@@ -1195,7 +1195,7 @@ export function GenerateButton({
   // The main action says why it cannot run in plain view, never only on hover.
   const off=rest.disabled||rest["aria-disabled"]===true||rest["aria-disabled"]==="true";
   const button=(
-    <button type="button" className={cx("ds-generate", inline && "ds-generate--inline", className)} {...rest} onClick={(event)=>{if(glitter&&!off&&!busy)emitGlitter(event.currentTarget,glitter);onClick?.(event);}}>
+    <button type="button" data-once className={cx("ds-generate", inline && "ds-generate--inline", className)} {...rest} onClick={(event)=>{if(glitter&&!off&&!busy)emitGlitter(event.currentTarget,glitter);onClick?.(event);}}>
       {busy ? <SparkleLoader size="sm" /> : <Sparkles size={14} />}
       {busy ? <ShimmerText>{label ?? "Generating"}</ShimmerText> : <span className="ds-generate__word">{label ?? "Generate"}{estimate && <span key={String(estimate)} className="ds-generate__estimate">{estimate}</span>}</span>}
     </button>
@@ -1218,7 +1218,7 @@ export function Button({
   glitter?: GlitterDirection | false }) {
   const trail=glitter??(variant==="primary"?"auto":false);
   const off=rest.disabled||rest["aria-disabled"]===true||rest["aria-disabled"]==="true";
-  const button=<button type="button" ref={buttonRef} {...rest} onClick={(event)=>{if(trail&&!off&&(glitter||!event.currentTarget.closest(".ds-dialog")))emitGlitter(event.currentTarget,trail);onClick?.(event);}} className={cx("ds-btn", `ds-btn--${variant}`, rest.className)} />;
+  const button=<button type="button" data-once={variant==="primary"||variant==="brand"||undefined} ref={buttonRef} {...rest} onClick={(event)=>{if(trail&&!off&&(glitter||!event.currentTarget.closest(".ds-dialog")))emitGlitter(event.currentTarget,trail);onClick?.(event);}} className={cx("ds-btn", `ds-btn--${variant}`, rest.className)} />;
   return rest.disabled&&disabledReason?<Tooltip content={disabledReason} focusable>{button}</Tooltip>:button;
 }
 
@@ -1835,7 +1835,7 @@ export function UploadTile({ src, kind = "image", state, onRetry, onDismiss }: {
           <>
             <StatusText tone="warn">Upload failed</StatusText>
             <span className="ds-uploadtile__actions">
-              {onRetry && <Button variant="secondary" onClick={onRetry}>Try again</Button>}
+              {onRetry && <Button data-once variant="secondary" onClick={onRetry}>Try again</Button>}
               {onDismiss && <Button variant="ghost" onClick={onDismiss}>Dismiss</Button>}
             </span>
           </>
@@ -2306,7 +2306,7 @@ export function ResultTile({ children, status, caption, actions, onOpen, develop
       ) : children ?? <span className="ds-resulttile__status">{status}</span>}
       {caption && <span className="ds-resulttile__caption">{caption}</span>}
       {!develop && onRecreate && hasMediaNode(children) && <Button variant="brand" className="ds-media__recreate" onClick={event => { event.stopPropagation(); onRecreate(); }}><Repeat size={14} />Recreate</Button>}
-      {!develop&&(actions||hasMediaNode(children))&&<span className="ds-resulttile__actions">{actions??<><IconButton label="Full view" onClick={open}><Maximize2 size={14}/></IconButton>{preview.canEdit&&<IconButton label="Edit media" onClick={preview.edit}><Pencil size={14}/></IconButton>}{onDelete&&<IconButton label="Delete" onClick={event=>{event.stopPropagation();setRemoving(true);}}><Trash2 size={14}/></IconButton>}</>}</span>}
+      {!develop&&(actions||hasMediaNode(children))&&<span className="ds-resulttile__actions" data-custom={actions?"":undefined}>{actions??<><IconButton label="Full view" onClick={open}><Maximize2 size={14}/></IconButton>{preview.canEdit&&<IconButton label="Edit media" onClick={preview.edit}><Pencil size={14}/></IconButton>}{onDelete&&<IconButton label="Delete" onClick={event=>{event.stopPropagation();setRemoving(true);}}><Trash2 size={14}/></IconButton>}</>}</span>}
       {onDelete&&<ConfirmDialog open={removing} title={deleteTitle} text={deleteText} confirmLabel={deleting?"Deleting…":"Delete"} onCancel={()=>setRemoving(false)} onConfirm={()=>{if(deleting)return;setDeleting(true);void Promise.resolve(onDelete()).finally(()=>{setDeleting(false);setRemoving(false);});}}/>}
       {preview.viewer}
     </div>
@@ -2947,15 +2947,7 @@ export function WorkspaceBar<T extends string>({ tabs, end, density, info }: {
 }) {
   return (
     <header className="ds-wsbar">
-      {tabs && tabs.items.length > 1 && (
-        <div className="ds-wsbar__tabs" role="tablist" aria-label={tabs.label}>
-          {tabs.items.map((t) => (
-            <button key={t.id} type="button" role="tab" aria-selected={t.id === tabs.value} className="ds-wsbar__tab" data-selected={t.id === tabs.value || undefined} onClick={() => tabs.onChange(t.id)}>
-              {t.label}
-            </button>
-          ))}
-        </div>
-      )}
+      {tabs && tabs.items.length > 1 && <WorkspaceTabs tabs={tabs} />}
       {(end || density || info) && <div className="ds-wsbar__end">{end}{density && <DensityControl />}{info}</div>}
     </header>
   );
@@ -3234,6 +3226,7 @@ export function DensityControl() {
 import {AnnotationEditor} from "./AnnotationEditor";
 import type {ImageAnnotation} from "../image/annotations";
 import {clipboardFile} from "./clipboard-files";
+import "./one-press";
 /** `returnKey`: the slot that opened the edit; the edited picture comes back into that slot. */
 export type MediaEditSource={src:string;name:string;mediaType:"image"|"video";intent:"edit"|"modify"|"annotate";annotations?:ImageAnnotation[];returnKey?:string};
 type CropResult={src:string;name:string};
@@ -3293,10 +3286,6 @@ function mediaAt(root:HTMLElement|null){
   const src=media?.getAttribute("data-preview-src")??media?.getAttribute("src");
   return media&&src?{src,name:media.getAttribute("alt")||media.getAttribute("aria-label")||"Preview",mediaType:media.tagName==="VIDEO"?"video" as const:"image" as const}:null;
 }
-function hasMediaNode(node:ReactNode):boolean{
-  /* LazyVideo is a clip too: feeds and example tiles show every clip through it (rule 68). */
-  return Children.toArray(node).some(child=>isValidElement<{children?:ReactNode}>(child)&&(["img","video"].includes(String(child.type))||child.type===LazyVideo||hasMediaNode(child.props.children)));
-}
 /** `info` is shown beside the media in the full view (how it was made); `onOpen` runs when the full view opens. */
 function useSurfacePreview<T extends HTMLElement=HTMLDivElement>(options:{info?:ReactNode;onOpen?:()=>void;onRecreate?:()=>void;onDelete?:()=>Promise<void>|void;navigable?:boolean;compare?:{src:string;name:string}}={}){
   const ref=useRef<T>(null),[source,setSource]=useState<ReturnType<typeof mediaAt>>(null),editor=useContext(mediaEditContext),sequence=useContext(MediaSequenceContext);
@@ -3318,9 +3307,9 @@ function useSurfacePreview<T extends HTMLElement=HTMLDivElement>(options:{info?:
 }
 
 /* Full preview shares image crop and the app's existing editor routes. Cropping always saves a copy. */
-export function MediaViewer({ open, src, name, onClose, actions, onActivate, mediaType = "image",onCrop,compare,info,onRecreate,onDelete,onNavigate,opening }: { /** Recreate for media that is not a run of this project (an example): opens its tool with the same inputs. */ onRecreate?: () => Promise<void> | void; /** Deletes this file after the confirm in the full view; the viewer closes on success. */ onDelete?: () => Promise<void> | void; open: boolean; src: string; name: string; onClose: () => void; actions?: ReactNode; onActivate?: () => void; mediaType?: "image" | "video";onCrop?:SaveCrop;compare?:{src:string;name:string};
+export function MediaViewer({ open, src, name, onClose, actions, onActivate, mediaType = "image",onCrop,compare,info,onRecreate,onDelete,onNavigate,opening,returnKey }: { /** Recreate for media that is not a run of this project (an example): opens its tool with the same inputs. */ onRecreate?: () => Promise<void> | void; /** Deletes this file after the confirm in the full view; the viewer closes on success. */ onDelete?: () => Promise<void> | void; open: boolean; src: string; name: string; onClose: () => void; actions?: ReactNode; onActivate?: () => void; mediaType?: "image" | "video";onCrop?:SaveCrop;compare?:{src:string;name:string};
   /** Move within the collection that opened this viewer. */ onNavigate?:(direction:MediaDirection)=>void;
-  /** Open straight in Quick crop or Annotate. */ opening?:MediaQuickStart;
+  /** Open straight in Quick crop or Annotate. */ opening?:MediaQuickStart; /** The slot this view was opened from: an edit comes back into it. */ returnKey?:string;
   /** How this was made (mode, prompt, model, quality, references), in a column beside the media. */
   info?: ReactNode }) {
   const panel = useRef<HTMLDivElement>(null);
@@ -3404,7 +3393,7 @@ export function MediaViewer({ open, src, name, onClose, actions, onActivate, med
   async function edit(intent:"edit"|"modify"){
     if(!editor.onEdit||busy)return;setBusy(true);setError("");
     const revision=generation.current;
-    try{await editor.onEdit({...current,mediaType,intent});if(revision===generation.current)onClose();}catch(cause){if(revision===generation.current)setError((cause as Error).message);}finally{if(revision===generation.current)setBusy(false);}
+    try{await editor.onEdit({...current,mediaType,intent,returnKey});if(revision===generation.current)onClose();}catch(cause){if(revision===generation.current)setError((cause as Error).message);}finally{if(revision===generation.current)setBusy(false);}
   }
   /** Runs one of the full view's actions; the view closes once the target tool is open. */
   async function go(run:()=>Promise<void>|void){
@@ -3418,7 +3407,7 @@ export function MediaViewer({ open, src, name, onClose, actions, onActivate, med
   if (!open) return null;
   return createPortal(
     <div className="ds-viewer" role="dialog" aria-modal="true" aria-label={name} aria-keyshortcuts={onNavigate?"ArrowLeft ArrowRight":undefined} tabIndex={-1} ref={panel} data-sheet-scroll onClick={event=>event.stopPropagation()} onMouseDown={(e) => e.target === e.currentTarget && onClose()} onKeyDown={event=>{
-      if(!onNavigate||busy||crop||annotationOpen||chooser||event.defaultPrevented||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||!isTopmostModal(panel.current))return;
+      keepKeys(event);if(!onNavigate||busy||crop||annotationOpen||chooser||event.defaultPrevented||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||!isTopmostModal(panel.current))return;
       if(event.key!=="ArrowLeft"&&event.key!=="ArrowRight")return;
       if(event.target instanceof Element&&event.target.closest('input,textarea,select,[contenteditable="true"],[role="slider"]'))return;
       event.preventDefault();event.stopPropagation();onNavigate(event.key==="ArrowLeft"?-1:1);
@@ -3464,7 +3453,7 @@ export function MediaViewer({ open, src, name, onClose, actions, onActivate, med
         </div>
         {crop&&<span className="ds-viewer__hint">Drag over the image to choose a crop. The original is kept.</span>}
         {error&&<div className="ds-viewer__hint" role="alert">{error}</div>}
-        <AnnotationEditor open={annotationOpen} src={current.src} onClose={()=>setAnnotationOpen(false)} onApply={async annotations=>{if(!editor.onEdit)throw new Error("Image editing is unavailable.");await editor.onEdit({...current,mediaType:"image",intent:"annotate",annotations});setAnnotationOpen(false);onClose();}}/>
+        <AnnotationEditor open={annotationOpen} src={current.src} onClose={()=>setAnnotationOpen(false)} onApply={async annotations=>{if(!editor.onEdit)throw new Error("Image editing is unavailable.");await editor.onEdit({...current,mediaType:"image",intent:"annotate",annotations,returnKey});setAnnotationOpen(false);onClose();}}/>
         {onDelete&&<ConfirmDialog open={removing} title="Delete this file?" text="It is removed from this project for everyone. A project item that still needs it keeps a hidden stored copy." confirmLabel={deleting?"Deleting…":"Delete"} busy={deleting} error={error} onCancel={()=>setRemoving(false)} onConfirm={()=>{if(deleting)return;setDeleting(true);setError("");void Promise.resolve(onDelete()).then(()=>{setRemoving(false);onClose();}).catch((cause:Error)=>{setDeleting(false);setError(cause.message);setRemoving(false);});}}/>}
       </div>
       <aside className="ds-viewer__panel" data-details-open={detailsOpen||undefined} aria-label="Actions for this media" onMouseDown={event=>{if(event.target===event.currentTarget)onClose();}}>
@@ -3536,6 +3525,7 @@ export function CommandBar<T extends string>({ label, value, onChange, placehold
         <textarea
           ref={box}
           className="ds-commandbar__input"
+          data-once
           rows={1}
           aria-label={label}
           placeholder={placeholder}
@@ -3957,12 +3947,12 @@ export function HistoryItem({
   const [removing, setRemoving] = useState(false), [deleting, setDeleting] = useState(false), [deleteError, setDeleteError] = useState("");
   // The full view tells how this was made: mode, references, prompt (copyable), model and settings, date.
   const viewerInfo = <MediaViewerInfo mode={mode} inputs={inputs} prompt={prompt} model={typeof model==="string"?model:undefined} facts={facts} date={date}/>;
-  const preview=useSurfacePreview({info:viewerInfo,onOpen:onOpenDetails,navigable:hasMediaNode(media),compare:viewerCompare,onDelete});
+  const preview=useSurfacePreview({onRecreate,info:viewerInfo,onOpen:onOpenDetails,navigable:hasMediaNode(media),compare:viewerCompare,onDelete});
   const mediaElement=isValidElement(media)?media:undefined;
   const mediaProps=mediaElement?.props as {src?:unknown}|undefined;
   const mediaSrc=typeof mediaProps?.src==="string"?mediaProps.src:"";
   const mediaAssetMatch=mediaSrc.match(/\/assets\/([^/]+)\/content/);
-  const mediaKind=mediaElement?.type==="img"?"image":mediaElement?.type;
+  const mediaTag=tagOf(mediaElement?.type),mediaKind=mediaTag==="img"?"image":mediaTag;
   const mediaAsset=mediaAssetMatch?{id:decodeURIComponent(mediaAssetMatch[1]),url:mediaSrc,contentType:typeof mediaKind==="string"?`${mediaKind}/*`:undefined}:undefined;
 
   useEffect(() => {
@@ -4257,6 +4247,7 @@ export function Widget({ label, value }: { label: string; value: ReactNode }) {
 
 /* ── Dialog and model option ────────────────────────────────── */
 
+const stays = () => {};
 export function Dialog({
   open,
   title,
@@ -4271,28 +4262,27 @@ export function Dialog({
   title: string;
   /** A small status icon before the title (a problem's Details). */
   icon?: ReactNode;
-  onClose: () => void;
+  /** Without it the dialog stays: no X, no Escape, no backdrop, no pull-down. */ onClose?: () => void;
   children: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
   className?: string;
 }) {
-  const titleId = useId();
-  const panel = useRef<HTMLDivElement>(null);
-  useModalFocus(open, panel, onClose);
+  const titleId = useId(), panel = useRef<HTMLDivElement>(null);
+  useModalFocus(open, panel, onClose ?? stays);
   /* On a phone the dialog is a bottom sheet: pull its head down to close it. */
-  useDragDismiss(panel, onClose, open);
+  useDragDismiss(panel, onClose ?? stays, open && !!onClose);
 
   if (!open) return null;
   const content=(
-    <div className="ds-dialog__scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="ds-dialog__scrim" onKeyDown={keepKeys} onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
       <div className={cx("ds-dialog", wide && "ds-dialog--wide", className)} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={panel} data-sheet>
         <span className="ds-sheet__grab" data-sheet-grab aria-hidden />
         <header className="ds-dialog__head" data-sheet-grab>
           <h2 id={titleId} className="ds-dialog__title">{icon}{title}</h2>
-          <IconButton label="Close" onClick={onClose}>
+          {onClose && <IconButton label="Close" onClick={onClose}>
             <X size={16} />
-          </IconButton>
+          </IconButton>}
         </header>
         <InDialogContext.Provider value={true}>
           <div className="ds-dialog__body" data-sheet-scroll>{children}</div>

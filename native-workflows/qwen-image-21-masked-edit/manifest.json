@@ -6,6 +6,7 @@
   "category": "image",
   "description": "Qwen guided edit aligned and composited into the original using an explicit selection mask.",
   "provides": ["material-drop", "masked-edit"],
+  "graphBuilder": "qwen_edge_in_mask_v1",
   "inputs": [
     {
       "id": "source_image",
@@ -70,6 +71,13 @@
     }
   ],
   "controls": [
+    {
+      "id": "edge_in_mask",
+      "label": "Keep the edit inside its mask",
+      "type": "boolean",
+      "default": false,
+      "appSet": true
+    },
     {
       "id": "prompt",
       "label": "Edit instruction",
@@ -303,6 +311,30 @@
           "kind": "node",
           "name": "SplitImageWithAlpha",
           "instructions": "Install the ComfyUI node SplitImageWithAlpha."
+        },
+        {
+          "id": "node:ImageBlur",
+          "kind": "node",
+          "name": "ImageBlur",
+          "instructions": "Install a ComfyUI version providing ImageBlur."
+        },
+        {
+          "id": "node:VAEEncode",
+          "kind": "node",
+          "name": "VAEEncode",
+          "instructions": "Install a ComfyUI version providing VAEEncode."
+        },
+        {
+          "id": "node:SetLatentNoiseMask",
+          "kind": "node",
+          "name": "SetLatentNoiseMask",
+          "instructions": "Install a ComfyUI version providing SetLatentNoiseMask."
+        },
+        {
+          "id": "node:DifferentialDiffusion",
+          "kind": "node",
+          "name": "DifferentialDiffusion",
+          "instructions": "Install a ComfyUI version providing DifferentialDiffusion."
         },
         {
           "id": "node:KleinEditComposite",

@@ -101,7 +101,7 @@ export function validateCapability(bundle: CapabilityBundle): string[] {
     if (route.implementation === "implemented" && (route.execution === "local_comfy" || route.execution === "comfy_cloud") && !bundle.template) errors.push("Implemented route has no workflow");
   }
   for (const c of m.controls) {
-    if (!c.disabledReason && !c.binding && !c.apiField && !c.runCount) errors.push(`Enabled control is unbound: ${c.id}`);
+    if (!c.disabledReason && !c.binding && !c.apiField && !c.runCount && !(c.appSet && c.type === "boolean" && m.graphBuilder)) errors.push(`Enabled control is unbound: ${c.id}`);
     if (c.runCount && (c.binding || c.type !== "integer" || c.min !== 1 || !c.max || c.max > 4 || !m.controls.some(s => s.id === "seed" && s.binding)))
       errors.push(`Run count must be an unbound integer from 1 to at most 4 next to a bound seed: ${c.id}`);
     if (c.min !== undefined && c.max !== undefined && c.min > c.max) errors.push(`Invalid range: ${c.id}`);

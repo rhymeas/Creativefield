@@ -5,4 +5,4 @@
 .ds-dayrail__day[aria-current] { color: var(--text-primary); }
 /* The rail floats at the window edge; while one is shown the page keeps an even gutter on both sides (the frame stays centred under the bar), so the day names never sit over the results (not on a phone, where the rail is hidden). */
 body:has(.ds-dayrail) { --dayrail-gutter: calc(var(--space-3) + 76px * var(--ui-scale)); }
-@media (min-width: 761px) { body:has(.ds-dayrail) .ds-page:not(.ds-page--workspace) { padding-inline: max(var(--pad-page-x), var(--dayrail-gutter)); } }
+@media (min-width: 761px) { @media not all and (max-height: 499px) and (pointer: coarse) { body:has(.ds-dayrail) .ds-page:not(.ds-page--workspace) { padding-inline: max(var(--pad-page-x), var(--dayrail-gutter)); } } }

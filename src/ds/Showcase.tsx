@@ -814,7 +814,7 @@ export default function Showcase() {
           <AppRail label="Sections" current="video" items={[{ id: "video", label: "Video", icon: <Video size={18} />, href: "#ds" }, { id: "image", label: "Image", icon: <Image size={18} />, href: "#ds" }]} />
           <div style={{ flex: 1 }}>
             <WorkspaceBar tabs={{ label: "Video", value: "create", items: [{ id: "storyboard", label: "Storyboard" }, { id: "create", label: "Create" }], onChange: () => {} }}
-              end={<><PillMenu caption="Projects:" name="Project" label="CreativeField heist v4" items={[{ id: "p", label: "CreativeField heist v4" }]} value="p" onPick={() => {}} /><PillMenu label="Character" items={[{ id: "a", label: "Character" }]} value="a" onPick={() => {}} /></>} />
+              end={<><PillMenu caption="Projects:" name="Project" label="CreativeField heist v4" items={[{ id: "p", label: "CreativeField heist v4" }]} value="p" onPick={() => {}} /><PillMenu sheet label="Character" items={[{ id: "a", label: "Character" }]} value="a" onPick={() => {}} /></>} />
           </div>
         </div>
         <PanelSection label="Bar and page header share one edge">

@@ -11,6 +11,7 @@ import {deliverAt} from "./video-deliver";
 import {DELIVER_FINISH} from "./finish-size";
 import {IMAGE_GRAPH_BUILDERS} from "./image-graph-builders";
 import {REFERENCE_PORTS} from "./reference-ports";
+import {drawEdgeInMask} from "./edge-in-mask";
 
 export type GraphBuilderContext = {
   manifest: Pick<CapabilityManifestV2, "inputs"> & Partial<Pick<CapabilityManifestV2, "controls">>;
@@ -71,6 +72,8 @@ export const GRAPH_BUILDERS = {
   /** pi-H3 picture to video on the ladder: the start picture cut to the shape, then the draft, or the draft drawn again
    *  at 2K by pi itself (pi-quality.ts). */
   pi_picture_v1: (graph, {values}) => buildPiQuality(fitPiStart(graph), String(values.quality ?? "normal") as PiQuality),
+  /** Qwen masked edit: a material drop keeps the edit inside its mask while it is drawn (edge-in-mask.ts). */
+  qwen_edge_in_mask_v1: (graph, {invocation, values}) => drawEdgeInMask(graph, values.edge_in_mask === true, invocation.sourceSize),
   /** Image models ( step 1b): reference packing, mention style and finish per model (image-graph-builders.ts). */
   ...IMAGE_GRAPH_BUILDERS,
 } satisfies Record<string, GraphBuilder>;

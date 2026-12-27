@@ -1,86 +1,98 @@
-import {Download} from "lucide-react";
-import {LinkButton, SiteSection, SiteCards, SiteCard, SiteImage, SitePoints} from "../ds";
+import {useState} from "react";
+import {Download, Share2} from "lucide-react";
+import {Button, LinkButton, SiteFiles, SiteHero, SiteHistory, SitePoints, SiteSection, SiteText, useCopy, type SiteFile} from "../ds";
 import {CHECKSUMS, GITHUB_URL, GITHUB_ZIP, STORY_SKILL_ZIP, desktopFiles, releaseAsset, type DownloadStatus} from "../desktop-release";
-import {countDownload, megabytes, RELEASES_URL, type VisitorSystem} from "./download-choice";
+import {countDownload, DESKTOP_ONLY, heroDownload, MAC_UNTESTED, megabytes, RELEASES_URL, type VisitorSystem} from "./download-choice";
 import {ReleaseHistory, validDesktop} from "./ReleaseHistory";
 
-/* #home/download: the installers, what happens after the download, what the computer needs, and older versions last.
-   The sizes under "What your computer needs" follow engine/model-catalog.json (graphics memory per tier) and the size of
-   its starter downloads: 14 to 31 GB for pictures, about 80 GB together with video (2026-12-22). */
+/* #home/download, loaded when it is opened: the installer for the visitor's computer, what the computer needs, what happens after the download,
+   and every file and older version folded below. The sizes under "Will it work on my computer?" follow
+   engine/model-catalog.json (graphics memory per tier). */
 
+const NAMES = {windows: "Windows", mac: "Mac"} as const;
 const openFile = {
   windows: "Double-click the downloaded file. Windows may show a blue warning, because the installer is not signed yet. Choose More info, then Run anyway.",
   mac: "Open the downloaded file and drag CreativeField to Applications. If macOS blocks it, open System Settings, Privacy & Security, and choose Open Anyway.",
 };
 
-/** Browser or computer: the one difference, in two short columns. */
-export function TwoWays({open, label}: {/** Where the studio button leads. */ open: string; label: string}) {
-  return <SiteSection id="ways" title="On your computer, or in the browser." text="The same studio, free both ways. The difference is where your pictures and videos are made.">
-    <SitePoints items={[
-      {title: "The app on your computer", text: "Has every tool. Pictures, video and 3D are made on your own graphics card, so nothing is charged per picture. It needs a good graphics card and room for large files.",
-        action: <LinkButton href="#home/download">See the download</LinkButton>},
-      {title: "The browser version", text: "Nothing to install, works on a phone too. Edit pictures, plan a film and look around for free. To make new pictures and videos you add your own Comfy key, and Comfy charges your account.",
-        action: <LinkButton href={open}>{label}</LinkButton>},
-    ]}/>
-  </SiteSection>;
+/** Sends the page on to the computer: the system's share sheet, or the address on the clipboard. */
+function SharePage() {
+  const [copied, copy] = useCopy();
+  const share = () => {
+    if (navigator.share) void navigator.share({title: "CreativeField", url: location.href}).catch(() => {});
+    else copy(location.href);
+  };
+  return <Button variant="brand" onClick={share}><Share2 size={14}/>{copied === "done" ? "Link copied" : copied === "failed" ? "Copy the address from the bar above" : "Share this page"}</Button>;
 }
 
-export function DownloadSection({status, system}: {status?: DownloadStatus; system: VisitorSystem}) {
+export function DownloadPage({status, failed = false, system, studio, studioLabel}: {status?: DownloadStatus; failed?: boolean; system: VisitorSystem; /** The browser version, offered where the app cannot run. */ studio: string; studioLabel: string}) {
   const release = validDesktop(status);
-  const files = release && desktopFiles(release.tag);
-  const macFirst = system === "mac";
-  const platforms = [
-    {key: "windows", title: "Windows", image: "coast-road", text: "For Windows 10 and 11 (64-bit) with an NVIDIA graphics card."},
-    {key: "mac", title: "Mac with Apple silicon", image: "binoculars", text: "For M1 or newer. Making pictures and video on the Mac itself is not tested yet."},
-  ] as const;
+  const [chosen, setChosen] = useState<"windows" | "mac">(system === "mac" ? "mac" : "windows");
+  const [started, setStarted] = useState(false);
+  const computer = system === "windows" || system === "mac";
+  const other = chosen === "mac" ? "windows" : "mac";
+  const get = heroDownload(chosen, status, failed);
+  const count = (key: "windows" | "mac") => () => countDownload(key, release?.tag);
+  const version = release && `${status?.stale ? "Last checked version" : "Version"} ${release.tag.slice(1)}`;
 
-  return <SiteSection id="download" title="Download CreativeField."
-    eyebrow={release ? `${status?.stale ? "Last checked version" : "Latest version"} ${release.tag.slice(1)}` : "For Windows and Mac"}
-    text={release
-      ? "Free and complete. The AI models are downloaded later, inside the app, when you choose them."
-      : "The installers are on our GitHub page. Choose the newest version there."}
-    action={release
-      ? <LinkButton href={`${RELEASES_URL}/tag/${release.tag}`} target="_blank" rel="noreferrer">What is new</LinkButton>
-      : <>
-        <LinkButton variant="accent" href={`${RELEASES_URL}/latest`} target="_blank" rel="noreferrer">Open the download page</LinkButton>
-        <LinkButton href={RELEASES_URL} target="_blank" rel="noreferrer">All versions</LinkButton>
-      </>}>
-    <SiteCards alignActions>
-      {(macFirst ? [...platforms].reverse() : platforms).map(({key, title, image, text}) => {
-        const portable = `${key}Portable` as const, name = key === "mac" ? "Mac" : "Windows";
-        return <SiteCard key={key} title={title} text={text}
-          media={<SiteImage src={`/examples/landing/${image}.webp`}/>}
-          action={release && files && <>
-            <LinkButton variant={(key === "mac") === macFirst ? "accent" : "surface"} href={releaseAsset(release.tag, files[key])} onClick={() => countDownload(key, release.tag)}>
-              <Download size={14}/>Download for {name} · {megabytes(release.sizes[key])}
-            </LinkButton>
-            <LinkButton href={releaseAsset(release.tag, files[portable])} onClick={() => countDownload(key, release.tag)}
-              aria-label={`Without installing (ZIP) for ${name}, ${megabytes(release.sizes[portable])}`}>
-              Without installing (ZIP) · {megabytes(release.sizes[portable])}
-            </LinkButton>
-          </>}/>;
-      })}
-      <SiteCard media={<SiteImage src="/examples/landing/seagull.webp"/>}
-        title="Source and extras"
-        text="The code behind the studio, and a writing guide that helps an AI assistant plan your shots."
-        action={<>
-          <LinkButton href={release ? `${GITHUB_URL}/archive/refs/tags/${release.tag}.zip` : GITHUB_ZIP}>
-            {release ? "Source code" : "Development source"}
-          </LinkButton>
-          <LinkButton href={STORY_SKILL_ZIP} download>Writing guide</LinkButton>
-        </>}/>
-    </SiteCards>
-    <SitePoints numbered label="After the download" items={[
-      {title: "Open the file", text: openFile[macFirst ? "mac" : "windows"]},
-      {title: "Let it set itself up", text: "CreativeField looks at your computer, says what will run there and installs what it needs. The first time takes about 30 minutes."},
-      {title: "Choose what to make", text: "Pick pictures or video. The app downloads the models for it, then you type what you want to see."},
-    ]}/>
-    <SitePoints label="What your computer needs" items={[
-      {title: "Graphics card", text: "NVIDIA with 8 GB of graphics memory for pictures, 16 GB or more for video. Without one, the app can use the cloud with your own Comfy key."},
-      {title: "Memory", text: "16 GB for pictures, 32 GB or more for video."},
-      {title: "Free disk space", text: "About 50 GB for pictures, about 100 GB with video. The models are large files."},
-    ]}/>
-    <ReleaseHistory current={release?.tag}/>
-    {release && <LinkButton variant="ghost" href={releaseAsset(release.tag, CHECKSUMS)}>Checksums</LinkButton>}
-  </SiteSection>;
+  const files: SiteFile[] = [];
+  if (release) {
+    const names = desktopFiles(release.tag);
+    for (const key of [chosen, other] as const) {
+      const portable = `${key}Portable` as const;
+      files.push(
+        {label: `Download for ${NAMES[key]}`, note: megabytes(release.sizes[key]), href: releaseAsset(release.tag, names[key]), onClick: count(key)},
+        {label: `${NAMES[key]} without installing (ZIP)`, note: megabytes(release.sizes[portable]), href: releaseAsset(release.tag, names[portable]), onClick: count(key)});
+    }
+  } else files.push(
+    {label: "Open the download page", note: "GitHub", href: `${RELEASES_URL}/latest`, external: true},
+    {label: "All versions", note: "GitHub", href: RELEASES_URL, external: true});
+  files.push(
+    release ? {label: "Source code", note: "ZIP", href: `${GITHUB_URL}/archive/refs/tags/${release.tag}.zip`} : {label: "Development source", note: "ZIP", href: GITHUB_ZIP},
+    {label: "Writing guide for film shots", note: "ZIP", href: STORY_SKILL_ZIP, download: true});
+  if (release) files.push(
+    {label: "Checksums, to test a file", note: "Text", href: releaseAsset(release.tag, CHECKSUMS)},
+    {label: "What is new", href: `${RELEASES_URL}/tag/${release.tag}`, external: true});
+
+  return <>
+    <SiteHero low poster="/examples/landing/pier.webp" caption="Heist · made in Film Studio"
+      title={computer ? `CreativeField for ${NAMES[chosen]}.` : system === "linux" ? "CreativeField runs on Windows and Mac." : "CreativeField runs on a computer."}
+      text={!computer ? (system === "linux" ? DESKTOP_ONLY : "Send this page to your computer and open it there.")
+        : started ? "Your download has started. When it is done, open the file."
+        : chosen === "mac" ? `Free. ${MAC_UNTESTED}` : "Free, with every tool. The app sets itself up."}
+      actions={computer
+        ? <LinkButton variant={started ? "surface" : "accent"} href={get.href} {...(get.page ? {target: "_blank", rel: "noreferrer"} : {})}
+          onClick={() => { if (!get.page) { count(chosen)(); setStarted(true); } }}>
+          <Download size={14}/>{started ? "Start it again" : get.label}
+        </LinkButton>
+        : <><SharePage/><LinkButton variant="surface" href={studio}>{studioLabel}</LinkButton></>}
+      facts={!computer ? (system === "linux" ? "There is no Linux app yet." : "The app runs on Windows and Mac computers.")
+        : release ? <>{version}, {megabytes(release.sizes[chosen])}{chosen === "mac" ? ", for Apple silicon (M1 or newer)" : ""}. Not your computer?{" "}
+          <Button variant="ghost" onClick={() => { setChosen(other); setStarted(false); }}>{NAMES[other]}</Button></>
+        : get.facts}/>
+
+    <SiteSection title="Will it work on my computer?" text="These numbers are for Windows. To see your graphics card, press Ctrl, Shift and Esc together, choose Performance, then GPU.">
+      <SitePoints items={[
+        {title: "Graphics card", text: "NVIDIA with 8 GB of graphics memory for pictures, 16 GB or more for video. Without one, the app can use the cloud with your own Comfy key."},
+        {title: "Memory", text: "16 GB for pictures, 32 GB or more for video."},
+        {title: "Free disk space", text: "About 50 GB for pictures, about 100 GB with video. The models are large files."},
+      ]}/>
+    </SiteSection>
+
+    <SiteSection title="What happens next.">
+      <SitePoints numbered items={[
+        {title: "Open the file", text: openFile[chosen]},
+        {title: "Let it set itself up", text: "CreativeField looks at your computer, says what will run there and installs what it needs. The first time takes about 30 minutes."},
+        {title: "Choose what to make", text: "Pick pictures or video. The app downloads the models for it, then you type what you want to see."},
+      ]}/>
+    </SiteSection>
+
+    <SiteSection id="files">
+      <SiteHistory title="Already have CreativeField?">
+        <SiteText>The installed Windows app gets new versions by itself: close it and open it again. A version used without installing, or the Mac app, is replaced by downloading the new one.</SiteText>
+      </SiteHistory>
+      <SiteHistory title="All files"><SiteFiles files={files}/></SiteHistory>
+      <ReleaseHistory current={release?.tag}/>
+    </SiteSection>
+  </>;
 }

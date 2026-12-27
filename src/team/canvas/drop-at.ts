@@ -6,6 +6,7 @@
 import {assetThumbUrl,type Run} from "../api";
 import {firstLevel} from "../../image/part-edges";
 import {finishDrop} from "./drop-resume";
+import {dropLevels} from "./drop-levels";
 import {partsAt,prepareDrop,readParts,readPoint,sendDrop,type DropContext,type PartMap} from "./material-drop";
 import {hoverLevels,insideLarger,isWholeLevel} from "./useMaterialDrop";
 
@@ -24,7 +25,14 @@ export async function dropPartAt(context:DropContext,assetId:string,u:number,v:n
   const map=known&&partsAt(known,u,v,0).length?known:await readPoint(context,assetId,u,v)??await readParts(context,assetId);
   const list=hoverLevels(map?partsAt(map,u,v):[]);
   if(!map||!list.length)return undefined;
-  const level=whole?list.length-1:await firstLevel(assetThumbUrl(context.workspaceId,assetId),map,list),part=list[level];
+  let level=whole?list.length-1:await firstLevel(assetThumbUrl(context.workspaceId,assetId),map,list),part=list[level];
+  /* A piece of one small thing in one colour means the thing, as on the canvas (drop-levels.ts). */
+  if(!whole){
+    const point=await readPoint(context,assetId,u,v).catch(()=>undefined);
+    const lit=partsAt(map,u,v).map(p=>({map,part:p,key:assetId})),precise=point?partsAt(point,u,v).map(p=>({map:point,part:p,key:assetId})):[];
+    const {levels,object}=dropLevels(lit,level,precise);
+    if(object!==undefined)return {map:levels[object].map,part:levels[object].part,whole:true};
+  }
   /* Whole only when the lit level is the object itself: a lone level inside a larger part of the picture is a part. */
   const inside=list.length===1&&insideLarger(await readParts(context,assetId).catch(()=>undefined),map.areas[part],u,v);
   return {map,part,whole:isWholeLevel(list.length,level,inside)};

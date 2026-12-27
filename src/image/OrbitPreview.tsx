@@ -6,7 +6,8 @@ import {
   Sphere,Vector3,WebGLRenderer,type Object3D,type WebGLRenderTarget,
 } from "three";
 import {RoomEnvironment} from "three/examples/jsm/environments/RoomEnvironment.js";
-import {Button,Meta,OrbitLoader,PillMenu,SegmentedTabs,ShimmerText,SliderField,StatusText} from "../ds";
+import {Button,Meta,OrbitLoader,PillMenu,SegmentedTabs,ShimmerText,SliderField} from "../ds";
+import {ModelUnavailable} from "./ModelUnavailable";
 import {disposeSceneObject,loadGlbBytes,parseGlbScene} from "./glb-loader";
 import {getGlbSnapshot,peekGlbSnapshot,saveGlbSnapshot} from "./glb-snapshot";
 import {createDepthMaterial,createUvCheckerMaterial,createWorldNormalMaterial,focalToVerticalFov,linearDepthRange,orbitDistanceForSphere,orthoHalfExtents,type OrbitProjection} from "./orbit-render";
@@ -83,7 +84,7 @@ export const OrbitPreview=forwardRef<OrbitPreviewHandle,{url:string;standalone?:
   const [controlTab,setControlTab]=useState<"camera"|"light">("camera"),[shading,setShading]=useState<OrbitShading>("textured");
   const [view,setView]=useState("free"),[backdrop,setBackdrop]=useState("--surface-page"),[lens,setLens]=useState(camera?.lens??DEFAULT_LENS);
   const [projection,setProjection]=useState<OrbitProjection>(camera?.projection??"perspective");
-  const [status,setStatus]=useState<"loading"|"ready"|"failed">("loading");
+  const [status,setStatus]=useState<"loading"|"ready"|"failed">("loading"),[attempt,setAttempt]=useState(0);
   const bgColorRef=useRef("#111317");
   const [snapUrl,setSnapUrl]=useState<string|undefined>(()=>peekGlbSnapshot(url,camera,bgColorRef.current));
 
@@ -144,7 +145,7 @@ export const OrbitPreview=forwardRef<OrbitPreviewHandle,{url:string;standalone?:
       if(!cancelled){setSnapUrl(nextUrl);setStatus("ready");}
     },()=>{if(!cancelled)setStatus("failed");});
     return()=>{cancelled=true;};
-  },[live,url,camera?.azimuth,camera?.elevation,camera?.zoom,camera?.projection,camera?.lens,camera?.lightAzimuth,camera?.lightElevation,camera?.lightPreset]); // eslint-disable-line react-hooks/exhaustive-deps
+  },[attempt,live,url,camera?.azimuth,camera?.elevation,camera?.zoom,camera?.projection,camera?.lens,camera?.lightAzimuth,camera?.lightElevation,camera?.lightPreset]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* Live interactive WebGL mode (selected compact card or full standalone studio). */
   useEffect(()=>{
@@ -280,7 +281,7 @@ export const OrbitPreview=forwardRef<OrbitPreviewHandle,{url:string;standalone?:
     })();
 
     return release;
-  },[live,url,compact]); // eslint-disable-line react-hooks/exhaustive-deps
+  },[attempt,live,url,compact]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(()=>{
     if(compact||!live)return;
@@ -390,6 +391,6 @@ export const OrbitPreview=forwardRef<OrbitPreviewHandle,{url:string;standalone?:
       </div>
     </>}
     {!compact&&status==="loading"&&<ShimmerText>Loading 3D geometry</ShimmerText>}
-    {!compact&&status==="failed"&&<StatusText tone="warn">The 3D model could not be previewed here. {standalone?"Check that this is a supported self-contained GLB.":"The eight saved views are still available."}</StatusText>}
+    {!compact&&status==="failed"&&<ModelUnavailable url={url} onRetry={()=>{setStatus("loading");setAttempt(n=>n+1);}}/>}
   </div>;
 });

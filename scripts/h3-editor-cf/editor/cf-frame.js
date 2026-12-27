@@ -6,6 +6,7 @@
 // workflows (native-workflows/minimax-h3-image-t2i, flux2-klein-t2i, qwen-image-21-t2i), run on this ComfyUI.
 // H3 Image crushes its blacks; its pictures get the app's toe curve (server/still-tone.ts) when they need it.
 
+import * as problem from "./cf-problem.js";
 import { writeSheet, pictureWords } from "./cf-sheet.js";
 import { refPicker, acceptPictures } from "./cf-imagebox.js";
 import * as cfColour from "./cf-colour.js";
@@ -13,6 +14,7 @@ import * as genRecord from "./cf-genrecord.js";
 export { pictureWords };
 import { checkStill, withAvoid, small } from "./cf-check.js";
 import * as workflows from "./cf-workflows.js";
+import { keepFrame } from "./cf-owner.js";
 
 const SIZE = { "16:9": [1920, 1088], "9:16": [1088, 1920], "1:1": [1440, 1440] };
 
@@ -102,7 +104,7 @@ async function run(graph, step) {
   if (!sent.prompt_id) {
     socket.close();
     console.warn("ComfyUI refused the picture", sent.node_errors || sent.error || sent);
-    throw new Error("ComfyUI could not start it, its log says why");
+    throw new Error("ComfyUI could not start this picture.");
   }
   socket.onmessage = (event) => {
     try {
@@ -119,7 +121,7 @@ async function run(graph, step) {
       if (!entry) continue;
       if (entry.status?.status_str === "error") {
         const last = (entry.status.messages || []).find((row) => row[0] === "execution_error")?.[1];
-        throw new Error(String(last?.exception_message || "see the ComfyUI log").slice(0, 200));
+        throw new Error(String(last?.exception_message || "The picture model stopped.").slice(0, 200));
       }
       const image = entry.outputs?.[workflows.saveNode(graph)]?.images?.[0];
       if (image) {
@@ -251,7 +253,7 @@ export function open(clip, side, anchor, t) {
         bubble.classList.remove("working");
         status.lastChild.textContent = "";
       }
-      t.toast("The picture could not be made: " + error.message, true);
+      problem.failed("The picture was not made", error, { at: status, retry: () => go.click() });
     }
   });
 }
@@ -333,10 +335,17 @@ export function sizeAt(format, megapixels) {
 
 async function make(clip, side, prompt, modelId, refs, t, say = () => {}, megapixels = 0, seed = null) {
   const [w, h] = megapixels ? sizeAt(t.state.project.format, megapixels) : SIZE[t.state.project.format || "16:9"] || SIZE["16:9"];
+  const was = clip[side]?.file || "", name = "The " + (side === "last" ? "end" : "start") + " picture of " + clip.name;
   const started = Date.now();
   const { blob, title, record } = await picture(prompt, modelId, refs, w, h, t, say, seed);
   const m = { title };
-  const asset = await t.upload(new File([blob], clip.id + "_" + side + ".png", { type: "image/png" }));
+  let asset;
+  try {
+    asset = await t.upload(new File([blob], clip.id + "_" + side + ".png", { type: "image/png" }), name);
+  } catch (error) {
+    if (!error.asset) throw error;
+    throw await keepFrame(t, error, clip.id, side, was, name);   // another project is open: the picture goes to its own shot
+  }
   const live = t.clipOf(clip.id);
   if (!live) return null;
   t.checkpoint();
@@ -430,7 +439,7 @@ async function autoPicture(clip, t) {
     if (made) t.toast("Image for " + clip.name + " is ready (" + made.seconds + " s, " + made.title + "). Rendering the clip now.");
     return Boolean(made);
   } catch (error) {
-    t.toast("The image for " + clip.name + " could not be generated (" + error.message + "). Rendering without it.", true);
+    problem.failed(clip.name + " renders without its picture", error, { retry: () => autoPicture(clip, t) });
     return true;
   }
 }
@@ -526,6 +535,7 @@ const shotKey = (clip) => String(clip.camera || "").trim() + "\n" + String(clip.
 export const drawing = (id) => making.has(id);
 
 export async function viewPictures(clip, quality, t) {
+  const folder = t.state?.folder;   // the project this shot is in
   const camera = String(clip?.camera || "").trim();
   if (!clip || quality === "upscale" || clip.kind === "footage" || clip.link || !String(clip.action || "").trim()) return false;
   const was = clip.cf_views && typeof clip.cf_views === "object" ? clip.cf_views : null;
@@ -569,16 +579,23 @@ export async function viewPictures(clip, quality, t) {
   const named = shown.filter((m) => m.kind !== "location").map((m) => ({ name: m.name, kind: m.kind === "item" ? "object" : m.kind || "person" }));
   const still = { action: clip.action, camera, cast: named, sizes };
   const left = [], checks = [];
+  const stillHere = () => {   // after every wait: nothing of this shot is looked up or written in another project
+    if (folder !== t.state.folder) throw problem.behind("The " + what + " of " + clip.name + " was not added");
+  };
   const draw = async (side, words, pictured) => {
+    stillHere();   // the words took a while: a shot of the same id in another project is not drawn
     // The film's kept seed (project.cf_seed, set by its first render) draws its keyframes too; a redraw takes the next one.
     const kept = Number.isInteger(t.state.project.cf_seed) ? t.state.project.cf_seed : null;
     await make(t.clipOf(clip.id) || clip, side, words, model, pictured, t, undefined, megapixels, kept);
+    stillHere();
     if (typeof t.writer?.ask !== "function") return;
     const seen = await checkStill(look, blind, t.assetUrl(t.clipOf(clip.id)[side]), still);
+    stillHere();
     checks.push({ side, checked: seen.checked, problems: seen.problems });
     if (seen.ok) return;
     t.toast("The " + (side === "last" ? "end" : "first") + " picture of " + clip.name + " came out wrong (" + seen.problems.join("; ").toLowerCase() + "). Drawing it once more...");
     await make(t.clipOf(clip.id) || clip, side, withAvoid(words, seen.problems), model, pictured, t, undefined, megapixels, kept === null ? null : kept + 1);
+    stillHere();
     const again = await checkStill(look, blind, t.assetUrl(t.clipOf(clip.id)[side]), still);
     checks.push({ side, redrawn: true, checked: again.checked, problems: again.problems });
     if (!again.ok) left.push(...again.problems);
@@ -601,16 +618,17 @@ export async function viewPictures(clip, quality, t) {
       const view = move ? WAYS[move.way] + (move.end ? ", " + move.end : "") : WAYS.same;
       await draw("last", await sheet(view, pointed, true), pointed);
     }
+    stillHere();
     live = t.clipOf(clip.id);
     if (!live) return false;
     live.cf_views = { key: shotKey(live), mode, checks, ...(left.length ? { problems: [...new Set(left)] } : {}) };
     t.save();
     t.toast(what[0].toUpperCase() + what.slice(1) + " of " + clip.name + " ready (" + Math.round((Date.now() - started) / 1000) + " s)"
-      + (left.length ? ", still: " + [...new Set(left)].join("; ").toLowerCase() + ". Regenerate it in Frames, or render anyway" : "")
-      + ". Rendering the clip now.", left.length > 0, t.undoAction);
+      + ". Rendering the clip now.", false, t.undoAction);
+    if (left.length) problem.needs("Check the pictures of " + clip.name, "Still off after a second try. Regenerate them under Frames.", { details: [...new Set(left)].join("\n") });
     return true;
   } catch (error) {
-    t.toast("The " + what + " of " + clip.name + " could not be drawn (" + error.message + "). Rendering without.", true);
+    problem.failed(clip.name + " renders without its " + what, error, { retry: () => viewPictures(clip, quality, t) });
     return false;
   } finally {
     making.delete(clip.id);
@@ -622,8 +640,8 @@ export async function viewPictures(clip, quality, t) {
 export function fromTimeline(t, anchor) {
   const item = (t.state.project.timeline || []).find((i) => i.id === t.state.item);
   const clip = item ? t.clipOf(item.clip) : t.clipOf(t.state.clip);
-  if (!clip) return t.toast("Select a clip on the timeline first.", true);
-  if (clip.kind === "footage") return t.toast(clip.name + " is footage: its first frame is its own. Use Edit as a shot first.", true);
+  if (!clip) return problem.needs("No clip selected", "Select a clip on the timeline first.");
+  if (clip.kind === "footage") return problem.needs("This clip is footage", clip.name + " is footage: its first frame is its own. Use Edit as a shot first.");
   open(clip, sideFor(clip), anchor, t);
 }
 
@@ -666,14 +684,17 @@ async function uploadRef(url, index) {
 // frame of the clip before it on the timeline, and its picture moves to the middle as the guide it passes through.
 // Anything else renders as before.
 export async function renderFrom(item, clip, quality, t) {
+  const folder = t.state.folder;
+  const left = () => problem.tellBehind(problem.behind(clip.name + " did not render"));
   if (!t.activeTake(clip) && clip.kind !== "footage" && !(clip.first || clip.cf_mid || clip.last)) {
     await autoPicture(clip, t);
+    if (folder !== t.state.folder) return left();
     clip = t.clipOf(clip.id) || clip;
   }
   const picture = clip.first || clip.cf_mid || clip.last;
   if (t.activeTake(clip) || !picture || clip.link) return t.renderClip(clip, quality);
   if (!String(clip.action || "").trim()) {
-    return t.toast("Write what happens in " + clip.name + " first, then render it.", true);
+    return problem.needs("Nothing to render yet", "Write what happens in " + clip.name + " first, then render it.");
   }
   const before = (t.state.project.timeline || [])
     .filter((other) => other.id !== item.id && other.start + (other.out - other.in) <= item.start + 1 && t.activeTake(t.clipOf(other.clip)))
@@ -681,7 +702,8 @@ export async function renderFrom(item, clip, quality, t) {
   if (before && clip.first && !clip.cf_mid) {
     const take = t.activeTake(t.clipOf(before.clip));
     try {
-      const start = await t.postJson("/project/" + t.state.folder + "/grab", { file: take.file, subfolder: take.subfolder, frame: Math.max(0, before.out - 1) });
+      const start = await t.postJson("/project/" + folder + "/grab", { file: take.file, subfolder: take.subfolder, frame: Math.max(0, before.out - 1) });
+      if (folder !== t.state.folder) return left();
       t.checkpoint();
       clip.cf_mid = clip.first;   // the picture becomes the guide in the middle
       clip.first = start;         // the shot starts where the clip before ends
@@ -689,10 +711,11 @@ export async function renderFrom(item, clip, quality, t) {
       t.renderAll();
       t.toast(clip.name + " starts on the last frame of " + t.clipOf(before.clip).name + " and passes through its image.");
     } catch (error) {
-      return t.toast("The last frame of the clip before could not be taken: " + error.message, true);
+      return problem.failed("The shot was not started", error, { retry: () => renderFrom(item, clip, quality, t) });
     }
   }
   await t.flush();
+  if (folder !== t.state.folder) return left();
   return t.renderClip(clip, quality);
 }
 

@@ -258,15 +258,15 @@ export function ClipSfxPanel({workspace,project,call,pack,worker,videos,assetCur
     <ProductionContent>
       <ToolHero kind="sfx"/>
       {(error||filmError||working||resultAsset)&&<Block label="SFX result">
-        {error&&<Notice priority={60} title="Clip SFX did not finish" actions={<Button variant="secondary" disabled={!canSubmit} onClick={()=>void submit()}>Try again</Button>} details={error}>Check the clip or worker and try again.</Notice>}
-        {filmError&&<Notice priority={50} title="Could not send SFX to Film Studio" actions={<Button variant="secondary" disabled={sendingFilm||!sfxAsset} onClick={()=>void sendToFilmStudio()}>Try again</Button>} details={filmError}>Open Film Studio on this workspace first if no worker is running it.</Notice>}
+        {error&&<Notice priority={60} title="Clip SFX did not finish" actions={<Button data-once variant="secondary" disabled={!canSubmit} onClick={()=>void submit()}>Try again</Button>} details={error}>Check the clip or worker and try again.</Notice>}
+        {filmError&&<Notice priority={50} title="Could not send SFX to Film Studio" actions={<Button data-once variant="secondary" disabled={sendingFilm||!sfxAsset} onClick={()=>void sendToFilmStudio()}>Try again</Button>} details={filmError}>Open Film Studio on this workspace first if no worker is running it.</Notice>}
         {working&&!resultAsset&&<ResultSlot status={<StatusText tone="active">Generating</StatusText>}>{stageText||"Generating synchronized sound effects…"}</ResultSlot>}
         {resultAsset&&<MediaCard
           media={resultAsset.media_type==="audio"?<audio controls preload="metadata" src={assetUrl(workspace.id,resultAsset.id)}/>:<video controls preload="metadata" src={assetUrl(workspace.id,resultAsset.id)}/>}
           title={resultAsset.media_type==="audio"?"Generated SFX track":"Clip with SFX"}
           meta={<StatusText tone="ok">Succeeded</StatusText>}
           actions={<Toolbar>
-            {sfxAsset&&<Button variant="secondary" disabled={sendingFilm} onClick={()=>void sendToFilmStudio()}>{sendingFilm?"Sending…":"Send to Film Studio"}</Button>}
+            {sfxAsset&&<Button data-once variant="secondary" disabled={sendingFilm} onClick={()=>void sendToFilmStudio()}>{sendingFilm?"Sending…":"Send to Film Studio"}</Button>}
             <LinkButton variant="secondary" href={assetUrl(workspace.id,resultAsset.id,true)}>Download</LinkButton>
           </Toolbar>}
         />}

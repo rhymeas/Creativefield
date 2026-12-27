@@ -1,10 +1,13 @@
 import {useEffect,useRef,useState} from "react";
 import {Button,Dialog,LinkButton,Meta,Notice,TextField,Toolbar,SegmentedTabs,StatusText} from "../ds";
 import {request} from "./api";
+import {plainProblem} from "./problems";
 
 type Mode="signin"|"signup"|"magic"|"recovery";
 type Phase={kind:"edit";error?:string}|{kind:"busy"}|{kind:"confirm";email:string}|{kind:"code";code:string};
 const titles={signin:"Sign in",signup:"Create account",magic:"Email a sign-in link",recovery:"Reset password"};
+/** What the failed button was; pressing it again is the way on. */
+const FAILED={signin:"You are not signed in",signup:"The account was not created",magic:"The link was not sent",recovery:"The password was not changed"};
 /** Shortest password for an account kept by this site; a Supabase site keeps its own rule. */
 export const PASSWORD_MIN=12;
 export const PASSWORD_HINT="At least 12 characters. Three or four words work well.";
@@ -88,7 +91,7 @@ export function AccountDialog({onClose,onSignedIn,onComfyKey}:{onClose:()=>void;
         autoComplete={mode==="signin"?"current-password":"new-password"} hint={mode==="signin"?undefined:mail?"At least 8 characters":PASSWORD_HINT}
         value={password} onChange={setPassword}/>}
     </form>
-    {phase.kind==="edit"&&phase.error&&<Notice inline title="Couldn’t continue">{phase.error}</Notice>}
+    {phase.kind==="edit"&&phase.error&&<Notice inline title={FAILED[mode]} details={phase.error}>{plainProblem(phase.error).text}</Notice>}
     {mode==="signin"&&<Toolbar>{mail&&<Button variant="ghost" disabled={busy} onClick={()=>change("magic")}>Email me a link</Button>}
       <Button variant="ghost" disabled={busy} onClick={()=>change("recovery")}>Forgot password?</Button></Toolbar>}
     {restore&&<Meta>Lost the code too? Then this account can’t be opened again, because we have no way to check that it is yours.</Meta>}

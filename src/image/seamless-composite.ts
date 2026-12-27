@@ -5,6 +5,7 @@
  *  - local ring tone + spatial gradient matching (gain=1 on flat backdrops so material contrast stays true). */
 
 import { laplacianPyramidBlend } from "./laplacian-blend";
+import {stretchAlpha} from "./edge-stretch";
 
 export type CompositeBox = { x: number; y: number; w: number; h: number };
 export type CropEdges = { left: boolean; top: boolean; right: boolean; bottom: boolean };
@@ -514,6 +515,10 @@ export function seamlessCompositePixels(o: {
    *  and blend linearly, so nothing of the new material glows into the neighbour (user 2026-12-11: denim haze on the
    *  shoe tongue and the chair's backrest, up to 32 px outward feather plus the pyramid's low bands). */
   hardEdge?: boolean;
+  /** The outward fade in px from the outline, blended linearly: a short soft edge that neither cuts stair steps nor glows. */
+  feather?: number;
+  /** A masked edit drew its own edge: judged along the outline where to keep it and where to cut (edge-stretch.ts). */
+  perStretch?: boolean;
 }): { rgba: Uint8ClampedArray; alpha: Uint8ClampedArray; bounds?: CompositeBox } {
   const { generated, original, mask, width, height, mode } = o;
   const total = width * height;
@@ -527,6 +532,8 @@ export function seamlessCompositePixels(o: {
   const fullH = o.fullHeight ?? height;
   const params = seamlessEdgeParams(bounds, fullW, fullH);
   if (o.hardEdge) params.feather = HARD_EDGE_FEATHER;
+  /* The short soft edge starts at the outline: grown first, it carried the new material's colour onto the neighbour. */
+  if (o.feather !== undefined) Object.assign(params, { coreGrow: 1, feather: o.feather });
   const dist = edt2d(mask, width, height);
   let alpha = buildOutwardAlpha(dist, width, height, {
     coreGrow: params.coreGrow,
@@ -559,7 +566,13 @@ export function seamlessCompositePixels(o: {
   const corrected = new Uint8ClampedArray(aligned);
   const tone = matchRingTone(corrected, original, ringIndices, width, height);
   if (tone) applyRingTone(corrected, width, height, tone);
-  if (o.guide) alpha = guidedAlpha(alpha, corrected, original, dist, width, height, ringLimit, o.cropEdges);
+  /* The kept change fades out around the part before it could meet a cut side of the crop, which showed as a straight
+     end of whatever the model drew that far. */
+  const room = Math.min(o.cropEdges?.left ? bounds.x : Infinity, o.cropEdges?.top ? bounds.y : Infinity,
+    o.cropEdges?.right ? width - bounds.x - bounds.w : Infinity, o.cropEdges?.bottom ? height - bounds.y - bounds.h : Infinity);
+  const reach = Math.max(params.coreGrow, Math.min(ringLimit, room - Math.min(params.feather, 16) - 2));
+  if (o.guide) alpha = guidedAlpha(alpha, corrected, original, dist, width, height, reach, o.cropEdges);
+  if (o.perStretch) alpha = stretchAlpha({ alpha, generated: corrected, original, mask, dist, width, height });
 
   if (mode === "blend") {
     let hasTransparency = false;
@@ -572,7 +585,7 @@ export function seamlessCompositePixels(o: {
       for (let i = 0; i < total; i++) clipped[i] = Math.round((alpha[i] * original[i * 4 + 3]) / 255);
       alpha = clipped;
     }
-    const levels = o.pyramidLevels ?? (o.hardEdge ? 0 : width >= 32 && height >= 32 && total <= 1_500_000 ? (o.guide ? 2 : 4) : 0);
+    const levels = o.pyramidLevels ?? (o.hardEdge || o.feather !== undefined || o.perStretch ? 0 : width >= 32 && height >= 32 && total <= 1_500_000 ? (o.guide ? 2 : 4) : 0);
     if (levels >= 2) {
       const blended = laplacianPyramidBlend(original, corrected, alpha, width, height, levels);
       if (hasTransparency) {

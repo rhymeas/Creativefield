@@ -12,6 +12,7 @@ import {capabilityReadiness} from "../src/capabilities/readiness";
 import {inventoryWhileRestarting} from "../src/capabilities/worker-restart-wait";
 import {isWorkerStoppedOnPurpose} from "./app-shutdown";
 import {HttpError} from "./auth";
+import {keyCheckOf,stillAccepted} from "./cloud-keys";
 import {admitFinishChain,finishesAfter,firstStepControls,routeFinishSteps} from "./finish-chain";
 import {probeVideo} from "./media";
 import {hashToken,newId} from "./crypto";
@@ -46,7 +47,7 @@ export const consentSchema=z.object({webcam:z.boolean().optional(),voice:z.boole
 export const finishStepsSchema=z.array(z.object({capabilityId:z.string().max(120),controls:scalarControls}).strict()).min(1).max(2);
 /** Every idempotency-key prefix the server uses for runs it creates itself; a public request may not take one, or it
     could stand in for (and so block) that internal run. Add a prefix here when new server code writes such a key. */
-export const INTERNAL_KEY_PREFIXES=["storyboard:","storyboard-still:","video-extension:","pose-preview:","upscale:","finish:","keep-face:","replace-anchor:","sheet-rebuild:"] as const;
+export const INTERNAL_KEY_PREFIXES=["storyboard:","storyboard-still:","video-extension:","pose-preview:","upscale:","finish:","keep-face:","replace-anchor:","sheet-rebuild:","retry:"] as const;
 export const requestSchema=z.object({projectId:z.uuid(),workerId:z.uuid(),idempotencyKey:z.string().min(8).max(128).refine(key=>!INTERNAL_KEY_PREFIXES.some(prefix=>key.startsWith(prefix)),"Internal execution prefixes are reserved"),capabilityId:z.string().max(120),version:z.string().max(40),routeId:z.string().max(80),inputs:z.record(z.string(),z.uuid()),elementInputs:elementInputsSchema.optional(),controls:scalarControls,presetId:z.string().min(1).max(80).optional(),consent:consentSchema.optional(),audioPolicy:z.enum(["preserve","replace","mix","mute"]),tracking:trackingRequestSchema.optional(),finish:finishStepsSchema.optional(),/** The person's Upscale choice is Off: the server chains no upscale of its own. */upscale:z.literal("off").optional(),fromDraftRun:z.uuid().optional()}).strict();
 export type RunRequest=z.infer<typeof requestSchema>;
 /** A run the server queues itself (an Enhance chain step): its key is server-owned and its prefix is reserved for
@@ -306,13 +307,13 @@ export async function prepareInvocation(client:PoolClient,catalogue:CapabilityBu
 }
 
 /** Internal only: caller owns the parent/idempotency lock and transaction. */
-export async function enqueuePreparedRun(client:PoolClient,workspaceId:string,userId:string,prepared:PreparedRun,key:string,requestHash:string,slate:RunSlate={scene:1,shot:1}){
+export async function enqueuePreparedRun(client:PoolClient,workspaceId:string,userId:string,prepared:PreparedRun,key:string,requestHash:string,slate:RunSlate={scene:1,shot:1},keyOwner?:string|null){  // keyOwner: a step that follows another keeps its owner
   if(!Number.isInteger(slate.scene)||slate.scene<1||slate.scene>32767||!Number.isInteger(slate.shot)||slate.shot<1||slate.shot>32767)throw new Error("A slate needs a positive scene and shot");
-  const id=newId(),i=prepared.invocation;
+  const id=newId(),i=prepared.invocation,checked=keyCheckOf(prepared);
   // Serialized per project/scene/shot/workflow: a deliberate resubmit gets a new take,
   // while the route's idempotency lookup keeps repeated transport requests on one run.
   const take=(await client.query(`INSERT INTO run_take_counters(workspace_id,project_id,scene,shot,capability_id,next_take) VALUES($1,$2,$3,$4,$5,2) ON CONFLICT(workspace_id,project_id,scene,shot,capability_id) DO UPDATE SET next_take=run_take_counters.next_take+1 RETURNING next_take-1 AS take`,[workspaceId,prepared.projectId,slate.scene,slate.shot,i.capabilityId])).rows[0].take;
-  const run=(await client.query(`INSERT INTO runs(id,workspace_id,project_id,worker_id,workflow_revision_id,created_by,capability_id,capability_version,route_id,state,invocation,request_hash,idempotency_key,scene,shot,take) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending',$10,$11,$12,$13,$14,$15) RETURNING ${publicColumns}`,[id,workspaceId,prepared.projectId,prepared.workerId,prepared.revisionId,userId,i.capabilityId,i.version,i.routeId,JSON.stringify(i),requestHash,key,slate.scene,slate.shot,take])).rows[0];
+  const run=(await client.query(`INSERT INTO runs(id,workspace_id,project_id,worker_id,workflow_revision_id,created_by,capability_id,capability_version,route_id,state,invocation,request_hash,idempotency_key,scene,shot,take,cloud_key_owner) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending',$10,$11,$12,$13,$14,$15,$16) RETURNING ${publicColumns}`,[id,workspaceId,prepared.projectId,prepared.workerId,prepared.revisionId,userId,i.capabilityId,i.version,i.routeId,JSON.stringify(i),requestHash,key,slate.scene,slate.shot,take,keyOwner!==undefined?keyOwner:checked===undefined?null:stillAccepted(workspaceId,userId,checked(userId))])).rows[0];
   for(const [role,assetId] of Object.entries(i.inputs))await client.query("INSERT INTO run_inputs(workspace_id,run_id,asset_id,role) VALUES($1,$2,$3,$4)",[workspaceId,id,assetId,role]);
   if(prepared.imageArtifactSpecs)await persistArtifactPlanWithClient(client,{workspaceId,projectId:prepared.projectId,runId:id,specs:prepared.imageArtifactSpecs});
   await client.query("INSERT INTO run_events(workspace_id,run_id,state) VALUES($1,$2,'pending')",[workspaceId,id]);return run;

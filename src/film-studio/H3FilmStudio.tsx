@@ -1,6 +1,6 @@
 import {SourceCredit,WorkflowDescription} from "../team/workflow-info";
 import {lazy,Suspense,useEffect,useMemo,useRef,useState} from "react";
-import {Block,Button,Dialog,EmptyState,Meta,Notice,PromptField,StatusText,Thumb,ThumbGrid} from "../ds";
+import {Block,Button,Dialog,EmptyState,Meta,PromptField,StatusText,Thumb,ThumbGrid} from "../ds";
 import {workspacePath,type Call,type Project,type Workspace} from "../team/api";
 import {FilmStudioSetup,useFilmStudio} from "./FilmStudioSetup";
 import {FilmModels} from "./FilmModels";
@@ -24,6 +24,7 @@ import {uploadBlockoutClip,uploadProjectAsset} from "./stage/handoff";
 import type {StageScore} from "./score/schema";
 import type {ShotGeometry} from "./analysis-contract";
 import {clearCameraView} from "./geometry";
+import {filmProblem,FilmProblemNotice,readPlacePicture,sendWithPlace,type FilmProblem} from "./FilmProblem";
 import "./film-studio.css";
 
 const LegacyFilmStudio=lazy(async()=>({default:(await import("./FilmStudio")).LegacyFilmStudio}));
@@ -36,6 +37,8 @@ export type H3FilmStudioProps={
   canCreate:boolean;
   onOpenShotGenerator:()=>void;
   onSendToVideo?:(assetId:string,handoff?:VideoHandoff)=>void;
+  /** "Connect ComfyUI": the place that connects it. */
+  onWorkerSettings?:()=>void;
   /** The tools whose models the studio films with, for the install offer when they are not here yet. */
   filmTools?:FilmTools;
 };
@@ -86,6 +89,7 @@ async function renderPrevisFrames(score:StageScore,geometries:readonly ShotGeome
 const viewSet=(geometry:ShotGeometry|undefined)=>geometry?.set?clearCameraView(geometry.set,{cameraHeightM:geometry.camera.heightM,personRoots:geometry.persons.flatMap(person=>person.keyframes)}):undefined;
 /** Where the previs flow stands: one value, so a second run cannot start while one works. */
 type PrevisState={step:"idle"}|{step:"rendering";text:string}|{step:"encoding"}|{step:"importing"}|{step:"placed";name:string;assetId:string}|{step:"failed";error:string};
+const PREVIS_FAILED="The previs clip was not added";
 /** A YouTube part analysed in place ( tab capture, no download): the link and the part to read. */
 type YoutubeRun={videoId:string;section?:YoutubeSection;name:string};
 const clockText=(seconds:number)=>`${Math.floor(seconds/60)}:${String(Math.floor(seconds%60)).padStart(2,"0")}`;
@@ -127,7 +131,7 @@ type BriefEntry={label:string;shotNumber:number;brief:ReturnType<typeof shotBrie
 /** Film Studio, hosted on the H3 Editor inside a connected ComfyUI (server/engine/film-studio-pack.ts installs it).
  *  CreativeField maps the open project to cf-<projectId>, and this host adds the video-analysis
  *  bridge: it reads H3 clips through the workspace API and writes the analysis back as a note. */
-export function H3FilmStudio({workspace,project,call,canCreate,onOpenShotGenerator,onSendToVideo,filmTools}:H3FilmStudioProps){
+export function H3FilmStudio({workspace,project,call,canCreate,onOpenShotGenerator,onSendToVideo,filmTools,onWorkerSettings}:H3FilmStudioProps){
   const studio=useFilmStudio(call,workspace.id);
   const worker=studio.status?.state==="ready"?studio.status.worker:undefined;
   const ready=studio.status?.state==="ready";
@@ -140,7 +144,7 @@ export function H3FilmStudio({workspace,project,call,canCreate,onOpenShotGenerat
   const [analysisStage,setAnalysisStage]=useState("");
   const [scan,setScan]=useState<AnalysisScan|null>(null);
   const [scanClip,setScanClip]=useState<H3Clip|null>(null);
-  const [analysisError,setAnalysisError]=useState("");
+  const [analysisError,setAnalysisError]=useState<FilmProblem|null>(null);
   const [noteSaved,setNoteSaved]=useState(false);
   const [briefDraft,setBriefDraft]=useState("");
   const [previs,setPrevis]=useState<PrevisState>({step:"idle"});
@@ -203,22 +207,22 @@ export function H3FilmStudio({workspace,project,call,canCreate,onOpenShotGenerat
   }
 
   async function openAnalysis(){
-    setAnalysisOpen(true);setAnalysisError("");setNoteSaved(false);
+    setAnalysisOpen(true);setAnalysisError(null);setNoteSaved(false);
     // Each opening starts at the clip list, so another clip can be chosen; work still running stays shown.
     if(!scanning&&!measuring&&!previsBusy(previs)){setScan(null);setScanClip(null);setYoutube(null);setPrevis({step:"idle"});}
-    try{await refreshClips();}catch(cause){setAnalysisError((cause as Error).message);}
+    try{await refreshClips();}catch(cause){setAnalysisError(filmProblem("The clips were not read",cause,()=>void openAnalysis()));}
   }
 
   async function analyse(clip:H3Clip){
     const take=takeOf(clip);
     if(!take)return;
-    setScanning(true);setAnalysisError("");setScan(null);setScanClip(clip);setYoutube(null);setNoteSaved(false);setPrevis({step:"idle"});setAnalysisStage("Scanning the clip");
+    setScanning(true);setAnalysisError(null);setScan(null);setScanClip(clip);setYoutube(null);setNoteSaved(false);setPrevis({step:"idle"});setAnalysisStage("Scanning the clip");
     try{
       const response=await fetch(`/api/v1/workspaces/${encodeURIComponent(workspace.id)}/h3-editor/media?filename=${encodeURIComponent(take.file)}&subfolder=${encodeURIComponent(take.subfolder)}`,{credentials:"same-origin"});
       if(!response.ok)throw new Error("The clip file is not available.");
       const result=await scanReferenceClip(workspace.id,await response.blob(),{filename:take.file});
       await readShots(result);
-    }catch(cause){setAnalysisError((cause as Error).message);}
+    }catch(cause){setAnalysisError(filmProblem("The clip was not analyzed",cause,()=>void analyse(clip)));}
     finally{setScanning(false);setAnalysisStage("");}
   }
 
@@ -251,7 +255,7 @@ export function H3FilmStudio({workspace,project,call,canCreate,onOpenShotGenerat
   function analyseYoutube(){
     const run=youtubeRunOf(link);
     if(!run)return;
-    setAnalysisError("");setScan(null);setScanClip(null);setNoteSaved(false);setPrevis({step:"idle"});
+    setAnalysisError(null);setScan(null);setScanClip(null);setNoteSaved(false);setPrevis({step:"idle"});
     setScanning(true);setAnalysisStage("Opening the video");setYoutube(run);
   }
   useEffect(()=>{
@@ -271,21 +275,21 @@ export function H3FilmStudio({workspace,project,call,canCreate,onOpenShotGenerat
       supportsTabCapture:()=>supportsTabCapture(),
       runScan:async result=>{await readShots(result);},
       posterDraft:async()=>{},
-      notice:notice=>setAnalysisError(notice.detail.replace(/ ?Showing the poster draft.?/,"")),
+      notice:notice=>setAnalysisError(filmProblem("The video was not analyzed",notice.detail.replace(/ ?Showing the poster draft.?/,""),analyseYoutube)),
       stage:text=>setAnalysisStage(text),
       info:()=>{},
-    }).catch(cause=>{if(!signal.aborted)setAnalysisError((cause as Error).message);}).finally(()=>{if(!signal.aborted){setScanning(false);setAnalysisStage("");}});
+    }).catch(cause=>{if(!signal.aborted)setAnalysisError(filmProblem("The video was not analyzed",cause,analyseYoutube));}).finally(()=>{if(!signal.aborted){setScanning(false);setAnalysisStage("");}});
     return()=>{controller.abort();clock.stop();};
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[youtube?.videoId,youtube?.section?.startSec,youtube?.section?.endSec,scanning&&!!youtube]);
 
   async function measureGeometry(){
     if(!scan)return;
-    setMeasuring(true);setAnalysisError("");setAnalysisStage("Measuring camera, floor and blocking");
+    setMeasuring(true);setAnalysisError(null);setAnalysisStage("Measuring camera, floor and blocking");
     try{
       const result=await requestGeometryBatch(workspace.id,{cacheKey:scan.cacheKey,shotIndices:scan.shots.map(shot=>shot.index)});
       setScan(current=>current?{...current,geometries:result.geometries,skips:current.skips}:current);
-    }catch(cause){setAnalysisError((cause as Error).message);}
+    }catch(cause){setAnalysisError(filmProblem("The camera was not measured",cause,()=>void measureGeometry()));}
     finally{setMeasuring(false);setAnalysisStage("");}
   }
 
@@ -325,26 +329,27 @@ export function H3FilmStudio({workspace,project,call,canCreate,onOpenShotGenerat
   async function makeReal(assetId:string){
     if(!onSendToVideo||!scan)return;
     const take=scanClip?takeOf(scanClip):undefined;
-    let placeAssetId:string|undefined;
-    if(take?.poster){
-      try{
-        const poster=await fetch(`/api/v1/workspaces/${encodeURIComponent(workspace.id)}/h3-editor/media?filename=${encodeURIComponent(take.poster)}&subfolder=${encodeURIComponent(take.subfolder)}`,{credentials:"same-origin"});
-        if(poster.ok)placeAssetId=await uploadProjectAsset(workspace.id,project.id,await poster.blob(),`Place: ${scanClip?.name||"clip"}.jpg`,"image");
-      }catch{placeAssetId=undefined;}
-    }
-    setAnalysisOpen(false);
-    onSendToVideo(assetId,{prompt:videoPrompt(placeAssetId?2:undefined),aspectRatio:scan.clip.aspectRatio,...(placeAssetId?{placeAssetId}:{})});
+    const poster=take?.poster?`/api/v1/workspaces/${encodeURIComponent(workspace.id)}/h3-editor/media?filename=${encodeURIComponent(take.poster)}&subfolder=${encodeURIComponent(take.subfolder)}`:undefined;
+    setAnalysisError(null);
+    await sendWithPlace({
+      ...(poster?{place:async()=>uploadProjectAsset(workspace.id,project.id,await readPlacePicture(poster),`Place: ${scanClip?.name||"clip"}.jpg`,"image")}:{}),
+      send:placeAssetId=>{
+        setAnalysisOpen(false);
+        onSendToVideo(assetId,{prompt:videoPrompt(placeAssetId?2:undefined),aspectRatio:scan.clip.aspectRatio,...(placeAssetId?{placeAssetId}:{})});
+      },
+      fail:cause=>setAnalysisError(filmProblem("The place picture was not added",cause,()=>void makeReal(assetId))),
+    });
   }
   function briefText(){return (briefDraft.trim()||briefLines.join("\n\n")).slice(0,3900);}
 
   async function saveNote(){
     if(!scan||!scanClip)return;
-    setAnalysisError("");
+    setAnalysisError(null);
     try{
       const response=await fetch(`/api/v1/workspaces/${encodeURIComponent(workspace.id)}/h3-editor/project/${encodeURIComponent(name)}/notes`,{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({clip:scanClip.id,frame:0,text:briefText()})});
       if(!response.ok)throw new Error("The note could not be saved in the H3 project.");
       setNoteSaved(true);
-    }catch(cause){setAnalysisError((cause as Error).message);}
+    }catch(cause){setAnalysisError(filmProblem("The note was not saved",cause,()=>void saveNote()));}
   }
 
   /* The editor's ... menu (scripts/h3-editor-embed.js) asks for CreativeField's own actions by message. */
@@ -374,7 +379,7 @@ export function H3FilmStudio({workspace,project,call,canCreate,onOpenShotGenerat
       ?<iframe ref={editorFrame} key={studio.opened} className="cf-h3studio__frame" title="H3 Editor" src={`/h3-editor/${workspace.id}/h3take/editor?project=${encodeURIComponent(name)}&cf_project=${encodeURIComponent(project.id)}&cf_name=${encodeURIComponent(project.name)}`} allow="clipboard-write; fullscreen"
         // The page can also answer with an error (ComfyUI closed meanwhile): ask where it stands instead of showing it.
         onLoad={event=>{const type=event.currentTarget.contentDocument?.contentType;if(type&&type!=="text/html")studio.recheck();}}/>
-      :<FilmStudioSetup call={call} workspaceId={workspace.id} status={studio.status} onStatus={studio.setStatus} onClassic={()=>setLegacy(true)}/>}
+      :<FilmStudioSetup call={call} workspaceId={workspace.id} status={studio.status} onStatus={studio.setStatus} onClassic={()=>setLegacy(true)} onConnect={onWorkerSettings}/>}
     <Dialog wide={!!scan} open={analysisOpen} title={scan&&(scanClip||youtube)?`Analyze ${scanClip?(scanClip.name||"clip"):youtube?.name}`:"Analyze a clip"} onClose={()=>setAnalysisOpen(false)}
       footer={!scan&&!scanning?(youtubeRunOf(link)?<Button variant="primary" onClick={analyseYoutube}>Analyze</Button>:undefined):scan&&!scanning?<>
         {previsBusy(previs)?<StatusText tone="active">{previs.step==="rendering"?previs.text:previs.step==="encoding"?"Encoding the clip":"Adding it to the timeline"}</StatusText>
@@ -389,12 +394,10 @@ export function H3FilmStudio({workspace,project,call,canCreate,onOpenShotGenerat
             ?onSendToVideo&&<Button variant="primary" onClick={()=>void makeReal(previs.assetId)}>Make it real</Button>
             :blockingScore&&<Button variant="primary" disabled={previsBusy(previs)} onClick={()=>void addPrevisClip()}>Add previs clip</Button>}
       </>:undefined}>
-      {analysisError&&<Notice priority={20} title="Analysis did not finish" details={analysisError}>The clip stays unchanged.</Notice>}
-      {previs.step==="failed"&&<Notice priority={20} title="The previs clip was not added" details={previs.error} actions={<Button variant="secondary" onClick={()=>void addPrevisClip()}>Try again</Button>}>The H3 project is unchanged.</Notice>}
       {/* Start: the clips of the H3 project as pictures to choose from. */}
       {!scan&&!scanning&&<Block label="Choose a clip">
         {clips.length?<ThumbGrid label="Clips">{clips.map(clip=>{const take=takeOf(clip);return <div key={clip.id} className="cf-h3analysis__clip"><Thumb label={clip.name||clip.id} src={take?.poster?`/api/v1/workspaces/${encodeURIComponent(workspace.id)}/h3-editor/media?filename=${encodeURIComponent(take.poster)}&subfolder=${encodeURIComponent(take.subfolder)}`:undefined} info={<>{clip.name||clip.id}{clip.seconds?<><br/>{clip.seconds} s</>:null}</>} onSelect={()=>void analyse(clip)}/><Meta>{clip.name||clip.id}</Meta></div>;})}</ThumbGrid>
-          :<Meta>Open a project with a rendered or imported clip in the editor first.</Meta>}
+          :!analysisError&&<Meta>Open a project with a rendered or imported clip in the editor first.</Meta>}
         {/* Or a part of a YouTube video: the link, then the part ("1:20-1:23"); nothing is downloaded. */}
         <PromptField label="YouTube link" value={link} onChange={setLink} placeholder="YouTube link, then the part: 1:20-1:23" compact/>
       </Block>}
@@ -424,6 +427,9 @@ export function H3FilmStudio({workspace,project,call,canCreate,onOpenShotGenerat
           </div>
         </div>
       </>}
+      {/* Directly above the dialog's buttons: what failed, and the step again. */}
+      <FilmProblemNotice problem={analysisError}/>
+      <FilmProblemNotice problem={previs.step==="failed"?filmProblem(PREVIS_FAILED,previs.error,()=>void addPrevisClip()):null}/>
     </Dialog>
   </div>;
 }

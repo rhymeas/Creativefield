@@ -96,3 +96,11 @@
     max-width: 66%;
   }
 }
+
+/* Lower edge of the picture area: the card of a failed action, in the layout so it covers nothing. */
+.cf-editor .ds-canvas__body > .cf-editor-problem { flex: none; align-self: center; width: min(100%, var(--panel-w)); margin-top: var(--space-2); }
+/* On a phone the picture area can be squeezed to nothing: while it holds a card, it keeps the card's height. */
+@media (max-width: 760px), (max-height: 499px) and (pointer: coarse) {
+  .cf-editor .ds-split > .ds-canvas:has(.cf-editor-problem) { flex: none; height: auto; }
+  .cf-editor .ds-canvas:has(.cf-editor-problem) > .ds-canvas__body { flex: none; height: auto; }
+}

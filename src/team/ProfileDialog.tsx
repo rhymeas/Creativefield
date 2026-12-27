@@ -4,6 +4,7 @@ import {accountPhoto,exportProfile,type Overview,type Profile} from "./hosted-pr
 import {COUNTING_TEXT} from "../telemetry-events";
 import {AccountSecurity} from "./AccountSecurity";
 import {request} from "./api";
+import {plainProblem} from "./problems";
 
 function StudioOverview(){
   const [data,setData]=useState<Overview>(),[error,setError]=useState("");
@@ -12,7 +13,7 @@ function StudioOverview(){
     void request<Overview>("/auth/overview").then(setData).catch(e=>setError(e.message));
   }
   useEffect(load,[]);
-  if(error)return <Notice inline title="Couldn’t load statistics" actions={<><Button onClick={load}>Retry</Button></>}>{error}</Notice>;
+  if(error)return <Notice inline title="Statistics did not load" details={error} actions={<Button onClick={load}>Try again</Button>}>{plainProblem(error).text}</Notice>;
   if(!data)return <StatusText>Loading activity…</StatusText>;
   return <>
     <FormSection title="Hosted accounts">
@@ -58,7 +59,7 @@ function Totals({rows}:{rows:Overview["totals"]}){
 }
 
 type Tab="profile"|"privacy"|"overview";
-type Action={kind:"idle"}|{kind:"busy"}|{kind:"error";message:string}|{kind:"saved";message:string};
+type Action={kind:"idle"}|{kind:"busy"}|{kind:"error";title:string;message:string;again?:()=>void}|{kind:"saved";message:string};
 const labels:Record<string,string>={
   linked:"Account created",signed_in:"Signed in",recovered:"Password reset",profile_updated:"Profile updated",
   sessions_revoked:"Other sessions closed",deletion_requested:"Deletion requested",deletion_cancelled:"Deletion cancelled",
@@ -74,36 +75,36 @@ export function ProfileDialog({profile,failed,refresh,onClose}:{
   const [confirm,setConfirm]=useState<"revoke"|"delete">();
   const busy=action.kind==="busy";
   const dirty=!!profile&&((name!==undefined&&name!==profile.displayName)||picture!==undefined);
-  async function run(work:()=>Promise<unknown>,message:string){
+  async function run(work:()=>Promise<unknown>,message:string,failed:string,form=false){
     if(busy)return;
     setAction({kind:"busy"});
     try{await work();await refresh();setAction({kind:"saved",message});}
-    catch(e){setAction({kind:"error",message:(e as Error).message});}
+    catch(e){setAction({kind:"error",title:failed,message:(e as Error).message,again:form?undefined:()=>void run(work,message,failed)});}
   }
   if(!profile)return <Dialog open className="ds-dialog--choice ds-account" title="Your account" onClose={onClose}>{failed?
-    <Notice inline title="Couldn’t load your profile" actions={<><Button onClick={()=>void refresh().catch(()=>{})}>Retry</Button></>}/>:
+    <Notice inline title="Your profile did not load" actions={<Button onClick={()=>void refresh().catch(()=>{})}>Try again</Button>}>Nothing was changed.</Notice>:
     <StatusText>Opening profile…</StatusText>}</Dialog>;
   const {displayName,photo,email,sharing,deletionRequestedAt}=profile;
   function save(){
     void run(async()=>{
       await request("/auth/profile","PATCH",{displayName:name??displayName,photo:picture});
       setName(undefined);setPicture(undefined);
-    },"Profile saved");
+    },"Profile saved","The profile was not saved",true);
   }
   function deletion(requested:boolean){
-    void run(()=>request("/auth/profile/deletion","PUT",{requested}),requested?"Deletion requested":"Request cancelled");
+    void run(()=>request("/auth/profile/deletion","PUT",{requested}),requested?"Deletion requested":"Request cancelled",requested?"The request was not sent":"The request was not cancelled");
   }
   async function select(file:File|null){
     setAction({kind:"busy"});
     try{setPicture(file?await accountPhoto(file):null);setAction({kind:"idle"});}
-    catch(e){setAction({kind:"error",message:(e as Error).message});}
+    catch(e){setAction({kind:"error",title:"The picture was not added",message:(e as Error).message});}
   }
   return <><Dialog open className="ds-dialog--choice ds-account" title="Your account" onClose={onClose}
     footer={dirty||busy?<>{busy&&<StatusText>Saving…</StatusText>}
       {dirty&&<Button variant="primary" disabled={busy} onClick={save}>Save profile</Button>}</>:undefined}>
     <SegmentedTabs<Tab> label="Account settings" value={tab} onChange={next=>{setTab(next);if(!busy)setAction({kind:"idle"});}}
       items={[{id:"profile",label:"Profile"},{id:"privacy",label:"Privacy"},...(profile.operator?[{id:"overview" as const,label:"Overview"}]:[])]}/>
-    {action.kind==="error"&&<Notice inline title="Couldn’t finish">{action.message}</Notice>}
+    {action.kind==="error"&&<Notice inline title={action.title} details={action.message} actions={action.again&&<Button onClick={action.again}>Try again</Button>}>{plainProblem(action.message).text}</Notice>}
     {action.kind==="saved"&&<StatusText>{action.message}</StatusText>}
     {tab==="profile"&&<>
       <DataRow title={email} meta={<Meta>{"Member since "+new Date(profile.linkedAt).toLocaleDateString()+(profile.emailVerified===false?" · email not confirmed":"")}</Meta>}/>
@@ -117,11 +118,11 @@ export function ProfileDialog({profile,failed,refresh,onClose}:{
     {tab==="privacy"&&<>
       <ToggleRow label="Share product activity" checked={sharing} disabled={busy}
         hint="Share daily studio sections for up to 90 days and include recent run outcomes in totals. No prompts or files. Turning this off clears your activity."
-        onChange={enabled=>void run(()=>request("/auth/profile/usage","PUT",{enabled}),enabled?"Activity sharing enabled":"Activity cleared")}/>
+        onChange={enabled=>void run(()=>request("/auth/profile/usage","PUT",{enabled}),enabled?"Activity sharing enabled":"Activity cleared","The choice was not saved")}/>
       <Meta>{COUNTING_TEXT}</Meta>
       <FormSection title="Your data">
         <Meta>Download your profile, account history, activity and workspace roles as JSON. Project files are separate.</Meta>
-        <Toolbar><Button disabled={busy} onClick={()=>void run(exportProfile,"Export prepared")}>Export profile</Button></Toolbar>
+        <Toolbar><Button disabled={busy} onClick={()=>void run(exportProfile,"Export prepared","The export did not work")}>Export profile</Button></Toolbar>
       </FormSection>
       <FormSection title="Account number">
         <Meta>{profile.id}</Meta>
@@ -137,5 +138,5 @@ export function ProfileDialog({profile,failed,refresh,onClose}:{
   {confirm&&<ConfirmDialog open title={confirm==="delete"?"Request account deletion?":"Sign out other sessions?"}
     text={confirm==="delete"?"The operator will receive your request. Your data stays available during review.":"Only this CreativeField session will stay signed in."}
     confirmLabel={confirm==="delete"?"Send request":"Sign out others"} onCancel={()=>setConfirm(undefined)}
-    onConfirm={()=>{setConfirm(undefined);if(confirm==="delete")deletion(true);else void run(()=>request("/auth/profile/revoke","POST"),"Other sessions closed");}}/>}</>;
+    onConfirm={()=>{setConfirm(undefined);if(confirm==="delete")deletion(true);else void run(()=>request("/auth/profile/revoke","POST"),"Other sessions closed","Other devices are still signed in");}}/>}</>;
 }

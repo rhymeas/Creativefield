@@ -6,6 +6,7 @@ import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import { hiddenControl } from "./postgres-lifecycle.mjs";
 
 const execFileAsync = promisify(execFile);
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
@@ -62,7 +63,7 @@ async function defaultFindWorkerProcess(port) {
 
 function defaultRunPgCtl(file, args) {
   return new Promise((resolve, reject) => {
-    const child = spawn(file, args, { windowsHide: true, detached: true, stdio: "ignore" });
+    const child = spawn(file, args, hiddenControl);
     let settled = false;
     const finish = (error) => {
       if (settled) return;

@@ -223,7 +223,13 @@ button.ds-wb-block__meta:focus-visible { outline: 2px solid var(--accent-ring); 
 .ds-wb-row__value { display: flex; justify-content: flex-start; min-width: 0; }
 /* A choice starts right after its name column, so every row's choice starts on one line (user 2026-12-13). */
 .ds-wb-row__value > .ds-inline--select { justify-content: flex-start; }
-.ds-wb-block__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-width: 0; margin-top: var(--space-1); }
+/* The settings are never cut: a long line wraps, and the action moves under it when there is no room beside it. */
+.ds-wb-block__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); min-width: 0; margin-top: var(--space-1); }
+.ds-wb-block__foot > .ds-wb-block__settings { flex: 1 1 calc(150px * var(--ui-scale)); }
+.ds-wb-block__facts .ds-picker__value { white-space: normal; overflow-wrap: anywhere; }
+.ds-wb-block__foot > .ds-wb-block__go { margin-left: auto; }
+.ds-wb-block__problem { display: flex; flex-direction: column; min-width: 0; cursor: default; user-select: text; }
+.ds-wb-block__go--fix { max-width: 100%; gap: var(--space-2); }
 .ds-wb-block__foot > .ds-wb-block__go:only-child { margin-left: auto; }
 /* Every block ends in its one action: hugs its word (rule 21), solid logo yellow with dark ink (rule 67), no glow and
    no outline-only state; grey while the block still misses something (the hint above says what). */
@@ -289,7 +295,7 @@ button.ds-wb-block__meta:focus-visible { outline: 2px solid var(--accent-ring); 
   padding: var(--space-2); border-radius: var(--radius-lg); background: var(--surface-tool); box-shadow: var(--shadow-pop);
 }
 /* The insert menu: centred under the + that opened it (at.x is its centre), a little larger than a block menu. */
-.ds-wb-menu--tiles { width: calc(360px * var(--ui-scale)); transform: translateX(-50%); padding: var(--space-3); gap: var(--space-2); }
+.ds-wb-menu--tiles { width: min(calc(360px * var(--ui-scale)), calc(100% - 24px)); transform: translateX(-50%); padding: var(--space-3); gap: var(--space-2); }
 .ds-wb-menu--tiles .ds-wb-menu__row { min-height: calc(40px * var(--ui-scale)); font-size: var(--text-sm); }
 .ds-wb-menu__query { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); border-radius: var(--radius-md); background: var(--surface-tool-control); }
 .ds-wb-menu__field { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text-primary); font: inherit; font-size: var(--text-sm); padding: var(--space-2) var(--space-3); }
@@ -358,6 +364,9 @@ button.ds-wb-block__meta:focus-visible { outline: 2px solid var(--accent-ring); 
 .ds-wb-far > svg { flex: none; width: 1em; height: 1em; }
 .ds-wb-far > span { max-width: 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .ds-wb-frame--media > .ds-wb-far { border-radius: var(--radius-canvas-item); }
+/* Seen from far, a failed block stays findable: the mark takes its icon, calm, no amber card. */
+.ds-wb-far[data-state="failed"] > svg { color: var(--status-danger); }
+.ds-wb-far[data-state="needs"] > svg { color: var(--accent); }
 .ds-wb-folder { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); width: 100%; height: 100%; color: var(--text-secondary); }
 .ds-wb-float { position: absolute; z-index: 6; transform: translate(-50%, -100%); }
 /* Edge hint (WorkbenchEdgeHints): a result out of view gets one quiet chip at the stage's edge, its arrow towards it. */

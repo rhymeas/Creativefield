@@ -6,6 +6,7 @@
 // is one text helper, not a second "Write the middle" button (user 2026-12-06: "I don't understand why we need
 // Rewrite and Write the middle"). Both write in the established H3 template (cf-craft WRITING: timed beats).
 
+import * as problem from "./cf-problem.js";
 import { WRITING } from "./cf-craft.js";
 
 const DIRECTIONS = [
@@ -83,9 +84,11 @@ export async function bridgeContext(clip, t, asked = "") {
 export async function write(clip, t, quiet = false) {
   const link = clip?.link;
   if (!link || link.mode !== "bridge") return;
+  const folder = t.state.folder;
   const given = await writerSettings(t);
+  if (folder !== t.state.folder) return;
   if (!t.writer.ready(given)) {
-    if (!quiet) t.toast("Set up a language model under Writing first.", true);
+    if (!quiet) problem.needs("A writing model is needed", "Set up a language model under Writing first.");
     return;
   }
   t.toast("Writing how " + clip.name + " gets from one shot to the next...");
@@ -98,6 +101,7 @@ export async function write(clip, t, quiet = false) {
       made = given.type === "comfyui" ? await labelledAnswer() : null;
       if (!made) throw error;
     }
+    if (folder !== t.state.folder) return problem.tellBehind(problem.behind("The text of " + clip.name + " was not written"));
     const live = t.clipOf(clip.id);
     if (!live) return;
     t.checkpoint();
@@ -107,7 +111,7 @@ export async function write(clip, t, quiet = false) {
     t.renderAll();
     t.toast("Wrote how " + live.name + " gets from one shot to the next. Read it in What happens; Ctrl+Z brings the old text back.", false, t.undoAction);
   } catch (error) {
-    t.toast("Could not write how " + clip.name + " gets there: " + error.message, true);
+    problem.failed("The way into " + clip.name + " was not written", error, { retry: () => write(clip, t) });
   }
 }
 

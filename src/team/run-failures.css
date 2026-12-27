@@ -1,0 +1,6 @@
+/* A failed run is as large as the result it stands for. */
+.cf-run-failed { display: flex; min-width: 0; width: 100%; aspect-ratio: 16 / 9; }
+.cf-run-failed[data-kind="image"], .cf-run-failed[data-kind="model3d"] { aspect-ratio: 1; }
+.cf-run-failed > .ds-pcard { flex: 1; }
+/* The narrow feed of a phone has columns under the card's own smallest width; wider than its column it lay over the next. */
+.cf-run-failed > .ds-pcard { min-width: 0; }

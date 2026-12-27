@@ -5,7 +5,7 @@
 .ds-usermenu__panel { max-height: calc(100dvh - var(--topbar-h) - var(--space-6)); overflow-y: auto; }
 .ds-usermenu__panel > * { flex-shrink: 0; }
 /* On a phone the menu ends above the bottom tab bar. */
-@media (max-width: 760px) { .ds-usermenu__panel { max-height: calc(100dvh - var(--topbar-h) - var(--bottomnav-h) - var(--space-6)); } }
+@media (max-width: 760px), (max-height: 499px) and (pointer: coarse) { .ds-usermenu__panel { max-height: calc(100dvh - var(--topbar-h) - var(--bottomnav-h) - var(--space-6)); } }
 /* Three modes side by side in the phone menu: the icons keep their size. */
 .ds-usermenu__extra .ds-seg__item { padding-inline: var(--pad-min); }
 .ds-usermenu__extra .ds-seg__item svg { flex: none; }

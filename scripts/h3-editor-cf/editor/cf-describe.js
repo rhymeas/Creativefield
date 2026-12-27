@@ -5,6 +5,7 @@
 // the colour card's words: where it comes from, its direction and quality, its colour and how the shadows fall.
 // The words replace the field; Ctrl+Z brings the old ones back.
 
+import * as problem from "./cf-problem.js";
 import { askPicture } from "./cf-vision.js";
 import { refPicker, acceptPictures } from "./cf-imagebox.js";
 import { openBubble } from "./cf-frame.js";
@@ -67,17 +68,19 @@ function open(anchor, t, put) {
 
   go.addEventListener("click", async () => {
     const chosen = picker.selected()[0];
-    if (!chosen) return t.toast("Pick a reference, or paste or drop a picture, first.", true);
+    if (!chosen) return problem.needs("No picture yet", "Pick a reference, or paste or drop a picture, first.", { at: go });
     element.dataset.busy = "1";
     go.disabled = true;
     picker.lock(true);
     element.classList.add("working");
     status.lastChild.textContent = "Looking at " + chosen.name;
+    const folder = t.state.folder;
     try {
       const asset = chosen.blob ? await t.upload(new File([chosen.blob], "light-" + Date.now() + ".png", { type: chosen.blob.type || "image/png" }))
         : { file: chosen.file, subfolder: chosen.subfolder || "" };
       const words = cleanLight(await askPicture(asset, LIGHT_SYSTEM, "Describe the light in this picture.", 160));
-      if (!words) throw new Error("the language model gave no answer (is a vision model installed, or a long render running?)");
+      if (!words) throw new Error("The language model gave no answer. Try again in a moment.");
+      if (folder !== t.state.folder) throw problem.behind("The light was not written in");
       put(words);
       delete element.dataset.busy;
       close();
@@ -88,7 +91,7 @@ function open(anchor, t, put) {
       picker.lock(false);
       element.classList.remove("working");
       status.lastChild.textContent = "";
-      t.toast("The light could not be described: " + error.message, true);
+      problem.failed("The light was not described", error, { at: status, retry: () => go.click() });
     }
   });
 }

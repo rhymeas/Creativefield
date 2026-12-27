@@ -1,6 +1,7 @@
-import {useState,type ReactNode} from "react";
+import {SignedOutWait} from "./SignInWait";
+import {useRef,useState,type ReactNode} from "react";
 import {Boxes,CircleHelp,Github,History,LayoutGrid,LogOut,MessageSquare,Network,Power,Settings,Sparkles,UserRound,Workflow} from "lucide-react";
-import {Button,ConfirmDialog,Dialog,LinkButton,Meta,Notice,PillMenu,SegmentedTabs,UserMenu,type UserMenuItem} from "../ds";
+import {Button,ConfirmDialog,Dialog,LinkButton,Meta,Notice,SegmentedTabs,UserMenu,usePhone,type UserMenuItem} from "../ds";
 import {GITHUB_URL} from "../desktop-release";
 import {workspacePath,type Call,type User,type Workspace,type WorkspaceMode} from "./api";
 import {audienceOf,personName,settingsLabel,workspaceFacts} from "./audience";
@@ -12,15 +13,20 @@ import {ProfileDialog} from "./ProfileDialog";
 import {useHostedProfile} from "./hosted-profile";
 import {RestartNotice} from "./restart-notice";
 import {saveSwitch} from "./saved-switch";
+import {plainProblem} from "./problems";
+import {choiceSaver,type ChoiceFailure} from "./workspace-choice";
 
 /** The person's workspace mode: saved on the server, remembered in this browser for the first paint.
  *  Only the navigation model reads it; screens never do. */
-export function useWorkspaceMode(user:User,call:Call):[WorkspaceMode,(mode:WorkspaceMode)=>void]{
+export function useWorkspaceMode(user:User,call:Call,onChoice?:(failure:ChoiceFailure|null)=>void):[WorkspaceMode,(mode:WorkspaceMode)=>void]{
   const key=`creativefield.workspace-mode:${user.id}`;
   const [mode,setMode]=useState<WorkspaceMode>(()=>{try{const saved=localStorage.getItem(key);if(saved==="simple"||saved==="studio"||saved==="canvas")return saved;}catch{}return user.workspaceMode??"studio";});
+  /* The view changes at once; only remembering it for other browsers can fail, and that is said. */
+  const report=useRef(onChoice);report.current=onChoice;
+  const [save]=useState(()=>choiceSaver<WorkspaceMode>(next=>call("/auth/me/preferences","PATCH",{workspaceMode:next}),failure=>report.current?.(failure)));
   return [mode,next=>{
     setMode(next);try{localStorage.setItem(key,next);}catch{}
-    void call("/auth/me/preferences","PATCH",{workspaceMode:next}).catch(()=>undefined);
+    save(next);
     location.hash=next==="simple"?"chat":next==="canvas"?"canvas":"make";
   }];
 }
@@ -32,26 +38,26 @@ export function useDeveloperMode(user:User,call:Call):[boolean,(on:boolean)=>Pro
 }
 
 const MODES:Array<{id:WorkspaceMode;label:string;icon:ReactNode}>=[{id:"studio",label:"Studio",icon:<LayoutGrid size={15}/>},{id:"simple",label:"Simple",icon:<MessageSquare size={15}/>},{id:"canvas",label:"Canvas",icon:<Workflow size={15}/>}];
-/** The Studio / Simple / Canvas switch. In the top bar it is one quiet pill naming the current mode (`pill`); on a phone
- *  the bar has no room, so the account menu shows the three side by side. */
-export function ModeSwitch({mode,onMode,pill=false}:{mode:WorkspaceMode;onMode:(mode:WorkspaceMode)=>void;pill?:boolean}){
-  if(!pill)return <SegmentedTabs label="Workspace mode" quiet block value={mode} onChange={onMode} items={MODES}/>;
-  const current=MODES.find(item=>item.id===mode)!;
-  return <PillMenu name="Workspace mode" label={current.label} icon={current.icon} value={mode} items={MODES.map(item=>({...item,preview:item.id}))} onPick={id=>onMode(id as WorkspaceMode)}/>;
+/** The Studio / Simple / Canvas switch, in the account menu: the top bar names places, not modes. */
+export function ModeSwitch({mode,onMode}:{mode:WorkspaceMode;onMode:(mode:WorkspaceMode)=>void}){
+  /* On a phone Canvas is a place in the bottom bar, so it is not offered twice. */
+  const phone=usePhone();
+  return <SegmentedTabs label="Workspace mode" quiet block value={mode} onChange={onMode} items={phone?MODES.filter(item=>item.id!=="canvas"):MODES}/>;
 }
 
-/** The account control in the top bar: Sign in, or the account menu: managing and help, plus the mode switch when the
- *  bar has no room. */
+/** The account control in the top bar: Sign in, or the account menu: managing and help, and the mode switch. */
 export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMenu=false,hosted:isHosted=false,runOn,onSignIn,onModels,onGuide,onSettings,onComfyKey,onSignOutComfy,onSignOut}:{
   user:User;account:CloudAccountFacts|null;menu:AccountNavigation;workspace:Workspace;mode:WorkspaceMode;onMode:(mode:WorkspaceMode)=>void;modeInMenu?:boolean;
   /** Hosted on the website: hide local GPU/RAM meter and Windows restart watch. */hosted?:boolean;
   /** Where jobs run (Run on), kept in this menu instead of the top bar. */runOn?:ReactNode;
-  onSignIn:()=>void;onModels:()=>void;onGuide:()=>void;onSettings:()=>void;onComfyKey:()=>void;onSignOutComfy:()=>void;onSignOut:()=>void;
+  onSignIn:()=>void;onModels:()=>void;onGuide:()=>void;onSettings:()=>void;onComfyKey:()=>void;onSignOutComfy:()=>void;onSignOut:()=>unknown;
 }){
   const [confirmQuit,setConfirmQuit]=useState(false),[quitting,setQuitting]=useState(false),[stopped,setStopped]=useState(false),[quitError,setQuitError]=useState("");
-  const [profileOpen,setProfileOpen]=useState(false);
+  const [profileOpen,setProfileOpen]=useState(false),[signOutError,setSignOutError]=useState("");
+  async function signOut(){setSignOutError("");try{await onSignOut();}catch(cause){setSignOutError((cause as Error).message||"No detail was reported.");}}
   const hosted=useHostedProfile(menu.kind==="menu"&&menu.items.includes("profile")?user.id:undefined);
-  if(menu.kind==="sign-in")return <Button variant="primary" onClick={onSignIn}>Sign in</Button>;
+  const waits=isHosted&&(menu.kind==="sign-in"||menu.items.includes("connect-comfy"))&&<SignedOutWait workspaceId={workspace.id} onSignIn={onComfyKey}/>;
+  if(menu.kind==="sign-in")return <>{waits}<Button variant="primary" onClick={onSignIn}>Sign in</Button></>;
   const name=hosted.profile?.displayName||account?.name||personName(user),audience=audienceOf(user);
   const modeSwitch=modeInMenu&&!isHosted;
   async function quitApp(){
@@ -80,12 +86,12 @@ export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMe
     settings:{id:"settings",group:"help",label:settingsLabel(audience),icon:<Settings size={14}/>,onSelect:onSettings},
     "connect-comfy":{id:"connect-comfy",group:"leave",label:"Add Comfy key",icon:<Sparkles size={14}/>,onSelect:onComfyKey},
     "sign-out-comfy":{id:"cloud-out",group:"leave",label:"Sign out of Comfy",icon:<LogOut size={14}/>,onSelect:onSignOutComfy},
-    "sign-out":{id:"out",group:"leave",label:"Sign out",icon:<LogOut size={14}/>,onSelect:onSignOut},
+    "sign-out":{id:"out",group:"leave",label:"Sign out",icon:<LogOut size={14}/>,onSelect:()=>void signOut()},
     quit:{id:"quit",group:"leave",label:"Quit CreativeField",icon:<Power size={14}/>,onSelect:()=>{setQuitError("");setConfirmQuit(true);}},
   };
   /* The opt-in performance meter (DS rule 85) places itself at the bottom right (performance.tsx). */
   /* The restart warning (restart-notice.tsx) goes to the problem bar on every screen, the meter on or off. */
-  return <>{!isHosted&&<PerformanceMeter workspaceId={workspace.id} userId={user.id}/>}{!isHosted&&<RestartNotice workspaceId={workspace.id}/>}{quitError&&<Notice priority={60} title="CreativeField did not stop" actions={<Button variant="secondary" onClick={()=>{setQuitError("");setConfirmQuit(true);}}>Try again</Button>}>{quitError}</Notice>}<UserMenu
+  return <>{waits}{!isHosted&&<PerformanceMeter workspaceId={workspace.id} userId={user.id}/>}{!isHosted&&<RestartNotice workspaceId={workspace.id}/>}{quitError&&<Notice priority={60} title="CreativeField did not stop" details={quitError} actions={<Button variant="secondary" onClick={()=>{setQuitError("");setConfirmQuit(true);}}>Try again</Button>}>{plainProblem(quitError).text}</Notice>}{signOutError&&<Notice priority={60} title="You are still signed in" details={signOutError} actions={<Button variant="secondary" onClick={()=>void signOut()}>Try again</Button>}>{plainProblem(signOutError).text}</Notice>}<UserMenu
     photo={hosted.profile?.photo}
     initials={name.slice(0,1).toUpperCase()}
     name={name}

@@ -9,6 +9,7 @@
 // the camera's position with a named light over the action, colour 60-30-10 and three planes. Both at 6 MP; no text.
 // After drawing, a person or a place is checked against the method's list by the local vision model; a failed check
 // draws it once more from the same words (never an edit of the failed picture), and the toast says what is still off.
+import * as problem from "./cf-problem.js";
 import { refPicker, acceptPictures } from "./cf-imagebox.js";  // CreativeField: paste, drop and choose references
 import { characterSheet, locationPlate, checkPrompt, readCheck, CHECKS } from "./cf-templates.js";
 import { askPicture } from "./cf-vision.js";
@@ -37,7 +38,7 @@ export async function drawChecked(kind, words, model, refs, w, h, t, say = () =>
   let made = null, asset = null, check = { checked: false, ok: true, problems: [] };
   for (let attempt = 0; attempt < 2; attempt++) {
     made = await t.frame.picture(words, model, refs, w, h, t, say);
-    asset = await t.upload(new File([made.blob], "reference.png", { type: "image/png" }));
+    asset = await t.upload(new File([made.blob], "reference.png", { type: "image/png" }), "The new reference");
     if (!CHECKS[kind]) break;
     say(attempt ? "Checking the new picture" : "Checking it against the template");
     check = readCheck(kind, await Promise.resolve(ask(asset, CHECKS[kind].system, checkPrompt(kind), 80, 3 * 60 * 1000)).catch(() => null));
@@ -143,17 +144,19 @@ export function open(anchor, t) {
     const lock = (on) => { name.disabled = text.disabled = go.disabled = on; kinds.lock(on); models.lock(on); picker.lock(on); };
     bubble.dataset.busy = "1";
     lock(true);
+    const folder = t.state.folder;
     try {
       const started = Date.now();
       const { title, asset, check } = await drawChecked(kind, words(looks), model, picker.selected(), w, h, t, say);
+      if (folder !== t.state.folder) throw problem.behind("The new reference was not added");
       const member = t.refs.addReference(asset, { name: name.value.trim(), kind, description: looks }, t);
       close();
-      const off = check.ok ? "" : " Still off after a second try: " + check.problems.join(", ") + ".";
-      t.toast(member.name + " is a reference now (" + Math.round((Date.now() - started) / 1000) + " s, " + title + ")." + off, !check.ok, t.undoAction);
+      t.toast(member.name + " is a reference now (" + Math.round((Date.now() - started) / 1000) + " s, " + title + ").", false, t.undoAction);
+      if (!check.ok) problem.needs("Check " + member.name, "Still off after a second try. Generate it again if it matters.", { details: check.problems.join("\n") });
     } catch (error) {
       delete bubble?.dataset.busy;
       if (bubble) { lock(false); bubble.classList.remove("working"); status.lastChild.textContent = ""; }
-      t.toast("The reference could not be generated: " + error.message, true);
+      problem.failed("The reference was not made", error, { at: status, retry: () => go.click() });
     }
   });
 }

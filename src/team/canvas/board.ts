@@ -27,7 +27,9 @@ export type BlockItem=Box&{kind:"block";block:BlockType;prompt:string;/** The bl
    *  steps are the join runs sent so far, step i joining everything up to part i+1. */chain?:{parts:string[];steps:string[]};
   /** Frozen when submitted. Never substitute another provider on reopen. */
   restores?:Record<string,{id:string;version:string;enlarge:boolean}>;
-  /** Runs sent at Resolution 4K whose pictures still go through the upscaler (four-k.ts), by run id. */fourK?:string[]};
+  /** Runs sent at Resolution 4K whose pictures still go through the upscaler (four-k.ts), by run id. */fourK?:string[];
+  /** The runs of the last press, so its failures are counted and tried again together (block-alert.tsx). */press?:string[];
+  /** Runs of the last press that were never sent. */notSent?:number};
 /** A post-it: its words and its paper colour (DS NOTE_COLORS; yellow when unset). */
 export type NoteItem=Box&{kind:"note";text:string;color?:"yellow"|"peach"|"mint"|"sky"|"paper"};
 /** Free text on the board (key T): a title or a label, no paper behind it. */
@@ -107,6 +109,15 @@ export function splitGhosts(ids:readonly string[]):{items:string[];runs:string[]
 }
 /** The board stops waiting for a run: it leaves every item's run list, and a keyframe film ("storyboard:<render>")
  *  leaves its Keyframes node's renders. Its placeholder disappears with it. */
+/** The runs a press sent, on the block or picture that asked, with their names. `more` adds to the press before it
+ *  (a turnaround's later pictures). */
+export function addRuns(board:Board,ownerId:string,ids:readonly string[],labels:Record<string,string>={},{more=false,patch}:{more?:boolean;patch?:(item:BlockItem|MediaItem)=>object}={}):Board{
+  const owner=board.items.find(item=>item.id===ownerId);
+  if(!owner||owner.kind!=="block"&&owner.kind!=="image"&&owner.kind!=="video"&&owner.kind!=="model")return board;
+  const next={...owner,runs:[...owner.runs??[],...ids],labels:{...owner.labels,...labels},
+    ...(owner.kind==="block"?{press:[...(more?owner.press??[]:[]),...ids]}:{}),...(patch?.(owner as BlockItem|MediaItem)??{})} as Item;
+  return {...board,items:board.items.map(item=>item.id===ownerId?next:item)};
+}
 export function forgetRun(board:Board,runId:string):Board{
   const render=runId.startsWith("storyboard:")?runId.slice("storyboard:".length):null;
   const spots=board.spots&&runId in board.spots?(()=>{const {[runId]:_gone,...rest}=board.spots;return Object.keys(rest).length?rest:undefined;})():board.spots;

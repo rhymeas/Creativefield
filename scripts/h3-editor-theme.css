@@ -416,18 +416,42 @@ aside.bin.cf-carded > .cf-card:not(.cf-card-folded) { min-height: min-content; }
 
 /* Hints (toasts), user 2026-12-05: "redesign this hint so it looks good, add a colour border". The DS toast (a raised
    pill with the shadow of a popover and an accent mark) with an accent hairline and a soft glow; a dot in the accent
-   colour leads the words. A problem keeps the same quiet look with amber on its hairline and dot only (README rule 9). */
+   colour leads the words. A toast only reports success: a problem is the card below. */
 .toast {
   gap: 10px; min-height: 36px; padding: 7px 7px 7px 14px; border-radius: 18px; background: var(--hover);
   border: 1px solid var(--cf-ring); color: var(--text); font-size: 12.6px; line-height: 1.45;
   box-shadow: 0 0 0 3px rgba(47, 168, 255, 0.08), 0 12px 32px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 .toast::before { content: ""; flex: none; align-self: center; width: 7px; height: 7px; border-radius: 50%; background: var(--tungsten); box-shadow: 0 0 8px var(--cf-ring); }
-.toast.bad { border-color: rgba(232, 180, 106, 0.6); color: var(--text); box-shadow: 0 0 0 3px rgba(232, 180, 106, 0.08), 0 12px 32px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.04); }
-.toast.bad::before { background: var(--danger); box-shadow: 0 0 8px rgba(232, 180, 106, 0.5); }
 .toast-action { height: 26px; padding: 0 12px; border-radius: 999px; background: var(--raised); color: var(--text); font-size: 12px; }
 .toast-action:hover { background: var(--line-hi); }
 .toast-close { width: 26px; height: 26px; border-radius: 50%; }
+
+/* The problem card (editor/cf-problem.js; the app's rule 36): neutral surface and hairline, one round badge, amber on
+   the badge of a failure only. In its place where the person pressed, else floating above the timeline at the right. */
+.cf-problem { position: relative; display: flex; align-items: flex-start; gap: var(--cf-space-3); min-width: 0; flex: none; padding: var(--cf-space-4); border: 1px solid var(--line); border-radius: 14.4px; background: var(--raised); color: var(--muted); text-align: left; animation: cf-problem-in 160ms ease; }
+@keyframes cf-problem-in { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .cf-problem { animation: none; } }
+.cf-problem-badge { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--cf-subtle); color: var(--tungsten); font-weight: 600; }
+.cf-problem--failed > .cf-problem-badge { color: var(--danger); }
+.cf-problem--working > .cf-problem-badge::before { content: ""; width: 12px; height: 12px; border: 2px solid var(--cf-ring); border-top-color: transparent; border-radius: 50%; animation: cf-spin 0.9s linear infinite; }
+.cf-problem-body { flex: 1; min-width: 0; padding-right: 20px; overflow-wrap: anywhere; }
+.cf-problem-body b { display: block; color: var(--text); font-size: 12.6px; line-height: 1.45; font-weight: 500; }
+.cf-problem-body p { margin: var(--cf-space-1) 0 0; font-size: 11.7px; line-height: 1.45; }
+.cf-problem-actions { display: flex; align-items: center; gap: var(--cf-space-2); margin-top: var(--cf-space-2); }
+.cf-problem-actions:empty { display: none; }
+.cf-problem .cf-problem-act, .cf-problem .cf-problem-more { width: auto; height: 28px; padding: 0 var(--cf-space-3); border: 0; border-radius: 999px; background: var(--hover); box-shadow: none; color: var(--text); font-size: 11.7px; white-space: nowrap; }
+.cf-problem .cf-problem-act:hover { background: var(--line-hi); }
+.cf-problem .cf-problem-more { background: transparent; color: var(--muted); }
+.cf-problem .cf-problem-more:hover { color: var(--text); }
+.cf-problem .cf-problem-close { position: absolute; top: var(--cf-space-2); right: var(--cf-space-2); width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: transparent; box-shadow: none; color: var(--muted); font-size: 16px; }
+.cf-problem .cf-problem-close:hover { background: var(--hover); color: var(--text); }
+.cf-problem pre { margin: var(--cf-space-2) 0 0; padding: var(--cf-space-3); max-height: 9.5em; overflow: auto; border-radius: 9px; background: var(--cf-well); font-size: 10.8px; white-space: pre-wrap; }
+.cf-problem pre[hidden] { display: none; }
+dialog > .cf-problem { margin: 0 var(--cf-space-4) var(--cf-space-4); }
+.cf-problems { position: fixed; right: var(--cf-gap); bottom: var(--cf-gap); z-index: 45; display: flex; flex-direction: column; align-items: flex-end; gap: var(--cf-space-2); width: min(346px, calc(100vw - 2 * var(--cf-gap))); }
+.cf-problems > .cf-problem { align-self: stretch; box-shadow: var(--cf-pop); }
+.cf-problems .cf-problem-next { width: auto; height: 26px; padding: 0 var(--cf-space-3); border: 0; border-radius: 999px; background: var(--raised); box-shadow: var(--cf-pop); color: var(--text); font-size: 11.7px; }
 
 /* Checks list (user 2026-12-06: "too dense"): rows like menu rows, not pills; air between findings. */
 /* The list has a fixed height and scrolls; its rows keep their own height (they were squeezed to 16 px and overlapped). */
@@ -454,3 +478,8 @@ aside.bin.cf-carded > .cf-card:not(.cf-card-folded) { min-height: min-content; }
 .cf-pack-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cf-space-2); }
 .cf-pack-row-label { color: var(--cf-meta); font-size: 10.8px; margin-right: var(--cf-space-1); }
 .cf-pack-chip.on { color: var(--text); box-shadow: inset 0 0 0 1px var(--cf-ring); }
+/* Deleting a pack is asked on its card: Cancel stands where Delete stood, the question covers the pictures above. */
+.cf-pack-tools .cf-pack-last { min-width: 76px; }
+.cf-pack-card .cf-pack-text { position: relative; }
+.cf-pack-sure { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: var(--cf-space-3); background: var(--panel); }
+.cf-pack-sure p { margin: 0; color: var(--text); font-size: 12.6px; line-height: 1.45; }

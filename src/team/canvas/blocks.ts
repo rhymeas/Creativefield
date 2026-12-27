@@ -507,6 +507,13 @@ export function pictureRunBodies(action:PictureAction,inputs:readonly MediaItem[
 /** Join two clips (Key frames, Continue): the qualified two-clip join, found by its inputs. */
 /** Continue a clip in one run (seam and sound joined on the server): the workflow that declares `continuesVideo`. */
 export const continueVideoModel=(ready:readonly Manifest[])=>ready.find(m=>!!m.continuesVideo);
+/** The model that takes a wired clip itself on an Extend video block. */
+export const extendModel=(block:BlockType,ready:readonly Manifest[],inputs:readonly MediaItem[])=>block==="extend"&&inputs.some(i=>i.kind==="video")?continueVideoModel(ready):undefined;
+/** What a block's Model list offers: the task's models, and that one. */
+export function blockChoices(task:BlockTask,ready:readonly Manifest[],inputs:readonly MediaItem[],block:BlockType):Manifest[]{
+  const list=blockModels(task,ready,inputs,block),direct=extendModel(block,ready,inputs);
+  return direct?[direct,...list.filter(m=>m.id!==direct.id)]:list;
+}
 export const joinModel=(ready:readonly Manifest[])=>ready.find(m=>m.inputs.some(p=>p.id==="first_video"&&p.type==="video")&&m.inputs.some(p=>p.id==="second_video"&&p.type==="video")&&m.outputs.some(o=>o.type==="video"));
 export function joinRunBody(manifest:Manifest,catalogue:Manifest[],first:string,second:string,size:{width:number;height:number},scope:RunScope){
   const base=defaultDraft(manifest),even=(v:number)=>Math.max(64,Math.round(v/2)*2);

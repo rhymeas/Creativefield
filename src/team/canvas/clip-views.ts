@@ -8,6 +8,7 @@ import {assetUrl,postRun} from "../api";
 import {composerReadyWorker} from "../state";
 import {blockModel,blockRunBodies,pictureRunBodies,type RunScope} from "./blocks";
 import {uploadAsset} from "./boards-api";
+import {sendAll} from "./send";
 import {frameAt} from "./useCanvasActions";
 import type {BlockItem,MediaItem} from "./board";
 import type {PipelineContext} from "./PipelineActions";
@@ -31,15 +32,17 @@ export async function clipViews({clip,times,context,model}:{clip:MediaItem;times
   const upscaler=blockModel("image.upscale",context.ready,[]),upscaleWorker=upscaler?composerReadyWorker(upscaler,context.workers):"";
   if(!(painter&&painterWorker)&&!(upscaler&&upscaleWorker))throw new Error("No image editor or upscaler is ready here. Open Models to set one up.");
   const scope=(workerId:string,index:number):RunScope=>({projectId:context.projectId,workerId,idempotencyKey:crypto.randomUUID(),threadId:context.threadId??"",seed:Math.floor(Math.random()*2147483647)+index});
-  const src=assetUrl(context.workspaceId,clip.assetId),runs:Array<{id:string;label:string}>=[];
-  for(const [index,seconds] of times.entries()){
-    const frame=await uploadAsset(context.call,context.workspaceId,context.projectId,await frameAt(src,seconds,`frame-${seconds.toFixed(2)}.png`));
-    const still:MediaItem={id:`frame-${frame.id}`,kind:"image",assetId:frame.id,x:0,y:0,w:1,h:1},label=`View at ${seconds.toFixed(1)} s`;
-    const bodies=painter&&painterWorker
-      ?blockRunBodies({id:"frame",kind:"block",block:"modify",prompt:FRAME_NOTE,params:largest(painter),runs:[],x:0,y:0,w:1,h:1} as BlockItem,
-        [still],painter,context.catalogue,scope(painterWorker,index))
-      :pictureRunBodies("upscale",[still],upscaler!,scope(upscaleWorker,index));
-    for(const body of bodies)runs.push({id:(await postRun(context.call,context.workspaceId,body)).id,label});
-  }
-  return runs;
+  const src=assetUrl(context.workspaceId,clip.assetId);
+  return sendAll(times.map((seconds,index)=>{
+    const sendScope=scope(painter&&painterWorker?painterWorker:upscaleWorker,index);
+    return async()=>{
+      const frame=await uploadAsset(context.call,context.workspaceId,context.projectId,await frameAt(src,seconds,`frame-${seconds.toFixed(2)}.png`));
+      const still:MediaItem={id:`frame-${frame.id}`,kind:"image",assetId:frame.id,x:0,y:0,w:1,h:1},label=`View at ${seconds.toFixed(1)} s`;
+      const [body]=painter&&painterWorker
+        ?blockRunBodies({id:"frame",kind:"block",block:"modify",prompt:FRAME_NOTE,params:largest(painter),runs:[],x:0,y:0,w:1,h:1} as BlockItem,
+          [still],painter,context.catalogue,sendScope)
+        :pictureRunBodies("upscale",[still],upscaler!,sendScope);
+      return {id:(await postRun(context.call,context.workspaceId,body)).id,label};
+    };
+  }));
 }

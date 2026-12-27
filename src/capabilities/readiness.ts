@@ -8,6 +8,9 @@ import SLIM from "../../scripts/ideogram-slim/slim-files.json";
  *  has (server/memory-guard.ts preferInstalledEncoder), so a requirement on one is met by any of them. Every H3 pack
  *  names the public INT8, the one a download can fetch (: one text model for every H3 tool). */
 const H3_ENCODER_FILES: readonly string[] = H3_TEXT_ENCODERS.order;
+/** What a ComfyUI that does not answer comes to; "Try again" knows it and offers to start it (run-failures.tsx). */
+export const COMFY_OFF="ComfyUI is switched off or not reachable. Start ComfyUI, then try again.";
+
 export function hasH3Encoder(requirement: Pick<Requirement, "name" | "location">, models: readonly string[]): boolean {
   return requirement.location === "text_encoders" && H3_ENCODER_FILES.includes(requirement.name)
     && H3_ENCODER_FILES.some(name => models.includes(`text_encoders/${name}`));
@@ -67,7 +70,7 @@ export function capabilityReadiness(manifest: CapabilityManifestV2, routeId: str
   const missing = required.filter(r => r.kind === "node" ? !inventory.nodes.includes(r.name)
     : r.kind === "model" ? !hasModel(r)
     : r.kind === "credential" ? !inventory.credentials.includes(r.name) : true);
-  if (!inventory.online) return { state: "offline", reasons: ["The selected execution service is not reachable."], missing };
+  if (!inventory.online) return { state: "offline", reasons: [COMFY_OFF], missing };
   if(inventory.objectInfoChecked===false)return {state:"incompatible",reasons:["The worker responded without a verified node inventory."],missing};
   const unverifiedFolders=cloudModels?[]:[...new Set(missing.filter(r=>r.kind==="model"&&r.location&&inventory.checkedModelFolders!==undefined&&!inventory.checkedModelFolders.includes(r.location)).map(r=>r.location!))];
   /* A missing node pack may be the one that registers the folder (CreativeField's part grid adds `sams`):

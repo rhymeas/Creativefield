@@ -1,7 +1,7 @@
 import {useId,useRef,type ReactNode} from "react";
 import {createPortal} from "react-dom";
 import {X} from "lucide-react";
-import {useModalFocus} from "./useModalFocus";
+import {keepKeys,useModalFocus} from "./useModalFocus";
 import "./welcome-dialog.css";
 
 /** The first-visit greeting: the logo on a living stage (the start screen's reel, aurora and veil), a title that
@@ -27,7 +27,7 @@ export function WelcomeDialog({open,onClose,logo,title,text,media,picks,note,act
   useModalFocus(open,panel,onClose);
   if(!open)return null;
   const content=(
-    <div className="ds-dialog__scrim ds-welcome__scrim" onMouseDown={e=>e.target===e.currentTarget&&onClose()}>
+    <div className="ds-dialog__scrim ds-welcome__scrim" onKeyDown={keepKeys} onMouseDown={e=>e.target===e.currentTarget&&onClose()}>
       <div className="ds-welcome" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={panel}>
         <section className="ds-welcome__stage">
           <div className="ds-hero__bg" aria-hidden>

@@ -13,7 +13,9 @@ const finite=z.number().refine(Number.isFinite,"must be a finite number");
 const positive=finite.refine(value=>value>0,"must be greater than zero");
 const boardItem=z.looseObject({id:z.string().min(1).max(64),kind:z.enum(BOARD_ITEM_KINDS),x:finite,y:finite,w:positive,h:positive});
 const boardEdge=z.looseObject({id:z.string().min(1).max(64),from:z.string().min(1).max(64),to:z.string().min(1).max(64)});
-export const boardDocument=z.object({version:z.literal(1),items:z.array(boardItem).max(2000),edges:z.array(boardEdge).max(4000),view:z.object({x:finite,y:finite,zoom:positive}).optional()});
+/* Where a result lands when the person moved or resized its placeholder, by run id. */
+const boardSpots=z.record(z.string().max(128),z.object({x:finite,y:finite,w:positive.optional()}));
+export const boardDocument=z.object({version:z.literal(1),items:z.array(boardItem).max(2000),edges:z.array(boardEdge).max(4000),view:z.object({x:finite,y:finite,zoom:positive}).optional(),spots:boardSpots.optional()});
 export type BoardDocument=z.infer<typeof boardDocument>;
 
 /** Every `assetId` string anywhere inside the items (an image tile, a swatch picked from a picture, ...). */

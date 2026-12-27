@@ -10,6 +10,7 @@
 // A failed write keeps the box open with the reason under it. The panel redraws often; the box and the Undo button
 // are put back after each redraw, with what was typed.
 
+import * as problem from "./cf-problem.js";
 import { bridgeContext } from "./cf-bridge.js";  // a bridge is rewritten seeing the frames it joins
 
 const UNDO_SECONDS = 30;
@@ -115,12 +116,14 @@ async function write() {
   box.note.classList.remove("bad");
   box.note.textContent = "A local model can take a minute.";
   const current = box;
+  const folder = tools.state.folder;
   try {
     await tools.bestWriter();
     const bridge = await bridgeContext(clip, tools, asked);  // null unless the shot is a bridge
     const pictures = [...(bridge?.pictures || []), ...shotPictures(await tools.pictures(), [clip.action, clip.dialogue, asked].join(" "))];
     const made = await tools.refs.twice(() => tools.writer.rewrite({ project: tools.state.project, clip: bridge?.clip || clip, ...tools.neighbours(clip),
       directions: (asked || DEFAULT_ASK) + (bridge ? " " + bridge.directions : "") + " " + tools.craft, pictures }), tools.refs.proseShot);
+    if (folder !== tools.state.folder) return problem.tellBehind(problem.behind("The text of " + clip.name + " was not written"));
     const live = tools.clipOf(current.clipId);
     if (!live || box !== current) return;
     tools.checkpoint();
@@ -135,8 +138,8 @@ async function write() {
     current.input.disabled = false;
     current.go.disabled = false;
     current.go.textContent = empty ? "Write" : "Rewrite";
-    current.note.textContent = String(error?.message || error);
-    current.note.classList.add("bad");
+    current.note.textContent = "";
+    problem.failed("The text was not written", error, { at: current.note, retry: () => current.go.click() });
   }
 }
 

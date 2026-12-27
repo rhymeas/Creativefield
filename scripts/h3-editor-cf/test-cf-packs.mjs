@@ -23,4 +23,29 @@ assert.equal(posted.length, 1);
 assert.equal(posted[0][0], "/ref-packs/save");
 assert.equal(posted[0][1].name, "Project cd5df0");   // the pack still gets its name; it is just not announced
 assert.ok(!toasts.some((t) => /RefPack|cd5df0/.test(t)));
+// Deleting a pack is asked first: the sentence says what is lost and kept, Cancel stands where Delete stood, and the
+// second click of a double click never deletes.
+const element = (tag) => ({ tag, children: [], listeners: {}, className: "", textContent: "",
+  append(...nodes) { this.children.push(...nodes); }, setAttribute() {},
+  classList: { add() {} },
+  addEventListener(type, run) { this.listeners[type] = run; } });
+globalThis.document = { createElement: element, getElementById: () => null };
+const all = (node) => [node, ...(node.children || []).flatMap(all)];
+const pack = { id: "p1", name: "Pier", version: 1, members: [] };
+let draw = null;
+Object.assign(toolbox, { api: async () => ({ packs: [pack] }), openPanelDialog: (_, d) => { draw = d; }, clipOf: () => null });
+packsModule.open();
+await new Promise((done) => setTimeout(done, 10));
+const tools = () => draw().flatMap(all).find((node) => node.className === "cf-pack-tools").children;
+const named = (label) => draw().flatMap(all).find((node) => node.tag === "button" && node.textContent === label);
+const place = tools().findIndex((b) => b.textContent === "Delete");
+posted.length = 0;
+tools()[place].listeners.click({ detail: 1 });
+assert.equal(tools()[place].textContent, "Cancel");
+assert.ok(draw().flatMap(all).some((node) => node.tag === "p" && /Only the pack is lost.*references stay/.test(node.textContent)));
+named("Delete for good").listeners.click({ detail: 2 });
+assert.equal(posted.length, 0);
+named("Delete for good").listeners.click({ detail: 1 });
+await new Promise((done) => setTimeout(done, 10));
+assert.deepEqual(posted, [["/ref-packs/remove", { id: "p1" }]]);
 console.log("ok cf-packs");

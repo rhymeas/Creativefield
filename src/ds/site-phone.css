@@ -1,0 +1,26 @@
+/* The public site on a phone, upright or lying: touch sizes, safe areas and the opening (README rules 78, 27).
+   The column layout of the site parts is in mobile.css; `.ds-site` in front keeps these after it in any load order. */
+@media (max-width: 760px), (max-height: 499px) and (pointer: coarse) {
+  .ds-site { --site-x: max(var(--site-gutter), env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)); --site-hero-low-h: 70svh; padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .ds-site .ds-sitenav { height: calc(var(--site-nav-h) + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px); }
+  .ds-site .ds-sitenav .ds-sitenav__brand img { width: min(116px, 100%); height: auto; }
+  .ds-site .ds-sitehero .ds-site__actions { width: 100%; }
+  .ds-site .ds-sitehero .ds-site__actions > .ds-btn { flex: 1 1 100%; max-width: none; min-height: 50px; font-size: var(--text-md); }
+  .ds-site .ds-sitehero__media::after { background: var(--site-scrim-words-phone); }
+  .ds-site .ds-sitehero[data-low] { height: auto; min-height: var(--site-hero-low-h); }
+  .ds-site :is(.ds-sitefiles__row, .ds-codeline__copy, .ds-search, .ds-seg__item, summary) { min-height: 48px; }
+  .ds-site .ds-codeline__copy { min-width: 48px; }
+  /* Every target is a full 48 px finger, `:root` in front so mobile.css cannot make it smaller again. */
+  :root .ds-site :is(.ds-btn, .ds-iconbtn, .ds-seg__item, .ds-sitefooter__link, .ds-sitenav__brand, .ds-sitenav__link) { min-height: 48px; min-width: 48px; }
+  :root .ds-site .ds-article__pause { width: 48px; height: 48px; }
+  :root .ds-site .ds-comparewipe__handle { width: 48px; }
+  /* One card per row: each keeps its distance from the next, also where the buttons line up. */
+  .ds-site .ds-sitecards[data-align-actions] { row-gap: calc(40px * var(--ui-scale)); }
+}
+/* Lying down: two buttons side by side and a smaller headline, so the opening fits. */
+@media (max-height: 499px) and (pointer: coarse) and (min-width: 600px) {
+  .ds-site { --site-hero: 30px; --site-hero-low-h: 72svh; --site-hero-pad: 16px; }
+  .ds-site .ds-sitehero .ds-sitehero__words { gap: var(--space-2); }
+  .ds-site .ds-sitehero .ds-site__actions > .ds-btn { flex: 0 1 auto; }
+  .ds-site .ds-sitehero__text { max-width: 560px; }
+}

@@ -246,6 +246,8 @@ const PI_H3_LITE_CLASSES = new Set([...PI_H3_CLASSES, ...H3_LITE_CLASSES, "Empty
  *  model folders once, then load them with comfy.sd. The Qwen3-VL-8B prompt writer stays on CLIPLoader (int8). */
 const FIBO_SLIM_CLASSES = new Set(["CreativeFieldMOSSFETV2", "CreativeFieldSlimFibo2", "CreativeFieldSlimFiboText"]);
 const AUTHORED_WORKFLOW_CLASSES: Readonly<Record<string, ReadonlySet<string>>> = {
+  /* Core nodes a material drop adds to keep the edit inside its mask (edge-in-mask.ts,). */
+  "qwen-image-21-masked-edit": new Set(["ImageBlur", "SetLatentNoiseMask", "DifferentialDiffusion"]),
   "loophr-upscale": new Set(["CreativeFieldLoopHRText", "CreativeFieldLoopHR"]),
   "moss-kromoss-create": new Set(["CreativeFieldMOSSFETV2"]),
   "moss-kromoss-edit": new Set(["CreativeFieldMOSSFETV2"]),

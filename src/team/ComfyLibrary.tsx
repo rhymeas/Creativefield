@@ -8,7 +8,8 @@ import {assessHardware,gib} from "../capabilities/hardware";
 import { workspacePath, type Call, type Worker, type Workspace } from "./api";
 import { workerHealth } from "./state";
 import { groupModels, groupNodes, libraryFilters, modelRole as modelRoleFor, nodeRole as nodeRoleFor, type LibraryFilter, type LibraryRole } from "./comfy-library-roles";
-import { libraryProblem } from "./problems";
+import { libraryProblem, plainProblem } from "./problems";
+import { ProblemCard } from "../ds/problem-card";
 import { ModelTrialsPanel } from "./ModelTrials";
 import { isSetupFile, useSetupFile } from "./SetupFile";
 import { ToolSetDialog } from "./ToolSet";
@@ -16,6 +17,7 @@ import "./comfy-library.css";
 
 type Props = { workspace: Workspace; workers: Worker[]; call: Call; controls?: CatalogueControls; /** The place that registers workers, so a missing one can be added from here. */ onWorkerSettings?: () => void };
 type Inspect = { title: string; parts: string[] };
+type LibraryFailure = { of: "read" | "start" | "check"; raw: string };
 
 const countLabel = (count: number, singular: string) => `${count} ${count === 1 ? singular : `${singular}s`}`;
 
@@ -57,7 +59,7 @@ function ComfyLibraryView({ workspace, workers, call, controls, onWorkerSettings
   const enabled = useMemo(() => workers.filter(worker => worker.enabled), [workers]);
   const [workerId, setWorkerId] = useState(()=>libraryWorkerId(enabled));
   const [library, setLibrary] = useState<ComfyLibrary | null>(null);
-  const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const [busy, setBusy] = useState(false), [error, setError] = useState<LibraryFailure | null>(null);
   const [task, setTask] = useState<"" | "start" | "probe">("");
   const [launchRequested, setLaunchRequested] = useState(false);
   const view = controls?.view === "nodes" ? "nodes" : "models";
@@ -72,9 +74,9 @@ function ComfyLibraryView({ workspace, workers, call, controls, onWorkerSettings
 
   const load = useCallback(async () => {
     if (!workerId) return;
-    setBusy(true); setError("");
+    setBusy(true); setError(null);
     try { setLibrary(await call<ComfyLibrary>(workspacePath(workspace.id, `workers/${workerId}/library`))); }
-    catch (cause) { setError((cause as Error).message); setLibrary(null); }
+    catch (cause) { setError({of: "read", raw: (cause as Error).message}); setLibrary(null); }
     finally { setBusy(false); }
   }, [call, workerId, workspace.id]);
 
@@ -160,26 +162,25 @@ function ComfyLibraryView({ workspace, workers, call, controls, onWorkerSettings
 
   async function startWorker() {
     if (!worker) return;
-    setTask("start"); setError("");
+    setTask("start"); setError(null);
     try { await call(workspacePath(workspace.id, `workers/${worker.id}/start`), "POST"); setLaunchRequested(true); }
-    catch (cause) { setError((cause as Error).message); }
+    catch (cause) { setError({of: "start", raw: (cause as Error).message}); }
     finally { setTask(""); }
   }
   async function checkWorker() {
     if (!worker) return;
-    setTask("probe"); setError("");
+    setTask("probe"); setError(null);
     try {
       const result = await call<{ inventory: { online?: boolean } }>(workspacePath(workspace.id, `workers/${worker.id}/probe`), "POST");
       if (result.inventory.online) { setLaunchRequested(false); await load(); }
-      else setError("ComfyUI is still starting. Wait a moment, then check again.");
+      else setError({of: "check", raw: "ComfyUI is still starting. Wait a moment, then check again."});
     }
-    catch (cause) { setError((cause as Error).message); }
+    catch (cause) { setError({of: "check", raw: (cause as Error).message}); }
     finally { setTask(""); }
   }
 
   /** Why the models are not here yet, and the one action that gets them (rule 36). */
   function notReadyState(): { title: string; text: string; action?: ReactNode; reading?: boolean } {
-    if (error) return { title: "The ComfyUI library did not load", text: "Retry reads the models and nodes from the selected worker again.", action: <Button variant="secondary" disabled={busy} onClick={() => void load()}>{busy ? "Retrying…" : "Retry"}</Button> };
     if (!enabled.length) return { title: "No ComfyUI worker yet", text: "Add the address of a ComfyUI server and check it. Its models and nodes then appear here without extra configuration.", action: onWorkerSettings ? <Button variant="secondary" onClick={onWorkerSettings}>Open worker settings</Button> : undefined };
     if (!library) return { title: "Reading the ComfyUI library", text: "The selected worker is answering. Models and nodes appear as they arrive.", reading: true };
     if (launchRequested) return { title: "ComfyUI is starting", text: "Check again when ComfyUI has finished loading; this list then fills on its own.", action: <Button variant="secondary" disabled={!!task} onClick={() => void checkWorker()}>{task === "probe" ? "Checking…" : "Check again"}</Button> };
@@ -211,17 +212,20 @@ function ComfyLibraryView({ workspace, workers, call, controls, onWorkerSettings
      because with nothing loaded they are the whole screen. */
   if (!ready) {
     const state = notReadyState();
+    /* What was pressed or read failed: named, with the action that repeats exactly that. */
+    const failure = error && {
+      read: { title: "The ComfyUI library did not load", again: load },
+      start: { title: "ComfyUI did not start", again: startWorker },
+      check: { title: "ComfyUI is not ready yet", again: checkWorker },
+    }[error.of];
     return <div className="cf-library">
       {bar}
       {healthNote}
       <div className="cf-library__stage">
         {!!enabled.length && workerChoice}
-        <EmptyState
-          icon={state.reading ? <SparkleLoader size="sm" /> : undefined}
-          title={state.title}
-          text={state.text}
-          action={state.action}
-        />
+        {failure && error
+          ? <ProblemCard title={failure.title} text={plainProblem(error.raw).text} details={error.raw} action={{ label: "Try again", onClick: failure.again, busy: busy || !!task }} />
+          : <EmptyState icon={state.reading ? <SparkleLoader size="sm" /> : undefined} title={state.title} text={state.text} action={state.action} />}
       </div>
       {inspect && <Dialog open title={inspect.title} onClose={() => setInspect(null)}><Meta parts={inspect.parts} /></Dialog>}
     </div>;

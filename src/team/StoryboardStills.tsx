@@ -60,14 +60,14 @@ export function StoryboardStills({boardId,workspace,revision,shots,selected,fram
     </div></Dialog>;
   return <>
     {blockedStills.length>0&&<Notice priority={30} title="Approved frame not used" actions={<Button variant="secondary" disabled={!canEdit||busy||!!pending} onClick={()=>onSelectShot(blockedStills[0].key)}>Open shot {shots.indexOf(blockedStills[0])+1}</Button>}>Shot {shots.indexOf(blockedStills[0])+1} cannot start from a picture. Pick an image-to-video workflow for it to use its frame.</Notice>}
-    {pending&&<Notice priority={70} title="Frame request awaiting confirmation" actions={<Button variant="secondary" disabled={!canEdit||busy} onClick={()=>void generate()}>Retry confirmation</Button>}>Retrying reuses the same request, so only one frame is drawn.</Notice>}
+    {pending&&<Notice priority={70} title="Frame request awaiting confirmation" actions={<Button data-once variant="secondary" disabled={!canEdit||busy} onClick={()=>void generate()}>Retry confirmation</Button>}>Retrying reuses the same request, so only one frame is drawn.</Notice>}
     {frameable&&(chosen||candidate)&&<ShotFrame state={frameState} src={candidate?.output_ids[0]?assetUrl(workspace,candidate.output_ids[0]):undefined} running={candidate&&<RunDevelop workspaceId={workspace} run={stillRun(candidate)}/>} take={candidates.length>1?`${takeIndex+1} / ${candidates.length}`:undefined} disabled={!canEdit||busy} drawDisabledReason={generationReason}
       onDraw={canEdit?()=>void generate(selected):undefined} onRetake={canEdit?()=>void generate(selected):undefined}
       onUse={canEdit&&!disabled?()=>void approve():undefined} onReject={canEdit&&!disabled?()=>void reject():undefined} onCancel={canEdit?()=>void cancel():undefined}
       onPrev={takeIndex>0?()=>setCandidateId(candidates[takeIndex-1].id):undefined} onNext={takeIndex>=0&&takeIndex<candidates.length-1?()=>setCandidateId(candidates[takeIndex+1].id):undefined}
       onSettings={canEdit&&manifests.length>0?()=>setAdvanced(true):undefined}/>}
     {settings}
-    {frameable&&candidateProblem&&<Notice priority={60} title={candidateProblem.title||"This frame did not finish"} actions={<Button variant="secondary" disabled={!canEdit||busy||!!generationReason} onClick={()=>void generate(selected)}>New take</Button>} details={candidate?.error??undefined}>{candidateProblem.text}</Notice>}
+    {frameable&&candidateProblem&&<Notice priority={60} title={candidateProblem.title||"This frame did not finish"} actions={<Button data-once variant="secondary" disabled={!canEdit||busy||!!generationReason} onClick={()=>void generate(selected)}>New take</Button>} details={candidate?.error??undefined}>{candidateProblem.text}</Notice>}
     {takeProblem&&<Notice priority={60} title={takeProblem.title||"Frames need attention"} actions={<Button variant="ghost" disabled={busy} onClick={()=>setRefresh(v=>v+1)}>Check again</Button>} details={error}>{takeProblem.text}</Notice>}
   </>;
 }

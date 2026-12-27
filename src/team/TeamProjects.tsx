@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useState} from "react";
 import {FolderOpen,Plus} from "lucide-react";
-import {Button,Dialog,EmptyState,ItemList,ListItem,SectionHeader,StatusText,TextField,Working} from "../ds";
+import {Button,Dialog,EmptyState,ItemList,ListItem,Notice,SectionHeader,StatusText,TextField,Working} from "../ds";
+import {plainProblem} from "./problems";
 import type {Project} from "./api";
 
 /** Keep a browser preference only when the current workspace list confirms it. */
@@ -26,12 +27,22 @@ export function useProjectSelection(userId:string,workspaceId:string){
 }
 
 export function ProjectCreateDialog({open,onClose,onCreate}:{open:boolean;onClose:()=>void;onCreate:(name:string,description:string)=>Promise<boolean>}){
-  const [name,setName]=useState(""),[description,setDescription]=useState(""),[busy,setBusy]=useState(false);
-  async function submit(e:React.FormEvent){e.preventDefault();if(!name.trim()||busy)return;setBusy(true);const ok=await onCreate(name.trim(),description.trim());setBusy(false);if(ok){setName("");setDescription("");onClose();}}
-  return <Dialog open={open} title="Add project" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!name.trim()||busy} onClick={e=>void submit(e as unknown as React.FormEvent)}><Plus size={14}/>Add project</Button></>}>
+  const [name,setName]=useState(""),[description,setDescription]=useState(""),[busy,setBusy]=useState(false),[failed,setFailed]=useState("");
+  /* Said inside the dialog, where the button was pressed; the words stay. */
+  async function submit(e:React.FormEvent){
+    e.preventDefault();if(!name.trim()||busy)return;setBusy(true);setFailed("");
+    try{
+      if(await onCreate(name.trim(),description.trim())){setName("");setDescription("");onClose();}
+      else setFailed("Your words are kept. Try again in a moment.");
+    }catch(error){setFailed((error as Error).message);}
+    finally{setBusy(false);}
+  }
+  const close=()=>{setFailed("");onClose();};
+  return <Dialog open={open} title="Add project" onClose={close} footer={<><Button variant="ghost" onClick={close}>Cancel</Button><Button variant="primary" disabled={!name.trim()||busy} onClick={e=>void submit(e as unknown as React.FormEvent)}><Plus size={14}/>{failed?"Try again":"Add project"}</Button></>}>
     <form className="cf-form" onSubmit={submit}>
       <div className="cf-project-create__name"><TextField label="Project name" autoFocus required maxLength={120} value={name} onChange={setName} disabled={busy}/></div>
       <TextField label="Description" maxLength={500} value={description} onChange={setDescription} disabled={busy} hint="Optional · a short purpose shared with the team"/>
+      {failed&&<Notice inline title="The project was not added">{plainProblem(failed).text}</Notice>}
     </form>
   </Dialog>;
 }

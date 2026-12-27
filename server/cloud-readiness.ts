@@ -9,7 +9,7 @@ import type {CapabilityBundle,CapabilityManifestV2,Invocation,Readiness,RouteDef
 import {CLOUD_ONLY_REASON,CLOUD_UNAVAILABLE_REASON,capabilityReadiness,cloudRoute,type ProbedInventory} from "../src/capabilities/readiness";
 import {compileLocal} from "../src/capabilities/compile";
 import {HttpError} from "./auth";
-import {CLOUD_GUEST_KEY_REASON,CLOUD_KEY_REASON,cloudKeyEnded,missingCloudKeyReason} from "./cloud-keys";
+import {CLOUD_GUEST_KEY_REASON,CLOUD_KEY_REASON,missingCloudKeyReason,checkKeys,keepKeyCheck} from "./cloud-keys";
 import {hashToken,newId} from "./crypto";
 import {resolveRunInputs} from "./element-inputs";
 import {canonical,extension,type PreparedRun,type RunRequest} from "./run-submission";
@@ -81,7 +81,7 @@ export async function prepareCloudInvocation(client: PoolClient, catalogue: Capa
   if (worker.kind !== "cloud") throw new HttpError(422, CLOUD_WORKER_REASON);
   /* Cloud has no ComfyUI input folder: the inputs go up as Cloud assets on the v2 transport, which
      is the one the key is for. Without it the run could only fail after the upload. */
-  if (cloudKeyEnded(workspaceId)) throw new HttpError(422, CLOUD_GUEST_KEY_REASON);
+  const keys = checkKeys(workspaceId); // taken with the check: a sign-out before the insert refuses the run
   if (!sdkTransportConfigured(worker)) throw new HttpError(422, missingCloudKeyReason());
   const readiness = cloudReadiness(manifest, route.id, cloudInventory(worker));
   if (readiness.state !== "ready") throw new HttpError(422, readiness.reasons.join(" "));
@@ -96,5 +96,5 @@ export async function prepareCloudInvocation(client: PoolClient, catalogue: Capa
   if (body.upscale) invocation.upscaleOff = true;
   if (Object.keys(resolved.elementInputSnapshots).length) invocation.elementInputSnapshots = resolved.elementInputSnapshots;
   try { compileLocal(bundle, {...invocation, inputs}); } catch (error) { throw new HttpError(400, (error as Error).message); }
-  return {projectId: body.projectId, workerId: body.workerId, revisionId: revision, invocation};
+  return keepKeyCheck({projectId: body.projectId, workerId: body.workerId, revisionId: revision, invocation}, keys);
 }

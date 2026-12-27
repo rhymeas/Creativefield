@@ -94,3 +94,45 @@ def test_a_source_that_does_not_fit_is_left_untouched(source, tmp_path):
     assert run.returncode != 0
     assert "Nothing was changed" in run.stdout + run.stderr
     assert snapshot(editor) == before
+
+
+def run_on_patched_editor(source, tmp_path, script, modules, arguments):
+    """Runs a .mjs of this folder on the patched editor.js, with copies of its modules."""
+    editor = str(copy(source, tmp_path))
+    apply.apply(editor, lambda line: None)
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    module = tmp_path / "cf"
+    module.mkdir()
+    (module / "package.json").write_text('{"type":"module"}', encoding="utf-8")
+    for name in modules:
+        shutil.copy(os.path.join(editor, "editor", name), module / name)
+    run = subprocess.run([node, os.path.join(HERE, script), os.path.join(editor, "editor", "editor.js"), str(arguments(module))],
+                         capture_output=True, text=True, timeout=60)
+    assert run.returncode == 0, run.stdout + run.stderr
+
+
+def test_footage_swapped_while_an_effect_renders_leaves_the_take_out_of_date(source, tmp_path):
+    pytest.importorskip("aiohttp")
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg is not installed")
+    editor = str(copy(source, tmp_path))
+    apply.apply(editor, lambda line: None)
+    run = subprocess.run([sys.executable, "-B", os.path.join(HERE, "check_cf_effect_stamp.py"), editor, str(tmp_path / "data")],
+                         capture_output=True, text=True, timeout=120)
+    assert run.returncode == 0, run.stdout + run.stderr
+
+
+def test_the_patched_editor_neither_renders_twice_nor_leaves_unsaved_work(source, tmp_path):
+    run_on_patched_editor(source, tmp_path, "test_cf_problem_editor.mjs", ("cf-problem.js", "cf-words.js"),
+                          lambda module: module / "cf-problem.js")
+
+
+def test_no_place_uses_the_open_project_after_a_wait_without_asking(source, tmp_path):
+    run_on_patched_editor(source, tmp_path, "test_cf_owner_audit.mjs", (), lambda module: "")
+
+
+def test_a_late_answer_never_changes_the_project_now_open(source, tmp_path):
+    run_on_patched_editor(source, tmp_path, "test_cf_switch_editor.mjs", ("cf-problem.js", "cf-words.js", "cf-owner.js"),
+                          lambda module: module)

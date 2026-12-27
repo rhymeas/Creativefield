@@ -50,7 +50,8 @@ export function fitLine(points: ReadonlyArray<{x: number; y: number}>): {a: numb
   return {a: my - b * mx, b};
 }
 
-export type Verdict = {level: "now" | "soon"; held: number; leak: number; perDay: number; free: number; need: number; days?: number; title: string; text: string};
+export type Verdict = {level: "now" | "soon"; held: number; leak: number; perDay: number; free: number; need: number; days?: number; title: string; text: string;
+  /** The numbers behind the sentence, shown behind Details. */ details: string};
 const gb = (bytes: number) => `${Math.round(bytes / GB)} GB`;
 
 /** `samples`: held bytes over uptime seconds since this boot, oldest first, the current one last. `need`: the largest
@@ -67,13 +68,15 @@ export function restartVerdict(now: Reading, samples: ReadonlyArray<{uptime: num
   const facts = {held, leak, perDay, free: now.free, need: wanted};
   if (now.free < wanted && leak >= wanted - now.free && leak > 0)
     return {level: "now", ...facts, title: "Restart Windows to free memory for renders",
-      text: `Windows itself holds ${gb(held)} that no program uses, and only ${gb(now.free)} is left for renders, which need about ${gb(wanted)}. ` +
-        "Only a restart gives it back. Save your work, restart Windows, then start CreativeField again."};
+      text: "Windows has run out of free memory for renders. Save your work, restart Windows, then start CreativeField again.",
+      details: `Windows itself holds ${gb(held)} that no program uses, and only ${gb(now.free)} is left for renders, which need about ${gb(wanted)}. Only a restart gives it back.`};
   if (leak >= Math.max(8 * GB, 0.12 * now.ram) && perDay > 0.5 * GB) {
     const until = Math.max(0, (now.free - wanted) / perDay);
-    return {level: "soon", ...facts, days: until, title: "Restart Windows soon",
-      text: `Windows itself holds ${gb(leak)} more than after a restart, growing about ${gb(perDay)} a day. ` +
-        `Renders will start failing in about ${Math.round(until) <= 1 ? "a day" : `${Math.round(until)} days`}; restart Windows when it suits you.`};
+    const today = until < 1;
+    return {level: "soon", ...facts, days: until, title: today ? "Restart Windows today" : "Restart Windows soon",
+      text: `Windows is slowly running out of free memory. Restart it ${today ? "today" : "in the next days"}.`,
+      details: `Windows itself holds ${gb(leak)} more than after a restart, growing about ${gb(perDay)} a day. ` +
+        `Renders will start failing in about ${Math.round(until) <= 1 ? "a day" : `${Math.round(until)} days`}.`};
   }
   return null;
 }
@@ -122,6 +125,6 @@ export async function restartRoutes(app: FastifyInstance, pool: Pool, watch: {ve
     const {workspaceId} = z.object({workspaceId: z.uuid()}).strict().parse(request.params);
     await member(pool, request, workspaceId);
     const v = watch.verdict();
-    return {restart: v ? {level: v.level, title: v.title, text: v.text, heldGb: Math.round(v.held / GB), perDayGb: Math.round(v.perDay / GB * 10) / 10, days: v.days} : null};
+    return {restart: v ? {level: v.level, title: v.title, text: v.text, details: v.details, heldGb: Math.round(v.held / GB), perDayGb: Math.round(v.perDay / GB * 10) / 10, days: v.days} : null};
   });
 }

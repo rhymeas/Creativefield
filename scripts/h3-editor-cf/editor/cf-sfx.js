@@ -2,6 +2,8 @@
 // Opens the shared panel dialog prefilled with the clip's sound note, sends the rendered clip span to
 // HunyuanVideo-Foley via /project/<folder>/clip_sfx, and adds the generated sound onto a free lane.
 
+import * as problem from "./cf-problem.js";
+
 let active = null;
 
 function buildContent(item, clip, t) {
@@ -45,13 +47,15 @@ function buildContent(item, clip, t) {
     go.textContent = "Generating…";
     status.className = "hint";
     status.textContent = "Generating SFX from the clip's frames. First run may load the model.";
+    const folder = t.state.folder;
     try {
-      const reply = await t.postJson("/project/" + t.state.folder + "/clip_sfx", {
+      const reply = await t.postJson("/project/" + folder + "/clip_sfx", {
         clip: clip.id,
         item: item.id,
         prompt: input.value.trim(),
         client: t.clientId,
       });
+      if (folder !== t.state.folder) return;   // the sound is in that project, on disk
       if (reply?.project && !t.unsaved()) {
         t.adopt(reply.project);
       } else if (reply?.sound) {
@@ -61,9 +65,9 @@ function buildContent(item, clip, t) {
       document.getElementById("panelDialog")?.close();
       t.toast("Added SFX to " + (clip.name || "clip") + " on sound lane " + (Number(reply?.lane ?? 0) + 1) + ".");
     } catch (error) {
-      status.className = "hint bad";
-      status.textContent = String(error?.message || error || "Could not generate SFX.");
-      t.toast(status.textContent, true);
+      status.textContent = "";
+      if (folder !== t.state.folder) return problem.tellBehind(problem.behind("The sound was not made"));
+      problem.failed("The sound was not made", error, { at: status, retry: () => go.click() });
     } finally {
       if (active) active.busy = false;
       go.disabled = false;

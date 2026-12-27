@@ -26,8 +26,8 @@ export function useDocuments({workspaceId,projectId,call,doc,getRoot,enabled,onL
       const cacheKey=`${base}/${key}`;
       let id=assets.current.get(cacheKey);
       if(!id){
-        const bitmap=getBitmap(key);if(!bitmap)throw new Error("A document bitmap is not loaded. Keep this tab open and try saving again.");
-        const {w,h}=sizeOf(bitmap);if(w*h>67108864)throw new Error("A source bitmap exceeds the document save budget.");
+        const bitmap=getBitmap(key);if(!bitmap)throw new Error("A picture in this document is still loading. Keep this tab open and save again.");
+        const {w,h}=sizeOf(bitmap);if(w*h>67108864)throw new Error("A picture in this document is too large to save.");
         const canvas=blankCanvas(w,h);canvas.getContext("2d")!.drawImage(bitmap,0,0);
         const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error("Document pixels could not be encoded.")),"image/png"));
         id=(await uploadAsset(call,workspaceId,projectId,new File([blob],"document-layer.png",{type:"image/png"}),{kind:"layer",purpose:"editor-document"})).id;assets.current.set(cacheKey,id);

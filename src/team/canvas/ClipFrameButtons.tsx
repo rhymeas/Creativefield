@@ -9,7 +9,7 @@ type FrameAction=(clip:MediaItem,seconds:number)=>Promise<void>;
 export function ClipFrameButtons({clip,onSave,onRender}:{clip:MediaItem;onSave:FrameAction;onRender:FrameAction}){
   const at=()=>clipTime(clip);
   return <>
-    <IconButton label="Save frame to canvas" onClick={()=>void onSave(clip,at())}><ImageDown size={16}/></IconButton>
-    <IconButton label="Render this frame in high resolution" onClick={()=>void onRender(clip,at())}><Sparkles size={16}/></IconButton>
+    <IconButton data-once label="Save frame to canvas" onClick={()=>void onSave(clip,at())}><ImageDown size={16}/></IconButton>
+    <IconButton data-once label="Render this frame in high resolution" onClick={()=>void onRender(clip,at())}><Sparkles size={16}/></IconButton>
   </>;
 }

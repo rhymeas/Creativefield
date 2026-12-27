@@ -10,3 +10,6 @@
 /* Canvas home (ThreadLayout main): the open project's boards as cards. Layout only. */
 .cf-canvas-home { display: flex; flex-direction: column; gap: var(--gap-block); min-width: 0; }
 .cf-canvas-home__boards { --cols: 3; }
+
+/* The board's one problem floats over its lower edge; a board that did not open centres its card (layout only). */
+.cf-canvas__problem { position: absolute; left: 50%; bottom: var(--space-6); z-index: 9; width: min(calc(384px * var(--ui-scale)), calc(100% - var(--space-6))); transform: translateX(-50%); }

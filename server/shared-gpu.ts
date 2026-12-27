@@ -16,7 +16,7 @@
 import http from "node:http";
 import type {FastifyInstance} from "fastify";
 import type {Pool} from "pg";
-import {HttpError, principal} from "./auth";
+import {HttpError, principal, type Principal} from "./auth";
 import type {CapabilityBundle} from "../src/capabilities/types";
 import type {ServerConfig} from "./config";
 import {transaction} from "./db";
@@ -264,6 +264,10 @@ function bridge(gpu: SharedGpu): http.Server {
   });
 }
 
+let check: ((user: Principal, db?: Pick<Pool, "query">) => Promise<void>) | undefined;
+/** Refuses a free render that cannot be made, in a plain sentence: the pre-check of a new run and of "Try again". */
+export const checkFreeRender = async (user: Principal, db?: Pick<Pool, "query">) => { await check?.(user, db); };
+
 let attach: ((userId: string) => Promise<void>) | undefined;
 /** Gives an account's workspace the shared worker. Does nothing where none is set up. */
 export const attachSharedGpu = async (userId: string) => { await attach?.(userId).catch(error => console.warn(`[gpu] ${(error as Error).message}`)); };
@@ -286,12 +290,14 @@ export function sharedGpuRoutes(app: FastifyInstance, pool: Pool, config: Server
     const workerId = (request.body as {workerId?: unknown} | undefined)?.workerId;
     if (request.method !== "POST" || !gpu || typeof workerId !== "string" || !/^\/api\/v1\/workspaces\/[^/]+\/runs$/.test(request.url.split("?")[0]) || !/^[0-9a-f-]{36}$/i.test(workerId)) return;
     if (!(await pool.query("SELECT 1 FROM workers WHERE id=$1 AND origin=$2", [workerId, SHARED_GPU_ORIGIN])).rowCount) return;
-    const user = await principal(pool, request);
+    await checkFreeRender(await principal(pool, request));
+  });
+  if (gpu) check = async (user, db) => {
     if (!user.account) throw new HttpError(403, "Sign in to use the free renders.");
-    const {left, open} = await gpu.left(user.id);
+    const {left, open} = await gpu.left(user.id, db);
     if (!open) throw new HttpError(429, SITE_USED_UP);
     if (!left) throw new HttpError(429, ACCOUNT_USED_UP);
-  });
+  };
   let server: http.Server | undefined;
   app.addHook("onReady", async () => {
     if (!gpu) { await pool.query("UPDATE workers SET enabled=false WHERE origin=$1", [SHARED_GPU_ORIGIN]); return; }
@@ -308,5 +314,5 @@ export function sharedGpuRoutes(app: FastifyInstance, pool: Pool, config: Server
     attach = give;
     await give();
   });
-  app.addHook("onClose", async () => { if (server) { attach = undefined; live = false; await new Promise(resolve => { server!.close(resolve); server!.closeAllConnections(); }); } });
+  app.addHook("onClose", async () => { check = undefined; if (server) { attach = undefined; live = false; await new Promise(resolve => { server!.close(resolve); server!.closeAllConnections(); }); } });
 }

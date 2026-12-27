@@ -1,5 +1,6 @@
 // Whole-cut 4K action: plan, outcome tracking, batch queue, stall handling, and UI export handoff. Run with node:
 // node scripts/h3-editor-cf/test-cf-cut4k.mjs
+import * as problem from "./editor/cf-problem.js";
 import assert from "node:assert/strict";
 import {
   LADDER_UPSCALER,
@@ -212,7 +213,7 @@ function makeMockTools(initialProject, snapshots, upscalers = readyUpscalers) {
   });
   assert.equal(res.status, "failed");
   assert.deepEqual(calls, []);
-  assert.ok(toasts.some((item) => item.err && item.msg.includes("Shot A: worker crashed")));
+  assert.ok(problem.shown.some((card) => card.title === "The film was not exported" && card.text.includes("Shot A") && card.details === "worker crashed" && card.action.label === "Try again"));
 }
 
 // 6. All-4K cut skips /ops and exports directly; drafts-only cut refuses cleanly.
@@ -250,7 +251,7 @@ function makeMockTools(initialProject, snapshots, upscalers = readyUpscalers) {
   });
   assert.equal(dRes.status, "nothing");
   assert.deepEqual(dCalls, []);
-  assert.ok(d.toasts.some((item) => item.err && item.msg.includes("Render all finals")));
+  assert.ok(problem.shown.some((card) => card.text.includes("Render all finals")));
 }
 
 // 7. Silent stall timeout stops cleanly without exporting and unlocks re-entry.
@@ -272,7 +273,7 @@ function makeMockTools(initialProject, snapshots, upscalers = readyUpscalers) {
   });
   assert.equal(res.status, "stalled");
   assert.deepEqual(calls, []);
-  assert.ok(toasts.some((item) => item.err && item.msg.includes("20 minutes")));
+  assert.ok(problem.shown.some((card) => card.text.includes("20 minutes")));
 
   // Re-entry must be unlocked now that the stalled run returned.
   const retry = await runCut4k(t, {

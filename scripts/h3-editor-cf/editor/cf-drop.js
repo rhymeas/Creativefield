@@ -8,10 +8,11 @@
 // same cf-refs.js module instance editor.js imports, so its sorting state is shared).
 
 const isVideo = (f) => /^video\//.test(f.type) || /\.(mp4|mov|webm|mkv|m4v)$/i.test(f.name);
+import * as problem from "./cf-problem.js";
 import { isPicture } from "./cf-paste.js";   // PNG, JPEG or WebP, and not empty
 const hasFiles = (event) => [...(event.dataTransfer?.items || [])].some((row) => row.kind === "file");
 
-async function importVideo(t, file, fields = {}) {
+async function importVideo(t, folder, file, fields = {}) {
   const form = new FormData();
   form.append("file", file);
   form.append("client", t.clientId);
@@ -19,29 +20,39 @@ async function importVideo(t, file, fields = {}) {
   const bin = t.selectedBin();
   if (bin && fields.place !== false) form.append("bin", bin.id);
   await t.flush();
-  return t.api("/project/" + t.state.folder + "/import", { method: "POST", body: form });
+  return t.api("/project/" + folder + "/import", { method: "POST", body: form });
 }
 
-async function importAll(t, videos, start = null) {
-  for (const file of videos) {
+// Both imports belong to the project they were started in: after a switch nothing of it lands in the other one, and
+// what did not arrive is said once, with no Try again there.
+export async function importAll(t, videos, start = null) {
+  const folder = t.state.folder;
+  const left = (files) => files.length && problem.tellBehind(problem.behindFiles(files, "imported"));
+  for (const [n, file] of videos.entries()) {
+    if (folder !== t.state.folder) return left(videos.slice(n));
     t.toast("Importing " + file.name);
     try {
-      const result = await importVideo(t, file, start === null ? {} : { start });
+      const result = await importVideo(t, folder, file, start === null ? {} : { start });
+      if (folder !== t.state.folder) return left(videos.slice(n + 1));   // this one is on the other timeline
       if (!t.unsaved()) t.adopt(result.project);
       t.selectClip(result.clip, result.item);
       t.toast(file.name + " is on the timeline.");
       if (start !== null) start += result.frames;   // several videos sit one after another
     } catch (error) {
-      t.toast(file.name + ": " + error.message, true);
+      if (folder !== t.state.folder) return left(videos.slice(n));
+      problem.failed(file.name + " was not imported", error, { retry: () => importAll(t, [file], start) });
     }
   }
 }
 
 // The clip under the dropped video leaves the cut for the video, at the same place and length (or shorter footage).
-async function replaceItem(t, itemId, file) {
+export async function replaceItem(t, itemId, file) {
+  const folder = t.state.folder;
   t.toast("Importing " + file.name);
+  const left = () => problem.tellBehind(problem.behind('The clip was not replaced by "' + file.name + '"'));
   try {
-    const result = await importVideo(t, file, { place: false });
+    const result = await importVideo(t, folder, file, { place: false });
+    if (folder !== t.state.folder) return left();
     if (!t.unsaved()) t.adopt(result.project);
     const item = (t.state.project.timeline || []).find((i) => i.id === itemId);
     if (!item) return;
@@ -55,7 +66,8 @@ async function replaceItem(t, itemId, file) {
     t.renderAll();
     t.toast(file.name + " replaces " + before + " in the cut. " + before + " stays in Clips.", false, t.undoAction);
   } catch (error) {
-    t.toast(file.name + ": " + error.message, true);
+    if (folder !== t.state.folder) return left();
+    problem.failed(file.name + " did not replace the clip", error, { retry: () => replaceItem(t, itemId, file) });
   }
 }
 
@@ -93,7 +105,7 @@ export function bind(get) {
     zone(clips, (event, files) => {
       const t = get();
       const videos = files.filter(isVideo), pictures = files.filter(isPicture);
-      if (!videos.length && !pictures.length) return t.toast("Drop videos or pictures (MP4, MOV, WebM, PNG, JPEG, WebP).", true);
+      if (!videos.length && !pictures.length) return problem.needs("Those files were not added", "Drop videos or pictures (MP4, MOV, WebM, PNG, JPEG, WebP).");
       if (pictures.length) { t.checkpoint(); t.refs.addPictures(pictures, t); }
       if (videos.length) importAll(t, videos);
     });
@@ -104,7 +116,7 @@ export function bind(get) {
     zone(content, (event, files) => {
       const t = get();
       const videos = files.filter(isVideo), pictures = files.filter(isPicture);
-      if (!videos.length && !pictures.length) return t.toast("Drop videos or pictures (MP4, MOV, WebM, PNG, JPEG, WebP).", true);
+      if (!videos.length && !pictures.length) return problem.needs("Those files were not added", "Drop videos or pictures (MP4, MOV, WebM, PNG, JPEG, WebP).");
       const block = blockAt(event);
       const item = block && (t.state.project.timeline || []).find((i) => i.id === block.dataset.item);
       if (item) {

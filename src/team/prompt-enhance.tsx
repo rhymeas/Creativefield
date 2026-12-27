@@ -1,5 +1,7 @@
 import {useState} from "react";
 import {Sparkles} from "lucide-react";
+import {FieldNote} from "../ds/field-note";
+import {plainProblem} from "./problems";
 import {Button,InfoButton,Meta,ShimmerText} from "../ds";
 import {workspacePath,type Call} from "./api";
 
@@ -11,21 +13,24 @@ export function usePromptExpander({call,workspaceId,getPrompt,setPrompt,disabled
   getPrompt:()=>string;
   setPrompt:(text:string)=>void;
   disabled?:boolean;
+  /** Told when it worked; a failure is said at the button (PromptEnhanceTools). */
   notify?:(message:string)=>void;
   /** On a video screen: write a finished video prompt (timed beats, camera, sound) instead of an image caption. */
   video?:{seconds?:number};
 }){
   const [busy,setBusy]=useState(false);
+  /** Answers with why it did not work, "" when it did. */
   const run=async()=>{
-    if(disabled||busy)return;
+    if(disabled||busy)return "";
     const text=getPrompt().trim();
-    if(!text){notify?.("Write a prompt first.");return;}
+    if(!text)return "Write a prompt first.";
     setBusy(true);
     try{
       const result=await expandPromptText(call,workspaceId,text,video);
       setPrompt(result.text);
       notify?.(`Prompt expanded${result.seconds?` in ${result.seconds} s`:""}`);
-    }catch(error){notify?.((error as Error).message);}
+      return "";
+    }catch(error){return `The prompt was not enhanced. ${plainProblem((error as Error).message).text}`;}
     finally{setBusy(false);}
   };
   return {busy,run};
@@ -37,15 +42,17 @@ export function expandPromptText(call:Call,workspaceId:string,text:string,video?
 }
 
 /** The button and explanation that every prompt field shows in the same place. */
-export function PromptEnhanceTools({busy,run,disabled}:{busy:boolean;run:()=>void;disabled?:boolean}){
+export function PromptEnhanceTools({busy,run,disabled}:{busy:boolean;/** Answers with why it did not work (usePromptExpander). */run:()=>unknown;disabled?:boolean}){
+  const [failure,setFailure]=useState("");
   return <>
-    <Button variant="ghost" disabled={disabled||busy} onClick={run}>
+    <Button variant="ghost" disabled={disabled||busy} onClick={()=>{setFailure("");void Promise.resolve(run()).then(said=>setFailure(typeof said==="string"?said:""));}}>
       <Sparkles size={14}/>{busy?<ShimmerText>Enhancing prompt</ShimmerText>:"Enhance prompt"}
     </Button>
     <InfoButton title="Prompt enhancement">
       <Meta>One shared local caption model (Qwen3.5 9B) enhances prompts for images and videos — no cloud, no per-workflow model.</Meta>
       <Meta>It keeps your concrete parts and adds visible detail; Midjourney flags like --ar are removed before the model reads it.</Meta>
     </InfoButton>
+    {failure&&<FieldNote>{failure}</FieldNote>}
   </>;
 }
 

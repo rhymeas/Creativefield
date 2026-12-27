@@ -1,6 +1,7 @@
 import {useState} from "react";
 import {Button,Dialog,LinkButton,Meta,TextField} from "../ds";
 import {ApiError,keepCloudKeyOf,storedOwner,workspacePath,type Call} from "./api";
+import {plainProblem} from "./problems";
 
 /** The Comfy account behind a key, as the server reads it (name, email, workspace, credits). */
 export type CloudAccountFacts={connected:boolean;name?:string;email?:string;workspace?:string;credits?:number;canSubmit?:boolean;addCreditsUrl?:string;reason?:string};
@@ -20,7 +21,7 @@ export function CloudSignIn({workspaceId,call,onClose,onSignedIn}:{workspaceId:s
     const value=key.trim();if(!value||busy)return;
     setBusy(true);setError("");
     try{const owner=storedOwner()?.id,account=await call<CloudAccountFacts>(workspacePath(workspaceId,"cloud-key"),"POST",{key:value});if(keepCloudKeyOf(owner,value))await onSignedIn(account);}
-    catch(e){const stale=e instanceof ApiError&&(e.status===401||e.status===403);if(stale)try{sessionStorage.setItem(REOPEN,"1");}catch{/* storage may be unavailable */}setError(stale?"This tab was out of date and has been refreshed. Sign in again.":(e as Error).message);}
+    catch(e){const stale=e instanceof ApiError&&(e.status===401||e.status===403);if(stale)try{sessionStorage.setItem(REOPEN,"1");}catch{/* storage may be unavailable */}setError(stale?"This tab was out of date and has been refreshed. Sign in again.":plainProblem((e as Error).message).text);}
     finally{setBusy(false);}
   }
   return <Dialog open title="Sign in with your Comfy key" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Not now</Button><Button variant="primary" disabled={busy||!key.trim()} onClick={()=>void submit()}>{busy?"Checking…":"Sign in"}</Button></>}>

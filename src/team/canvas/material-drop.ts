@@ -6,9 +6,9 @@
  *     Tab walk the set bits (smallest part first, then the parts around it).
  *  2. Names only on drop: the vision model sees the picture (at most 512 px) with the chosen part tinted and names the
  *     part and the object, and names the material, both at once.
- *  3. The drop: a holistic edit (manifest `provides: ["material-drop"]`, preferring Fibo 2.0 Edit so fur, thickness and
- *     bounce light render naturally across the full image; falling back to masked Qwen Image if only that is ready)
- *     applies the material onto the highlighted part. */
+ *  3. The drop: whatever has an outline (a part or a whole object) goes to the masked Qwen edit, which changes only that.
+ *     The holistic edit (Fibo 2.0 Edit) takes the backdrop, and an outlined drop only when Qwen is not installed; then
+ *     only the outline of its answer is pasted back. */
 import {cropFor,maskBox,workSize,type Box} from "./crop-stitch";
 import {editsThroughCrop} from "../../image/crop-edit";
 import type {CapabilityManifestV2} from "../../capabilities/types";
@@ -32,6 +32,8 @@ import {pictureFeatures} from "../../image/part-edges";
 import {backdropHoles,isSurroundings} from "../../image/backdrop-holes";
 import {levelGrid} from "../../image/part-level";
 import {loadPartMap,savePartMap} from "../../image/part-cache";
+import {missedPiece,SPILL,spillShare} from "../../image/drop-spill";
+import {bestAnswer,keepRepeat} from "./drop-repeat";
 import {workAllowMask,workBakeBestWords,workMapFromBlob,workPartMask,workRecolorPartOklab,workSeamlessComposite,workSeamlessTile} from "../../image/part-work";
 /* The part map itself lives in src/image/part-map.ts (FotoField reads it too). */
 export {partMapFromPixels,partsAt,partPixels,partsInOrder,partBox,mapFromBlob,type PartMap} from "../../image/part-map";
@@ -59,7 +61,7 @@ export function wholeFurPhoto(material:string|undefined,whole:boolean,backdrop:b
  *  @3 is a full-frame blue-tinted selection guide so fibers and bounce light render naturally past the old outline.
  *  "crop": a model without a mask input (manifest `mask: "crop"`, src/image/crop-edit.ts) sees a crop around the part
  *  and no mask; the app pastes its answer back through the part's mask. */
-export function materialDropPrompt(part?:string,object?:string,material?:string,light?:string,holistic:boolean|"crop"=false,whole=false){
+export function materialDropPrompt(part?:string,object?:string,material?:string,light?:string,holistic:boolean|"crop"=false,whole=false,nextTo:readonly string[]=[]){
   const name=part||"marked part",what=object?`the ${name} of the ${object}`:`the ${name}`;
   if(raisedFur(material)&&part!=="background"){
     const image=holistic===true?"@1":"image 1",ref=holistic===true?"@2":"image 2";
@@ -93,9 +95,17 @@ export function materialDropPrompt(part?:string,object?:string,material?:string,
     return `Change only the material of ${what} in @1 (shown highlighted in blue in the selection guide @3; never include any blue highlight or tint in the output) to ${look}: its colour, texture, fibers, grain, weave and finish. `
       +`Render the new material realistically on the ${name}, letting natural thickness, soft fibers, folds, seams, shadows and bounce light interact naturally with the surrounding parts.${light?` Match the scene lighting: ${light}.`:""} Keep the camera angle, framing, background and every other part of @1 unchanged.`;
   }
+  /* Masked (, same-seed comparison 2026-12-26): the edit model draws the edge itself, so the words say which
+     pieces around the part keep their own material. A backdrop is no part of an object: it keeps the plain instruction. */
   const look=material?`${material}, as shown in image 2`:"the material shown in image 2";
-  return `Replace the material of ${what} inside the mask with ${look}: its colour, texture, grain, weave and finish. `
-    +`Follow the folds, seams, edges and curvature of the ${name} so it looks made of it.${light?` Light it as the picture is lit: ${light}.`:""} Keep its shape, the lighting, the shadows and everything outside the mask exactly as they are.`;
+  if(part==="background")return `Replace the material of the background inside the mask with ${look}: its colour, texture, grain, weave and finish. `
+    +`${light?`Light it as the picture is lit: ${light}. `:""}Keep the shadows and everything outside the mask exactly as they are.`;
+  const named=nextTo.map(piece=>`the ${piece}`),keep=named.length>1?`${named.slice(0,-1).join(", ")} and ${named.at(-1)}`:named[0];
+  return `In image 1, change only ${what} to ${look}: its colour, texture, grain, weave and finish, with the real edge of that material, slight thickness and a fine contact shadow. `
+    +(keep?`Keep ${keep} exactly as in image 1. `:"")
+    +`${object?`Every other part of the ${object}`:"Every other part of it"}, including parts that touch, overlap or sit inside the ${name}, keeps its own original material and colour, and so does everything else in image 1. `
+    +`Keep the shape, position, framing, lighting${light?` (${light})`:""} and background unchanged. `
+    +`Keep the light and the shadows that fall on the ${name} exactly as they fall in image 1.`;
 }
 
 /** Texture scale as drawing steps: below 1 the material repeats n x n times, above 1 its middle is enlarged. */
@@ -112,9 +122,11 @@ export const isCropMaterialEdit=(m:Manifest)=>editsThroughCrop(m)&&m.inputs.some
 /** Whether a material-drop workflow uses an explicit mask input (e.g. Qwen masked edit) vs holistic full-image edit (Fibo 2.0). */
 export const isMaskedMaterialEdit=(m:Manifest)=>m.inputs.some(input=>input.id==="edit_mask");
 /** The ready model and a worker for a step, or undefined when this computer cannot do it (then nothing is offered).
- *  For material edits, holistic full-image models (no `edit_mask`) are preferred over masked models so fur, thickness
- *  and bounce light render naturally instead of clipping to the old outline. */
-export function dropRoute(step:"parts"|"edit",ready:readonly Manifest[],workers:Worker[]){
+ *  A drop with an outline (`outlined`: a part or a whole object) takes the masked edit that draws its own edge
+ *  (`edge_in_mask`): whoever points at one thing expects only it to change (same-seed blind comparison with Fibo 2.0
+ *  2026-12-26,: 15 of 16 judgements; Fibo turned all of three stacked mugs gold). Otherwise holistic
+ *  full-image models (no `edit_mask`) are preferred, as for the backdrop. */
+export function dropRoute(step:"parts"|"edit",ready:readonly Manifest[],workers:Worker[],outlined=false){
   if(step==="parts"){
     const model=ready.find(isPartGrid),workerId=model?composerReadyWorker(model,workers):"";
     return model&&workerId?{model,workerId}:undefined;
@@ -124,7 +136,8 @@ export function dropRoute(step:"parts"|"edit",ready:readonly Manifest[],workers:
      only after the models that declare material drops. */
   const declared=candidates.filter(r=>r.model.mask!=="crop");
   /* A pack known only through `tasks` (a trial model such as Ideogram 4.6) is never picked without the trial switch. */
-  return candidates.find(r=>r.model.trial)??declared.find(r=>!isMaskedMaterialEdit(r.model))??declared[0]??candidates.find(r=>!!r.model.provides?.length);
+  const inMask=outlined?declared.find(r=>r.model.controls.some(control=>control.id==="edge_in_mask")):undefined;
+  return candidates.find(r=>r.model.trial)??inMask??declared.find(r=>!isMaskedMaterialEdit(r.model))??declared[0]??candidates.find(r=>!!r.model.provides?.length);
 }
 const runBody=(context:DropContext,route:{model:Manifest;workerId:string},key:string,inputs:Record<string,string>,controls:Record<string,string|number|boolean>={})=>{
   const base=defaultImageDraft(route.model);
@@ -309,7 +322,9 @@ const once=(key:string,make:()=>Promise<string>)=>{
 
 /** Ready to send: the edit's mask uploaded at the picture's size, and the part's, object's and material's names when
  *  the vision model gave them. */
-export type PreparedDrop={mask:string;/** Crisp part mask at the patch size, used by stitchDrop for seamless client-side compositing. */partMask?:string;part?:string;object?:string;material?:string;/** The light on the part, as the vision model saw it. */light?:string;
+export type PreparedDrop={mask:string;/** Crisp part mask at the patch size, used by stitchDrop for seamless client-side compositing. */partMask?:string;part?:string;object?:string;material?:string;/** The object's other pieces as the vision model named them: the masked edit is told to keep them. */nextTo?:string[];/** The light on the part, as the vision model saw it. */light?:string;
+  /** The route the drop was prepared for (dropRoute): a part or object, not the backdrop. The send takes the same one,
+   *  whatever the namer called the part. */outlined?:boolean;
   /** A small part is edited in a crop (crop-stitch.ts): the crop's box in the picture, the cropped source sent instead of
    *  the whole picture (`mask` is then the crop's mask), and the result is stitched back by stitchDrop. */crop?:{box:Box;source:string};
   /** The whole object was chosen (not one of its parts): the instruction names every part and surface of it. */whole?:boolean;
@@ -317,9 +332,9 @@ export type PreparedDrop={mask:string;/** Crisp part mask at the patch size, use
    *  the part is not the part, so stitchDrop pastes back the part alone (user 2026-12-11: a vest named "backrest" got a
    *  wool chair back, and the guided blend kept the wool around the shoulders). */strict?:boolean};
 export async function prepareDrop(context:DropContext,sourceAssetId:string,map:PartMap,part:number,materialAssetId:string,options:{whole?:boolean}={}):Promise<PreparedDrop>{
-  type Named={object?:string;part?:string;material?:string;light?:string};
-  const edit=dropRoute("edit",context.ready,context.workers);
-  const holistic=!!edit&&!isMaskedMaterialEdit(edit.model)&&edit.model.mask!=="crop",backdrop=isBackdropPart(map,part);
+  type Named={object?:string;part?:string;material?:string;light?:string;next_to?:string[]};
+  const backdrop=isBackdropPart(map,part),edit=dropRoute("edit",context.ready,context.workers,!backdrop);
+  const holistic=!!edit&&!isMaskedMaterialEdit(edit.model)&&edit.model.mask!=="crop";
   /* Names wait behind a render on the same GPU (a queued drop's edit): up to three minutes, then the drop goes without them. */
   const ask=(body:Record<string,string|boolean>)=>context.call<Named>(workspacePath(context.workspaceId,"picture-parts"),"POST",{projectId:context.projectId,...body},{timeoutMs:180_000}).catch(()=>({} as Named));
   /* Everything at once: the material is named while the guide/mask is drawn and the part is named. */
@@ -327,7 +342,7 @@ export async function prepareDrop(context:DropContext,sourceAssetId:string,map:P
   const source=await bitmapOf(context,sourceAssetId);
   try{
     const maskUpload=(async()=>{
-      const pixels=holistic?undefined:pixelsOf(source);
+      const pixels=holistic&&backdrop?undefined:pixelsOf(source);
       // A crop-only model can already edit the full picture. Reuse the
       // full-frame route: no cropped source, no clipping mask on return.
       const fullFur=edit?.model.mask==="crop"&&pixels&&
@@ -345,7 +360,14 @@ export async function prepareDrop(context:DropContext,sourceAssetId:string,map:P
         const tint=new OffscreenCanvas(map.size,map.size);
         tint.getContext("2d")!.putImageData(new ImageData(partPixels(map,part,[30,120,255,145]),map.size,map.size),0,0);
         gc.drawImage(tint,0,0,gw,gh);
-        return {mask:await upload(context,await pngFile(guide,"drop-guide.png"),"image")};
+        const mask=upload(context,await pngFile(guide,"drop-guide.png"),"image");
+        if(!holistic||backdrop)return {mask:await mask};
+        /* A model without a mask redraws the whole picture: only the outlined part or object is pasted back. */
+        const outline=new OffscreenCanvas(source.width,source.height),oc=outline.getContext("2d")!;
+        const cut=partMaskAt(map,part,source.width,source.height,pixels).rgba,on=oc.createImageData(source.width,source.height);
+        for(let i=0;i<cut.length;i+=4){on.data[i]=on.data[i+1]=on.data[i+2]=cut[i+3]>127?255:0;on.data[i+3]=255;}
+        oc.putImageData(on,0,0);
+        return {mask:await mask,partMask:await upload(context,await pngFile(outline,"drop-part-mask.png"),"mask"),strict:true};
       }
       /* The part at the picture's size in FotoField quick select's shape (part-smooth.ts partMaskAt: smooth, laid onto
          the picture's own edges), so the material stops at the seam and both workspaces cut the same part alike. */
@@ -401,8 +423,8 @@ export async function prepareDrop(context:DropContext,sourceAssetId:string,map:P
     })();
     const [masked,named,materialNamed]=await Promise.all([maskUpload,partName,material]);
     /* A lit backdrop is named by its place, not by what the reader sees in front of it (it said "lounge chair"). */
-    const names=backdrop?{part:"background"}:{part:named.part,object:named.object};
-    return {...masked,...names,material:materialNamed.material,...(options.whole&&!backdrop?{whole:true}:{}),...(named.light?{light:named.light}:{}),...(edit?.model.mask==="crop"&&masked.partMask?{strict:true}:{})};
+    const names=backdrop?{part:"background"}:{part:named.part==="background"?undefined:named.part,object:named.object,...(named.next_to?.length?{nextTo:named.next_to}:{})};
+    return {...masked,...names,material:materialNamed.material,...(backdrop?{}:{outlined:true}),...(options.whole&&!backdrop?{whole:true}:{}),...(named.light?{light:named.light}:{}),...(edit?.model.mask==="crop"&&masked.partMask?{strict:true}:{})};
   }finally{source.close();}
 }
 
@@ -434,12 +456,23 @@ export function unchangedPart(result:ArrayLike<number>,original:ArrayLike<number
   for(let i=0;i<mask.length;i++){if(!mask[i])continue;const p=i*4;sum+=Math.abs(result[p]-original[p])+Math.abs(result[p+1]-original[p+1])+Math.abs(result[p+2]-original[p+2]);n++;}
   return n>0&&sum/(3*n)<floor;
 }
+/** The soft edge, in px, of a part pasted back out of a whole redrawn picture. */
+const REDRAWN_FEATHER=6;
+/** Whether an answer drawn without a mask can stand as it is: it changed no more outside the part than the limit a
+ *  second try uses (drop-spill.ts). Pasting it back through the outline then only cuts into it (a ragged spout). */
+const stayedOnPart=(answer:Uint8ClampedArray,original:Uint8ClampedArray,part:Uint8ClampedArray,width:number,height:number)=>
+  /* A transparent cutout is always pasted: the redrawn frame has a background where the picture has none. */
+  original.every((value,i)=>i%4!==3||value>250)&&
+  spillShare(answer,original,part,new Uint8ClampedArray(part.length).fill(255),width,height)<=SPILL.limit;
 /** Stitch a Canvas drop's result back into the full picture with outward C1 feathering, micro-alignment, and local tone match.
  *  The part's mask is a guide: what the model really changed next to it (fibres over the outline, the contact) is kept too,
- *  unless the model got no mask (`strict`): then only the part is pasted back, with a hard edge (no glow into the neighbour). */
+ *  unless the model got no mask (`strict`): then only the part is pasted back. Cut from a crop it has a hard edge (no
+ *  glow into the neighbour). Drawn on the whole picture, the answer stands as it is when it stayed on the part, else
+ *  the part is pasted back with a soft edge. */
 export async function stitchDrop(context:DropContext,sourceAssetId:string,prepared:PreparedDrop,outputAssetId:string):Promise<string>{
   if(!prepared.crop&&!prepared.partMask)return outputAssetId;
-  const [source,output,maskBitmap]=await Promise.all([bitmapOf(context,sourceAssetId),bitmapOf(context,outputAssetId),bitmapOf(context,prepared.partMask??prepared.mask)]);
+  const {answer,spilled}=await pastedAnswer(context,sourceAssetId,prepared,outputAssetId);
+  const [source,output,maskBitmap]=await Promise.all([bitmapOf(context,sourceAssetId),bitmapOf(context,answer),bitmapOf(context,prepared.partMask??prepared.mask)]);
   try{
     const box=prepared.crop?.box??{x:0,y:0,w:source.width,h:source.height};
     const genCanvas=new OffscreenCanvas(box.w,box.h),gc=genCanvas.getContext("2d",{willReadFrequently:true})!;
@@ -451,15 +484,22 @@ export async function stitchDrop(context:DropContext,sourceAssetId:string,prepar
     const genData=gc.getImageData(0,0,box.w,box.h),origData=oc.getImageData(0,0,box.w,box.h),maskPixels=mc.getImageData(0,0,box.w,box.h).data;
     const total=box.w*box.h,mask=new Uint8Array(total);
     for(let i=0;i<total;i++)mask[i]=maskPixels[i*4]>=128?1:0;
+    const redrawn=!!prepared.strict&&!prepared.crop;
+    if(redrawn&&!unchangedPart(genData.data,origData.data,mask)&&stayedOnPart(genData.data,origData.data,maskPixels,box.w,box.h))return outputAssetId;
     /* A backdrop is also seen through the object's gaps (under a chair's arms): what the model made of them goes back too. */
     const backdrop=!prepared.crop&&isSurroundings(mask,box.w,box.h);
     const paste=backdrop?backdropHoles(genData.data,origData.data,mask,box.w,box.h):mask;
+    /* A masked edit's own edge is judged stretch by stretch (edge-stretch.ts): a green cord ran onto the armrest while
+       the outline was tight elsewhere. A model without a mask that ran past a crop is cut near the outline. Raised fur is
+       meant to reach over it. */
+    const reaches=!backdrop&&!raisedFur(prepared.material);
+    const near=redrawn||(!!prepared.strict&&spilled&&reaches);
     const rgba=await workSeamlessComposite({
       generated:genData.data,original:origData.data,mask:paste,width:box.w,height:box.h,
       fullWidth:source.width,fullHeight:source.height,
       cropEdges:{left:box.x>0,top:box.y>0,right:box.x+box.w<source.width,bottom:box.y+box.h<source.height},
       /* A backdrop ends at the object on every route: what a masked model changed beside it (a gilded leg tip) is not it. */
-      mode:"blend",guide:!prepared.strict&&!backdrop,hardEdge:prepared.strict||backdrop,
+      mode:"blend",guide:!prepared.strict&&!backdrop,perStretch:!prepared.strict&&reaches,hardEdge:(!!prepared.strict&&!redrawn)||backdrop,feather:near?REDRAWN_FEATHER:undefined,
     });
     /* The model's own answer, not our composite: the colour match can tint a part the model left alone (a backdrop next to
        a chair the model gilded measured 0.55 raw and 4.4 composited, all of it lilac). */
@@ -475,7 +515,7 @@ export async function stitchDrop(context:DropContext,sourceAssetId:string,prepar
 export type DropRequest={sourceAssetId:string;prepared:PreparedDrop;materialAssetId:string;scale:number};
 /** Send one material drop; resolves with the run (its result lands right of the picture it was dropped on). */
 export async function sendDrop(context:DropContext,request:DropRequest):Promise<Run>{
-  const edit=dropRoute("edit",context.ready,context.workers);
+  const edit=dropRoute("edit",context.ready,context.workers,request.prepared.outlined??request.prepared.part!=="background");
   if(!edit)throw new Error("No model on this computer can change a part's material. Open Models to set one up.");
   const cropEdit=edit.model.mask==="crop",holistic=!isMaskedMaterialEdit(edit.model)&&!cropEdit;
   const [source,reference]=await Promise.all([
@@ -487,7 +527,7 @@ export async function sendDrop(context:DropContext,request:DropRequest):Promise<
       }finally{bitmap.close();}}),
     request.scale===1?Promise.resolve(request.materialAssetId):scaled(context,request.materialAssetId,request.scale),
   ]);
-  const {mask,part,object,material,light,whole}=request.prepared;
+  const {mask,part,object,material,light,whole,nextTo}=request.prepared;
   if(cropEdit){
     /* No mask goes to a model without a mask input: the crop (or the whole picture for a large part) and the material;
        stitchDrop pastes the answer back through the part's mask. */
@@ -499,7 +539,41 @@ export async function sendDrop(context:DropContext,request:DropRequest):Promise<
       {source_image:source,reference_image:reference,...(mask?{reference_image_2:mask}:{})},
       {prompt:materialDropPrompt(part,object,material,light,true,whole),improve_prompt:true}));
   }
-  return postRun(context.call,context.workspaceId,runBody(context,edit,crypto.randomUUID(),{source_image:source,reference_image:reference,edit_mask:mask},{prompt:materialDropPrompt(part,object,material,light,false,whole)}));
+  const inputs={source_image:source,reference_image:reference,edit_mask:mask},prompt=materialDropPrompt(part,object,material,light,false,whole,nextTo);
+  const inMask=edit.model.controls.some(control=>control.id==="edge_in_mask");
+  const run=await postRun(context.call,context.workspaceId,runBody(context,edit,crypto.randomUUID(),inputs,{prompt,...(inMask?{edge_in_mask:true}:{})}));
+  /* One more try with another seed if the answer runs past the part: only where it costs nothing (a local worker). */
+  if(inMask&&request.prepared.partMask&&(context.workers.find(worker=>worker.id===edit.workerId) as Worker&{kind?:string}).kind==="local")
+    /* No thread: the second answer is this drop's own working frame, not another result on the board or in the chat. */
+    keepRepeat(request.prepared.partMask,{call:context.call,workspaceId:context.workspaceId,runId:run.id,send:()=>postRun(context.call,context.workspaceId,
+      runBody({...context,threadId:undefined},edit,crypto.randomUUID(),inputs,{prompt,edge_in_mask:true,seed:Math.floor(Math.random()*2147483647)}))});
+  return run;
+}
+
+/** Which answer the stitch pastes (drop-repeat.ts): the drop's own, or its second try, by how far each ran past the part
+ *  (a piece of the part left undrawn counts as the worst); `spilled` says the pasted one still ran past it. */
+async function pastedAnswer(context:DropContext,sourceAssetId:string,prepared:PreparedDrop,outputAssetId:string){
+  const measured=new Map<string,{ring:number;missed:boolean}>();
+  const measure=async(answerId:string)=>{
+    const known=measured.get(answerId);
+    if(known)return known;
+    const [source,answer,part,allow]=await Promise.all([sourceAssetId,answerId,prepared.partMask!,prepared.mask].map(id=>bitmapOf(context,id)));
+    try{
+      const {width,height}=answer,box=prepared.crop?.box??{x:0,y:0,w:source.width,h:source.height};
+      const read=(picture:ImageBitmap,from?:Box)=>{
+        const c=new OffscreenCanvas(width,height).getContext("2d",{willReadFrequently:true})!;
+        if(from)c.drawImage(picture,from.x,from.y,from.w,from.h,0,0,width,height);else c.drawImage(picture,0,0,width,height);
+        return c.getImageData(0,0,width,height).data;
+      };
+      const drawn=read(answer),before=read(source,box),inside=read(part);
+      const found={ring:spillShare(drawn,before,inside,read(allow),width,height),missed:missedPiece(drawn,before,inside,width,height)};
+      measured.set(answerId,found);
+      return found;
+    }finally{source.close();answer.close();part.close();allow.close();}
+  };
+  const answer=await bestAnswer(prepared.partMask,outputAssetId,async id=>{const m=await measure(id);return m.missed?1:m.ring;});
+  const spilled=await measure(answer).then(m=>m.ring>SPILL.limit,()=>false);
+  return {answer,spilled};
 }
 
 /** Instant 60 fps zero-GPU CMF recolour: apply a Canvas colour swatch onto a SAM part preserving shading and speculars. */

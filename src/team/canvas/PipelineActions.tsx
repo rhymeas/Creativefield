@@ -6,6 +6,7 @@ import {useState,type ReactNode} from "react";
 import {Box,FastForward,Palette,RefreshCcw,Rotate3d,Shuffle} from "lucide-react";
 import {Button,Tooltip,type MediaAction} from "../../ds";
 import type {CapabilityManifestV2} from "../../capabilities/types";
+import {sendAll} from "./send";
 import {assetUrl,postRun,type Call,type Worker} from "../api";
 import {composerReadyWorker} from "../state";
 import {MODEL_VIEW_SETS,type RunScope,blockModel,blockRunBodies,blockTask,continueVideoModel,joinModel,joinRunBody,pictureRunBodies,turnModel,turnaroundRunBody} from "./blocks";
@@ -86,7 +87,7 @@ export function ContinueClip({assetId,prompt,onSent,onError,...context}:Pipeline
       await postRun(context.call,context.workspaceId,joinRunBody(join!,context.catalogue,assetId,done.output_ids[0],size,{...scope,workerId:joinWorker,idempotencyKey:`join-${clip.id}`}));onSent();
     }catch(e){onError((e as Error).message);}finally{setBusy(false);}
   }
-  return <Tooltip content="Adds the next few seconds, starting where this clip ends"><Button variant="ghost" disabled={busy} onClick={()=>void run()}><FastForward size={14}/>{busy?"Extending video":"Extend video"}</Button></Tooltip>;
+  return <Tooltip content="Adds the next few seconds, starting where this clip ends"><Button data-once variant="ghost" disabled={busy} onClick={()=>void run()}><FastForward size={14}/>{busy?"Extending video":"Extend video"}</Button></Tooltip>;
 }
 
 /** Angles of a 3D element (one place for the canvas's New view of a 3D card and the Simple chat's New views).
@@ -125,10 +126,8 @@ export async function viewsFrom3D({modelUrl,pictureId,viewSet="four",method="rep
       for(const mark of path.marks)frames.push({assetId:(await uploadAsset(context.call,context.workspaceId,context.projectId,await frameAt(src,mark.frame/path.fps,`${mark.id}.png`))).id,label:mark.label});
       const upscaler=blockModel("image.upscale",context.ready,[]),workerId=upscaler?composerReadyWorker(upscaler,context.workers):"";
       if(!upscaler||!workerId)return {renders:frames,runs:[]};
-      const runs:Array<{id:string;label:string}>=[];
-      for(const [index,frame] of frames.entries())
-        for(const body of pictureRunBodies("upscale",[{id:frame.assetId,kind:"image",assetId:frame.assetId,x:0,y:0,w:1,h:1}],upscaler,scope(workerId,index)))runs.push({id:await post(body),label:frame.label});
-      return {renders:[],runs};
+      return {renders:[],runs:await sendAll(frames.flatMap((frame,index)=>pictureRunBodies("upscale",[{id:frame.assetId,kind:"image",assetId:frame.assetId,x:0,y:0,w:1,h:1}],upscaler,scope(workerId,index))
+        .map(body=>async()=>({id:await post(body),label:frame.label}))))};
     })();
     return {renders:[],runs:[{id:first.id,label:"Turnaround"}],later};
   }
@@ -137,12 +136,12 @@ export async function viewsFrom3D({modelUrl,pictureId,viewSet="four",method="rep
   const label=(index:number)=>views[index]?.label??"View";
   if(!pictureId||!route)return {renders:assets.map((asset,index)=>({assetId:asset.id,label:label(index)})),runs:[]};
   const paint:BlockItem={...(block??{id:"views",kind:"block",block:"modify",params:{},runs:[],x:0,y:0,w:1,h:1}),block:"modify",prompt:PAINT_NOTE};
-  const picture:MediaItem={id:"picture",kind:"image",assetId:pictureId,x:0,y:0,w:1,h:1},runs:Array<{id:string;label:string}>=[];
-  for(const [index,asset] of assets.entries()){
+  const picture:MediaItem={id:"picture",kind:"image",assetId:pictureId,x:0,y:0,w:1,h:1};
+  const sends=assets.flatMap((asset,index)=>{
     const render:MediaItem={id:`render-${asset.id}`,kind:"image",assetId:asset.id,x:0,y:0,w:1,h:1};
-    for(const body of blockRunBodies(paint,[render,picture],route.model,context.catalogue,scope(route.workerId,index)))runs.push({id:await post(body),label:label(index)});
-  }
-  return {renders:[],runs};
+    return blockRunBodies(paint,[render,picture],route.model,context.catalogue,scope(route.workerId,index)).map(body=>async()=>({id:await post(body),label:label(index)}));
+  });
+  return {renders:[],runs:await sendAll(sends)};
 }
 
 /** A clay clip along `path`, made the real subject by Grey-block to video. Picture 1 is the subject alone on white (as
@@ -177,5 +176,5 @@ function ViewsButton({assetId,pictureId,method,onSent,onError,...context}:Pipeli
     catch(e){onError((e as Error).message);}finally{setBusy(false);}
   }
   const word=method==="turnaround"?"Turn around":"New views";
-  return <Button variant="ghost" disabled={busy} onClick={()=>void run()}>{method==="turnaround"?<RefreshCcw size={14}/>:<Rotate3d size={14}/>}{busy?"Rendering views":word}</Button>;
+  return <Button data-once variant="ghost" disabled={busy} onClick={()=>void run()}>{method==="turnaround"?<RefreshCcw size={14}/>:<Rotate3d size={14}/>}{busy?"Rendering views":word}</Button>;
 }

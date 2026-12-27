@@ -14,7 +14,7 @@ import { useEffect, useId, useRef, useState, type ReactNode, type RefObject, typ
 import { Clapperboard, Images, Maximize2, Pencil, RectangleHorizontal, Trash2 } from "lucide-react";
 import { countOptions, frameControls } from "../capabilities/frame-controls";
 import type { CapabilityManifestV2, Control, Readiness } from "../capabilities/types";
-import { UploadSlot, Block, Canvas, ConfirmDialog, GenerateButton, HintButton, Meta, ModelCard, Notice, Panel, PanelSection, ParamButton, Params, PromptField, Button, ContactSheet, Dialog, Flashlight, IconButton, InfoButton, MediaViewer, MediaViewerInfo, ResultGrid, ResultTile, CameraAngleSheet, useToast, Row, SectionHeader, StatusText, TextField, Thumb, ThumbGrid, Toolbar, type ContactSheetItem, CompareWipe, LinkButton, ModelMark } from "../ds";
+import { UploadSlot, Block, Canvas, ConfirmDialog, GenerateButton, HintButton, Meta, ModelCard, Panel, PanelSection, ParamButton, Params, PromptField, Button, ContactSheet, Dialog, Flashlight, IconButton, InfoButton, MediaViewer, MediaViewerInfo, ResultGrid, ResultTile, CameraAngleSheet, useToast, Row, SectionHeader, StatusText, TextField, Thumb, ThumbGrid, Toolbar, type ContactSheetItem, CompareWipe, LinkButton, ModelMark } from "../ds";
 import {adjacentItem} from "../ds/MediaSequence";
 import {AngleBatchPanel} from "./AngleBatchPanel";
 import {IdentityPhotoset} from "./IdentityPhotoset";
@@ -22,6 +22,10 @@ import {useRunInputs} from "./use-run-inputs";
 import {MAX_PICTURES,PICTURE_PORTS} from "../capabilities/reference-ports";
 import type {AngleBatchAction} from "./angle-batch-action";
 import { assetUrl, uploadAsset,workspacePath, type Call, type Asset, type Project, type Run, type Workspace, type CharacterRecord } from "../team/api";
+import {ProblemCard} from "../ds/problem-card";
+import {FieldNote} from "../ds/field-note";
+import {plainProblem,shortPaths} from "../team/problems";
+import {failedTitle,retryRun,showsFailure,useRetry} from "../team/run-failures";
 import {PromptEnhanceTools,usePromptExpander} from "../team/prompt-enhance";
 import { characterPath } from "../team/characters/state";
 import { activeRun, runLabel, type ElementInputBinding } from "../team/state";
@@ -234,16 +238,21 @@ export function ImageStudio({
   const beginRequest=(key:string)=>{const next=(requests.current[key]??0)+1;requests.current[key]=next;return next;};
   const isCurrent=(key:string,request:number,originalScope:string)=>scope.current===originalScope&&requests.current[key]===request;
   const busy=externalBusy||batchBusy;
+  /* A picture that could not be added is said at its own field, never in a passing toast. */
+  const [slotProblem,setSlotProblem]=useState<{slot:string;raw:string}>();
+  const slotFailed=(slot:string,raw:string)=>setSlotProblem({slot,raw});
+  const slotNote=(slot:string)=>slot&&slotProblem?.slot===slot?<FieldNote>The picture was not added. {plainProblem(slotProblem.raw).text}</FieldNote>:null;
   async function startFromAssets(assetIds:string[],additional:Asset[]=[]){
     if(!onModel||!assetIds.length)return;
+    setSlotProblem(undefined);
     const target=createStartTarget(assetIds.length,modelOptions??[],manifest.id);
-    if(!target){toast(assetIds.length>1?"The available image models cannot use multiple references.":"Image editing is unavailable right now.");return;}
+    if(!target){slotFailed("create",assetIds.length>1?"The available image models cannot use multiple references.":"Image editing is unavailable right now.");return;}
     const request=beginRequest('create'),originalScope=scope.current;
     try{
       await Promise.all(assetIds.map(id=>resolveImageReference(id,[...additional,...assets],workspace.id,project.id,batchContext?.call)));
       if(!isCurrent('create',request,originalScope))return;
       setCreatePickerOpen(false);setCreatePickerSelection([]);onModel(target,createStartInputs(assetIds));
-    }catch(error){if(isCurrent('create',request,originalScope))toast((error as Error).message);}
+    }catch(error){if(isCurrent('create',request,originalScope))slotFailed("create",(error as Error).message);}
   }
   /* Text-to-image has no image input. One picture starts a simple edit; two to six become a source plus
      reference inputs on an edit model that takes that many (MiniMax H3 Image takes six, the others four). */
@@ -252,7 +261,8 @@ export function ImageStudio({
     const files=chosen.slice(0,MAX_PICTURES);
     if(!files.length)return;
     const target=createStartTarget(files.length,modelOptions??[],manifest.id);
-    if(!target){toast(files.length>1?"The available image models cannot use multiple references.":"Image editing is unavailable right now.");return;}
+    setSlotProblem(undefined);
+    if(!target){slotFailed("create",files.length>1?"The available image models cannot use multiple references.":"Image editing is unavailable right now.");return;}
     setBatchBusy(true);
     try{
       const uploaded:Asset[]=[];
@@ -260,7 +270,7 @@ export function ImageStudio({
         uploaded.push(await uploadAsset(batchContext.call,workspace.id,project.id,file));
       }
       batchContext.onChanged();await startFromAssets(uploaded.map(asset=>asset.id),uploaded);
-    }catch(e){toast((e as Error).message);}
+    }catch(e){slotFailed("create",(e as Error).message);}
     finally{setBatchBusy(false);}
   }
   const hintId = useId();
@@ -288,6 +298,8 @@ export function ImageStudio({
   const activeImageRuns=imageRuns.filter(run=>activeRun(run.state));
   const activeImageGeneration=activeImageRuns.length>0;
   const latest = imageRuns[0];
+  /* onRetake is there for someone who may create; the failed run itself is repeated by the server. */
+  const retry=useRetry(latest&&onRetake&&batchContext?async consent=>{await retryRun(batchContext.call,workspace.id,latest.id,consent);batchContext.onChanged();}:undefined,undefined,latest?.id);
   const runInputs = useRunInputs(workspace.id, imageRuns);
   const outputsOf = (run: Run) => run.output_ids.map((id) => assetsById.get(id)).filter((asset): asset is Asset => asset?.media_type === "image" && asset.metadata?.libraryHidden !== true);
   const latestOutputs = latest ? outputsOf(latest) : [];
@@ -302,7 +314,14 @@ export function ImageStudio({
   const [sheet, setSheet] = useState<{ run: Run; items: ContactSheetItem[]; caption: string } | null>(null);
   const [canceling, setCanceling] = useState("");
   const [cancelError, setCancelError] = useState("");
-  const [details, setDetails] = useState<Run | null>(null);
+  const [notRemoved,setNotRemoved]=useState("");
+  /* The X removes the failed run, as it does in the feed, so it does not come back with a reload. */
+  async function removeRun(run: Run) {
+    if (!batchContext) return;
+    setNotRemoved("");
+    try { await batchContext.call(workspacePath(workspace.id,`runs/${encodeURIComponent(run.id)}`),"DELETE"); batchContext.onChanged(); }
+    catch { setNotRemoved(run.id); }
+  }
   async function cancelRun(run: Run) {
     if (!onCancel || canceling || canCancelRun?.(run) === false || run.state === "cancel_requested") return;
     setCanceling(run.id); setCancelError("");
@@ -346,6 +365,7 @@ export function ImageStudio({
   };
   const chooseImage = async (portId: string, assetId: string, known?:Asset) => {
     const request=beginRequest(portId),originalScope=scope.current;
+    setSlotProblem(undefined);
     try{
       await resolveImageReference(assetId,known?[known,...assets]:assets,workspace.id,project.id,batchContext?.call);
       if(!isCurrent(portId,request,originalScope))return;
@@ -353,7 +373,7 @@ export function ImageStudio({
       const next={ ...current, inputs: { ...current.inputs, [portId]: assetId }, elementInputs: withoutPort(current.elementInputs, portId) };
       currentDraft.current=next;onDraftChange(next);
       setImagePickerPort("");
-    }catch(error){if(isCurrent(portId,request,originalScope))toast((error as Error).message);}
+    }catch(error){if(isCurrent(portId,request,originalScope))slotFailed(portId,(error as Error).message);}
   };
   const uploadImage = async (portId: string, file: File | null) => {
     const request=beginRequest(portId),originalScope=scope.current;
@@ -363,13 +383,14 @@ export function ImageStudio({
       currentDraft.current=next;onDraftChange(next);
       return;
     }
-    if (!batchContext) { toast("Uploading is unavailable right now."); return; }
+    setSlotProblem(undefined);
+    if (!batchContext) { slotFailed(portId,"Uploading is unavailable right now."); return; }
     setBatchBusy(true);
     try {
       const asset = await uploadAsset(batchContext.call,workspace.id,project.id,file);
       batchContext.onChanged();
       if(isCurrent(portId,request,originalScope))await chooseImage(portId, asset.id,asset);
-    } catch (error) { toast((error as Error).message); }
+    } catch (error) { slotFailed(portId,(error as Error).message); }
     finally { setBatchBusy(false); }
   };
   const relight = manifest.id === "flux2-klein-relight";
@@ -439,13 +460,11 @@ export function ImageStudio({
     <form className="cf-image-studio" onSubmit={(event) => event.preventDefault()} onKeyDown={onKeyDown}>
       <WorkflowDescription title={manifest.title}><Meta>{manifest.description}</Meta><SourceCredit credit={manifest.credit}/></WorkflowDescription>
       <div className="cf-production">
-        {(cancelError || latest?.state === "failed") && <Notice priority={30} title={cancelError ? "Cancellation failed" : "Image generation failed"}
-          actions={<>{latest?.state === "failed" && onRetake && <Button variant="secondary" disabled={busy} onClick={() => onRetake(latest)}>Retake</Button>}{latest && <Button variant="ghost" onClick={() => setDetails(latest)}>Details</Button>}</>}>
-          {cancelError || latest?.error || "The worker did not produce an image. The original assets are unchanged."}
-        </Notice>}
           <Panel
             footer={
               <>
+                {cancelError&&latest&&<ProblemCard title="The run was not cancelled" text={plainProblem(cancelError).text} details={cancelError} action={{label:"Try again",onClick:()=>cancelRun(latest)}} onDismiss={()=>setCancelError("")}/>}
+                {latest&&showsFailure(latest)&&<ProblemCard title={failedTitle("image")} text={notRemoved===latest.id?"It was not removed. Press X to try again.":plainProblem(retry.blocked??retry.said??latest.error??"").text} details={latest.error?shortPaths(latest.error):undefined} action={retry.action&&{...retry.action,busy}} onDismiss={canCancelRun?.(latest)===false||!batchContext?undefined:()=>void removeRun(latest)} dismissLabel="Remove"/>}{retry.dialog}
                 {install?.(setInstallLine)}
                 <HintButton id={hintId}>
                   <StatusText tone={actionEnabled ? "ok" : installLine ? "active" : readiness.state === "ready" ? "idle" : "warn"}>{actionHint}</StatusText>
@@ -492,6 +511,7 @@ export function ImageStudio({
                     />
                     {imageAssetId&&<Button variant="ghost" className="cf-image-reference-tag" disabled={busy} aria-label={`Insert @${imageInputs.findIndex(input=>input.id===port.id)+1} into prompt`} title="Insert into prompt" onClick={()=>mentionImage(imageInputs.findIndex(input=>input.id===port.id))}>@{imageInputs.findIndex(input=>input.id===port.id)+1}</Button>}
                     <LibraryButton chosen={!!imageAssetId} disabled={busy} onClick={()=>setImagePickerPort(port.id)}/>
+                    {slotNote(port.id)}
                     {choices.length > 0 && <Toolbar>
                       <Button variant="secondary" disabled={busy} onClick={() => setPickerPort(port.id)}>{bound ? "Change character" : "Use saved character"}</Button>
                       {bound && <Button variant="ghost" disabled={busy} onClick={() => onDraftChange({ ...draft, elementInputs: withoutPort(draft.elementInputs, port.id) })}>Remove character</Button>}
@@ -514,7 +534,7 @@ export function ImageStudio({
                 <Flashlight compact src={lightSource ? assetUrl(workspace.id, lightSource.id) : undefined} alt={lightSource?.name ?? "Selected source image"} direction={lightDirection} temperature={lightTemperature} temperatures={lightTemperatures} onDirectionChange={setGuideDirection} onTemperatureChange={setGuideTemperature}/>
                 <Meta>Guide is approximate; the written prompt defines the scene and light.</Meta>
               </PanelSection>}
-              {imageInputs.length===0&&onModel&&batchContext&&!!createStartTarget(1,modelOptions??[],manifest.id)&&<><UploadSlot label="Add a reference" hint={manifest.id.startsWith("qwen-image-21-")?"Add an image and a reference to edit with Qwen (up to 4 images).":"Up to 4: one picture, or one plus 3 references"} accept="image/png,image/jpeg,image/webp" kinds={["image"]} disabled={busy} multiple onAsset={assetId=>startFromAssets([assetId])} onFiles={files=>void startFromPictures(files)} onFile={file=>{if(file)void startFromPictures([file]);}}/><LibraryButton disabled={busy} onClick={()=>setCreatePickerOpen(true)}/></>}
+              {imageInputs.length===0&&onModel&&batchContext&&!!createStartTarget(1,modelOptions??[],manifest.id)&&<><UploadSlot label="Add a reference" hint={manifest.id.startsWith("qwen-image-21-")?"Add an image and a reference to edit with Qwen (up to 4 images).":"Up to 4: one picture, or one plus 3 references"} accept="image/png,image/jpeg,image/webp" kinds={["image"]} disabled={busy} multiple onAsset={assetId=>startFromAssets([assetId])} onFiles={files=>void startFromPictures(files)} onFile={file=>{if(file)void startFromPictures([file]);}}/><LibraryButton disabled={busy} onClick={()=>setCreatePickerOpen(true)}/>{slotNote("create")}</>}
               {!anglesRoute&&!relight&&(sharedCreate||shownSize||aspectControl||countControl)&&<Params>{sharedCreate&&!aspectControl&&<ParamButton<string> title="Aspect ratio (not available for this model)" icon={<RectangleHorizontal size={16}/>} disabled label="Source ratio" value="Source ratio" options={[]} onChange={()=>{}}/>}{aspectControl&&<ParamButton<string|number> title={aspectControl.label} icon={<RectangleHorizontal size={16}/>} disabled={busy} label={String(valueOf(aspectControl))} value={valueOf(aspectControl)} options={(aspectControl.options??[]).map(value=>({value,label:String(value)}))} onChange={value=>changeControl(aspectControl.id,value)}/>}{shownSize&&<ParamButton<string|number> title="Size" icon={<Maximize2 size={16}/>} disabled={busy} label={sizeText(shownSize.id,draft.controls[shownSize.id]??shownSize.default??"Choose size")} value={(draft.controls[shownSize.id]??shownSize.default??"") as string|number} options={(shownSize.options??[]).map(value=>({value,label:sizeText(shownSize.id,value)}))} onChange={value=>changeControl(shownSize.id,value)}/>}{sharedCreate&&!countControl&&<ParamButton<number> title="Image count (not available for this model)" icon={<Images size={16}/>} disabled label="1 image" value={1} options={[]} onChange={()=>{}}/>}{countControl&&<ParamButton<number> title={countControl.label} icon={<Images size={16}/>} disabled={busy} label={`${Number(valueOf(countControl))} ${Number(valueOf(countControl))===1?"image":"images"}`} value={Number(valueOf(countControl))} options={countOptions(countControl).map(value=>({value,label:String(value)}))} onChange={value=>changeControl(countControl.id,Number(value))}/>}</Params>}
               {!anglesRoute&&!relight&&controls.some(control=>control.id!=="prompt"&&!frame.ids.includes(control.id)&&(!sharedCreate||control.id==="seed"))&&<Row subtle label="Advanced settings" display="Optional controls" disabled={busy} onClick={()=>setAdvanced(true)}/>}
               <Dialog className="ds-advanced-dialog" open={advanced} title="Advanced" onClose={()=>setAdvanced(false)} footer={<Button variant="primary" onClick={()=>setAdvanced(false)}>Done</Button>}>
@@ -586,9 +606,6 @@ export function ImageStudio({
           />
         ) : null}
       </Dialog>
-      <Dialog open={!!details} title="Run details" onClose={() => setDetails(null)} footer={<Button variant="secondary" onClick={() => setDetails(null)}>Close</Button>}>
-        {details && <Meta parts={[runLabel[details.state] ?? details.state, details.error, `Run ${details.id}`, details.transport === "sdk" && `SDK proxy job ${details.remote_id ?? "unknown"}`]} />}
-      </Dialog>
       <Dialog open={!!pickerPort} title="Choose a character" onClose={() => setPickerPort("")} footer={<Button onClick={() => setPickerPort("")}>Close</Button>}>
         <ThumbGrid label="Saved characters">{characterChoices(pickerPort).map(({ record, binding }) => (
           <div key={record.id}>
@@ -602,9 +619,11 @@ export function ImageStudio({
           {imageAssets.map((asset) => <Thumb key={asset.id} src={assetUrl(workspace.id, asset.id)} label={asset.name} onSelect={() => chooseImage(imagePickerPort, asset.id)} />)}
         </ThumbGrid>}
         {!imageAssets.length&&<Meta>No project images yet. Upload one from the image field.</Meta>}
+        {slotNote(imagePickerPort)}
       </Dialog>
       <Dialog wide open={createPickerOpen} title="Add source and references" onClose={()=>{setCreatePickerOpen(false);setCreatePickerSelection([]);}} footer={<><Button variant="ghost" onClick={()=>{setCreatePickerOpen(false);setCreatePickerSelection([]);}}>Cancel</Button><Button variant="primary" disabled={!createPickerSelection.length||busy} onClick={()=>startFromAssets(createPickerSelection)}>{createPickerSelection.length?`Use ${createPickerSelection.length} image${createPickerSelection.length===1?"":"s"}`:"Select images"}</Button></>}>
         <Meta>The first selected image is the starting point. The next three are references.</Meta>
+        {slotNote("create")}
         {imageAssets.length?<ThumbGrid label="Library images">{imageAssets.map(asset=><Thumb key={asset.id} src={assetUrl(workspace.id,asset.id)} label={asset.name} selected={createPickerSelection.includes(asset.id)} disabled={createPickerSelection.length>=MAX_PICTURES&&!createPickerSelection.includes(asset.id)} onSelect={()=>setCreatePickerSelection(current=>toggleCreateReferenceSelection(current,asset.id))}/>)}</ThumbGrid>:<Meta>No project images yet. Upload images above.</Meta>}
       </Dialog>
     </form>

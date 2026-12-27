@@ -9,7 +9,8 @@
  *    stitched picture is the run's result; the chat finishes kept drops when it opens (SimpleWorkspace).
  *  One stitch per run: a screen that comes back while its drop is still on its way waits on the same stitch.
  *
- *  States of a sent drop: running → stitching → landed | failed | cancelled. Only running and stitching hold a recipe. */
+ *  States of a sent drop: running → stitching → landed | failed | cancelled. Only running and stitching hold a recipe,
+ *  and a chat drop whose run failed: Try again moves its recipe to the new run (moveDrop). */
 import {ApiError,workspacePath,type Run} from "../api";
 import {isMedia,itemById,updateItem,type Board,type DropRecord} from "./board";
 import {stitchDrop,UNCHANGED_DROP,type DropContext,type PreparedDrop} from "./material-drop";
@@ -60,7 +61,7 @@ export function markedDrops(board:Board):{ownerId:string;runId:string;record:Dro
 }
 
 /* The Simple chat's recipes, in this browser, by run id. */
-type Kept={source:string;prepared:PreparedDrop;projectId:string;at:number};
+type Kept={source:string;prepared:PreparedDrop;projectId:string;at:number;/** Its run failed: kept for Try again only. */failed?:boolean};
 const KEEP_DAYS=7;
 const keptKey=(workspaceId:string)=>`cf-drop-stitches:${workspaceId}`;
 function keptDrops(workspaceId:string):Record<string,Kept>{
@@ -83,7 +84,11 @@ function finishKept(context:DropContext,runId:string,kept:Kept,run?:Run):Promise
   made=(async()=>{
     const outcome=await stitchRun({...context,projectId:kept.projectId},run??runId,kept.source,kept.prepared);
     if(outcome.state==="canceled"){forget();return undefined;}
-    if(outcome.state==="failed"){forget();throw new Error(outcome.error);}
+    if(outcome.state==="failed"){
+      if(outcome.error===UNCHANGED_DROP)forget();
+      else writeKept(context.workspaceId,all=>all[runId]?{...all,[runId]:{...all[runId],failed:true}}:all);
+      throw new Error(outcome.error);
+    }
     try{await context.call(workspacePath(context.workspaceId,`runs/${encodeURIComponent(runId)}/stitched`),"POST",{assetId:outcome.stitched});}
     catch(error){
       /* Stitched by another tab, or never this person's to stitch: nothing is left to do. A network error keeps it. */
@@ -114,11 +119,33 @@ export async function finishDrop(context:DropContext,sourceAssetId:string,prepar
   return stitched;
 }
 
+const watching=new Set<(runId:string,stitching:boolean)=>void>();
+function finishShown(context:DropContext,runId:string,kept:Kept){
+  const listeners=[...watching];
+  listeners.forEach(listen=>listen(runId,true));
+  void finishKept(context,runId,kept).catch(()=>{}).finally(()=>listeners.forEach(listen=>listen(runId,false)));
+}
+const bare=(call:DropContext["call"],workspaceId:string):DropContext=>({call,workspaceId,projectId:"",threadId:"",ready:[],workers:[]});
+
+/** Whether this browser holds the recipe that puts this run's result back into its picture. */
+export const holdsDrop=(workspaceId:string,runId:string):boolean=>!!keptDrops(workspaceId)[runId];
+/** Try again made a new run for a chat drop: the recipe moves to it, and its result is stitched as the first would have been. */
+export function moveDrop(call:DropContext["call"],workspaceId:string,from:string,to:string):void{
+  const old=keptDrops(workspaceId)[from];
+  if(!old||from===to)return;
+  const {failed:_,...recipe}=old,kept:Kept={...recipe,at:Date.now()};
+  writeKept(workspaceId,all=>{const {[from]:_gone,...rest}=all;return {...rest,[to]:kept};});
+  finishShown(bare(call,workspaceId),to,kept);
+}
+
 /** Finish the chat drops this browser sent whose stitch never ran (the chat was left or the tab closed). `onStitching`
- *  hears each run while it is stitched (its turn stays hidden: the raw frame never shows) and when it is done. */
-export function resumeChatDrops(context:DropContext,onStitching:(runId:string,stitching:boolean)=>void):void{
-  for(const [runId,kept] of Object.entries(keptDrops(context.workspaceId))){
+ *  hears each run while it is stitched (its turn stays hidden: the raw frame never shows) and when it is done, a repeat
+ *  of a failed drop included, until the returned function is called. */
+export function resumeChatDrops(context:DropContext,onStitching:(runId:string,stitching:boolean)=>void):()=>void{
+  watching.add(onStitching);
+  for(const [runId,kept] of Object.entries(keptDrops(context.workspaceId)))if(!kept.failed){
     onStitching(runId,true);
     void finishKept(context,runId,kept).catch(()=>{}).finally(()=>onStitching(runId,false));
   }
+  return()=>{watching.delete(onStitching);};
 }

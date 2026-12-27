@@ -1,7 +1,8 @@
-import {Box,CircleHelp,Clapperboard,Footprints,Image as ImageIcon,LayoutGrid,Library as LibraryIcon,Palette,Sparkles,Video} from "lucide-react";
+import {Box,CircleHelp,Clapperboard,Footprints,Image as ImageIcon,House,Library as LibraryIcon,Palette,Sparkles,Video,Workflow} from "lucide-react";
 import {annotationStorageKey,imageAnnotationsSchema} from "../image/annotations";
 import {StartScreen} from "./StartScreen";
 import {GettingStarted} from "./GettingStarted";
+import {ProjectPicker} from "./ProjectPicker";
 import {Welcome} from "./Welcome";
 import {ToolInstallSlot} from "./ToolInstall";
 import {CloudSignIn,reopenCloudSignIn,type CloudAccountFacts} from "./CloudSignIn";
@@ -10,11 +11,11 @@ import {CloudRunDialog,type CloudRunDialogKind} from "./CloudRunDialog";
 import {swapPicks} from "./swap-flow";
 import {changeChoiceFromHash,type StartTask} from "./start-tasks";
 import {ProjectCreateDialog,TeamProjects,useProjectSelection} from "./TeamProjects";
-import {useCallback,useEffect,useRef,useState,type ReactNode} from "react";
+import {useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from "react";
 import {beginReferenceEdit} from "./reference-return";
 import {dropRoute} from "./canvas/material-drop";
-import {usePhone,IconButton,PillMenu,type NavItem,Panel,Reveal,AmbientReelProvider,MediaEditProvider,type MediaEditSource,type MediaToolSet,ScrollFades,useDensity,Button,EmptyState,Page,ProblemBar,Dialog,Notice,TopBar,WorkspaceBar,LinkButton,HoverPreview} from "../ds";
-import {storeCloudKey,assetUrl,composerAssets,composerResultAssets,mergeAssets,postRun,uploadAsset,workspacePath,type Asset,type Call,type Run,type User,type Workspace,type Project,type Worker,type Catalogue,type CharacterRecord} from "./api";
+import {usePhone,IconButton,type NavItem,Panel,Reveal,AmbientReelProvider,MediaEditProvider,type MediaEditSource,type MediaToolSet,ScrollFades,useDensity,Button,EmptyState,Page,ProblemBar,Dialog,TopBar,WorkspaceBar,LinkButton,HoverPreview,BrandLogo} from "../ds";
+import {assetUrl,composerAssets,composerResultAssets,mergeAssets,postRun,uploadAsset,workspacePath,type Asset,type Call,type Run,type User,type Workspace,type Project,type Worker,type Catalogue,type CharacterRecord} from "./api";
 import {mediaPlace} from "./media-place";
 import {TeamComposer} from "./TeamComposer";
 import {VIDEO_REFRAME_HASH,VIDEO_REFRAME_ID} from "../capabilities/video-reframe";
@@ -27,7 +28,9 @@ import {UpdateAlert} from "./UpdateAlert";
 import {JobQueueIndicator} from "./JobQueueIndicator";
 import {TeamChoice} from "./TeamChoice";
 import {pictureSize,imageUpscaleActions,upscaleRunBodies} from "./picture-upscale";import {bestWorkerReadiness,defaultDraft,draftKey,restoreDraft,refreshWorkerInventory,workerReadiness} from "./state";
-import {plainProblem} from "./problems";
+import {AppProblems,keptCheck,useKeptRead,useScreenReload,type AppFailure} from "./app-problems";
+import {signOutOfComfy} from "./cloud-sign-out";
+import {choiceFailure} from "./workspace-choice";
 import {audienceOf} from "./audience";
 import type {Readiness} from "../capabilities/types";
 import "./team.css";
@@ -49,12 +52,12 @@ import {AudioStudio,CapabilityCatalogue,CharacterWorkspace,ChatgptImageStudio,Cl
 import {useIntentReference} from "./intent/useIntentReference";
 import {prefillComposer} from "./intent/prefill";
 import {ChatgptUnavailable,ModeScreen,pipelineChoices} from "./ModeScreen";
-import {AccountControl,ModeSwitch,useDeveloperMode,useWorkspaceMode} from "./AccountControl";
+import {AccountControl,useDeveloperMode,useWorkspaceMode} from "./AccountControl";
 import {chooseIntent,intentDraft,intentModelsReady,type IntentModels} from "./intent/plan";
 import type {IntentTarget} from "./intent/router";
 import {nativeWorkflowHash,videoWorkflowMode,type VideoWorkspaceMode} from "./workflow-navigation";
 import {isOpenJutsuAdvanced} from "../capabilities/openjutsu-advanced";
-import {imageTabFor,resolveScreen,type ImageTab,type NavigationInput,type ResolvedScreen,type RunTarget} from "./navigation";
+import {shownWorkers,imageTabFor,resolveScreen,type ImageTab,type NavigationInput,type PlaceId,type ResolvedScreen,type RunTarget} from "./navigation";
 export {imageTabFor,imageTabTarget,imageTabs} from "./navigation";
 export type {ImageTab,RunTarget} from "./navigation";
 import {sectionFromHash} from "./route-state";
@@ -65,16 +68,16 @@ import {VIDEO_MENU_ICONS,importedHint,isImageCapability,isImported,menuTitle,sec
 import {catalogueTitles} from "./job-queue";
 import {ToolHero,type HeroKind} from "./heroes";
 import {ProductionContent} from "./ProductionWorkspace"; import {AppOnly,appOnlyTool} from "./RunHere";
-import logo from "../assets/creativefield-logo-trim.png";
 import {RecreateMediaProvider,RecreateProvider,RescueProvider,type RecreateMedia,type RecreateRun,type RescueRun} from "./recreate";
 import {isOutOfMemory,smallerRun} from "../capabilities/memory-rescue";
 
 export {videoWorkflowMode} from "./workflow-navigation";
-export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,authorized,offline,onSignOut,onAccount,onReconnect}:{user:User;workspace:Workspace;workspaces:Workspace[];onWorkspace:(id:string)=>void;call:Call;authorized:boolean;offline:boolean;onSignOut:()=>Promise<void>;onAccount:()=>Promise<void>;onReconnect:()=>void}){
+export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,authorized,offline,onSignOut,onAccount,onReconnect}:{user:User;workspace:Workspace;workspaces:Workspace[];onWorkspace:(id:string)=>void;call:Call;authorized:boolean;offline:boolean;onSignOut:()=>Promise<void>;onAccount:()=>Promise<void>;onReconnect:()=>unknown}){
   /* On a phone the top bar keeps only the job queue and the account; Run on and the rest move into its More sheet. */
   const phone=usePhone();
   const [routeHash,setRouteHash]=useState(location.hash);
   const [onboardingOpen,setOnboardingOpen]=useState(false);
+  const [setupOpen,setSetupOpen]=useState(false);
   /* First run: only an admin of this workspace sees the setup gate; the server keeps completion and the
      chosen models folder, so another browser on the same workspace does not ask again. */
   useEffect(()=>{
@@ -87,7 +90,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   },[authorized,workspace.id,workspace.role,call]);
   const [route,setRoute]=useState(sectionFromHash(location.hash)),[modelsRequested,setModelsRequested]=useState(false),[creatingProject,setCreatingProject]=useState(false);
   const {projects,projectsLoading,project,projectId,setProjectId,replaceProjects,addProject}=useProjectSelection(user.id,workspace.id);
-  const [workers,setWorkers]=useState<Worker[]>([]),[catalogue,setCatalogue]=useState<Catalogue>([]),[capabilityId,setCapabilityId]=useState("");
+  const [allWorkers,setWorkers]=useState<Worker[]>([]),[catalogue,setCatalogue]=useState<Catalogue>([]),[capabilityId,setCapabilityId]=useState("");
   const [addressWorkflow,setAddressWorkflow]=useState<string|null>(()=>videoWorkflowFromHash(location.hash)??null);
   const [videoMode,setVideoMode]=useState<VideoWorkspaceMode>(()=>videoModeFromHash(location.hash)??"create");
   const [imageDraft,setImageDraft]=useState<ImageDraft>({controls:{}}),[imageAssets,setImageAssets]=useState<Asset[]>([]),[imageRuns,setImageRuns]=useState<Run[]>([]),[imageBusy,setImageBusy]=useState(false),[imageIntentKey,setImageIntentKey]=useState("");
@@ -96,7 +99,9 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   /* The draft each image tab was left with, so a tab switch returns to the same picture and preset. */
   const imageDraftMemory=useRef<Record<string,ImageDraft>>({});
   /* Free input lives in the Simple and Canvas workspaces now (user 2026-12-01): Studio has no free input bar. */
-  const [error,setError]=useState(""),[version,setVersion]=useState(0),[checking,setChecking]=useState(false),[audioRequirements,setAudioRequirements]=useState<AudioRequirements|null>(null),[videoEditRequirements,setVideoEditRequirements]=useState<VideoEditRequirements|null>(null),[extensionWorker,setExtensionWorker]=useState<string>();
+  const [error,setError]=useState<AppFailure|null>(null),[version,setVersion]=useState(0),[checking,setChecking]=useState(false),[extensionWorker,setExtensionWorker]=useState<string>(),[catalogueLoaded,setCatalogueLoaded]=useState(false);
+  /* A failed read is named and repeated by reading again; a failed press is named and repeats that press. */
+  const fail=useCallback((title:string,cause:unknown,again?:(()=>unknown)|"load")=>setError({title,raw:(cause as Error).message,...(again==="load"?{load:true}:{again})}),[]);
   const cloudDraftRef=useRef<{workspaceId:string;projectId:string;inputs:Record<string,string>;prompt:string}>();
   const [routerIncoming,setRouterIncoming]=useState<{workspaceId:string;projectId:string;inputs:Record<string,string>;prompt:string}>();
   const [routerImageTab,setRouterImageTab]=useState<ImageTab>("create");
@@ -109,12 +114,14 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   useEffect(()=>{const update=()=>{const next=sectionFromHash(location.hash);setRouteHash(location.hash);setRoute(next);setModelsRequested(false);if(next!=="catalogue")modelsReturnHash.current=location.hash;const mode=videoModeFromHash(location.hash),workflow=videoWorkflowFromHash(location.hash);if(mode)setVideoMode(mode);else if(workflow)setVideoMode("create");setAddressWorkflow(workflow??null);};addEventListener("hashchange",update);return()=>removeEventListener("hashchange",update);},[]);
   useEffect(()=>{if(routeHash==="#video/transform/edit")location.hash="video/edit";},[routeHash]);
   const refresh=useCallback(()=>setVersion(v=>v+1),[]);
+  const back=useScreenReload(refresh);
   useEffect(()=>{if(!authorized)return;const timer=setInterval(refresh,60000);return()=>clearInterval(timer);},[authorized,refresh]);
-  useEffect(()=>{if(!authorized){setAudioRequirements(null);return;}let current=true;void call<AudioRequirements>(workspacePath(workspace.id,"audio-requirements")).then(result=>{if(current)setAudioRequirements(result);}).catch(()=>{if(current)setAudioRequirements(null);});return()=>{current=false;};},[authorized,workspace.id,call,version]);
-  useEffect(()=>{if(!authorized){setVideoEditRequirements(null);return;}let current=true;void call<VideoEditRequirements>(videoEditRequirementsPath(workspacePath(workspace.id,"video-extension-requirements"),extensionWorker)).then(result=>{if(current)setVideoEditRequirements(result);}).catch(()=>{/* Retain the inspected workspace during a transient outage; call owns the connection notice. */});return()=>{current=false;};},[authorized,workspace.id,call,version,extensionWorker]);
+  /* A failed requirements check keeps the tools as they were and asks again. */
+  const audioCheck=useKeptRead<AudioRequirements>(call,authorized?workspacePath(workspace.id,"audio-requirements"):null,version),audioRequirements=audioCheck.value;
+  const videoCheck=useKeptRead<VideoEditRequirements>(call,authorized?videoEditRequirementsPath(workspacePath(workspace.id,"video-extension-requirements"),extensionWorker):null,version),videoEditRequirements=videoCheck.value;
   useEffect(()=>{
     if(!authorized)return;let current=true;
-    void Promise.all([call<Project[]>(workspacePath(workspace.id,"projects")),call<Worker[]>(workspacePath(workspace.id,"workers")),call<Catalogue>(workspacePath(workspace.id,"catalogue"))]).then(([p,w,c])=>{if(!current)return;replaceProjects(p);setWorkers(w);setCatalogue(c);setError("");}).catch(e=>{if(current)setError((e as Error).message);});
+    void Promise.all([call<Project[]>(workspacePath(workspace.id,"projects")),call<Worker[]>(workspacePath(workspace.id,"workers")),call<Catalogue>(workspacePath(workspace.id,"catalogue"))]).then(([p,w,c])=>{if(!current)return;replaceProjects(p);setWorkers(w);setCatalogue(c);setCatalogueLoaded(true);setError(old=>old?.load?null:old);}).catch(e=>{if(current)fail("Projects and tools did not load",e,"load");});
     return()=>{current=false;};
   },[call,workspace.id,version,authorized,replaceProjects]);
   useEffect(()=>{
@@ -135,10 +142,12 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     setAddressWorkflow(null);
   },[addressWorkflow,catalogue,route]);
   /* The Comfy account behind the cloud key, shown in the user menu. */
-  const [workspaceMode,setWorkspaceMode]=useWorkspaceMode(user,call);
+  const [workspaceMode,setWorkspaceMode]=useWorkspaceMode(user,call,failure=>setError(old=>choiceFailure<AppFailure>(old,failure)));
   const [developerMode,setDeveloperMode]=useDeveloperMode(user,call);
   const [account,setAccount]=useState<CloudAccountFacts|null>(null),[cloudSignIn,setCloudSignIn]=useState(reopenCloudSignIn),[accountOpen,setAccountOpen]=useState(false),[guide,setGuide]=useState(false);
   useEffect(()=>{if(!authorized)return;let live=true;void call<NonNullable<typeof account>>(workspacePath(workspace.id,"cloud-account")).then(a=>{if(live)setAccount(a);}).catch(()=>{});return()=>{live=false;};},[authorized,workspace.id,call]);
+  /* A port in a worker's name is a technical detail: Developer Mode only (navigation.ts). */
+  const workers=useMemo(()=>shownWorkers(allWorkers,developerMode),[allWorkers,developerMode]);
   const cloudWorker=workers.find(isCloudWorker),runWorkers=targetWorkers(workers,runOn==="router"?"local":runOn),cloudConsentKey=`comfyfield.cloud-consent:v1:${user.id}:${workspace.id}`;
   useEffect(()=>{if(runOn==="cloud"&&!cloudWorker){setRunOn("local");setCloudDialog(null);}},[runOn,cloudWorker]);
   /* A signed-in guest always runs on their Comfy Cloud, also after a reload. */
@@ -166,6 +175,8 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     hash:routeHash,
     audience:workspaceAudience,
     localSingleUser:user.localSingleUser,
+    /* A phone that looks at this computer from afar must not be able to close the app on it. */
+    remoteDevice:phone&&!["localhost","127.0.0.1","[::1]"].includes(globalThis.location?.hostname??"localhost"),
     hostedAccount:!!user.account,
     workspaceAdmin:workspace.role==="admin",
     hasProject:!!project,
@@ -214,15 +225,15 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   const imageOutputIds=JSON.stringify(imageRuns.filter(run=>route==="image"&&imageTabFor(manifest?.id,route)==="create" ? imageTabFor(run.capability_id,route)==="create" && catalogue.some(m=>m.id===run.capability_id&&isImageCapability(m)) : run.capability_id===manifest?.id).flatMap(run=>run.output_ids));
   useEffect(()=>{
     if(!authorized||(route!=="image"&&!studioRoute)||!project)return;let current=true;
-    void Promise.all([composerAssets(call,workspace.id,project.id,JSON.parse(selectedImageIds) as string[]),composerResultAssets(call,workspace.id,project.id,JSON.parse(imageOutputIds) as string[]).catch(e=>{if(current)setError((e as Error).message);return [] as Asset[];})])
+    void Promise.all([composerAssets(call,workspace.id,project.id,JSON.parse(selectedImageIds) as string[]),composerResultAssets(call,workspace.id,project.id,JSON.parse(imageOutputIds) as string[]).catch(e=>{if(current)fail("Your results did not load",e,"load");return [] as Asset[];})])
       .then(([assets,outputs])=>{if(current)setImageAssets(mergeAssets(assets.items,outputs).filter(asset=>asset.media_type==="image"));})
-      .catch(e=>{if(current)setError((e as Error).message);});
+      .catch(e=>{if(current)fail("Your pictures did not load",e,"load");});
     return()=>{current=false;};
   },[authorized,route,project?.id,workspace.id,call,version,selectedImageIds,imageOutputIds]);
   useEffect(()=>{
     if(!authorized||(route!=="image"&&!studioRoute)||!project)return;let current=true;
     void call<Run[]>(workspacePath(workspace.id,`runs?projectId=${project.id}`))
-      .then(runs=>{if(current)setImageRuns(feedVisibleRuns(runs,catalogue));}).catch(e=>{if(current)setError((e as Error).message);});
+      .then(runs=>{if(current)setImageRuns(feedVisibleRuns(runs,catalogue));}).catch(e=>{if(current)fail("Your results did not load",e,"load");});
     return()=>{current=false;};
   },[authorized,route,project?.id,workspace.id,call,version]);
   /* The Generate button follows these runs: while one is still working, ask again every few seconds so it frees up as soon as the result is in. */
@@ -232,8 +243,6 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     const timer=setInterval(()=>{void call<Run[]>(workspacePath(workspace.id,`runs?projectId=${project.id}`)).then(runs=>{if(current)setImageRuns(feedVisibleRuns(runs,catalogue));}).catch(()=>{});},3000);
     return()=>{current=false;clearInterval(timer);};
   },[imageWorking,authorized,project?.id,workspace.id,call]);
-  /* A failed request is said in everyday words; the raw text waits behind Details (rule 36). */
-  const failure=error?plainProblem(error):null;
   function pickRunOn(value:string){
     if(studioRoute&&!openJutsuNav)return;
     const consent=value==="cloud"?readCloudConsent():navigationInput.cloud.consent;
@@ -286,8 +295,9 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   function keepRunTarget(){setCloudDialog(null);if(!hosted)setRunOn("local");}
   /* Signing in names the credits in its own words, so it is also the yes to running on Comfy Cloud. */
   async function signedInCloud(next:CloudAccountFacts){setAccount(next);setCloudSignIn(false);rememberCloudConsent();const w=await call<Worker[]>(workspacePath(workspace.id,"workers")).catch(()=>null);if(w)setWorkers(w);setRunOn(next.canSubmit===false?"router":"cloud");}
-  async function signOutCloud(){storeCloudKey("");await call(workspacePath(workspace.id,"cloud-key"),"DELETE").catch(()=>undefined);setAccount({connected:false});setRunOn("local");}
-  async function createProject(name:string,description:string){setError("");try{const p=await call<Project>(workspacePath(workspace.id,"projects"),"POST",{name,description:description||undefined});addProject(p);refresh();return true;}catch(e){setError((e as Error).message);return false;}}
+  async function signOutCloud(){setError(null);try{await signOutOfComfy(call,workspace.id,()=>{setAccount({connected:false});setRunOn("local");});}catch(e){fail("Comfy sign-out did not finish",e,signOutCloud);}}
+  /* A refusal is said by the dialog the person pressed in, and nowhere else. */
+  async function createProject(name:string,description:string){setError(null);const p=await call<Project>(workspacePath(workspace.id,"projects"),"POST",{name,description:description||undefined});addProject(p);refresh();return true;}
   const imageWorkers=studio?localWorkers:runWorkers;
   const imageReadiness=manifest&&(studio&&!offline?bestWorkerReadiness(manifest,imageWorkers):statuses[manifest.id]);
   const readyImageWorkers=manifest&&isImageCapability(manifest)?imageWorkers.filter(worker=>workerReadiness(manifest,worker).state==="ready").sort((a,b)=>a.id.localeCompare(b.id)):[];
@@ -296,14 +306,14 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     if(!project||!canCreate||!isImageCapability(target))return;
     const runner=routeFor(target.id,imageWorkers);
     if(!runner)return;
-    const idempotencyKey=imageIntentKey||crypto.randomUUID();setImageIntentKey(idempotencyKey);setImageBusy(true);setError("");
+    const idempotencyKey=imageIntentKey||crypto.randomUUID();setImageIntentKey(idempotencyKey);setImageBusy(true);setError(null);
     try{
       for(const body of imageRunBodies({projectId:project.id,workerId:runner.workerId,idempotencyKey,routeId:runner.routeId},target,draft)){
         const run=await postRun(call,workspace.id,body);
         setImageRuns(old=>[run,...old.filter(item=>item.id!==run.id)]);
       }
       setImageIntentKey("");refresh();
-    }catch(e){setError((e as Error).message);}finally{setImageBusy(false);}
+    }catch(e){fail("The picture was not started",e,()=>latest.current.queueImage(target,draft));}finally{setImageBusy(false);}
   }
   async function cancelImageRun(run:Run){
     const result=await call<{state:string}>(workspacePath(workspace.id,`runs/${run.id}/cancel`),"POST");
@@ -312,7 +322,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   }
   async function retakeImage(run:Run){
     if(!manifest||!canCreate||imageBusy||imageIntentKey)return;
-    setImageBusy(true);setError("");
+    setImageBusy(true);setError(null);
     try{
       // The lightweight run list intentionally omits invocation. Fetch the
       // durable input snapshot instead of accidentally retrying today's draft.
@@ -324,7 +334,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
       setImageDraft(next);imageDraftMemory.current[target.id]=next;
       if(target.id!==manifest.id){setCapabilityId(target.id);location.hash=nativeWorkflowHash(target);}
       await queueImage(target,next);
-    }catch(error){setError((error as Error).message);}
+    }catch(error){fail("The run was not repeated",error,()=>latest.current.retakeImage(run));}
     finally{setImageBusy(false);}
   }
   async function generateImage(draft:ImageDraft){
@@ -398,8 +408,9 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   async function useImageInVideo(assetId:string){
     if(!project||!canCreate)return;
     const selected=routeImageToVideoDraft(readyManifests.filter(isCreateVideoWorkflow),catalogue.filter(m=>m.coverage.local==="implemented"&&isCreateVideoWorkflow(m))),target=selected?.pack;
-    if(!target||!selected){setError("An image-to-video workflow is required to use this image.");return;}
-    setError("");
+    const again=()=>latest.current.useImageInVideo(assetId),title="The picture was not added to video";
+    if(!target||!selected){fail(title,new Error("An image-to-video workflow is required to use this image."),again);return;}
+    setError(null);
     try{
       const asset=await call<Asset>(workspacePath(workspace.id,`assets/${assetId}`));
       if(asset.project_id!==project.id||asset.media_type!=="image"||!asset.content_type.startsWith("image/"))throw new Error("Choose a generated image in this project.");
@@ -409,8 +420,11 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
       draft.inputs[selected.inputId]=assetId;delete draft.elementInputs[selected.inputId];
       if(!String(draft.controls.prompt??"").trim())draft.controls.prompt="Animate this shot with subtle natural movement.";
       localStorage.setItem(key,JSON.stringify(draft));setCapabilityId(target.id);setVideoMode("create");location.hash=videoWorkflowHash(target.id);
-    }catch(e){setError((e as Error).message);}
+    }catch(e){fail(title,e,again);}
   }
+  /* "Try again" runs today's version of the press, so a repeated submit keeps its idempotency key. */
+  const latest=useRef({} as {queueImage:typeof queueImage;retakeImage:typeof retakeImage;useImageInVideo:typeof useImageInVideo;recheck?:()=>unknown});
+  latest.current={...latest.current,queueImage,retakeImage,useImageInVideo};
   const prefill=(target:Catalogue[number],text:string)=>prefillComposer({userId:user.id,workspaceId:workspace.id,projectId:project?.id},target,text);
   function runIntent(target:Exclude<IntentTarget,"unknown">,typed="",reference=intentReference){
     const text=typed.trim();if(!text)return;
@@ -458,10 +472,11 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     if(target==="trim"&&trimReady){setVideoMode("trim");location.hash="video";return;}
     if(target==="audio"&&audioReady){location.hash="audio";}
   }
-  const recheck=useCallback(async()=>{setChecking(true);setError("");try{
+  const recheck=useCallback(async()=>{setChecking(true);setError(null);try{
     const result=await refreshWorkerInventory(workers,workspace.role==="admin",w=>call(workspacePath(workspace.id,`workers/${w.id}/probe`),"POST"),()=>call<Worker[]>(workspacePath(workspace.id,"workers")));
-    setWorkers(result.workers);if(result.probeError)setError((result.probeError as Error).message);
-  }catch(e){setWorkers([]);setError((e as Error).message);}finally{setChecking(false);}},[workers,call,workspace.id,workspace.role]);
+    setWorkers(result.workers);if(result.probeError)fail("ComfyUI was not checked",result.probeError,()=>latest.current.recheck?.());
+  }catch(e){setWorkers([]);fail("ComfyUI was not checked",e,()=>latest.current.recheck?.());}finally{setChecking(false);}},[workers,call,workspace.id,workspace.role,fail]);
+  latest.current.recheck=recheck;
   const allWorkflows={label:"All workflows",onSelect:()=>{location.hash="catalogue";}};
   const importWorkflows={label:"Add workflows from Comfy",onSelect:()=>{location.hash="nodes";}};
   const menuFooter=(footer:typeof workspaceMenu.videoFooter)=>footer==="catalogue"?allWorkflows:footer==="import"?importWorkflows:undefined;
@@ -510,12 +525,23 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   const byMedium=mediumMenus(workspaceMenu.tools,id=>{const task=workspaceMenu.tools.find(item=>item.id===id);if(task)openStartTask(task);},[
     ...videoMenu.features.filter(entry=>entry.id==="trim"||entry.id==="openjutsu").map(entry=>({...entry,medium:"video" as const,row:"change"})),
     ...imageMenu.features.filter(entry=>entry.id!=="create-image"&&entry.id!=="fotofield").map(entry=>({...entry,medium:"image" as const,row:imageEntryTool(entry.id)}))]);
-  videoMenu.groups=byMedium.video;imageMenu.groups=byMedium.image;
+  videoMenu.groups=byMedium.video;
   const section=sectionOf(route);
+  /* 3D has no top-bar entry of its own: its rows stand under the Image menu's, the other way to make a picture of a thing. */
+  imageMenu.groups=[...byMedium.image,...(threeDMenu?.groups??[])];
   const simple=navigation.layout!=="studio",workspaceBar=!catalogueScreen&&!nodes&&section!=="3d"&&!simple;
+  /* Which places show, and which one is lit, is the navigation model's (rule 19). */
+  const PLACE:Record<PlaceId,NavItem>={
+    home:{label:"Home",href:"#make",icon:<House size={20}/>},
+    image:{label:"Image",href:"#image",menu:imageMenu,icon:<ImageIcon size={20}/>},
+    video:{label:"Video",href:"#video",menu:videoMenu,icon:<Clapperboard size={20}/>},
+    audio:{label:"Audio",href:"#audio"},
+    canvas:{label:"Canvas",href:"#canvas",icon:<Workflow size={20}/>},
+    library:{label:"Library",href:"#library",icon:<LibraryIcon size={20}/>},
+  };
   useDensity();
   /* While the server is away the problem bar already states the cause, so the body waits quietly. */
-  const waiting=offline||!authorized||(!!error&&!catalogue.length);
+  const waiting=offline||!authorized||(!!error?.load&&!catalogue.length);
   const fallbackNext=resolved.kind==="missing"&&!waiting?resolved.next:undefined;
   const fallbackTitle=waiting?(hosted?"Loading":"Waiting for the team server"):resolved.kind==="missing"?resolved.title:"Checking what this computer can run";
   const fallbackText=resolved.kind==="missing"&&!waiting?resolved.text:undefined;
@@ -549,7 +575,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
         if(source.returnKey)beginReferenceEdit({slotKey:source.returnKey,workspaceId:workspace.id,sourceAssetId:id,returnHash:location.hash});
         location.hash=`imageedit/${id}${source.intent==="annotate"?"/annotate":source.intent==="modify"?"/modify":""}`;
       }
-    }catch(cause){setError((cause as Error).message);throw cause;}
+    }catch(cause){fail("The picture was not opened",cause);throw cause;}
   }
   /** Fills a tool's draft with a picture or clip and tells an open composer to take it; the tool's screen then shows it. */
   function presetTool(target:Catalogue[number],inputs:Record<string,string>,controls:Record<string,string|number|boolean>={}){
@@ -637,7 +663,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     return ()=>{
       const inputs=Object.fromEntries(Object.entries(invocation.inputs).filter(([port,id])=>typeof id==="string"&&id&&target.inputs.some(item=>item.id===port)));
       const controls=Object.fromEntries(Object.entries(invocation.controls).filter(([id,value])=>["string","number","boolean"].includes(typeof value)&&target.controls.some(control=>control.id===id))) as Record<string,string|number|boolean>;
-      try{presetTool(target,inputs,{...controls,...override});}catch(cause){setError((cause as Error).message);return;}
+      try{presetTool(target,inputs,{...controls,...override});}catch(cause){fail("The settings were not copied",cause);return;}
       intoProject();
       setCapabilityId(target.id);if(place.mode)setVideoMode(place.mode);location.hash=place.hash;
     };
@@ -710,7 +736,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
 
   /* A screen whose content fills the work area declares it on its page, and the WorkspaceBar reads only that
      declaration (rule 35), so no DS rule keeps a list of screen names. Reading pages stay capped. */
-  const runOnControl=navigation.runPicker&&<TeamChoice label="Run on" variant="pill"
+  const runOnControl=navigation.runPicker&&<TeamChoice label="Run on"
     display={navigation.runPicker.display} value={navigation.runTargets.selected} options={navigation.runPicker.options} onChange={pickRunOn}/>;
 
   /* Only one settings pill in the top bar: Run on is the job target; the workspace picker duplicated it on
@@ -737,7 +763,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     <section className="cf-team__content"><Page narrow>{workspaceAudience!=="local"&&appOnlyTool(routeHash)?<AppOnly tool={appOnlyTool(routeHash)!}/>:<EmptyState stage title={fallbackTitle} text={fallbackText} action={fallbackNext?<Button variant="secondary" onClick={()=>{location.hash=fallbackNext.href;}}>{fallbackNext.label}</Button>:undefined}/>}</Page></section>
   </div>);
   const renderBlock=inProject(project=>block&&page(<BlockWorkspace screen={block} key={project.id} workspace={workspace} project={project} call={call}
-    canCreate={canCreate} onQueued={refresh} depthRoute={id=>routeFor(id,localWorkers)}
+    canCreate={canCreate} onQueued={refresh} onWorkerSettings={openWorkerSettings} depthRoute={id=>routeFor(id,localWorkers)}
     presetTool={presetTool} onTarget={setRunOn}
     onRouter={(id,prompt)=>setRouterIncoming({workspaceId:workspace.id,projectId:project.id,inputs:{source_video:id},prompt})}/>,"fill"));
   const renderEdit=inProject(project=>editScreen&&page(<ImageEditor key={`${user.id}:${workspace.id}:${project.id}:${editScreen.assetId??""}`}
@@ -781,7 +807,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   const renderComposer=inProject(project=>page(composerManifest?<TeamComposer key={`${project.id}:${composerManifest.id}`} manifest={composerManifest}
       workflowIds={effects?[effects.id]:motion?.workflowIds} onCapability={chooseWorkflow} {...composerProps} project={project} workers={makeReal?localWorkers:runWorkers}
       finishPacks={makeReal||effects||motion?undefined:navigation.finishPacks}/>:null,composerManifest?"fill":undefined));
-  const modeScreen=()=><ModeScreen {...studioAccess} screen={resolved} version={version} projects={projects} project={project} onProject={setProjectId}
+  const modeScreen=()=><ModeScreen {...studioAccess} offline={offline} screen={resolved} version={version} projects={projects} project={project} onProject={setProjectId}
       onNewProject={()=>setCreatingProject(true)} catalogue={catalogue} models={intentModels} workers={localWorkers} tools={intentAvailable} onTool={runIntent}/>;
   const screenRenderers={chat:modeScreen,canvas:modeScreen,
     openjutsu:inProject(project=>openJutsuScreen&&<section className="cf-team__content ds-page ds-page--fill">{renderOpenJutsu(project,openJutsuScreen.selection)}</section>),
@@ -870,10 +896,14 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
 
   const runControls=<>{runOnControl}{workspaceControl}</>;const accountMenu=workspaceMenu.account;
   const signIn=()=>user.accounts?setAccountOpen(true):setCloudSignIn(true);
-  const accountControl=<AccountControl user={user} account={account} menu={accountMenu} workspace={workspace} mode={workspaceMode} onMode={setWorkspaceMode} modeInMenu={phone&&!hosted} hosted={hosted} runOn={phone?undefined:runControls}
+  const home=phone&&navigation.section==="make";
+  const projectPicker=projects.length>0&&<ProjectPicker projects={projects} projectId={projectId} name={project?.name} phone={phone} library={navigation.section==="library"}
+    onProject={setProjectId} onAdd={workspaceMenu.topBar.addProject?()=>setCreatingProject(true):undefined} onSetup={home&&!hosted?()=>setSetupOpen(true):undefined}/>;
+  const setup=navigation.section==="make"&&!hosted&&<GettingStarted trigger={!phone} open={setupOpen} onOpenChange={setSetupOpen} admin={workspace.role==="admin"} audience={audienceOf(user)} workers={workers} onModels={openModels} onSettings={()=>setSettings("workers")}/>;
+  const accountControl=<AccountControl user={user} account={account} menu={accountMenu} workspace={workspace} mode={workspaceMode} onMode={setWorkspaceMode} modeInMenu={!hosted} hosted={hosted} runOn={runControls}
     onSignIn={signIn} onModels={openModels} onGuide={()=>setGuide(true)} onSettings={()=>setSettings("account")}
-    onComfyKey={()=>setCloudSignIn(true)} onSignOutComfy={()=>void signOutCloud()} onSignOut={()=>void onSignOut()}/>;
-  return <div className="cf-team">
+    onComfyKey={()=>setCloudSignIn(true)} onSignOutComfy={()=>void signOutCloud()} onSignOut={onSignOut}/>;
+  return <div className="cf-team" data-layout={navigation.layout}>
     {/* Outside the workspace bar: Canvas mode has none, and the first start must still offer the setup. */}
     <OnboardingGate open={onboardingOpen} workspaceId={workspace.id} call={call} onClose={()=>{setOnboardingOpen(false);refresh();}}/>
     <Welcome tools={workspaceMenu.tools} onOpen={openStartTask} onCloud={accountMenu.kind==="sign-in"?signIn:undefined} cloudLabel={user.accounts?"Create free account":undefined}/>
@@ -887,23 +917,16 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     {cloudSignIn&&<CloudSignIn workspaceId={workspace.id} call={call} onClose={()=>setCloudSignIn(false)} onSignedIn={signedInCloud}/>}
     <ScrollFades/><Reveal/>
     <HoverPreview previews={NAV_PREVIEWS}><TopBar
-      more={phone?runControls:undefined}
-      brand={<img className="ds-topbar__brand-image" src={logo} alt="CreativeField"/>} brandHref="#home"
-      current={navigation.topBarHref}
-      items={[...(simple?[]:[ /* All tools and Library stay in every mode (user 2026-12-04). */
-        {label:"Video",href:"#video",menu:videoMenu,icon:<Clapperboard size={20}/>},
-        {label:"Image",href:"#image",menu:imageMenu,icon:<ImageIcon size={20}/>},
-        {label:"3D",href:"#3d",menu:threeDMenu},
-        ...(workspaceMenu.sections.includes("audio")?[{label:"Audio",href:"#audio"}]:[]),
-      ]),{label:"All tools",href:"#make",icon:<LayoutGrid size={20}/>},
-      ]}
-      secondary={[
-        {label:"Library",href:"#library",icon:<LibraryIcon size={20}/>},
-        ...workspaceMenu.site,
-      ]}
+      /* A visitor without an account menu keeps Run on in the phone's More sheet. */
+      more={phone&&accountMenu.kind==="sign-in"?runControls:undefined}
+      brand={<BrandLogo compact className="ds-topbar__brand-image"/>} brandHref="#home"
+      /* The bottom bar holds five places: on a phone Audio is reached through the Video menu. */
+      current={navigation.activePlace?PLACE[phone&&navigation.activePlace==="audio"?"video":navigation.activePlace].href:""}
+      items={navigation.places.filter(id=>!phone||id!=="audio").map(id=>PLACE[id])}
+      secondary={workspaceMenu.site}
       end={<>
         <UpdateAlert hosted={hosted}/>
-        {!phone&&!hosted&&accountMenu.kind!=="sign-in"&&<ModeSwitch pill mode={workspaceMode} onMode={setWorkspaceMode}/>}
+        {phone&&workspaceBar&&projectPicker}
         {workspaceMenu.barHelp&&<IconButton label="How it works" onClick={()=>setGuide(true)}><CircleHelp size={phone?18:16}/></IconButton>}
         {jobs}
         {accountControl}
@@ -912,7 +935,8 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     <WorkflowInfoProvider><MediaEditProvider canAnnotate={!!editRoute} onEdit={canCreate?editPreview:undefined} saveCrop={canCreate?savePreviewCrop:undefined} tools={mediaTools}><RecreateProvider value={recreate}><RescueProvider value={rescue}><RecreateMediaProvider value={recreateMedia}><AmbientReelProvider src={reelForSection(section)}>
     <div className="cf-team__body">
     <div className="cf-team__main ds-canvas">
-    {workspaceBar&&<WorkspaceBar density={route!=="imageedit"}
+    {home&&setup}{home&&<ProblemBar/>}
+    {workspaceBar&&!home&&<WorkspaceBar density={route!=="imageedit"}
       tabs={videoTabs?{
         label:"Video workspace",value:videoTabs.active,items:videoTabs.items,onChange:id=>{
           const tab=videoTabs.items.find(item=>item.id===id);
@@ -935,22 +959,21 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
           location.hash=action.href;
         }}
         :undefined}
-      end={<><ProblemBar/>{projects.length>0&&<PillMenu name="Project" caption="Projects:" align="right" label={project?.name??"Projects"} value={projectId} items={projects.map(p=>({id:p.id,label:p.name}))}
-        footer={workspaceMenu.topBar.addProject?{id:"add",label:"Add project"}:undefined} onPick={id=>id==="add"?setCreatingProject(true):setProjectId(id)}/>}{navigation.section==="make"&&!hosted&&<GettingStarted admin={workspace.role==="admin"} audience={audienceOf(user)} workers={workers} onModels={openModels} onSettings={()=>setSettings("workers")}/>}</>}
+      end={<><ProblemBar/>{!phone&&projectPicker}{setup}</>}
       info={<WorkflowInfoButton/>}
       />}
     {cloudDialog&&<CloudRunDialog kind={cloudDialog} onUse={useCloud} onKeep={keepRunTarget}
       onClose={()=>setCloudDialog(null)} keepLabel={hosted?"Keep current target":undefined}/>}
     {!workspaceBar&&resolved.kind!=="3d"&&<ProblemBar/>}
-    {offline&&<Notice priority={100} title="Team server unavailable" actions={<Button variant="secondary" onClick={refresh}>Retry connection</Button>}>Drafts remain available. No execution route will be switched.</Notice>}
-    {!authorized&&!offline&&<Notice priority={90} title="Reconnect to continue" actions={<Button variant="secondary" onClick={onReconnect}>Reconnect</Button>}>Your draft is preserved.</Notice>}
-    {error&&!offline&&authorized&&failure&&<Notice priority={50} title={failure.title||undefined} actions={<Button variant="secondary" onClick={refresh}>Try again</Button>} details={error}>{failure.text}</Notice>}
+    <AppProblems call={call} offline={offline} authorized={authorized} failure={error} onBack={back} onReconnect={onReconnect}
+      check={keptCheck([audioCheck,videoCheck])}/>
     <KeptScreens activeKey={keptScreenKey(resolved.kind,workspace.id,projectId)} render={()=>screenRenderers[resolved.kind]()}/>
     </div>
     </div>
     </AmbientReelProvider></RecreateMediaProvider></RescueProvider></RecreateProvider></MediaEditProvider></WorkflowInfoProvider>
     <Dialog wide className="cf-models-dialog" open={modelsOverlay.open&&authorized} title="Models" onClose={closeModels}>
       <CapabilityCatalogue embedded manifests={navigation.catalogueManifests} statuses={statuses} checking={checking}
+        loadFailed={offline?"CreativeField is not answering.":!catalogueLoaded&&error?.load?error.raw:undefined} onReload={refresh}
         recheckLabel={workspace.role==="admin"?"Probe workers and recheck":"Refresh status"}
         onRecheck={()=>void recheck()} onChoose={id=>{setModelsRequested(false);choose(id);}}
         library={controls=><ComfyLibraryPanel workspace={workspace} workers={workers} call={call} controls={controls} onWorkerSettings={()=>setSettings("account")}/>}

@@ -22,7 +22,8 @@ import {loadComfyLibrary} from "./comfy-library";
 import {termsOf} from "../src/capabilities/model-terms";
 import {GITHUB_REPO} from "./engine/install";
 import {loadEngineManifest} from "./engine/manifest";
-import {beginInstall, comfyFolders, FOLDER_FALLBACK, sources, type InstallItem} from "./model-install";
+import {REMOVED_WORKER} from "./install-queue";
+import {beginInstall, comfyFolders, FOLDER_FALLBACK, installOrWait, settleInstalls, sources, type InstallItem} from "./model-install";
 import {templateModelLinks} from "./model-trial-sources";
 import {isHuggingFaceUrl} from "./template-models";
 
@@ -184,6 +185,13 @@ const readSetup = (value: unknown): SetupFile => {
 };
 const appVersion = () => { try { return (JSON.parse(readFileSync(path.resolve("package.json"), "utf8")) as {version?: string}).version; } catch { return undefined; } };
 
+/** Another download may have brought what this file's failed or stopped entry missed: with nothing left to fetch or
+    to add by hand, the entry leaves. A restart still to do stays. */
+function settleSetup(plan: SetupPlan, workerId: string) {
+  if (plan.items.length || plan.yours.length || plan.refused.length) return;
+  settleInstalls(entry => entry.capabilityId === "setup" && entry.workerId === workerId && entry.title === `setup “${plan.name}”` && entry.state !== "restart");
+}
+
 export async function setupFileRoutes(app: FastifyInstance, pool: Pool, config: ServerConfig) {
   const base = "/api/v1/workspaces/:workspaceId/setup";
   /** The app on this computer, for a ComfyUI on this computer: the files and add-on folders are read from disk. */
@@ -191,9 +199,13 @@ export async function setupFileRoutes(app: FastifyInstance, pool: Pool, config: 
     const {workspaceId} = params.parse(request.params);
     await member(pool, request, workspaceId, role);
     if (!config.localSingleUser || !LOOPBACK_IPS.has(request.ip)) throw new HttpError(403, "Setup files work in the app on your own computer.");
-    const worker = (await pool.query("SELECT id,name,origin,api_prefix,kind FROM workers WHERE workspace_id=$1 AND id=$2", [workspaceId, workerId])).rows[0] as LocalWorker & {kind: string} | undefined;
-    if (!worker || worker.kind === "cloud" || !["127.0.0.1", "localhost", "[::1]"].includes(new URL(worker.origin).hostname)) throw new HttpError(400, "Setup files work with a ComfyUI on this computer.");
+    const worker = await findWorker(workspaceId, workerId);
+    if (!worker) throw new HttpError(400, "Setup files work with a ComfyUI on this computer.");
     return worker;
+  }
+  async function findWorker(workspaceId: string, workerId: string) {
+    const worker = (await pool.query("SELECT id,name,origin,api_prefix,kind FROM workers WHERE workspace_id=$1 AND id=$2", [workspaceId, workerId])).rows[0] as LocalWorker & {kind: string} | undefined;
+    return worker && worker.kind !== "cloud" && ["127.0.0.1", "localhost", "[::1]"].includes(new URL(worker.origin).hostname) ? worker : undefined;
   }
 
   app.get(`${base}/export`, async request => {
@@ -206,6 +218,7 @@ export async function setupFileRoutes(app: FastifyInstance, pool: Pool, config: 
     const input = withSetup.parse(request.body);
     const worker = await localWorker(request, input.workerId, "viewer");
     const {items, ...plan} = await planSetup(readSetup(input.setup), worker.origin);
+    settleSetup({...plan, items}, worker.id);
     return {...plan, terms: termsOf(items.map(item => item.name))};
   });
 
@@ -213,7 +226,17 @@ export async function setupFileRoutes(app: FastifyInstance, pool: Pool, config: 
     const input = withSetup.parse(request.body);
     const worker = await localWorker(request, input.workerId, "admin");
     const plan = await planSetup(readSetup(input.setup), worker.origin);
-    if (!plan.items.length) throw new HttpError(409, plan.yours.length || plan.refused.length ? "Nothing in this setup can be installed by itself; the list says what is left." : "Everything in this setup is already here.");
-    return beginInstall({capabilityId: "setup", workerId: worker.id, title: `setup “${plan.name}”`, origin: worker.origin, items: plan.items});
+    if (!plan.items.length) {
+      const left = plan.yours.length || plan.refused.length;
+      settleSetup(plan, worker.id);
+      throw new HttpError(409, left ? "Nothing in this setup can be installed by itself; the list says what is left." : "Everything in this setup is already here.");
+    }
+    const asked = {capabilityId: "setup", workerId: worker.id, title: `setup “${plan.name}”`};
+    return installOrWait({...asked, items: plan.items}, turn => beginInstall({...asked, origin: worker.origin, items: plan.items, turn}), async turn => {
+      const now = await findWorker(params.parse(request.params).workspaceId, worker.id);
+      if (!now) throw new Error(REMOVED_WORKER);
+      const fresh = await planSetup(readSetup(input.setup), now.origin);
+      return fresh.items.length ? beginInstall({...asked, origin: now.origin, items: fresh.items, turn}) : undefined;
+    });
   });
 }

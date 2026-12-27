@@ -45,8 +45,8 @@ export function BlogPage({topic, list, setList}: {topic?: TopicId; list: BlogLis
     return (!topic || entry.topic === topic) && terms.every(term => words.includes(term));
   });
   const lead = NEWEST[0];
-  return <SiteSection page title={chosen ? chosen.title : "Blog"}
-    text={chosen ? chosen.text : "Guides to the studio, stories about how our own films were made, and what is new in CreativeField."}
+  return <SiteSection page title={chosen ? chosen.title : "Guides and stories from the studio."}
+    text={chosen ? chosen.text : "Short guides, how our own films were made, and what is new in CreativeField."}
     action={<SearchField label="Search the blog" value={query} onChange={search} placeholder="Search articles"/>}>
     <SiteTopics current={topic ?? "all"}><SegmentedTabs quiet large label="Topics" value={topic ?? "all"} items={TABS}
       onChange={id => { location.hash = id === "all" ? BLOG_HASH : topicHref(id as TopicId); }}/></SiteTopics>

@@ -80,6 +80,8 @@ export type NavigationInput={
   workspaceCount?:number;
   workspaceAdmin?:boolean;
   localSingleUser?:boolean;
+  /** A phone that only looks at the computer from afar: no Quit there, it would close the app on the computer. */
+  remoteDevice?:boolean;
   /** Hosted: the visitor has a real account, so the menu has Sign out and Comfy is a later step. */
   hostedAccount?:boolean;
   access?:"ready"|"offline"|"reconnect";
@@ -102,8 +104,21 @@ export type NavigationInput={
   developerMode?:boolean;
 };
 
+/** A second ComfyUI on this computer is saved as "This computer, port 8309". Outside Developer Mode it is "This computer 2". */
+export function shownWorkers<T extends {name:string}>(workers:T[],developerMode:boolean):T[]{
+  if(developerMode)return workers;
+  const taken=new Map<string,number>();
+  return workers.map(worker=>{
+    const name=worker.name.replace(/, port \d+$/,""),seen=taken.get(name)??0;
+    taken.set(name,seen+1);
+    return name===worker.name&&!seen?worker:{...worker,name:seen?`${name} ${seen+1}`:name};
+  });
+}
+
 type RunChoice={target:RunTarget;action:"select"|"sign-in"|"setup"|"consent"|"plan-required"};
 const runTargetLabels:Record<RunTarget,string>={local:"This computer",cloud:"Comfy Cloud",router:"Comfy Router",chatgpt:"ChatGPT"};
+/** The places of the top bar (the bottom bar on a phone), in order. */
+export type PlaceId="home"|"image"|"video"|"audio"|"canvas"|"library";
 type NamedScreen="make"|"projects"|"catalogue"|"audio";
 export type LibraryScreen={kind:"library";tab:"assets"}|{kind:"library";tab:"runs";linkedRunId?:string};
 type NodeEntry={kind:"feature"|"run";id:string};
@@ -355,7 +370,7 @@ function resolveMenu(input:NavigationInput,models:Models,router:RouterAvailabili
     kind:"menu",items:["profile",...manage,...help,...(signedIn?["sign-out-comfy"] as const:["connect-comfy"] as const),"sign-out"],showKeyPrivacy:signedIn,
   }:input.audience==="guest"?{kind:"sign-in"}:{
     kind:"menu",
-    items:[...manage,...help,"settings",...(signedIn?["sign-out-comfy"] as const:input.localSingleUser?[]:["sign-out"] as const),...(input.localSingleUser?["quit"] as const:[])],
+    items:[...manage,...help,"settings",...(signedIn?["sign-out-comfy"] as const:input.localSingleUser?[]:["sign-out"] as const),...(input.localSingleUser&&!input.remoteDevice?["quit"] as const:[])],
     showKeyPrivacy:signedIn,
   };
   const workerSetup=!hosted&&!!input.workspaceAdmin;
@@ -662,7 +677,12 @@ export function resolveScreen(input:NavigationInput){
   /* The chat and the canvas bring their own scope and input: the top bar keeps only brand, Jobs and the account. */
   const resolvedScreen=screen(),layout:"studio"|"simple"|"canvas"=resolvedScreen.kind==="chat"?"simple":resolvedScreen.kind==="canvas"?"canvas":"studio";
   if(layout!=="studio")menu.topBar={...menu.topBar,addProject:false};
-  return {requestedHash,redirect,section,layout,screen:resolvedScreen,tabs:tabs(),menu,topBarHref,runTargets,runPicker,overlay,catalogueManifests,makeRealEntry,imageWorkflow,videoTabs,projectTabs,finishPacks,
+  /* The chat keeps Home and Library; Canvas is this computer's (rule 81). A screen lights the place whose menu holds it. */
+  const places:PlaceId[]=layout==="simple"?["home","library"]:["home","image","video",...(hosted?[]:["audio" as const,"canvas" as const]),"library"];
+  const activePlace:PlaceId|null=overlay.open||layout==="simple"?null:layout==="canvas"?"canvas":
+    ["image","imageedit","remix","marketing","characters","influencer","3d"].includes(section)?"image":
+    ["video","openjutsu","motion","block"].includes(section)?"video":section==="audio"?(hosted?"video":"audio"):section==="library"?"library":"home";
+  return {requestedHash,redirect,section,layout,places,activePlace,screen:resolvedScreen,tabs:tabs(),menu,topBarHref,runTargets,runPicker,overlay,catalogueManifests,makeRealEntry,imageWorkflow,videoTabs,projectTabs,finishPacks,
     imageTabs:section==="image"&&imageWorkspace?.active?{...imageWorkspace,active:imageWorkspace.active}:null,
     access:input.access??"ready"};
 }

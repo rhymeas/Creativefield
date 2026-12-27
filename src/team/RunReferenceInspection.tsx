@@ -1,5 +1,7 @@
 import {useEffect,useRef,useState} from "react";
-import {Block,Button,Dialog,FrameStrip,Meta,Notice,ResultGrid,ResultTile,ShimmerText} from "../ds";
+import {Block,Button,Dialog,FrameStrip,Meta,ResultGrid,ResultTile,ShimmerText} from "../ds";
+import {ProblemCard} from "../ds/problem-card";
+import {plainProblem} from "./problems";
 import {assetUrl,workspacePath,type Call,type Run} from "./api";
 import type {ApiGraph} from "../workflow/build";
 import {downloadJson} from "./TeamLibrary";
@@ -41,7 +43,7 @@ export function RunReferenceInspection({workspace,run,call}:{workspace:string;ru
         {!captured.length&&<Meta>Prepared reference images and identity masks were not saved with this run. The images above are the original uploads.</Meta>}
         {busy&&<ShimmerText>Reading saved preparation…</ShimmerText>}
         {inspection&&<Meta>Export saves the reference images and masks from this run’s first window when queued in ComfyUI. Tracking uses the GPU; video generation and upscaling are excluded. Exporting alone starts no job.</Meta>}
-        {error&&<Notice priority={30} inline title="Inspection export unavailable">{error}</Notice>}
+        {error&&<ProblemCard title="The references were not read" text={plainProblem(error).text} details={error} action={{label:"Try again",onClick:()=>show()}}/>}
       </Block>
     </Dialog>
   </>;

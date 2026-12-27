@@ -20,7 +20,7 @@ const REELS = {
 
 /** The placeholder clips that take turns behind heroes (Midjourney set). */
 /* The hero rotation is the Creative Field loops of the All tools tiles (CONVE-1747); the earlier reels are gone from it. */
-export const POOL_VIDEOS = ["video", "film", "effect-clips", "swap-person", "ad", "block", "talk", "keyframes", "filmstudio", "model3d"].map((id) => `/examples/tiles/${id}.mp4`);
+export const POOL_VIDEOS = ["coast", "film", "effect-clips", "swap-person", "ad", "block", "talk", "keyframes", "filmstudio", "model3d"].map((id) => `/examples/tiles/${id}.mp4`);
 export const poolPoster = (video: string) => video.replace(/\.mp4$/, ".webp");
 
 /** Newest finished video examples appear first in the shared feed and Library. */
@@ -47,7 +47,7 @@ export const LOW_PRIORITY_EXAMPLES:readonly string[] = [
     Midjourney loops, then the early test clips. Available in the Library and media picker. */
 export const LIBRARY_EXAMPLE_VIDEOS = [...FEATURED_VIDEO_EXAMPLES,...SQUAREHEAD_EXAMPLE_VIDEOS,...OPENJUTSU_SHOWCASE.map(item=>item.result),
   ...["reshoot","effects-lab","copy-moves","film-studio","block-shot","swap-thing","new-look","video-studio","ad-studio"].map(name=>`/examples/promo/${name}.mp4`),
-  ...POOL_VIDEOS,...["upscale","edit","picture","character","angles","relight"].map(id=>`/examples/tiles/menu-${id}.mp4`),"/examples/tiles/block-grey.mp4","/examples/tiles/replace-source.mp4",...Array.from({ length: 8 }, (_, i) => `/reels/mj-0${i}.mp4`),...LOW_PRIORITY_EXAMPLES];
+  ...POOL_VIDEOS,...["upscale","edit","picture","character","angles","relight"].map(id=>`/examples/tiles/menu-${id}.mp4`),"/examples/tiles/block-grey.mp4",/* no hero shows it any more; it stays an example */"/examples/tiles/video.mp4","/examples/tiles/replace-source.mp4",...Array.from({ length: 8 }, (_, i) => `/reels/mj-0${i}.mp4`),...LOW_PRIORITY_EXAMPLES];
 
 /** These clips illustrate each area; they are not claims that the named workflow made the clip. */
 export function promoReelForCapability(ids?:string|string[]){
@@ -98,7 +98,7 @@ const CARD_LOOPS:[RegExp,string][]=[
   [/3d|mesh|hunyuan3d|trellis/i,"model3d"],
   [/ad.studio|marketing|product/i,"ad"],
   [/t2i|text.to.image|picture|image/i,"menu-picture"],
-  [/t2v|i2v|text.to.video|image.to.video|video|motion|animate/i,"video"],
+  [/t2v|i2v|text.to.video|image.to.video|video|motion|animate/i,"coast"],
 ];
 export function cardLoop(...hints:(string|undefined)[]):string|undefined{
   const key=hints.filter(Boolean).join(" ");

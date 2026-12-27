@@ -14,6 +14,7 @@ import type {CapabilityBundle, WorkerInventory} from "../src/capabilities/types"
 import {capabilityReadiness} from "../src/capabilities/readiness";
 import path from "node:path";
 import {fileState} from "./model-files";
+import {inTurn} from "./install-queue";
 import {beginInstall, comfyFolders, installJob, installPlan, LOOPBACK_HOSTS, type InstallItem, type InstallJob} from "./model-install";
 import {probeWorker} from "./workers";
 
@@ -56,15 +57,27 @@ export async function topUpOptionalFiles(input: {pool: Pool; catalogue: Capabili
     if (!await parts.answers(worker.origin)) continue;
     for (const bundle of catalogue) {
       /* Read again before each tool: the previous download may have brought files this one shares. */
-      const plan = optionalTopUp(bundle, await parts.probe(pool, catalogue, worker), input.platform);
-      if (!plan) continue;
-      const items: InstallItem[] = [];
-      for (const item of plan.items) if (!await parts.onDisk(worker.origin, item)) items.push(item);
+      const lacking = async () => {
+        const plan = optionalTopUp(bundle, await parts.probe(pool, catalogue, worker), input.platform);
+        const found: InstallItem[] = [];
+        for (const item of plan?.items ?? []) if (!await parts.onDisk(worker.origin, item)) found.push(item);
+        return found;
+      };
+      let items = await lacking();
       if (!items.length) continue;
+      const asked = {capabilityId: bundle.manifest.id, workerId: worker.id, title: bundle.manifest.title};
+      let job: InstallJob | undefined, removed = false;
+      try {
+        job = await inTurn({...asked, items}, async turn => {
+          removed = !(await pool.query("SELECT id FROM workers WHERE id=$1", [worker.id])).rows.length;
+          if (removed) return undefined;
+          items = await lacking();
+          return items.length ? parts.begin({...asked, origin: worker.origin, items, turn}) : undefined;
+        });
+      } catch (error) { log(`== optional files for ${bundle.manifest.id} wait: ${(error as Error).message}`); return started; }
+      if (removed) { log(`== optional files: ${worker.origin} was removed, nothing is downloaded for it`); break; }
+      if (!job) continue;
       const bytes = items.reduce((sum, item) => sum + item.bytes, 0);
-      let job: InstallJob;
-      try { job = await parts.begin({capabilityId: bundle.manifest.id, workerId: worker.id, title: bundle.manifest.title, origin: worker.origin, items}); }
-      catch (error) { log(`== optional files for ${bundle.manifest.id} wait: ${(error as Error).message}`); return started; }
       started++;
       log(`== optional files for ${bundle.manifest.id}: ${(bytes / 1e9).toFixed(2)} GB (${items.map(item => item.name).join(", ")})`);
       while (parts.job() === job && (job.state === "installing" || job.state === "restarting")) await parts.pause(JOB_POLL_MS);

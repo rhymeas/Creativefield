@@ -20,7 +20,7 @@ const execute=promisify(execFile);
 const PREPARE_TIMEOUT_MS=5*60*1000;
 const PROBE_MAX_BYTES=8*1024*1024,ENCODE_MAX_OUTPUT_BYTES=2*1024*1024;
 /** A clean copy made by an older region finder or without the overlay step is made again instead of reused. */
-const CLEAN_REGION_VERSION=5;
+const CLEAN_REGION_VERSION=6;
 const assetColumns="id,project_id,name,media_type,content_type,sha256,bytes,parent_id,created_at,metadata";
 
 export type VideoAssetRow={id:string;project_id:string;name:string;media_type:string;content_type:string;sha256:string;bytes:string|number;parent_id:string|null;created_at:Date|string;metadata:Record<string,unknown>};
@@ -243,8 +243,8 @@ async function prepareVideoAsset(db:PrepareDb,store:DiskStore,workspaceId:string
       // Partial windows remain in the bounded overlay cache for an explicit later retry.
       if(overlay&&(overlay.state==="unavailable"||overlay.state==="incomplete")){
         throw new HttpError(422,overlay.state==="incomplete"
-          ?"Overlay removal is incomplete. The video has not been submitted. Try again to continue cleaning the remaining sections."
-          :"Overlay removal is unavailable. The video has not been submitted. Check that the local video worker is ready.");
+          ?"Overlay removal is incomplete: not all of the text or buttons on this clip are painted out yet, so it was not sent. Try again to do the rest."
+          :"Overlay removal is unavailable: this clip has text or buttons on the picture that could not be painted out, so it was not sent. Start the video engine on this computer, or use a shorter clip.");
       }
       const delivered=overlay?.file??target,finalFacts=overlay?.facts??facts;
       const encoded=await fileSha256AndBytes(delivered).catch(()=>{throw new HttpError(422,"This clip could not be made ready.");});

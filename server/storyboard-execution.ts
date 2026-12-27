@@ -8,7 +8,7 @@ import {transaction} from "./db";
 import {hashToken,newId} from "./crypto";
 import type {DiskStore} from "./storage";
 import {assemblySchema,assembleVideo,assemblyReadiness,AssemblyError,type AssemblySettings} from "./assembly";
-import {canonical,prepareInvocation,enqueuePreparedRun,cancelRun,scalarControls,type PreparedRun} from "./run-submission";
+import {canonical,consentSchema,prepareInvocation,enqueuePreparedRun,cancelRun,scalarControls,type PreparedRun} from "./run-submission";
 import {storyboardStillRoutes,approvedStoryboardStill} from "./storyboard-stills";
 import {storyboardTiming} from "./storyboard-timing";
 import {filmName} from "../src/team/media-names";
@@ -17,7 +17,8 @@ import {modelPromptReferences,usesH3Prompt} from "../src/team/prompt-reference";
 import {ROUTER_MODELS} from "../src/capabilities/router-models";
 import {enqueueDirect} from "./providers/submission";
 import type {DirectRegistry} from "./providers/registry";
-import {openRouterKey} from "./cloud-keys";
+import {SERVER_KEY_OWNER,keyCheckOf,openRouterKey,stillAccepted,takeKeyOwner} from "./cloud-keys";
+import {CLOUD_SIGN_IN_GAVE_UP} from "./cloud-key-wait";
 
 export const generationSchema=z.object({capabilityId:z.string().max(120),version:z.string().max(40),routeId:z.enum(["local","router"]),controls:scalarControls.default({})}).strict();
 /** A shot that runs on Comfy Router: the admission body for the direct route, kept until its turn. */
@@ -57,7 +58,7 @@ export class StoryboardService{
     const ready=await transaction(this.pool,async client=>{
       const r=(await client.query("SELECT * FROM storyboard_renders WHERE id=$1 FOR UPDATE",[id])).rows[0];
       if(!r||!active.includes(r.state))return null;
-      const shots=(await client.query("SELECT s.*,r.state AS child_state,r.output_ids FROM storyboard_render_shots s LEFT JOIN runs r ON r.workspace_id=s.workspace_id AND r.id=s.child_run_id WHERE s.workspace_id=$1 AND s.render_id=$2 ORDER BY ordinal",[r.workspace_id,r.id])).rows;
+      const shots=(await client.query("SELECT s.*,r.state AS child_state,r.error AS child_error,r.output_ids FROM storyboard_render_shots s LEFT JOIN runs r ON r.workspace_id=s.workspace_id AND r.id=s.child_run_id WHERE s.workspace_id=$1 AND s.render_id=$2 ORDER BY ordinal",[r.workspace_id,r.id])).rows;
       if(r.state==="cancel_requested"){
         for(const s of shots)if(childActive.includes(s.child_state))await cancelRun(client,r.workspace_id,s.child_run_id);
         if(!shots.some(s=>childActive.includes(s.child_state)))await setState(client,r,"canceled");
@@ -71,13 +72,13 @@ export class StoryboardService{
             /* A Router shot goes through the same admission as a cloud render from a panel. */
             if(!this.registry)throw new Error("Cloud shots need the provider registry");
             const body={...prepared.body,idempotencyKey:key} as any;
-            child=await enqueueDirect(client,this.catalogue,this.registry,r.workspace_id,r.created_by,body,hashToken(canonical(body)),k=>this.store.file(r.workspace_id,k),true);
-          }else child=await enqueuePreparedRun(client,r.workspace_id,r.created_by,prepared,key,hashToken(canonical(prepared)),{scene:1,shot:s.ordinal+1});
+            child=await enqueueDirect(client,this.catalogue,this.registry,r.workspace_id,r.created_by,body,hashToken(canonical(body)),k=>this.store.file(r.workspace_id,k),r.cloud_key_owner);
+          }else child=await enqueuePreparedRun(client,r.workspace_id,r.created_by,prepared,key,hashToken(canonical(prepared)),{scene:1,shot:s.ordinal+1},r.cloud_key_owner);
           await client.query("UPDATE storyboard_render_shots SET child_run_id=$1 WHERE workspace_id=$2 AND render_id=$3 AND ordinal=$4",[child.id,r.workspace_id,r.id,s.ordinal]);
           await setState(client,r,"generating");return null;
         }
         if(childActive.includes(s.child_state))return null;
-        if(s.child_state!=="succeeded"){await setState(client,r,"failed",`Shot ${s.ordinal+1} ${s.child_state??"is unavailable"}; later shots were not submitted`);return null;}
+        if(s.child_state!=="succeeded"){await setState(client,r,"failed",s.child_error===CLOUD_SIGN_IN_GAVE_UP?CLOUD_SIGN_IN_GAVE_UP:`Shot ${s.ordinal+1} ${s.child_state??"is unavailable"}; later shots were not submitted`);return null;}
         if(!s.output_asset_id){
           const output=s.output_ids?.[0];
           if(!output||!(await client.query("SELECT id FROM assets WHERE workspace_id=$1 AND id=$2 AND media_type='video'",[r.workspace_id,output])).rowCount){await setState(client,r,"failed",`Shot ${s.ordinal+1} has no verified video artifact`);return null;}
@@ -122,7 +123,7 @@ export async function storyboardExecutionRoutes(app:FastifyInstance,pool:Pool,st
   app.get(`${base}/storyboard-requirements`,async request=>{const {workspaceId}=ws.parse(request.params);await member(pool,request,workspaceId);return assemblyReadiness();});
   app.post(`${base}/storyboards/:id/renders`,async request=>{
     const {workspaceId,id}=item.parse(request.params),user=await member(pool,request,workspaceId,"creator");
-    const body=z.object({revision:z.number().int().positive(),workerId:z.uuid().optional(),idempotencyKey:z.string().min(8).max(128),assembly:assemblySchema,approvedStillTakes:z.record(z.uuid(),z.uuid()).optional()}).strict().parse(request.body);
+    const body=z.object({revision:z.number().int().positive(),workerId:z.uuid().optional(),idempotencyKey:z.string().min(8).max(128),assembly:assemblySchema,approvedStillTakes:z.record(z.uuid(),z.uuid()).optional(),consent:consentSchema.pick({cloudCredits:true}).optional()}).strict().parse(request.body);
     const hash=hashToken(canonical({storyboardId:id,...body}));
     return transaction(pool,async client=>{
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[`storyboard-request:${workspaceId}/${body.idempotencyKey}`]);
@@ -137,6 +138,7 @@ export async function storyboardExecutionRoutes(app:FastifyInstance,pool:Pool,st
       if(body.assembly.keyframeBoundaries&&(shots.length>3||body.assembly.transition?.kind==='crossfade'||body.approvedStillTakes))throw new HttpError(422,'Keyframe animation needs up to three linked segments without a cross-fade or approved-still override.');
       if(body.approvedStillTakes&&(Object.keys(body.approvedStillTakes).length!==shots.length||shots.some(s=>!body.approvedStillTakes![s.plan_key])))throw new HttpError(422,"Approve one current still for every shot before animating");
       const prepared:any[]=[];let previousEnd:string|undefined;
+      let keyOwner:string|null|undefined; // the browser key this film is accepted on, taken where it is checked
       for(const shot of shots){
         const selected=generationSchema.safeParse(shot.settings.generation);
         if(!selected.success)throw new HttpError(422,`Shot ${shot.ordinal+1} needs an explicit local generation workflow`);
@@ -145,7 +147,8 @@ export async function storyboardExecutionRoutes(app:FastifyInstance,pool:Pool,st
           const model=storyboardRouterModels().find(m=>m.id===selected.data.capabilityId);
           if(!model)throw new HttpError(422,`Shot ${shot.ordinal+1} needs a Comfy Router video model`);
           if(body.approvedStillTakes||body.assembly.keyframeBoundaries)throw new HttpError(422,"Approved stills and keyframe links run on this computer only");
-          if(!openRouterKey(workspaceId)&&!(await client.query("SELECT id FROM provider_connections WHERE workspace_id=$1 AND provider_id=$2",[workspaceId,"comfy-router"])).rowCount)throw new HttpError(422,"Sign in with your Comfy key to render cloud shots");
+          if(!openRouterKey(workspaceId,user.id)&&!(await client.query("SELECT id FROM provider_connections WHERE workspace_id=$1 AND provider_id=$2",[workspaceId,"comfy-router"])).rowCount)throw new HttpError(422,"Sign in with your Comfy key to render cloud shots");
+          if(openRouterKey(workspaceId,user.id))keyOwner??=takeKeyOwner(workspaceId,user.id);
           const duration=model.controls.find(c=>c.id==="duration"),min=duration?.min??1,max=duration?.max??30;
           const seconds=Number(shot.duration_seconds);
           if(!Number.isFinite(seconds)||seconds<min||seconds>max)throw new HttpError(422,`Shot ${shot.ordinal+1} must be between ${min} and ${max} seconds on ${model.title}`);
@@ -153,7 +156,7 @@ export async function storyboardExecutionRoutes(app:FastifyInstance,pool:Pool,st
           const inputs=Object.fromEntries(assets.filter(a=>model.inputs.some(p=>p.id===a.role)).map(a=>[a.role,a.asset_id]));
           const controlSeconds=Math.min(max,Math.max(min,Math.round(seconds))),frames=Math.round(seconds*body.assembly.fps);
           const defaults=Object.fromEntries(model.controls.map(c=>[c.id,c.default]));
-          const runBody={projectId:board.project_id,capabilityId:model.id,version:"1.0.0",routeId:"router",inputs,controls:{...defaults,...Object.fromEntries(Object.entries(selected.data.controls).filter(([k])=>k!=="prompt"&&k!=="duration"&&model.controls.some(c=>c.id===k))),prompt:shot.prompt,duration:controlSeconds},audioPolicy:"mute",consent:{cloudCredits:true}};
+          const runBody={projectId:board.project_id,capabilityId:model.id,version:"1.0.0",routeId:"router",inputs,controls:{...defaults,...Object.fromEntries(Object.entries(selected.data.controls).filter(([k])=>k!=="prompt"&&k!=="duration"&&model.controls.some(c=>c.id===k))),prompt:shot.prompt,duration:controlSeconds},audioPolicy:"mute",consent:body.consent};
           prepared.push({run:{direct:true,body:runBody} as any,snapshot:{sourceShotId:shot.id,planKey:shot.plan_key,prompt:shot.prompt,durationSeconds:seconds,frames,effectiveDurationSeconds:frames/body.assembly.fps,controlSeconds,assets,settings:shot.settings}});
           continue;
         }
@@ -190,10 +193,14 @@ export async function storyboardExecutionRoutes(app:FastifyInstance,pool:Pool,st
         const imageCount=b.manifest.inputs.filter(p=>p.type==="image"&&(inputs[p.id]||elementInputs[p.id])).length;
         const modelPrompt=modelPromptReferences(shot.prompt,usesH3Prompt(b.manifest)?"h3":"plain",imageCount);
         const run=await prepareInvocation(client,catalogue,workspaceId,{projectId:board.project_id,workerId:body.workerId!,idempotencyKey:body.idempotencyKey,capabilityId:g.capabilityId,version:g.version,routeId:g.routeId,inputs,elementInputs,controls:{...g.controls,prompt:modelPrompt,length:timing.controlSeconds},audioPolicy:shot.settings.audioPolicy??"mute"});
+        const checked=keyCheckOf(run);if(checked)keyOwner??=checked(user.id);
         prepared.push({run,snapshot:{sourceShotId:shot.id,planKey:shot.plan_key,...(approval?{approvedStill:approval}:{}),prompt:shot.prompt,durationSeconds:Number(shot.duration_seconds),...timing,assets,settings:shot.settings}});
       }
+      /* Cloud shots cost: only the person's own yes sends them. Asked last and counted, so nothing that would be refused is asked for. */
+      const paid=prepared.filter(p=>p.run.direct).length;
+      if(paid&&body.consent?.cloudCredits!==true)throw new HttpError(428,`This renders ${paid} ${paid===1?"shot":"shots"} on Comfy Router: it sends the prompts and pictures there and spends your Comfy workspace credits. The cost estimate is unavailable.`);
       const renderId=newId();
-      const result=(await client.query(`INSERT INTO storyboard_renders(id,workspace_id,project_id,storyboard_id,revision,worker_id,created_by,idempotency_key,request_hash,assembly,state) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending') RETURNING ${columns}`,[renderId,workspaceId,board.project_id,id,body.revision,body.workerId??null,user.id,body.idempotencyKey,hash,JSON.stringify(body.assembly)])).rows[0];
+      const result=(await client.query(`INSERT INTO storyboard_renders(id,workspace_id,project_id,storyboard_id,revision,worker_id,created_by,idempotency_key,request_hash,assembly,state,cloud_key_owner) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending',$11) RETURNING ${columns}`,[renderId,workspaceId,board.project_id,id,body.revision,body.workerId??null,user.id,body.idempotencyKey,hash,JSON.stringify(body.assembly),keyOwner===undefined?SERVER_KEY_OWNER:stillAccepted(workspaceId,user.id,keyOwner)])).rows[0];
       for(const [ordinal,p] of prepared.entries())await client.query("INSERT INTO storyboard_render_shots(workspace_id,render_id,ordinal,snapshot,prepared,workflow_revision_id) VALUES($1,$2,$3,$4,$5,$6)",[workspaceId,renderId,ordinal,JSON.stringify(p.snapshot),JSON.stringify(p.run),(p.run as any).revisionId??null]);
       await client.query("INSERT INTO storyboard_render_events(workspace_id,render_id,state) VALUES($1,$2,'pending')",[workspaceId,renderId]);return result;
     });

@@ -1,3 +1,4 @@
+import { causeOf } from "../ds/problems";
 import type { Readiness, Requirement } from "../capabilities/types";
 import type { Worker } from "./api";
 
@@ -38,6 +39,28 @@ const FIX_LABELS: Record<FixKind, string> = {
 };
 export const fixFor = (kind: FixKind): ProblemFix => ({ kind, label: FIX_LABELS[kind] });
 
+/* A file's full path on the ComfyUI or app computer: a Windows drive or share, or a Unix system folder. A folder name
+   may hold up to two more capitalised words ("Program Files (x86)"), so the words after a path are never taken for part of it. */
+const FOLDER = String.raw`[^\\/:*?"'<>|\s]+(?: [A-Z0-9(][^\\/:*?"'<>|\s]*){0,2}[\\/]+`;
+/* A person's own folders may be named in any words ("jane doe\my models"): between backslashes, and right after the
+   user folder, every folder is cut. A word ending a file name or a sentence is never taken for part of a name. */
+const WORD = String.raw`[^\\/:*?"'<>|\s]+`;
+const SPACED = String.raw`(?:(?![^\\/\s]*(?:\.\w{1,5}|[,;.]) )${WORD} ){0,4}${WORD}`;
+const USER = String.raw`(?:(?<=[\\/](?:Users|home)[\\/]+)(?:${SPACED}[\\/]+){1,2}|(?<=[\\/](?:Users|home)[\\/]+)${WORD}(?: [a-z]+)?(?=$|["',;:\n)]))?`;
+const PATH = String.raw`(?:\b[A-Za-z]:[\\/]+|\\\\|(?<![\w.:/])/(?:home|Users|mnt|media|opt|var|tmp|srv|root|usr|data|workspace|app)/)(?:(?:Users|home)[\\/]+)?${USER}(?:${FOLDER}|${SPACED}\\+)*`;
+/* What looks like a key or a token: a named value, a sign-in header, a password in an address, the known key shapes,
+   and any long run of letters and digits. */
+const SECRETS: [RegExp, string][] = [
+  [/\b(Bearer|Basic)\s+[\w.~+/=-]{6,}/gi, "$1 [hidden]"],
+  [/((?:api[_-]?key|access[_-]?key|secret|token|passw(?:or)?d|authorization|signature)["']?\s*[:=]\s*["']?)(?!(?:Bearer|Basic)\b|\[hidden\])[^\s"',;&}\]]+/gi, "$1[hidden]"],
+  [/(:\/\/)[^\s/@]+:[^\s/@]+@/g, "$1[hidden]@"],
+  [/\b(?:sk-|sk_|hf_|rpa_|gh[pousr]_|github_pat_|xox[abprs]-|AIza|comfyui-)[\w-]{8,}|\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, "[hidden]"],
+  [/\b(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{32,}\b(?!\.[A-Za-z])/g, "[hidden]"],
+];
+const hideSecrets = (text: string) => SECRETS.reduce((said, [found, shown]) => said.replace(found, shown), text);
+/** The same text with every full path cut to its file name and every key hidden: what "Details" shows. */
+export const shortPaths = (text: string) => hideSecrets(text.replace(new RegExp(PATH, "g"), ""));
+
 /** A code, a file position, a stack frame or a runtime error name: never something to show in a sentence. */
 export function looksTechnical(text: string): boolean {
   return /(?:^|[\s(])[a-z_]+\/[a-z_]+:[a-z_]+/i.test(text)
@@ -47,7 +70,9 @@ export function looksTechnical(text: string): boolean {
     || /Request failed \(\d{3}\)/.test(text)
     || /(?:^|\s)at\s+\S+\s+\([^)]*:\d+:\d+\)/.test(text)
     || /(?:^|\s)at\s+\S+:\d+:\d+/.test(text)
-    || /\bstack\b/i.test(text);
+    || /\bstack\b/i.test(text)
+    || /\bWorker failed\b|\bWorker:|\bSDK\b|\bCUDA\b/.test(text)
+    || new RegExp(PATH).test(text);
 }
 
 type LibraryCode = "request_failed" | "invalid_response";
@@ -102,18 +127,36 @@ export function plainAlready(text: string): boolean {
  * unknown message keeps its own text for support and offers "Try again".
  */
 export function plainProblem(raw: string, context: ProblemContext = {}): PlainProblem {
-  const text = (raw ?? "").trim();
-  const details = text || "No detail was reported.";
+  const text = hideSecrets((raw ?? "").trim());
+  const details = shortPaths(text) || "No detail was reported.";
   /* Words written for a person ("Choose a project with creator access to save a crop.") are not
      rewritten: the map exists for codes and runtime messages, not for our own sentences. */
   if (/^(?:The (?:run|job|test picture|render) was (?:stopped|cancell?ed)(?: by you)?|Cancell?ed(?: by (?:you|the user))?|Interrupted by (?:you|the user)|AbortError\b.*)\.?$/i.test(text)) {
     return { title: "Stopped", text: "You stopped this. Nothing is wrong.", fix: fixFor("retry"), calm: true };
   }
+  /* The app's own reason with the worker's words behind it ("... Worker: ..."): the reason is the sentence. */
+  const own = text.split(/\s+Worker:\s/);
+  if (own.length > 1 && plainAlready(own[0])) return { title: "", text: own[0], fix: fixFor("retry"), details };
   /* A worker's memory error reads like a sentence, so it is caught before plain sentences pass through. */
   if (/out of memory|OutOfMemoryError|Allocation on device/i.test(text) && (!plainAlready(text) || /CUDA|HIP|MPS|GiB|MiB|OutOfMemoryError/.test(text))) {
     return { title: "The graphics memory ran full", text: "This needs more graphics memory than is free. Choose a smaller size or a shorter clip, then try again.", fix: fixFor("retry"), details };
   }
+  /* The app's own two causes read like sentences or codes, so they are caught before plain sentences pass through. */
+  const cause = causeOf(text);
+  if (cause === "server") return { title: "CreativeField is not answering", text: "It reconnects by itself. Nothing was started twice.", fix: fixFor("retry"), details };
+  if (cause === "session") return { title: "You were signed out", text: "Sign in again to go on. Your words and pictures are kept.", fix: fixFor("retry"), details };
+  const gone = missingFile(text, details);
+  if (gone) return gone;
   if (plainAlready(text)) return { title: "", text, fix: fixFor("retry") };
+  if (/outcome is being reconciled|unknown SDK submission|SDK submission (?:has no external job id|could not be confirmed)/i.test(text)) {
+    return { title: "Comfy Cloud did not confirm this run", text: "Comfy Cloud did not confirm this run, so it may or may not have been rendered. It is not sent again by itself; try again if you still need it.", fix: fixFor("retry"), details };
+  }
+  if (/SDK proxy rejected/i.test(text)) {
+    return { title: "Comfy Cloud did not accept this run", text: "Comfy Cloud did not accept this run. Open its tool, check the files and settings, then run it again.", fix: fixFor("retry"), details };
+  }
+  if (/upload failed/i.test(text)) {
+    return { title: "A file did not arrive", text: "A start file could not be sent to the worker. Check that ComfyUI is running, then try again.", fix: fixFor("check-again"), details };
+  }
   if (/ComfyUI (?:was )?restart|restarted (?:during|while)|lost the job|stopped by a restart/i.test(text)) {
     return { title: "ComfyUI restarted during this run", text: "The run was lost when ComfyUI restarted. Your settings are kept, so try again.", fix: fixFor("retry"), details };
   }
@@ -138,6 +181,15 @@ export function plainProblem(raw: string, context: ProblemContext = {}): PlainPr
   if (/ENOSPC|no space left|disk (?:is )?full/i.test(text)) {
     return { title: "This computer is out of disk space", text: "Free some space on the drive that holds the models, then try again. Models shows how much room each drive has.", fix: fixFor("open-models"), details };
   }
+  if (/\bCUDA\b/.test(text)) {
+    return { title: "The graphics card reported an error", text: "The graphics card reported an error. Restart ComfyUI, then try again.", fix: fixFor("retry"), details };
+  }
+  if (/\bWorker failed\b|\bWorker:/.test(text)) {
+    return { title: "ComfyUI stopped during the run", text: "One step of the workflow failed. Try again; Details say which step it was.", fix: fixFor("retry"), details };
+  }
+  if (/\bSDK\b/.test(text)) {
+    return { title: "Comfy Cloud did not finish this run", text: "Comfy Cloud stopped before the result arrived. Try again.", fix: fixFor("retry"), details };
+  }
   if (/Workspace permission required|permission required|forbidden|^403\b/i.test(text)) {
     return { title: "This workspace doesn't allow that", text: "You can look, but not change this workspace. Try again after your access is updated.", fix: fixFor("retry"), details };
   }
@@ -145,16 +197,36 @@ export function plainProblem(raw: string, context: ProblemContext = {}): PlainPr
     return { title: "That is no longer here", text: "It was removed, or belongs to another project. Reload this screen to see what is left.", fix: fixFor("retry"), details };
   }
   if (/invalid request|^400\b|validation/i.test(text)) {
-    return { title: "The server refused this request", text: "Something in this request is not accepted. Check the fields on screen, then try again.", fix: fixFor("retry"), details };
+    return { title: "That was not accepted", text: "One of the settings does not fit. Check them, then try again.", fix: fixFor("retry"), details };
   }
-  if (/Team server unavailable|server unavailable|failed to fetch|fetch failed|networkerror|load failed/i.test(text)) {
-    return { title: "The server isn't reachable", text: "CreativeField couldn't reach its own server. Nothing was sent twice. Try again.", fix: fixFor("retry"), details };
+  if (/Team server unavailable|server unavailable|failed to fetch|fetch failed|networkerror|\bload failed/i.test(text)) {
+    return { title: "CreativeField is not answering", text: "It reconnects by itself. Nothing was started twice.", fix: fixFor("retry"), details };
   }
   const status = /Request failed \((\d{3})\)/.exec(text)?.[1];
   if (status) return Number(status) >= 500
-    ? { title: "The server had a problem", text: "It could not finish this request. Try again; if it keeps failing, the details help support.", fix: fixFor("retry"), details }
-    : { title: "The server refused this request", text: "Something in this request is not accepted. Try again, or change what you asked for.", fix: fixFor("retry"), details };
-  return { title: "Something went wrong", text: "This didn't work. Try again; Details has the technical text for support.", fix: fixFor("retry"), details };
+    ? { title: "CreativeField could not finish", text: "Something went wrong inside CreativeField. Try again.", fix: fixFor("retry"), details }
+    : { title: "That was not accepted", text: "One of the settings does not fit. Check them, then try again.", fix: fixFor("retry"), details };
+  return { title: "Something went wrong", text: "It stopped before it was done. Try again.", fix: fixFor("retry"), details };
+}
+
+/** A model or a start file that is not there: said by name, with what brings it back. */
+function missingFile(text: string, details: string): PlainProblem | undefined {
+  const lost = /ENOENT|FileNotFoundError|No such file or directory|Model in folder .+ not found|Value not in list/i.test(text);
+  const name = /([^\\/'"\s:]+\.(safetensors|ckpt|pt|pth|gguf|bin|onnx|png|jpe?g|webp|mp4|webm|wav|mp3|glb))\b/i.exec(text);
+  if (lost && name && /safetensors|ckpt|pth?$|gguf|bin|onnx/i.test(name[2])) {
+    return { title: "A model file is missing", text: `ComfyUI does not have the model file ${name[1]}. Open Models to install it, then try again.`, fix: fixFor("open-models"), details };
+  }
+  const input = /\b(source video|source clip|source image|reference image|input image|motion source video)\b.{0,20}(?:is unavailable|is no longer available)/i.exec(text)?.[1].toLowerCase()
+    ?? /Could not read ([a-z]+(?:_[a-z]+)*)/.exec(text)?.[1].replace(/_\d+$/, "").replace(/_/g, " ");
+  if (!input && !lost) return undefined;
+  const what = input ? `The ${input} it started from` : name ? `The file ${name[1]}` : "A file it needs";
+  return { title: "A file is missing", text: `${what} is no longer there. Add it again in its tool, then run it.`, fix: fixFor("retry"), details };
+}
+
+/** The server's own reason for a refused press: a message no rule knows is shown as it came, not as "it stopped". */
+export function reasonWords(raw: string): string {
+  const plain = plainProblem(raw);
+  return plain.title === "Something went wrong" && /^[A-Z]/.test(raw) && !looksTechnical(raw) ? raw.replace(/[.!]?$/, ".") : plain.text;
 }
 
 /** Readiness reasons are already sentences; a code that slips in is said in words instead. */

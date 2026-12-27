@@ -8,6 +8,8 @@
 //
 // States of one cut or edge: none -> applied {type, frames} (drop or click) -> resized (handle) -> none (x or "None").
 
+import * as problem from "./cf-problem.js";
+
 export const EFFECTS = [
   { id: "dissolve", name: "Cross dissolve", group: "Dissolve", frames: 12 },
   { id: "black", name: "Dip to black", group: "Dissolve", frames: 24 },
@@ -147,7 +149,7 @@ function tile(effect) {
   });
   button.addEventListener("click", () => {
     const spot = target(t().state.playhead);
-    if (!spot) return t().toast("Put a clip on the timeline first.", true);
+    if (!spot) return problem.needs("No clip for the effect", "Put a clip on the timeline first.");
     apply(spot, effect.id);
   });
   return button;

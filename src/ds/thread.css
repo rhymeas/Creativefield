@@ -80,7 +80,7 @@
 .ds-thread__start > .ds-hero .ds-hero__copy { align-items: center; margin-inline: auto; }
 
 /* Keep the project list scrollable above the conversation on a narrow screen. */
-@media (max-width: 900px) {
+@media (max-width: 900px), (max-height: 499px) and (pointer: coarse) {
   .ds-thread-layout:has(.ds-thread) { flex-direction: column; min-width: 0; }
   .ds-thread-layout:has(.ds-thread) .ds-thread-layout__side {
     width: auto;

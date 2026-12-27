@@ -7,10 +7,12 @@
 import {createContext,useCallback,useContext,useEffect,useLayoutEffect,useMemo,useRef,useState,type Dispatch,type MutableRefObject,type ReactNode,type RefObject,type SetStateAction} from "react";
 import {AlertCircle} from "lucide-react";
 import {Button} from "./components";
-import {arrangeProblems} from "./problems";
+import {arrangeProblems,type ProblemCause} from "./problems";
+
+export const InDialogContext = createContext(false);
 
 type Slot = HTMLElement | null;
-export const ProblemContext = createContext<{slot: Slot; setSlot: Dispatch<SetStateAction<Slot>>; /** Where the floating card is drawn. */ cardSlot?: Slot; /** Close the floating card. */ close?: () => void; setTray?: Dispatch<SetStateAction<number>>}>({slot: null, setSlot: () => {}});
+export const ProblemContext = createContext<{slot: Slot; setSlot: Dispatch<SetStateAction<Slot>>; /** Where the floating card is drawn. */ cardSlot?: Slot; /** Close the floating card. */ close?: () => void; setTray?: Dispatch<SetStateAction<number>>; /** The app-wide cause shown now, and whether a card was hidden behind it. */ cause?: ProblemCause; setCause?: (cause?: ProblemCause) => void; hidden?: MutableRefObject<boolean>}>({slot: null, setSlot: () => {}});
 
 type Keys = ReadonlySet<string>;
 /** What the card, the Jobs list and ProblemBar share. A muted ProblemScope does not replace it. */
@@ -32,14 +34,23 @@ export function ProblemHost({children, contained}: {children: ReactNode; /** The
   const [trayOpen, setTrayOpen] = useState(false);
   const [anchor, setAnchor] = useState<Slot>(null);
   const [waiting, setWaiting] = useState(0);
+  const [cause, setCause] = useState<ProblemCause>();
+  const hidden = useRef(false);
   const listed = useRef<string[]>([]);
   const openTray = useRef<(() => void) | null>(null);
   const close = useCallback(() => setClosed(old => new Set([...old, ...listed.current])), []);
   const reopen = useCallback(() => setClosed(new Set()), []);
   const dismiss = useCallback((keys: string[]) => setDismissed(new Set(keys)), []);
-  const api = useMemo(() => ({slot, setSlot, cardSlot, close, setTray}), [slot, cardSlot, close]);
+  const api = useMemo(() => ({slot, setSlot, cardSlot, close, setTray, cause, setCause, hidden}), [slot, cardSlot, close, cause]);
   const board = useMemo(() => ({closed, dismissed, close, reopen, dismiss, listed, trayOpen, setTrayOpen, anchor, setAnchor, openTray, waiting, setWaiting}), [closed, dismissed, close, reopen, dismiss, trayOpen, anchor, waiting]);
   return <BoardContext.Provider value={board}><ProblemContext.Provider value={api}>{children}<ProblemLayer setCardSlot={setCardSlot} contained={contained} /></ProblemContext.Provider></BoardContext.Provider>;
+}
+
+/** The app-wide problems name their cause here. The returned call tells once whether a card was hidden behind it. */
+export function useProblemCause(cause?: ProblemCause) {
+  const {setCause, hidden} = useContext(ProblemContext);
+  useEffect(() => { setCause?.(cause); return () => setCause?.(undefined); }, [cause, setCause]);
+  return useCallback(() => { const any = !!hidden?.current; if (hidden) hidden.current = false; return any; }, [hidden]);
 }
 
 /* The same problem has the same key on the card and in the Jobs list. */

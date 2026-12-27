@@ -32,9 +32,10 @@ export function gone(job, error) {
 async function check() {
   const s = t()?.state;
   if (!s?.project || !s.folder || !s.jobs?.size || t().unsaved?.()) return;
+  const folder = s.folder;
   try {
-    const project = await t().api("/project/" + s.folder);
-    if (s.folder && project && Array.isArray(project.pending)) drop(ghosts(s.jobs.keys(), project.pending));
+    const project = await t().api("/project/" + folder);
+    if (folder === s.folder && project && Array.isArray(project.pending)) drop(ghosts(s.jobs.keys(), project.pending));
   } catch (_) { /* the server is restarting; the next look tries again */ }
 }
 

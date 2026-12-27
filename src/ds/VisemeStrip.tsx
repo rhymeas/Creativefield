@@ -1,6 +1,5 @@
 import {useEffect,useRef} from "react";
 import {speechVisemeAt,type SpeechPlayback} from "../capabilities/speech-playback";
-import "./viseme-strip.css";
 
 // SAPI en-US mouth groups. Drawings are schematic keys, not measured video faces.
 const LABELS=["Silence","AE · AX · AH","AA","AO","EY · EH · UH","ER","Y · IY · IH · IX","W · UW","OW","AW","OY","AY","H","R","L","S · Z","SH · CH · JH · ZH","TH · DH","F · V","D · T · N","K · G · NG","P · B · M"];

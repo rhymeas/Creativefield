@@ -22,6 +22,10 @@ const MIN_BAND_FRACTION=0.12;
 const EDGE_LEVEL=12;
 /** How far a border may move to sit on a strong straight edge in the mean frame. */
 const EDGE_SEARCH=0.02;
+/** A bar or app background is one digital colour: a line of it holds this share within a few levels. */
+const CHROME_SHARE=0.7,CHROME_TOLERANCE=2;
+/** ...and it covers at least this much of what is cut, between thumbnails, text and buttons. */
+const BACKGROUND_SHARE=0.5;
 /** A rectangle under thirty percent of the frame is not worth a crop. */
 export const MIN_CONTENT_FRACTION=0.3;
 /** A rectangle that already covers almost the whole frame leaves too little to be worth a crop. */
@@ -38,6 +42,7 @@ export type VarianceField={width:number;height:number;variance:Float64Array;mean
 type FoundRegion={region:ContentRegion;frame:FrameSize};
 type Band={start:number;end:number};
 type Candidate={left:number;top:number;right:number;bottom:number;score:number};
+type Area={left:number;top:number;right:number;bottom:number};
 
 function command(kind:"ffmpeg"|"ffprobe"){return kind==="ffmpeg"?(process.env.FFMPEG_PATH??"ffmpeg"):(process.env.FFPROBE_PATH??"ffprobe");}
 function clamp(value:number,min:number,max:number){return Math.min(max,Math.max(min,value));}
@@ -190,6 +195,51 @@ function edgeScore(field:VarianceField,left:number,top:number,right:number,botto
   return count?total/count:0;
 }
 
+/** How much of an area in the mean frame holds one colour, within a few levels. */
+function colourShare(counts:Uint32Array,total:number,colour:number){
+  let near=0;
+  for(let level=Math.max(0,colour-CHROME_TOLERANCE);level<=Math.min(255,colour+CHROME_TOLERANCE);level++)near+=counts[level];
+  return near/total;
+}
+
+function levels(field:VarianceField,area:Area){
+  const counts=new Uint32Array(256);
+  for(let y=area.top;y<area.bottom;y++)for(let x=area.left;x<area.right;x++)counts[Math.round(field.mean[y*field.width+x])]++;
+  return {counts,total:(area.right-area.left)*(area.bottom-area.top)};
+}
+
+/** The one colour of a bar or app background, or null where it is natural picture. */
+function chromeColour(field:VarianceField,area:Area){
+  const {counts,total}=levels(field,area);
+  let median=0,seen=counts[0];
+  while(seen*2<total)seen+=counts[++median];
+  return colourShare(counts,total,median)>=CHROME_SHARE?median:null;
+}
+
+/**
+ * How much of one side may be cut. A still camera leaves walls, streets and skies as motionless as a
+ * bar, so standing still is not enough: app chrome has one plain background colour right beside the
+ * picture and across much of what is cut, thumbnails and text included. Where it does not, only the
+ * plain bar running in from the frame edge goes. `line(depth)` is the one-pixel row or column that far
+ * from the frame edge.
+ */
+function barCut(field:VarianceField,size:number,range:number,strip:Area,line:(depth:number)=>Area){
+  if(size<=0)return 0;
+  const {counts,total}=levels(field,strip);
+  for(let gap=1;gap<=Math.min(size,range*2);gap++){
+    const beside=chromeColour(field,line(size-gap));
+    if(beside!==null&&colourShare(counts,total,beside)>=BACKGROUND_SHARE)return size;
+  }
+  const first=chromeColour(field,line(0));
+  if(first===null)return 0;
+  let depth=1;
+  for(;depth<size;depth++){
+    const colour=chromeColour(field,line(depth));
+    if(colour===null||Math.abs(colour-first)>CHROME_TOLERANCE)break;
+  }
+  return depth;
+}
+
 /**
  * Find the rectangle that keeps changing while the bands around it stand still: the real
  * picture inside a screen recording, without status bar, search box or comment rail.
@@ -217,6 +267,12 @@ export async function detectContentRegion(filename:string,signal?:AbortSignal):P
       if(top>0&&top<=rowRange&&horizontalEdge(field,top,left,right).straight<0.5)top=0;
       if(bottom<field.height&&field.height-bottom<=rowRange&&horizontalEdge(field,bottom,left,right).straight<0.5)bottom=field.height;
       if(left>=right||top>=bottom||right-left<minWidth||bottom-top<minHeight)continue;
+      const all={left:0,top:0,right:field.width,bottom:field.height};
+      top=barCut(field,top,rowRange,{...all,bottom:top},depth=>({...all,top:depth,bottom:depth+1}));
+      bottom=field.height-barCut(field,field.height-bottom,rowRange,{...all,top:bottom},depth=>({...all,top:field.height-depth-1,bottom:field.height-depth}));
+      const rows={...all,top,bottom};
+      left=barCut(field,left,columnRange,{...rows,right:left},depth=>({...rows,left:depth,right:depth+1}));
+      right=field.width-barCut(field,field.width-right,columnRange,{...rows,left:right},depth=>({...rows,left:field.width-depth-1,right:field.width-depth}));
       // Movement alone is not a screen boundary: a stationary camera can leave
       // the wall and floor still while a person moves in the centre. Require
       // evidence of an actual straight edge before discarding any of the frame.

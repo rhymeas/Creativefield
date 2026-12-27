@@ -27,7 +27,7 @@ export function developPresentation(state: string, frame: DevelopPreview | null,
   const steps = frame?.value != null && frame.max != null && frame.max > 0
     ? `${frame.value}/${frame.max}` : undefined;
   // Before it runs: one calm word from runLabel ("Getting ready", "Sending", "Checking", "Waiting", "Stopping").
-  const waiting = state === "pending" && frame?.waiting === "memory" ? MAKING_ROOM : state === "pending" && frame?.waiting === "worker" ? STARTING_UP : state === "running" ? undefined : runLabel[state];
+  const waiting = state === "pending" && frame?.waiting === "memory" ? MAKING_ROOM : state === "pending" && frame?.waiting === "worker" ? STARTING_UP : state === "pending" && frame?.waiting === "signin" ? runWaitLabel.signin : state === "running" ? undefined : runLabel[state];
   const label = terminal ? `${state === "failed" ? "Failed" : "Cancelled"}${steps ? ` at step ${steps}` : ""}`
     : waiting ?? `${frame?.stage ? STAGE_WORDS[frame.stage] : runLabel.running}${frame?.part && frame?.parts && frame.parts > 1 ? ` · part ${frame.part} of ${frame.parts}` : ""}${steps ? ` · ${steps}` : ""}`;
   return {

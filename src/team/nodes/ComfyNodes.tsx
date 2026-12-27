@@ -76,6 +76,8 @@ export function ComfyNodes({ workspace, workers, catalogue=[], tool, screen, can
   const [preview,setPreview]=useState<Mapping|null>(null);
   const [shelfError,setShelfError]=useState("");
   const [shelfNotice,setShelfNotice]=useState("");
+  /* What the failed press was, and the press itself. Empty title: a failure inside the import dialog. */
+  const [shelfFailed,setShelfFailed]=useState<{title:string;again:()=>void}>();
   const [shelfBusy,setShelfBusy]=useState("");
   const [mode,setMode]=useState<ImportMode>("templates");
   /* The official Comfy templates: browse, pick one, and it is checked against this worker before it is saved. */
@@ -117,7 +119,8 @@ export function ComfyNodes({ workspace, workers, catalogue=[], tool, screen, can
     try{
       const list=await request<SavedWorkflow[]>(shelfPath);
       setSaved(list.map(item=>({...item,published_revision_id:item.published_revision_id??(item.published?item.revision_id:null)})));
-    }catch(cause){setShelfError((cause as Error).message);return;}
+    setShelfFailed(undefined);
+    }catch(cause){setShelfFailed({title:"Your workflows did not load",again:()=>{setShelfError("");void loadShelf();}});setShelfError((cause as Error).message);return;}
     /* The worker's own saved files only feed the import dialog's "Saved in ComfyUI" tab: a worker without that list
        (Comfy Cloud, a HyperFlow worker) leaves the tab empty instead of saying "Your workflows did not load". */
     if(canEdit)request<{names:string[]}>(`${shelfPath}/sources${importWorker?`?workerId=${encodeURIComponent(importWorker.id)}`:""}`).then(result=>setSources(result.names),()=>setSources([]));
@@ -166,7 +169,7 @@ export function ComfyNodes({ workspace, workers, catalogue=[], tool, screen, can
     try{
       const result=await request<FeatureResult>(`${shelfPath}/feature-edit`,"POST",{capabilityId,...(worker?{workerId:worker.id}:{})});
       setFeatureResult(result);if(result.applied)await loadShelf();
-    }catch(cause){setShelfError((cause as Error).message);}
+    }catch(cause){setShelfFailed({title:"Your edits were not applied",again:()=>void applyFeature(capabilityId)});setShelfError((cause as Error).message);}
     finally{setShelfBusy("");}
   }
   async function editorGraph(identity:string):Promise<unknown>{
@@ -211,16 +214,16 @@ export function ComfyNodes({ workspace, workers, catalogue=[], tool, screen, can
     try{
       await request(`${shelfPath}/${item.id}/${published?"unpublish":"publish"}`,"POST",published?{}:{revisionId:item.revision_id});
       await loadShelf();
-    }catch(cause){setShelfError((cause as Error).message);}
+    }catch(cause){setShelfFailed({title:published?"It is still in the menu":"It was not added to the menu",again:()=>void publish(item,published)});setShelfError((cause as Error).message);}
     finally{setShelfBusy("");}
   }
   async function reimport(item:SavedWorkflow){
     setShelfBusy(item.id);setShelfError("");setShelfNotice("");
     try{
       await request(`${shelfPath}/${item.id}/reimport`,"POST",worker?{workerId:worker.id}:{});
-      setShelfNotice(`A new immutable revision of ${item.label} was imported as a draft.`);
+      setShelfNotice(`${item.label} was imported again as a draft.`);
       await loadShelf();
-    }catch(cause){setShelfError((cause as Error).message);}
+    }catch(cause){setShelfFailed({title:"The workflow was not imported again",again:()=>void reimport(item)});setShelfError((cause as Error).message);}
     finally{setShelfBusy("");}
   }
   useEffect(()=>{
@@ -338,7 +341,7 @@ export function ComfyNodes({ workspace, workers, catalogue=[], tool, screen, can
       </>}/>)
     :<Meta>No workflows yet. Add a Comfy template or a workflow file to use it as an app.</Meta>}
   </div>;
-  const openImport=()=>{setListOpen(false);setShelfOpen(true);setShelfError("");setShelfNotice("");};
+  const openImport=()=>{setListOpen(false);setShelfOpen(true);setShelfError("");setShelfFailed(undefined);setShelfNotice("");};
 
   return <div className="cf-nodes">
     <Canvas workspace
@@ -361,9 +364,9 @@ export function ComfyNodes({ workspace, workers, catalogue=[], tool, screen, can
       {/* Problems go to the one ProblemBar (rule 36). */}
       {feature&&shelfError&&<Notice priority={30} title="Could not save this version" details={shelfError} actions={<Button variant="secondary" disabled={!!shelfBusy} onClick={()=>void saveFeature(feature)}>Try again</Button>}>Check the editor and try again.</Notice>}
       {feature&&featureResult&&!featureResult.applied&&<Notice priority={30} title="These edits cannot be used yet" actions={<Button variant="secondary" disabled={!!shelfBusy} onClick={()=>void saveFeature(feature)}>Save again</Button>}>{(featureResult.errors??[]).join(" ")} Fix the graph, then save again.</Notice>}
-      {run&&runError&&<Notice priority={30} title="Could not start this run" details={runError} actions={<Button variant="secondary" disabled={!!shelfBusy} onClick={()=>void runEditedGraph(run)}>Try again</Button>}>Check the graph and try again.</Notice>}
+      {run&&runError&&<Notice priority={30} title="Could not start this run" details={runError} actions={<Button data-once variant="secondary" disabled={!!shelfBusy} onClick={()=>void runEditedGraph(run)}>Try again</Button>}>Check the graph and try again.</Notice>}
       {run&&canEdit&&!runEditingAvailable&&<Notice priority={10} title="Running edited graphs needs a newer server" actions={<Button variant="secondary" onClick={()=>window.location.reload()}>Reload</Button>}>Update CreativeField to run this graph with changes.</Notice>}
-      {!feature&&shelfError&&!shelfOpen&&<Notice priority={30} title="Your workflows did not load" details={shelfError} actions={<Button variant="secondary" onClick={()=>{setShelfError("");void loadShelf();}}>Try again</Button>}>The list could not be read.</Notice>}
+      {!feature&&shelfError&&!shelfOpen&&shelfFailed&&<Notice priority={30} title={shelfFailed.title} details={shelfError} actions={<Button variant="secondary" disabled={!!shelfBusy} onClick={shelfFailed.again}>Try again</Button>}>{plainProblem(shelfError).text}</Notice>}
       {importOnly&&savedList}
       {!importOnly&&<div className="cf-nodes__stage">
         {!loaded&&(

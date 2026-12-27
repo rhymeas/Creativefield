@@ -6,7 +6,7 @@
      missing     one answers, without CreativeField's editor (none, or a plain H3 Editor that cannot run in the app)
      installing  the install job runs (or ComfyUI restarts after it)
      ready       the editor answers
-   missing --Install--> installing --> ready | missing + `reason` (failed, stopped or a restart the person must do)
+   missing --Install--> installing (at once, or waiting its turn) --> ready | missing + `reason` (failed, stopped or a restart the person must do)
    Every state is read again on each request; a remembered "not there" never hides a finished install. */
 import type {FastifyInstance} from "fastify";
 import type {Pool} from "pg";
@@ -16,13 +16,16 @@ import type {ServerConfig} from "./config";
 import {filmStudioParts} from "./engine/film-studio-pack";
 import {findH3Worker, forgetH3Worker} from "./h3-editor";
 import {clearH3ProxyAuthCache} from "./h3-proxy";
-import {beginInstall, installJob, LOOPBACK_HOSTS, type InstallJob} from "./model-install";
+import {OFFLINE, REMOVED_WORKER, waitingInstalls, type Turn} from "./install-queue";
+import {beginInstall, installJob, installOrWait, LOOPBACK_HOSTS, settleInstalls, type InstallItem, type InstallJob} from "./model-install";
+import {pressedAgain} from "./pending-install";
 
 export const FILM_STUDIO = "film-studio";
 export type FilmStudioStatus = {state: "no-comfy" | "offline" | "missing" | "installing" | "ready";
   /** The ComfyUI the editor runs in, or would be installed into. */ worker?: {id: string; name: string; origin: string};
   /** Install works from here: the app on this computer, asked from this computer. */ canInstall: boolean;
   /** ComfyUI restarts after the install. */ restarting?: boolean;
+  /** Another download runs first; this one starts by itself. */ waiting?: boolean;
   /** Why the last install did not finish. */ reason?: string};
 
 type Row = {id: string; name: string; origin: string; inventory?: {models?: string[]} | null};
@@ -51,12 +54,19 @@ async function installTarget(rows: Row[], answers: FilmStudioProbes["answers"]) 
 
 export async function filmStudioStatus(pool: Pool, workspaceId: string, canInstall: boolean, probes: FilmStudioProbes = LIVE): Promise<FilmStudioStatus> {
   const rows = await localWorkers(pool, workspaceId), job = probes.job();
-  const mine = job?.capabilityId === FILM_STUDIO && rows.some(row => row.id === job.workerId) ? job : undefined;
+  const mine = [job, ...(job?.earlier ?? [])].find(found => found?.capabilityId === FILM_STUDIO && rows.some(row => row.id === found.workerId));
   const view = (row: Row | undefined) => row && {id: row.id, name: row.name, origin: clean(row.origin)};
   if (mine && (mine.state === "installing" || mine.state === "restarting"))
     return {state: "installing", worker: view(rows.find(row => row.id === mine.workerId)), canInstall, ...(mine.state === "restarting" ? {restarting: true} : {})};
+  const queued = waitingInstalls().find(found => found.capabilityId === FILM_STUDIO && rows.some(row => row.id === found.workerId));
+  if (queued) return {state: "installing", waiting: true, worker: view(rows.find(row => row.id === queued.workerId)), canInstall};
   const origin = await probes.find(pool, workspaceId, true);
-  if (origin && await probes.adapted(origin)) return {state: "ready", worker: view(rows.find(row => clean(row.origin) === origin)), canInstall};
+  if (origin && await probes.adapted(origin)) {
+    /* The editor answers: an install that failed, was stopped or waited for a restart has nothing left to say. */
+    const found = rows.find(row => clean(row.origin) === origin);
+    settleInstalls(entry => entry.capabilityId === FILM_STUDIO && entry.workerId === found?.id);
+    return {state: "ready", worker: view(found), canInstall};
+  }
   if (!rows.length) return {state: "no-comfy", canInstall};
   const reason = mine && mine.state !== "done" ? mine.state === "stopped" ? "The install was stopped." : mine.error : undefined;
   const target = await installTarget(rows, probes.answers);
@@ -70,8 +80,21 @@ export async function startFilmStudioInstall(pool: Pool, workspaceId: string, pr
   const rows = await localWorkers(pool, workspaceId), target = await installTarget(rows, probes.answers);
   if (!target) throw new HttpError(409, rows.length ? "ComfyUI is not running. Start it, then press Install again." : "Connect ComfyUI first, then press Install again.");
   if (!filmStudioParts()) throw new HttpError(409, "This app version does not say what the Film Studio needs. Reinstall CreativeField.");
-  return probes.begin({capabilityId: FILM_STUDIO, workerId: target.id, title: "Film Studio", origin: clean(target.origin),
-    items: [{kind: "node", name: "Film Studio", bytes: 0, done: 0, state: "queued", film: true}]});
+  const asked = {capabilityId: FILM_STUDIO, workerId: target.id, title: "Film Studio"};
+  const items = (): InstallItem[] => [{kind: "node", name: "Film Studio", bytes: 0, done: 0, state: "queued", film: true}];
+  const start = async (origin: string, turn: Turn) => {
+    const job = await probes.begin({...asked, origin: clean(origin), items: items(), turn});
+    /* The editor that answered before, if any, goes away with the restart. */
+    forgetH3Worker(); clearH3ProxyAuthCache(pool);
+    return job;
+  };
+  return installOrWait({...asked, items: items()}, turn => start(target.origin, turn), async turn => {
+    /* The ComfyUI is looked up again: it may have been removed or closed while this one waited. */
+    const row = (await localWorkers(pool, workspaceId)).find(found => found.id === target.id && onThisComputer(found.origin));
+    if (!row) throw new Error(REMOVED_WORKER);
+    if (!await probes.answers(clean(row.origin))) throw new Error(OFFLINE);
+    return start(row.origin, turn);
+  });
 }
 
 export async function filmStudioInstallRoutes(app: FastifyInstance, pool: Pool, config: ServerConfig) {
@@ -86,9 +109,8 @@ export async function filmStudioInstallRoutes(app: FastifyInstance, pool: Pool, 
     const {workspaceId} = params.parse(request.params);
     await member(pool, request, workspaceId, "admin");
     if (!here(request.ip)) throw new HttpError(403, "Installing runs only in the app on your own computer.");
+    pressedAgain(FILM_STUDIO);
     await startFilmStudioInstall(pool, workspaceId);
-    /* The editor that answered before, if any, goes away with the restart. */
-    forgetH3Worker(); clearH3ProxyAuthCache(pool);
     return filmStudioStatus(pool, workspaceId, true);
   });
 }

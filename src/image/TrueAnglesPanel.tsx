@@ -88,7 +88,7 @@ export function TrueAnglesPanel({workspace,project,userId,workerId,call,sourceAs
   return <div className="cf-form">
     {!state?.meshRunId&&!anyWorking&&<SegmentedTabs label="3D model" value={model} onChange={value=>setModel(value as MeshCapabilityId)} items={MESH_CAPABILITIES.map(item=>({id:item.id,label:item.label}))}/>}
     <Toolbar>
-      {!disabled&&sourceAssetId&&!anyWorking&&(!state?.meshRunId||meshFailed)&&<Button variant="secondary" onClick={()=>void buildModel()}>{meshFailed?"Build 3D model again":"Build 3D model"}</Button>}
+      {!disabled&&sourceAssetId&&!anyWorking&&(!state?.meshRunId||meshFailed)&&<Button data-once variant="secondary" onClick={()=>void buildModel()}>{meshFailed?"Build 3D model again":"Build 3D model"}</Button>}
       {rendered&&!anyWorking&&toPaint.length>0&&!disabled&&<Button variant="secondary" onClick={()=>void paint()}>{`Paint ${toPaint.length} ${toPaint.length===1?"view":"views"}`}</Button>}
       {items.some(item=>item.src)&&<Button variant="secondary" onClick={()=>setSheet(true)}>Contact sheet</Button>}
       {state&&!anyWorking&&<Button variant="ghost" onClick={reset}>Start over</Button>}
@@ -100,7 +100,7 @@ export function TrueAnglesPanel({workspace,project,userId,workerId,call,sourceAs
     {rendered&&meshAsset&&<Suspense fallback={<OrbitLoader/>}><Studio3DViewer url={assetUrl(workspace.id,meshAsset)} size="stage"/></Suspense>}
     {rendered&&<CameraAngleSheet items={items} source={{src:source}} selected={selected} disabled={anyWorking} onChange={next=>setSelected(next as TrueViewId[])} label="True camera angles"/>}
     {rendered&&toPaint.length===0&&!anyWorking&&<Meta>Select views that are not painted yet to paint them.</Meta>}
-    {(error||meshFailed)&&<Notice priority={60} title="The 3D model didn't finish" actions={<Button variant="secondary" disabled={!sourceAssetId||busy==="mesh"} onClick={()=>void buildModel()}>Try again</Button>} details={error||mesh?.error||undefined}>{error||"Building the 3D model stopped before it produced anything. Trying again uses this picture; a picture with one clear subject works best."}</Notice>}
+    {(error||meshFailed)&&<Notice priority={60} title="The 3D model didn't finish" actions={<Button data-once variant="secondary" disabled={!sourceAssetId||busy==="mesh"} onClick={()=>void buildModel()}>Try again</Button>} details={error||mesh?.error||undefined}>{error||"Building the 3D model stopped before it produced anything. Trying again uses this picture; a picture with one clear subject works best."}</Notice>}
     <Dialog wide open={sheet} title="True angles contact sheet" onClose={()=>setSheet(false)} footer={<Button variant="secondary" onClick={()=>setSheet(false)}>Close</Button>}>
       <ContactSheet items={[{src:source,label:"Original"},...items.filter(item=>item.src).map(item=>({src:item.src,label:`${item.label} · ${item.status}`}))]} fileName="true-angles-contact-sheet.png"/>
     </Dialog>

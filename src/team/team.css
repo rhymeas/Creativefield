@@ -69,7 +69,7 @@ body:has(> .ds-dialog__scrim) > .ds-usage-dock { visibility:hidden; }
 /* Library assets read as a framed mosaic: three larger columns of square, edge-filled pictures. */
 .cf-library-grid .ds-mediacard__media { aspect-ratio:1; }
 .cf-library-grid .ds-mediacard__media img, .cf-library-grid .ds-mediacard__media video { width:100%; height:100%; object-fit:cover; }
-@media (max-width:760px) { .cf-library-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width: 760px), (max-height: 499px) and (pointer: coarse) { .cf-library-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 .cf-panel-tools { display:flex; justify-content:flex-end; align-items:center; gap:var(--gap-inline); padding:var(--space-2) var(--space-2) 0; }
 .cf-image-studio > .ds-page { padding-inline: 0; }
 
@@ -136,7 +136,7 @@ body:has(> .ds-dialog__scrim) > .ds-usage-dock { visibility:hidden; }
 .cf-start .ds-preset--promo .ds-preset__art video { object-position:center 22%; }
 
 /* Phone (rule 27): the tool panel above its results, one column; the panel no longer sticks beside the feed. */
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 499px) and (pointer: coarse) {
   .cf-production { flex-direction:column; align-items:stretch; gap:var(--gap-section); }
   .cf-production>.ds-panel, .cf-production>.cf-make3d-drop>.ds-panel { position:relative; top:auto; max-height:none; }
   .cf-team__body { flex-direction:column; overflow:visible; }

@@ -103,7 +103,7 @@ export function ProjectMembershipDialog({
         <EmptyState title="No projects yet" text="Create a project, then add this job to it."/>
       )}
       <Button variant="secondary" onClick={onNewProject}><FolderPlus size={13} /> New project</Button>
-      {error && <Notice inline tone="danger" title="Project change was not saved" details={error}>Nothing was changed. The name above is kept, so the same button saves it again.</Notice>}
+      {error && <Notice inline tone="danger" title="Project change was not saved" details={error}>Nothing was changed. Tick the project again to retry.</Notice>}
     </Dialog>
   );
 }

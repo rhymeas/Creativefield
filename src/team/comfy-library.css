@@ -46,7 +46,8 @@
    space, because with no models they are the whole screen. */
 .cf-library__stage {
   flex: 1;
-  min-height: 0;
+  /* Grows with what is in it: on a phone the notice used to hang out of the dialog. */
+  min-height: max-content;
   display: flex;
   flex-direction: column;
   align-items: center;

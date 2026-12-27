@@ -24,11 +24,11 @@ export function GettingStartedSteps({admin,workers,onSettings,onModels,onDone,au
 
 /** Setup is opened explicitly from the All tools header; its steps live only in the modal. The hosted app has no
  * folders, servers or models to set up, so it does not show this. */
-export function GettingStarted({admin,workers,onSettings,onModels,audience}:{admin:boolean;workers:Worker[];onSettings:()=>void;onModels?:()=>void;/** Omit to use the account's own mode. */audience?:Audience}){
-  const [open,setOpen]=useState(false);
+export function GettingStarted({admin,workers,onSettings,onModels,audience,trigger=true,open:asked,onOpenChange}:{admin:boolean;workers:Worker[];onSettings:()=>void;onModels?:()=>void;/** Omit to use the account's own mode. */audience?:Audience;/** False on a phone: the project sheet opens the setup, so no button takes a row of its own. */trigger?:boolean;open?:boolean;onOpenChange?:(open:boolean)=>void}){
+  const [own,setOwn]=useState(false),open=asked??own,setOpen=onOpenChange??setOwn;
   const close=()=>setOpen(false);
   return <>
-    <Button variant="secondary" onClick={()=>setOpen(true)}>Workspace setup</Button>
+    {trigger&&<Button variant="secondary" onClick={()=>setOpen(true)}>Workspace setup</Button>}
     <Dialog open={open} title="Workspace setup" onClose={close} footer={<Button variant="primary" onClick={close}>Done</Button>}>
       <GettingStartedSteps admin={admin} workers={workers} onSettings={onSettings} onModels={onModels} onDone={close} audience={audience}/>
     </Dialog>

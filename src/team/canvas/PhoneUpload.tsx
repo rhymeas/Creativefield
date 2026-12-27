@@ -3,7 +3,9 @@
  *  States: closed -> opening -> waiting -> arrived (the dialog closes itself; the link stays open a short while so the
  *  rest of a batch from the phone still lands) -> ended. Closing before anything arrived ends the link at once. */
 import {useEffect,useRef,useState} from "react";
-import {Button,Dialog,Notice,PhoneLink,type PhoneLinkState} from "../../ds";
+import {Button,Dialog,PhoneLink,type PhoneLinkState} from "../../ds";
+import {ProblemCard} from "../../ds/problem-card";
+import {plainProblem} from "../problems";
 import {assetUrl,workspacePath,type Call} from "../api";
 import {pictureSrc} from "./viewport";
 
@@ -11,6 +13,7 @@ type Link={token:string;url:string;expiresAt:string};
 export type PhoneReceived={id:string;mediaType:string};
 /** After the dialog closed with files on the board, the link waits this long for the rest of the batch. */
 export const PHONE_BATCH_GRACE_MS=20_000;
+const ENDED="This link has ended.";
 /** The dialog closes this long after the first file arrived, so the person sees it land. */
 const CLOSE_AFTER_ARRIVAL_MS=900;
 
@@ -29,7 +32,7 @@ export function usePhoneLink({call,workspaceId,projectId,onArrived}:{call:Call;w
         const fresh=state.received.filter(item=>!seen.current.has(item.id));
         for(const item of fresh){seen.current.add(item.id);arrived.current(item);}
         if(fresh.length){lastArrival.current=Date.now();setReceived(old=>[...old,...fresh]);}
-        if(state.ended){setError("This link has ended. Open Upload from phone again.");end();return;}
+        if(state.ended){setError(ENDED);end();return;}
       }catch(e){setError((e as Error).message);end();return;}
       /* Dialog closed: keep listening only while a batch may still be coming. */
       if(closedAt.current&&Date.now()-Math.max(closedAt.current,lastArrival.current)>PHONE_BATCH_GRACE_MS){end();return;}
@@ -47,12 +50,18 @@ export function usePhoneLink({call,workspaceId,projectId,onArrived}:{call:Call;w
   function close(){setOpen(false);closedAt.current=Date.now();if(!seen.current.size)setSession(0);}
   const state:PhoneLinkState=error?"ended":received.length?"arrived":link?"waiting":"opening";
   return {open,start,close,dialog:open?<PhoneUploadDialog url={link?.url??""} state={state} error={error} count={received.length}
-    previews={received.filter(item=>item.mediaType==="image").map(item=>pictureSrc(assetUrl(workspaceId,item.id),44,2))} onClose={close}/>:null};
+    previews={received.filter(item=>item.mediaType==="image").map(item=>pictureSrc(assetUrl(workspaceId,item.id),44,2))} onClose={close} onRetry={start}/>:null};
 }
 
-function PhoneUploadDialog({url,state,error,count,previews,onClose}:{url:string;state:PhoneLinkState;error:string;count:number;previews:string[];onClose:()=>void}){
+function PhoneUploadDialog({url,state,error,count,previews,onClose,onRetry}:{url:string;state:PhoneLinkState;error:string;count:number;previews:string[];onClose:()=>void;onRetry:()=>void}){
   return <Dialog open title="Upload from phone" className="ds-dialog--compact" onClose={onClose} footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
-    {error?<Notice inline title="The phone link did not open">{error}</Notice>
+    {error?<PhoneProblem error={error} onRetry={onRetry}/>
       :<PhoneLink url={url} state={state} count={count} previews={previews} note="The link works for 15 minutes and closes with this window."/>}
   </Dialog>;
+}
+/** A link that ran out is not a failure; one that did not open is, with the words kept for support. */
+function PhoneProblem({error,onRetry}:{error:string;onRetry:()=>void}){
+  if(error===ENDED)return <ProblemCard tone="needs" title={ENDED.slice(0,-1)} text="Make a new one and scan it with your phone." action={{label:"New link",onClick:onRetry}}/>;
+  const why=plainProblem(error);
+  return <ProblemCard title="The phone link did not work" text={why.text} details={why.details} action={{label:"Try again",onClick:onRetry}}/>;
 }

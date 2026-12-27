@@ -1,0 +1,75 @@
+/*
+ * The spacing floor (README rule 82) and the phone scale (rule 27), measured by test/ui-scale.test.ts.
+ * The floor holds at every size: 4 px from an edge to drawn words and to the next edge. The phone scale holds in the
+ * app on a phone: 48 px hit areas, 8 px between targets, words of 12 px or more. The Canvas keeps its own design and
+ * the public website has its own layout, so both are left out of the phone part.
+ */
+:root { --edge-floor: 4px; --touch: 48px; }
+
+/* The account menu's "Run on" is one line, its value at the right, as tall as the mode switch above it. */
+:root .ds-usermenu__panel .ds-row__text { flex: 1; flex-direction: row; justify-content: space-between; align-items: center; gap: var(--space-2); }
+:root .ds-usermenu__panel .ds-row { min-height: var(--control-h); padding-block: 0; }
+:root .ds-usermenu__panel .ds-seg { min-height: var(--control-h); align-items: stretch; }
+
+:root .ds-seg { gap: var(--edge-floor); padding: var(--edge-floor); }
+:root .ds-switch { width: 40px; height: 24px; }
+:root .ds-switch__knob { top: var(--edge-floor); left: var(--edge-floor); width: 16px; height: 16px; }
+:root .ds-switch[aria-checked="true"] .ds-switch__knob { transform: translateX(16px); }
+:root :is(.ds-upload__paste, .ds-media__mode, .ds-preset__side, .ds-step__num, .ds-campose__start b, .ds-campose__end b, .ds-campose-inline .ds-campose__start b, .ds-campose-inline .ds-campose__end b) { padding: var(--pad-min) calc(var(--pad-min) * 1.5); }
+:root .ds-modelmark { height: auto; min-height: 24px; }
+:root .ds-modelmark > i { height: auto; line-height: 1.6; padding: var(--edge-floor); }
+:root .ds-campose-inline :is(.ds-campose__start, .ds-campose__end) b { top: var(--edge-floor); left: var(--edge-floor); }
+
+@media (max-width: 760px), (max-height: 499px) and (pointer: coarse) {
+  /* Each wider hit area needs its own control to hang on, also in a narrow window with a mouse. Zero weight, so a
+     control that is placed absolutely stays where it is. */
+  :where(.ds-iconbtn, .ds-upload__paste, .ds-media-input__paste, .ds-picker, .ds-pill, .ds-switch, .ds-hint__button, .ds-usermenu__trigger) { position: relative; }
+  :root:not(:has(#root > .ds-site, .cf-team[data-layout="canvas"])) {
+    --control-h: var(--touch);
+    --row-h: 56px;
+    --text-3xs: 12px; --lh-3xs: 16px;
+    --text-2xs: 12px; --lh-2xs: 16px;
+    --text-xs: 14px; --lh-xs: 20px;
+    --text-caption: 14px; --lh-caption: 20px;
+    --text-sm: 16px; --lh-sm: 24px;
+    --pad-min: 8px;
+    --pad-card: 16px;
+    --pad-field: 16px;
+    --pad-control: 0 16px;
+    --gap-stack: 12px;
+    --gap-inline: 8px;
+
+    & .ds-modelmark > i { font-size: var(--text-3xs); }
+    & .ds-fnmenu__badge { font-size: var(--text-3xs); }
+    & .ds-hint__button { width: var(--touch); height: var(--touch); }
+    & .ds-campose-inline__bar { gap: var(--space-3); flex-wrap: wrap; }
+    & .ds-campose-inline__bar .ds-iconbtn { width: var(--touch); height: var(--touch); min-width: var(--touch); min-height: var(--touch); }
+    & .ds-dialog .ds-empty { width: auto; max-width: none; margin: 0 16px 16px; }
+    /* Sheet rows: 56 px. */
+    & .ds-usermenu__panel :is(.ds-menu__item, .ds-row) { min-height: 56px; }
+    /* Room between a control and the next one whose 48 px area would otherwise reach into it. */
+    & :is(.ds-dropdown--sheet) { display: flex; flex-direction: column; gap: 8px; }
+    & .ds-switch { margin-block: 12px; }
+    & .ds-hint { margin-bottom: 8px; }
+    & .ds-dialog__head .ds-iconbtn { margin-left: 8px; }
+    & .ds-dialog__head { padding-bottom: var(--space-4); }
+    & .ds-dialog .ds-row { margin-top: 8px; }
+    & .ds-panel__body .ds-pill { margin-block: 12px; }
+
+    /* Filled and worded controls are 48 px themselves. */
+    & :is(.ds-btn, .ds-menu__item, .ds-wsbar__tab, .ds-param, .ds-row, .ds-search, .ds-fnmenu__foot, .ds-topbar__brand, .ds-job-queue__trigger) { min-height: var(--touch); }
+    & :is(.ds-seg__item, .ds-seg--large .ds-seg__item) { height: auto; min-height: var(--touch); min-width: var(--touch); justify-content: center; }
+    & .ds-seg { gap: 8px; border-radius: var(--radius-2xl); }
+    /* On the narrowest phones the filters take a second line and never run out of the window. */
+    & .ds-toolbar > .ds-seg { flex-wrap: wrap; }
+    & .ds-search input { align-self: stretch; }
+    /* Quiet drawings keep their size; the finger gets 48 px around them. */
+    & :is(.ds-iconbtn, .ds-upload__paste, .ds-media-input__paste, .ds-picker, .ds-pill, .ds-switch, .ds-hint__button, .ds-usermenu__trigger)::after { content: ""; position: absolute; inset: min(0px, calc(50% - var(--touch) / 2)); }
+    & .ds-upload__paste::after { inset-block: calc(-1 * var(--space-2)) auto; height: var(--touch); }
+    & :is(.ds-upload--filled .ds-upload__paste, .ds-media-input__paste)::after { inset-block: auto calc(-1 * var(--space-2)); height: var(--touch); }
+    /* 8 px between separate targets. */
+    & :is(.ds-wsbar__tabs, .ds-wsbar__end, .ds-params, .ds-bottomnav, .ds-fnmenu__tiles, .ds-dialog__head) { gap: 8px; }
+    & .ds-prompt__tools { margin-top: var(--space-3); }
+    & :is(.ds-fnmenu__tiles, .ds-params) { gap: var(--space-3); }
+  }
+}

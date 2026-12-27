@@ -44,7 +44,7 @@ export function UpdateAlert({hosted}:{hosted:boolean}){
       <Meta parts={[`You have ${info.current}`,info.title]}/>
       {phase.kind==="updating"&&<StatusText tone="active">Updating: getting the new version, installing, building. This takes a few minutes.</StatusText>}
       {phase.kind==="restart"&&<StatusText tone="ok">Updated to {info.latest}. Close the black CreativeField window and start it again to use the new version.</StatusText>}
-      {phase.kind==="failed"&&<Notice inline priority={20} title="Update stopped" details={phase.error}>Your current version keeps working. Try again, or download the ZIP.</Notice>}
+      {phase.kind==="failed"&&<Notice inline priority={20} title="The update did not finish" details={phase.error}>Your current version keeps working. Try again, or download the ZIP.</Notice>}
       {!info.canSelfUpdate&&phase.kind==="open"&&<p>{info.reason} Unzip it into a new folder and start <b>Start CreativeField.bat</b> there. Keep this folder until the new one works; the steps are in <a href={GITHUB_URL} target="_blank" rel="noreferrer">the README</a>.</p>}
     </Dialog>
   </>;

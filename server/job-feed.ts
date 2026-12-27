@@ -1,4 +1,5 @@
 import type {FastifyInstance} from "fastify";
+import {signInWaitingIds,waitingForSignIn} from "./cloud-key-wait";
 import {workerBreaker} from "./worker-breaker";
 import type {Pool} from "pg";
 import {z} from "zod";
@@ -65,7 +66,8 @@ export function jobFeedRoutes(app:FastifyInstance,pool:Pool,frame:(id:string)=>{
       (SELECT i.asset_id FROM run_inputs i JOIN assets a ON a.workspace_id=i.workspace_id AND a.id=i.asset_id
         WHERE i.workspace_id=runs.workspace_id AND i.run_id=runs.id AND a.content_type LIKE 'image/%' ORDER BY i.role<>'source_image',i.role LIMIT 1) AS picture,
       count(*) OVER()::int AS total
-      FROM runs WHERE workspace_id=$1 AND state=ANY($2::text[]) ORDER BY created_at DESC,id DESC LIMIT 8`,[workspace,activeStates])).rows;
+      /* Work waiting for a sign-in is never pushed out by newer work: its notice is the way out. */
+      FROM runs WHERE workspace_id=$1 AND state=ANY($2::text[]) ORDER BY (id=ANY($3::uuid[])) DESC,created_at DESC,id DESC LIMIT 8`,[workspace,activeStates,signInWaitingIds()])).rows;
     // Pose preparation exists before its child run. Show it in the same feed
     // only while no run_id exists, so the run row never duplicates it.
     const preparations=(await pool.query(`SELECT p.id,p.project_id,p.state,p.created_at,p.updated_at,
@@ -75,7 +77,7 @@ export function jobFeedRoutes(app:FastifyInstance,pool:Pool,frame:(id:string)=>{
       ORDER BY p.created_at DESC,p.id DESC LIMIT 4`,[workspace,preparingStates])).rows;
     const progress:Record<string,number>={};
     for(const row of rows){const current=frame(row.id);if(current?.value!=null&&current.max!=null&&current.max>0){const value=current.value/current.max;if(Number.isFinite(value))progress[row.id]=Math.max(0,Math.min(1,value));}}
-    return {runs:rows.map(({total:_,...run})=>run.state==="pending"&&workerBreaker.waitingForWorker(run.id)?{...run,waiting:"worker"}:run),preparations:preparations.map(({total:_,...preparation})=>preparation),total:(rows[0]?.total??0)+(preparations[0]?.total??0),progress};
+    return {runs:rows.map(({total:_,...run})=>run.state==="pending"&&waitingForSignIn(run.id)?{...run,waiting:"signin"}:run.state==="pending"&&workerBreaker.waitingForWorker(run.id)?{...run,waiting:"worker"}:run),preparations:preparations.map(({total:_,...preparation})=>preparation),total:(rows[0]?.total??0)+(preparations[0]?.total??0),progress};
   });
   app.get('/api/v1/workspaces/:workspaceId/jobs/stream',async(request,reply)=>{
     const {workspaceId}=z.object({workspaceId:z.uuid()}).parse(request.params);

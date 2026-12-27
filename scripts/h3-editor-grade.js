@@ -13,11 +13,14 @@
   // The open project: the URL names it (the editor keeps ?project= current when another one is opened).
   const folder = () => { try { return new URLSearchParams(location.search).get("project") || localStorage.getItem("h3take.project") || ""; } catch { return ""; } };
   const base = (location.pathname.match(/^\/h3-editor\/[0-9a-f-]{36}/i) || [""])[0];
-  const api = async (path, body, form) => {
+  // Every request names the project the press was made in: another one may be open by the time it is sent.
+  const elsewhere = at => folder() !== at;
+  const left = words => window.cfProblem.needs("Left in the other project", words, {key: words});
+  const api = async (at, path, body, form) => {
     const options = form ? {method: "POST", body: form}
       : body === undefined ? {} : {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(body)};
-    if (!folder()) throw new Error("Open a project first.");
-    const reply = await fetch(`${base}/h3take/api/project/${encodeURIComponent(folder())}${path}`, options);
+    if (!at) throw new Error("Open a project first.");
+    const reply = await fetch(`${base}/h3take/api/project/${encodeURIComponent(at)}${path}`, options);
     const data = await reply.json().catch(() => ({}));
     if (!reply.ok || data.error) throw new Error(data.error || reply.statusText);
     return data;
@@ -98,17 +101,27 @@
     const fields = () => Object.assign({look: look && {file: look.file, subfolder: look.subfolder, name: look.name}},
       ...Object.entries(sliders).map(([key, s]) => ({[key]: s.get()})));
     const say = text => { result.textContent = text; };
-    const busy = async (button, text, work) => {
-      button.disabled = true; say(text);
-      try { await work(); } catch (error) { say(String(error.message || error)); } finally { button.disabled = false; }
+    // A failure stands above the status line as the editor's one problem card (editor/cf-problem.js), with Try again.
+    // Once another project is open it is one sentence without a button, which would act on the wrong project.
+    const busy = async (at, button, text, work, failure) => {
+      button.disabled = true; say(text); window.cfProblem.clear("grade");
+      try { await work(); } catch (error) {
+        if (elsewhere(at)) return left(`${failure} in the other project.`);
+        say("");
+        window.cfProblem.failed(failure, error, {key: "grade", at: result, retry: () => busy(at, button, text, work, failure)});
+      } finally { button.disabled = false; }
     };
-    const open = async () => {
-      say("");
+    // The dialog shows one project: what answers after another one opened is not put into it.
+    const open = async at => {
+      say(""); window.cfProblem.clear("grade");
       before.hidden = after.hidden = true;
-      await fill(await api(""));
+      const project = await api(at, "");
+      if (elsewhere(at)) return project;
+      fill(project);
       dialog.showModal();
+      return project;
     };
-    const fill = async (project) => {
+    const fill = (project) => {
       const grade = project.grade || {};
       look = grade.look || null; showLook();
       for (const [key, s] of Object.entries(sliders)) if (typeof grade[key] === "number") s.set(grade[key]);
@@ -121,45 +134,76 @@
       matchOff.hidden = !grade.match;
     };
     close.addEventListener("click", () => dialog.close());
-    lutFile.addEventListener("change", () => busy(apply, "Uploading the LUT", async () => {
-      const form = new FormData(); form.append("file", lutFile.files[0]);
-      look = await api("/lut", undefined, form); showLook(); say("The LUT is loaded. Apply to use it.");
-      lutFile.value = "";
-    }));
-    lookPick.addEventListener("change", () => busy(apply, "Making the look", async () => {
-      const id = lookPick.value;
-      if (id === "own") return;
-      look = id ? await api("/house_look", {look: id}) : null;
-      showLook(); say(look ? `${look.name} is chosen. Apply, or Show the frame to see it first.` : "No look. Apply to take it off the cut.");
-    }));
-    apply.addEventListener("click", () => busy(apply, "Applying", async () => {
-      await api("/ops", {ops: [{op: "set_grade", fields: fields()}]});
-      say("Applied. The next export carries the grade.");
-    }));
-    // Finish: one revision on the server (cf_api.finish), then the dialog shows what it set and the frame before and after.
-    const finish = () => busy(finishGo, "Finishing: measuring every shot and grading the cut", async () => {
-      const chosen = houseOf(look);
-      const done = await api("/finish", chosen ? {look: chosen} : {});
-      await fill(await api(""));
-      const shot = await api("/grade_preview", {frame: frameNow()});
-      before.src = view(shot.before, true); after.src = view(shot.after, true); before.hidden = after.hidden = false;
-      say(`Finished: ${done.matched} shots matched to ${done.name}, the ${done.look} look, soft finish, film detail and fine grain. `
-        + `The next export carries it. ${shot.name}: before on the left, after on the right.`);
+    lutFile.addEventListener("change", () => {
+      const at = folder(), form = new FormData(); form.append("file", lutFile.files[0]);
+      busy(at, apply, "Uploading the LUT", async () => {
+        const made = await api(at, "/lut", undefined, form);
+        lutFile.value = "";
+        if (elsewhere(at)) return left("The look file is in the other project and is not applied yet.");
+        look = made; showLook(); say("The LUT is loaded. Apply to use it.");
+      }, "The look file was not loaded");
     });
-    finishGo.addEventListener("click", finish);
-    matchGo.addEventListener("click", () => busy(matchGo, "Measuring every clip; this takes a few seconds per ten clips", async () => {
-      const done = await api("/match_grade", {reference: reference.value, strength: matchStrength.get()});
-      matchOff.hidden = false;
-      say(`Matched ${done.matched} clips to the reference.` + (done.skipped ? ` ${done.skipped} could not be read and keep their colours.` : ""));
-    }));
-    matchOff.addEventListener("click", () => busy(matchOff, "Turning the match off", async () => {
-      await api("/ops", {ops: [{op: "set_grade", fields: {match: null}}]}); matchOff.hidden = true; say("The clips keep their own colours again.");
-    }));
-    previewGo.addEventListener("click", () => busy(previewGo, "Grading the frame", async () => {
-      const shot = await api("/grade_preview", {frame: frameNow(), grade: fields()});
-      before.src = view(shot.before, true); after.src = view(shot.after, true); before.hidden = after.hidden = false;
-      say(`${shot.name}: before on the left, after on the right.`);
-    }));
+    lookPick.addEventListener("change", () => {
+      const at = folder(), id = lookPick.value;
+      if (id === "own") return;
+      busy(at, apply, "Making the look", async () => {
+        const made = id ? await api(at, "/house_look", {look: id}) : null;
+        if (elsewhere(at)) return left("The look was not applied in the other project.");
+        look = made; showLook(); say(look ? `${look.name} is chosen. Apply, or Show the frame to see it first.` : "No look. Apply to take it off the cut.");
+      }, "The look was not made");
+    });
+    apply.addEventListener("click", () => {
+      const at = folder(), grade = fields();
+      busy(at, apply, "Applying", async () => {
+        await api(at, "/ops", {ops: [{op: "set_grade", fields: grade}]});
+        if (elsewhere(at)) return left("The grade was applied to the other project.");
+        say("Applied. The next export carries the grade.");
+      }, "The grade was not applied");
+    });
+    // Finish: one revision on the server (cf_api.finish), then the dialog shows what it set and the frame before and after.
+    const finish = (at, chosenLook) => {
+      const frame = frameNow(), chosen = houseOf(chosenLook);
+      const finished = () => left("The other project was finished. Open it to see the grade.");
+      return busy(at, finishGo, "Finishing: measuring every shot and grading the cut", async () => {
+        const done = await api(at, "/finish", chosen ? {look: chosen} : {});
+        if (elsewhere(at)) return finished();
+        const project = await api(at, "");
+        if (elsewhere(at)) return finished();
+        fill(project);
+        const shot = await api(at, "/grade_preview", {frame});
+        if (elsewhere(at)) return finished();
+        before.src = view(shot.before, true); after.src = view(shot.after, true); before.hidden = after.hidden = false;
+        say(`Finished: ${done.matched} shots matched to ${done.name}, the ${done.look} look, soft finish, film detail and fine grain. `
+          + `The next export carries it. ${shot.name}: before on the left, after on the right.`);
+      }, "The cut was not finished");
+    };
+    finishGo.addEventListener("click", () => finish(folder(), look));
+    matchGo.addEventListener("click", () => {
+      const at = folder(), wanted = {reference: reference.value, strength: matchStrength.get()};
+      busy(at, matchGo, "Measuring every clip; this takes a few seconds per ten clips", async () => {
+        const done = await api(at, "/match_grade", wanted);
+        if (elsewhere(at)) return left("The clips of the other project were matched.");
+        matchOff.hidden = false;
+        say(`Matched ${done.matched} clips to the reference.` + (done.skipped ? ` ${done.skipped} could not be read and keep their colours.` : ""));
+      }, "The clips were not matched");
+    });
+    matchOff.addEventListener("click", () => {
+      const at = folder();
+      busy(at, matchOff, "Turning the match off", async () => {
+        await api(at, "/ops", {ops: [{op: "set_grade", fields: {match: null}}]});
+        if (elsewhere(at)) return left("The match was turned off in the other project.");
+        matchOff.hidden = true; say("The clips keep their own colours again.");
+      }, "The match was not turned off");
+    });
+    previewGo.addEventListener("click", () => {
+      const at = folder(), wanted = {frame: frameNow(), grade: fields()};
+      busy(at, previewGo, "Grading the frame", async () => {
+        const shot = await api(at, "/grade_preview", wanted);
+        if (elsewhere(at)) return;   // only a look at a picture; nothing was changed
+        before.src = view(shot.before, true); after.src = view(shot.after, true); before.hidden = after.hidden = false;
+        say(`${shot.name}: before on the left, after on the right.`);
+      }, "The frame was not graded");
+    });
 
     // Project menu: Finish and Grade, in the editor's own menu item markup (title, description as tooltip). Finish opens
     // the Grade dialog and runs at once, so its result and the before/after still have a place to show.
@@ -168,10 +212,15 @@
       const entry = (name, words, run) => {
         const item = make("button"); item.type = "button"; item.setAttribute("role", "menuitem"); item.dataset.cfGrade = "1"; item.dataset.cfItem = "1";
         item.append(make("b", "", name), make("span", "", words)); item.title = words;
-        item.addEventListener("click", () => { try { menu.hidePopover(); } catch { /* closed */ } run().catch(error => alert(error.message)); });
+        const press = () => {
+          const at = folder();
+          run(at).catch(error => elsewhere(at) ? left(`${name} did not open in the other project.`)
+            : window.cfProblem.failed(`${name} did not open`, error, {key: "grade", retry: press}));
+        };
+        item.addEventListener("click", () => { try { menu.hidePopover(); } catch { /* closed */ } press(); });
         return item;
       };
-      menu.prepend(entry("Finish", "One click: every shot matched, the Natural look, a soft finish and a fine film grain", async () => { await open(); await finish(); }),
+      menu.prepend(entry("Finish", "One click: every shot matched, the Natural look, a soft finish and a fine film grain", async at => { const project = await open(at); await finish(at, project.grade?.look); }),
         entry("Grade", "Looks and LUTs, colour, grain, and matching every clip to one shot", open));
     }
 
@@ -181,15 +230,22 @@
       const nle = make("button", "quiet", "For Resolve / Premiere"); nle.type = "button"; nle.dataset.cfNle = "1";
       nle.title = "An editable timeline (FCP 7 XML) with its media, sounds and the clips' grading LUTs, as a zip";
       const note = document.getElementById("exporterResult");
-      nle.addEventListener("click", async () => {
+      const pack = async () => {
+        const at = folder();
         nle.disabled = true; if (note) note.textContent = "Packing the timeline for DaVinci Resolve and Premiere Pro";
+        window.cfProblem.clear("nle");
         try {
           const name = document.getElementById("exporterName")?.value?.trim();
-          const done = await api("/export_nle", name ? {name} : {});
-          if (note) note.textContent = `Ready: ${done.clips} clips, ${done.sounds} sounds. Open the XML inside the zip in Resolve (File > Import > Timeline) or Premiere (File > Import).`;
+          const done = await api(at, "/export_nle", name ? {name} : {});
+          if (note && !elsewhere(at)) note.textContent = `Ready: ${done.clips} clips, ${done.sounds} sounds. Open the XML inside the zip in Resolve (File > Import > Timeline) or Premiere (File > Import).`;
           download(done.zip);
-        } catch (error) { if (note) note.textContent = String(error.message || error); } finally { nle.disabled = false; }
-      });
+        } catch (error) {
+          if (elsewhere(at)) return left("The timeline of the other project was not packed.");
+          if (note) note.textContent = "";
+          window.cfProblem.failed("The timeline was not packed", error, {key: "nle", at: note, retry: pack});
+        } finally { nle.disabled = false; }
+      };
+      nle.addEventListener("click", pack);
       exporterFoot.insertBefore(nle, exporterFoot.querySelector(".spacer"));
     }
   };

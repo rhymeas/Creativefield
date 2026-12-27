@@ -1,27 +1,30 @@
 // Install one tool from wherever it is missing (a Canvas block, the picture screen): what it needs, where the files go, one button. The
 // download itself is the server's one install job, followed like everywhere else (InstallProgress.tsx).
 import {useEffect, useState} from "react";
-import {Button, Dialog, Meta, Notice, StatusText} from "../ds";
+import {Button, Dialog, Meta, Notice} from "../ds";
 import type {CapabilityManifestV2, Readiness} from "../capabilities/types";
 import type {ModelTerms} from "../capabilities/model-terms";
 import {workspacePath, type Call, type Worker, type Workspace} from "./api";
 import {roomFor, sizeText, staysLine, type Drive} from "./computer-line";
 import {DriveChoice} from "./DriveChoice";
 import {InstallNotice, type InstallJob} from "./InstallNotice";
-import {downloadLine, InstallProgress, jobFor, useInstallJob} from "./InstallProgress";
+import {checkAgain, downloadLine, InstallLine, InstallProgress, jobFor, nextStarted, removeWaiting, useInstallJob} from "./InstallProgress";
 import {ModelTermsLine} from "./ModelTerms";
+import {diskShort, press, waitingEntry, waitingLine} from "./install-words";
+import {plainProblem} from "./problems";
 import {gapText, installTarget, missingFiles, toolName} from "./tool-gap";
 import {useInstallOffer} from "./useInstallOffer";
 
 type Plan = {bytes: number; stays?: number; terms?: ModelTerms[]; files: number; manual: string[]; drive: string | null; drives: Drive[]};
 
-function ToolInstallDialog({tool, what, worker, call, workspaceId, onClose, onStarted}: {tool: CapabilityManifestV2; what?: string; worker: Worker; call: Call; workspaceId: string; onClose: () => void; onStarted: (job: InstallJob) => void}) {
-  const [plan, setPlan] = useState<Plan>(), [drive, setDrive] = useState<string>(), [busy, setBusy] = useState(false), [error, setError] = useState("");
+export function ToolInstallDialog({tool, what, worker, call, workspaceId, onClose, onStarted}: {tool: CapabilityManifestV2; what?: string; worker: Worker; call: Call; workspaceId: string; onClose: () => void; onStarted: (job: InstallJob) => void}) {
+  const [plan, setPlan] = useState<Plan>(), [drive, setDrive] = useState<string>(), [busy, setBusy] = useState(false), [error, setError] = useState(""), [planFailed, setPlanFailed] = useState(""), [round, setRound] = useState(0);
   useEffect(() => {
     let live = true;
-    call<Plan>(workspacePath(workspaceId, `install/plan?capabilityId=${encodeURIComponent(tool.id)}&workerId=${worker.id}`), "GET").then(next => { if (live) setPlan(next); }, cause => { if (live) setError((cause as Error).message); });
+    setPlanFailed("");
+    call<Plan>(workspacePath(workspaceId, `install/plan?capabilityId=${encodeURIComponent(tool.id)}&workerId=${worker.id}`), "GET").then(next => { if (live) setPlan(next); }, cause => { if (live) setPlanFailed((cause as Error).message); });
     return () => { live = false; };
-  }, [tool.id, worker.id]);
+  }, [tool.id, worker.id, round]);
   const where = drive ?? plan?.drive ?? undefined, place = plan?.drives.find(found => found.path === where);
   const possible = !!plan?.files && !plan.manual.length && (!place || roomFor(place, plan.bytes));
   const start = async () => {
@@ -31,13 +34,15 @@ function ToolInstallDialog({tool, what, worker, call, workspaceId, onClose, onSt
   };
   return <Dialog open title={`Install ${what ? `the ${what}` : toolName(tool)}`} onClose={onClose}
     footer={<><Button variant="ghost" onClick={onClose}>Not now</Button><Button variant="primary" disabled={busy || !possible} onClick={() => void start()}>{busy ? "Starting…" : "Install"}</Button></>}>
-    {!plan && !error && <Meta>Checking what is missing…</Meta>}
+    {!plan && !planFailed && <Meta>Checking what is missing…</Meta>}
+    {planFailed && <Notice inline priority={10} title="Could not check what is missing" details={planFailed} actions={<Button variant="secondary" onClick={() => setRound(value => value + 1)}>Try again</Button>}>{plainProblem(planFailed).text}</Notice>}
     {plan && plan.files > 0 && <Meta>{plan.bytes ? [`Downloads ${sizeText(plan.bytes)}.`, staysLine(plan.bytes, plan.stays), "You can keep working meanwhile."].filter(Boolean).join(" ") : "Adds a small extension to ComfyUI and restarts it."}</Meta>}
     <ModelTermsLine terms={plan?.terms}/>
     {plan && <DriveChoice drives={plan.drives} drive={where} bytes={plan.bytes} choosable onDrive={setDrive}/>}
-    {plan && !!plan.manual.length && <Notice inline priority={10} title="One part has to be added by hand" details={plan.manual.join("\n")}>CreativeField has no download for it. Models shows where it belongs.</Notice>}
+    {plan && !!place && !roomFor(place, plan.bytes) && <Notice inline tone="info" title="Not enough free space" actions={<Button variant="secondary" onClick={() => setRound(value => value + 1)}>Check again</Button>}>{diskShort({bytes: plan.bytes, drive: place.path, drives: plan.drives})}</Notice>}
+    {plan && !!plan.manual.length && <Notice inline tone="info" priority={10} title="One part has to be added by hand" details={plan.manual.join("\n")} actions={<Button variant="secondary" onClick={() => { location.hash = "catalogue"; onClose(); }}>Open Models</Button>}>CreativeField has no download for it. Models shows where it belongs.</Notice>}
     {plan && !plan.files && !plan.manual.length && <Meta>Nothing is missing any more. Try the tool again.</Meta>}
-    {error && <Notice inline priority={10} title="Install did not start">{error}</Notice>}
+    {error && <Notice inline priority={10} title="Install did not start" details={error} actions={<Button data-once variant="secondary" disabled={busy || !possible} onClick={() => void start()}>Try again</Button>}>{plainProblem(error).text}</Notice>}
   </Dialog>;
 }
 
@@ -46,19 +51,23 @@ export function useToolInstall({call, workspace, workers, canInstall}: {call: Ca
   const [asked, setAsked] = useState<CapabilityManifestV2>(), [started, setStarted] = useState<CapabilityManifestV2>();
   const worker = canInstall && workspace.role === "admin" ? installTarget(workers) : undefined;
   const {job, setJob} = useInstallJob(call, workspace.id, !!worker, () => undefined);
-  const mine = started && jobFor(job, started.id);
-  const retry = () => { if (mine) void call<InstallJob>(workspacePath(workspace.id, "install"), "POST", {capabilityId: mine.capabilityId, workerId: mine.workerId}).then(setJob).catch(() => undefined); };
+  const mine = started && jobFor(job, started.id, worker?.id);
+  const [failure, setFailure] = useState("");
+  const retry = () => mine && press(async () => setJob(await call<InstallJob>(workspacePath(workspace.id, "install"), "POST", {capabilityId: mine.capabilityId, workerId: mine.gone && worker?.id || mine.workerId}))).then(setFailure);
+  const check = () => mine && press(async () => setJob(await checkAgain(call, workspace.id, mine.workerId))).then(setFailure);
   return {
     /** What a block that lacks `tool` says: the download while it runs, else the gap with Install. */
     message(problem: {text: string; install?: CapabilityManifestV2} | null) {
       const tool = problem?.install;
       if (!problem || !tool || !worker) return null;
-      const line = downloadLine(jobFor(job, tool.id));
+      const downloading = downloadLine(jobFor(job, tool.id, worker.id)), waits = waitingLine(job, tool.id);
+      if (!downloading && waits) return {tone: "info" as const, text: failure || waits, action: {label: "Remove", onClick: () => void press(async () => setJob(await removeWaiting(call, workspace.id, {capabilityId: tool.id, workerId: waitingEntry(job, tool.id, worker.id)?.workerId ?? worker.id}))).then(setFailure)}};
+      const line = downloading;
       return line ? {tone: "info" as const, text: line} : {tone: "error" as const, text: problem.text, action: {label: "Install", onClick: () => setAsked(tool)}};
     },
     dialog: <>
       {asked && worker && <ToolInstallDialog tool={asked} worker={worker} call={call} workspaceId={workspace.id} onClose={() => setAsked(undefined)} onStarted={next => { setJob(next); setStarted(asked); setAsked(undefined); }}/>}
-      {mine && <InstallNotice job={mine} call={call} workspaceId={workspace.id} onRetry={retry} onCheck={() => void call(workspacePath(workspace.id, `workers/${mine.workerId}/probe`), "POST").catch(() => undefined)}/>}
+      {mine && <InstallNotice job={mine} call={call} workspaceId={workspace.id} failure={failure} nextStarted={nextStarted(job, mine)} onRetry={retry} onCheck={check}/>}
     </>,
   };
 }
@@ -78,9 +87,9 @@ export function ToolInstallSlot({call, workspace, tool, what, readiness, workers
   const text = shown ?? (missing ? gapText(tool, "files") : undefined);
   useEffect(() => { onLine(text); }, [text]);
   return <>
-    <InstallProgress key={round} call={call} workspaceId={workspace.id} capabilityId={tool.id} onDone={onDone} onLine={setLine} onStopped={setStopped} onJob={setJob}/>
-    {shown && <StatusText tone="active">{shown}</StatusText>}
-    {missing && <Notice inline title={`${what ? `The ${what}` : toolName(tool)} is not on this computer yet`} actions={<><Button variant="secondary" onClick={() => setAsked(true)}>Install</Button>{onDismiss && <Button variant="ghost" onClick={onDismiss}>Not now</Button>}</>}>It downloads once. After that it runs here, as often as you like.</Notice>}
+    <InstallProgress key={round} call={call} workspaceId={workspace.id} capabilityId={tool.id} workerId={worker?.id} onDone={onDone} onLine={setLine} onStopped={setStopped} onJob={setJob}/>
+    {shown && <InstallLine line={shown} onRemove={!line && coming.waiting && worker ? async () => setJob(await removeWaiting(call, workspace.id, {capabilityId: tool.id, workerId: coming.waitingOn ?? worker.id})) : undefined}/>}
+    {missing && <Notice inline tone="info" title={`${what ? `The ${what}` : toolName(tool)} is not on this computer yet`} actions={<><Button variant="secondary" onClick={() => setAsked(true)}>Install</Button>{onDismiss && <Button variant="ghost" onClick={onDismiss}>Not now</Button>}</>}>It downloads once. After that it runs here, as often as you like.</Notice>}
     {asked && worker && <ToolInstallDialog tool={tool} what={what} worker={worker} call={call} workspaceId={workspace.id} onClose={() => setAsked(false)} onStarted={() => { setAsked(false); setRound(value => value + 1); }}/>}
   </>;
 }

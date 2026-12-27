@@ -16,3 +16,11 @@ The graph has a structural regression test. A local run from FotoField with a
 rectangle selection replaced a cat with a pumpkin; all 1,944 pixels outside
 the exact editor mask in the workflow crop remained byte-for-byte unchanged.
 Edge quality still depends on the image, the selection, and model output.
+
+A material drop switches `edge_in_mask` on: the graph builder
+`qwen_edge_in_mask_v1` (`src/capabilities/edge-in-mask.ts`) scales the source and
+the allow mask to sides in steps of 32, blurs the mask by 6 px and lets the
+sampler change only that area (`SetLatentNoiseMask` with
+`DifferentialDiffusion`, ComfyUI core nodes, denoise 1), so the model draws the
+part's edge itself. Without the switch the graph is unchanged. Source of the
+method: ComfyUI core nodes and the Qwen-Image-2.1 README; no new node pack.

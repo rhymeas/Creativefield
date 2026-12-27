@@ -8,7 +8,7 @@ import type {CapabilityManifestV2} from "../capabilities/types";
 import type {FilmTools} from "../capabilities/film-tools";
 import {closestAspectOption,type VideoHandoff} from "../capabilities/shot-direction";
 
-type FilmProps={workspace:Workspace;project:Project;call:Call;canCreate:boolean;onOpenShotGenerator:()=>void;onSendToVideo?:(assetId:string,handoff?:VideoHandoff)=>void;filmTools?:FilmTools};
+type FilmProps={workspace:Workspace;project:Project;call:Call;canCreate:boolean;onOpenShotGenerator:()=>void;onSendToVideo?:(assetId:string,handoff?:VideoHandoff)=>void;filmTools?:FilmTools;onWorkerSettings?:()=>void};
 const filmModule=Object.values(import.meta.glob<{H3FilmStudio:ComponentType<FilmProps>}>("../film-studio/H3FilmStudio.tsx"))[0];
 const FilmStudio=filmModule?lazy(async()=>({default:(await filmModule()).H3FilmStudio})):undefined;
 export const filmStudioInstalled=!!FilmStudio;
@@ -103,12 +103,13 @@ function BlockShot({workspace,project,call,depth,canCreate,onQueued,makeReal,rou
 type BlockWorkspaceProps=Omit<BlockShotProps,"depth"|"makeReal"|"router">&{
   screen:BlockScreen;
   depthRoute:(id:string)=>BlockShotProps["depth"];
+  onWorkerSettings?:()=>void;
   presetTool:(manifest:CapabilityManifestV2,inputs:Record<string,string>,controls?:Record<string,string|number|boolean>)=>void;
   onTarget:(target:"local"|"router")=>void;
   onRouter:NonNullable<BlockShotProps["router"]>;
 };
 
-export function BlockWorkspace({screen,depthRoute,presetTool,onTarget,onRouter,...props}:BlockWorkspaceProps){
+export function BlockWorkspace({screen,depthRoute,presetTool,onTarget,onRouter,onWorkerSettings,...props}:BlockWorkspaceProps){
   if(screen.kind==="film-studio"){
     /* A shot from the studio goes through the same delivery as the generator: the
        previs manifest this computer can really run, preset with the grey clip. */
@@ -125,7 +126,7 @@ export function BlockWorkspace({screen,depthRoute,presetTool,onTarget,onRouter,.
     }):undefined;
     return FilmStudio?<Suspense fallback={null}>
       <FilmStudio workspace={props.workspace} project={props.project} call={props.call} canCreate={props.canCreate}
-        onOpenShotGenerator={()=>{location.hash="block";}} onSendToVideo={onSendToVideo} filmTools={screen.filmTools}/>
+        onOpenShotGenerator={()=>{location.hash="block";}} onSendToVideo={onSendToVideo} filmTools={screen.filmTools} onWorkerSettings={onWorkerSettings}/>
     </Suspense>:null;
   }
   const delivery=screen.delivery;

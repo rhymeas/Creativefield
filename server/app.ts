@@ -16,7 +16,7 @@ import { clientAddress } from "./client-address";
 import { RateLimiter, guestRules, otherAuthRules } from "./rate-limit";
 import {accountUsageRoutes} from "./account-usage";
 import {profileRoutes} from "./account-profile";
-import { CLOUD_KEY_HEADER, CLOUD_KEY_OWNER_HEADER, awaitsCloudKey, browserCloudKey, browserKeySeen, cloudKeyEnded, forgetBrowserCloudKey, openRouterKey, plausibleCloudKey, rememberBrowserCloudKey, signOutsOf } from "./cloud-keys";
+import { CLOUD_KEY_HEADER, CLOUD_KEY_OWNER_HEADER, awaitsCloudKey, browserCloudKey, browserKeySeen, cloudKeyEnded, forgetCloudKeyOf, handBackCloudKey, openRouterKey, plausibleCloudKey, rememberBrowserCloudKey, signOutsOf } from "./cloud-keys";
 import { generateOpaqueToken, hashToken, hashPassword, verifyPassword, verifyPasswordEvenly, newId, encryptProviderSecret } from "./crypto";
 import { guardPool, queryWithRetry, transaction } from "./db";
 import { DiskStore } from "./storage";
@@ -159,9 +159,9 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   app.addHook("preHandler", async request => {
     const key = request.headers[CLOUD_KEY_HEADER], owner = request.headers[CLOUD_KEY_OWNER_HEADER], workspaceId = /^\/api\/v1\/workspaces\/([^/?]+)/.exec(request.url)?.[1];
     /* Only a lost or ended key is handed back, by someone who may sign in; a different key needs the sign-in itself. */
-    if (!workspaceId || !plausibleCloudKey(key) || browserKeySeen(workspaceId, key) || typeof owner !== "string" || !awaitsCloudKey(workspaceId, key, owner)) return;
+    if (!workspaceId || !plausibleCloudKey(key) || browserKeySeen(workspaceId, key, typeof owner === "string" ? owner : undefined) || typeof owner !== "string" || !awaitsCloudKey(workspaceId, key, owner)) return;
     const since = signOutsOf(owner);
-    try { const user = await member(pool, request, workspaceId, "admin"); if (user.id === owner && signOutsOf(owner) === since && awaitsCloudKey(workspaceId, key, owner)) rememberBrowserCloudKey(workspaceId, key, owner); } catch { /* The route answers for itself. */ }
+    try { const user = await member(pool, request, workspaceId, "admin"); if (user.id === owner && signOutsOf(owner) === since && awaitsCloudKey(workspaceId, key, owner)) handBackCloudKey(workspaceId, key, owner); } catch { /* The route answers for itself. */ }
   });
   app.get("/api/v1/health", async () => { await queryWithRetry(pool, "SELECT 1"); return { status: "ready", mode: "team", storage: "disk", database: "postgresql" }; });
 
@@ -382,8 +382,8 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
     return cloudAccountFor(pool, workspaceId, key);
   });
   app.delete(`${base}/cloud-key`, async request => {
-    const { workspaceId } = workspaceParam.parse(request.params); await member(pool, request, workspaceId, "admin");
-    forgetBrowserCloudKey(workspaceId);
+    const { workspaceId } = workspaceParam.parse(request.params), user = await member(pool, request, workspaceId, "admin");
+    forgetCloudKeyOf(workspaceId, user.id);
     return { signedOut: true };
   });
   app.get(`${base}/workers/:id/library`, async request => {
@@ -403,8 +403,8 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
     return (await pool.query("SELECT id,provider_id,updated_at FROM provider_connections WHERE workspace_id=$1", [workspaceId])).rows;
   });
   app.get(`${base}/router-models`,async request=>{
-    const {workspaceId}=workspaceParam.parse(request.params);await member(pool,request,workspaceId);
-    const connected=!!openRouterKey(workspaceId)||!!(await pool.query('SELECT id FROM provider_connections WHERE workspace_id=$1 AND provider_id=$2',[workspaceId,'comfy-router'])).rowCount;
+    const {workspaceId}=workspaceParam.parse(request.params);const user=await member(pool,request,workspaceId);
+    const connected=!!openRouterKey(workspaceId,user.id)||!!(await pool.query('SELECT id FROM provider_connections WHERE workspace_id=$1 AND provider_id=$2',[workspaceId,'comfy-router'])).rowCount;
     /* BYOK: providers this workspace has its own key for; a model with that route runs on it. */
     const ownKeys=(await pool.query("SELECT provider_id FROM provider_connections WHERE workspace_id=$1 AND provider_id<>'comfy-router'",[workspaceId])).rows.map(r=>String(r.provider_id));
     return {connected,ownKeys,credentialValidation:'not_checked',models:ROUTER_MODELS};
@@ -479,11 +479,11 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   const marketing=await marketingRoutes(app,pool,store);
   app.addHook("onClose",()=>marketing.close());
   app.get(`${base}/provider-readiness`,async request=>{
-    const {workspaceId}=workspaceParam.parse(request.params);await member(pool,request,workspaceId);
+    const {workspaceId}=workspaceParam.parse(request.params);const user=await member(pool,request,workspaceId);
     const query=z.object({capabilityId:z.string().max(120),routeId:z.string().max(80)}).strict().parse(request.query);
     const manifest=catalogue.find(b=>b.manifest.id===query.capabilityId)?.manifest,entry=manifest?registry.resolve(manifest,query.routeId):null;
     if(!entry)return {state:"unsupported",reasons:["No qualified direct provider adapter is available for this route."],missing:[]};
-    const credential=(entry.binding.provider==="comfy-router"&&!!openRouterKey(workspaceId))||(await pool.query("SELECT id FROM provider_connections WHERE workspace_id=$1 AND provider_id=$2",[workspaceId,entry.binding.provider])).rowCount;
+    const credential=(entry.binding.provider==="comfy-router"&&!!openRouterKey(workspaceId,user.id))||(await pool.query("SELECT id FROM provider_connections WHERE workspace_id=$1 AND provider_id=$2",[workspaceId,entry.binding.provider])).rowCount;
     return {state:credential?"ready":"credentials_required",reasons:credential?[]:["Workspace provider credentials are required."],missing:[],credentialValidation:"not_checked"};
   });
   const chatgptImages=await chatgptImageRoutes(app,pool,store,dependencies.chatgptNative);

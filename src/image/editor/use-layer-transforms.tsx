@@ -30,9 +30,10 @@ export function useLayerTransforms<Tool>(options: {
   onPixels: () => void;
   /** A transform started: mask editing ends, the transform works on the layer (its mask follows). */
   onStart?: () => void;
-  toast: (message: string) => void;
+  /** A transform that cannot start says why. */
+  need: (title: string, text: string) => void;
 }) {
-  const {hist, setHist, liveDoc, point, setTool, onPixels, toast} = options;
+  const {hist, setHist, liveDoc, point, setTool, onPixels, need} = options;
   /* Menus keep the handler from the render that opened them; begin reads the newest history and tool. */
   const latest = useRef(options);
   latest.current = options;
@@ -78,7 +79,7 @@ export function useLayerTransforms<Tool>(options: {
     const layer = selectedLayer(history.present);
     if (!layer || layer.kind === "adjust" || layer.locks?.position || session.current) return false;
     if (want !== "scale" && (layer.smartObject || layer.mockup)) {
-      toast(layer.smartObject ? "Rasterize the smart object first, then bend its pixels." : "Clear the mockup warp first, then bend the layer.");
+      need("The layer was not bent", layer.smartObject ? "Rasterize the smart object first, then bend its pixels." : "Clear the mockup warp first, then bend the layer.");
       return false;
     }
     /* The box and the grid sit on the visible pixels, not the layer's whole canvas. */
@@ -89,7 +90,7 @@ export function useLayerTransforms<Tool>(options: {
       if (!source) return false;
       const initial = want === "warp" ? layerMesh(target) : layerQuad(target);
       const mask = target.mask ? maskInLayer(base, target, source) : undefined;
-      if (mask === null) { toast("The layer mask is still loading. Try again in a moment."); return false; }
+      if (mask === null) { need("The layer was not bent", "The layer mask is still loading. Try again in a moment."); return false; }
       open.bend = {layerId: target.id, source, mask, base, points: initial, initial, live: 0};
       setPointsState(initial);
       sessions++;
@@ -190,7 +191,7 @@ export function useLayerTransforms<Tool>(options: {
   function pickTool(transform: boolean): boolean {
     if (!transform) { if (session.current) finish(true); return false; }
     if (session.current) finish(true);
-    else if (!begin("scale")) toast(latest.current.hist && selectedLayer(latest.current.hist.present) ? "This layer cannot be transformed right now." : "Select a layer to transform it.");
+    else if (!begin("scale")) need("The layer was not transformed", latest.current.hist && selectedLayer(latest.current.hist.present) ? "This layer cannot be transformed right now." : "Select a layer first.");
     return true;
   }
 

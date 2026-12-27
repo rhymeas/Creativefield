@@ -10,7 +10,7 @@
 @keyframes ds-develop-drift { to { transform: translate(28px, 28px); } }
 .ds-resulttile__developtext { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: var(--space-3); text-align: center; font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--text-secondary); }
 /* The loader is the CreativeField logo: dim yellow letters with a light sweeping through them, breathing softly. */
-.ds-resulttile__logo { display: block; width: calc(64px * var(--ui-scale)); aspect-ratio: 1423 / 620; -webkit-mask: url("../assets/creativefield-logo-trim.png") center / contain no-repeat; mask: url("../assets/creativefield-logo-trim.png") center / contain no-repeat; background: linear-gradient(105deg, var(--brand-dim) 0 38%, var(--brand) 46%, var(--brand-light) 50%, var(--brand) 54%, var(--brand-dim) 62% 100%); background-size: 280% 100%; animation: ds-logo-sweep 2.2s linear infinite, ds-logo-breathe 3.4s var(--ease) infinite alternate; }
+.ds-resulttile__logo { display: block; width: calc(116px * var(--ui-scale)); aspect-ratio: 5805 / 784; -webkit-mask: url("../assets/creativefield-wordmark.svg") center / contain no-repeat; mask: url("../assets/creativefield-wordmark.svg") center / contain no-repeat; background: linear-gradient(105deg, var(--brand-dim) 0 38%, var(--brand) 46%, var(--brand-light) 50%, var(--brand) 54%, var(--brand-dim) 62% 100%); background-size: 280% 100%; animation: ds-logo-sweep 2.2s linear infinite, ds-logo-breathe 3.4s var(--ease) infinite alternate; }
 @keyframes ds-logo-sweep { from { background-position: 100% 0; } to { background-position: 0 0; } }
 @keyframes ds-logo-breathe { from { transform: scale(.97); opacity: .85; } to { transform: scale(1); opacity: 1; } }
 .ds-resulttile__develop[data-terminal] .ds-resulttile__logo { animation: none; background: var(--brand-dim); }
@@ -32,7 +32,7 @@
 /* In a small tile the logo and the word shrink so both stay in view. */
 .ds-resulttile__develop { container-type: size; }
 @container (max-height: 170px) {
-  .ds-resulttile__logo { width: calc(44px * var(--ui-scale)); }
+  .ds-resulttile__logo { width: calc(80px * var(--ui-scale)); }
   .ds-resulttile__developtext { gap: var(--space-2); font-size: var(--text-xs); line-height: var(--lh-xs); }
   .ds-resulttile__developbar { padding: var(--space-2); }
 }

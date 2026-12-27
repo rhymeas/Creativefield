@@ -1,6 +1,5 @@
 import {useRef} from "react";
 import type {PosePreviewFrame} from "../capabilities/pose-preview";
-import "./pose-strip.css";
 const BODY=[[1,2],[2,3],[3,4],[1,5],[5,6],[6,7],[1,8],[8,9],[9,10],[1,11],[11,12],[12,13],[1,0],[0,14],[14,16],[0,15],[15,17]];
 const HAND=Array.from({length:5},(_,finger)=>{const base=finger*4+1;return [[0,base],[base,base+1],[base+1,base+2],[base+2,base+3]];}).flat();
 function Bones({points,edges}:{points:number[]|undefined;edges:number[][]}){if(!points)return null;return <>{edges.map(([a,b])=>points[a*3+2]>=.3&&points[b*3+2]>=.3?<line key={`${a}:${b}`} x1={points[a*3]} y1={points[a*3+1]} x2={points[b*3]} y2={points[b*3+1]}/>:null)}</>;}

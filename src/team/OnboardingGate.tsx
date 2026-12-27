@@ -1,10 +1,11 @@
 import {useEffect, useRef, useState} from "react";
-import {Button,Dialog,ItemList,ListItem,Meta,Notice,StatusText,TextField,useToast} from "../ds";
+import {Button,Dialog,ItemList,LinkButton,ListItem,Meta,Notice,StatusText,TextField,useToast} from "../ds";
 import {workspacePath, type Call} from "./api";
 import {computerLine, type Computer} from "./computer-line";
 import {engineBusy, etaText, setupLine, useEngineInstall, type SetupTimelineStep} from "./engine-install";
 import {StarterChoice, starterChoice} from "./StarterChoice";
 import {ToolSetDialog} from "./ToolSet";
+import {NVIDIA_DRIVER_URL,setupProblem} from "./setup-problem";
 import {WELCOME_CLOSED, welcomeShowing} from "./Welcome";
 
 type Install = {kind: "portable" | "desktop"; home: string};
@@ -43,27 +44,30 @@ const STEP_STATUS: Record<SetupTimelineStep["state"], {tone: "idle" | "active" |
   done: {tone: "ok", text: "Done"},
   active: {tone: "active", text: "Working"},
   pending: {tone: "idle", text: "Next"},
-  failed: {tone: "warn", text: "Stopped"},
+  failed: {tone: "warn", text: "Did not finish"},
 };
-const PAUSED_NOTE = "Downloaded files are kept, so Try again picks up right where it left off.";
 
 export function OnboardingGate({open,workspaceId,call,onClose}:{open: boolean; workspaceId: string; call: Call; onClose: () => void}) {
   const [state, setState] = useState<OnboardingState | null>(null);
   const [phase, setPhase] = useState<Phase>("checking");
   const [address, setAddress] = useState("http://127.0.0.1:8188");
-  const [error, setError] = useState<{title: string; text: string; details?: string}>();
+  const [error, setError] = useState<{title: string; text: string; details?: string; again?: () => void}>();
   /* The connected ComfyUI whose missing tools are offered before this closes. */
   const [offering, setOffering] = useState<string>();
   const alive = useRef(true);
   const openRef = useRef(open);
   openRef.current = open;
-  const startAttempt = useRef(0);
+  const startAttempt = useRef(0), unsaved = useRef(false);
   const toast = useToast();
   useEffect(() => () => { alive.current = false; }, []);
 
   const finish = async (completed: boolean) => {
     startAttempt.current++;
-    try { await call(workspacePath(workspaceId, "onboarding"), "PUT", completed ? {completed: true} : {dismissed: true}); } catch { /* the setup stays reachable in the workspace bar */ }
+    try { await call(workspacePath(workspaceId, "onboarding"), "PUT", completed ? {completed: true} : {dismissed: true}); }
+    catch (cause) {
+      /* Said once. Pressing Later again leaves anyway: the setup stays reachable from All tools. */
+      if (!unsaved.current) { unsaved.current = true; setError({title: "That was not saved", text: "Setup would open again next time.", details: (cause as Error).message, again: () => void finish(completed)}); return; }
+    }
     onClose();
   };
 
@@ -111,7 +115,7 @@ export function OnboardingGate({open,workspaceId,call,onClose}:{open: boolean; w
       if (next.detected?.length) { await connect(next.detected); return; }
       setPhase(next.installs?.length ? "installed" : "missing");
     } catch (cause) {
-      setError({title: "This computer could not be checked", text: "CreativeField did not answer. Try again in a moment.", details: (cause as Error).message});
+      setError({title: "This computer could not be checked", text: "CreativeField did not answer. Try again in a moment.", details: (cause as Error).message, again: () => void check()});
       setPhase("missing");
     }
   };
@@ -181,13 +185,17 @@ export function OnboardingGate({open,workspaceId,call,onClose}:{open: boolean; w
       {(manual && phase === "missing" || phase === "installed") && <Button variant="secondary" onClick={() => void check()}>Check again</Button>}
       {primary}</>;
 
+  /* One card: what holds everything else up comes first, the rest waits behind it. */
+  const card = setupProblem({driverTooOld: !!state?.computer?.recommendation.driverTooOld, error,
+    engine: phase === "missing" && engine?.state === "failed" ? engine : undefined, setup: phase === "missing" ? failedSetup : undefined, press: engineError});
   const asks = phase === "installed" || phase === "starting" || phase === "missing" || !!error;
   if (open && offering && !welcomeUp) return <ToolSetDialog quiet call={call} workspaceId={workspaceId} workerId={offering} onClose={() => { setOffering(undefined); void finish(true); }}/>;
   const timeline = engine?.timeline ?? undefined;
   const remaining = timeline ? etaText(timeline.etaSeconds) : undefined;
   return <Dialog open={open && asks && !welcomeUp} title={working ? "Setting up your studio" : offerEngine && !own ? "Set up this computer" : "Connect ComfyUI"} onClose={() => void finish(false)} footer={footer}>
-    {error && <Notice inline priority={10} title={error.title} details={error.details}>{error.text}</Notice>}
-    {state?.computer?.recommendation.driverTooOld && <Notice inline priority={5} title="Graphics driver is too old">Update the NVIDIA driver (version 580 or newer), then restart the computer.</Notice>}
+    {card && <Notice inline tone={card.calm ? "info" : "danger"} priority={10} title={card.title} details={card.details}
+      actions={<>{card.driver && <LinkButton variant="secondary" href={NVIDIA_DRIVER_URL} target="_blank" rel="noreferrer">Get the driver</LinkButton>}
+        {card.again && <Button variant="secondary" onClick={card.again}>Try again</Button>}</>}>{card.text}</Notice>}
     {state?.computer && phase !== "checking" && !choosing && <Meta>{computerLine(state.computer)}</Meta>}
     {phase === "checking" && <StatusText tone="active">Checking this computer…</StatusText>}
     {phase === "connected" && <StatusText tone="ok">Ready. Your ComfyUI is connected.</StatusText>}
@@ -211,9 +219,6 @@ export function OnboardingGate({open,workspaceId,call,onClose}:{open: boolean; w
       {settingUp && <StatusText tone="active">Almost ready…</StatusText>}
       <Meta>We'll take it from here. You can close this window and keep browsing — setup keeps running automatically.</Meta>
     </>}
-    {phase === "missing" && engine?.state === "failed" && <Notice inline priority={10} title="Setup paused" details={engine.details}>{`${engine.reason} ${PAUSED_NOTE}`}</Notice>}
-    {phase === "missing" && failedSetup && <Notice inline priority={10} title="Setup paused">{`${failedSetup.reason} ${PAUSED_NOTE}`}</Notice>}
-    {engineError && <Notice inline priority={10} title="Setup paused">{engineError}</Notice>}
     {choosing && <StarterChoice starter={starter!} picked={picked} onPick={setPicked} drive={drive} onDrive={setDrive}/>}
     {offerEngine && !own && <Meta>Before the download, CreativeField sets itself up. That takes 10 to 30 minutes.</Meta>}
     {manual && <>

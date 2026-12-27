@@ -27,7 +27,7 @@ export function Guide({hosted,cloudConnected,onClose,onCloudSignIn,onOpenWorkers
           {icon:<Sparkles size={20}/>,title:"Press Generate",clip:"/examples/guide/generate.mp4",text:hosted?"Comfy Cloud makes it, and the result appears right there and in the Library.":"Your computer makes it, and the result appears right there and in the Library."},
         ]}/>}
       {section==="run"&&<>
-        <HowItWorks title="Who does the work" lead={'Making pictures and video needs a strong graphics card. "Run on" picks who does it: it is in the account menu, on a phone under More.'}
+        <HowItWorks title="Who does the work" lead={hosted&&!cloudConnected?'Making pictures and video needs a strong graphics card. Once you are signed in, "Run on" picks who does it: in the account menu, on a phone under More.':'Making pictures and video needs a strong graphics card. "Run on" picks who does it: it is in the account menu, on a phone under More.'}
           steps={[
             {icon:<Sparkles size={20}/>,title:"Comfy Router",clip:"/examples/guide/runon.mp4",text:"Top hosted models (FLUX 2 Pro for pictures, Seedance and Kling for video) on your own Comfy credits. Works on any Comfy plan, the free one included: sign in once with an API key from your Comfy account."},
             {icon:<Cloud size={20}/>,title:"Comfy Cloud",clip:"/examples/guide/runon.mp4",text:"Runs the full ComfyUI workflows on Comfy's graphics cards with your credits. Comfy allows this on paid plans only."},

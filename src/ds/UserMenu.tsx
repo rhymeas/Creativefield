@@ -1,6 +1,7 @@
 import "./user-menu.css";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Avatar } from "./components";
+import { BottomSheet } from "./BottomSheet";
 
 /* UserMenu: the avatar opens a small menu (account, managing, help, sign out), not a dialog. */
 export type UserMenuItem = { id: string; label: string; icon?: ReactNode; /** Items of one group stand together; a hairline separates the groups. */ group?: string } & (
@@ -29,7 +30,8 @@ export function UserMenu({ initials, photo, name, meta, extra, items }: { initia
         <Avatar initials={initials} photo={photo} />
       </button>
       {open && (
-        <div className="ds-usermenu__panel" role="menu">
+        /* Desktop: a panel under the avatar. Phone: a bottom sheet (mobile.css). */
+        <BottomSheet close={() => setOpen(false)} scrim="ds-usermenu__scrim" className="ds-usermenu__panel" role="menu">
           <div className="ds-usermenu__who">
             <span className="ds-usermenu__name">{name}</span>
             {meta}
@@ -51,7 +53,7 @@ export function UserMenu({ initials, photo, name, meta, extra, items }: { initia
               )}
             </Fragment>
           ))}
-        </div>
+        </BottomSheet>
       )}
     </span>
   );

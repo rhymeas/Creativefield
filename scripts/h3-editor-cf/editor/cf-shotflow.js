@@ -7,6 +7,7 @@
 // - Ctrl+C / Ctrl+V and Alt-drag copy a clip on the timeline; Ctrl+V also pastes a clip copied in another project
 //   (cf-clipboard.js), where the pointer is over the timeline.
 
+import * as problem from "./cf-problem.js";
 import * as board from "./cf-clipboard.js";
 
 let tools = null;   // () => the editor's toolbox (cfTools), from editor.js
@@ -107,7 +108,7 @@ export function insertPoint(at, items, itemEnd) {
 }
 export function duplicate(item, at, t) {
   const clip = t.clipOf(item.clip);
-  if (!clip) return t.toast("The clip of that copy is gone.", true);
+  if (!clip) return problem.needs("Nothing was pasted", "The clip of that copy is gone.");
   if (t.state.project.cf_picture_lock) return t.toast("V1 is locked. Click V1 at the left to unlock it.");
   t.checkpoint();
   const timeline = t.state.project.timeline;
@@ -125,7 +126,7 @@ export function duplicate(item, at, t) {
 // like a duplicate.
 export function adoptPasted(data, at, t) {
   if (t.state.project.cf_picture_lock) return t.toast("V1 is locked. Click V1 at the left to unlock it.");
-  if (data.item.cf_use) return t.toast("A nest pastes only in its own project.", true);
+  if (data.item.cf_use) return problem.needs("Nothing was pasted", "A nest pastes only in its own project.");
   t.checkpoint();
   const project = t.state.project;
   const { clip, item, cast } = board.adopt(data, project, t.uid);

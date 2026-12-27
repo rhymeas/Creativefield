@@ -9,7 +9,7 @@ import type {Worker} from "./api";
 export type ToolGap = "offline" | "files" | "none";
 
 /** An unreachable ComfyUI that had everything for this tool when it last answered. */
-const hadIt = (manifest: CapabilityManifestV2, worker: Worker) => !!worker.inventory?.lastKnown
+export const hadIt = (manifest: CapabilityManifestV2, worker: Worker) => !!worker.inventory?.lastKnown
   && capabilityReadiness(manifest, "local", {...worker.inventory, ...worker.inventory.lastKnown, online: true, objectInfoChecked: true}).state === "ready";
 
 export function toolGap(manifest: CapabilityManifestV2, workers: readonly Worker[]): ToolGap {

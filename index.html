@@ -2,8 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <meta name="theme-color" content="#0f1113" />
@@ -12,6 +12,19 @@
     <meta name="apple-mobile-web-app-title" content="CreativeField" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black" />
     <title>CreativeField</title>
+    <!-- What a shared link shows. Apps that build previews run no script and never see the part after #, so every
+         address of the website shares this one. -->
+    <meta name="description" content="A free, open source studio for pictures, film and 3D. Describe what you want to see, or start with a photo." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="CreativeField" />
+    <meta property="og:url" content="https://www.creativefield.app/" />
+    <meta property="og:title" content="CreativeField, a free studio for pictures, film and 3D" />
+    <meta property="og:description" content="A free, open source studio for pictures, film and 3D. Describe what you want to see, or start with a photo." />
+    <meta property="og:image" content="https://www.creativefield.app/icons/social.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A woman runs along a sunlit pier towards a car, under the CreativeField logo" />
+    <meta name="twitter:card" content="summary_large_image" />
   </head>
   <body>
     <div id="root"></div>

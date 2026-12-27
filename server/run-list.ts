@@ -6,6 +6,9 @@ import {publicColumns} from "./run-submission";
  *  A thread lists its newest 200 runs, oldest first, so a chat reads top to bottom. */
 /** The video Finish a run asked for ("normal" is the draft): a finished draft offers Make 2K (src/team/make-2k.ts). */
 const QUALITY="invocation->'controls'->>'quality' AS quality";
+/** What a run repeats after "Try again" (server/retry-run.ts): `retryOf` the run pressed on, `retryOfAll` that one and
+ *  every one before it, newest first. A board or chat still holding any of these ids, hidden by now, takes this run's. */
+const REPEATS=`invocation->>'retryOf' AS "retryOf",invocation->'retryOfAll' AS "retryOfAll"`;
 /** How long after a run's last update a pending background face-refine still asks clients to poll. */
 export const REFINE_POLL_WINDOW_MS=5*60_000;
 export type ListedAsset={id:string;content_type:string;width:string|null;height:string|null;replaced_from?:string|null;refine_reason?:string|null;library_hidden?:boolean|null;sheet_pending?:boolean|null;gen_capability?:string|null};
@@ -60,8 +63,8 @@ export function resolveRunOutputs(
 
 export async function listRuns(pool:Pool,workspaceId:string,scope:{projectId?:string;threadId?:string}){
   const rows=(await pool.query(scope.threadId
-    ?`SELECT * FROM (SELECT ${publicColumns},${QUALITY},jsonb_build_object('controls',invocation->'controls','inputs',invocation->'inputs') AS invocation FROM runs WHERE workspace_id=$1 AND deleted_at IS NULL AND thread_id=$2 ORDER BY created_at DESC,id DESC LIMIT 200) newest ORDER BY created_at ASC,id ASC`
-    :`SELECT ${publicColumns},${QUALITY} FROM runs WHERE workspace_id=$1 AND deleted_at IS NULL AND ($2::uuid IS NULL OR project_id=$2) ORDER BY created_at DESC LIMIT 200`,
+    ?`SELECT * FROM (SELECT ${publicColumns},${QUALITY},${REPEATS},jsonb_build_object('controls',invocation->'controls','inputs',invocation->'inputs') AS invocation FROM runs WHERE workspace_id=$1 AND deleted_at IS NULL AND thread_id=$2 ORDER BY created_at DESC,id DESC LIMIT 200) newest ORDER BY created_at ASC,id ASC`
+    :`SELECT ${publicColumns},${QUALITY},${REPEATS} FROM runs WHERE workspace_id=$1 AND deleted_at IS NULL AND ($2::uuid IS NULL OR project_id=$2) ORDER BY created_at DESC LIMIT 200`,
     [workspaceId,scope.threadId??scope.projectId??null])).rows;
   const ids=[...new Set(rows.flatMap(row=>Array.isArray(row.output_ids)?row.output_ids:[]).filter((id):id is string=>typeof id==="string"&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)))];
   /* The output's shape travels with the run, so a feed tile keeps its place before its picture arrives. */

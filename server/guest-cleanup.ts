@@ -59,10 +59,10 @@ async function deleteGuest(pool: Pool, storageRoot: string, workspaceId: string,
 /** Which of these workspaces have work going that may need their key: a run, unless it is on a local ComfyUI, or a
  *  film, which keeps it between two shots too. */
 export const busyWorkspaces=(pool:Pool)=>async (ids:string[])=>{
-  const result=await pool.query(`SELECT workspace_id FROM runs r WHERE workspace_id=ANY($1::uuid[]) AND state=ANY($2)
+  const result=await pool.query(`SELECT workspace_id,cloud_key_owner FROM runs r WHERE workspace_id=ANY($1::uuid[]) AND state=ANY($2)
       AND NOT EXISTS (SELECT 1 FROM workers w WHERE w.workspace_id=r.workspace_id AND w.id=r.worker_id AND w.kind='local')
-    UNION SELECT workspace_id FROM storyboard_renders WHERE workspace_id=ANY($1::uuid[]) AND state=ANY($3)`,[ids,ACTIVE_RUN,ACTIVE_FILM]);
-  return new Set<string>(result.rows.map(row=>row.workspace_id));
+    UNION SELECT workspace_id,cloud_key_owner FROM storyboard_renders WHERE workspace_id=ANY($1::uuid[]) AND state=ANY($3)`,[ids,ACTIVE_RUN,ACTIVE_FILM]);
+  return new Set<string>(result.rows.map(row=>row.cloud_key_owner?`${row.workspace_id}/${row.cloud_key_owner}`:row.workspace_id));
 };
 
 /** Goes with every end of a person's sessions (sign-out, everywhere, a new password, somebody else signing in here):

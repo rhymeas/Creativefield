@@ -3,7 +3,7 @@
 import {Layers,PenLine,Shirt,BookmarkPlus,ArrowLeftRight,Box,Brush,Clapperboard,Droplet,FastForward,Film,ImagePlus,Palette,Rotate3d,Shuffle,Sparkles,WandSparkles,Smartphone,GalleryHorizontal} from "lucide-react";
 import {memo,useRef,useState,type ReactNode} from "react";
 import {insertReferenceMention} from "../prompt-reference";
-import {IconButton,InlineSelect,WorkbenchAspectGrid,PromptField,SegmentedTabs,WorkbenchBlock,WorkbenchRow,type WorkbenchBlockMessage,type WorkbenchPorts} from "../../ds";
+import {IconButton,InlineSelect,WorkbenchAspectGrid,PromptField,SegmentedTabs,WorkbenchBlock,WorkbenchRow,type WorkbenchPorts} from "../../ds";
 import {KeyframeSegment} from "../../ds/KeyframeStrip";
 import type {CapabilityManifestV2,Control} from "../../capabilities/types";
 import {KeyframesBody} from "./KeyframesCard";
@@ -26,7 +26,7 @@ export const extraIcons={upload:<ImagePlus size={16}/>,phone:<Smartphone size={1
 
 const label=(value:string|number)=>typeof value==="number"?String(value):value.replace(/\s*\(.*\)$/,"");
 
-export const CanvasBlockCard=memo(function CanvasBlockCard({block,inputs,thumb,models,model,missing,missingTone,message,busy,onChange,onSend,onFocusInput,onRemoveInput,onSwap,onReorderInputs,styles=[],onSaveStyle,onPorts,fourK=false,restorers=[]}:{
+export const CanvasBlockCard=memo(function CanvasBlockCard({block,inputs,thumb,models,model,missing,missingTone,problem,fix,busy,onChange,onSend,onFocusInput,onRemoveInput,onSwap,onReorderInputs,styles=[],onSaveStyle,onPorts,fourK=false,restorers=[]}:{
   restorers?:readonly CapabilityManifestV2[];
   /** Resolution offers 4K: the model's largest size, then the canvas upscaler (four-k.ts). */fourK?:boolean;
   /** Where its ports sit, for the wires. */onPorts?:(ports:WorkbenchPorts)=>void;
@@ -35,7 +35,8 @@ export const CanvasBlockCard=memo(function CanvasBlockCard({block,inputs,thumb,m
   /** Keyframes node: a keyframe dragged across the strip changes the order of the wired pictures. */onReorderInputs?:(from:number,to:number)=>void;
   block:BlockItem;inputs:MediaItem[];thumb:(item:MediaItem)=>string;
   /** The ready models for this block and its inputs, the router's choice first. */models:CapabilityManifestV2[];model?:CapabilityManifestV2;
-  missing:string|null;missingTone?:"info"|"error";message?:WorkbenchBlockMessage|null;busy:boolean;
+  missing:string|null;missingTone?:"info"|"error";busy:boolean;
+  /** What failed or is missing, on the card, and the way out on its button (block-alert.tsx). */problem?:ReactNode;fix?:{label:string;onClick:()=>unknown;busy?:boolean};
   onChange:(change:Partial<Pick<BlockItem,"prompt"|"params"|"model">>)=>void;onSend:()=>void;onFocusInput:(item:MediaItem)=>void;onRemoveInput?:(item:MediaItem)=>void;
 }){
   const [open,setOpen]=useState(0);
@@ -68,7 +69,7 @@ export const CanvasBlockCard=memo(function CanvasBlockCard({block,inputs,thumb,m
   const active=restorers.find(m=>m.id===block.params.restoreWith);
   const formats=block.block==="animate"?videoFormats(model):[];
   return <WorkbenchBlock icon={blockIcons[block.block]} title={def.label} about={<>{def.line}{model?.credit?.usage&&<SourceCredit credit={model.credit}/>}{restoration&&restorers.map(r=><SourceCredit key={r.id} credit={r.credit}/>)}</>} facts={usesModel&&block.block!=="keyframes"?[facts,restoration&&active?.title].filter(Boolean).join(" · "):undefined} onPorts={onPorts}
-    meta={usesModel&&model?splitModelTitle(model.title).model??modelName(model.title):undefined} metaTitle={usesModel&&model?model.title:undefined} message={message}
+    meta={usesModel&&model?splitModelTitle(model.title).model??modelName(model.title):undefined} metaTitle={usesModel&&model?model.title:undefined} problem={problem}
     inputs={inputs.map((item,index)=>({key:item.id,kind:item.kind==="model"?"model":item.kind==="video"?"video":"image",src:item.kind==="model"?undefined:thumb(item),
       name:`${frameLabel(index)} ${item.name??(item.kind==="model"?"3D model":item.kind==="video"?"Clip":"Picture")} (${role(item,index)})`,onActivate:()=>onFocusInput(item),
       onRemove:onRemoveInput?()=>onRemoveInput(item):undefined,
@@ -76,7 +77,7 @@ export const CanvasBlockCard=memo(function CanvasBlockCard({block,inputs,thumb,m
     prompt={promptShown?<PromptField compact textareaRef={area} label={def.label} placeholder={def.placeholder} value={block.prompt}
       tokens={inputs.map((_,index)=>`@${index+1}`)} onChange={prompt=>onChange({prompt})}/>:undefined}
     body={block.block==="view"&&inputs.length?<ViewsBody block={block} inputs={inputs} views={views} onParam={setParam}/>:block.block==="keyframes"?<KeyframesBody block={block} inputs={inputs} model={model} thumb={thumb} onParams={params=>onChange({params})} onReorder={(from,to)=>onReorderInputs?.(from,to)} models={models}/>:undefined}
-    send={{label:block.block==="animate"||block.block==="keyframes"?"Animate":block.block==="make3d"?"Make 3D":block.block==="extract"&&tab==="color"?"Extract colours":"Generate",onSend,busy,missing,missingTone}}>
+    send={{label:block.block==="animate"||block.block==="keyframes"?"Animate":block.block==="make3d"?"Make 3D":block.block==="extract"&&tab==="color"?"Extract colours":"Generate",onSend,busy,missing,missingTone,fix}}>
     {block.block==="extract"&&<SegmentedTabs label="Extract" quiet block value={tab} onChange={value=>setParam("tab",value)}
       items={[{id:"color",label:"Color"},{id:"material",label:"Material"}]}/>}
     {block.block==="variate"&&<>

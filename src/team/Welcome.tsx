@@ -1,7 +1,7 @@
 import {useEffect,useState} from "react";
 import {examplePicture, useExampleIndex} from "./example-lists";
 import {useStillPreviews,Button,LazyVideo,Meta,PresetCard,RotatingVideo,WelcomeDialog} from "../ds";
-import logo from "../assets/creativefield-logo-trim.png";
+import {BRAND_WORDMARK as logo} from "../ds/BrandLogo";
 import {POOL_VIDEOS,poolPoster} from "./reels";
 import {computerLine, readComputer, type Computer} from "./computer-line";
 import {firstVisit} from "./route-state";

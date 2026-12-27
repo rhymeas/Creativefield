@@ -9,6 +9,7 @@ import sharp from 'sharp';
 import {productionDirectRegistry,type DirectRegistry,type RegisteredAdapter} from "./registry";
 import {createProviderTransport} from "./transport";
 import {BROWSER_KEY_CONNECTION,guestRouterKey} from "../cloud-keys";
+import {holdsForSignIn} from "../cloud-key-wait";
 import type {AdapterContext,AdapterTransport,DirectBinding,OwnedInput} from "./types";
 
 export type TransportFactory=(binding:DirectBinding,authorization:string)=>AdapterTransport;
@@ -46,7 +47,7 @@ export class DirectExecutionService {
   private async credential(run:any){
     /* A hosted guest's Router run uses the key their browser holds; the server keeps it in memory only.
        After a restart it is back with the browser's next request, and the run waits until then. */
-    if(run.connection_id===BROWSER_KEY_CONNECTION&&Number(run.credential_revision)===0){const key=guestRouterKey(run.workspace_id);if(!key)throw new Error("Pinned credentials unavailable");return key;}
+    if(run.connection_id===BROWSER_KEY_CONNECTION&&Number(run.credential_revision)===0){const key=guestRouterKey(run.workspace_id,run.cloud_key_owner);if(!key)throw new Error("Pinned credentials unavailable");return key;}
     const row=(await this.pool.query("SELECT encrypted_secret FROM provider_connections WHERE workspace_id=$1 AND id=$2 AND provider_id=$3 AND credential_revision=$4",[run.workspace_id,run.connection_id,run.binding.provider,run.credential_revision])).rows[0];
     if(!row)throw new Error("Pinned credentials unavailable");
     return decryptProviderSecret(row.encrypted_secret,this.masterKey,{workspaceId:run.workspace_id,providerId:run.binding.provider});
@@ -82,6 +83,8 @@ export class DirectExecutionService {
       if(run.state==="cancel_requested"){await this.transition(run,"canceled","Canceled. The provider adapter changed after this run started, so its result could not be fetched.");return;}
       await this.defer(run,messages.binding);return;
     }
+    /* Not sent yet and its owner's key is away: it waits, as a Cloud worker run does (cloud-key-wait.ts). */
+    if(run.state==="pending"&&run.connection_id===BROWSER_KEY_CONNECTION&&await holdsForSignIn(this.pool,run,{kind:"cloud"},reason=>this.transition(run,"failed",reason)))return;
     let context:AdapterContext;
     try{context=await this.context(run,entry);}catch{await this.defer(run,messages.credential);return;}
     if(run.state==="pending"){await this.submit(run,entry,context);return;}

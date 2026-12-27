@@ -11,7 +11,7 @@ import { withSubmittedIds } from "./comfy-editor";
 import { publicGraph } from "./runs";
 import { parseWorkflow } from "./hub-source";
 import { restoreFeatureIds } from "./feature-edit";
-import { canonical, enqueuePreparedRun, publicColumns } from "./run-submission";
+import { canonical, enqueuePreparedRun, INTERNAL_KEY_PREFIXES, publicColumns } from "./run-submission";
 import { hashToken } from "./crypto";
 import { transaction } from "./db";
 import { exactImageArtifactSlotSpecs } from "./image-artifacts";
@@ -63,7 +63,7 @@ export async function editedRunRoutes(app: FastifyInstance, pool: Pool) {
   });
   app.post("/api/v1/workspaces/:workspaceId/runs/:runId/edited", async request => {
     const {workspaceId,runId}=z.object({workspaceId:z.uuid(),runId:z.uuid()}).parse(request.params);
-    const body=z.object({json:z.string().min(2).max(5_000_000),idempotencyKey:z.string().min(8).max(128).refine(key=>!key.startsWith("storyboard:")&&!key.startsWith("storyboard-still:")&&!key.startsWith("video-extension:")&&!key.startsWith("pose-preview:"),"Internal execution prefixes are reserved")}).strict().parse(request.body);
+    const body=z.object({json:z.string().min(2).max(5_000_000),idempotencyKey:z.string().min(8).max(128).refine(key=>!INTERNAL_KEY_PREFIXES.some(prefix=>key.startsWith(prefix)),"Internal execution prefixes are reserved")}).strict().parse(request.body);
     const user=await member(pool,request,workspaceId,"creator");
     const source=(await pool.query(`SELECT r.*,w.kind AS worker_kind,w.origin,wr.manifest FROM runs r
       JOIN workers w ON w.workspace_id=r.workspace_id AND w.id=r.worker_id AND w.enabled=true
@@ -89,7 +89,9 @@ export async function editedRunRoutes(app: FastifyInstance, pool: Pool) {
       const locked=(await client.query("SELECT graph FROM runs WHERE workspace_id=$1 AND id=$2 AND deleted_at IS NULL FOR UPDATE",[workspaceId,runId])).rows[0];
       if(!locked?.graph || canonical(publicGraph(locked.graph))!==canonical(original))throw new HttpError(409,"The original run changed; reopen its graph.");
       const manifest=source.manifest as CapabilityManifestV2;
-      const prepared={projectId:source.project_id,workerId:source.worker_id,revisionId:source.workflow_revision_id,invocation:source.invocation as Invocation,
+      /* An edited run is its own run, not a repeat: "Try again" on the original must never answer with this graph. */
+      const {retryOf:_retryOf,retryOfAll:_retryOfAll,...invocation}=source.invocation as Invocation&Record<string,unknown>;
+      const prepared={projectId:source.project_id,workerId:source.worker_id,revisionId:source.workflow_revision_id,invocation,
         ...(manifest.imageArtifacts?{imageArtifactSpecs:exactImageArtifactSlotSpecs(manifest.imageArtifacts)}:{})};
       const queued=await enqueuePreparedRun(client,workspaceId,user.id,prepared,body.idempotencyKey,requestHash,{scene:source.scene??1,shot:source.shot??1});
       await client.query("INSERT INTO run_graph_edits(workspace_id,run_id,source_run_id,original_graph,edited_graph) VALUES($1,$2,$3,$4,$5)",[workspaceId,queued.id,runId,JSON.stringify(original),JSON.stringify(edited)]);

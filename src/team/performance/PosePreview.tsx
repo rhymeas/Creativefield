@@ -57,7 +57,7 @@ function PosePreviewDialog({client,ready,disabled,initialSeconds,onStatus,onClos
   let saved=false;try{saved=client.hasRequest();}catch{/* Recovery reports the actionable error. */}
   const running=!!status&&!poseTerminal(status.state);
   return <Dialog open title="Motion preview" onClose={onClose} footer={<Toolbar>
-    {problem?<Button variant="secondary" disabled={busy||disabled} onClick={()=>void perform(signal=>client.recover(signal))}>Retry preview</Button>:!running&&ready&&<Button variant="primary" disabled={busy||disabled} onClick={()=>void perform(signal=>client.start(signal))}>{status?.state==="succeeded"?"New preview":"Detect poses"}</Button>}
+    {problem?<Button data-once variant="secondary" disabled={busy||disabled} onClick={()=>void perform(signal=>client.recover(signal))}>Retry preview</Button>:!running&&ready&&<Button variant="primary" disabled={busy||disabled} onClick={()=>void perform(signal=>client.start(signal))}>{status?.state==="succeeded"?"New preview":"Detect poses"}</Button>}
     {saved&&(!status||running)&&<Button variant="secondary" disabled={busy||disabled||status?.state==="cancel_requested"} onClick={()=>void perform(signal=>client.cancel(signal))}>Cancel preview</Button>}
     <Button variant="ghost" onClick={onClose}>Close</Button>
   </Toolbar>}>

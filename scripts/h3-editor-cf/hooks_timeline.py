@@ -312,7 +312,7 @@ HOOKS = [
      '.block.on { border-color: var(--tungsten); }\n.cf-steps { display: grid; gap: 2px; margin: 2px 0 12px; }  /* CreativeField: stepped sliders (colour card) */\n.cf-steps input[type="range"] { width: 100%; margin: 0; accent-color: var(--tungsten); }\n.cf-steps-names { display: flex; justify-content: space-between; gap: 4px; }\n.cf-steps-names button { padding: 0; background: transparent; color: var(--muted); font-size: 11px; }\n.cf-steps-names button:hover, .cf-steps-names button:focus-visible { color: var(--text); }\n.cf-steps-names button.on { color: var(--text); font-weight: 600; }\n'),
     ("editor/editor.js", "cancel clears a ghost job",
      '    toast("Render cancelled.");\n  } catch (error) {\n    toast(error.message, true);\n',
-     '    toast("Render cancelled.");\n  } catch (error) {\n    if (cfTimeline.jobs.gone(job, error)) return;  // CreativeField: a job the server no longer has is cleared, not an error\n    toast(error.message, true);\n'),
+     '    toast("Render cancelled.");\n  } catch (error) {\n    if (cfTimeline.jobs.gone(job, error)) return;  // CreativeField: a job the server no longer has is cleared, not an error\n    cfProblem.failed("The render was not stopped", error, { retry: () => cancelJob(job) });\n'),
     # The Takes tab is gone (user 2026-11-30: "Der Takes-Reiter kann weg").
     ("editor/editor.js", "no Takes tab",
      '  else if (clip) tabs.push(["shot", "Shot"], ["takes", "Takes", clip.takes.length]);\n',

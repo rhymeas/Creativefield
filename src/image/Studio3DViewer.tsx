@@ -8,6 +8,7 @@ import {
 import {Focus,Grid3x3,RotateCw} from "lucide-react";
 import {IconButton,Meta,ModelStage,PillMenu,type ModelStageSize} from "../ds";
 import {disposeSceneObject,loadGlbBytes,parseGlbScene} from "./glb-loader";
+import {ModelUnavailable} from "./ModelUnavailable";
 import {peekGlbSnapshot} from "./glb-snapshot";
 import {createDepthMaterial,createUvCheckerMaterial,createWorldNormalMaterial,focalToVerticalFov,linearDepthRange} from "./orbit-render";
 import type {OrbitCameraState,OrbitPreviewHandle} from "./OrbitPreview";
@@ -232,7 +233,7 @@ export const Studio3DViewer=forwardRef<OrbitPreviewHandle,{
   onCamera?:(camera:OrbitCameraState)=>void;
 }>(function Studio3DViewer({url,size="stage",onStatusChange,onShadingChange,camera,onCamera},ref){
   const [status,setStatus]=useState<"loading"|"ready"|"failed">("loading");
-  const [errorMsg,setErrorMsg]=useState("");
+  const [errorMsg,setErrorMsg]=useState(""),[attempt,setAttempt]=useState(0);
   const [sceneObj,setSceneObj]=useState<Object3D|null>(null);
   const [drawnUrl,setDrawnUrl]=useState<string>("");
   const [tris,setTris]=useState<number>(0);
@@ -299,7 +300,7 @@ export const Studio3DViewer=forwardRef<OrbitPreviewHandle,{
       originals.current.clear();
       disposeSceneObject(loaded);
     };
-  },[url,onStatusChange]);
+  },[attempt,url,onStatusChange]);
 
   useEffect(()=>{
     return()=>{
@@ -353,7 +354,7 @@ export const Studio3DViewer=forwardRef<OrbitPreviewHandle,{
       size={size}
       poster={poster}
       loading={!isPainted&&status!=="failed"}
-      error={status==="failed"?<Meta>{errorMsg||"Model unavailable"}</Meta>:undefined}
+      error={status==="failed"?<ModelUnavailable url={url} details={errorMsg} onRetry={()=>setAttempt(n=>n+1)}/>:undefined}
       topLeft={isPainted&&tris>0?<Meta>{formatTris(tris)}</Meta>:undefined}
       dock={isPainted?(
         <>

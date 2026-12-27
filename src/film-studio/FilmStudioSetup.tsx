@@ -3,9 +3,16 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import {Button,EmptyState,ShimmerText} from "../ds";
 import {workspacePath,type Call,type Worker} from "../team/api";
+import {removeWaiting} from "../team/InstallProgress";
+import {press} from "../team/install-words";
+import {startComfy} from "../team/canvas/start-comfy";
+import {plainProblem} from "../team/problems";
+import {ProblemCard} from "../ds/problem-card";
 
-export type FilmStudioStatus={state:"no-comfy"|"offline"|"missing"|"installing"|"ready";worker?:{id:string;name:string;origin:string};canInstall:boolean;restarting?:boolean;reason?:string};
+export type FilmStudioStatus={/** `unread`: the app could not say where the studio stands (this screen's own state, never the server's). */state:"unread"|"no-comfy"|"offline"|"missing"|"installing"|"ready";worker?:{id:string;name:string;origin:string};canInstall:boolean;restarting?:boolean;waiting?:boolean;reason?:string};
 const ASK_AGAIN_MS=3000;
+/** "Opening" is not endless: after this long without an answer the screen says so and offers Try again. */
+export const OPEN_LIMIT_MS=12_000;
 
 /** Where the Film Studio stands, asked until it is ready. `opened` counts up each time it becomes ready: the key of
  *  the editor's frame, so a frame that showed an error is loaded again. `recheck` starts asking again. */
@@ -14,54 +21,74 @@ export function useFilmStudio(call:Call,workspaceId:string){
   const [opened,setOpened]=useState(0);
   const [asking,setAsking]=useState(0);
   useEffect(()=>{
-    let live=true,timer:number|undefined;
+    let live=true,timer:number|undefined,why="";
+    const limit=window.setTimeout(()=>{if(live)setStatus(current=>current??{state:"unread",canInstall:false,reason:why||"Film Studio did not answer in time."});},OPEN_LIMIT_MS);
     const ask=async()=>{
-      const next=await call<FilmStudioStatus>(workspacePath(workspaceId,"film-studio"),"GET").catch(()=>undefined);
+      const next=await call<FilmStudioStatus>(workspacePath(workspaceId,"film-studio"),"GET").catch(cause=>{why=(cause as Error).message;return undefined;});
       if(!live)return;
       if(next)setStatus(next);
       if(next?.state==="ready"){setOpened(count=>count+1);return;}
       timer=window.setTimeout(()=>void ask(),ASK_AGAIN_MS);
     };
     void ask();
-    return()=>{live=false;window.clearTimeout(timer);};
+    return()=>{live=false;window.clearTimeout(timer);window.clearTimeout(limit);};
   },[call,workspaceId,asking]);
   const recheck=useCallback(()=>{setStatus(undefined);setAsking(count=>count+1);},[]);
   return {status,setStatus,opened,recheck};
 }
 
 /** The words for each state; the button's word when there is something to press. */
-export function setupWords(status:FilmStudioStatus,canStart:boolean):{title:string;text:string;action?:"Install"|"Try again"|"Start ComfyUI"}{
-  if(status.state==="no-comfy")return {title:"Film Studio needs ComfyUI",text:"No ComfyUI on this computer is connected yet. Connect it in Settings; Film Studio opens here afterwards."};
+export function setupWords(status:FilmStudioStatus,canStart:boolean):{title:string;text:string;action?:"Install"|"Try again"|"Start ComfyUI"|"Connect ComfyUI"}{
+  if(status.state==="unread")return {title:"Film Studio did not open",text:plainProblem(status.reason??"").text,action:"Try again"};
+  if(status.state==="no-comfy")return {title:"Film Studio needs ComfyUI",text:"No ComfyUI on this computer is connected yet. Film Studio opens here once it is.",action:"Connect ComfyUI"};
   if(status.state==="offline")return {title:"ComfyUI is not running",text:canStart?"Film Studio works inside ComfyUI. Start it to go on.":"Film Studio works inside ComfyUI. Start ComfyUI; this page goes on by itself.",...(canStart?{action:"Start ComfyUI" as const}:{})};
   if(!status.canInstall)return {title:"Film Studio is not installed yet",text:"Open CreativeField on the computer that runs ComfyUI and press Install in Film Studio."};
   if(status.reason)return {title:"Film Studio was not installed",text:status.reason,action:"Try again"};
   return {title:"Film Studio is not installed yet",text:"Install adds its timeline editor to your ComfyUI. It takes a few minutes, and ComfyUI restarts once at the end.",action:"Install"};
 }
 
-export function FilmStudioSetup({call,workspaceId,status,onStatus,onClassic}:{call:Call;workspaceId:string;status?:FilmStudioStatus;onStatus:(status:FilmStudioStatus)=>void;/** The older studio that needs no editor. */onClassic:()=>void}){
+export function FilmStudioSetup({call,workspaceId,status,onStatus,onClassic,onConnect}:{call:Call;workspaceId:string;status?:FilmStudioStatus;onStatus:(status:FilmStudioStatus)=>void;/** The older studio that needs no editor. */onClassic:()=>void;/** Opens the place that connects ComfyUI; Models without it. */onConnect?:()=>void}){
   const [canStart,setCanStart]=useState(false);
   const [busy,setBusy]=useState(false);
-  const [failed,setFailed]=useState("");
+  /* The last press that did not work, with its reason. */
+  const [failed,setFailed]=useState<{title:string;raw:string}>();
   const alive=useRef(true);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
+  useEffect(()=>setFailed(undefined),[status?.state]);
   const offline=status?.state==="offline"?status.worker?.id:undefined;
   useEffect(()=>{
     if(!offline)return;
+    /* A list that cannot be read only leaves Start out; the page goes on by itself. */
     void call<Worker[]>(workspacePath(workspaceId,"workers")).then(workers=>{if(alive.current)setCanStart(!!workers.find(worker=>worker.id===offline)?.can_start);}).catch(()=>undefined);
   },[call,workspaceId,offline]);
   if(!status)return <EmptyState stage plain title="Film Studio" action={<ShimmerText>Opening</ShimmerText>}/>;
   if(status.state==="ready")return null;
-  if(status.state==="installing")return <EmptyState stage plain title="Installing Film Studio" text="It opens here by itself when it is done. You can go on working elsewhere."
-    action={<ShimmerText>{status.restarting?"Restarting ComfyUI":"Adding the timeline editor"}</ShimmerText>}/>;
-  const words=setupWords(failed?{...status,reason:failed}:status,canStart);
+  const classic=<Button variant="ghost" onClick={onClassic}>Use classic studio</Button>;
+  const read=async()=>onStatus(await call<FilmStudioStatus>(workspacePath(workspaceId,"film-studio"),"GET"));
+  const remove=async()=>{
+    setFailed(undefined);
+    const raw=await press(async()=>{await removeWaiting(call,workspaceId,{capabilityId:"film-studio",workerId:status.worker!.id});await read();});
+    if(raw)setFailed({title:"The waiting install was not removed",raw});
+  };
+  if(status.state==="installing"){
+    if(failed)return <ProblemCard size="page" title={failed.title} text={plainProblem(failed.raw).text} details={failed.raw} action={{label:"Try again",onClick:remove}} actions={classic}/>;
+    return <EmptyState stage plain title="Installing Film Studio" text="It opens here by itself when it is done. You can go on working elsewhere."
+      action={<><ShimmerText>{status.waiting?"Waiting its turn, then installs by itself":status.restarting?"Restarting ComfyUI":"Adding the timeline editor"}</ShimmerText>{status.waiting&&<><Button variant="ghost" onClick={()=>void remove()}>Remove</Button>{classic}</>}</>}/>;
+  }
+  const words=setupWords(status,canStart);
   const act=async()=>{
-    setBusy(true);setFailed("");
+    if(status.state==="no-comfy"){if(onConnect)onConnect();else location.hash="catalogue";return;}
+    setBusy(true);setFailed(undefined);
     try{
-      if(status.state==="offline")await call(workspacePath(workspaceId,`workers/${status.worker!.id}/start`),"POST");
+      if(status.state==="unread")await read();
+      else if(status.state==="offline"){await startComfy(call,workspaceId,status.worker!.id);await read();}
       else onStatus(await call<FilmStudioStatus>(workspacePath(workspaceId,"film-studio/install"),"POST"));
-    }catch(cause){if(alive.current)setFailed((cause as Error).message);}
+    }catch(cause){if(alive.current)setFailed({title:status.state==="offline"?"ComfyUI did not start":status.state==="unread"?"Film Studio did not open":"Film Studio was not installed",raw:(cause as Error).message});}
     finally{if(alive.current)setBusy(false);}
   };
-  return <EmptyState stage plain title={words.title} text={status.state==="offline"&&failed?failed:words.text}
-    action={busy?<ShimmerText>{status.state==="offline"?"Starting ComfyUI":"Starting the install"}</ShimmerText>:<>{words.action&&<Button variant="primary" onClick={()=>void act()}>{words.action}</Button>}<Button variant="ghost" onClick={onClassic}>Use classic studio</Button></>}/>;
+  const broken=failed??(status.state==="unread"||status.state==="missing"&&status.reason?{title:words.title,raw:status.reason??""}:undefined);
+  if(broken&&words.action)return <ProblemCard size="page" title={broken.title} text={plainProblem(broken.raw).text} details={broken.raw}
+    action={{label:words.action==="Install"?"Try again":words.action,onClick:act,busy}} actions={classic}/>;
+  return <EmptyState stage plain title={words.title} text={words.text}
+    action={busy?<ShimmerText>{status.state==="offline"?"Starting ComfyUI":"Starting the install"}</ShimmerText>:<>{words.action&&<Button variant="primary" onClick={()=>void act()}>{words.action}</Button>}{classic}</>}/>;
 }

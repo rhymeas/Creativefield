@@ -1,5 +1,4 @@
 import {Play} from "lucide-react";
-import "./drop-stack.css";
 
 /* A box that receives dragged images: a fanned stack of white cards with a play marker, filling the slot underneath.
    It never takes the pointer, so the drop still reaches the slot's own drop target. */

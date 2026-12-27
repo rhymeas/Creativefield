@@ -1,5 +1,6 @@
-import { useMemo,useState,type ReactNode } from "react";
+import { useEffect,useMemo,useState,type ReactNode } from "react";
 import { RefreshCw,Sparkles } from "lucide-react";
+import { ProblemCard } from "../ds/problem-card";
 import { DensityControl,EmptyState,IconButton,Notice,Page,SearchField,SectionHeader,SegmentedTabs,Toolbar } from "../ds";
 import { visibleCapabilities } from "../capabilities/catalogue";
 import { CatalogueSections } from "./CatalogueSections";
@@ -16,16 +17,20 @@ export function statusReasons(status:CatalogueStatus|undefined):string[]{
   const legacy=describeReadiness({state:status.state as Readiness["state"],missingNodes:status.missingNodes??[],missingFiles:status.missingFiles??[],invalidValues:status.invalidValues??[]});
   return legacy.length?legacy:status.state==="offline"?["Start or connect the selected ComfyUI worker, then recheck requirements."]:[];
 }
+export const CATALOGUE_WAIT_MS=20_000;
 /* The list is the one the team server sends (GET /api/v1/workspaces/:id/catalogue), so the browser
    never adds a pack of its own. This only searches and filters what arrived. */
 export function filterCatalogue(items:CapabilityManifestV2[],query:string,coverage="all") {
   const needle=query.trim().toLowerCase();
   return items.filter(m=>(coverage!=="supported"||m.coverage.local==="implemented")&&(!needle||`${m.title} ${m.description} ${m.tickets.join(" ")}`.toLowerCase().includes(needle)));
 }
-export function CapabilityCatalogue({manifests,statuses,checking,onRecheck,recheckLabel="Recheck requirements",onChoose,onLibrary,library,embedded=false}:{manifests?:CapabilityManifestV2[];statuses:Record<string,CatalogueStatus>;checking:boolean;onRecheck:()=>void;recheckLabel?:string;onChoose:(id:string)=>void;onLibrary:()=>void;library?:ReactNode|((controls:CatalogueControls)=>ReactNode);embedded?:boolean}) {
+export function CapabilityCatalogue({manifests,statuses,checking,onRecheck,recheckLabel="Recheck requirements",onChoose,onLibrary,library,embedded=false,loadFailed,onReload}:{manifests?:CapabilityManifestV2[];statuses:Record<string,CatalogueStatus>;checking:boolean;onRecheck:()=>void;recheckLabel?:string;onChoose:(id:string)=>void;onLibrary:()=>void;library?:ReactNode|((controls:CatalogueControls)=>ReactNode);embedded?:boolean;/** Why the list did not arrive. */loadFailed?:string;/** Reads the list again. */onReload?:()=>void}) {
   const [query,setQuery]=useState(""),[coverage,setCoverage]=useState("all");
   const [view,setView]=useState<"models"|"nodes"|"try"|"workflows">(library?"models":"workflows");
-  const [libraryQuery,setLibraryQuery]=useState("");
+  const [libraryQuery,setLibraryQuery]=useState(""),[late,setLate]=useState(false);
+  /* A list that neither arrives nor fails still ends in a reason and a way on. */
+  const empty=!manifests?.length;
+  useEffect(()=>{if(!empty){setLate(false);return;}const timer=setTimeout(()=>setLate(true),CATALOGUE_WAIT_MS);return()=>clearTimeout(timer);},[empty,late]);
   const workflows=view==="workflows";
   const items=useMemo(()=>filterCatalogue(visibleCapabilities(manifests??[]),query,coverage),[manifests,query,coverage]);
   const available=items.filter(m=>m.coverage.local==="implemented"&&statuses[m.id]?.state==="ready");
@@ -49,7 +54,9 @@ export function CapabilityCatalogue({manifests,statuses,checking,onRecheck,reche
     </Toolbar>
     {!workflows&&libraryNode}
     {workflows&&<>
-      {!manifests?.length&&<EmptyState icon={<Sparkles size={18}/>} title="Loading workflows" text="Reading the workflow list from the team server."/>}
+      {empty&&(loadFailed||late
+        ?<ProblemCard title="The workflow list did not load" text={loadFailed?"CreativeField is not answering right now.":"It is taking too long to arrive."} details={loadFailed} action={{label:"Try again",onClick:()=>{setLate(false);(onReload??onRecheck)();}}}/>
+        :<EmptyState icon={<Sparkles size={18}/>} title="Loading workflows" text="Reading the workflow list."/>)}
       {!!manifests?.length&&!items.length&&<EmptyState icon={<Sparkles size={18}/>} title="No workflows match" text="Change the status or search text."/>}
       {!!unavailable.length&&!available.length&&<Notice tone="info" title="Setup required">Open a workflow to review its requirements and available model downloads.</Notice>}
       <CatalogueSections items={items} statuses={statuses} checking={checking} onChoose={onChoose} onLibrary={onLibrary}/>

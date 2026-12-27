@@ -351,7 +351,7 @@ HOOKS = [
      '    open.hidden = true;\n'
      '    open.addEventListener("click", async () => {\n'
      '      open.disabled = true;\n'
-     '      try { await postJson("/project/" + state.folder + "/open_exports", {}); } catch (error) { toast(error.message, true); }\n'
+     '      try { await postJson("/project/" + state.folder + "/open_exports", {}); } catch (error) { cfProblem.failed("The folder did not open", error, { at: foot, retry: () => open.click() }); }\n'
      '      open.disabled = false;\n'
      '    });\n'
      '    foot.insertBefore(open, foot.querySelector(".spacer"));\n'
@@ -568,7 +568,7 @@ HOOKS = [
      '    if (quality && shot && String(shot.action || "").trim()) return renderClip(shot, quality);\n'
      '    toast("It is a shot now and starts on its own first frame. Write what happens and add its cast, then render it.");\n'
      '  } catch (error) {\n'
-     '    toast(error.message, true);\n'
+     '    cfProblem.failed("The clip did not become a shot", error, { retry: () => cfShotFromFootage(clip, quality) });\n'
      '  }\n'
      '}\n\n'
      'async function renderClip(clip, quality, detail, upscaler) {\n'
@@ -677,6 +677,11 @@ HOOKS += SFX_HOOKS
 # A computer without the film models, and ComfyUI's refusals, in plain words.
 from hooks_models import HOOKS as MODEL_HOOKS  # noqa: E402
 HOOKS += MODEL_HOOKS
+# Failures on the one problem card, last: their upstream text includes lines earlier hooks changed.
+from hooks_problem import HOOKS as PROBLEM_HOOKS  # noqa: E402
+HOOKS += PROBLEM_HOOKS
+from hooks_switch import HOOKS as SWITCH_HOOKS  # noqa: E402
+HOOKS += SWITCH_HOOKS
 
 
 def signs():

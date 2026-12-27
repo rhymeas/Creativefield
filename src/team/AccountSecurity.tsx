@@ -3,13 +3,15 @@ import {Button,ConfirmDialog,DataRow,Dialog,FormSection,Meta,Notice,TextField,To
 import {PASSWORD_HINT,PASSWORD_MIN,RecoveryCodeDialog} from "./AccountDialog";
 import type {Profile} from "./hosted-profile";
 import {request} from "./api";
+import {plainProblem} from "./problems";
 
 type Open={kind:"password"}|{kind:"code"}|{kind:"shown";code:string}|{kind:"everywhere"};
 const dates=(at:string)=>new Date(at).toLocaleString();
 
 /** Signing in and out of an account kept by this site: password, recovery code, and every device at once. */
 export function AccountSecurity({profile,labels,busy,onOthers,refresh}:{profile:Profile;labels:Record<string,string>;busy:boolean;onOthers:()=>void;refresh:()=>Promise<void>}){
-  const [open,setOpen]=useState<Open>(),[note,setNote]=useState("");
+  const [open,setOpen]=useState<Open>(),[note,setNote]=useState(""),[stayed,setStayed]=useState("");
+  const signOutEverywhere=()=>{setOpen(undefined);setStayed("");return request("/auth/profile/revoke","POST",{everywhere:true}).then(()=>location.reload(),cause=>setStayed((cause as Error).message));};
   const {sessions,history}=profile;
   const done=(text:string)=>{setOpen(undefined);setNote(text);void refresh().catch(()=>{});};
   return <>
@@ -28,7 +30,8 @@ export function AccountSecurity({profile,labels,busy,onOthers,refresh}:{profile:
       onDone={code=>code?setOpen({kind:"shown",code}):done("Password changed. Other devices are signed out.")}/>}
     {open?.kind==="shown"&&<RecoveryCodeDialog code={open.code} onDone={()=>done("The new recovery code works now. The old one does not.")}/>}
     {open?.kind==="everywhere"&&<ConfirmDialog open title="Sign out everywhere?" text="You are signed out here and on every other device. Your work stays in your account." confirmLabel="Sign out everywhere"
-      onCancel={()=>setOpen(undefined)} onConfirm={()=>void request("/auth/profile/revoke","POST",{everywhere:true}).then(()=>location.reload(),()=>done("That did not work. Try again."))}/>}
+      onCancel={()=>setOpen(undefined)} onConfirm={()=>void signOutEverywhere()}/>}
+    {stayed&&<Notice inline title="You are still signed in" details={stayed} actions={<Button variant="secondary" onClick={()=>void signOutEverywhere()}>Try again</Button>}>{plainProblem(stayed).text}</Notice>}
   </>;
 }
 
@@ -51,6 +54,6 @@ function ConfirmWithPassword({change,onClose,onDone}:{change:boolean;onClose:()=
       <TextField label="Current password" type="password" required autoFocus maxLength={256} autoComplete="current-password" disabled={busy} value={current} onChange={setCurrent}/>
       {change&&<TextField label="New password" type="password" required minLength={PASSWORD_MIN} maxLength={256} autoComplete="new-password" hint={PASSWORD_HINT} disabled={busy} value={next} onChange={setNext}/>}
     </form>
-    {phase.kind==="edit"&&phase.error&&<Notice inline title="Couldn’t continue">{phase.error}</Notice>}
+    {phase.kind==="edit"&&phase.error&&<Notice inline title={change?"The password was not changed":"No new code was made"} details={phase.error}>{plainProblem(phase.error).text}</Notice>}
   </Dialog>;
 }

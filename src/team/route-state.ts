@@ -47,6 +47,11 @@ export const ROUTES = ["make", "chat", "canvas", "projects", "video", "motion", 
 export const LANDING_HASH = "#home";
 const LANDING_KEY = "creativefield.landing.v1";
 
+/** Short addresses people type or share for places on the website. */
+export function siteAddress(hash: string): string | undefined {
+  return hash === "#download" || hash === "#workflows" ? `${LANDING_HASH}/${hash.slice(1)}` : undefined;
+}
+
 /** The public website, told apart by the server in the page itself, so the first paint needs no request (server/ui.ts). */
 export function hostedSite(): boolean {
   return typeof document !== "undefined" && document.querySelector<HTMLMetaElement>('meta[name="creativefield-site"]')?.content === "hosted";

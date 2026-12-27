@@ -1,11 +1,12 @@
 import {useEffect,useRef,useState} from "react";
 import {JobQueueMenu} from "../ds";
-import {assetUrl,SESSION_RENEWED,workspacePath,type Call,type Workspace} from "./api";
+import {assetUrl,SESSION_RENEWED,workspacePath,type Call,type Worker,type Workspace} from "./api";
 import {modelName} from "../capabilities/model-names";
 import {runLabel,runWaitLabel} from "./state";
-import type {InstallJob} from "./InstallNotice";
-import {subscribeInstallJob} from "./InstallProgress";
-import {installStatus} from "./install-words";
+import {InstallNotice,type InstallJob} from "./InstallNotice";
+import {SignInWait} from "./SignInWait";
+import {shownAtTool,stopBody,subscribeInstallJob,useToolScreens} from "./InstallProgress";
+import {installStatus,press} from "./install-words";
 import {emptyJobQueue,monitorJobQueue,jobQueueTitle,type JobQueueSnapshot,type JobQueueRun} from "./job-queue";
 
 /** "started 3 min ago", short and calm. */
@@ -13,10 +14,14 @@ function since(iso:string){
   const minutes=Math.max(0,Math.round((Date.now()-new Date(iso).getTime())/60000));
   return minutes<1?"just started":minutes<60?`${minutes} min`:minutes<1440?`${Math.round(minutes/60)} h`:`${Math.round(minutes/1440)} d`;
 }
-const INSTALL_ROW="install";
+/** One row per install, so "Cancelling…" never carries over to the next one. */
+const installRow=(job:InstallJob)=>`install:${job.capabilityId}:${job.workerId}`;
 
-/** The install job while it runs: streamed over SSE, falling back to 10 s / 2 s visibility-aware polling on error. */
-function useRunningInstall(call:Call,workspaceId:string,authorized:boolean){
+/** Every install that failed and still needs the person, whichever screen is open. */
+const failedInstalls=(job?:InstallJob)=>[job,...(job?.earlier??[])].filter((entry):entry is InstallJob=>!!entry&&entry.state==="failed");
+
+/** The install job: streamed over SSE, falling back to 10 s / 2 s visibility-aware polling on error. */
+function useInstall(call:Call,workspaceId:string,authorized:boolean){
   const [job,setJob]=useState<InstallJob>();
   useEffect(()=>{
     setJob(undefined);
@@ -25,13 +30,12 @@ function useRunningInstall(call:Call,workspaceId:string,authorized:boolean){
     const poll=async()=>{
       const next=document.visibilityState==="hidden"?undefined:await call<InstallJob|{state:"idle"}>(workspacePath(workspaceId,"install"),"GET").catch(()=>undefined);
       if(!live)return;
-      const running=next&&next.state==="installing"?next as InstallJob:undefined;
-      if(next)setJob(running);
-      timer=setTimeout(()=>void poll(),running?2000:10_000);
+      if(next)setJob(next.state==="idle"?undefined:next as InstallJob);
+      timer=setTimeout(()=>void poll(),next?.state==="installing"?2000:10_000);
     };
     const unsubscribe=subscribeInstallJob(
       workspaceId,
-      next=>{if(!live)return;setJob(next.state==="installing"?next as InstallJob:undefined);},
+      next=>{if(!live)return;setJob(next.state==="idle"?undefined:next as InstallJob);},
       ()=>{if(!live||fallback)return;fallback=true;void poll();},
     );
     return()=>{live=false;unsubscribe();if(timer)clearTimeout(timer);};
@@ -58,14 +62,23 @@ export function JobQueueIndicator({workspace,call,authorized,titles,onOpenRun,ve
     return()=>{next.dispose();monitor.current=undefined;document.removeEventListener("visibilitychange",visibility);window.removeEventListener("focus",focus);window.removeEventListener(SESSION_RENEWED,renewed);};
   },[workspace.id,authorized,call]);
   useEffect(()=>{void monitor.current?.refresh();},[version]);
-  const download=useRunningInstall(call,workspace.id,authorized);
+  const install=useInstall(call,workspace.id,authorized),download=install?.state==="installing"?install:undefined;
+  /* Said at the install it belongs to. */
+  const [failures,setFailures]=useState<Record<string,string>>({});
+  useToolScreens();
+  const retry=(entry:InstallJob)=>press(async()=>{
+    if(entry.capabilityId==="film-studio")return call(workspacePath(workspace.id,"film-studio/install"),"POST");
+    /* Its ComfyUI was removed: the one on this computer takes it. */
+    const workerId=entry.gone?(await call<Worker[]>(workspacePath(workspace.id,"workers"),"GET")).find(worker=>worker.enabled&&/^http:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(worker.origin))?.id??entry.workerId:entry.workerId;
+    return call(workspacePath(workspace.id,"install"),"POST",{capabilityId:entry.capabilityId,workerId});
+  }).then(failure=>setFailures(said=>({...said,[installRow(entry)]:failure})));
   const downloading=installStatus(download);
   const state=authorized&&snapshot?.workspace===workspace.id?snapshot.data:emptyJobQueue;
   const newest=[...state.runs].sort((a,b)=>b.created_at.localeCompare(a.created_at)).slice(0,8);
   const preparations=[...state.preparations].sort((a,b)=>b.created_at.localeCompare(a.created_at)).slice(0,4);
   const items=[
     /* The one tool download (server/model-install.ts): a running job with its words and Stop, never a problem. */
-    ...(download&&downloading?[{id:INSTALL_ROW,title:download.title,status:downloading.line,progress:downloading.progress,selectable:false,cancellable:true}]:[]),
+    ...(download&&downloading?[{id:installRow(download),title:download.title,status:downloading.line,progress:downloading.progress,selectable:false,cancellable:true}]:[]),
     /* "TRELLIS.2 · Take 5" over "Running · 1 min": the short model name (model-names.ts), the job's picture beside it. */
     ...newest.map(run=>({id:run.id,title:[modelName(jobQueueTitle(run.capability_id,titles)),run.take?`Take ${run.take}`:null].filter(Boolean).join(" · "),
       status:`${run.waiting?runWaitLabel[run.waiting]:runLabel[run.state]??runLabel.running} · ${since(run.created_at)}`,detail:run.subject?`“${run.subject}”`:undefined,progress:state.progress[run.id],
@@ -74,6 +87,13 @@ export function JobQueueIndicator({workspace,call,authorized,titles,onOpenRun,ve
   ];
   /* Nothing running, waiting or wrong: no Jobs button (user 2026-12-07; quietWhenEmpty). It stays mounted, because it
      also holds the screen's problems (user 2026-12-09), and comes back with the next job or problem. */
-  return <JobQueueMenu quietWhenEmpty total={state.total+(downloading?1:0)} items={items} loading={state.loading} error={state.error} onRefresh={()=>void monitor.current?.refresh()} onSelect={id=>{const run=state.runs.find(item=>item.id===id);if(run)onOpenRun(run);}} onAll={()=>{location.hash="library/runs";}}
-    onCancel={async id=>{if(id===INSTALL_ROW){await call(workspacePath(workspace.id,"install/stop"),"POST");return;}await call(workspacePath(workspace.id,`runs/${encodeURIComponent(id)}/cancel`),"POST",{});await monitor.current?.refresh();}}/>;
+  return <>
+    {failedInstalls(install).map(entry=><InstallNotice key={installRow(entry)} quiet={shownAtTool(entry)} job={entry} call={call} workspaceId={workspace.id} failure={failures[installRow(entry)]} onRetry={()=>retry(entry)} onCheck={()=>retry(entry)}/>)}
+    <SignInWait workspaceId={workspace.id} call={call} runIds={state.runs.filter(run=>run.waiting==="signin").map(run=>run.id)}/>
+    <JobQueueMenu quietWhenEmpty total={state.total+(downloading?1:0)} items={items} loading={state.loading} error={state.error} onRefresh={()=>void monitor.current?.refresh()} onSelect={id=>{const run=state.runs.find(item=>item.id===id);if(run)onOpenRun(run);}} onAll={()=>{location.hash="library/runs";}}
+    onCancel={async id=>{if(download&&id===installRow(download)){await call(workspacePath(workspace.id,"install/stop"),"POST",stopBody(download));return;}
+      /* The row of an install that has ended meanwhile: nothing to stop. */
+      if(id.startsWith("install:"))return;
+      await call(workspacePath(workspace.id,`runs/${encodeURIComponent(id)}/cancel`),"POST",{});await monitor.current?.refresh();}}/>
+  </>;
 }

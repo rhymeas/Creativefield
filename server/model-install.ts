@@ -5,6 +5,8 @@
    States (Pad, Current state: models-workers, "Install"):
      idle -> installing -> done | restart (new custom nodes need a ComfyUI restart) | failed | stopped
      restart -> restarting -> done (ComfyUI answers again) | failed
+   One job at a time. Another Install waits its turn and then starts by itself, with what is missing then
+   (server/install-queue.ts); one that cannot start shows as failed.
    Each file: queued -> working -> done | failed. Self-healing: a download resumes from its .part file, a busy server
    or a dropped connection gets three waits (2 s, 5 s, 15 s; server/download-retry.ts), every file is checked against
    its SHA-256 before it is used, and a file that already exists is never downloaded again
@@ -13,7 +15,7 @@
    Only the local single-user app, from this computer, for a ComfyUI on this computer. */
 import {createHash} from "node:crypto";
 import {execFile} from "node:child_process";
-import {createReadStream, createWriteStream, existsSync, readFileSync} from "node:fs";
+import {createReadStream, existsSync, readFileSync} from "node:fs";
 import {chmod, mkdir, rename, rm, stat, truncate, writeFile} from "node:fs/promises";
 import path from "node:path";
 import {promisify} from "node:util";
@@ -24,7 +26,10 @@ import {HttpError, member} from "./auth";
 import type {ServerConfig} from "./config";
 import {hubHeaders, hubPage, saveHubToken, useHubKey} from "./hf-access";
 import {comingFiles} from "./install-coming";
-import {folderFor, installPlace} from "./install-place";
+import {alreadyAsked, carryOver, claimTurn, dropEntries, forgetRunning, holding, joinLine, leaveLine, OFFLINE, onQueueChange, openEntries, REMOVED_WORKER, sameInstall, waitingInstalls, type Asked, type Turn} from "./install-queue";
+import {finishedEntries, type SettleRow} from "./install-settle";
+import {probeWorker} from "./workers";
+import {driveChoice, driveUsed, fileDrives, folderGone, folderGoneSentence, folderOfFile, installPlace, onPresentDrives, partWriter} from "./install-place";
 import {clearBroken, fileState} from "./model-files";
 import {capabilityReadiness} from "../src/capabilities/readiness";
 import {termsOf} from "../src/capabilities/model-terms";
@@ -35,7 +40,7 @@ import {engineRoot, modelRoot} from "./paths";
 import {installRequirements, isLink, noteRequirementsInstalled, ownPackFolder, ownPackProviding, ownPacks, placeOwnPack, rememberPackFolder} from "./engine/own-packs";
 import {ensureFilmStudio} from "./engine/film-studio-pack";
 import {copyCandidates, hasLocalCopy, linkLocalCopy} from "./local-copy";
-import {forgetPending, readPending, writePending} from "./pending-install";
+import {flushPending, forgetPending, keepDrives, pressedAgain, readDrives, readPending, writePending} from "./pending-install";
 import {relaunchWorker, workerProcess} from "./worker-restart";
 import {addSample, bytesPerSecond, type RateSample} from "./download-rate";
 import {answerError, giveUp, retryDelay, type DownloadError} from "./download-retry";
@@ -93,8 +98,18 @@ export type InstallJob = {capabilityId: string; workerId: string; title: string;
   state: "installing" | "restart" | "restarting" | "done" | "failed" | "stopped"; items: InstallItem[]; error?: string;
   /** The model's publisher asks for a free Hugging Face permission first: its page (hf-access.ts). */
   permission?: {page: string; model: string};
-  /** How many more tools the setup downloads after this one (engine/first-setup.ts). */
+  /** How many more tools download after this one: the setup's (engine/first-setup.ts) and the waiting ones. */
   after?: number;
+  /** Installs that wait for this job to end, then start by themselves (install-queue.ts). `title` for setup files. */
+  waiting?: {capabilityId: string; workerId: string; title?: string}[];
+  /** Earlier jobs that still need the person (failed, stopped, restart), kept while others download. */
+  earlier?: InstallJob[];
+  /** Failed without a press (a download that could not continue at app start): Jobs says it too. */
+  unstarted?: boolean;
+  /** The drive the files go to, kept for Continue and Try again (install-place.ts). */
+  drive?: string;
+  /** Failed because its ComfyUI was removed: said on any screen of the tool until the next press. */
+  gone?: boolean;
   /** Every file is there; smaller copies are being made for this computer (slim-build.ts). */
   preparing?: boolean;
   /** Bytes per second over the last 10 s while downloading; absent while unknown. */
@@ -170,7 +185,7 @@ export const keptBytes = (items: Pick<InstallItem, "bytes" | "keeps">[]) => item
 
 /** ComfyUI's own folder list, and the ComfyUI folder that holds custom_nodes. */
 export async function comfyFolders(origin: string) {
-  const response = await fetch(`${origin}/internal/folder_paths`, {signal: AbortSignal.timeout(5000)});
+  const response = await fetch(`${origin}/internal/folder_paths`, {signal: AbortSignal.timeout(5000)}).catch(() => { throw new Error(OFFLINE); });
   if (!response.ok) throw new Error("ComfyUI did not list its folders. Update ComfyUI, then try again.");
   const folders = await response.json() as Record<string, string[] | [string[], unknown]>;
   const all = (key: string): string[] => { const value = folders[key]; const list = Array.isArray(value?.[0]) ? value[0] as string[] : value as string[] | undefined; return Array.isArray(list) ? list.filter(item => typeof item === "string") : []; };
@@ -251,7 +266,7 @@ type Fetching = {item: InstallItem; url: string; dest: string; signal: AbortSign
     parts, in one stream. */
 async function downloadFrom({item, url, dest, signal, silentMs}: Fetching) {
   const part = `${dest}.part`;
-  await mkdir(path.dirname(dest), {recursive: true});
+  await mkdir(path.dirname(dest), {recursive: true}).catch(error => { throw folderGone(error) ? new Error(folderGoneSentence(path.dirname(dest))) : error; });
   if (item.bytes >= SEGMENT_MIN_BYTES) {
     try { await downloadInParts({item, url, dest, signal, silentMs}, part); return; }
     catch (error) {
@@ -280,16 +295,16 @@ async function downloadFrom({item, url, dest, signal, silentMs}: Fetching) {
         /* A sign-in or error page that answers 200 is not a model. */
         if (/^text\/html/i.test(response.headers.get("content-type") ?? "")) { await response.body.cancel().catch(() => undefined); throw Object.assign(new Error("The download address sent a web page instead of the model. Try again later."), {final: true}); }
         if (have && response.status !== 206) { have = 0; item.done = 0; }
-        const out = createWriteStream(part, {flags: have ? "a" : "w"});
+        const out = partWriter(part, have > 0);
         try {
           for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
             quiet();
-            if (!out.write(chunk)) await new Promise(resolve => out.once("drain", resolve));
+            await out.write(chunk);
             item.done += chunk.byteLength;
             /* Never more than the size the disk check was made for. */
             if (item.bytes > 0 && item.done > item.bytes) throw Object.assign(new Error("The download was larger than expected, so it was stopped."), {final: true});
           }
-        } finally { clearTimeout(watchdog); await new Promise(resolve => out.end(resolve)); }
+        } finally { clearTimeout(watchdog); await out.close(); }
       }
       if (item.bytes > 0 && (await stat(part)).size !== item.bytes) throw new Error("The download ended before the file was complete.");
       if (item.sha256 && await sha256Of(part, signal) !== item.sha256) {
@@ -308,9 +323,10 @@ async function downloadFrom({item, url, dest, signal, silentMs}: Fetching) {
       if (signal.aborted) throw new Error("stopped");
       if (err.code === "ENOSPC") throw new Error("The disk is full. Free some space, then try again; the download continues where it stopped.");
       /* A connection that brought bytes before it broke or went silent is not a failed attempt: resume at once. */
-      if (item.done > started && !err.final && ++resumes <= DOWNLOAD_MAX_RESUMES) { attempt = -1; continue; }
+      const lost = folderGone(err);
+      if (item.done > started && !err.final && !lost && ++resumes <= DOWNLOAD_MAX_RESUMES) { attempt = -1; continue; }
       const wait = err.final ? undefined : retryDelay(attempt, err);
-      if (wait === undefined) throw err.final ? err : giveUp(err, stall.signal.aborted);
+      if (wait === undefined) throw err.final ? err : lost ? new Error(folderGoneSentence(path.dirname(dest))) : giveUp(err, stall.signal.aborted);
       await pause(wait);
     }
   }
@@ -388,6 +404,54 @@ export async function restartComfy(origin: string) {
 let job: InstallJob | undefined;
 let abort: AbortController | undefined;
 const installListeners = new Set<() => void>();
+/** Tools the running job's own setup downloads after it. */
+let follow = 0;
+
+const line = () => waitingInstalls().map(({capabilityId, workerId, title}) => ({capabilityId, workerId, ...(capabilityId === "setup" ? {title} : {})}));
+
+/** Writes the line onto the job, for every screen that follows it. */
+function noteWaiting() {
+  if (job) {
+    const waiting = line();
+    job.waiting = waiting.length ? waiting : undefined;
+    job.after = follow + waiting.length || undefined;
+    const queued = waitingInstalls();
+    job.earlier = job.earlier?.filter(old => !queued.some(found => sameInstall(old, found)));
+  }
+  emitInstallUpdate();
+}
+onQueueChange(noteWaiting);
+
+/** What the screens are told. While the very first job is still being prepared there is none yet: a second press is
+    then answered with that one and the line behind it, so its button never looks dead. */
+function installView(): InstallJob | {state: "idle"} {
+  if (job) return job;
+  /* The one being prepared was removed: the next in line stands for it. */
+  const held = holding(), all = line(), first = held ?? all[0];
+  const waiting = all.filter(found => !first || !sameInstall(found, first));
+  return first && (waiting.length || !held) ? {capabilityId: first.capabilityId, workerId: first.workerId, title: first.title ?? "", state: "installing", items: [], ...(waiting.length ? {waiting} : {})} : {state: "idle"};
+}
+
+/** Takes out the failed, stopped and restart-waiting entries that have nothing left to do (server/install-settle.ts). */
+export function settleInstalls(gone: (entry: InstallJob) => boolean) {
+  const dropped = openEntries(job).filter(gone);
+  if (!dropped.length) return;
+  for (const entry of dropped) forgetPending(entry.capabilityId, entry.workerId);
+  job = dropEntries(job, entry => dropped.includes(entry));
+  noteWaiting();
+}
+
+/** An install that could not start: kept as a failed entry with its reason. A running job stays the one shown. */
+export function noteFailedInstall(asked: Pick<Asked, "capabilityId" | "workerId" | "title" | "drive">, error: string, unstarted?: boolean) {
+  const {capabilityId, workerId, title, drive} = asked;
+  const failed: InstallJob = {capabilityId, workerId, title, state: "failed", items: [], error, ...(drive ? {drive} : {}), ...(unstarted ? {unstarted} : {}), ...(error === REMOVED_WORKER ? {gone: true} : {})};
+  if (job?.state === "installing" || job?.state === "restarting") job.earlier = [failed, ...(job.earlier ?? []).filter(old => !sameInstall(old, failed))];
+  else { follow = 0; job = carryOver(job, failed); }
+  noteWaiting();
+}
+
+/** Set by installRoutes: after a job ended, its ComfyUI is read again for the entries that job may have settled. */
+let afterJob: ((workerId: string) => Promise<void>) | undefined;
 
 /** Notifies every open install SSE stream that the install job state or progress changed. */
 export function emitInstallUpdate(): void {
@@ -422,6 +486,7 @@ export async function installRoutes(app: FastifyInstance, pool: Pool, config: Se
     streamClients.delete(client);
   };
   app.addHook("preClose", async () => {
+    flushPending();
     for (const client of [...streamClients]) { removeStreamClient(client); client.close(); }
   });
 
@@ -434,8 +499,20 @@ export async function installRoutes(app: FastifyInstance, pool: Pool, config: Se
     if (!config.localSingleUser || !LOOPBACK_IPS.has(request.ip)) throw new HttpError(403, "Installing runs only in the app on your own computer.");
     return workspaceId;
   }
+  /** Takes out the open entries with nothing left to do, judged by every connected ComfyUI (install-settle.ts). */
+  async function settle(live: boolean, probed?: {id: string; inventory: WorkerInventory}) {
+    const open = openEntries(job);
+    if (!open.length) return;
+    const rows = (await pool.query("SELECT id,origin,inventory FROM workers")).rows as SettleRow[];
+    const done = await finishedEntries(open, rows.map(row => row.id === probed?.id ? {...row, inventory: probed.inventory} : row), catalogue, live);
+    settleInstalls(entry => done.has(entry));
+  }
+  afterJob = async workerId => {
+    const row = (await pool.query("SELECT id,workspace_id,origin,api_prefix,kind,inventory FROM workers WHERE id=$1", [workerId])).rows[0];
+    await settle(true, row && {id: workerId, inventory: await probeWorker(pool, catalogue, row)});
+  };
   async function workerAndBundle(workspaceId: string, capabilityId: string, workerId: string) {
-    const worker = (await pool.query("SELECT id,origin,kind,inventory FROM workers WHERE workspace_id=$1 AND id=$2", [workspaceId, workerId])).rows[0] as {id: string; origin: string; kind: string; inventory: WorkerInventory} | undefined;
+    const worker = (await pool.query("SELECT id,workspace_id,origin,api_prefix,kind,inventory FROM workers WHERE workspace_id=$1 AND id=$2", [workspaceId, workerId])).rows[0] as {id: string; workspace_id: string; origin: string; api_prefix: string; kind: string; inventory: WorkerInventory} | undefined;
     if (!worker || worker.kind === "cloud" || !LOOPBACK_HOSTS.has(new URL(worker.origin).hostname)) throw new HttpError(400, "Install works for ComfyUI on this computer.");
     const bundle = catalogue.find(item => item.manifest.id === capabilityId);
     if (!bundle) throw new HttpError(404, "Unknown tool.");
@@ -451,10 +528,16 @@ export async function installRoutes(app: FastifyInstance, pool: Pool, config: Se
     return {bytes: plan.bytes, stays: keptBytes(plan.items), terms: termsOf(plan.items.map(item => item.name)), files: plan.items.length, manual: plan.manual, coming: comingFiles(plan.items, job, worker.id), ...(folders ? await installPlace(folders, plan.items) : {drive: null, drives: []}), items: plan.items.map(({kind, name, bytes}) => ({kind, name, bytes}))};
   });
 
-  app.get(`${base}/install`, async request => { await guard(request, false); return job ?? {state: "idle"}; });
+  app.get(`${base}/install`, async request => {
+    await guard(request, false);
+    /* `check`: the person pressed Check again, so a running ComfyUI may be asked. */
+    await settle((request.query as {check?: string}).check !== undefined);
+    return installView();
+  });
 
   app.get(`${base}/install/stream`, async (request, reply) => {
     const workspaceId = await guard(request, false);
+    await settle(false);
     if (streamClients.size >= 128 || workspaceStreamCount(workspaceId) >= 16) throw new HttpError(429, "Too many open install connections");
     let sending = false;
     let dirty = false;
@@ -478,7 +561,7 @@ export async function installRoutes(app: FastifyInstance, pool: Pool, config: Se
         }
         if (client.closed) return;
         lastSentState = job?.state;
-        const frame = `event: install\ndata: ${JSON.stringify(job ?? {state: "idle"})}\n\n`;
+        const frame = `event: install\ndata: ${JSON.stringify(installView())}\n\n`;
         if (!client.write(frame)) { removeStreamClient(client); client.close(); }
       } finally {
         sending = false;
@@ -504,13 +587,35 @@ export async function installRoutes(app: FastifyInstance, pool: Pool, config: Se
     reply.hijack();
     reply.raw.writeHead(200, {"Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no", "X-Content-Type-Options": "nosniff"});
     reply.raw.flushHeaders();
-    if (!client.write(`event: install\ndata: ${JSON.stringify(job ?? {state: "idle"})}\n\n`)) {
+    if (!client.write(`event: install\ndata: ${JSON.stringify(installView())}\n\n`)) {
       removeStreamClient(client);
       client.close();
     }
   });
 
-  app.post(`${base}/install/stop`, async request => { await guard(request); abort?.abort(); emitInstallUpdate(); return job ?? {state: "idle"}; });
+  app.post(`${base}/install/stop`, async request => {
+    await guard(request);
+    /* The press names its install, so a late Stop never stops the one that started after it. */
+    const which = target.extend({title: z.string().max(200).optional()}).nullish().parse(request.body);
+    const running = holding() ?? (job?.state === "installing" || job?.state === "restarting" ? job : undefined);
+    if (which && !(running && sameInstall(running, which))) return installView();
+    abort?.abort(); forgetRunning(); emitInstallUpdate();
+    /* Forgotten now, not when the job ends: an add-on's Python packages go on after Stop, and the app may close first. */
+    if (running && !waitingInstalls().some(found => sameInstall(found, running))) forgetPending(running.capabilityId, running.workerId);
+    return installView();
+  });
+
+  app.post(`${base}/install/remove`, async request => {
+    await guard(request);
+    const which = target.extend({title: z.string().max(200).optional()}).parse(request.body ?? {});
+    if (leaveLine(which)) forgetPending(which.capabilityId, which.workerId);
+    else {
+      const running = holding();
+      /* Too late to remove: what it downloads stays kept, so closing the app does not lose it. */
+      if (running && sameInstall(running, which)) throw new HttpError(409, "It has already started, so it is no longer in the line.");
+    }
+    return installView();
+  });
 
   /* The person's own Hugging Face access key, typed into the permission step; checked, saved, never sent back. */
   app.post(`${base}/install/permission`, async request => {
@@ -524,13 +629,53 @@ export async function installRoutes(app: FastifyInstance, pool: Pool, config: Se
     const workspaceId = await guard(request);
     const {capabilityId, workerId, drive} = target.extend({drive: z.string().min(1).max(260).optional()}).parse(request.body ?? {});
     const {worker, bundle} = await workerAndBundle(workspaceId, capabilityId, workerId);
+    pressedAgain(capabilityId, workerId);
+    /* Continue and Try again name no drive: the one chosen before stays. */
+    const last = [job, ...(job?.earlier ?? [])].find(old => old && sameInstall(old, {capabilityId, workerId}));
+    const kept = drive ?? readPending(capabilityId, workerId)?.drive ?? last?.drive, told = drive ? undefined : last?.error;
     const plan = installPlan(bundle, worker.inventory ?? {online: false, nodes: [], models: [], credentials: []});
-    if (!plan.items.length) throw new HttpError(409, plan.manual.length ? "What this tool still needs cannot be installed automatically. Models shows the files." : "Nothing is missing.");
-    /* Other ComfyUIs on this computer may already have a file: it is linked instead of downloaded (server/local-copy.ts). */
-    const siblings = (await pool.query("SELECT origin FROM workers WHERE workspace_id=$1 AND id<>$2 AND kind<>'cloud'", [workspaceId, workerId])).rows
-      .map(row => String(row.origin)).filter(origin => { try { return LOOPBACK_HOSTS.has(new URL(origin).hostname) && origin !== worker.origin; } catch { return false; } });
-    return beginInstall({capabilityId, workerId, title: bundle.manifest.title, origin: worker.origin, items: plan.items, siblings, drive, nodes: toolNodes(bundle)});
+    if (!plan.items.length) {
+      if (!plan.manual.length) settleInstalls(entry => entry.capabilityId === capabilityId && (entry.workerId === workerId || !!entry.gone));
+      throw new HttpError(409, plan.manual.length ? "What this tool still needs cannot be installed automatically. Models shows the files." : "Nothing is missing.");
+    }
+    const begin = async (items: InstallItem[], turn: Turn, at = worker) => {
+      /* Other ComfyUIs on this computer may already have a file: it is linked instead of downloaded (server/local-copy.ts). */
+      const siblings = (await pool.query("SELECT origin FROM workers WHERE workspace_id=$1 AND id<>$2 AND kind<>'cloud'", [workspaceId, workerId])).rows
+        .map(row => String(row.origin)).filter(origin => { try { return LOOPBACK_HOSTS.has(new URL(origin).hostname) && origin !== at.origin; } catch { return false; } });
+      return beginInstall({capabilityId, workerId, title: bundle.manifest.title, origin: at.origin, items, siblings, drive: kept, told, nodes: toolNodes(bundle), turn});
+    };
+    return installOrWait({capabilityId, workerId, title: bundle.manifest.title, items: plan.items, drive: kept}, turn => begin(plan.items, turn), async turn => {
+      /* At its turn: read the ComfyUI again, the job before may have brought files or add-ons this tool shares. */
+      const now = await workerAndBundle(workspaceId, capabilityId, workerId).catch(() => { throw new Error(REMOVED_WORKER); });
+      const inventory = await probeWorker(pool, catalogue, now.worker).catch(() => undefined);
+      if (!inventory?.online) throw new Error(OFFLINE);
+      const fresh = installPlan(bundle, inventory);
+      return fresh.items.length ? begin(fresh.items, turn, now.worker) : undefined;
+    });
   });
+}
+
+/** A person's Install: starts at once, or waits its turn and then starts by itself. `later` is the start at its turn,
+    with what is missing by then. Never refused because another install runs. */
+export async function installOrWait(asked: Asked, now: (turn: Turn) => Promise<InstallJob | undefined>, later = now): Promise<InstallJob | {state: "idle"}> {
+  /* Pressed again: "that ComfyUI was removed" has had its say. */
+  settleInstalls(entry => !!entry.gone && entry.capabilityId === asked.capabilityId && (asked.capabilityId !== "setup" || entry.title === asked.title));
+  const turn = claimTurn(asked);
+  if (turn) {
+    try { return await now(turn) ?? installView(); }
+    finally { if (!turn.adopted) { turn.release(); noteWaiting(); } }
+  }
+  if (!alreadyAsked(asked)) {
+    const {capabilityId, workerId, drive} = asked;
+    /* Kept while it waits, so closing the app does not lose it (a setup file is not kept, pending-install.ts). */
+    if (capabilityId !== "setup") writePending({capabilityId, workerId, starts: readPending(capabilityId, workerId)?.starts ?? 0, ...(drive ? {drive} : {})});
+    let own: Turn | undefined;
+    joinLine({...asked, start: async waited => { own = waited; if (!await later(waited) && !waited.removed) forgetPending(capabilityId, workerId); }, failed: error => {
+      /* Removed while it was being prepared: it ends quietly. */
+      if (!own?.removed) noteFailedInstall(asked, error.message);
+    }});
+  }
+  return installView();
 }
 
 /** Starts the one install job: node packs, then files, into the folders ComfyUI reports; restarts ComfyUI when
@@ -538,16 +683,28 @@ export async function installRoutes(app: FastifyInstance, pool: Pool, config: Se
 export async function beginInstall(input: {capabilityId: string; workerId: string; title: string; origin: string; items: InstallItem[];
   /** Other ComfyUIs on this computer: a file one of them already has is linked, not downloaded. */ siblings?: string[];
   /** The drive picked for the files, among those this ComfyUI reads (install-place.ts). */ drive?: string;
+  /** The reason the person last read for this install: only after "drive is gone" do files go to another one. */ told?: string;
   /** Tools that follow in the same setup. */ after?: number;
-  /** The node classes the tool uses: they say which smaller copies to make (slim-build.ts). */ nodes?: string[]}): Promise<InstallJob> {
-  if (job?.state === "installing" || job?.state === "restarting") throw new HttpError(409, "An install is already running.");
+  /** The node classes the tool uses: they say which smaller copies to make (slim-build.ts). */ nodes?: string[];
+  /** The turn a waiting install was given (install-queue.ts); without one it is taken here, if free. */ turn?: Turn}): Promise<InstallJob> {
+  const turn = input.turn ?? claimTurn(input);
+  if (!turn) throw new HttpError(409, "An install is already running.");
+  try { return await startInstall(input, turn); }
+  finally { if (!turn.adopted && !input.turn) { turn.release(); noteWaiting(); } }
+}
+
+async function startInstall(input: Parameters<typeof beginInstall>[0], turn: Turn): Promise<InstallJob> {
   const folders = await comfyFolders(input.origin).catch(error => { throw new HttpError(409, (error as Error).message); });
   if (!folders.base || !folders.customNodes) throw new HttpError(409, "ComfyUI did not say where its folders are. Update ComfyUI, then try again.");
+  const own = {capabilityId: input.capabilityId, workerId: input.workerId};
+  const before = input.drive ? {} : readDrives(own.capabilityId, own.workerId);
+  const place = driveChoice(folders, input.items, input.drive, input.told, before), present = onPresentDrives(folders);
+  if (place.refused) { noteFailedInstall(input, place.refused); throw new HttpError(409, place.refused); }
   const targets = new Map<InstallItem, string>();
   for (const item of input.items.filter(entry => entry.kind === "model")) {
     /* A folder one of our own packs registers (sams, inpaint) is not listed until that pack has loaded: it is
        <ComfyUI>/models/<folder>, where the pack looks. */
-    const folder = folderFor(folders, item.location ?? "", input.drive)
+    const folder = folderOfFile(present, item.location ?? "", item.name, place.drive, before[item.name])
       ?? (item.location && ownPackFolder(item.location) ? path.join(isLink(path.join(folders.base, "models")) || !runtimeOf(engineRoot(), folders.base) ? path.join(folders.base, "models") : modelRoot(), item.location) : undefined);
     if (!folder || item.name.split(/[\\/]/).includes("..")) throw new HttpError(409, `ComfyUI has no folder for ${item.name}.`);
     targets.set(item, path.join(folder, item.name));
@@ -561,17 +718,26 @@ export async function beginInstall(input: {capabilityId: string; workerId: strin
     if (!hasLocalCopy(item, dest, copyCandidates(siblingFolders, item.location, item.name))) roomTargets.set(item, dest);
     else if (item.temporary) roomTargets.set({bytes: 0, temporary: true, keeps: Math.max(item.keeps ?? 0, Math.ceil(item.bytes * 0.65))}, dest);
   }
-  const room = await roomProblem(roomTargets);
+  const room = await roomProblem(roomTargets).catch(error => {
+    if (!folderGone(error)) throw error;
+    const refused = folderGoneSentence((error as NodeJS.ErrnoException).path ?? path.dirname([...roomTargets.values()][0]));
+    noteFailedInstall(input, refused);
+    throw new HttpError(409, refused);
+  });
   if (room) throw new HttpError(409, room);
-  job = {capabilityId: input.capabilityId, workerId: input.workerId, title: input.title, state: "installing", items: input.items, ...(input.after ? {after: input.after} : {})};
+  if (turn.removed) throw new Error("Removed from the line.");
+  const drive = place.drive ?? driveUsed(folders, input.items, [...targets.values()]);
+  const current = job = carryOver(job, {capabilityId: input.capabilityId, workerId: input.workerId, title: input.title, state: "installing", items: input.items, ...(drive ? {drive} : {})});
   abort = new AbortController();
-  const current = job, signal = abort.signal;
-  emitInstallUpdate();
+  const signal = abort.signal;
+  if (turn.stopped) abort.abort();
+  turn.adopted = true;
+  follow = input.after ?? 0;
+  noteWaiting();
   /* A tool's download continues after the app is closed and opened again (server/install-resume.ts). A resumed
      install keeps its start count; a new one starts at zero. */
-  const resumed = readPending();
-  if (input.capabilityId !== "setup" && !input.items.some(item => item.film)) writePending({capabilityId: input.capabilityId, workerId: input.workerId,
-    starts: resumed?.capabilityId === input.capabilityId && resumed.workerId === input.workerId ? resumed.starts : 0});
+  if (own.capabilityId !== "setup") keepDrives(own.capabilityId, own.workerId, fileDrives(folders, targets));
+  if (own.capabilityId !== "setup" && !turn.stopped) writePending({...own, starts: readPending(own.capabilityId, own.workerId)?.starts ?? 0, ...(drive ? {drive} : {})});
   /* Download speed for the time-left estimate (server/download-rate.ts). */
   const samples: RateSample[] = [];
   const meter = setInterval(() => {
@@ -583,10 +749,14 @@ export async function beginInstall(input: {capabilityId: string; workerId: strin
   void (async () => {
     await run().catch(error => { current.state = "failed"; current.error = (error as Error).message; });
     clearInterval(meter); current.rate = undefined;
-    if (current.state !== "failed") forgetPending();
+    /* Stop and Continue in quick succession: the new press is in the line already and keeps its entry. */
+    if (current.state !== "failed" && !waitingInstalls().some(found => sameInstall(found, own))) forgetPending(own.capabilityId, own.workerId);
+    if (current.state === "done" || current.state === "restart") keepDrives(own.capabilityId, own.workerId, null);
     emitInstallUpdate();
+    turn.release();
+    if (openEntries(job).some(entry => entry.workerId === own.workerId)) await afterJob?.(own.workerId).catch(() => undefined);
   })();
-  return job;
+  return current;
 
   async function run() {
     const python = comfyPython(folders.base!) ?? await runningPython(input.origin);
@@ -630,7 +800,11 @@ export async function beginInstall(input: {capabilityId: string; workerId: strin
         await restartComfy(input.origin);
         for (let tries = 0; tries < 60; tries++) {
           await pause(3000);
-          if (await fetch(`${input.origin}/system_stats`, {signal: AbortSignal.timeout(2000)}).then(r => r.ok, () => false)) { current.state = "done"; emitInstallUpdate(); return; }
+          if (await fetch(`${input.origin}/system_stats`, {signal: AbortSignal.timeout(2000)}).then(r => r.ok, () => false)) {
+            /* This restart also finished what an earlier job was waiting a restart for. */
+            current.earlier = current.earlier?.filter(old => old.state !== "restart");
+            current.state = "done"; emitInstallUpdate(); return;
+          }
         }
         current.state = "restart"; current.error = "ComfyUI did not come back after the restart. Start it again yourself.";
         emitInstallUpdate();

@@ -2,6 +2,8 @@
 // Upscales every un-upscaled 2K final on the cut through the ladder's upscale step ("ladder-4k", RelayVSR 2x),
 // waits for the queue with a 20-minute silent stall guard, then opens Export and runs it at scale 1 (As rendered).
 
+import * as problem from "./cf-problem.js";
+
 export const LADDER_UPSCALER = "ladder-4k";
 export const UPSCALE_MOST = 240;
 export const POLL_MS = 1500;
@@ -160,9 +162,19 @@ function showDialogStatus(text, stateName) {
   const result = doc?.getElementById("exporterResult");
   if (!dialog?.open || !result) return;
   result.textContent = text;
-  result.classList.toggle("bad", stateName === "bad");
   if (stateName) result.dataset.state = stateName;
   else delete result.dataset.state;
+}
+
+// Where a problem of this export stands: in the export dialog, above its status line, when that is open.
+function dialogSpot() {
+  const doc = docRef();
+  return doc?.getElementById("exporter")?.open ? doc.getElementById("exporterResult") : null;
+}
+
+function stopped(card) {
+  showDialogStatus("", "bad");
+  problem.show({ ...card, key: "export", at: dialogSpot() });
 }
 
 function setDialogButtons(disabled) {
@@ -183,8 +195,16 @@ function livenessSignature(project, outcome, jobs) {
   return [project?.revision || 0, outcome.succeeded.length, outcome.failed.length, active.join("|")].join("/");
 }
 
+// The film of another project is never exported: its upscales go on there.
+function leftBehind() {
+  problem.tellBehind(problem.behind("The film was not exported"));
+  return { status: "switched" };
+}
+
 async function finishWithExport(t, opts, kept) {
+  const folder = t.state.folder;
   if (typeof opts.openExporter === "function") await opts.openExporter();
+  if (folder !== t.state.folder) return leftBehind();
   const doc = docRef();
   if (doc && kept) {
     const nameEl = doc.getElementById("exporterName");
@@ -217,13 +237,16 @@ export async function runCut4k(t, opts = {}) {
   } : null;
 
   running = true;
+  problem.clear("export");
+  const again = { label: "Try again", run: () => runCut4k(t, opts) };
+  const folder = t.state.folder;
+  const switched = () => folder !== t.state.folder;
   try {
     await t.flush();
+    if (switched()) return leftBehind();
     const plan = planCut4k(t.state.project, t.state.jobs, t.state.upscalers);
     if (!plan.installed && plan.todo.length) {
-      const msg = "4K upscaling is not ready on this worker yet.";
-      showDialogStatus(msg, "bad");
-      t.toast(msg, true);
+      stopped({ tone: "needs", title: "4K is not ready yet", text: "The 4K model is not on this computer yet. The normal export works without it." });
       return { status: "unavailable" };
     }
 
@@ -233,15 +256,12 @@ export async function runCut4k(t, opts = {}) {
         await finishWithExport(t, opts, kept);
         return { status: "exported", upscaled: 0 };
       }
-      const msg = plan.drafts.length > 0
-        ? "No 2K finals on the timeline yet. Run Render all finals first."
-        : "There are no 2K finals on the timeline to bring to 4K.";
-      showDialogStatus(msg, "bad");
-      t.toast(msg, true);
+      stopped({ tone: "needs", title: "Nothing to bring to 4K yet",
+        text: plan.drafts.length > 0 ? "No 2K finals on the timeline yet. Render all finals first." : "There are no 2K finals on the timeline to bring to 4K.",
+        action: plan.drafts.length > 0 ? { label: "Render all finals", run: () => docRef()?.getElementById("cfRenderFinals")?.click() } : null });
       return { status: "nothing" };
     }
 
-    const folder = t.state.folder;
     const tracked = inFlight.map(({ clip, job }) => ({
       clipId: clip.id,
       clipName: clip.name || clip.id,
@@ -269,6 +289,7 @@ export async function runCut4k(t, opts = {}) {
         }
       }
       const adopted = await t.api("/project/" + folder);
+      if (switched()) return leftBehind();
       if (adopted && !t.unsaved()) t.adopt(adopted);
       t.updateQueue();
       t.renderAll();
@@ -288,8 +309,9 @@ export async function runCut4k(t, opts = {}) {
     let lastSig = "";
     while (true) {
       await sleep(pollMs);
-      if (t.state.folder !== folder) return { status: "switched" };
+      if (switched()) return leftBehind();
       const fresh = await t.api("/project/" + folder);
+      if (switched()) return leftBehind();
       if ((fresh.revision || 0) > (t.state.project?.revision || 0) && !t.unsaved()) {
         t.adopt(fresh);
         t.updateQueue();
@@ -311,11 +333,8 @@ export async function runCut4k(t, opts = {}) {
         }
         if (outcome.failed.length > 0) {
           const first = outcome.failed[0];
-          const msg = "Stopped before export: " + outcome.failed.length + " of " + tracked.length
-            + (tracked.length === 1 ? " clip" : " clips") + " did not finish 4K ("
-            + first.clipName + ": " + first.reason + "). Fix or retry, then export.";
-          showDialogStatus(msg, "bad");
-          t.toast(msg, true);
+          stopped({ title: "The film was not exported", action: again, details: first.reason,
+            text: outcome.failed.length + " of " + tracked.length + (tracked.length === 1 ? " clip" : " clips") + " did not reach 4K, the first is " + first.clipName + "." });
           return { status: "failed", outcome };
         }
         await finishWithExport(t, opts, kept);
@@ -323,16 +342,16 @@ export async function runCut4k(t, opts = {}) {
       }
 
       if (Date.now() - lastAlive > stallMs) {
-        const msg = "Stopped waiting for 4K after 20 minutes with no progress. Check the queue and export once finished.";
-        showDialogStatus(msg, "bad");
-        t.toast(msg, true);
+        stopped({ tone: "needs", title: "The film was not exported yet", action: again,
+          text: "4K made no progress for 20 minutes. Check the queue, then export again." });
         return { status: "stalled", outcome };
       }
     }
   } catch (error) {
+    if (switched()) return leftBehind();
     const msg = String(error?.message || error);
-    showDialogStatus(msg, "bad");
-    t.toast(msg, true);
+    showDialogStatus("", "bad");
+    problem.failed("The film was not exported", error, { key: "export", at: dialogSpot(), retry: again.run });
     return { status: "error", error: msg };
   } finally {
     running = false;

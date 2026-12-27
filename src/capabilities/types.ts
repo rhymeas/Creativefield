@@ -140,6 +140,8 @@ export type Control = {
   /** Not sent to the graph: the client queues this many runs, each with the next seed. For models whose graph
    * makes one image per run (no batch input); the workflow itself stays unchanged. */
   runCount?: boolean;
+  /** Set by the app for one of its own features, read by the manifest's `graphBuilder`: bound to no field, shown nowhere. */
+  appSet?: boolean;
   /** Only sent when this input is given (an offset into an optional reference sound). */
   onlyWithInput?: string;
   /** A megapixels select that image apps show as a Size choice in the main row (DS rule 66): only for models

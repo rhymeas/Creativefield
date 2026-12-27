@@ -41,10 +41,11 @@
 .ds-pcard--tile > .ds-pcard__body { flex: none; align-self: stretch; align-items: center; }
 .ds-pcard--tile .ds-pcard__title, .ds-pcard--tile .ds-pcard__text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .ds-pcard--tile .ds-pcard__actions { flex-wrap: wrap; justify-content: center; max-width: 100%; }
-@container (max-width: 230px) { .ds-pcard--tile > .ds-pcard__badge { display: none; } }
+/* A narrow tile keeps its words clear of the close button and shows the whole reason. */
+@container (max-width: 230px) { .ds-pcard--tile > .ds-pcard__badge { display: none; } .ds-pcard--tile > .ds-pcard__body { padding-top: var(--space-4); } .ds-pcard--tile .ds-pcard__text { -webkit-line-clamp: 4; } }
 
 /* The app-wide card: one card floating under the Jobs button, over the page, moving nothing. Below dialogs (60). */
-.ds-problemlayer { position: fixed; z-index: 45; top: var(--pl-top, calc(var(--topbar-h) + var(--space-6))); right: var(--pl-right, var(--pad-page-x)); display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-2); width: min(calc(384px * var(--ui-scale)), calc(100vw - var(--space-6))); pointer-events: none; }
+.ds-problemlayer { position: fixed; z-index: 25; top: var(--pl-top, calc(var(--topbar-h) + var(--space-6))); right: var(--pl-right, var(--pad-page-x)); display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-2); width: min(calc(384px * var(--ui-scale)), calc(100vw - var(--space-6))); pointer-events: none; }
 .ds-problemlayer[data-empty], .ds-problemlayer[hidden] { display: none; }
 .ds-problemlayer > * { pointer-events: auto; }
 .ds-problemlayer__slot { width: 100%; }

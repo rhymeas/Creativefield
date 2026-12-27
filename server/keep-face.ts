@@ -154,7 +154,7 @@ export function wantsKeepFace(manifest: Pick<CapabilityBundle["manifest"], "cont
   return !!control && (controls?.keep_face ?? control.default) === true;
 }
 
-export type KeepFaceRun = {id: string; workspace_id: string; project_id: string; worker_id: string; created_by: string; scene?: number | null; shot?: number | null; invocation?: {upscaleOff?: boolean} | null};
+export type KeepFaceRun = {id: string; workspace_id: string; project_id: string; worker_id: string; created_by: string; cloud_key_owner?: string | null; scene?: number | null; shot?: number | null; invocation?: {upscaleOff?: boolean} | null};
 export type KeepFaceOutcome = {runId: string; frame: number} | {skipped: string};
 
 /** The face pass's run request. An Upscale the person switched off stays off for it too. */
@@ -259,7 +259,7 @@ export async function queueKeepFace(deps: {pool: Pool; store: DiskStore; catalog
       }
       const body = keepFaceBody(run, pack.manifest.version, {source_video: sourceVideoId, character_image: referenceId}, facts.frames);
       const prepared = await prepareInvocation(client, catalogue, workspaceId, body, store);
-      const queued = await enqueuePreparedRun(client, workspaceId, run.created_by, prepared, key, hashToken(canonical(body)), {scene: run.scene ?? 1, shot: run.shot ?? 1});
+      const queued = await enqueuePreparedRun(client, workspaceId, run.created_by, prepared, key, hashToken(canonical(body)), {scene: run.scene ?? 1, shot: run.shot ?? 1}, run.cloud_key_owner);
       return {runId: queued.id as string, frame: best.frame};
     });
   } catch (error) {
@@ -324,7 +324,7 @@ async function queueFarFace(deps: {pool: Pool; store: DiskStore; catalogue: Capa
       const body = keepFaceBody(run, pack.manifest.version, {source_video: cropId, character_image: referenceId}, facts.frames);
       const prepared = await prepareInvocation(client, catalogue, workspaceId, body, store);
       (prepared.invocation as Record<string, unknown>).faceCrop = {...plan, sourceAssetId: video.id};
-      const queued = await enqueuePreparedRun(client, workspaceId, run.created_by, prepared, key, hashToken(canonical(body)), {scene: run.scene ?? 1, shot: run.shot ?? 1});
+      const queued = await enqueuePreparedRun(client, workspaceId, run.created_by, prepared, key, hashToken(canonical(body)), {scene: run.scene ?? 1, shot: run.shot ?? 1}, run.cloud_key_owner);
       return {runId: queued.id as string, frame: largest?.frame ?? 0};
     });
   } catch (error) {

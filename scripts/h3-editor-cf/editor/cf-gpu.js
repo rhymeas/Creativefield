@@ -5,6 +5,8 @@
 // switched off, a loaded Ollama model gets a warning with Pause, then the offer to pause it for every render.
 // Other programs holding a lot are named. Said at most once every QUIET_MS, so Render all drafts does not repeat it.
 
+import * as problem from "./cf-problem.js";
+
 export const QUIET_MS = 10 * 60 * 1000;
 let lastSaid = 0;
 
@@ -28,34 +30,30 @@ async function change(t, body) {
 }
 
 function offerAlways(t, names) {
-  t.toast("Paused " + names.join(", ") + "; it comes back when the renders are done. Pause Ollama for every render?", false, {
-    label: "Always",
-    run: async () => {
-      try {
-        await change(t, { auto: true });
-        t.toast("Ollama is paused for every render from now on and comes back afterwards.");
-      } catch (error) {
-        t.toast("The setting could not be saved: " + error.message, true);
-      }
-    },
-  });
+  const always = async () => {
+    try {
+      await change(t, { auto: true });
+      t.toast("Ollama is paused for every render from now on and comes back afterwards.");
+    } catch (error) {
+      problem.failed("The setting was not saved", error, { retry: always });
+    }
+  };
+  t.toast("Paused " + names.join(", ") + "; it comes back when the renders are done. Pause Ollama for every render?", false, { label: "Always", run: always });
 }
 
 // job: the queued render's job; job.gpu says what the server freed first (cf_gpu.before_render).
 export async function afterRender(job, t, now = Date.now()) {
   const freed = job?.gpu?.unloaded || [];
   if (freed.length) {
-    t.toast("Ollama's " + freed.join(", ") + " is paused for this render and comes back when the renders are done.", false, {
-      label: "Keep it loaded",
-      run: async () => {
-        try {
-          await change(t, { auto: false });
-          t.toast("Ollama stays loaded during renders again.");
-        } catch (error) {
-          t.toast("The setting could not be saved: " + error.message, true);
-        }
-      },
-    });
+    const keep = async () => {
+      try {
+        await change(t, { auto: false });
+        t.toast("Ollama stays loaded during renders again.");
+      } catch (error) {
+        problem.failed("The setting was not saved", error, { retry: keep });
+      }
+    };
+    t.toast("Ollama's " + freed.join(", ") + " is paused for this render and comes back when the renders are done.", false, { label: "Keep it loaded", run: keep });
     lastSaid = now;
     return;
   }
@@ -69,16 +67,14 @@ export async function afterRender(job, t, now = Date.now()) {
   const said = message(found);
   if (!said) return;
   lastSaid = now;
-  t.toast(said.text, false, said.ollama ? {
-    label: "Pause",
-    run: async () => {
-      try {
-        const reply = await change(t, { unload: true });
-        if ((reply.unloaded || []).length) offerAlways(t, reply.unloaded);
-        else t.toast("Ollama had nothing loaded any more.");
-      } catch (error) {
-        t.toast("Ollama could not be paused: " + error.message, true);
-      }
-    },
-  } : null);
+  const pause = async () => {
+    try {
+      const reply = await change(t, { unload: true });
+      if ((reply.unloaded || []).length) offerAlways(t, reply.unloaded);
+      else t.toast("Ollama had nothing loaded any more.");
+    } catch (error) {
+      problem.failed("Ollama was not paused", error, { retry: pause });
+    }
+  };
+  t.toast(said.text, false, said.ollama ? { label: "Pause", run: pause } : null);
 }

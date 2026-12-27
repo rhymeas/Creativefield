@@ -22,10 +22,10 @@ export function ShotFrame({state,src,running,take,disabled=false,drawDisabledRea
   {state==='rejected'&&<span className="ds-shotframe__badge">Rejected</span>}
   {onSettings&&<span className="ds-shotframe__corner"><IconButton label="Frame settings" disabled={disabled} onClick={onSettings}><Settings2 size={14}/></IconButton></span>}
   <span className="ds-shotframe__actions">
-   {state==='empty'&&onDraw&&<Button variant="secondary" disabled={disabled||!!drawDisabledReason} disabledReason={drawDisabledReason} onClick={onDraw}><Sparkles size={14}/> Draw frame</Button>}
+   {state==='empty'&&onDraw&&<Button data-once variant="secondary" disabled={disabled||!!drawDisabledReason} disabledReason={drawDisabledReason} onClick={onDraw}><Sparkles size={14}/> Draw frame</Button>}
    {state==='running'&&onCancel&&<Button variant="secondary" disabled={disabled} onClick={onCancel}>Cancel</Button>}
    {state==='candidate'&&<>{onUse&&<IconButton label="Use as start frame" disabled={disabled} onClick={onUse}><Check size={16}/></IconButton>}{onReject&&<IconButton label="Reject frame" disabled={disabled} onClick={onReject}><X size={16}/></IconButton>}</>}
-   {state!=='empty'&&state!=='running'&&onRetake&&<IconButton label="New take" disabled={disabled||!!drawDisabledReason} onClick={onRetake}><RotateCcw size={15}/></IconButton>}
+   {state!=='empty'&&state!=='running'&&onRetake&&<IconButton data-once label="New take" disabled={disabled||!!drawDisabledReason} onClick={onRetake}><RotateCcw size={15}/></IconButton>}
   </span>
   {take&&(onPrev||onNext)&&<span className="ds-shotframe__takes"><IconButton label="Previous take" disabled={!onPrev} onClick={onPrev}><ChevronLeft size={14}/></IconButton><span>{take}</span><IconButton label="Next take" disabled={!onNext} onClick={onNext}><ChevronRight size={14}/></IconButton></span>}
  </div>;

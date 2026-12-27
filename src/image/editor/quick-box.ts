@@ -51,7 +51,7 @@ type Holder={signature:string;regions:ObjectRegion[];sourceId?:string}|null;
 export function quickSelectDown(o:{
   doc:Doc;p:Point;screen:Point;mode:SelectMode;
   holder:()=>Holder;scanning:boolean;hovered:number;level:number;live:()=>Doc|null;
-  apply:(doc:Doc)=>void;toast:(message:string)=>void;analyse:()=>Promise<ObjectRegion[]|undefined>;
+  apply:(doc:Doc)=>void;/** Success only. */toast:(message:string)=>void;/** Nothing was selected: said as a problem, not a toast. */missed:(title:string,text:string)=>void;analyse:()=>Promise<ObjectRegion[]|undefined>;
   scope:{workspaceId:string;projectId:string;workerId:string};
 }){
   const {doc,p,mode}=o,signature=scanSignature(doc);
@@ -63,7 +63,7 @@ export function quickSelectDown(o:{
   const select=(regions:ObjectRegion[])=>{
     const current=o.live();if(!current)return;
     const index=clickRegionIndex(regions,p.x,p.y,current.width,current.height,o.hovered,o.level);
-    if(index>=0)take(regions[index]);else o.toast("No region found at this point.");
+    if(index>=0)take(regions[index]);else o.missed("Nothing was selected","No region was found at this point. Click another spot or drag a box around it.");
   };
   const cached=o.holder();
   const outside=p.x<0||p.y<0||p.x>=doc.width||p.y>=doc.height;
@@ -71,14 +71,14 @@ export function quickSelectDown(o:{
     /* A click beside the picture (a box may start there) clears the selection, as with the other tools. */
     if(outside){const current=o.live();if(current?.selection)o.apply({...current,selection:null});return;}
     if(cached?.signature===signature&&(cached.regions.length||!o.scanning))select(cached.regions);
-    else if(o.scanning)o.toast("Still analysing the picture.");
+    else if(o.scanning)o.missed("Nothing was selected yet","The picture is still being analysed. Click again in a moment.");
     else void o.analyse().then(regions=>{if(regions)select(regions);});
   };
   const boxed=(box:QuickBox)=>void (async()=>{
     let held=o.holder();
-    if(held?.signature!==signature||!held.sourceId){await o.analyse();held=o.holder();}
+    if(held?.signature!==signature||!held.sourceId){if(!await o.analyse())return;/* a failed analysis has said why */held=o.holder();}
     const found=held?.sourceId?await boxRegions(o.scope,held.sourceId,box,doc.width,doc.height):undefined;
-    if(found?.[0])take(found[0]);else o.toast("No object found in the box.");
-  })();
+    if(found?.[0])take(found[0]);else o.missed("Nothing was selected","No object was found in the box. Draw it closer around one object.");
+  })().catch(()=>o.missed("Nothing was selected","The box could not be read. Draw it again."));
   press={start:p,end:p,screen:o.screen,box:false,click,boxed,width:doc.width,height:doc.height};
 }

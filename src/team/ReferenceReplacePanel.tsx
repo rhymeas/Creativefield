@@ -226,7 +226,7 @@ export function ReferenceReplacePanel({workspace,project,workerId,call,canEdit,o
     {/* Three different causes, each said once in its own place (rule 36): the run that did not
         start carries the retry, an unread sentence belongs to its own field, and a missing scene
         frame is a requirement of the short test. */}
-    {error&&<Notice priority={60} title={plainProblem(error).title||"The replace run didn't start"} actions={<Button variant="secondary" disabled={locked||!!busy} onClick={()=>void generate()}>Try again</Button>} details={error}>{plainProblem(error).text} Nothing was sent twice: trying again reuses the same request.</Notice>}
+    {error&&<Notice here priority={60} title="The replacement was not started" actions={<Button data-once variant="secondary" disabled={locked||!!busy} onClick={()=>void generate()}>Try again</Button>} details={error}>{plainProblem(error).text}</Notice>}
     {promptNote&&<Notice inline title="The sentence wasn't understood">{promptNote} Rewrite it in the field above, or leave it out; the pictures alone still work.</Notice>}
     {referenceNote&&<Notice inline tone="info" title="Using the visual references directly">{referenceNote}</Notice>}
     {probeProblem&&<Notice inline tone="info" title="Before the short test can run">{probeProblem}</Notice>}

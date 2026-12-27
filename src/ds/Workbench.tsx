@@ -4,7 +4,7 @@
    their pictures; results land to the right. These parts draw it; the screen keeps the board and the runs. */
 import "./workbench.css";
 import {Children,memo,startTransition,useEffect,useLayoutEffect,useRef,useState,type DragEvent,type PointerEvent as ReactPointerEvent,type ReactNode} from "react";
-import {Folder,Info,Minus,Pause,Play,Plus,Send,X} from "lucide-react";
+import {AlertCircle,Folder,Info,Minus,Pause,Play,Plus,Send,X} from "lucide-react";
 import {Badge,Button,IconButton,Meta,ShimmerText,SparkleLoader,Tooltip,emitGlitter} from "./components";
 import {toWorld,wheelIntent,wheelOwner,zoomAt,type WheelOwner,type WorkbenchView} from "./workbench-view";
 import {handleStageDrop} from "./workbench-drop";
@@ -216,8 +216,8 @@ export function WorkbenchFrame({far,x,y,w,h,name,meta,selected,hovered,toolbar,p
 /** A block or 3D card seen from far (rule 81): only its icon and title, in board units, on the card's surface. The board
  *  draws it when the card is under about 128 px on screen, where its fields could not be read, so a zoomed-out board lays
  *  out a few elements per card instead of the whole block. */
-export function WorkbenchFar({icon,title}:{icon?:ReactNode;title:string}){
-  return <div className="ds-wb-far">{icon}<span>{title}</span></div>;
+export function WorkbenchFar({icon,title,state}:{icon?:ReactNode;title:string;/** Something failed or is missing here: its mark takes the icon's place. */state?:"failed"|"needs"}){
+  return <div className="ds-wb-far" data-state={state} title={state==="failed"?`${title}: failed`:state?`${title}: needs something`:undefined}>{state==="failed"?<AlertCircle size={16} aria-label="Failed"/>:state?<Info size={16} aria-label="Needs something"/>:icon}<span>{title}</span></div>;
 }
 /** A board seen small (the Canvas home, rule 81): up to four of its pictures on the board's dotted ground. */
 export function WorkbenchPreview({srcs,label}:{srcs:readonly string[];label:string}){
@@ -344,7 +344,7 @@ const PANEL_GAP=8;
  *  One inset prompt box holds the wired pictures as numbered thumbnails, the words (they grow, then offer the larger
  *  editor), with generous breathing room between pictures and text. Under it, one quiet line of facts (model · size ▾)
  *  opens the settings rows; while it runs only the action turns into the loader (rule 57). */
-export function WorkbenchBlock({icon,title,meta,metaTitle,about,facts,inputs,prompt,body,children,send,message,onPorts}:{
+export function WorkbenchBlock({icon,title,meta,metaTitle,about,facts,inputs,prompt,body,children,send,message,problem,onPorts}:{
   icon:ReactNode;title:string;/** Beside the title (design A): the model's short name. */meta?:string;/** Its full name, shown on hover. */metaTitle?:string;
   /** What the block does, one line: shown inside the (i) popover. */about?:ReactNode;/** The settings line (design C): model · size · format. */facts?:string;
   inputs?:WorkbenchInput[];
@@ -352,7 +352,9 @@ export function WorkbenchBlock({icon,title,meta,metaTitle,about,facts,inputs,pro
   /** Content that belongs in the card itself, under the box (the Keyframes node's timeline, transitions and options);
    *  pointer presses in it stay in it, so dragging there does not move the block. */body?:ReactNode;
   /** The settings rows, shown when the facts line is opened. */children?:ReactNode;
-  send?:{label:string;/** The button's word for a block without words ("Make 3D"…). */text?:string;onSend:()=>void;busy?:boolean;/** The one missing step (rule 26), shown in the (i) popover. */missing?:string|null;missingTone?:"info"|"error"};
+  send?:{label:string;/** The button's word for a block without words ("Make 3D"…). */text?:string;onSend:()=>void;busy?:boolean;/** The one missing step (rule 26), shown in the (i) popover. */missing?:string|null;missingTone?:"info"|"error";
+    /** The block cannot run: its button is the way out ("Install", "Start ComfyUI") instead of a grey Generate. */fix?:{label:string;onClick:()=>unknown;busy?:boolean}};
+  /** What failed or is missing, on the card where the result would be asked for (a ProblemCard). It is then not said again in the (i) popover. */problem?:ReactNode;
   /** Explicit status or error message shown behind the corner (i) popover. */message?:WorkbenchBlockMessage|null;
   /** Told where the ports are whenever the block's layout changes, so wires land on the input port. */onPorts?:(ports:WorkbenchPorts)=>void;
 }){
@@ -422,8 +424,8 @@ export function WorkbenchBlock({icon,title,meta,metaTitle,about,facts,inputs,pro
     if(typeof ResizeObserver==="undefined"){measure();return;}
     const watch=new ResizeObserver(()=>measure());watch.observe(el);return()=>watch.disconnect();
   },[measuring,count,hasSettings]);
-  const primaryMessage:WorkbenchBlockMessage|null=message??(send?.missing?{tone:send.missingTone??"info",text:send.missing}:null);
-  const tone:WorkbenchBlockTone=primaryMessage?.tone??(send&&!send.busy?"ready":"idle");
+  const primaryMessage:WorkbenchBlockMessage|null=problem?null:message??(send?.missing?{tone:send.missingTone??"info",text:send.missing}:null);
+  const tone:WorkbenchBlockTone=primaryMessage?.tone??(problem||!send||send.busy?"idle":"ready");
   const hintId=`${title}-missing`;
   const go=(target?:HTMLElement|null)=>{if(!send||send.busy)return;if(send.missing){setInfoOpen(true);return;}emitGlitter(target??root.current?.querySelector<HTMLElement>(".ds-wb-block__go")??null,"burst");send.onSend();};
   const aria={"aria-disabled":!!send?.missing||undefined,"aria-describedby":infoOpen&&primaryMessage?hintId:undefined};
@@ -461,6 +463,7 @@ export function WorkbenchBlock({icon,title,meta,metaTitle,about,facts,inputs,pro
       {prompt}
     </div>
     {body&&<div className="ds-wb-block__body" onPointerDown={event=>event.stopPropagation()}>{body}</div>}
+    {problem&&<div className="ds-wb-block__problem" onPointerDown={event=>event.stopPropagation()}>{problem}</div>}
     {/* One last row: the settings on the left, the block's one action on the right (solid, grey until it can run). */}
     {(hasSettings||send)&&<div className="ds-wb-block__foot">
       {hasSettings&&<div ref={settings} className="ds-wb-block__settings">
@@ -469,7 +472,9 @@ export function WorkbenchBlock({icon,title,meta,metaTitle,about,facts,inputs,pro
         </button>
         {open&&<div ref={pop} className="ds-wb-block__pop" role="dialog" aria-label={`${title} settings`} onPointerDown={event=>event.stopPropagation()}>{children}</div>}
       </div>}
-      {send&&<button type="button" className="ds-wb-block__go" aria-label={send.label} {...aria} disabled={send.busy} onClick={event=>go(event.currentTarget)}>
+      {send?.fix&&!send.busy?<button type="button" data-once className="ds-wb-block__go ds-wb-block__go--fix" disabled={send.fix.busy} onPointerDown={event=>event.stopPropagation()} onClick={()=>void send.fix!.onClick()}>
+        {send.fix.busy&&<SparkleLoader size="sm" color="currentColor"/>}{send.fix.label}</button>
+      :send&&<button type="button" data-once className="ds-wb-block__go" aria-label={send.label} {...aria} disabled={send.busy} onClick={event=>go(event.currentTarget)}>
         {/* The loader takes the button's own ink: in the accent it vanished on the accent fill (user 2026-12-07). */}
         {send.busy?<SparkleLoader size="sm" color="currentColor" label="Generating"/>:send.text??send.label}</button>}
     </div>}
@@ -520,10 +525,19 @@ export const WorkbenchWires=memo(function WorkbenchWires({wires,draft,onRemove}:
 });
 
 export type WorkbenchMenuItem={id:string;label:string;line?:string;icon?:ReactNode;shortcut?:string};
+/** Where a menu stands next to the button at `x`: right of it, or left when the stage ends there. */
+export function besideButton(x:number,width:number,stage:number,pad=12,gap=24){
+  return x+gap+width<=stage-pad?x+gap:Math.max(pad,x-gap-width);
+}
+/** A menu's `left` kept inside the stage. A centred menu (the tiles) is drawn half its width to the left of it. */
+export function menuLeft(x:number,width:number,stage:number,centred?:boolean,pad=12){
+  const half=centred?width/2:0;
+  return Math.max(pad+half,Math.min(x,stage-width+half-pad));
+}
 /** The menu a + handle or Insert (+) opens: an optional "What are you creating?" field, upload rows, then the blocks
  *  as a list or as tiles. Escape or a click outside closes it. */
-export function WorkbenchMenu({at,label,query,rows,items,tiles,onPick,onClose}:{
-  at:{x:number;y:number};label:string;query?:{value:string;onChange:(v:string)=>void;placeholder:string;onSubmit:()=>void};
+export function WorkbenchMenu({at,beside,label,query,rows,items,tiles,onPick,onClose}:{
+  at:{x:number;y:number};/** Opened from a button at `at`: the menu stands next to it, never on it. */beside?:boolean;label:string;query?:{value:string;onChange:(v:string)=>void;placeholder:string;onSubmit:()=>void};
   rows?:WorkbenchMenuItem[];items:WorkbenchMenuItem[];tiles?:boolean;onPick:(id:string)=>void;onClose:()=>void;
 }){
   const ref=useRef<HTMLDivElement>(null),field=useRef<HTMLInputElement>(null);
@@ -537,13 +551,14 @@ export function WorkbenchMenu({at,label,query,rows,items,tiles,onPick,onClose}:{
   const [place,setPlace]=useState(at);
   useLayoutEffect(()=>{
     const menu=ref.current,stage=menu?.parentElement;if(!menu||!stage)return;
-    const pad=12,x=Math.max(pad,Math.min(at.x,stage.clientWidth-menu.offsetWidth-pad)),y=Math.max(pad,Math.min(at.y,stage.clientHeight-menu.offsetHeight-pad));
+    const pad=12,y=Math.max(pad,Math.min(at.y,stage.clientHeight-menu.offsetHeight-pad));
+    const x=beside?besideButton(at.x,menu.offsetWidth,stage.clientWidth,pad):menuLeft(at.x,menu.offsetWidth,stage.clientWidth,tiles,pad);
     setPlace(old=>old.x===x&&old.y===y?old:{x,y});
-  },[at.x,at.y]);
+  },[at.x,at.y,beside,tiles]);
   return <div ref={ref} className={cx("ds-wb-menu",tiles&&"ds-wb-menu--tiles")} role="menu" aria-label={label} style={{left:place.x,top:place.y}} onPointerDown={event=>event.stopPropagation()}>
     {query&&<form className="ds-wb-menu__query" onSubmit={event=>{event.preventDefault();if(query.value.trim())query.onSubmit();}}>
-      <input ref={field} className="ds-wb-menu__field" aria-label={query.placeholder} placeholder={query.placeholder} value={query.value} onChange={event=>query.onChange(event.target.value)}/>
-      <button type="submit" className="ds-wb-block__send" aria-label="Create" aria-disabled={!query.value.trim()||undefined}><Send size={14}/></button>
+      <input ref={field} data-once className="ds-wb-menu__field" aria-label={query.placeholder} placeholder={query.placeholder} value={query.value} onChange={event=>query.onChange(event.target.value)}/>
+      <button type="submit" data-once className="ds-wb-block__send" aria-label="Create" aria-disabled={!query.value.trim()||undefined}><Send size={14}/></button>
     </form>}
     {rows?.length?<div className="ds-wb-menu__rows">{rows.map(row=><button key={row.id} type="button" role="menuitem" className="ds-wb-menu__row" onClick={()=>onPick(row.id)}>
       {row.icon}<span>{row.label}</span>{row.shortcut&&<kbd>{row.shortcut}</kbd>}</button>)}</div>:null}

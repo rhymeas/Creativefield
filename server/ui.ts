@@ -57,7 +57,7 @@ export async function serveTeamUi(app:FastifyInstance,root:string,nodeEditorOrig
      logged a 404 and the tab fell back to a generic globe. */
   const favicon=async(_request:unknown,reply:any)=>{
     try{
-      const svg=await readFile(path.join(root,"favicon.svg"));
+      const svg=await readFile(path.join(root,"icons","favicon.svg"));
       return reply.header("Cache-Control","public, max-age=86400").type("image/svg+xml").send(svg);
     }catch{
       return reply.code(204).send();

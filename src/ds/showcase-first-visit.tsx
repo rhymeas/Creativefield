@@ -1,11 +1,10 @@
 import {useState, type ReactNode} from "react";
 import {Github} from "lucide-react";
-import {CodeLine,EntryLoading,IconLink,SiteImage,SiteLoop,LinkButton,Meta,SegmentedTabs,Toolbar} from "./index";
-import {SiteBand,SiteCard,SiteCards,SiteHistory,SiteFooter,SiteHero,SiteNav,SitePage,SitePoints,SitePost,SitePosts,SiteSection} from "./Site";
+import {BrandLogo,CodeLine,EntryLoading,IconLink,SiteImage,SiteLoop,LinkButton,Meta,SegmentedTabs,Toolbar} from "./index";
+import {SiteBand,SiteCard,SiteCards,SiteHistory,SiteFooter,SiteHero,SiteNav,SitePage,SitePoints,SitePost,SitePosts,SiteSection,SiteFiles,SiteText} from "./Site";
 import {SiteArticle} from "./SiteArticle";
 import {SiteEntries,SiteEntry,SiteTopic,SiteTopics} from "./SiteBlog";
 import {WelcomeDialogDemo} from "./showcase-dialog-demos";
-import wordmark from "../assets/creativefield-wordmark.png";
 
 /* What a newcomer sees first, for the #ds showcase: the welcome dialog inside the studio and the landing page
    parts (#home). In its own file so Showcase.tsx does not grow past its size. */
@@ -29,10 +28,12 @@ export function FirstVisitDemos({Section}: {Section: SectionFrame}) {
 }
 
 function SiteDemo() {
-  const logo = <img src={wordmark} alt="CreativeField"/>;
+  const logo = <BrandLogo/>;
   return <SitePage>
     <SiteNav brand={logo} brandHref="#ds" links={[{label: "Product", href: "#ds"}, {label: "Download", href: "#ds", keep: true}]} end={<><IconLink label="GitHub" href="#ds"><Github size={16}/></IconLink><LinkButton variant="primary" href="#ds">Open studio</LinkButton></>}/>
-    <SiteHero video="/examples/landing/hero-reel.mp4" poster="/examples/landing/hero-reel.webp" title="Build your world." text="SiteHero: a real film loop inset from the edge, one regular-weight headline over a flat scrim." actions={<><LinkButton variant="primary" href="#ds">Primary</LinkButton><LinkButton variant="secondary" href="#ds">Secondary</LinkButton></>} facts="Version 1.0.0 · 400 MB" caption="Where the footage comes from"/>
+    <SiteHero video="/examples/landing/hero-reel.mp4" poster="/examples/landing/hero-reel.webp" title="SiteHero headline." text="A real film loop inset from the edge, one regular-weight headline over a soft shade." actions={<><LinkButton variant="primary" href="#ds">Primary</LinkButton><LinkButton variant="secondary" href="#ds">Secondary</LinkButton></>} facts="Version 1.0.0 · 400 MB" caption="Where the footage comes from"/>
+    <SiteHero low poster="/examples/landing/pier.webp" title="SiteHero low, a still." text="The shorter opening of a page under the home page." actions={<LinkButton variant="accent" href="#ds">Download</LinkButton>} facts="Version 1.0.0, 400 MB"/>
+    <SiteSection><SiteHistory title="SiteText and SiteFiles in a fold"><SiteText>A section without a title holds folds that speak for themselves.</SiteText><SiteFiles files={[{label: "A file", note: "400 MB", href: "#ds"}, {label: "Elsewhere", note: "GitHub", href: "#ds", external: true}]}/></SiteHistory></SiteSection>
     <SiteSection title="SiteSection, split" text="The title on the left, one short paragraph on the right. SiteCards alignActions keeps the buttons together even when descriptions wrap.">
       <SiteCards alignActions>
         <SiteCard media={<SiteLoop src="/examples/landing/workbench.mp4" poster="/examples/landing/workbench.webp"/>} title="A card with a loop" text="16:9 media, a title, two lines and one quiet action." action={<LinkButton variant="secondary" href="#ds">Open</LinkButton>}/>

@@ -187,7 +187,7 @@ export async function workSeamlessTile(rgba:Uint8ClampedArray,width:number,heigh
 /** Composite an edited patch back into its source off the main thread with main-thread fallback. */
 export async function workSeamlessComposite(params:{
   generated:Uint8ClampedArray;original:Uint8ClampedArray;mask:Uint8Array;width:number;height:number;fullWidth:number;fullHeight:number;
-  cropEdges?:CropEdges;mode?:"blend"|"layer";guide?:boolean;hardEdge?:boolean;
+  cropEdges?:CropEdges;mode?:"blend"|"layer";guide?:boolean;hardEdge?:boolean;feather?:number;perStretch?:boolean;
 }):Promise<Uint8ClampedArray>{
   const run=partWorker();
   if(run){

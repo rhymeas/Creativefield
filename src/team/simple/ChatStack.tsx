@@ -3,8 +3,10 @@
    and every action works on the one shown. A single turn looks as it always did. */
 import {useState,type ReactNode} from "react";
 import {Clapperboard,ImagePlus} from "lucide-react";
-import {Badge,Button,MediaToolbar,mediaQuickActions,MediaToolChooser,MediaViewer,MosaicGrid,MosaicTile,Notice,ThreadTurn,Thumb,ThumbGrid,useMediaEditor,type MediaAction,type MediaChooser,type MediaQuickStart} from "../../ds";
+import {Badge,MediaToolbar,mediaQuickActions,MediaToolChooser,MediaViewer,MosaicGrid,MosaicTile,ThreadTurn,Thumb,ThumbGrid,useMediaEditor,type MediaAction,type MediaChooser,type MediaQuickStart} from "../../ds";
 import type {CapabilityManifestV2} from "../../capabilities/types";
+import {ProblemCard} from "../../ds/problem-card";
+import {plainProblem} from "../problems";
 import {modelName} from "../../capabilities/model-names";
 import {assetThumbUrl,assetUrl,type Call,type Run,type Worker} from "../api";
 import {renderTime} from "../RunDevelop";
@@ -12,6 +14,7 @@ import {activeRun} from "../state";
 import {ContinueClip,ViewsFrom3D,pipelineActions} from "../canvas/PipelineActions";
 import {MaterialDropTarget} from "./MaterialDropTarget";
 import {shortTitle,turnOf,turnTitle} from "./threads";
+import "./chat.css";
 import type {Stack} from "./versions";
 
 /** The editing row under a turn's picture: the full view's own toolbar (MediaToolbar): Edit, Open in and Download, and
@@ -21,8 +24,11 @@ function TurnTools({src,name,threadId,more}:{src:string;name:string;threadId?:st
   /* Runs started here (Upscale) are filed under this chat, so they arrive as its next turn. */
   const editor=useMediaEditor(),all=editor.tools?.({src,name,mediaType:"image",threadId});
   const tools=all&&{...all,reference:undefined,animate:undefined};
-  const [busy,setBusy]=useState(false),[which,setWhich]=useState<MediaChooser|null>(null),[error,setError]=useState(""),[opening,setOpening]=useState<MediaQuickStart|null>(null);
-  const run=async(action:()=>Promise<void>|void)=>{if(busy)return;setBusy(true);setError("");try{await action();}catch(cause){setError((cause as Error).message);}finally{setBusy(false);}};
+  const [busy,setBusy]=useState(false),[which,setWhich]=useState<MediaChooser|null>(null),[failed,setFailed]=useState<{title:string;raw:string;again:()=>Promise<void>|void}|null>(null),[opening,setOpening]=useState<MediaQuickStart|null>(null);
+  /* A failure is named after the menu entry pressed, and "Try again" presses it again. */
+  const run=async(action:()=>Promise<void>|void)=>{if(busy)return;setBusy(true);setFailed(null);try{await action();}catch(cause){
+    const label=more.find(item=>item.onSelect===action)?.label;
+    setFailed({title:label?`${label} did not work`:"The picture action did not work",raw:(cause as Error).message,again:action});}finally{setBusy(false);}};
   /* The full view's quick tools: Quick crop and Annotate open the full view here in that mode, Modify with AI goes to the editor. */
   const quick=mediaQuickActions({canAnnotate:!!editor.onEdit&&!!editor.canAnnotate,onStart:setOpening,
     onModify:editor.onEdit?()=>void run(()=>editor.onEdit!({src,name,mediaType:"image",intent:"modify"})):undefined});
@@ -31,7 +37,7 @@ function TurnTools({src,name,threadId,more}:{src:string;name:string;threadId?:st
     <MediaToolbar tools={tools} mediaType="image" src={src} name={name} busy={busy} more={[...more,...quick]} onRun={action=>void run(action)} onChoose={setWhich}
       onEdit={editor.onEdit?()=>void run(()=>editor.onEdit!({src,name,mediaType:"image",intent:"edit"})):undefined}/>
     <MediaToolChooser tools={tools} which={which} onRun={action=>void run(action)} onClose={()=>setWhich(null)}/>
-    {error&&<Notice priority={30} title="That did not work" actions={<Button variant="secondary" onClick={()=>setError("")}>Dismiss</Button>}>{error}</Notice>}
+    {failed&&<ProblemCard title={failed.title} text={plainProblem(failed.raw).text} details={plainProblem(failed.raw).details} action={{label:"Try again",onClick:()=>run(failed.again)}} onDismiss={()=>setFailed(null)} dismissLabel="Close"/>}
   </>;
 }
 
@@ -39,7 +45,7 @@ export type ChatContext={
   workspaceId:string;projectId?:string;threadId?:string;canEdit:boolean;canAnimate:boolean;call:Call;
   catalogue:CapabilityManifestV2[];ready:readonly CapabilityManifestV2[];workers:Worker[];titles:Record<string,string>;
   /** The Library tile of each run. */tileOf:Map<string,ReactNode>;
-  useAsReference:(assetId:string)=>void;animate:(assetId:string)=>void;onSent:()=>void;onError:(message:string)=>void;
+  useAsReference:(assetId:string)=>void;animate:(assetId:string)=>void;onSent:()=>void;onError:(message:string,title?:string)=>void;
   onStitching:(runId:string,on:boolean)=>void;
 };
 
@@ -77,11 +83,12 @@ export function ChatStack({stack,turns,context}:{stack:Stack;turns:readonly Run[
       ...(projectId&&threadId?pipelineActions({...sent,assetId:picture,projectId,threadId}):[]),
     ]}/>:canEdit&&clip&&projectId&&threadId?<ContinueClip {...sent} assetId={clip} prompt={turn.prompt} projectId={projectId} threadId={threadId}/>
     :canEdit&&mesh&&projectId&&threadId?<ViewsFrom3D {...sent} assetId={mesh.output_ids[0]} pictureId={turn.references[0]} projectId={projectId} threadId={threadId}/>:undefined}>
-    {/* The Library feed's own mosaic: one picture large in its own shape; several as even boxes, three in a row, two or four as two per row. */}
-    <MosaicGrid label={`Results: ${turn.prompt.slice(0,60)}`} square={group.length>1} maxColumns={group.length===1?1:group.length===2||group.length===4?2:3}>
+    {/* The Library feed's own mosaic: one picture large in its own shape; several as even boxes, three in a row, two or four as two per row.
+        Nothing made: the failed tile takes the turn's width, so its reason is not cut on a phone. */}
+    {group.every(run=>run.state==="failed")?<div className="cf-chat-failed">{group.map(run=><div key={run.id}>{context.tileOf.get(run.id)}</div>)}</div>:<MosaicGrid label={`Results: ${turn.prompt.slice(0,60)}`} square={group.length>1} maxColumns={group.length===1?1:group.length===2||group.length===4?2:3}>
       {/* A result picture takes a material dropped on one of its parts (MaterialDropTarget). */}
       {group.map(run=><MosaicTile key={run.id} shape={run.output_aspect}>{canEdit&&projectId&&threadId&&run.state==="succeeded"&&run.output_content_type?.startsWith("image/")?<MaterialDropTarget assetId={run.output_ids[0]} call={context.call} workspaceId={workspaceId} projectId={projectId} threadId={threadId}
-        ready={context.ready} workers={context.workers} onSent={context.onSent} onStitching={context.onStitching} onError={context.onError}>{context.tileOf.get(run.id)}</MaterialDropTarget>:context.tileOf.get(run.id)}</MosaicTile>)}
-    </MosaicGrid>
+        ready={context.ready} workers={context.workers} onSent={context.onSent} onStitching={context.onStitching} onError={message=>context.onError(message,"The material was not applied")}>{context.tileOf.get(run.id)}</MaterialDropTarget>:context.tileOf.get(run.id)}</MosaicTile>)}
+    </MosaicGrid>}
   </ThreadTurn>;
 }

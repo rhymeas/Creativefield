@@ -1,6 +1,6 @@
 import {lazy,Suspense,useCallback,useEffect,useRef,useState} from "react";
 
-import {Button,Canvas,Checkbox,EmptyState,GenerateButton,InlineSelect,LinkButton,Meta,Notice,Page,Panel,PanelSection,ShimmerText,SparkleLoader,Split,TextField,Toolbar,UploadSlot} from "../../ds";
+import {Button,Canvas,Checkbox,EmptyState,GenerateButton,InlineSelect,LinkButton,Meta,Page,Panel,PanelSection,ShimmerText,SparkleLoader,Split,TextField,Toolbar,UploadSlot} from "../../ds";
 import type {OrbitPreviewHandle} from "../../image/OrbitPreview";
 import type {StudioShading} from "../../image/Studio3DViewer";
 import type {CleanMeshPreset} from "./mesh-pipeline";
@@ -13,20 +13,22 @@ import {LibraryChoice} from "../LibraryChoice";
 
 import {TeamMediaInput} from "../TeamMediaInput";
 import {threeDContinuationHash,type ThreeDTool} from "./tools";
+import {useActionProblem,useLatest} from "../action-problem";
 
 const ThumbPreview=lazy(()=>import("../../image/ModelThumb").then(m=>({default:m.ModelThumb})));
 const StudioPreview=lazy(()=>import("../../image/Studio3DViewer").then(m=>({default:m.Studio3DViewer})));
 
 export function ModelToolsPanel({mode,workspace,project,call,canEdit,onChanged,initialAssetId,tools}:{mode:"mesh"|"texture"|"viewer";workspace:Workspace;project:Project;call:Call;canEdit:boolean;onChanged:()=>void;initialAssetId?:string;tools:readonly ThreeDTool[]}){
 
- const [assets,setAssets]=useState<Asset[]>([]),[source,setSource]=useState(initialAssetId??""),[texture,setTexture]=useState(""),[result,setResult]=useState<Asset>(),[scale,setScale]=useState("1"),[rotation,setRotation]=useState("0"),[center,setCenter]=useState(true),[cleanPreset,setCleanPreset]=useState<CleanMeshPreset>("low-15k"),[smoothSurface,setSmoothSurface]=useState(false),[cleanStats,setCleanStats]=useState<{before:MeshMetrics;after:MeshMetrics;quadCount:number}|null>(null),[busy,setBusy]=useState(""),[error,setError]=useState(""),[loading,setLoading]=useState(true),[retry,setRetry]=useState(0),[cursor,setCursor]=useState<string|null>(null),[previewStatus,setPreviewStatus]=useState<"loading"|"ready"|"failed">("loading"),[activeShading,setActiveShading]=useState<StudioShading>("textured"),[savedNotice,setSavedNotice]=useState("");
+ const [assets,setAssets]=useState<Asset[]>([]),[source,setSource]=useState(initialAssetId??""),[texture,setTexture]=useState(""),[result,setResult]=useState<Asset>(),[scale,setScale]=useState("1"),[rotation,setRotation]=useState("0"),[center,setCenter]=useState(true),[cleanPreset,setCleanPreset]=useState<CleanMeshPreset>("low-15k"),[smoothSurface,setSmoothSurface]=useState(false),[cleanStats,setCleanStats]=useState<{before:MeshMetrics;after:MeshMetrics;quadCount:number}|null>(null),[busy,setBusy]=useState(""),[loading,setLoading]=useState(true),[retry,setRetry]=useState(0),[cursor,setCursor]=useState<string|null>(null),[previewStatus,setPreviewStatus]=useState<"loading"|"ready"|"failed">("loading"),[activeShading,setActiveShading]=useState<StudioShading>("textured"),[savedNotice,setSavedNotice]=useState("");
 
  const working=useRef(false),loadingMoreRef=useRef(false),mounted=useRef(true),preview=useRef<OrbitPreviewHandle>(null);useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
  const [loadingMore,setLoadingMore]=useState(false),[moreError,setMoreError]=useState("");
+ const {fail,clear,card}=useActionProblem(),uploadAgain=useLatest(upload),applyAgain=useLatest(apply),viewAgain=useLatest(continueFromView),quadsAgain=useLatest(downloadQuads);
  const onPreviewStatus=useCallback((status:"loading"|"ready"|"failed")=>setPreviewStatus(status),[]);
  useEffect(()=>{if(!initialAssetId)return;setPreviewStatus("loading");setSource(initialAssetId);setResult(undefined);setCleanStats(null);setSavedNotice("");},[initialAssetId]);
 
- useEffect(()=>{let live=true;setLoading(true);void composerAssets(call,workspace.id,project.id,[source,texture].filter(Boolean)).then(page=>{if(live){setAssets(old=>[...new Map([...old,...page.items].map(a=>[a.id,a])).values()]);setCursor(page.nextCursor);setError("");}}).catch(e=>{if(live)setError((e as Error).message);}).finally(()=>{if(live)setLoading(false);});return()=>{live=false;};},[workspace.id,project.id,call,retry]);
+ useEffect(()=>{let live=true;setLoading(true);void composerAssets(call,workspace.id,project.id,[source,texture].filter(Boolean)).then(page=>{if(live){setAssets(old=>[...new Map([...old,...page.items].map(a=>[a.id,a])).values()]);setCursor(page.nextCursor);}}).catch(e=>{if(live)fail("Your files were not loaded",(e as Error).message,()=>{clear();setRetry(n=>n+1);});}).finally(()=>{if(live)setLoading(false);});return()=>{live=false;};},[workspace.id,project.id,call,retry]);
 
  const models=assets.filter(a=>a.media_type==="model3d"&&a.content_type==="model/gltf-binary"),images=assets.filter(a=>a.media_type==="image"&&a.content_type.startsWith("image/")),selected=models.find(a=>a.id===source),image=images.find(a=>a.id===texture),shown=result??selected;
 
@@ -36,15 +38,15 @@ export function ModelToolsPanel({mode,workspace,project,call,canEdit,onChanged,i
 
  async function upload(file:File|null,kind:"model3d"|"image"){
 
-  if(!file||working.current||!canEdit)return;working.current=true;setBusy("Saving input to Library");setError("");
+  if(!file||working.current||!canEdit)return;working.current=true;setBusy("Saving input to Library");clear();
 
-  try{if(kind==="model3d"&&(!/\.glb$/i.test(file.name)||file.size>64*1024*1024))throw new Error("Choose a self-contained GLB smaller than 64 MB.");const a=await uploadAsset(call,workspace.id,project.id,kind==="model3d"?new File([file],file.name,{type:"model/gltf-binary"}):file,{kind});if(mounted.current){setAssets(old=>[a,...old]);if(kind==="model3d"){setPreviewStatus("loading");setSource(a.id);setResult(undefined);}else setTexture(a.id);onChanged();}}catch(e){if(mounted.current)setError((e as Error).message);}finally{working.current=false;if(mounted.current)setBusy("");}
+  try{if(kind==="model3d"&&(!/\.glb$/i.test(file.name)||file.size>64*1024*1024))throw new Error("Choose a self-contained GLB smaller than 64 MB.");const a=await uploadAsset(call,workspace.id,project.id,kind==="model3d"?new File([file],file.name,{type:"model/gltf-binary"}):file,{kind});if(mounted.current){setAssets(old=>[a,...old]);if(kind==="model3d"){setPreviewStatus("loading");setSource(a.id);setResult(undefined);}else setTexture(a.id);onChanged();}}catch(e){if(mounted.current)fail("The file was not added",(e as Error).message,()=>void uploadAgain(file,kind));}finally{working.current=false;if(mounted.current)setBusy("");}
 
  }
 
  async function apply(){
 
-  if(working.current||!canEdit||!selected||!valid||mode==="texture"&&!image)return;working.current=true;setBusy("Reading model");setError("");
+  if(working.current||!canEdit||!selected||!valid||mode==="texture"&&!image)return;working.current=true;setBusy("Reading model");clear();
 
   try{if(Number(selected.bytes)>64*1024*1024)throw new Error("Choose a GLB smaller than 64 MB.");if(image&&Number(image.bytes)>20*1024*1024)throw new Error("Choose a texture smaller than 20 MB.");const response=await fetch(assetUrl(workspace.id,selected.id));if(!response.ok)throw new Error("The source model could not be read.");const bytes=new Uint8Array(await response.arrayBuffer());
     let blob:Blob;
@@ -62,12 +64,12 @@ export function ModelToolsPanel({mode,workspace,project,call,canEdit,onChanged,i
 
    if(!mounted.current)return;if(blob.size>64*1024*1024)throw new Error("The edited model exceeds 64 MB. Use a smaller model or texture.");setBusy("Saving result to Library");const saved=await uploadAsset(call,workspace.id,project.id,new File([blob],`${selected.name.replace(/\.glb$/i,"")}-${mode==="texture"?"textured":"edited"}.glb`,{type:"model/gltf-binary"}),{kind:"model3d",parentId:selected.id});if(mounted.current){setResult(saved);setAssets(old=>[saved,...old]);onChanged();}
 
-  }catch(e){if(mounted.current)setError((e as Error).message);}finally{working.current=false;if(mounted.current)setBusy("");}
+  }catch(e){if(mounted.current)fail(mode==="texture"?"The texture was not applied":"The mesh copy was not saved",(e as Error).message,()=>void applyAgain());}finally{working.current=false;if(mounted.current)setBusy("");}
 
  }
 
  async function continueFromView(target:"edit"|"image"|"save"){
-  const active=shown;if(working.current||!canEdit||!active||previewStatus!=="ready")return;working.current=true;setError("");setSavedNotice("");
+  const active=shown;if(working.current||!canEdit||!active||previewStatus!=="ready")return;working.current=true;clear();setSavedNotice("");
   try{
    const blob=await preview.current?.capturePng();if(!blob)throw new Error("The camera view is not ready yet.");setBusy("Saving camera view to Library");
    const name=active.name.replace(/\.glb$/i,"").replace(/[^a-z0-9._-]+/gi,"-").replace(/^-+|-+$/g,"")||"3d-model";
@@ -78,7 +80,13 @@ export function ModelToolsPanel({mode,workspace,project,call,canEdit,onChanged,i
     return;
    }
    location.hash=threeDContinuationHash(target,saved.id);
-  }catch(e){if(mounted.current)setError((e as Error).message);}finally{working.current=false;if(mounted.current)setBusy("");}
+  }catch(e){if(mounted.current)fail("The view was not saved",(e as Error).message,()=>void viewAgain(target));}finally{working.current=false;if(mounted.current)setBusy("");}
+ }
+
+ async function downloadQuads(model:Asset){
+  clear();
+  try{const m=await import("../../image/mesh-export");await m.downloadMesh(assetUrl(workspace.id,model.id),"obj-quads",model.name);}
+  catch(e){if(mounted.current)fail("The quad file was not made",(e as Error).message,()=>void quadsAgain(model));}
  }
 
  return <Page fill><Split><Panel footer={mode!=="viewer"?<GenerateButton label={mode==="texture"?"Apply texture":"Save mesh copy"} busy={!!busy} disabled={!!busy||!canEdit||!selected||!valid||mode==="texture"&&!image} disabledReason={!selected?"Choose a GLB model":!valid?"Check scale and rotation":mode==="texture"&&!image?"Choose a texture image":undefined} onClick={()=>void apply()}/>:undefined}>
@@ -101,8 +109,8 @@ export function ModelToolsPanel({mode,workspace,project,call,canEdit,onChanged,i
     {tools.includes("mesh")&&<Button variant="ghost" disabled={!!busy} onClick={()=>{location.hash=threeDContinuationHash("mesh",shown.id);}}>Mesh tools</Button>}
   </Toolbar>{savedNotice&&<Meta>{savedNotice}</Meta>}</PanelSection>}
 
-  {error&&<Notice priority={50} title="3D tool needs attention" actions={<Button variant="secondary" onClick={()=>setRetry(n=>n+1)}>Refresh Library</Button>}>{error}</Notice>}
+  {card()}
 
- </Panel><Canvas toolbarStart={shown?<Meta>{result?"Saved result":"Source preview"} · {shown.name}</Meta>:undefined} footer={shown?<Toolbar><LinkButton variant="secondary" href={assetUrl(workspace.id,shown.id,true)}>Download GLB</LinkButton><Button variant="secondary" disabled={!!busy} onClick={()=>void import("../../image/mesh-export").then(m=>m.downloadMesh(assetUrl(workspace.id,shown.id),"obj-quads",shown.name)).catch(e=>{if(mounted.current)setError((e as Error).message);})}>Download Quad OBJ</Button></Toolbar>:undefined}>{busy?<EmptyState stage title={busy} icon={<SparkleLoader label={busy}/>} text="Working locally; progress follows the actual processing stage."/>:shown?<Suspense fallback={<SparkleLoader label="Loading 3D viewer"/>}><StudioPreview ref={preview} key={shown.id} url={assetUrl(workspace.id,shown.id)} size="stage" onStatusChange={onPreviewStatus} onShadingChange={setActiveShading}/></Suspense>:<EmptyState stage title="Your 3D model appears here" text="Choose a GLB from Library or upload one to preview it."/>}</Canvas></Split></Page>;
+ </Panel><Canvas toolbarStart={shown?<Meta>{result?"Saved result":"Source preview"} · {shown.name}</Meta>:undefined} footer={shown?<Toolbar><LinkButton variant="secondary" href={assetUrl(workspace.id,shown.id,true)}>Download GLB</LinkButton><Button variant="secondary" disabled={!!busy} onClick={()=>void downloadQuads(shown)}>Download Quad OBJ</Button></Toolbar>:undefined}>{busy?<EmptyState stage title={busy} icon={<SparkleLoader label={busy}/>} text="Working locally; progress follows the actual processing stage."/>:shown?<Suspense fallback={<SparkleLoader label="Loading 3D viewer"/>}><StudioPreview ref={preview} key={shown.id} url={assetUrl(workspace.id,shown.id)} size="stage" onStatusChange={onPreviewStatus} onShadingChange={setActiveShading}/></Suspense>:<EmptyState stage title="Your 3D model appears here" text="Choose a GLB from Library or upload one to preview it."/>}</Canvas></Split></Page>;
 
 }

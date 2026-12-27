@@ -29,7 +29,7 @@
 
 .ds-welcome__logo {
   position: absolute; z-index: 1; top: var(--space-8); left: var(--space-8);
-  height: calc(64px * var(--ui-scale)); width: auto; display: block;
+  height: calc(30px * var(--ui-scale)); width: auto; display: block; max-width: 56%; object-fit: contain; object-position: left center;
   filter: drop-shadow(0 0 28px var(--brand-soft));
   animation: ds-welcome-logo 900ms var(--ease) both;
 }

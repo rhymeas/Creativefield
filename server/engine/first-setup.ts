@@ -19,7 +19,7 @@
 // The same chain brings the packs to a ComfyUI the person already had (tool-routes.ts): `worker` is given, and only
 // the packs' downloads run. What was chosen is kept in setup-queue.ts until the last tool is there or Stop.
 // Packs are fetched one tool after another through the one install job (model-install.ts beginInstall); each tool
-// waits for the previous job to end. `tool` is the picture tool the dialog opens (the pictures pack's lead tool).
+// waits its turn (install-queue.ts) and reads again what is missing. `tool` is the picture tool the dialog opens (the pictures pack's lead tool).
 import {noteInstall} from "../telemetry";
 import type {Pool} from "pg";
 import type {CapabilityBundle} from "../../src/capabilities/types";
@@ -33,6 +33,7 @@ import {loadModelCatalog} from "./manifest";
 import {forgetQueue, readQueue, writeQueue} from "./setup-queue";
 import {leadCandidates, packQueue, pickSlot, PICTURES_PACK, planQueue} from "./starter-packs";
 import {noteSetupFiles} from "../install-coming";
+import {inTurn, REMOVED_WORKER} from "../install-queue";
 
 export type SetupTimelineStep = {
   id: string;
@@ -215,6 +216,8 @@ const LIVE = {
   },
   launch: launchInstall, remember: rememberInstall, probe: probeWorker, begin: beginInstall, job: installJob,
   save: writeQueue, forget: forgetQueue,
+  /** The ComfyUI was removed in the app since the chain read it. */
+  removed: async (pool: Pool, workerId: string) => !(await pool.query("SELECT id FROM workers WHERE id=$1", [workerId])).rows.length,
   tier: async () => pickTier(await scanHardware(), loadModelCatalog()) as string,
   pause: (ms: number) => new Promise(resolve => setTimeout(resolve, ms)),
 };
@@ -300,9 +303,15 @@ export async function continueFirstSetup(input: {pool: Pool; catalogue: Capabili
       stage = "downloading";
       setStep({step: "downloading", ...(tool ? {tool} : {}), workflow: id, left: slots.length - index - 1});
       log(`== first setup: ${id}, ${(needs.bytes / 1e9).toFixed(1)} GB`);
-      /* A tool's own Install may be running: this one waits its turn. */
-      while (["installing", "restarting"].includes(parts.job()?.state ?? "")) await parts.pause(JOB_POLL_MS);
-      const job = await parts.begin({capabilityId: id, workerId: worker.id, title: bundle.manifest.title, origin, items: needs.items, siblings, drive: input.drive, after: slots.length - index - 1, nodes: toolNodes(bundle)});
+      /* A tool's own Install may be running: this one waits its turn, then fetches what is still missing. */
+      const job = await inTurn({capabilityId: id, workerId: worker.id, title: bundle.manifest.title, items: needs.items}, async turn => {
+        if (await parts.removed?.(pool, worker.id)) throw new Error(REMOVED_WORKER);
+        const fresh = installPlan(bundle, await parts.probe(pool, catalogue, worker));
+        if (mine !== run || !fresh.items.length) return undefined;
+        return parts.begin({capabilityId: id, workerId: worker.id, title: bundle.manifest.title, origin, items: fresh.items, siblings, drive: input.drive, after: slots.length - index - 1, nodes: toolNodes(bundle), turn});
+      });
+      if (mine !== run) return;
+      if (!job) continue;
       while (parts.job() === job && (job.state === "installing" || job.state === "restarting")) {
         await parts.pause(JOB_POLL_MS);
         if (mine !== run) return;

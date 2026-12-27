@@ -4,6 +4,7 @@
  *  - Key frames with 3-4 pictures send one clip per pair, then join them in order.
  *  Joins follow the block's `chain`: each step is a normal run of the two-clip join, sent once both clips exist and
  *  keyed by block and step, so a repeat never makes a second run. */
+import type {Say} from "./CanvasProblems";
 import {canSplit,layerBlocks,layerRunner,readyBlockPacks,usesWordSearch,type LayerBlocks} from "../../image/layer-blocks";
 import {takeCompare} from "../../image/layer-block-choice";
 import {compareSplit} from "./decompose-compare";
@@ -16,11 +17,12 @@ import {useCallback,useEffect,useRef} from "react";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {assetUrl,postRun,type Call,type Run,type Worker} from "../api";
 import {composerReadyWorker} from "../state";
-import {forgetRun,isBlock,isMedia,itemById,placeResults,reserveRow,updateItem,type BlockItem,type Board,type MediaItem} from "./board";
+import {addRuns,forgetRun,isBlock,isMedia,itemById,placeResults,reserveRow,updateItem,type BlockItem,type Board,type MediaItem} from "./board";
 import {blockModel,joinModel,joinRunBody,nextJoin,pictureRunBodies,pictureTask,type PictureAction,type RunScope} from "./blocks";
 import {uploadAsset} from "./boards-api";
 import {photoSheetFile} from "../../image/useSheetSource";
 import {clipViews,viewTimes} from "./clip-views";
+import {sendAll,stoppedAt,type Job} from "./send";
 import type {BeginStarting} from "./starting";
 
 type Manifest=CapabilityManifestV2;
@@ -49,9 +51,9 @@ const clipSize=(src:string)=>new Promise<{width:number;height:number}>(resolve=>
   const video=document.createElement("video");video.preload="metadata";video.onloadedmetadata=()=>resolve({width:video.videoWidth||1280,height:video.videoHeight||720});video.onerror=()=>resolve({width:1280,height:720});video.src=src;
 });
 
-export function useCanvasActions({board,change,runs,ready,catalogue,workers,call,workspaceId,projectId,boardId,onError,begin}:{
+export function useCanvasActions({board,change,runs,ready,catalogue,workers,call,workspaceId,projectId,boardId,onError,begin,canEdit=true}:{
   board:Board|undefined;change:(update:(board:Board)=>Board,record?:boolean)=>void;runs:Run[];ready:readonly Manifest[];catalogue:Manifest[];workers:Worker[];
-  call:Call;workspaceId:string;projectId:string;boardId:string;onError:(message:string)=>void;
+  call:Call;workspaceId:string;projectId:string;boardId:string;onError:Say;/** A viewer's board sends nothing. */canEdit?:boolean;
   /** Shows placeholders beside the owner the moment an action is pressed (starting.ts). */begin?:BeginStarting;
 }){
   const scope=(workerId:string,key:string=crypto.randomUUID()):RunScope=>({projectId,workerId,idempotencyKey:key,threadId:boardId,seed:Math.floor(Math.random()*2147483647)});
@@ -61,11 +63,20 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
     return model&&composerReadyWorker(model,workers)?model:undefined;
   },[ready,workers]);
 
-  /** The runs it sent (their results land beside the owner); none when no model or a send failed. */
-  async function runPicture(action:PictureAction,owner:MediaItem,inputs:readonly MediaItem[],label:string,extra?:Record<string,string|number|boolean>,finishInPlace=false,selected?:CapabilityManifestV2):Promise<Run[]>{
+  /** The runs it sent (their results land beside the owner). One turned down keeps those before it; Try again sends
+   *  only `rest`. */
+  async function runPicture(action:PictureAction,owner:MediaItem,inputs:readonly MediaItem[],label:string,extra?:Record<string,string|number|boolean>,finishInPlace=false,selected?:CapabilityManifestV2,rest?:Job<Run>[]):Promise<Run[]>{
     const model=selected??pictureModel(action,inputs);if(!model)return [];
-    const sent:Run[]=[];
-    let end:(()=>void)|undefined;
+    let sent:Run[]=[],end:(()=>void)|undefined;
+    const land=()=>{
+      if(!sent.length)return;
+      const made=sent.map(run=>run.id);
+      const finish=finishInPlace&&owner.runId&&made.length===1?{runId:made[0],draftRun:owner.runId,draftAsset:owner.assetId}:undefined;
+      change(b=>{const current=itemById(b,owner.id);return isMedia(current)?updateItem<MediaItem>(b,owner.id,{
+        runs:[...current.runs??[],...made],labels:{...current.labels,...Object.fromEntries(made.map(id=>[id,label]))},
+        ...(finish?{finish}:{}),
+      }):b;},false);
+    };
     try{
       const worker= composerReadyWorker(model,workers);
       if(!worker)throw new Error("The selected model is no longer ready.");
@@ -74,16 +85,15 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
       const context=automatic
         ?{...scope(worker,`restore-${automatic}-${owner.assetId}`),seed:parseInt(owner.assetId.slice(0,7),16)||1}
         :scope(worker);
-      const bodies=pictureRunBodies(action,inputs,model,context,extra);
-      if(!finishInPlace)end=begin?.(owner.id,bodies.length,"image",action==="sheet"?16/9:owner.w/Math.max(1,owner.h));
-      for(const body of bodies)sent.push(await postRun(call,workspaceId,body));
-      const made=sent.map(run=>run.id);
-      const finish=finishInPlace&&owner.runId&&made.length===1?{runId:made[0],draftRun:owner.runId,draftAsset:owner.assetId}:undefined;
-      change(b=>{const current=itemById(b,owner.id);return isMedia(current)?updateItem<MediaItem>(b,owner.id,{
-        runs:[...current.runs??[],...made],labels:{...current.labels,...Object.fromEntries(made.map(id=>[id,label]))},
-        ...(finish?{finish}:{}),
-      }):b;},false);
-    }catch(e){onError((e as Error).message);}
+      const jobs=rest??pictureRunBodies(action,inputs,model,context,extra).map(body=>()=>postRun(call,workspaceId,body));
+      if(!finishInPlace)end=begin?.(owner.id,jobs.length,"image",action==="sheet"?16/9:owner.w/Math.max(1,owner.h));
+      sent=await sendAll(jobs);
+      land();
+    }catch(e){
+      const part=stoppedAt<Run>(e);
+      if(part){sent=part.made;land();}
+      onError((e as Error).message,`${label} did not start`,()=>runPicture(action,owner,inputs,label,extra,finishInPlace,selected,part?.rest));
+    }
     finally{end?.();}
     return sent;
   }
@@ -95,7 +105,7 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
     try{
       const asset=await uploadAsset(call,workspaceId,projectId,await photoSheetFile(workspaceId,inputs.map(item=>item.assetId)));
       change(b=>placeResults(b,[{runId:`photo-sheet-${asset.id}`,blockId:owner.id,assetId:asset.id,kind:"image",aspect:16/9,name:"Character sheet (photo)"}]));
-    }catch(e){onError((e as Error).message);}
+    }catch(e){onError((e as Error).message,"The character sheet was not made",()=>photoSheet(owner,inputs));}
     finally{end?.();}
   }
   /** Continue: the clip's last frame, uploaded, becomes the start picture of the block's own clip model. */
@@ -146,7 +156,7 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
         }finally{renders.forEach(r=>URL.revokeObjectURL(r.url));}
       }
       if(outputs.length)change(b=>placeResults(b,outputs));
-    }catch(e){onError((e as Error).message);}
+    }catch(e){onError((e as Error).message,"The render pass was not made",()=>export3dPasses(card,mode));}
   }
   /** Save frame to canvas: the clip's frame where it stands, as a picture right of the clip. */
   async function saveFrame(clip:MediaItem,seconds:number){
@@ -154,24 +164,23 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
       const file=await frameAt(assetUrl(workspaceId,clip.assetId),seconds,"frame.png"),asset=await uploadAsset(call,workspaceId,projectId,file);
       const size=await clipSize(assetUrl(workspaceId,clip.assetId));
       change(b=>placeResults(b,[{runId:`frame-${asset.id}`,blockId:clip.id,assetId:asset.id,kind:"image",aspect:size.width/size.height,name:`Frame ${seconds.toFixed(1)} s`}]));
-    }catch(e){onError((e as Error).message);}
+    }catch(e){onError((e as Error).message,"The frame was not saved",()=>saveFrame(clip,seconds));}
   }
   /** Results that land beside their owner (a picture, clip or block): its runs, with their labels. */
   function own(ownerId:string,made:Array<{id:string;label:string}>){
-    change(b=>{const current=itemById(b,ownerId);if(!isMedia(current)&&!isBlock(current))return b;
-      return updateItem(b,ownerId,{runs:[...current.runs??[],...made.map(run=>run.id)],labels:{...current.labels,...Object.fromEntries(made.map(run=>[run.id,run.label]))}});},false);
+    change(b=>addRuns(b,ownerId,made.map(run=>run.id),Object.fromEntries(made.map(run=>[run.id,run.label]))),false);
   }
   const viewContext=()=>({catalogue,ready,workers,call,workspaceId,projectId,threadId:boardId});
   /** Render this frame: the clip's frame where it stands, redrawn sharp and large (clip-views.ts). */
   async function renderFrame(clip:MediaItem,seconds:number){
     try{own(clip.id,await clipViews({clip,times:[seconds],context:viewContext()}));}
-    catch(e){onError((e as Error).message);}
+    catch(e){onError((e as Error).message,"The frame was not rendered",()=>renderFrame(clip,seconds));}
   }
-  /** New view from a clip: four moments across it, each redrawn sharp and large. */
+  /** New view from a clip: four moments across it, each redrawn sharp and large. The block records its runs. */
   async function viewsFromClip(block:BlockItem,inputs:readonly MediaItem[]){
     const clip=inputs.find(item=>item.kind==="video")!;
     const times=viewTimes(await clipSeconds(assetUrl(workspaceId,clip.assetId)));
-    own(block.id,await clipViews({clip,times,context:viewContext(),model:block.model}));
+    return clipViews({clip,times,context:viewContext(),model:block.model});
   }
   /** After a block's clips are sent: remember what to join (Continue joins the source clip first). */
   function startChain(block:BlockItem,parts:string[],labels:Record<string,string>={}){
@@ -182,7 +191,7 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
   /* Joins: whenever runs finish, send each chain's next step once. */
   const sending=useRef(new Set<string>());
   useEffect(()=>{
-    if(!board)return;
+    if(!board||!canEdit)return;
     const join=joinModel(ready),workerId=join?composerReadyWorker(join,workers):"";
     if(!join||!workerId)return;
     const output=(part:string)=>part.startsWith("asset:")?part.slice(6):runs.find(run=>run.id===part&&run.state==="succeeded")?.output_ids[0];
@@ -198,7 +207,7 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
           const last=next.index===item.chain!.parts.length-2;
           change(b=>{const current=itemById(b,item.id);if(!isBlock(current)||!current.chain||current.chain.steps.length!==next.index)return b;
             return updateItem<BlockItem>(b,item.id,{runs:[...current.runs,run.id],chain:{...current.chain,steps:[...current.chain.steps,run.id]},labels:{...current.labels,[run.id]:last?"Joined":"Joined so far"}});},false);
-        }catch(e){sending.current.delete(key);onError((e as Error).message);}
+        }catch(e){onError((e as Error).message,"The clips were not joined",()=>{sending.current.delete(key);change(b=>({...b}),false);});}
       })();
     }
   },[board,runs]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -213,7 +222,7 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
 
   /** Split one flat Canvas image into Clean plate, Foreground cutout, and optional Text layer via shared AI + math. */
   async function decomposePicture(owner:MediaItem){
-    if(!canSplit(splitBlocks)){onError("Layer decomposition needs both a segmentation model and an image edit model.");return;}
+    if(!canSplit(splitBlocks)){onError("Layer decomposition needs both a segmentation model and an image edit model.","The picture was not split");return;}
     try{
       const img=await new Promise<HTMLImageElement>((resolve,reject)=>{
         const el=new Image();el.crossOrigin="anonymous";el.onload=()=>resolve(el);el.onerror=()=>reject(new Error("Could not load picture."));el.src=assetUrl(workspaceId,owner.assetId);
@@ -255,7 +264,7 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
             change(b=>placeResults(b,[{runId,blockId:owner.id,assetId:asset.id,kind:"image",aspect,name:label}]));
           }});
         change(b=>forgetRun(b,runId));
-        if(failed.length)onError(`These models did not finish the comparison: ${failed.join(", ")}.`);
+        if(failed.length)onError(`These models did not finish the comparison: ${failed.join(", ")}.`,"The comparison is not complete");
         return;
       }
       const models=layerRunner({blocks:splitBlocks,runAndWait,workspaceId,call,concepts:usesWordSearch()?conceptAsker(workspaceId,splitBlocks.objects?.workerId):undefined,
@@ -293,7 +302,7 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
       const better=await out.improvedPlate;
       if(better)await swapTile(plateAsset,better,"clean-plate.png");
       await textDone;
-    }catch(e){onError((e as Error).message);}
+    }catch(e){onError((e as Error).message,"The picture was not split",()=>decomposePicture(owner));}
   }
 
   /** Quilt a material or texture photo in pure JS/DP so its borders wrap seamlessly without visible grid seams. */
@@ -310,7 +319,7 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
       cx.putImageData(new ImageData(new Uint8ClampedArray(quilted),w,h),0,0);
       const asset=await uploadAsset(call,workspaceId,projectId,await canvasToPngFile(c,"seamless-tile.png"));
       change(b=>placeResults(b,[{runId:`tile-${asset.id}`,blockId:owner.id,assetId:asset.id,kind:"image",aspect:w/Math.max(1,h),name:`${owner.name??"Material"} (tileable)`}]));
-    }catch(e){onError((e as Error).message);}
+    }catch(e){onError((e as Error).message,"The tile was not made",()=>makeTileable(owner));}
   }
 
   /** Clean a 3D card locally in-browser (weld, feature-QEM decimate, crease normals, non-overlapping UVs) and place the cleaned copy beside it. */
@@ -326,7 +335,7 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
       const file=new File([new Uint8Array(res.bytes)],`${base}-${tag}.glb`,{type:"model/gltf-binary"});
       const asset=await uploadAsset(call,workspaceId,projectId,file);
       change(b=>placeResults(b,[{runId:`clean3d-${asset.id}`,blockId:owner.id,assetId:asset.id,kind:"model",aspect:owner.w/Math.max(1,owner.h),name:`${base} (${tag})`}]));
-    }catch(e){onError((e as Error).message);}
+    }catch(e){onError((e as Error).message,"The 3D model was not cleaned",()=>clean3dCard(owner,mode));}
   }
 
   return {pictureModel,runPicture,photoSheet,continueFrame,cardPicture,clipPicture,export3dPasses,clean3dCard,saveFrame,renderFrame,viewsFromClip,startChain,canJoin:!!joinModel(ready),canDecompose,decomposePicture,makeTileable};

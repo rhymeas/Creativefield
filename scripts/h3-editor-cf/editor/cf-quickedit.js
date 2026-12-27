@@ -28,7 +28,7 @@ async function run(graph) {
     body: JSON.stringify({ prompt: graph, front: true }) }).then((r) => r.json()).catch(() => ({}));
   if (!sent.prompt_id) {
     console.warn("ComfyUI refused the edit", sent.node_errors || sent.error || sent);
-    throw new Error("ComfyUI could not start the edit, its log says why");
+    throw new Error("ComfyUI could not start this edit.");
   }
   for (;;) {
     await new Promise((done) => setTimeout(done, POLL_MS));
@@ -36,7 +36,7 @@ async function run(graph) {
     if (!entry) continue;
     if (entry.status?.status_str === "error") {
       const last = (entry.status.messages || []).find((row) => row[0] === "execution_error")?.[1];
-      throw new Error("The edit failed in ComfyUI: " + String(last?.exception_message || "see its log").slice(0, 200));
+      throw new Error(String(last?.exception_message || "The edit stopped in ComfyUI.").slice(0, 200));
     }
     const image = entry.outputs?.["9"]?.images?.[0];
     if (image) {

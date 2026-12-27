@@ -1,0 +1,2 @@
+/* A turn in which nothing was made: its failed tile is as large as one result, the whole width on a phone (layout only). */
+.cf-chat-failed { display: flex; flex-direction: column; gap: var(--space-3); width: 100%; max-width: calc(420px * var(--ui-scale)); }

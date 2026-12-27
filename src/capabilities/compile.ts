@@ -95,6 +95,10 @@ export function compileLocal(bundle: CapabilityBundle, invocation: Invocation,op
     }
     if (control.onlyWithInput && !invocation.inputs[control.onlyWithInput]) continue;
     const binding = control.binding;
+    if (control.appSet && manifest.graphBuilder) {
+      if (values[control.id] !== undefined && typeof values[control.id] !== "boolean") throw new Error(`Invalid boolean: ${control.id}`);
+      continue;
+    }
     if (!binding || !graph[binding.node] || !(binding.field in graph[binding.node].inputs)) throw new Error(`Unbound control: ${control.id}`);
     let value = values[control.id] ?? control.default;
     if (control.type === "string" && (typeof value !== "string" || value.length > 20000)) throw new Error(`Invalid text: ${control.id}`);

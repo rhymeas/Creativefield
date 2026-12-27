@@ -1,7 +1,7 @@
 import {useState} from "react";
 import {Button,Meta,PresetCard,RotatingVideo} from "./index";
 import {WelcomeDialog} from "./WelcomeDialog";
-import welcomeLogo from "../assets/creativefield-logo-trim.png";
+import {BRAND_WORDMARK as welcomeLogo} from "./BrandLogo";
 
 /* The welcome dialog demo for the #ds showcase (Showcase.tsx), in its own file so the showcase does not grow past its size. */
 

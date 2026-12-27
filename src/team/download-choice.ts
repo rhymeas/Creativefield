@@ -33,6 +33,11 @@ export type HeroDownload = {
 
 /** The first download button. States: checking -> ready | unavailable, per system. A direct file link appears only for a
     release the server has verified; every other state leads to the releases page, so the button always works. */
+/** What making things on your own computer needs, and the way around it; one wording for the whole website. */
+export const GRAPHICS_NEED = "needs an NVIDIA graphics card or the cloud with your own Comfy key";
+export const MAC_UNTESTED = "Making pictures and video on the Mac itself is not tested yet.";
+export const DESKTOP_ONLY = "Open this page on a Windows or Mac computer.";
+
 export function heroDownload(system: VisitorSystem, status: DownloadStatus | undefined, failed = false): HeroDownload {
   if (system === "phone" || system === "linux") return {
     lead: "browser", label: "Get the app", href: "#home/download", page: false,

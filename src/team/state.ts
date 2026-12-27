@@ -61,7 +61,7 @@ export async function refreshWorkerInventory(
 /** What a job is doing, in one or two calm words (user 2026-12-05: "softer… like Checking"). The one list for every
  *  job status: the feed, the Jobs menu, the image screen and the running tile (develop-state.ts). */
 /** A pending run that waits, and why (develop-state.ts, JobQueueIndicator.tsx). */
-export const runWaitLabel={memory:"Making room",worker:"Starting up"} as const;
+export const runWaitLabel={memory:"Making room",worker:"Starting up",signin:"Waiting for Comfy sign-in"} as const;
 export const runLabel:Record<string,string>={pending:"Getting ready",submitting:"Sending",submission_unknown:"Checking",queued:"Waiting",running:"Working",succeeded:"Done",failed:"Failed",cancel_requested:"Stopping",canceled:"Cancelled"};
 export function activeRun(state:string){return ["pending","submitting","submission_unknown","queued","running","cancel_requested"].includes(state);}
 export type ElementInputBinding={elementId:string;assetId:string};
@@ -146,6 +146,8 @@ export function promptOptional(m:CapabilityManifestV2):boolean{
   if(surfaceOf(m)!=="video-create")return false;
   return m.controls.some(c=>c.id==="prompt"&&!c.disabledReason)&&m.inputs.some(port=>port.required);
 }
+export const TEXT_LIMIT=20000;
+export const TOO_LONG=`This text is too long. Shorten it. The limit is ${TEXT_LIMIT.toLocaleString("en-US")} characters.`;
 export function draftErrors(m:CapabilityManifestV2,draft:Draft):string[]{
   const errors:string[]=[];
   if(draft.presetId&&!m.presets.some(preset=>preset.id===draft.presetId))errors.push("Choose a supported preset.");
@@ -157,7 +159,8 @@ export function draftErrors(m:CapabilityManifestV2,draft:Draft):string[]{
     if(c.disabledReason)continue;
     const value=draft.controls[c.id]??c.default;
     if(c.type==="string"){
-      if(typeof value!=="string"||value.length>20000)errors.push(`${c.label}: enter valid text.`);
+      if(typeof value!=="string")errors.push(`${c.label}: enter valid text.`);
+      else if(value.length>TEXT_LIMIT)errors.push(c.id==="prompt"?TOO_LONG:`${c.label}: ${TOO_LONG}`);
       else if(c.id==="prompt"&&!value.trim()&&!presetSetsPrompt&&!promptOptionalHere)errors.push(isEffectClips(m.id)?"Choose an effect or describe what should happen.":`${c.label}: enter valid text.`);
     }
     if(["number","integer"].includes(c.type)&&(typeof value!=="number"||!Number.isFinite(value)||(c.type==="integer"&&!Number.isSafeInteger(value))||(c.min!==undefined&&value<c.min)||(c.max!==undefined&&value>c.max)))errors.push(`${c.label}: enter a ${c.type==="integer"?"whole ":""}number${c.min!==undefined?` from ${c.min}`:""}${c.max!==undefined?` to ${c.max}`:""}.`);

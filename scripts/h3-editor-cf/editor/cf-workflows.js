@@ -23,7 +23,7 @@ export async function load(id) {
   if (!cache.has(id)) {
     cache.set(id, Promise.all(["manifest.json", "template.api.json"].map(async (file) => {
       const reply = await fetch(new URL("./cf-workflows/" + id + "/" + file, import.meta.url));
-      if (!reply.ok) throw new Error("The workflow " + id + " is not installed in the editor; run scripts/h3-editor-cf/apply.py.");
+      if (!reply.ok) throw new Error("This part of the Film Studio is missing. Update CreativeField, then try again.");
       return reply.json();
     })).catch((error) => { cache.delete(id); throw error; }));
   }

@@ -1,4 +1,4 @@
-/* The public landing page (Site.tsx, README rule 78). Phone layout lives in mobile.css (rule 27). */
+/* The public landing page (Site.tsx, README rule 78). Phone layout lives in mobile.css and site-phone.css (rule 27). */
 
 /* The public site has fluid columns even at tablet widths. Keep the studio and showcase floor. */
 html:has(#root > .ds-site), body:has(#root > .ds-site), #root:has(> .ds-site) { min-width: 0; }
@@ -42,6 +42,7 @@ html:has(#root > .ds-site), body:has(#root > .ds-site), #root:has(> .ds-site) { 
   color: var(--text-secondary); text-decoration: none;
   transition: color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
+.ds-sitenav__link[aria-current] { color: var(--text-primary); }
 .ds-sitenav__link::after {
   content: ""; position: absolute; left: var(--space-3); right: var(--space-3); bottom: calc(2px * var(--ui-scale));
   height: 1px; background: var(--line-tab-active);
@@ -62,7 +63,7 @@ html:has(#root > .ds-site), body:has(#root > .ds-site), #root:has(> .ds-site) { 
 }
 .ds-sitehero__media, .ds-sitehero__media > * { position: absolute; inset: 0; width: 100%; height: 100%; }
 .ds-sitehero__media > * { object-fit: cover; display: block; }
-.ds-sitehero__media::after { content: ""; position: absolute; inset: 0; background: var(--site-scrim); }
+.ds-sitehero__media::after { content: ""; position: absolute; inset: 0; background: var(--site-scrim-words); }
 .ds-sitehero__words {
   position: absolute; left: var(--site-hero-pad); bottom: var(--site-hero-pad); z-index: 1;
   max-width: min(68%, calc(760px * var(--ui-scale)));
@@ -73,10 +74,15 @@ html:has(#root > .ds-site), body:has(#root > .ds-site), #root:has(> .ds-site) { 
   margin: 0;
   font-size: var(--site-hero); line-height: var(--lh-site-hero);
   font-weight: var(--weight-regular); letter-spacing: var(--tracking-site);
-  color: var(--text-primary); text-wrap: balance;
+  color: var(--text-primary); text-wrap: balance; max-width: 13em;
 }
 .ds-sitehero__text { margin: 0; max-width: calc(560px * var(--ui-scale)); font-size: var(--site-lead); line-height: var(--lh-site-lead); color: var(--site-on-media); }
 .ds-sitehero__words .ds-site__actions { margin-top: var(--space-2); }
+.ds-sitehero .ds-btn { min-height: calc(44px * var(--ui-scale)); padding-inline: var(--space-5); font-size: var(--text-sm); line-height: var(--lh-sm); justify-content: center; }
+.ds-sitehero__facts .ds-btn { min-height: 0; padding: var(--pad-min) var(--space-2); color: var(--text-primary); text-decoration: underline; text-underline-offset: 0.25em; }
+.ds-sitehero[data-low] { height: var(--site-hero-low-h); }
+.ds-sitehero[data-low] .ds-sitehero__media::after { background: var(--site-scrim-words-low); }
+.ds-sitehero[data-low] .ds-sitehero__media > img { object-position: 50% 16%; }
 .ds-sitehero__facts { margin: 0; font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--site-on-media); }
 .ds-sitehero__caption {
   position: absolute; right: var(--site-hero-pad); bottom: var(--site-hero-pad); z-index: 1;
@@ -155,6 +161,15 @@ html:has(#root > .ds-site), body:has(#root > .ds-site), #root:has(> .ds-site) { 
 .ds-sitecards[data-columns="2"] { --site-cols: 2; }
 
 .ds-sitehistory { width: 100%; min-width: 0; border-top: 1px solid var(--line-hairline); }
+.ds-sitesection__body > .ds-sitehistory + .ds-sitehistory { margin-top: var(--space-2); border-top: 0; }
+.ds-sitesection__body > .ds-sitehistory:only-child, .ds-sitesection__body > .ds-sitehistory:first-child { border-top: 0; }
+.ds-sitehistory .ds-siteposts, .ds-sitehistory .ds-codeline { width: 100%; }
+.ds-sitehistory .ds-siteposts { padding-block: var(--space-3); }
+.ds-sitefiles { width: 100%; max-width: calc(720px * var(--ui-scale)); margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-2); }
+.ds-sitefiles__row { display: flex; align-items: center; gap: var(--space-3); min-height: calc(44px * var(--ui-scale)); padding: var(--space-2) var(--space-4); border-radius: var(--radius-md); background: var(--surface-control); color: var(--text-primary); font-size: var(--text-sm); line-height: var(--lh-sm); text-decoration: none; }
+.ds-sitefiles__row:hover { background: var(--surface-control-hover); }
+.ds-sitefiles__label { flex: 1; min-width: 0; }
+.ds-sitefiles__note, .ds-sitefiles__row svg { flex: none; color: var(--text-secondary); }
 .ds-sitecards + .ds-sitehistory { margin-top: var(--space-8); }
 .ds-sitehistory > .ds-collapse > summary {
   min-height: 44px; padding: var(--space-3) var(--space-2); color: var(--text-primary);
@@ -276,3 +291,10 @@ html:has(#root > .ds-site), body:has(#root > .ds-site), #root:has(> .ds-site) { 
 .ds-sitefooter__link { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--text-secondary); text-decoration: none; border-radius: var(--radius-xs); }
 .ds-sitefooter__link:hover, .ds-sitefooter__link:focus-visible { color: var(--text-primary); }
 .ds-sitefooter__legal { margin-top: calc(64px * var(--ui-scale)); padding-top: var(--space-5); border-top: 1px solid var(--line-faint); }
+/* Words on the website are read at arm's length, not scanned as controls: buttons, the hero's credit and the legal
+   line sit one level above the studio's sizes. */
+.ds-site .ds-btn { font-size: var(--text-sm); line-height: var(--lh-sm); }
+.ds-site .ds-sitehero__caption, .ds-sitefooter__legal .ds-meta { font-size: var(--text-caption); line-height: var(--lh-caption); }
+/* Small words on the public pages stay readable: dates, topics, facts and the code line. */
+.ds-site :is(.ds-site__eyebrow, .ds-sitehero__caption, .ds-entry__meta, .ds-entry__date, .ds-status, .ds-meta, .ds-meta__part, .ds-seg__item, .ds-codeline__copy, .ds-codeline code, .ds-article__caption) { font-size: var(--text-sm); line-height: var(--lh-sm); }
+.ds-site .ds-seg__item { line-height: var(--lh-caption); padding-inline: var(--space-3); }

@@ -10,7 +10,7 @@
 .ds-bottomnav, .ds-sheet__grab, .ds-sheet__scrim { display: none; }
 .ds-topbar__sheets { display: contents; }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 499px) and (pointer: coarse) {
   /* Day rail (rule 76): no room for it on a phone. */
   .ds-dayrail { display: none; }
   :root {
@@ -94,6 +94,22 @@
   .ds-dialog__head { padding-top: 0; }
   .ds-dialog__foot { flex-wrap: wrap; }
 
+  /* ── Account menu: a modal bottom sheet, rows 56 px, icons 24 px (rule 27) ── */
+  .ds-usermenu__scrim { z-index: 45; }
+  :root .ds-usermenu__panel {
+    position: fixed; z-index: 46; left: 0; right: 0; top: auto; bottom: 0; width: auto; max-width: none; max-height: 85dvh;
+    gap: 8px; padding: 0 0 calc(16px + env(safe-area-inset-bottom, 0px));
+    border-radius: var(--radius-2xl) var(--radius-2xl) 0 0; border-bottom: 0;
+    animation: ds-sheet-in var(--dur-med) var(--ease);
+  }
+  .ds-usermenu__panel .ds-usermenu__who { padding: 8px 16px 12px; margin: 0; }
+  .ds-usermenu__panel .ds-usermenu__extra { gap: 8px; padding: 0 16px 8px; margin: 0; }
+  .ds-usermenu__panel .ds-menu__item { min-height: 56px; gap: 16px; padding: 0 16px; font-size: var(--text-sm); line-height: var(--lh-sm); }
+  .ds-usermenu__panel .ds-menu__item svg { width: 24px; height: 24px; }
+  .ds-usermenu__panel .ds-usermenu__sep { margin: 0; }
+  .ds-usermenu__panel .ds-seg__item { flex: 1; font-size: var(--text-sm); }
+  .ds-usermenu__panel .ds-row { min-height: 56px; font-size: var(--text-sm); }
+
   /* ── Pages: one column, nothing under the bottom bar ── */
   .cf-team { padding-bottom: var(--bottomnav-h); }
   .cf-team > .cf-team__body { padding: 0; gap: 0; }
@@ -112,6 +128,7 @@
 
   /* The app-wide problem card: sheet width, just above the bottom bar. */
   .ds-problemlayer:not(.ds-problemlayer--contained) { top: auto; right: var(--space-3); left: var(--space-3); bottom: calc(var(--bottomnav-h) + var(--space-2)); width: auto; }
+  .cf-settings-problem .ds-pcard .ds-pcard__actions { grid-column: 1; grid-row: auto; align-self: start; margin-top: var(--space-2); }
 
   /* Grids: two columns at most; the size slider has nothing to choose on a phone, so it is not shown. */
   .ds-grid[class*="ds-density-cols-"]:not(.ds-density-cols-1) { --cols: 2; }
@@ -222,19 +239,19 @@
 
 @keyframes ds-sheet-in { from { transform: translateY(100%); } to { transform: none; } }
 
-@media (max-width: 760px) and (prefers-reduced-motion: reduce) {
+@media (max-width: 760px) and (prefers-reduced-motion: reduce), (max-height: 499px) and (pointer: coarse) and (prefers-reduced-motion: reduce) {
   .ds-mega, .ds-navdrop, .ds-moresheet, .ds-dialog, .ds-welcome, .ds-sheet__scrim { animation: none; }
   .ds-bottomnav__tab, .ds-bottomnav__icon { transition: none; }
 }
 
 /* The landing page on a phone: one column, the section links leave the bar, the hero words get the full width. */
-@media (max-width: 760px) {
-  .ds-site { --ui-scale: 1; --site-gutter: var(--pad-page); --site-section-y: 72px; --site-hero: 40px; --site-title: 30px; --site-title-sm: 28px; --site-lead: 16px; --site-hero-pad: 20px; --site-hero-h: 78svh; }
+@media (max-width: 760px), (max-height: 499px) and (pointer: coarse) {
+  .ds-site { --ui-scale: 1; --site-gutter: var(--pad-page-x); --site-section-y: 72px; --site-hero: 40px; --site-title: 30px; --site-title-sm: 28px; --site-lead: 16px; --site-hero-pad: 20px; --site-hero-h: 78svh; }
   /* Site styles can arrive after this sheet in a lazy chunk. Scope these overrides to SitePage. */
   .ds-site :is(.ds-btn, .ds-iconbtn, .ds-sitefooter__link, .ds-sitenav__brand) { min-height: 44px; }
   .ds-site .ds-iconbtn { min-width: 44px; }
   .ds-site .ds-sitenav__brand img { height: auto; width: min(32vw, 100%); }
-  .ds-site .ds-sitehero { min-height: var(--site-hero-h); height: auto; display: flex; align-items: end; padding: var(--site-hero-pad); }
+  .ds-site .ds-sitehero { margin-top: var(--pad-page); min-height: var(--site-hero-h); height: auto; display: flex; align-items: end; padding: var(--site-hero-pad); }
   .ds-site .ds-sitehero__words { position: relative; inset: auto; max-width: 100%; margin-top: auto; }
   .ds-site .ds-sitenav { grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--space-1); }
   .ds-site .ds-sitenav__link:not([data-keep]), .ds-site .ds-sitenav__end .ds-iconbtn { display: none; } /* GitHub is in the footer */
@@ -269,4 +286,189 @@
   .ds-site .ds-entries[data-layout="notes"] .ds-entry__date { margin-top: var(--space-1); font-size: var(--text-caption); line-height: var(--lh-caption); }
   .ds-site .ds-entries:is([data-layout="notes"], [data-layout="list"]) .ds-entry__title { font-size: var(--text-md); line-height: var(--lh-md); }
   .ds-site .ds-entries[data-layout="list"] .ds-entry__text { display: none; }
+}
+
+/* ── Touch (rule 27): nothing unseen can be pressed. A control that desktop shows on hover is either gone (a tap on the
+   picture opens it with that action) or visible. Not a width rule: it holds for tablets too. test/touch-reveal.test.ts
+   fails on a new hover-only control without a line here. */
+@media (hover: none), (pointer: coarse) {
+  /* Gone: the opened picture has these. Delete is never on a small tile whose picture opens. Not a clip with its own
+     player: the player swallows the tap, nothing opens, so its actions are shown below instead. */
+  :root :not(:has(video[controls])) > .ds-resulttile__actions:not([data-custom]),
+  :root :not(:has(video[controls])) > .ds-media__recreate,
+  :root .ds-iconbtn.ds-viewer-info__download,
+  :root .ds-mediacard:has(.ds-mediacard__view[aria-label^="View "] :is(img:not([data-model-thumb]), video:not([controls]))) :is(.ds-media-info, .ds-corner-x[aria-label^="Delete "]),
+  :root .ds-mediacard:has(.ds-mediacard__view[aria-label^="View "] :is(img:not([data-model-thumb]), video:not([controls]))) .ds-mediacard__overlay :is([aria-label^="View "], [aria-label="Full view"], [aria-label^="Edit "], [aria-label^="Download "]) { visibility: hidden; }
+  /* A history entry with a picture keeps only its details button, which holds the extra actions. */
+  :root .ds-media:has(img:not([data-model-thumb]), video:not([controls])) .ds-media__tools > .ds-iconbtn { display: none; }
+
+  /* Shown: there is no other way to these. */
+  :root .ds-resulttile__actions[data-custom],
+  :root :has(video[controls]) > :is(.ds-resulttile__actions, .ds-media__recreate),
+  :root .ds-media__tools,
+  :root .ds-mediacard__overlay,
+  :root .ds-media-info,
+  :root .ds-infodot,
+  :root .ds-pickerrow__actions,
+  :root .ds-thumb__actions,
+  :root .ds-thumb__remove,
+  :root .ds-upload__remove,
+  :root .ds-upload__tools,
+  :root .ds-upload__paste,
+  :root .ds-media-input__paste,
+  :root .ds-iconbtn.ds-corner-x,
+  :root .ds-shottile__remove,
+  :root .ds-shottile__tools,
+  :root .ds-shottile__preview,
+  :root .ds-shottimeline__open,
+  :root .ds-kstrip__remove,
+  :root .ds-kstrip__mention,
+  :root .ds-library-nav__manage,
+  :root .ds-library-card-actions,
+  :root .ds-item__rename,
+  :root .ds-mosaic__filter,
+  :root .ds-modelstage--card .ds-modelstage__top,
+  :root .ds-modelstage--card .ds-modelstage__dock,
+  :root .ds-shotframe :is(.ds-shotframe__corner, .ds-shotframe__actions, .ds-shotframe__takes),
+  :root .ds-wb-frame__corner,
+  :root .ds-wb-block__box .ds-prompt__head { opacity: 1; visibility: visible; pointer-events: auto; }
+  /* Canvas keeps its look: the + over the trays comes only once something on the board was tapped. */
+  body:has(.ds-wb-frame[data-selected]) .ds-mtray-shelf__add,
+  :root .ds-mtray-shelf:is(:hover, :focus-within) > .ds-mtray-shelf__add { opacity: 1; visibility: visible; pointer-events: auto; transform: none; }
+  :root .ds-resulttile__developbar { opacity: 1; transform: none; }
+  :root .ds-resulttile:has(.ds-resulttile__developbar) .ds-resulttile__developtext { transform: translateY(calc(-1 * var(--space-5))); }
+  :root .ds-job-queue__row[data-measured] > .ds-job-queue__cancel { position: static; opacity: 1; }
+
+  /* Canvas cards: a tap picks the card, which then shows these. */
+  :root .ds-wb-media__play,
+  :root .ds-wb-media__scrub,
+  :root .ds-wb-frame__plus { visibility: hidden; }
+  :root .ds-wb-frame[data-selected] :is(.ds-wb-media__play, .ds-wb-media__scrub, .ds-wb-frame__plus),
+  :root .ds-wb-media--video[data-playing] .ds-wb-media__play { visibility: visible; opacity: 1; }
+  :root .ds-kstrip__insert:not([data-show="true"]):not(:focus-visible) { visibility: hidden; }
+
+  /* Room for what now stays on screen. */
+  :root .ds-mediacard:has(> .ds-corner-x) { position: relative; } /* a remove X that stays must sit on its own card */
+  :root .ds-mediacard:has(.ds-media-info) .ds-media__mode { opacity: 1; left: calc(var(--space-2) * 2 + 32px * var(--ui-scale)); }
+  :root .ds-mediacard:has(.ds-mediacard__view[aria-label^="View "] :is(img:not([data-model-thumb]), video)) .ds-media__mode { left: var(--space-2); }
+  :root .ds-shottile:has(.ds-shottile__remove) .ds-shottile__head { padding-right: var(--space-6); }
+  :root .ds-shottile:has(.ds-shottile__remove) .ds-shottile__head .ds-status { opacity: 1; }
+  :root .ds-shottile__preview { top: auto; bottom: var(--space-2); right: var(--space-2); }
+  :root .ds-item:has(> .ds-item__rename) > .ds-item__main { padding-right: calc(var(--space-6) * 2); }
+}
+
+/* A finger needs 44 px: the hit area grows unseen, the icon stays as drawn. In a row it takes only half the gap to the
+   side, so no button lies over its neighbour. */
+@media (hover: none), (pointer: coarse) {
+  :where(.ds-iconbtn) { position: relative; }
+  :root :is(.ds-iconbtn, .ds-upload__paste, .ds-media-input__paste)::after { content: ""; position: absolute; inset: min(0px, calc(50% - 22px)); }
+  /* Paste sits --space-2 inside the top (empty box) or bottom edge: its area grows away from that edge, not over it. */
+  :root .ds-upload__paste::after { inset-block: calc(-1 * var(--space-2)) auto; height: 44px; }
+  :root :is(.ds-upload--filled .ds-upload__paste, .ds-media-input__paste)::after { inset-block: auto calc(-1 * var(--space-2)); height: 44px; }
+  :root :is(.ds-media__tools, .ds-resulttile__actions, .ds-thumb__actions, .ds-upload__tools, .ds-viewer__actions, .ds-viewer__tools) .ds-iconbtn::after { inset-inline: calc(var(--space-1) / -2); }
+}
+
+/* App shell on a phone: the project stands in the top bar, a long row of modes is one pill, its list is a sheet. */
+@media (max-width: 760px), (max-height: 499px) and (pointer: coarse) {
+  .ds-topbar__end .ds-pillmenu__caption { display: none; }
+  /* The project name gives way first, so the account button never leaves the screen. */
+  .cf-team .ds-topbar__end { flex: 1 1 0; min-width: 0; justify-content: flex-end; }
+  .ds-topbar__end .ds-popbtn { flex: 0 1 auto; min-width: 0; }
+  .ds-topbar__end .ds-popbtn .ds-picker { max-width: 100%; }
+  /* The quiet pills keep their drawn size; the finger still gets 44 px around them. */
+  :is(.ds-topbar__end, .ds-wsbar__pick) .ds-picker { position: relative; }
+  :is(.ds-topbar__end, .ds-wsbar__pick) .ds-picker::after { content: ""; position: absolute; inset: min(0px, calc(50% - 22px)) 0; }
+  .cf-team .ds-topbar__brand { margin-right: var(--space-3); }
+  .cf-team .ds-topbar__brand-image { height: var(--space-4); }
+  .ds-topbar__brand-mark { display: block; width: 28px; height: 28px; }
+  /* Canvas start: the boards list takes the width of the phone; nothing runs out to the right. */
+  .cf-team[data-layout="canvas"] .ds-thread-layout:not(:has(.ds-thread)) .ds-thread-layout__side { flex: 1 1 0; width: auto; min-width: 0; margin-right: var(--gap-block); }
+  .cf-team[data-layout="canvas"] .ds-thread-layout:not(:has(.ds-thread)) .ds-thread-layout__main { display: none; }
+  .ds-topbar__end .ds-picker__value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The ring and the problem mark say it without the word; the button keeps its name for screen readers. */
+  .ds-topbar__end .ds-job-queue__trigger { min-height: 44px; min-width: 44px; justify-content: center; }
+  .ds-topbar__end .ds-job-queue__ring + span { display: none; }
+  /* With a problem to show and nothing running, the tick goes: the project name gets the room. */
+  .ds-topbar__end .ds-job-queue__trigger:has(.ds-job-queue__problems-mark) .ds-job-queue__ring:not(.is-active) { display: none; }
+  :root .ds-topbar__end .ds-picker { padding-inline: var(--space-3); }
+  :root .ds-topbar__end .ds-usermenu__trigger { position: relative; }
+  :root .ds-topbar__end .ds-usermenu__trigger::after { content: ""; position: absolute; inset: min(0px, calc(50% - 22px)); }
+  :root .ds-dropdown--sheet {
+    top: auto !important; right: 0 !important; bottom: 0 !important; left: 0 !important; min-width: 0 !important; width: auto; max-width: none;
+    max-height: 70dvh; overflow-y: auto; overscroll-behavior: contain;
+    padding: var(--space-3) var(--pad-page-x) calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+    border-radius: var(--radius-2xl) var(--radius-2xl) 0 0;
+    animation: ds-sheet-in var(--dur-med) var(--ease);
+  }
+  .ds-dropdown--sheet { z-index: 46 !important; position: fixed; display: flex; flex-direction: column; }
+  .ds-dropdown__scrim { z-index: 45; }
+  .ds-sheet__title { flex: none; padding: 8px 0 12px; font-size: var(--text-md); font-weight: var(--weight-bold); color: var(--text-primary); }
+  .ds-dropdown--sheet .ds-menu__item { flex: none; min-height: 56px; font-size: var(--text-sm); }
+  .cf-team .ds-sectionhead--large { flex-wrap: wrap; }
+  .cf-team .ds-sectionhead--large > .ds-contextbar__end { flex-wrap: wrap; gap: var(--space-2); max-width: 100%; }
+  /* Home's filter is one slim row that swipes, never two boxed ones. */
+  .cf-team .cf-start .ds-toolbar > .ds-seg--large { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; border-radius: var(--radius-full); }
+  .cf-team .cf-start .ds-toolbar > .ds-seg--large .ds-seg__item { flex: 1 0 auto; }
+  /* While words are typed the places step aside, so the keyboard never pushes them over the field. Canvas keeps them. */
+  .cf-team:has(.ds-wsbar):has(:is(textarea, input[type="text"], input[type="search"]):focus) .ds-bottomnav { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .ds-dropdown--sheet { animation: none !important; } }
+
+/* A phone held sideways has width to spare and no height (studio screens only, Canvas keeps its bars): the places
+   stand in a rail on the left, the bars are slim, and the tool's main action stands beside its fields. */
+@media (max-height: 499px) and (pointer: coarse) {
+  :root:has(.cf-team .ds-wsbar) { --bottomnav-h: 0px; --topbar-h: 48px; }
+  .cf-team:has(.ds-wsbar) { padding-left: calc(76px + env(safe-area-inset-left, 0px)); }
+  .cf-team:has(.ds-wsbar) .ds-bottomnav {
+    top: 0; right: auto; bottom: 0; width: calc(76px + env(safe-area-inset-left, 0px)); height: auto; flex-direction: column;
+    padding: var(--space-1) 0 var(--space-1) env(safe-area-inset-left, 0px); border-top: 0; border-right: 1px solid var(--line-hairline);
+  }
+  .cf-team:has(.ds-wsbar) .ds-topbar { height: calc(48px + env(safe-area-inset-top, 0px)); }
+  .cf-team .ds-wsbar { min-height: 48px; margin-top: 0; }
+  /* The rail never covers a field, so it stays while words are typed. */
+  .cf-team:has(.ds-wsbar):has(:is(textarea, input[type="text"], input[type="search"]):focus) .ds-bottomnav { display: flex; }
+  .cf-team .cf-production .ds-panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 36%); align-items: start; }
+  .cf-team .cf-production .ds-panel__body { grid-column: 1; grid-row: 1; }
+  :root .cf-team .cf-production .ds-panel__footer { grid-column: 2; grid-row: 1; top: var(--space-2); bottom: auto; box-shadow: none; }
+  /* The words come first; the pictures to start from follow. */
+  .cf-team .cf-production .ds-modelcard { height: 80px; min-height: 0; order: -2; }
+  .cf-team .cf-production .ds-modelselect { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; }
+  .cf-team .cf-production .ds-panel__body :is(.ds-block, .cf-fieldset) { display: flex; flex-direction: column; }
+  .cf-team .cf-production .ds-panel__body :is(.ds-prompt, .cf-form:has(.ds-prompt)) { order: -1; }
+  .cf-team .cf-start .ds-hero--spotlight { padding: var(--space-3) var(--space-4); }
+  .cf-team .cf-start .ds-hero.ds-hero--spotlight .ds-hero__title { font-size: var(--display-md); line-height: var(--lh-display-md); }
+}
+
+/* Phone, also sideways: the notch sits left or right (index.html: viewport-fit=cover). */
+@media (max-width: 760px), (max-height: 499px) and (pointer: coarse) {
+  :root { --pad-page-x: max(16px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)); --bar-inset: var(--pad-page-x); }
+  .ds-bottomnav { padding-left: max(var(--space-2), env(safe-area-inset-left, 0px)); padding-right: max(var(--space-2), env(safe-area-inset-right, 0px)); }
+  .ds-viewer__actions { right: max(var(--space-3), env(safe-area-inset-right, 0px)); }
+  /* A clip with its own player has no room for Recreate under its icons; the full view has it. */
+  :root .ds-media:has(video[controls]) > .ds-media__recreate { display: none; }
+  /* A small picker picture carries one icon; the full view it opens has the rest. */
+  :root .ds-thumbgrid .ds-thumb:has([aria-label="Full view"]) > .ds-media-info,
+  :root .ds-thumbgrid .ds-thumb__actions:has([aria-label="Full view"]) > :not([aria-label="Full view"]) { display: none; }
+  /* A dialog's parts already stand --space-5 in; only what the notch needs beyond that is added. */
+  .ds-dialog { padding-left: max(0px, env(safe-area-inset-left, 0px) - var(--space-5)); padding-right: max(0px, env(safe-area-inset-right, 0px) - var(--space-5)); }
+}
+
+/* With the keyboard open a pinned button would lie over the words being typed: it scrolls with the page there. */
+@media (max-height: 300px) and (pointer: coarse) {
+  :root .ds-panel__footer { position: static !important; }
+}
+
+/* Sideways a picture is bounded by the height: its box takes the frame, or a tall one runs out of the screen. */
+@media (max-height: 499px) and (pointer: coarse) {
+  /* The frame keeps the whole width and height left to it, so its buttons stay above the details sheet. */
+  :root .ds-viewer .ds-viewer__frame { width: 100%; align-self: stretch; }
+  /* Two rows of buttons and the tools keep their room; the details scroll in the rest. */
+  :root .ds-viewer .ds-viewer__panel[data-details-open] .ds-viewer__info { max-height: calc(100dvh - 200px); }
+  .ds-viewer__frame > :is(.ds-viewer__image, .ds-viewer__videowrap) { width: 100%; height: 100%; min-width: 0; min-height: 0; }
+  /* The box is wider than the picture here: without this every picture had a checkerboard beside it. */
+  :root .ds-viewer__frame > .ds-viewer__image { background: none; }
+  /* Before and after stand side by side, each bounded by what the screen leaves them. */
+  :root .ds-viewer__frame > .ds-viewer__video-pair { flex-direction: row; align-items: stretch; width: 100%; max-width: none; height: 100%; min-height: 0; }
+  :root .ds-viewer__video-pair figure { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); flex: 1 1 0; min-height: 0; }
+  :root .ds-viewer__video-pair :is(.ds-viewer__pairimg, video) { min-height: 0; height: 100% !important; }
 }

@@ -2,7 +2,7 @@
 
 /* A page of its own opens with its title close under the bar. */
 .ds-sitesection[data-page] { padding-top: calc(72px * var(--ui-scale)); }
-.ds-sitesection[data-page] .ds-sitesection__title { font-size: var(--site-hero); line-height: var(--lh-site-hero); }
+.ds-sitesection[data-page] .ds-sitesection__title { max-width: 14em; font-size: var(--site-hero); line-height: var(--lh-site-hero); }
 
 /* ── Topics ──────────────────────────────────────────────────── */
 .ds-sitetopic { margin-top: calc(72px * var(--ui-scale)); padding-top: calc(40px * var(--ui-scale)); border-top: 1px solid var(--line-hover); }

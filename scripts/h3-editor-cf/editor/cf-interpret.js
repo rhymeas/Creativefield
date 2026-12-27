@@ -24,9 +24,10 @@ export async function read(clip, t) {
   if (!clip || reading.has(clip.id) || !String(clip.action || "").trim() || clip.kind === "footage" || fresh(clip)) return;
   reading.add(clip.id);
   t.renderAll();
+  const folder = t.state.folder;
   try {
     await t.flush();              // the worker reads the text as it is now
-    await t.postJson("/project/" + t.state.folder + "/interpret", { clip: clip.id, client: t.clientId });
+    await t.postJson("/project/" + folder + "/interpret", { clip: clip.id, client: t.clientId });
   } catch (_) {
     // nothing shown: a render reads the text itself, or the keyword rules apply
   } finally {

@@ -240,6 +240,11 @@
   --tracking-site: -0.025em;
   --site-scrim: rgba(5, 6, 7, 0.34);           /* flat, never a gradient: keeps words readable on a bright frame */
   --site-scrim-strong: rgba(5, 6, 7, 0.58);
+  /* Behind the opening's words only: the picture stays bright at the top (rule 78). */
+  --site-scrim-words: linear-gradient(to top, rgba(8, 9, 10, 0.66), rgba(8, 9, 10, 0.16) 62%, rgba(8, 9, 10, 0.1));
+  --site-scrim-words-low: linear-gradient(to top, rgba(8, 9, 10, 0.76), rgba(8, 9, 10, 0.5) 62%, rgba(8, 9, 10, 0.12)); /* a shorter hero puts its words higher, on the bright sky */
+  --site-scrim-words-phone: linear-gradient(to top, rgba(8, 9, 10, 0.86), rgba(8, 9, 10, 0.44) 56%, rgba(8, 9, 10, 0.08));
+  --site-hero-low-h: clamp(440px, 62vh, 640px);
   --scrim-focus: rgba(5, 6, 7, 0.78);
   --guide-line: rgba(255, 255, 255, 0.55);   /* MediaViewer guides: crop edge and thirds, read on any frame */
   --guide-safe: rgba(255, 255, 255, 0.92);   /* safe-area viewfinder corners */

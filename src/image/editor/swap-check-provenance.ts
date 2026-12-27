@@ -34,3 +34,16 @@ export function swapCheckProvenance(record: SwapCheckRecord, scope: SwapCheckSco
 export function swapCheckProvenanceName(run: string) {
   return `swap-check-${run}.json`;
 }
+
+/** Saves the receipt as a JSON file. */
+export function downloadSwapProvenance(record: SwapCheckRecord, scope: SwapCheckScope) {
+  const blob = new Blob([JSON.stringify(swapCheckProvenance(record, scope), null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = swapCheckProvenanceName(record.run);
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

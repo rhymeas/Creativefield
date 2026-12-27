@@ -1,6 +1,5 @@
 import {useState} from 'react';
 import {MediaViewer,setAssetDrag} from './components';
-import './compare-strip.css';
 
 /** Inputs and result side by side, so identity and placement can be judged at a glance. The last item is the result. */
 export function CompareStrip({items,label="Compare"}:{items:Array<{src:string;label:string;asset?:{id:string;contentType?:string}}>;label?:string}){

@@ -126,6 +126,14 @@ export function PromptField({
   const [overflow, setOverflow] = useState(false);
   const [expanded, setExpanded] = useState(false);
   useEffect(() => { if (disabled) setExpanded(false); }, [disabled]);
+  /* Ctrl+Enter in the larger editor sends as in the field: keys do not leave a dialog, so it closes and the field
+     itself passes the press to whatever it stands in (a canvas block, Image studio's form). */
+  const sending = useRef(false);
+  useEffect(() => {
+    if (expanded || !sending.current) return;
+    sending.current = false;
+    area.current?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true }));
+  }, [expanded, area]);
   // Grow with the text up to --prompt-max-lines, then scroll and offer the modal (useFitTextarea.ts).
   useFitTextarea(area, highlight, setOverflow, [value, area, hasTokens]);
   const fieldMenu=useTextMenu(area,[{id:"editor",label:"Templates and writing help",onSelect:()=>setExpanded(true)}]);
@@ -158,7 +166,7 @@ export function PromptField({
       <Dialog open={expanded && !disabled} title={label} onClose={() => setExpanded(false)}
         footer={<><WritingAids field={modalArea} value={value} busy={writing} put={put}/><Button variant="primary" onClick={() => setExpanded(false)}>Done</Button></>}>
         <div className={writing?"ds-prompt__writing ds-prompt__writing--on":"ds-prompt__writing"} aria-busy={writing||undefined}>
-        <textarea ref={modalArea} disabled={disabled} readOnly={writing} className="ds-prompt__modal" autoFocus value={value} placeholder={placeholder} onContextMenu={modalMenu.open} onChange={(e) => { if (!disabled) onChange(e.target.value); }} aria-label={label} />
+        <textarea ref={modalArea} onKeyDown={event=>{if(event.key==="Enter"&&(event.ctrlKey||event.metaKey)&&!writing){event.preventDefault();sending.current=true;setExpanded(false);}}} disabled={disabled} readOnly={writing} className="ds-prompt__modal" autoFocus value={value} placeholder={placeholder} onContextMenu={modalMenu.open} onChange={(e) => { if (!disabled) onChange(e.target.value); }} aria-label={label} />
         </div>
         {modalMenu.shown}
       </Dialog>
