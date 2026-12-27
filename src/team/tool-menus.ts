@@ -24,8 +24,7 @@ const MENU_MEDIA:Record<string,[string,string]>={
   "Camera angles":["menu-angles","angles"],"Relight":["menu-relight","new-look-before"],
 };
 const TASK_ROW: Record<string,string> = {Create:"create",Change:"change",Upscale:"upscale","Film Studio":"film-studio"};
-/** Tasks a dropdown leaves out because a screen entry does the same more directly: "Turn it around" opens the general
- *  picture tool, the Camera angles entry opens the angles workflow itself. */
+/** Tasks a dropdown leaves out because a screen entry opens the same: "Turn it around" and Camera angles. */
 const COVERED_BY_SCREEN = new Set(["angles"]);
 
 /** Which dropdown a task's screen belongs to, from its address; 3D and the rest stay out. */

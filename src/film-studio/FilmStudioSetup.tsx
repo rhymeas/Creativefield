@@ -42,7 +42,7 @@ export function useFilmStudio(call:Call,workspaceId:string){
 /** The words for each state; the button's word when there is something to press. */
 export function setupWords(status:FilmStudioStatus,canStart:boolean):{title:string;text:string;action?:"Install"|"Try again"|"Start ComfyUI"|"Set up CreativeField"}{
   if(status.state==="unread")return {title:"Film Studio did not open",text:plainProblem(status.reason??"").text,action:"Try again"};
-  if(status.state==="no-comfy")return {title:"Film Studio needs ComfyUI",text:"No ComfyUI on this computer is connected yet. Film Studio opens here once it is.",action:"Set up CreativeField"};
+  if(status.state==="no-comfy")return {title:"Set up CreativeField",text:"Set up CreativeField once, then it makes pictures and videos on this computer. Film Studio opens here afterwards.",action:"Set up CreativeField"};
   if(status.state==="offline")return {title:"ComfyUI is not running",text:canStart?"Film Studio works inside ComfyUI. Start it to go on.":"Film Studio works inside ComfyUI. Start ComfyUI; this page goes on by itself.",...(canStart?{action:"Start ComfyUI" as const}:{})};
   if(!status.canInstall)return {title:"Film Studio is not installed yet",text:"Open CreativeField on the computer that runs ComfyUI and press Install in Film Studio."};
   if(status.reason)return {title:"Film Studio was not installed",text:status.reason,action:"Try again"};

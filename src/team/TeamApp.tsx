@@ -979,10 +979,10 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     <Dialog wide className="cf-models-dialog" open={modelsOverlay.open&&authorized} title="Models" onClose={closeModels}>
       <CapabilityCatalogue embedded plain={navigation.plainCatalogue} install={{call,workspace,workers:localWorkers,onDone:refresh}} manifests={navigation.catalogueManifests} statuses={statuses} checking={checking}
         loadFailed={offline?"CreativeField is not answering.":!catalogueLoaded&&error?.load?error.raw:undefined} onReload={refresh}
-        recheckLabel={workspace.role==="admin"?"Probe workers and recheck":"Refresh status"}
+        recheckLabel="Check again"
         onRecheck={()=>void recheck()} onChoose={id=>{setModelsRequested(false);choose(id);}}
         setup={bare?<SetupEmpty {...me} onConnect={()=>{closeModels();openWorkerSettings();}} then="Then workflows appear here."/>:undefined}
-        library={controls=><ComfyLibraryPanel workspace={workspace} workers={workers} call={call} controls={controls} onWorkerSettings={()=>{closeModels();openWorkerSettings();}}/>}
+        library={hosted?undefined:controls=><ComfyLibraryPanel workspace={workspace} workers={workers} call={call} controls={controls} onWorkerSettings={()=>{closeModels();openWorkerSettings();}}/>}
         onLibrary={()=>{const enhancer=readyManifests.find(m=>m.category==="enhance");if(!enhancer)return;setModelsRequested(false);setVideoMode("create");setCapabilityId(enhancer.id);location.hash="video";}}/>
     </Dialog>
     <ProjectCreateDialog open={creatingProject&&canCreate} onClose={()=>setCreatingProject(false)} onCreate={createProject}/>

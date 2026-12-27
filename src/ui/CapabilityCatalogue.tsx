@@ -31,7 +31,8 @@ export function CapabilityCatalogue({manifests,statuses,checking,onRecheck,reche
   /* A list that neither arrives nor fails still ends in a reason and a way on. */
   const empty=!manifests?.length;
   useEffect(()=>{if(!empty){setLate(false);return;}const timer=setTimeout(()=>setLate(true),CATALOGUE_WAIT_MS);return()=>clearTimeout(timer);},[empty,late]);
-  const workflows=view==="workflows";
+  /* Without a library (the website has no models of its own) there is only this view. */
+  const workflows=view==="workflows"||!library;
   const items=useMemo(()=>filterCatalogue(visibleCapabilities(manifests??[]),query,coverage),[manifests,query,coverage]);
   const available=items.filter(m=>m.coverage.local==="implemented"&&statuses[m.id]?.state==="ready");
   const unavailable=items.filter(m=>!available.includes(m));
