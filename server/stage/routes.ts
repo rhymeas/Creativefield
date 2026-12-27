@@ -1,5 +1,5 @@
 import { createReadStream } from "node:fs";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
@@ -10,6 +10,7 @@ import type { DiskStore } from "../storage";
 import { renderBlocking } from "./render";
 import { SETS, buildScene, setById } from "./sets";
 import { CAMERA_MOVES, STAGE_RATES, STAGE_SECONDS, cameraMove } from "./stage";
+import {removeTree} from "../../scripts/remove-folder.mjs";
 
 const body = z.object({
   projectId: z.uuid(), set: z.string().max(40), move: z.string().max(40),
@@ -68,7 +69,7 @@ export async function blockShotRoutes(app: FastifyInstance, pool: Pool, store: D
         for (const file of saved) await store.remove(workspaceId, file.key).catch(() => undefined);
         throw error;
       } finally {
-        await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+        await removeTree(dir).catch(() => undefined);
       }
     }
   });

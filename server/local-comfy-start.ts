@@ -1,10 +1,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { access } from "node:fs/promises";
 import path from "node:path";
-import { markWorkerStartedByApp } from "./app-shutdown";
+import { markWorkerStartedByApp, noteWorkerLaunch } from "./app-shutdown";
 
 export type LocalComfyStartResult = { state: "launch_requested" | "already_starting" };
-export type LocalComfyStarter = (origin: string) => Promise<LocalComfyStartResult>;
+/** `own`: false when the person's own ComfyUI is started again; it does not become this app's. */
+export type LocalComfyStarter = (origin: string, own?: boolean) => Promise<LocalComfyStartResult>;
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
@@ -34,17 +35,19 @@ export function createLocalComfyStarter(options: {
   now?: () => number;
   launch?: (command: string, args: string[], options: Parameters<typeof spawn>[2]) => ChildProcess;
   env?: NodeJS.ProcessEnv;
-  onStarted?: (origin: string) => void;
+  onStarted?: (origin: string, pid?: number) => void;
+  onLaunch?: (origin: string, has: string[]) => void;
 } = {}): LocalComfyStarter {
   const root = options.root ?? process.cwd();
   const platform = options.platform ?? process.platform;
   const now = options.now ?? Date.now;
   const launch = options.launch ?? spawn;
   const env = options.env ?? process.env;
-  const onStarted = options.onStarted ?? (options.launch ? undefined : (origin: string) => markWorkerStartedByApp(origin, env.COMFYFIELD_HOME));
+  const onStarted = options.onStarted ?? (options.launch ? undefined : (origin: string, pid?: number) => markWorkerStartedByApp(origin, env.COMFYFIELD_HOME, pid));
+  const onLaunch = options.onLaunch ?? (options.launch ? undefined : (origin: string, has: string[]) => noteWorkerLaunch(origin, has, env.COMFYFIELD_HOME));
   const lastLaunch = new Map<string, number>();
 
-  return async origin => {
+  return async (origin, own = true) => {
     const family = managedLocalComfyFamily(origin, env);
     if (!family) throw new Error("The managed starter only supports configured local ComfyUI workers.");
     if (platform !== "win32") throw new Error("Start ComfyUI on this computer, then check the worker again.");
@@ -61,6 +64,7 @@ export function createLocalComfyStarter(options: {
     try {
       await access(script);
       const command = process.env.ComSpec ?? "cmd.exe";
+      if (own) onLaunch?.(origin, [script]);
       await new Promise<void>((resolve, reject) => {
         const child = launch(command, ["/d", "/s", "/c", script.includes(" ")?`"${script}"`:script], {
           cwd: root,
@@ -69,7 +73,7 @@ export function createLocalComfyStarter(options: {
           windowsHide: true,
         });
         child.once("error", reject);
-        child.once("spawn", () => { child.unref(); onStarted?.(origin); resolve(); });
+        child.once("spawn", () => { child.unref(); if (own) onStarted?.(origin, child.pid); resolve(); });
       });
     } catch (error) {
       lastLaunch.delete(family);

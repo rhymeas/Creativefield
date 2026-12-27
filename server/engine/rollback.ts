@@ -22,9 +22,9 @@
 import {existsSync, readFileSync, statSync, writeFileSync} from "node:fs";
 import path from "node:path";
 import {launchInstall, type ComfyInstall} from "../comfy-install";
-import {listAppStartedWorkers, normalizeOrigin} from "../app-shutdown";
-import {logsDir as logsFolder} from "../paths";
-import {stopGracefully, workerProcess} from "../worker-restart";
+import {engineRoot, homeDir, logsDir as logsFolder} from "../paths";
+import {engineFromFolder, hasRecord, lookUp, ownedEngine, type Look} from "../../scripts/engine-owner.mjs";
+import {stopGracefully} from "../worker-restart";
 import {engineArgs, enginePaths, readPointer, removeQuietly} from "./install";
 import {dropBroken, swapped, type Pointer} from "./pointer";
 
@@ -42,7 +42,7 @@ export type RollbackParts = {
   start: (install: ComfyInstall, origin: string) => void;
   /** Waits for the started engine; resolves with a plain reason when it is not healthy, undefined when it is. */
   check: (origin: string, install: ComfyInstall) => Promise<string | undefined>;
-  startedByApp: (origin: string) => boolean;
+  startedByApp: (origin: string) => boolean | Promise<boolean>;
 };
 
 export type RollbackInput = {root: string; origin: string; log: (line: string) => void; onState?: (state: RollbackState) => void};
@@ -92,7 +92,7 @@ export async function switchAfterUpdate({root, origin, log, onState}: RollbackIn
   const now = readPointer(enginePaths(root, "").state), back = swapped(now);
   if (!now.active || !back) return undefined;
   if (!await parts.answers(origin)) return undefined;
-  if (!parts.startedByApp(origin)) { restartNeeded = true; return undefined; }
+  if (!await parts.startedByApp(origin)) { restartNeeded = true; return undefined; }
   return switchEngine({root, origin, log, onState}, parts, {write: now, restore: back, what: "update"});
 }
 
@@ -106,7 +106,7 @@ async function switchEngine({root, origin, log, onState}: RollbackInput, parts: 
   try {
     at({state: "working", step: "stopping"});
     if (await parts.answers(origin)) {
-      if (!parts.startedByApp(origin)) throw new Error("The engine was started outside CreativeField. Close it first, then go back again.");
+      if (!await parts.startedByApp(origin)) throw new Error("The engine was started outside CreativeField. Close it first, then go back again.");
       await parts.stop(origin);
     }
     at({state: "working", step: "switching"});
@@ -181,14 +181,28 @@ async function liveCheck(origin: string, install: ComfyInstall): Promise<string 
   return install.kind === "portable" ? "it did not answer within 3 minutes" : "it did not answer";
 }
 
+/** The process of the engine this app may stop: proven by its record. An engine an earlier version started has none
+ *  and counts only when it runs from our own engine folder. The address alone proves nothing. */
+export async function engineProcess(origin: string, home = homeDir(), folder = engineRoot(), look: Look = lookUp): Promise<number | undefined> {
+  return (hasRecord(home, origin) ? ownedEngine(home, origin, look) : engineFromFolder(origin, folder, look)).catch(() => undefined);
+}
+
+const answers = async (origin: string) => { try { return (await fetch(`${origin}/system_stats`, {signal: AbortSignal.timeout(2000)})).ok; } catch { return false; } };
+
+/** Stops only a proven engine; one that answers and is not proven stays, and the switch says so. */
+export async function stopEngine(origin: string, deps: {find?: (origin: string) => Promise<number | undefined>; stop?: typeof stopGracefully; answers?: (origin: string) => Promise<boolean>} = {}) {
+  const pid = await (deps.find ?? engineProcess)(origin);
+  if (pid) await (deps.stop ?? stopGracefully)(origin, pid);
+  else if (await (deps.answers ?? answers)(origin)) throw new Error("The engine was started outside CreativeField. Close it first, then go back again.");
+}
+
 const LIVE: RollbackParts = {
-  answers: async origin => { try { return (await fetch(`${origin}/system_stats`, {signal: AbortSignal.timeout(2000)})).ok; } catch { return false; } },
+  answers,
   stop: async origin => {
     if (process.platform !== "win32") throw new Error("Stop the engine yourself on this system, then go back again.");
-    const found = await workerProcess(new URL(origin).port || "8188");
-    if (found) await stopGracefully(origin, found.pid);
+    await stopEngine(origin);
   },
   start: launchInstall,
   check: liveCheck,
-  startedByApp: origin => listAppStartedWorkers().includes(normalizeOrigin(origin)),
+  startedByApp: async origin => !!await engineProcess(origin),
 };

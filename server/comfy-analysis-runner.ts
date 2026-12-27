@@ -11,6 +11,7 @@
  * ComfyUI serialises the GPU work itself, so this keeps the GPU busy instead of
  * paying one round-trip of latency per shot.
  */
+import {ownPrompt, removeOwnPrompt} from "./comfy-prompt";
 import type {ApiGraph} from "../src/workflow/build";
 import type {ShotGeometry} from "../src/film-studio/analysis-contract";
 
@@ -247,7 +248,7 @@ export class ComfyAnalysisClient {
       await this.json("/prompt", {
         method: "POST",
         headers: {"content-type": "application/json"},
-        body: JSON.stringify(promptSubmissionBody(graph, this.clientId)),
+        body: JSON.stringify({...ownPrompt(graph, "analysis"), ...promptSubmissionBody(graph, this.clientId)}),
       }),
     );
     if (answer.error !== undefined) throw new Error(answer.error);
@@ -307,19 +308,10 @@ export class ComfyAnalysisClient {
     return promptIds.map((id) => results.get(id)!);
   }
 
-  /** Cancel our pending prompts and interrupt ours if it is the one running. Only ever our own: a bare /interrupt stops
-   *  whatever runs, and a Keep face pass that gave up killed another person's video render that way ( step 7,
-   *  2026-12-06). ComfyUI's /interrupt with a prompt_id stops that prompt only, and only while it runs. */
+  /** Take back our own prompts and no other (comfy-prompt.ts): a bare /interrupt stops whatever runs, and a Keep face
+   *  pass that gave up killed another person's video render that way ( step 7, 2026-12-06). */
   async cancel(promptIds: string[]): Promise<void> {
-    if (!promptIds.length) return;
-    await this.json("/queue", {
-      method: "POST",
-      headers: {"content-type": "application/json"},
-      body: JSON.stringify({delete: promptIds}),
-    }).catch(() => undefined);
-    for (const promptId of promptIds) {
-      await this.json("/interrupt", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({prompt_id: promptId})}).catch(() => undefined);
-    }
+    for (const promptId of promptIds) await removeOwnPrompt(this.origin, promptId, this.fetchImpl);
   }
 
   /** Download one saved file from /view. */

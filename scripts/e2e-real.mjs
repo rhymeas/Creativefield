@@ -4,10 +4,11 @@
 // verifies provenance, asset metadata and the downloaded file.
 
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { measureMotion, motionVerdict } from "./motion-check-lib.mjs";
+import {removeTree} from "./remove-folder.mjs";
 
 const BASE = process.env.COMFYFIELD_URL ?? "http://127.0.0.1:8787";
 const API = `${BASE}/api/v1`;
@@ -150,7 +151,7 @@ async function main() {
     console.log("\ne2e:real OK T2V, I2V and FLF through ComfyField");
   } finally {
     if (project && process.env.COMFYFIELD_E2E_KEEP !== "1") {
-      rmSync(root, { recursive: true, force: true });
+      await removeTree(root);
     } else {
       console.log(`kept ${root}`);
     }

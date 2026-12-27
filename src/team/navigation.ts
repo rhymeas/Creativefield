@@ -257,7 +257,7 @@ function runTargetOption(value:RunTarget,input:NavigationInput){
   if(value==="chatgpt")return {value,label,note:"Your sign-in · subscription quota"};
   if(input.audience==="guest")return {value,label,note:"Sign in with your own Comfy key"};
   if(value==="router")return input.audience==="local"
-    ?{value,label:"Comfy Router · BYOK",note:"Hosted models · your Comfy credits"}
+    ?{value,label:"Comfy Router · your own key",note:"Hosted models · your Comfy credits"}
     :{value,label,note:"Ready · FLUX, Seedance and Kling on your Comfy credits"};
   if(input.audience==="signed-in-guest"&&input.cloud.canSubmit===false)return {value,label,note:"Needs a paid Comfy plan"};
   const connected=input.audience==="signed-in-guest"||input.cloud.worker;
@@ -662,7 +662,7 @@ export function resolveScreen(input:NavigationInput){
       if(videoMode==="keyframes")return {kind:"keyframes",target:target==="local"?"local":"router"};
       if(trim)return {kind:"trim",assetId:detail};
       if(videoMode==="enhance")return finishPacks.length?{kind:"enhance",packs:finishPacks,assetId:detail}
-        :missing("Enhance is not ready here",hosted?"Enhance runs on this computer.":"Set up an upscale or frame interpolation workflow in Models.",hosted?"#make":"#catalogue",hosted?"All tools":"Open Models");
+        :missing("Enhance is not ready here",hosted?"Enhance runs on this computer.":"Models shows what is still missing to make a clip sharper, bigger or smoother.",hosted?"#make":"#catalogue",hosted?"All tools":"Open Models");
       if(editArea)return {kind:"edit-area",assetId:detail,ready:input.requirements.editArea};
       if(makeReal)return {kind:"make-real",manifest:makeReal};
       if(effectAvailable)return {kind:"effects",manifest:effectWorkflow};

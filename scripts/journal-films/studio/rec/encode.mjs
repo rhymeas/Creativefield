@@ -1,8 +1,9 @@
 // Turns a raw recording into what the films read: one picture per 30th of a second, the pointer and the named moments.
 // Usage: node rec/encode.mjs <take>
-import {copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {copyFileSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
+import {removeTree} from "../../../remove-folder.mjs";
 const FPS = 30, MEDIA = process.env.JOURNAL_MEDIA_DIR, name = process.argv[2];
 if (!MEDIA || !name) throw new Error("Usage: JOURNAL_MEDIA_DIR=<folder> node rec/encode.mjs <take>");
 const dir = path.join(MEDIA, "raw", name), take = JSON.parse(readFileSync(path.join(dir, "take.json"), "utf8"));
@@ -17,7 +18,7 @@ for (let i = 0, k = 0, j = 0, down = 0; i < n; i++) {
   cursor.push([Math.round(p[j].x * 10) / 10, Math.round(p[j].y * 10) / 10, down]);
 }
 const out = path.join(MEDIA, "public/takes", name);
-rmSync(out, {recursive: true, force: true});
+await removeTree(out);
 mkdirSync(out, {recursive: true});
 order.forEach((file, i) => copyFileSync(path.join(dir, file), path.join(out, `${i}.jpg`)));
 const events = take.pointer.filter(p => p.event === "down" || p.event === "up").map(p => ({f: at(p.t), e: p.event}));

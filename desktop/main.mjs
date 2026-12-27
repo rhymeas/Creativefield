@@ -18,17 +18,18 @@
    minutes) and only then exits, so a dead child means that gave up, or the child itself died, and its detached
    clean-up may still be stopping the database.
    Forbidden: two children at once; quitting without telling the child. */
-import { app, BrowserWindow, dialog, ipcMain, Menu, powerMonitor, shell, Tray, nativeImage } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, powerMonitor, screen, shell, Tray, nativeImage } from "electron";
 import { fork } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolveAppPaths, previousVersion, settingsBase } from "../scripts/app-paths.mjs";
-import { carryOver, openLog, noteVersion, lastOtherVersion, readShellSettings, writeShellSettings, afterServerExit, returnAddress, closeQuestion, unsavedQuestion, QUIT_LIMIT_MS } from "./shell-lib.mjs";
+import { carryOver, finishCarryOver, carryFailure, openLog, noteVersion, lastOtherVersion, readShellSettings, writeShellSettings, afterServerExit, returnAddress, closeQuestion, unsavedQuestion, QUIT_LIMIT_MS } from "./shell-lib.mjs";
 import { createUpdates } from "./updates.mjs";
-import { startProgress } from "./start-progress.mjs";
+import { closingSteps, startProgress } from "./start-progress.mjs";
 import { guardWindow } from "./page-guard.mjs";
+import { keepOnScreen, placeWindow } from "./window-place.mjs";
 import { untilFree } from "../scripts/start-owner.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -109,8 +110,9 @@ function showSplash(view) {
 const isWebAddress = (url) => url.startsWith("https://") || url.startsWith("http://");
 
 function createWindow() {
+  const place = placeWindow({ workAreas: screen.getAllDisplays().map((display) => display.workArea), primary: screen.getPrimaryDisplay().workArea });
   window = new BrowserWindow({
-    width: 1440, height: 900, minWidth: 1280, minHeight: 720, show: false,
+    ...place.bounds, minWidth: place.minimum.width, minHeight: place.minimum.height, show: false,
     title: "CreativeField", autoHideMenuBar: true,
     // No system frame (design system rule 92). Windows and Linux: a transparent, frameless window; the page
     // rounds its own corners and draws its own buttons (src/ds/desktop.css, WindowControls). macOS windows are
@@ -119,6 +121,7 @@ function createWindow() {
     icon: path.join(here, "tray.png"),
     webPreferences: { preload: path.join(here, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, additionalArguments: customFrame ? ["--cf-frame=custom"] : [] },
   });
+  keepOnScreen(window, screen);
   window.once("ready-to-show", () => window.show());
   for (const event of ["maximize", "unmaximize", "enter-full-screen", "leave-full-screen"]) window.on(event, () => send("cf:window-state", window.isMaximized() || window.isFullScreen()));
   // Links to other sites open in the person's browser. Only the app's own pages (the node editor) open as app
@@ -173,10 +176,16 @@ function followStart() {
     stage: (name) => progress.stage(name),
     waiting: (share) => progress.waiting(share),
     stop: () => clearInterval(beat),
-    ready() {
+    /** `open` loads the app, after the number has run up to 100. */
+    ready(open) {
       clearInterval(beat);
-      send("cf:splash-percent", 100);
+      const steps = closingSteps(progress.percent());
       try { writeFileSync(startTimes(), JSON.stringify(progress.done())); } catch { /* measured again next time */ }
+      const next = () => {
+        send("cf:splash-percent", steps.shift());
+        setTimeout(steps.length ? next : open, steps.length ? 70 : 150);
+      };
+      next();
     },
   };
 }
@@ -212,9 +221,10 @@ function startChild() {
     if (message?.type === "ready" && state === "starting") {
       state = "ready";
       appOrigin = new URL(message.url).origin;
-      start.ready();
-      void window?.loadURL(returnAddress(message.url, lastUrl));
+      const address = returnAddress(message.url, lastUrl), started = child;
       lastUrl = undefined;
+      // Not when it stopped or a quit began in the meantime: that screen stays.
+      start.ready(() => { if (state === "ready" && child === started) void window?.loadURL(address); });
       // Checks only: saves a picture of the window's content a few seconds after the app loaded.
       if (process.env.COMFYFIELD_SHELL_SHOT) setTimeout(() => void window?.webContents.capturePage().then((image) => writeFileSync(process.env.COMFYFIELD_SHELL_SHOT, image.toPNG())), 9000);
     } else if (message?.type === "waiting" && state === "starting") {
@@ -258,7 +268,14 @@ function quit() {
 }
 
 async function offerCarryOver() {
-  if (!base || existsSync(path.join(paths.home, "app.env")) || !existsSync(base)) return;
+  if (!base) return;
+  // A copy cut off at its last step is finished before anything is asked (shell-lib.mjs).
+  try { await finishCarryOver(paths.home); }
+  catch (error) {
+    await dialog.showMessageBox(carryFailure(undefined, error, paths.home));
+    return false;
+  }
+  if (existsSync(path.join(paths.home, "app.env")) || !existsSync(base)) return;
   const earlier = previousVersion(readdirSync(base), app.getVersion());
   if (!earlier) return;
   const { response } = await dialog.showMessageBox({
@@ -268,11 +285,21 @@ async function offerCarryOver() {
   });
   if (response !== 0) return;
   // The earlier version may still be closing (restart after an update): a database must not be copied while it runs.
-  if (!await untilFree(path.join(base, earlier), QUIT_LIMIT_MS)) {
-    await dialog.showMessageBox({ type: "info", title: "CreativeField", message: `CreativeField ${earlier} is still running`, detail: "Close it, then open CreativeField again. Nothing was copied." });
+  // The wait can take 40 s with no window yet: after a second the start screen says what it is for.
+  const notice = setTimeout(() => { createWindow(); showSplash({ view: "waiting", version: earlier }); }, 1000);
+  const free = await untilFree(path.join(base, earlier), QUIT_LIMIT_MS);
+  clearTimeout(notice);
+  if (state === "quitting") return false; // the waiting screen was closed
+  if (!free) {
+    await dialog.showMessageBox({ type: "info", title: "CreativeField", message: `CreativeField ${earlier} is still running in the background`, detail: "It may have no window open. Quit it from its icon near the clock, or restart the computer, then open CreativeField again. Nothing was copied." });
     return false;
   }
-  carryOver(path.join(base, earlier), paths.home);
+  try { await carryOver(path.join(base, earlier), paths.home); }
+  catch (error) {
+    const failure = carryFailure(earlier, error, paths.home);
+    const answer = await dialog.showMessageBox(failure);
+    if (failure.buttons[answer.response] !== "Start fresh") return false;
+  }
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -289,7 +316,8 @@ else {
       readChannel: () => (base ? readShellSettings(base).updateChannel : undefined),
       saveChannel: (channel) => { if (base) writeShellSettings(base, { updateChannel: channel }); },
     });
-    createWindow();
+    // The waiting screen above may be open already; it goes back to the usual start screen.
+    if (window) showSplash({ view: "starting" }); else createWindow();
     powerMonitor.on("shutdown", () => quit()); // macOS and Linux shutting down
     tray = new Tray(nativeImage.createFromPath(path.join(here, "tray.png")));
     tray.setToolTip("CreativeField");

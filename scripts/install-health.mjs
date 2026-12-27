@@ -18,6 +18,7 @@ import { existsSync, lstatSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import {removeTree} from "./remove-folder.mjs";
 
 const self = fileURLToPath(import.meta.url);
 const readJson = (file) => { try { return JSON.parse(readFileSync(file, "utf8")); } catch { return undefined; } };
@@ -128,7 +129,7 @@ export async function ensureUsable(root, { install, log = console.log, run = exi
     log("[start] Fetching the broken parts again...");
     // npm believes its own list; without the list and the broken folders it fetches them again.
     try {
-      for (const { dir, program } of problems) for (const folder of [dir, program]) if (folder) rmSync(folder, { recursive: true, force: true });
+      for (const { dir, program } of problems) for (const folder of [dir, program]) if (folder) await removeTree(folder);
       rmSync(path.join(root, "node_modules", ".package-lock.json"), { force: true });
     } catch { /* a locked file: npm says so, and its second try installs everything again */ }
     await install("update");

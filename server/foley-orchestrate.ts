@@ -1,9 +1,10 @@
-import {mkdir,mkdtemp,rm} from 'node:fs/promises';
+import {mkdir,mkdtemp} from 'node:fs/promises';
 import path from 'node:path';
 import {ffmpegPath,probeMedia,runTool,streamDuration,streamsOfType} from './audio-processing-validation';
 import {withFoleyVideo} from './foley-assemble';
 import {planFoleyWindows} from './foley-timeline';
 import {tmpRoot} from './paths';
+import {removeTree} from "../scripts/remove-folder.mjs";
 
 /** Generate sound once for a selected excerpt and return that excerpt with its sound. */
 export async function withGeneratedFoleyExcerpt<T>(video:string,startSeconds:number,durationSeconds:number,generate:(segment:string,audioDestination:string,signal?:AbortSignal)=>Promise<void>,consume:(video:string)=>Promise<T>,signal?:AbortSignal):Promise<T>{
@@ -28,7 +29,7 @@ export async function withGeneratedFoleyExcerpt<T>(video:string,startSeconds:num
   if(clipDuration<0.7||clipDuration>30)throw new Error('The encoded excerpt must be between 0.7 and 30 seconds.');
   await generate(clip,audio,signal);
   return await withFoleyVideo(clip,[audio],clipDuration,consume,signal);
- }finally{await rm(dir,{recursive:true,force:true});}
+ }finally{await removeTree(dir);}
 }
 
 /** Prepare each source window, ask the caller to generate its audio, then join it.
@@ -48,5 +49,5 @@ export async function withGeneratedFoley<T>(video:string,generate:(segment:strin
    await generate(clip,audio,index,signal);audioFiles.push(audio);
   }
   return await withFoleyVideo(video,audioFiles,duration,consume,signal);
- }finally{await rm(dir,{recursive:true,force:true});}
+ }finally{await removeTree(dir);}
 }

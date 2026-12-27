@@ -1,7 +1,7 @@
 import {execFile,spawn} from "node:child_process";
 import {promisify} from "node:util";
 import {createReadStream} from "node:fs";
-import {mkdtemp,rm,stat} from "node:fs/promises";
+import {mkdtemp, stat} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {createHash} from "node:crypto";
@@ -11,6 +11,7 @@ import {HttpError} from "./auth";
 import type {MaskSequenceSnapshot} from "../src/capabilities/types";
 import {MediaProbeUnavailableError} from "./media";
 import {MaskCoverageBuilder} from "../src/capabilities/mask-coverage";
+import {removeTree} from "../scripts/remove-folder.mjs";
 
 const execute=promisify(execFile);
 export class BackgroundMaskValidationError extends HttpError {
@@ -183,7 +184,7 @@ export async function normalizeMaskPair(sourceFile:string,maskFile:string):Promi
     if(mask.duration<source.duration-0.15)invalid("Mask must cover the full source duration");
     const {width,height}=targetGeometry(source.width,source.height),frames=targetFrames(source.duration);
     const dir=await mkdtemp(join(tmpdir(),"comfyfield-mask-normalize-"));
-    const cleanup=async()=>{await rm(dir,{recursive:true,force:true}).catch(()=>{});};
+    const cleanup=async()=>{await removeTree(dir).catch(()=>{});};
     try{
       const sourcePath=join(dir,"source-16fps.mp4"),maskPath=join(dir,"mask-16fps.mp4");
       await transcodeNormalized(sourceFile,sourcePath,width,height,frames,false);

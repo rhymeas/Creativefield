@@ -1,7 +1,7 @@
 import {execFile} from "node:child_process";
 import {promisify} from "node:util";
 import {createReadStream} from "node:fs";
-import {lstat,mkdir,mkdtemp,realpath,rm} from "node:fs/promises";
+import {lstat, mkdir, mkdtemp, realpath} from "node:fs/promises";
 import path from "node:path";
 import type {Pool,PoolClient} from "pg";
 import {HttpError} from "./auth";
@@ -14,6 +14,7 @@ import type {CleanSourceSnapshot} from "../src/capabilities/types";
 import {findCleanRegion,type CleanRegion} from "./video-content-region";
 import {removeOverlays,type OverlayBox,type OverlayRemoval} from "./video-overlay-mask";
 import {fileSha256AndBytes,inspectNormalizedVideo,type NormalizedVideoFacts,VideoExtensionMediaError,VideoExtensionToolUnavailableError,videoExtensionReadiness} from "./video-extension-media";
+import {removeTree} from "../scripts/remove-folder.mjs";
 
 const execute=promisify(execFile);
 /** One clip re-encode may run for five minutes; the caller's connection ending stops it. */
@@ -155,7 +156,7 @@ async function overlayFree(db:PrepareDb,store:DiskStore,workspaceId:string,cache
     const facts=await inspectNormalizedVideo(input.painted,input.signal);
     // The painted clip replaces the picture frame for frame or it is not used at all.
     if(facts.frameCount!==input.facts.frameCount)throw new Error("overlay inpaint changed the frame count");
-    await rm(cache,{recursive:true,force:true}).catch(()=>{});
+    await removeTree(cache).catch(()=>{});
     return {file:input.painted,facts,state:"removed",...receipt};
   }catch(error){
     if(input.signal.aborted)aborted(input.signal);
@@ -269,7 +270,7 @@ async function prepareVideoAsset(db:PrepareDb,store:DiskStore,workspaceId:string
       }catch(error){await store.remove(workspaceId,saved.key).catch(()=>{});throw error;}
       if(row.id!==assetId)await store.remove(workspaceId,saved.key).catch(()=>{});
       return clean&&region?{...row,cleaned:true}:row;
-    }finally{await rm(dir,{recursive:true,force:true}).catch(()=>{});}
+    }finally{await removeTree(dir).catch(()=>{});}
   });
 }
 

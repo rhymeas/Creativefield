@@ -4,7 +4,7 @@
    The result is a new video asset whose parent is the original; the original stays as it was. */
 import {execFile} from "node:child_process";
 import {createReadStream, existsSync} from "node:fs";
-import {mkdtemp, rm} from "node:fs/promises";
+import {mkdtemp} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {promisify} from "node:util";
@@ -16,6 +16,7 @@ import type {ServerConfig} from "./config";
 import {newId} from "./crypto";
 import type {DiskStore} from "./storage";
 import {comfyFolders, comfyPython} from "./model-install";
+import {removeTree} from "../scripts/remove-folder.mjs";
 
 const run = promisify(execFile);
 const SCRIPT = path.resolve("scripts", "text-preserve.py");
@@ -81,7 +82,7 @@ export async function keepTextRoutes(app: FastifyInstance, pool: Pool, store: Di
         [assetId, workspaceId, runRow.project_id, name, saved.key, saved.sha256, saved.bytes, user.id, video.id, {keepText: {runId, pictureId, boxes, report}}]);
       return {assetId, name, report};
     } finally {
-      await rm(dir, {recursive: true, force: true}).catch(() => {});
+      await removeTree(dir).catch(() => {});
     }
   });
 }

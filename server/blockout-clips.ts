@@ -7,7 +7,7 @@
  */
 import {execFile} from "node:child_process";
 import {createReadStream} from "node:fs";
-import {mkdir, readFile, rm, writeFile} from "node:fs/promises";
+import {mkdir, readFile, writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import {randomUUID} from "node:crypto";
 import {promisify} from "node:util";
@@ -19,6 +19,7 @@ import {newId} from "./crypto";
 import {probeVideo} from "./media";
 import type {DiskStore} from "./storage";
 import {tmpRoot} from "./paths";
+import {removeTree} from "../scripts/remove-folder.mjs";
 
 const execute = promisify(execFile);
 const MAX_FRAMES = 480;
@@ -85,7 +86,7 @@ export async function blockoutClipRoutes(app: FastifyInstance, pool: Pool, store
         frames: input.frames.length,
       };
     } finally {
-      await rm(directory, {recursive: true, force: true}).catch(() => undefined);
+      await removeTree(directory).catch(() => undefined);
     }
   });
 }

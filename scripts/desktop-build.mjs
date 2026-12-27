@@ -5,7 +5,7 @@
 import { spawnSync } from "node:child_process";
 import { readdirSync, statSync } from "node:fs";
 import path from "node:path";
-import { provePackedDatabase, stageWindowsRuntime, trimPages } from "./desktop-trim.mjs";
+import { provePackedDatabase, provePackedLinks, stageWindowsRuntime, trimPages } from "./desktop-trim.mjs";
 import { provePackedMediaTools, stageMediaTools } from "./desktop-media-tools.mjs";
 
 const env = process.env;
@@ -18,9 +18,9 @@ const pages = path.join("release", "app-dist");
 
 if (run("npx", ["tsc", "--noEmit"]) !== 0) process.exit(1);
 if (run("npx", ["vite", "build", "--outDir", pages, "--emptyOutDir"]) !== 0) process.exit(1);
-trimPages(pages);
+await trimPages(pages);
 await stageMediaTools(path.join("release", "media-tools"));
-if (process.platform === "win32") console.log(`[desktop-build] Windows runtime files from ${stageWindowsRuntime(path.join("release", "windows-runtime"))}`);
+if (process.platform === "win32") console.log(`[desktop-build] Windows runtime files from ${await stageWindowsRuntime(path.join("release", "windows-runtime"))}`);
 const megabytes = (dir) => readdirSync(dir, { recursive: true }).reduce((sum, name) => { const s = statSync(path.join(dir, name)); return s.isFile() ? sum + s.size : sum; }, 0) / 2 ** 20;
 const size = megabytes(pages);
 console.log(`[desktop-build] pages: ${Math.round(size)} MB`);
@@ -47,6 +47,7 @@ else if (process.platform === "darwin") {
 if (run("npx", args) !== 0) process.exit(1);
 const packed = process.platform === "win32" ? path.join("release", "desktop", "win-unpacked", "resources", "app")
   : path.join("release", "desktop", "mac-arm64", "CreativeField.app", "Contents", "Resources", "app");
-provePackedDatabase(packed);
+await provePackedDatabase(packed);
 provePackedMediaTools(packed);
 console.log("[desktop-build] The packed database starts.");
+provePackedLinks(path.resolve(packed), path.resolve(process.platform === "win32" ? path.join(packed, "..", "..", "CreativeField.exe") : path.join(packed, "..", "..", "MacOS", "CreativeField")));

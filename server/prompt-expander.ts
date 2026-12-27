@@ -1,3 +1,4 @@
+import { ownJob, ownPrompt } from "./comfy-prompt";
 import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
 import { z } from "zod";
@@ -113,27 +114,30 @@ function textOf(entry: unknown): string | undefined {
   return undefined;
 }
 
-async function expand(origin: string, prompt: string, system: string, timeoutMs = 120000): Promise<{ text: string; seconds: number }> {
+export async function expand(origin: string, prompt: string, system: string, timeoutMs = 120000): Promise<{ text: string; seconds: number }> {
   const started = Date.now();
   const submit = await fetch(`${origin}/prompt`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ prompt: localCaptionGraph(prompt, system), client_id: "comfyfield-prompt-expander" }),
+    body: JSON.stringify(ownPrompt(localCaptionGraph(prompt, system), "prompt-expander")),
   });
   const submitted = await submit.json().catch(() => ({})) as { prompt_id?: string; error?: { message?: string } };
   if (!submit.ok || !submitted.prompt_id) throw new HttpError(502, `The prompt expander worker rejected the request${submitted.error?.message ? `: ${submitted.error.message}` : "."}`);
-  while (Date.now() - started < timeoutMs) {
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    const history = await fetch(`${origin}/history/${encodeURIComponent(submitted.prompt_id)}`);
-    if (!history.ok) continue;
-    const entry = (await history.json() as Record<string, unknown>)[submitted.prompt_id];
-    if (!entry) continue;
-    const text = textOf(entry);
-    if (text) return { text, seconds: Number(((Date.now() - started) / 1000).toFixed(1)) };
-    const status = (entry as { status?: { status_str?: string } }).status;
-    if (status?.status_str === "error") throw new HttpError(502, "The prompt expander could not write a caption.");
-  }
-  throw new HttpError(504, "The prompt expander took too long; try again.");
+  const id = submitted.prompt_id;
+  return ownJob(origin, id, fetch, async (over) => {
+    while (Date.now() - started < timeoutMs) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const history = await fetch(`${origin}/history/${encodeURIComponent(id)}`);
+      if (!history.ok) continue;
+      const entry = (await history.json() as Record<string, unknown>)[id];
+      if (!entry) continue;
+      const text = textOf(entry);
+      if (text) { over(); return { text, seconds: Number(((Date.now() - started) / 1000).toFixed(1)) }; }
+      const status = (entry as { status?: { status_str?: string } }).status;
+      if (status?.status_str === "error") { over(); throw new HttpError(502, "The prompt expander could not write a caption."); }
+    }
+    throw new HttpError(504, "The prompt expander took too long; try again.");
+  });
 }
 
 /** Optional writing must yield to renders, including jobs submitted outside the app. */

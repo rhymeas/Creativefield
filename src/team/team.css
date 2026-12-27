@@ -33,6 +33,18 @@
    area at every window height (rule 41). A panel inside the Make 3D drop wrapper (display:contents) counts
    as the production panel too: without it Video create and Effects pushed Generate under a laptop screen. */
 .cf-production>.ds-panel, .cf-production>.cf-make3d-drop>.ds-panel { flex-shrink:0; position:sticky; top:0; max-height:calc(100dvh - var(--topbar-h) - var(--row-h) * 3.5); }
+/* A short window (1280×720 and below): the words and the main button are both on screen. The model picture gets
+   low and the prompt comes before the start picture, as on a phone held sideways (ds/mobile.css). */
+@media not all and (max-height: 499px) and (pointer: coarse) {
+  @media (min-width: 761px) and (max-height: 860px) {
+    .cf-team .cf-production .ds-modelcard { height:64px; min-height:0; }
+    .cf-team .cf-production .cf-fieldset > .cf-form:has(> .ds-prompt) { order:-1; }
+  }
+  /* Lower still, Create Video drops the picture above its model row, which says the same name. */
+  @media (min-width: 761px) and (max-height: 660px) {
+    .cf-team .cf-production .ds-modelselect > .ds-modelcard { display:none; }
+  }
+}
 .cf-composer-heading { padding:var(--pad-card); }
 .cf-fieldset { border:0; padding:0; margin:0; min-width:0; display:flex; flex-direction:column; gap:var(--gap-stack); }
 .cf-scroll-reserve { display:block; min-height:var(--space-2); flex:none; }

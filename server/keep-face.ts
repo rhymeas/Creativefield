@@ -5,7 +5,7 @@
    3D head turns while every other pixel stays the source's. The result is a normal run beside the original. */
 import {execFile} from "node:child_process";
 import {createReadStream} from "node:fs";
-import {mkdtemp, rm} from "node:fs/promises";
+import {mkdtemp} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {Readable} from "node:stream";
@@ -21,6 +21,7 @@ import {transaction} from "./db";
 import {canonical, enqueuePreparedRun, prepareInvocation} from "./run-submission";
 import {TRACK_STRIDE, fadeWeight, planFaceCrop, planFixesSomething, writeCropClip} from "./face-crop";
 import type {DiskStore} from "./storage";
+import {removeTree} from "../scripts/remove-folder.mjs";
 
 const run = promisify(execFile);
 const ffmpeg = () => process.env.FFMPEG_PATH ?? "ffmpeg";
@@ -266,7 +267,7 @@ export async function queueKeepFace(deps: {pool: Pool; store: DiskStore; catalog
     for (const file of created) await store.remove(workspaceId, file).catch(() => {});
     throw error;
   } finally {
-    await rm(dir, {recursive: true, force: true}).catch(() => {});
+    await removeTree(dir).catch(() => {});
   }
 }
 
@@ -331,7 +332,7 @@ async function queueFarFace(deps: {pool: Pool; store: DiskStore; catalogue: Capa
     for (const file of created) await store.remove(workspaceId, file).catch(() => {});
     throw error;
   } finally {
-    await rm(dir, {recursive: true, force: true}).catch(() => {});
+    await removeTree(dir).catch(() => {});
   }
 }
 

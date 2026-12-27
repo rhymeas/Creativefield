@@ -164,10 +164,22 @@ async function ensureBuild() {
   await run("npm", ["run", "build"]);
 }
 
-await mkdir(homeDir, { recursive: true, mode: 0o700 });
-await chmod(homeDir, 0o700).catch(() => {});
-await mkdir(storageRoot, { recursive: true });
-await ensureDependencies();
-await ensurePostgres();
-await ensureBuild();
-console.log("[setup] Done. Start the app with: npm start");
+try {
+  await mkdir(homeDir, { recursive: true, mode: 0o700 });
+  await chmod(homeDir, 0o700).catch(() => {});
+  await mkdir(storageRoot, { recursive: true });
+  await ensureDependencies();
+  await ensurePostgres();
+  await ensureBuild();
+  console.log("[setup] Done. Start the app with: npm start");
+  // The database library listens for messages, which would keep this process waiting on the start's channel.
+  if (process.connected) process.disconnect();
+} catch (error) {
+  // One sentence, also for the system's own errors (a drive that is gone, a file that may not be read).
+  const reason = error?.code && error.path
+    ? `CreativeField cannot use ${error.path} (${error.code}). Check that the drive is connected and that this account may open it, then start again.`
+    : String(error?.message ?? error);
+  console.error(`[setup] ${reason}`);
+  // start-local.mjs shows this sentence to the person.
+  if (process.send) process.send({ failed: reason }, () => process.exit(1)); else process.exit(1);
+}

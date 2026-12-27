@@ -97,6 +97,17 @@ function run(command, args) {
   });
 }
 
+/** Setup as its own process. When it stops, the sentence it ends with is the one the person reads. */
+export function runSetup(script, env = process.env) {
+  return new Promise((resolve, reject) => {
+    let reason;
+    const child = spawn(process.execPath, [script], { cwd: projectRoot, stdio: ["inherit", "inherit", "inherit", "ipc"], windowsHide: true, env });
+    child.on("message", (message) => { if (typeof message?.failed === "string") reason = message.failed; });
+    child.on("error", reject);
+    child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(reason ?? `Setting up did not finish (${code}). Restart the computer and start again.`))));
+  });
+}
+
 /** ShowWindow 0: a process WMI creates otherwise opens its own visible command window for as long as it lives. */
 export const WATCHDOG_LAUNCH_SCRIPT = "$s=New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ShowWindow=[uint16]0};"
   + "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=$env:CF_WATCHDOG; CurrentDirectory=$env:CF_WATCHDOG_CWD; ProcessStartupInformation=$s} | Out-Null";
@@ -229,7 +240,7 @@ async function main() {
     let left = false;
     const heard = quit;
     quit = lost = () => { left = true; };
-    await run(process.execPath, [path.join(projectRoot, "scripts", "setup-local.mjs")]);
+    await runSetup(path.join(projectRoot, "scripts", "setup-local.mjs"));
     if (left) process.exit(0);
     quit = lost = heard;
   }

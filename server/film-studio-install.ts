@@ -17,7 +17,7 @@ import {filmStudioParts} from "./engine/film-studio-pack";
 import {findH3Worker, forgetH3Worker} from "./h3-editor";
 import {clearH3ProxyAuthCache} from "./h3-proxy";
 import {OFFLINE, REMOVED_WORKER, waitingInstalls, type Turn} from "./install-queue";
-import {beginInstall, installJob, installOrWait, LOOPBACK_HOSTS, settleInstalls, type InstallItem, type InstallJob} from "./model-install";
+import {beginInstall, installJob, installOrWait, onThisComputer, settleInstalls, type InstallItem, type InstallJob} from "./model-install";
 import {pressedAgain} from "./pending-install";
 
 export const FILM_STUDIO = "film-studio";
@@ -31,7 +31,6 @@ export type FilmStudioStatus = {state: "no-comfy" | "offline" | "missing" | "ins
 type Row = {id: string; name: string; origin: string; inventory?: {models?: string[]} | null};
 const LOOPBACK_IPS = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const clean = (origin: string) => origin.replace(/\/+$/, "");
-const onThisComputer = (origin: string) => { try { return LOOPBACK_HOSTS.has(new URL(origin).hostname); } catch { return false; } };
 
 const LIVE = {
   find: findH3Worker, job: installJob as () => InstallJob | undefined, begin: beginInstall,

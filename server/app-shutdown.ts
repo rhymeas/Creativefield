@@ -1,10 +1,10 @@
 /* Clean local shutdown (,): remembers which local ComfyUI workers CreativeField itself started
-   and which were stopped on purpose, so Quit unloads every local worker, cleanly stops only CreativeField-started
-   workers, and keeps WorkerReviver from bringing them right back. */
+   and which were stopped on purpose, so Quit unloads and cleanly stops only CreativeField-started
+   workers, leaves every other ComfyUI alone, and keeps WorkerReviver from bringing them right back. */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Pool } from "pg";
-import { stopGracefully, workerProcess } from "./worker-restart";
+import { lookOnce, noteLaunch, ownedEngine, QUIT_LOOK_MS, recordedOrigins, stopProven, writeDownEngine } from "../scripts/engine-owner.mjs";
 import { supervisedOrigin } from "./worker-supervised";
 import {homeDir} from "./paths";
 
@@ -51,9 +51,19 @@ export function listAppStartedWorkers(homeDir?: string): string[] {
   return readOriginList(startedFile(homeDir));
 }
 
-export function markWorkerStartedByApp(origin: string, homeDir?: string): void {
+/** Before a start: written down at once, so a quit in the first seconds still ends it. `has`: words of its command line. */
+export function noteWorkerLaunch(origin: string, has: string[], homeDir?: string): void {
+  if (!isLoopbackOrigin(origin)) return;
+  markWorkerStartedByApp(origin, homeDir);
+  try { noteLaunch(resolveHomeDir(homeDir), origin, has); } catch { /* the start goes on; the exact record follows */ }
+}
+
+/** `pid`: the process just started. It is written down with its start time and command line; only that proves later
+ *  that an engine is ours (scripts/engine-owner.mjs). */
+export function markWorkerStartedByApp(origin: string, homeDir?: string, pid?: number): void {
   if (!isLoopbackOrigin(origin)) return;
   const target = normalizeOrigin(origin);
+  if (pid) void writeDownEngine(resolveHomeDir(homeDir), target, pid).catch(() => false);
   const started = readOriginList(startedFile(homeDir));
   if (!started.includes(target)) writeOriginList(startedFile(homeDir), [...started, target]);
   const stopped = readOriginList(stoppedFile(homeDir));
@@ -88,8 +98,9 @@ export type ShutdownLocalWorkersOptions = {
   platform?: NodeJS.Platform;
   homeDir?: string;
   request?: typeof fetch;
-  findProcess?: (port: string) => Promise<{ pid: number; commandLine?: string; exe?: string } | undefined>;
-  stopProcess?: (origin: string, pid: number) => Promise<void>;
+  ownedProcess?: (homeDir: string, origin: string) => Promise<number | undefined>;
+  /** False: not shown to be gone; the engine stays written down. */
+  stopProcess?: (origin: string, pid: number) => Promise<boolean | void>;
   isSupervised?: (origin: string) => boolean;
   log?: (line: string) => void;
 };
@@ -99,15 +110,21 @@ export type ShutdownLocalWorkersResult = {
   stopped: string[];
 };
 
-/** Unload every reachable loopback local worker and cleanly stop only the ones CreativeField started itself. */
+/** Unload and cleanly stop the local workers CreativeField started itself; a found or added ComfyUI is left alone. */
 export async function shutdownLocalWorkers(options: ShutdownLocalWorkersOptions = {}): Promise<ShutdownLocalWorkersResult> {
   const env = options.env ?? process.env;
   if (env.LOCAL_SINGLE_USER !== "1") return { unloaded: [], stopped: [] };
   const platform = options.platform ?? process.platform;
   const homeDir = resolveHomeDir(options.homeDir ?? env.COMFYFIELD_HOME);
   const request = options.request ?? fetch;
-  const findProcess = options.findProcess ?? workerProcess;
-  const stopProcess = options.stopProcess ?? ((origin: string, pid: number) => stopGracefully(origin, pid));
+  /* One question to the system for all engines. */
+  const look = lookOnce({ timeout: QUIT_LOOK_MS });
+  const ownedProcess = options.ownedProcess ?? ((home: string, origin: string) => ownedEngine(home, origin, look));
+  const stopProcess = options.stopProcess ?? (async (origin: string, pid: number) => {
+    const proven = (await look(new URL(origin).port || "80")).processes.get(pid);
+    await request(`${origin}/free`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ unload_models: true, free_memory: true }), signal: AbortSignal.timeout(2_000) }).catch(() => undefined);
+    return !proven || stopProven(proven);
+  });
   const isSupervised = options.isSupervised ?? ((origin: string) => supervisedOrigin(origin));
   const log = options.log ?? console.log;
 
@@ -125,16 +142,17 @@ export async function shutdownLocalWorkers(options: ShutdownLocalWorkersOptions 
       /* Database may already be closing or unreachable; still stop workers we launched. */
     }
   }
-  const appStarted = new Set(listAppStartedWorkers(homeDir));
-  for (const origin of appStarted) {
-    if (!targets.has(origin)) targets.set(origin, { origin, apiPrefix: "" });
+  const port = (origin: string) => new URL(origin).port || "80";
+  for (const origin of [...listAppStartedWorkers(homeDir), ...recordedOrigins(homeDir)]) {
+    if (![...targets.keys()].some(known => port(known) === port(origin))) targets.set(origin, { origin, apiPrefix: "" });
   }
 
   const unloaded: string[] = [];
   const stopped: string[] = [];
 
   await Promise.allSettled([...targets.entries()].map(async ([norm, target]) => {
-    const startedByApp = appStarted.has(norm);
+    const pid = await ownedProcess(homeDir, target.origin).catch(() => undefined);
+    if (!pid) return;
     const unload = async () => {
       try {
         const res = await request(`${target.origin}${target.apiPrefix}/free`, {
@@ -149,17 +167,12 @@ export async function shutdownLocalWorkers(options: ShutdownLocalWorkersOptions 
       }
     };
 
-    if (startedByApp && platform === "win32" && !isSupervised(target.origin)) {
-      const port = new URL(target.origin).port || "80";
-      const found = await findProcess(port).catch(() => undefined);
-      if (found?.pid) {
-        await stopProcess(target.origin, found.pid).catch(() => undefined);
+    if (platform === "win32" && !isSupervised(target.origin)) {
+      if (await stopProcess(target.origin, pid).then(done => done !== false, () => false)) {
         stopped.push(norm);
         log(`[quit] Stopped local worker ${norm}`);
-      } else {
-        await unload();
-      }
-      markWorkerStoppedOnPurpose(norm, homeDir);
+        markWorkerStoppedOnPurpose(norm, homeDir);
+      } else log(`[quit] Could not stop local worker ${norm}; it stays written down`);
       return;
     }
 

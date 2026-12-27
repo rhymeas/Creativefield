@@ -17,12 +17,13 @@
 import {execFile} from "node:child_process";
 import {createHash} from "node:crypto";
 import {existsSync, lstatSync, readdirSync, readFileSync} from "node:fs";
-import {cp, mkdir, rename, rm, writeFile} from "node:fs/promises";
+import {cp, mkdir, rename, writeFile} from "node:fs/promises";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {promisify} from "node:util";
 import {loadEngineManifest, type EngineManifest} from "./manifest";
 import {engineRoot, homePath} from "../paths";
+import {removeTree} from "../../scripts/remove-folder.mjs";
 
 export type OwnPack = EngineManifest["ownNodes"][number];
 export type PlaceResult = "placed" | "current" | "kept";
@@ -92,7 +93,7 @@ export function readStamp(target: string): Stamp | undefined {
 export const isLink = (target: string) => { try { return lstatSync(target).isSymbolicLink(); } catch { return false; } };
 
 /** Deletes a folder, retrying while Windows (virus scanner, a running ComfyUI's cache) holds a file in it. */
-export async function removeFolder(folder: string) { await rm(folder, {recursive: true, force: true, maxRetries: 10, retryDelay: 500}); }
+export async function removeFolder(folder: string) { await removeTree(folder, {maxRetries: 10, retryDelay: 500}); }
 
 async function renameWhenFree(from: string, to: string) {
   for (let attempt = 0; ; attempt++) {

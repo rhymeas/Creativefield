@@ -19,7 +19,7 @@
 import {execFile} from "node:child_process";
 import {createHash} from "node:crypto";
 import {existsSync, readdirSync, readFileSync} from "node:fs";
-import {mkdtemp, rename, rm, writeFile} from "node:fs/promises";
+import {mkdtemp, rename, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {promisify} from "node:util";
@@ -27,6 +27,7 @@ import {UTF8_PYTHON} from "../comfy-install";
 import {fetchRepoAt} from "./install";
 import {loadEngineManifest, type EngineManifest} from "./manifest";
 import {appRoot, installRequirements, isLink, noteRequirementsInstalled, placeOwnPack, readStamp, removeFolder, requirementsText, SKIP, STAMP_FILE, swapFolder, textHash, type PlaceResult, type Stamp, type SyncTarget} from "./own-packs";
+import {removeTree} from "../../scripts/remove-folder.mjs";
 
 const run = promisify(execFile);
 export type FilmStudioParts = NonNullable<EngineManifest["filmStudio"]>;
@@ -128,7 +129,7 @@ async function placeRepo(repo: Repo, customNodes: string, sha256: string, option
   } catch (error) {
     await removeFolder(fresh).catch(() => undefined);
     throw error;
-  } finally { await rm(downloads, {recursive: true, force: true}).catch(() => undefined); }
+  } finally { await removeTree(downloads).catch(() => undefined); }
   log(`${repo.name}: ${stamp ? "updated" : "placed"}`);
   return {result: "placed", requirements: requirements && !install ? path.join(target, "requirements.txt") : undefined};
 }

@@ -10,9 +10,11 @@ import {z} from "zod";
 import {HttpError, member} from "../auth";
 import {rememberedInstalls, rememberInstall, type ComfyInstall} from "../comfy-install";
 import type {ServerConfig} from "../config";
-import {enginePlace, engineRoot, extraModelRoot, logsDir, modelRoot, modelRootForced, storeEnginePlace, type EnginePlace} from "../paths";
+import {carryStorage, enginePlace, engineRoot, extraModelRoot, localFolder, logsDir, modelRoot, modelRootForced, storeEnginePlace, type EnginePlace} from "../paths";
 import {forgetQueue, readQueue, writeQueue} from "./setup-queue";
-import {comfyFolders, comfyPython, installJob, sources} from "../model-install";
+import {comfyFolders, comfyPython, installJob, onThisComputer, sources} from "../model-install";
+import {engineFolderOn} from "./engine-folder";
+import {removeHalfMade} from "./half-made";
 import {installStatus} from "../../src/team/install-words";
 import {byRoom, bytesIn, driveOf, fitsOn, pickTier, scanHardwareCached, type Drive} from "./hardware";
 import {engineArgs, enginePaths, failure, installEngine, readPointer, removeQuietly, runtimePython, torchTarget, type EngineState, type EngineStep} from "./install";
@@ -248,7 +250,7 @@ const installBody = z.object({
 });
 
 /** The parts that touch the computer, swappable in tests. */
-export const engineParts = {install: installEngine, hardware: scanHardwareCached,
+export const engineParts = {install: installEngine, hardware: scanHardwareCached, folder: engineFolderOn,
   answers: async (origin: string) => { try { return (await fetch(`${origin}/system_stats`, {signal: AbortSignal.timeout(2000)})).ok; } catch { return false; } },
   /* Swappable in tests; unset, ours() below. */
   ours: undefined as ((origin: string) => Promise<boolean>) | undefined};
@@ -277,13 +279,16 @@ export async function ownEngineOrigin() {
  *  ComfyUI, that drive has no room, or it is slow for programs while a fast one has room (the engine is many small
  *  files; the chosen drive still takes the models). It also takes another port when a ComfyUI already answers on the usual one.
  *  A setup that was `begun` stays where it is, and what it already has there is room it does not need again. */
-async function placeEngine(deps: Deps, workspaceId: string, choice: Choice, drives: Drive[], begun: boolean) {
+async function placeEngine(deps: Deps, workspaceId: string, choice: Choice, drives: Drive[], begun: boolean, log: (line: string) => void) {
+  const before = engineRoot(), kept = enginePlace().engineRoot;
   const place: EnginePlace = {...enginePlace()};
   if (choice.reuse) {
     const worker = (await deps.pool.query("SELECT origin FROM workers WHERE workspace_id=$1 AND id=$2 AND kind<>'cloud'", [workspaceId, choice.reuse])).rows[0];
-    const folders = worker && await comfyFolders(worker.origin).catch(() => undefined);
+    const folders = worker && onThisComputer(worker.origin) ? await comfyFolders(worker.origin).catch(() => undefined) : undefined;
     const keys = ["checkpoints", "diffusion_models", "text_encoders", "vae", "loras", "clip_vision", "controlnet", "upscale_models", "latent_upscale_models", "model_patches"];
-    if (folders) place.reads = Object.fromEntries(keys.map(key => [key, folders.all(key)] as const).filter(([, list]) => list.length));
+    /* Also a mapped or USB drive the scan does not list: it is read, never written. */
+    const here = (key: string) => folders!.all(key).filter(folder => localFolder(folder) && existsSync(path.parse(folder).root));
+    if (folders) place.reads = Object.fromEntries(keys.map(key => [key, here(key)] as const).filter(([, list]) => list.length));
   }
   const usual = driveOf(engineRoot(), drives), wanted = drives.find(drive => drive.path.toLowerCase() === choice.drive?.toLowerCase());
   const full = !begun && !!usual && !fitsOn(usual, ENGINE_BYTES);
@@ -291,8 +296,13 @@ async function placeEngine(deps: Deps, workspaceId: string, choice: Choice, driv
   const target = !begun && (choice.reuse || full || usual?.slow && fast) ? fast ?? wanted ?? [...drives].sort(byRoom)[0] : undefined;
   if (target && target.path !== usual?.path) place.engineRoot = path.join(target.path, "CreativeField", "engine");
   const at = target ?? usual;
-  const missing = Math.max(0, ENGINE_BYTES - await bytesIn(place.engineRoot ?? engineRoot()));
-  if (at && !fitsOn(at, missing)) throw new HttpError(409, `Setting up needs about 15 GB free on drive ${at.path.replace(/[\\/:]+$/, "")}. Free some space there, then try again.`);
+  const requireRoom = (bytes: number) => {
+    if (at && !fitsOn(at, Math.max(0, bytes))) throw new HttpError(409, `Setting up needs about 15 GB free on drive ${at.path.replace(/[\\/:]+$/, "")}. Free some space there, then try again.`);
+  };
+  const there = await bytesIn(place.engineRoot ?? engineRoot());
+  requireRoom(ENGINE_BYTES - there);
+  const wantedRoot = place.engineRoot;
+  if (place.engineRoot) place.engineRoot = await engineParts.folder(path.dirname(path.dirname(place.engineRoot)), place.engineRoot);
   if (!place.port && await engineParts.answers(ENGINE_ORIGIN)) {
     let port = Number(new URL(ENGINE_ORIGIN).port) + 1;
     while (port < 8250 && await engineParts.answers(`http://127.0.0.1:${port}`)) port++;
@@ -300,6 +310,18 @@ async function placeEngine(deps: Deps, workspaceId: string, choice: Choice, driv
   }
   storeEnginePlace(place);
   slowDrive = !!at?.slow;
+  if (engineRoot() !== before) carryStorage(before);
+  /* The folder an earlier setup began in was not only ours: the new one starts empty. */
+  if (wantedRoot && place.engineRoot !== wantedRoot) {
+    let freed = 0;
+    if (kept === wantedRoot && existsSync(kept)) {
+      const uses = [modelRoot(), extraModelRoot(), ...Object.values(enginePlace().reads ?? {}).flat()].filter((folder): folder is string => !!folder);
+      const stays = await removeHalfMade(kept, uses);
+      if (!stays) freed = there;
+      log(stays ? `== the unfinished engine in ${kept} is no longer used. It was not removed: ${stays}.` : `== the unfinished engine in ${kept} is no longer used and was removed.`);
+    }
+    requireRoom(ENGINE_BYTES - await bytesIn(place.engineRoot!) - freed);
+  }
 }
 
 /** The drive ("Q:") of a kept folder that is not connected any more. */
@@ -333,7 +355,9 @@ export async function startEngineSetup(deps: Deps, workspaceId: string, choice: 
     /* The engine's kept drive is gone and the person pressed with another place on the screen: it starts over there. */
     const moved = !updating && !!choice.drive && !!goneDrive(enginePlace().engineRoot);
     if (moved) storeEnginePlace({...enginePlace(), engineRoot: undefined});
-    if (!updating) await placeEngine(deps, workspaceId, choice, hardware.drives, !moved && !!earlier?.engine);
+    const logFile = path.join(logsDir(), "engine-install.log");
+    const log = (line: string) => { try { mkdirSync(logsDir(), {recursive: true}); appendFileSync(logFile, `${line}\n`); } catch { /* logging never stops the install */ } };
+    if (!updating) await placeEngine(deps, workspaceId, choice, hardware.drives, !moved && !!earlier?.engine, log);
     requireDrives(canChoose, engineRoot());
     /* The drive counts only while it can still be picked (no engine yet). Files that are there never move. */
     if (choice.drive && !updating && !modelRootForced()) {
@@ -345,9 +369,6 @@ export async function startEngineSetup(deps: Deps, workspaceId: string, choice: 
     const queue = {workerId: "", packs: choice.packs ?? chosenStarterPacks(), ...(drive ? {drive} : {}), starts, engine: {workspaceId}};
     if (!updating) writeQueue(queue);
     const manifest = cachedEngineManifest(), root = engineRoot();
-    mkdirSync(logsDir(), {recursive: true});
-    const logFile = path.join(logsDir(), "engine-install.log");
-    const log = (line: string) => { try { appendFileSync(logFile, `${line}\n`); } catch { /* logging never stops the install */ } };
     log(`== engine ${manifest.engine} for ${target}, ${new Date().toISOString()}`);
     let step: EngineStep = "uv";
     state = {state: "installing", step, detail: "Starting", engine: manifest.engine, startedAt: Date.now()};

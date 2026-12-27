@@ -1,7 +1,7 @@
 import {createHash} from "node:crypto";
 import {execFile} from "node:child_process";
 import {promisify} from "node:util";
-import {mkdtemp,rm} from "node:fs/promises";
+import {mkdtemp} from "node:fs/promises";
 import {createReadStream} from "node:fs";
 import path from "node:path";
 import type {FastifyInstance} from "fastify";
@@ -13,6 +13,7 @@ import type {DiskStore} from "./storage";
 import {admitAlignedMask} from "./aligned-mask-admission";
 import {fileSha256,inspectMaskCoverage,validateMaskPair,withMaskInspection} from "./masked-media";
 import {MAX_MASK_PATCHES,validMaskPatch,type MaskPatch} from "../src/team/video-mask/correction";
+import {removeTree} from "../scripts/remove-folder.mjs";
 
 const execute=promisify(execFile),columns="id,project_id,name,media_type,content_type,sha256,bytes,parent_id,created_at,metadata";
 export const maskCorrectionBody=z.object({requestId:z.uuid(),expectedSha256:z.string().regex(/^[a-f0-9]{64}$/),patches:z.array(z.object({start:z.number().int().min(0).max(80),end:z.number().int().min(0).max(80),x:z.number().int().min(0).max(4096),y:z.number().int().min(0).max(4096),width:z.number().int().min(1).max(4096),height:z.number().int().min(1).max(4096),mode:z.enum(["add","subtract"])}).strict()).min(1).max(MAX_MASK_PATCHES)}).strict();
@@ -44,7 +45,7 @@ export async function maskCorrectionRoutes(app:FastifyInstance,pool:Pool,store:D
         const metadata={maskSequence:{...sequence,sourceSha256:source.sha256},maskCoverage:coverage,maskCorrection:{version:1,requestHash,sourceMaskId:mask.id,sourceMaskSha256:mask.sha256,sourceAssetId:source.id,sourceSha256:source.sha256,reviewedBy:user.id,reviewedAt:new Date().toISOString(),patches:body.patches},...(admitted.normalization?{maskNormalization:{...admitted.normalization,normalizedMaskAssetId:body.requestId,normalizedMaskSha256:saved.sha256}}:{})};
         inserting=true;
         return (await client.query(`INSERT INTO assets(id,workspace_id,project_id,name,media_type,content_type,storage_key,sha256,bytes,created_by,parent_id,metadata) VALUES($1,$2,$3,$4,'mask','video/mp4',$5,$6,$7,$8,$9,$10) RETURNING ${columns}`,[body.requestId,workspaceId,mask.project_id,`${String(mask.name).slice(0,210)} (corrected)`,saved.key,saved.sha256,saved.bytes,user.id,source.id,JSON.stringify(metadata)])).rows[0];
-      }catch(error){if(saved&&!inserting)await store.remove(workspaceId,saved.key).catch(()=>{});throw error;}finally{await rm(dir,{recursive:true,force:true});}
+      }catch(error){if(saved&&!inserting)await store.remove(workspaceId,saved.key).catch(()=>{});throw error;}finally{await removeTree(dir);}
     });
   });
 }

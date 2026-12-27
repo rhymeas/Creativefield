@@ -19,7 +19,7 @@ import {createHash} from "node:crypto";
 import {createWriteStream, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, statfsSync} from "node:fs";
 import net from "node:net";
 import path from "node:path";
-import {rm} from "node:fs/promises";
+
 import {UTF8_PYTHON} from "../comfy-install";
 import {watchWritten} from "./process-bytes";
 import {lifeOf, untilAnswers} from "./alive";
@@ -28,8 +28,10 @@ import type {EngineManifest, TorchTarget} from "./manifest";
 import {ensureFilmStudio} from "./film-studio-pack";
 import {isLink, placeOwnPacks} from "./own-packs";
 import {modelRoot as sharedModels} from "../paths";
+import {onlyOurs} from "../../scripts/plain-path.mjs";
 import {extraModelArgs, writeExtraModels} from "./extra-models";
 import {afterInstall, staleRuntimes, type Pointer} from "./pointer";
+import {removeTree} from "../../scripts/remove-folder.mjs";
 
 export type EngineStep = "uv" | "python" | "source" | "packages" | "check";
 export const STEPS: EngineStep[] = ["uv", "python", "source", "packages", "check"];
@@ -278,7 +280,7 @@ async function renameWhenFree(from: string, to: string) {
 
 /** Deletes a folder, retrying while Windows still holds a file in it; never throws (a leftover is retried next install). */
 export async function removeQuietly(folder: string, log: (line: string) => void) {
-  try { await rm(folder, {recursive: true, force: true, maxRetries: 10, retryDelay: 1000}); }
+  try { await removeTree(folder, {maxRetries: 10, retryDelay: 1000}); }
   catch (error) { log(`could not remove ${folder} yet: ${(error as Error).message}`); }
 }
 
@@ -347,18 +349,32 @@ async function download(url: string, file: string, signal: AbortSignal, sha256?:
 
 export const GITHUB_REPO = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/;
 
+const fileHash = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
+
+/** Whether archives kept in `downloads` may be used again: nobody else can write there. Asked once, when first needed;
+ *  never true on a drive without rights. */
+export function keepsArchives(root: string, downloads: string) {
+  let ours: boolean | undefined;
+  return () => ours ??= process.platform === "win32" && onlyOurs([root, downloads]);
+}
+
 async function downloadRepoArchive(
   repo: string,
   commit: string,
   downloads: string,
   signal: AbortSignal,
   onBytes?: (done: number, total: number) => void,
+  keeps: () => boolean = () => false,
 ): Promise<string> {
   if (!GITHUB_REPO.test(repo) || !/^[0-9a-f]{40}$/.test(commit)) throw new StepError("Only a GitHub repository at a full commit can be fetched.");
   const archive = path.join(downloads, `${path.basename(repo)}-${commit}.tar.gz`);
-  if (!existsSync(archive)) {
-    await download(`${repo.replace("https://github.com/", "https://codeload.github.com/")}/tar.gz/${commit}`, archive, signal, undefined, onBytes);
-  }
+  /* GitHub's archives have no pinned checksum. What arrived over HTTPS is written down beside it and counts while the
+     folder is only ours (`keeps`); anywhere else it is fetched again. */
+  const record = `${archive}.sha256`;
+  if (existsSync(archive) && existsSync(record) && readFileSync(record, "utf8") === fileHash(archive) && keeps()) return archive;
+  rmSync(record, {force: true});
+  await download(`${repo.replace("https://github.com/", "https://codeload.github.com/")}/tar.gz/${commit}`, archive, signal, undefined, onBytes);
+  writeFileSync(record, fileHash(archive));
   return archive;
 }
 
@@ -366,6 +382,29 @@ export async function unpackRepoArchive(archive: string, into: string, signal: A
   mkdirSync(into, {recursive: true});
   const at = besideArchive(archive, into);
   await watched(TAR, ["-xmzf", at.file, "-C", at.into, "--strip-components=1"], {cwd: at.cwd, signal, log});
+}
+
+/** uv from a download that matches the pinned checksum, also when a uv is there already: a program or an archive
+ *  that is merely lying in the folder is never run. */
+export async function ensureUv({paths, manifest, target, downloads, signal, log, onBytes}: {paths: Pick<ReturnType<typeof enginePaths>, "uv">; manifest: Pick<EngineManifest, "uv" | "uvSha256">;
+  target: TorchTarget; downloads: string; signal: AbortSignal; log: (line: string) => void; onBytes?: (done: number, total: number) => void}) {
+  const archive = path.join(downloads, UV_ASSET[target]), sha256 = manifest.uvSha256[target];
+  if (!existsSync(archive) || fileHash(archive) !== sha256)
+    await download(`https://github.com/astral-sh/uv/releases/download/${manifest.uv}/${UV_ASSET[target]}`, archive, signal, sha256, onBytes);
+  const unpack = path.join(downloads, "uv");
+  await removeTree(unpack); mkdirSync(unpack, {recursive: true});
+  const beside = besideArchive(archive, unpack);
+  await watched(TAR, ["-xmf", beside.file, "-C", beside.into], {cwd: beside.cwd, signal, log});
+  const binary = readdirSync(unpack, {recursive: true}).map(String).find(name => path.basename(name) === path.basename(paths.uv));
+  if (!binary) throw new StepError("The installer download did not contain uv.");
+  const fresh = path.join(unpack, binary);
+  /* The same program stays (it may be running); any other is replaced. */
+  if (!existsSync(paths.uv) || !readFileSync(paths.uv).equals(readFileSync(fresh))) {
+    mkdirSync(path.dirname(paths.uv), {recursive: true});
+    rmSync(paths.uv, {force: true});
+    renameSync(fresh, paths.uv);
+  }
+  await removeTree(unpack);
 }
 
 async function runWithConcurrency<T>(items: T[], limit: number, signal: AbortSignal, worker: (item: T, index: number, localSignal: AbortSignal) => Promise<void>): Promise<void> {
@@ -396,8 +435,8 @@ async function runWithConcurrency<T>(items: T[], limit: number, signal: AbortSig
 }
 
 /** A GitHub repository at one commit, unpacked into `into`, without git (the engine and setup files use it). */
-export async function fetchRepoAt(repo: string, commit: string, into: string, downloads: string, signal: AbortSignal, log: (line: string) => void = () => undefined) {
-  const archive = await downloadRepoArchive(repo, commit, downloads, signal);
+export async function fetchRepoAt(repo: string, commit: string, into: string, downloads: string, signal: AbortSignal, log: (line: string) => void = () => undefined, keeps?: () => boolean) {
+  const archive = await downloadRepoArchive(repo, commit, downloads, signal, undefined, keeps);
   await unpackRepoArchive(archive, into, signal, log);
 }
 
@@ -446,37 +485,19 @@ export async function installEngine({root, modelRoot, manifest, target, signal, 
   await removeQuietly(paths.partial, log);
 
   at("uv");
-  if (!existsSync(paths.uv)) {
-    const archive = path.join(downloads, UV_ASSET[target]);
-    const uvStartedAt = Date.now();
-    let lastUvEmit = 0;
-    await download(
-      `https://github.com/astral-sh/uv/releases/download/${manifest.uv}/${UV_ASSET[target]}`,
-      archive,
-      signal,
-      manifest.uvSha256[target],
-      (done, total) => {
-        const now = Date.now();
-        if (now - lastUvEmit < 500 && (total <= 0 || done < total)) return;
-        lastUvEmit = now;
-        const etaSeconds = computeEtaSeconds(done, total, now - uvStartedAt);
-        at("uv", stepText("uv"), {
-          bytesDone: done,
-          ...(total > 0 ? {bytesTotal: total} : {}),
-          ...(etaSeconds !== undefined ? {etaSeconds} : {}),
-        });
-      },
-    );
-    const unpack = path.join(downloads, "uv");
-    rmSync(unpack, {recursive: true, force: true}); mkdirSync(unpack, {recursive: true});
-    const beside = besideArchive(archive, unpack);
-    await watched(TAR, ["-xmf", beside.file, "-C", beside.into], {cwd: beside.cwd, signal, log});
-    const binary = readdirSync(unpack, {recursive: true}).map(String).find(name => path.basename(name) === path.basename(paths.uv));
-    if (!binary) throw new StepError("The installer download did not contain uv.");
-    mkdirSync(path.dirname(paths.uv), {recursive: true});
-    renameSync(path.join(unpack, binary), paths.uv);
-    rmSync(unpack, {recursive: true, force: true});
-  }
+  const uvStartedAt = Date.now();
+  let lastUvEmit = 0;
+  await ensureUv({paths, manifest, target, downloads, signal, log, onBytes: (done, total) => {
+    const now = Date.now();
+    if (now - lastUvEmit < 500 && (total <= 0 || done < total)) return;
+    lastUvEmit = now;
+    const etaSeconds = computeEtaSeconds(done, total, now - uvStartedAt);
+    at("uv", stepText("uv"), {
+      bytesDone: done,
+      ...(total > 0 ? {bytesTotal: total} : {}),
+      ...(etaSeconds !== undefined ? {etaSeconds} : {}),
+    });
+  }});
 
   at("python");
   /* Only inside the engine folder: no python.exe in the user's bin folder, no Windows registry entry (uv 0.8+ does both by default). */
@@ -515,12 +536,13 @@ export async function installEngine({root, modelRoot, manifest, target, signal, 
       ...(etaSeconds !== undefined ? {etaSeconds} : {}),
     });
   };
+  const keeps = keepsArchives(root, downloads);
   try {
     await runWithConcurrency(reposToFetch, 4, signal, async (item, index, localSignal) => {
       archives[index] = await downloadRepoArchive(item.repo, item.commit, downloads, localSignal, (done, total) => {
         sourceBytes.set(index, {done, total});
         emitSourceBytes();
-      });
+      }, keeps);
       downloadedCount += 1;
       emitSourceBytes(true);
     });
@@ -551,7 +573,7 @@ export async function installEngine({root, modelRoot, manifest, target, signal, 
   const models = path.join(comfy, "models");
   for (const folder of readdirSync(models)) if (statSync(path.join(models, folder)).isDirectory()) mkdirSync(path.join(modelRoot, folder), {recursive: true});
   writeExtraModels(root, modelRoot, readdirSync(models).filter(folder => statSync(path.join(models, folder)).isDirectory()));
-  rmSync(models, {recursive: true, force: true});
+  await removeTree(models);
   linkModels(modelRoot, models, log);
   for (const folder of ["input", "output", "user"]) mkdirSync(path.join(paths.data, folder), {recursive: true});
 
@@ -597,11 +619,17 @@ export async function installEngine({root, modelRoot, manifest, target, signal, 
   await renameWhenFree(paths.partial, paths.runtime);
   const next = afterInstall(readPointer(paths.state), manifest.engine);
   writeFileSync(paths.state, JSON.stringify(next, null, 2));
-  for (const name of staleRuntimes(readdirSync(path.join(root, "runtimes")), next)) rmSync(path.join(root, "runtimes", name), {recursive: true, force: true});
-  rmSync(downloads, {recursive: true, force: true});
+  // From here on the update is done: a file still held open somewhere is left for the next clean-up.
+  await removeStaleRuntimes(root, next, log);
+  await removeQuietly(downloads, log);
   /* Without file links (exFAT) every package lies twice, in uv's cache and in the runtime: the cache goes. */
   if (!canLink(root)) await removeQuietly(paths.cache, log);
   return paths.runtime;
+}
+
+/** Removes every runtime but the active and the previous one. Each holds a link to the person's models folder. */
+export async function removeStaleRuntimes(root: string, pointer: Pointer, log: (line: string) => void = console.log) {
+  for (const name of staleRuntimes(readdirSync(path.join(root, "runtimes")), pointer)) await removeQuietly(path.join(root, "runtimes", name), log);
 }
 
 /** Starts the new ComfyUI once on a free port: ready when it lists its nodes, failed when a pack did not load. */

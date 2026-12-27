@@ -16,24 +16,49 @@ const system = (...parts) => path.join(process.env.SystemRoot || onSystemDrive("
 let account;
 const mySid = () => (account ??= /S-1-[\d-]+/.exec(execFileSync(system("whoami.exe"), ["/user", "/fo", "csv", "/nh"], { encoding: "utf8", windowsHide: true }))[0]);
 
-/** Owned by this account (or administrators, as an elevated start creates it), and nobody but it, the system and
- *  administrators has any right: both for the folder and the one around it. */
-const checked = new Set();
-function isPrivate(folder) {
-  if (checked.has(folder)) return true;
+const icacls = (...args) => execFileSync(system("icacls.exe"), args, { stdio: "ignore", windowsHide: true });
+
+/** Takes every other account's rights away: this one, the system and administrators keep them, also for what is made
+ *  inside afterwards. */
+export function closeToOthers(folder) {
+  icacls(folder, "/inheritance:r", "/grant:r", `*${mySid()}:(OI)(CI)F`, "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F");
+}
+
+/** Owner and rights of real folders (no links), one "owner <sid>" or "rule <sid>" line each; undefined when they cannot
+ *  be read, or one is a link or no folder. */
+function access(folders) {
   const script = "$ErrorActionPreference='Stop';$t=[Security.Principal.SecurityIdentifier];foreach($p in $env:CF_FOLDERS -split '\\|'){$a=[IO.Directory]::GetAccessControl($p);"
     + "'owner '+$a.GetOwner($t).Value;$a.GetAccessRules($true,$true,$t)|ForEach-Object{'rule '+$_.IdentityReference.Value}}";
   try {
-    const folders = [folder, path.dirname(folder)];
-    if (folders.some((entry) => !lstatSync(entry).isDirectory())) return false; // a link is not a folder of ours
-    const lines = execFileSync(system("WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoProfile", "-NonInteractive", "-Command", script],
+    if (folders.some((entry) => !lstatSync(entry).isDirectory())) return undefined;
+    return execFileSync(system("WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoProfile", "-NonInteractive", "-Command", script],
       { encoding: "utf8", windowsHide: true, env: { ...process.env, CF_FOLDERS: folders.join("|"), PSModulePath: "" } }).trim().split(/\r?\n/);
-    const allowed = [mySid(), "S-1-5-18", "S-1-5-32-544"];
-    // Another account can neither own it nor hand it to administrators.
-    const ok = lines.every((line) => (line.startsWith("owner ") ? [mySid(), "S-1-5-32-544"] : allowed).includes(line.slice(line.indexOf(" ") + 1)));
-    if (ok) checked.add(folder);
-    return ok;
-  } catch { return false; }
+  } catch { return undefined; }
+}
+// Another account can neither own a folder nor hand it to administrators.
+const owners = () => [mySid(), "S-1-5-32-544"];
+const sid = (line) => line.slice(line.indexOf(" ") + 1);
+
+/** Owned by this account (or administrators, as an elevated start creates them), and nobody but it, the system and
+ *  administrators has any right. */
+export function onlyOurs(folders) {
+  const lines = access(folders);
+  return !!lines && lines.every((line) => (line.startsWith("owner ") ? owners() : [...owners(), "S-1-5-18"]).includes(sid(line)));
+}
+
+/** Made by this account (or an elevated start of it), whatever rights others have on it. */
+export function ownedByUs(folder) {
+  const lines = access([folder]);
+  return !!lines && lines.filter((line) => line.startsWith("owner ")).every((line) => owners().includes(sid(line)));
+}
+
+/** The database's link folder and the one around it, asked once per start. */
+const checked = new Set();
+function isPrivate(folder) {
+  if (checked.has(folder)) return true;
+  const ok = onlyOurs([folder, path.dirname(folder)]);
+  if (ok) checked.add(folder);
+  return ok;
 }
 
 /** A new folder nobody else can read or change. Another account could put something into the first one before its
@@ -42,10 +67,9 @@ function privateFolder() {
   const base = process.env.ProgramData || onSystemDrive("ProgramData");
   const random = () => `CreativeField-${randomBytes(8).toString("hex")}`;
   const outer = path.join(base, random()), folder = path.join(outer, random());
-  const icacls = (...args) => execFileSync(system("icacls.exe"), args, { stdio: "ignore", windowsHide: true });
   try {
     mkdirSync(outer);
-    icacls(outer, "/inheritance:r", "/grant:r", `*${mySid()}:(OI)(CI)F`, "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F");
+    closeToOthers(outer);
     mkdirSync(folder);
   } catch (error) {
     for (const made of [folder, outer]) try { rmdirSync(made); } catch { /* never made */ }

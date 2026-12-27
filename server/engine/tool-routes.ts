@@ -10,7 +10,7 @@ import type {ServerConfig} from "../config";
 import {installPlace, type InstallPlace} from "../install-place";
 import {engineRoot} from "../paths";
 import {runtimeOf} from "./install";
-import {comfyFolders, installPlan, LOOPBACK_HOSTS, type InstallItem} from "../model-install";
+import {comfyFolders, installPlan, onThisComputer, type InstallItem} from "../model-install";
 import {continueFirstSetup, firstSetup} from "./first-setup";
 import {byRoom, fitsOn, pickTier, scanHardwareCached, type Drive, type Gpu} from "./hardware";
 import {ENGINE_BYTES, emitEngineUpdate, engineInstall} from "./routes";
@@ -53,7 +53,7 @@ export async function toolOfferRoutes(app: FastifyInstance, pool: Pool, config: 
     await member(pool, request, workspaceId, "admin");
     if (!config.localSingleUser || !LOOPBACK_IPS.has(request.ip)) throw new HttpError(403, "Installing runs only in the app on your own computer.");
     const worker = (await pool.query("SELECT * FROM workers WHERE workspace_id=$1 AND id=$2", [workspaceId, workerId])).rows[0];
-    if (!worker || worker.kind === "cloud" || !LOOPBACK_HOSTS.has(new URL(worker.origin).hostname)) throw new HttpError(400, "Install works for ComfyUI on this computer.");
+    if (!worker || worker.kind === "cloud" || !onThisComputer(worker.origin)) throw new HttpError(400, "Install works for ComfyUI on this computer.");
     return {workspaceId, worker};
   }
 

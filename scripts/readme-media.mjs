@@ -11,10 +11,11 @@
 // README_DIST records another build folder; README_SHOTS=<folder> also saves a still before and after each app scene.
 import {execFileSync, spawn, spawnSync} from "node:child_process";
 import {randomBytes} from "node:crypto";
-import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
+import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync} from "node:fs";
 import {createServer} from "node:net";
 import os from "node:os";
 import path from "node:path";
+import {removeTree} from "./remove-folder.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const out = path.join(root, "docs/screens/creativefield/readme");
@@ -201,6 +202,6 @@ try {
   }
 } finally {
   await running?.stop();
-  rmSync(temp, {recursive: true, force: true, maxRetries: 5, retryDelay: 500});
+  await removeTree(temp, {maxRetries: 5, retryDelay: 500});
 }
 process.exit(process.exitCode ?? 0);

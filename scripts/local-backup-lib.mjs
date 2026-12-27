@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import {removeTree} from "./remove-folder.mjs";
 
 /** Backup format written next to app.env, postgres/ and storage/. */
 export const BACKUP_FORMAT_VERSION = 1;
@@ -170,7 +171,7 @@ export async function restoreBackup({
   await mkdir(home, { recursive: true });
   for (const entry of manifest.entries) {
     const to = path.join(home, entry.path);
-    if (await pathExists(to)) await rm(to, { recursive: true, force: true });
+    if (await pathExists(to)) await removeTree(to);
     await cp(path.join(backupDir, entry.path), to, {
       recursive: true,
       force: true,

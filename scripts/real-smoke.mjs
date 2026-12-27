@@ -4,10 +4,11 @@
 // Covers: Flux 2 Klein 4B text-to-image (PNG) and Real-ESRGAN video x2 (MP4).
 // Env: COMFYUI_URL (default http://127.0.0.1:8188), SMOKE_TIMEOUT_MS.
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import {removeTree} from "./remove-folder.mjs";
 
 const base = (process.env.COMFYUI_URL ?? "http://127.0.0.1:8188").replace(/\/$/, "");
 const timeoutMs = Number(process.env.SMOKE_TIMEOUT_MS ?? 300000);
@@ -109,5 +110,5 @@ try {
   }
   console.log(`smoke:real OK realesrgan-x2 MP4 ${probe.width}x${probe.height} frames=${frames} fps=${probe.avg_frame_rate} prompt=${esrganRun.promptId}`);
 } finally {
-  await rm(work, { recursive: true, force: true });
+  await removeTree(work);
 }

@@ -5,9 +5,10 @@
 // waits for the run, then verifies provenance, asset metadata and file.
 
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {removeTree} from "./remove-folder.mjs";
 
 const BASE = process.env.COMFYFIELD_URL ?? "http://127.0.0.1:8787";
 const API = `${BASE}/api/v1`;
@@ -130,7 +131,7 @@ async function main() {
     console.log(`masked edit OK ${facts.width}x${facts.height} ${facts.frames}f ${facts.fps} workflow ${provenance.workflowHash.slice(0, 12)} asset ${asset.name}`);
     console.log("\ne2e:masked OK through ComfyField");
   } finally {
-    if (process.env.COMFYFIELD_E2E_KEEP !== "1") rmSync(root, { recursive: true, force: true });
+    if (process.env.COMFYFIELD_E2E_KEEP !== "1") await removeTree(root);
     else console.log(`kept ${root}`);
   }
 }

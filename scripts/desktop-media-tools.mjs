@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import {removeTree} from "./remove-folder.mjs";
 
 const GYAN = "ffmpeg-9.0.2-essentials_build";
 const RIEDL = "https://ffmpeg.martin-riedl.de/download/macos/arm64/1789931890_9.0.2";
@@ -47,7 +48,7 @@ async function fetchPinned({ url, sha256 }, cache) {
 
 export async function stageMediaTools(target, { platform = process.platform, arch = process.arch, cache = path.join("release", "media-tools-cache") } = {}) {
   const pin = MEDIA_TOOLS[`${platform}-${arch}`];
-  rmSync(target, { recursive: true, force: true });
+  await removeTree(target);
   mkdirSync(target, { recursive: true });
   if (!pin) throw new Error(`No pinned ffmpeg build for ${platform}-${arch}.`);
   for (const archive of pin.archives) {
@@ -57,7 +58,7 @@ export async function stageMediaTools(target, { platform = process.platform, arc
     try {
       execFileSync(tar(), ["-xf", path.resolve(file), "-C", unpacked, ...Object.keys(archive.files)]);
       for (const [member, name] of Object.entries(archive.files)) copyFileSync(path.join(unpacked, member), path.join(target, name));
-    } finally { rmSync(unpacked, { recursive: true, force: true }); }
+    } finally { await removeTree(unpacked); }
   }
   if (platform !== "win32") for (const name of ["ffmpeg", "ffprobe"]) chmodSync(path.join(target, name), 0o755);
   // The Mac archives hold the programs only: the same GPL-3.0 text as the app's own goes beside them.

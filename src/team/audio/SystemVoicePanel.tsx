@@ -24,7 +24,7 @@ export function SystemVoicePanel({workspace,project,userId,call,onSaved}:{worksp
   /** Queues the Chatterbox run under a key derived from the request, so a retry never speaks twice, and waits for its audio. */
   async function speakWithChatterbox(intent:Intent):Promise<Asset>{
     const worker=(await call<Worker[]>(workspacePath(workspace.id,"workers"))).find(w=>w.enabled);
-    if(!worker)throw new Error("No ComfyUI worker is enabled for this workspace.");
+    if(!worker)throw new Error("Set up CreativeField first, then this voice works.");
     let run:Run;
     try{run=await call<Run>(workspacePath(workspace.id,"runs"),"POST",{projectId:project.id,workerId:worker.id,idempotencyKey:`speech-${intent.requestId}`,...capability("chatterbox-tts"),routeId:"local",inputs:{},elementInputs:{},controls:{prompt:intent.text,exaggeration:EXPRESSIVENESS[intent.delivery]},audioPolicy:"mute"});}
     // The same request key answers with a conflict once its run has ended; that request is done.

@@ -1,11 +1,12 @@
 import {execFile} from 'node:child_process';
 import {createReadStream,createWriteStream} from 'node:fs';
-import {mkdir,mkdtemp,rm,stat} from 'node:fs/promises';
+import {mkdir,mkdtemp,stat} from 'node:fs/promises';
 import path from 'node:path';
 import {pipeline} from 'node:stream/promises';
 import {promisify} from 'node:util';
 import type {OwnedInput} from './types';
 import {tmpRoot} from '../paths';
+import {removeTree} from "../../scripts/remove-folder.mjs";
 
 const execute=promisify(execFile);
 /* Read supported local MP4/MOV and WebM inputs without network protocols. */
@@ -37,7 +38,7 @@ export async function withH3Video<T>(input:OwnedInput,upload:(video:OwnedInput)=
   const size=(await stat(output)).size;
   if(!size||size>100*1024*1024)throw new Error('The video could not be prepared within the H3 size limit.');
   return await upload({role:input.role,contentType:'video/mp4',bytes:size,open:async()=>createReadStream(output)});
- }finally{await rm(dir,{recursive:true,force:true});}
+ }finally{await removeTree(dir);}
 }
 
 /** A temporary copy cut to the first `maxSeconds`, for models with a length limit (Kling: 10 s); shorter clips go as they are. */
@@ -55,5 +56,5 @@ export async function withVideoCut<T>(input:OwnedInput,maxSeconds:number,upload:
   const size=(await stat(output)).size;
   if(!size)throw new Error('The video could not be cut to length.');
   return await upload({role:input.role,contentType:'video/mp4',bytes:size,open:async()=>createReadStream(output)});
- }finally{await rm(dir,{recursive:true,force:true});}
+ }finally{await removeTree(dir);}
 }

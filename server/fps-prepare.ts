@@ -1,5 +1,5 @@
 import {createReadStream} from "node:fs";
-import {mkdtemp,rm} from "node:fs/promises";
+import {mkdtemp} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {createHash} from "node:crypto";
@@ -10,6 +10,7 @@ import type {ResolvedRunAsset} from "./element-inputs";
 import type {FpsPrepareSnapshot} from "../src/capabilities/types";
 import type {DiskStore} from "./storage";
 import {fileSha256,inspectGeneralVideo,inspectMaskVideo,targetFrames,targetGeometry,transcodeNormalized,withMaskInspection,type GeneralVideo} from "./masked-media";
+import {removeTree} from "../scripts/remove-folder.mjs";
 
 /** Ordinary camera footage is resampled onto the 16 fps VACE envelope before the graph
  *  compiles, so one pass keeps five seconds of a 24 or 30 fps clip instead of the first
@@ -39,7 +40,7 @@ export async function prepareFpsVideo(sourceFile:string,source?:GeneralVideo):Pr
     const inspected=source??await inspectGeneralVideo(sourceFile);
     const {width,height}=targetGeometry(inspected.width,inspected.height),frames=targetFrames(inspected.duration);
     const dir=await mkdtemp(join(tmpdir(),"comfyfield-fps-prepare-"));
-    const cleanup=async()=>{await rm(dir,{recursive:true,force:true}).catch(()=>{});};
+    const cleanup=async()=>{await removeTree(dir).catch(()=>{});};
     try{
       const path=join(dir,"source-16fps.mp4");
       await transcodeNormalized(sourceFile,path,width,height,frames,false,"The clip could not be prepared at 16 fps");

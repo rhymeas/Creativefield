@@ -41,12 +41,13 @@ import {installRequirements, isLink, noteRequirementsInstalled, ownPackFolder, o
 import {ensureFilmStudio} from "./engine/film-studio-pack";
 import {copyCandidates, hasLocalCopy, linkLocalCopy} from "./local-copy";
 import {flushPending, forgetPending, keepDrives, pressedAgain, readDrives, readPending, writePending} from "./pending-install";
-import {relaunchWorker, workerProcess} from "./worker-restart";
+import {othersWork, relaunchWorker, workerProcess} from "./worker-restart";
 import {addSample, steadyRate, type RateSample} from "./download-rate";
 import {answerError, giveUp, pauseUnlessStopped, retryDelay, type DownloadError} from "./download-retry";
 import {roomProblem} from "./download-room";
 import {forgetRanges, RangesUnsupported, SEGMENT_MIN_BYTES, segmentedDownload} from "./segmented-download";
 import type {CapabilityBundle, WorkerInventory} from "../src/capabilities/types";
+import {removeTree} from "../scripts/remove-folder.mjs";
 
 const run = promisify(execFile);
 /** A model file's source. `platform` ("win32-x64", "darwin-arm64") marks a program built for one system (the word
@@ -117,6 +118,8 @@ export type InstallJob = {capabilityId: string; workerId: string; title: string;
 export type InstallPlan = {items: InstallItem[]; bytes: number; manual: string[]};
 
 export const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+/** Whether a ComfyUI at this address runs on this computer: only its folders mean anything here. */
+export const onThisComputer = (origin: string) => { try { return LOOPBACK_HOSTS.has(new URL(origin).hostname); } catch { return false; } };
 const LOOPBACK_IPS = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 
 /** A node pack installs at the commit the engine is pinned to: the code that was reviewed, not whatever is newest. */
@@ -185,7 +188,8 @@ export const keptBytes = (items: Pick<InstallItem, "bytes" | "keeps">[]) => item
 
 /** ComfyUI's own folder list, and the ComfyUI folder that holds custom_nodes. */
 export async function comfyFolders(origin: string) {
-  const response = await fetch(`${origin}/internal/folder_paths`, {signal: AbortSignal.timeout(5000)}).catch(() => { throw new Error(OFFLINE); });
+  /* No redirect: a ComfyUI on this computer must not be able to hand the question to another one. */
+  const response = await fetch(`${origin}/internal/folder_paths`, {signal: AbortSignal.timeout(5000), redirect: "error"}).catch(() => { throw new Error(OFFLINE); });
   if (!response.ok) throw new Error("ComfyUI did not list its folders. Update ComfyUI, then try again.");
   const folders = await response.json() as Record<string, string[] | [string[], unknown]>;
   const all = (key: string): string[] => { const value = folders[key]; const list = Array.isArray(value?.[0]) ? value[0] as string[] : value as string[] | undefined; return Array.isArray(list) ? list.filter(item => typeof item === "string") : []; };
@@ -378,8 +382,8 @@ export async function installNodePack(item: InstallItem, customNodes: string, py
   if (!existsSync(dir) && item.commit) {
     const downloads = path.join(customNodes, ".creativefield-downloads");
     try { await fetchRepoAt(item.repo!, item.commit, dir, downloads, signal ?? new AbortController().signal); }
-    catch (error) { await rm(dir, {recursive: true, force: true}).catch(() => undefined); throw new Error(`Could not download ${item.name}: ${(error as Error).message}`); }
-    finally { await rm(downloads, {recursive: true, force: true}).catch(() => undefined); }
+    catch (error) { await removeTree(dir).catch(() => undefined); throw new Error(`Could not download ${item.name}: ${(error as Error).message}`); }
+    finally { await removeTree(downloads).catch(() => undefined); }
   }
   if (!existsSync(dir)) {
     try { await run("git", ["clone", "--depth", "1", item.repo!, dir], {timeout: 10 * 60_000}); }
@@ -395,11 +399,12 @@ export async function installNodePack(item: InstallItem, customNodes: string, py
 
 /** Restarts ComfyUI with the command line it runs with now, so the person's own start options stay
     (worker-restart.ts: the venv's python.exe for a venv, the start script for the managed HyperFlow worker). */
-export async function restartComfy(origin: string) {
+export async function restartComfy(origin: string, deps: {find?: typeof workerProcess; request?: typeof fetch; relaunch?: typeof relaunchWorker} = {}) {
   if (process.platform !== "win32") throw new Error("Restart ComfyUI yourself to load the new nodes.");
-  const url = new URL(origin), found = await workerProcess(url.port || "80").catch(() => undefined);
+  const url = new URL(origin), found = await (deps.find ?? workerProcess)(url.port || "80").catch(() => undefined);
   if (!found || !/main\.py/i.test(found.commandLine)) throw new Error("CreativeField could not restart ComfyUI. Close its window and start it again to load the new nodes.");
-  await relaunchWorker(url.origin, found).catch(() => { throw new Error("CreativeField could not restart ComfyUI. Close its window and start it again to load the new nodes."); });
+  if (await othersWork(url.origin, new Set(), deps.request ?? fetch)) throw new Error("A job of another program runs on ComfyUI. Restart ComfyUI when it is done to load the new nodes.");
+  await (deps.relaunch ?? relaunchWorker)(url.origin, found).catch(() => { throw new Error("CreativeField could not restart ComfyUI. Close its window and start it again to load the new nodes."); });
 }
 
 let job: InstallJob | undefined;

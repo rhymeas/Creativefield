@@ -14,6 +14,7 @@ import {useHostedProfile} from "./hosted-profile";
 import {RestartNotice} from "./restart-notice";
 import {saveSwitch} from "./saved-switch";
 import {plainProblem} from "./problems";
+import {AppVersion} from "./UpdateAlert";
 import {choiceSaver,type ChoiceFailure} from "./workspace-choice";
 
 /** The person's workspace mode: saved on the server, remembered in this browser for the first paint.
@@ -95,9 +96,9 @@ export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMe
     photo={hosted.profile?.photo}
     initials={name.slice(0,1).toUpperCase()}
     name={name}
-    meta={account?.connected
+    meta={<>{account?.connected
       ?<><Meta>{account.email}</Meta><Meta>{account.workspace}</Meta></>
-      :user.localSingleUser?undefined:<Meta parts={workspaceFacts(audience,workspace)}/>}
+      :user.localSingleUser?undefined:<Meta parts={workspaceFacts(audience,workspace)}/>}<AppVersion hosted={isHosted}/></>}
     extra={<>
       {modeSwitch&&<ModeSwitch mode={mode} onMode={onMode}/>}
       {runOn}

@@ -7,6 +7,7 @@
    with a second pass on what the first one leaves behind. See docs/TRANSFORM-VIDEO.md, "Overlays on
    the picture". */
 
+import {ownJob,ownPrompt} from "./comfy-prompt";
 import {execFile} from "node:child_process";
 import {promisify} from "node:util";
 import {openAsBlob} from "node:fs";
@@ -520,19 +521,21 @@ function savedVideo(entry:Record<string,unknown>|undefined){
 }
 
 /** Queue the pack's graph and wait for the file it saved. */
-async function inpaintWindow(worker:OverlayWorker,graph:unknown,signal:AbortSignal,target:string){
-  const queued=await json(worker,"/prompt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:graph,client_id:"comfyfield-overlay-inpaint"})},signal,UPLOAD_TIMEOUT_MS);
+export async function inpaintWindow(worker:OverlayWorker,graph:unknown,signal:AbortSignal,target:string){
+  const queued=await json(worker,"/prompt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(ownPrompt(graph,"overlay-inpaint"))},signal,UPLOAD_TIMEOUT_MS);
   const id=queued?.prompt_id;
   if(typeof id!=="string"||!id)throw new Error("Overlay inpaint was not accepted");
+  await ownJob(base(worker),id,fetch,async over=>{
   const until=Date.now()+JOB_TIMEOUT_MS;
   while(Date.now()<until){
     await delay(POLL_MS,signal);
     const history=await json(worker,`/history/${encodeURIComponent(id)}`,{},signal,UPLOAD_TIMEOUT_MS);
     const entry=history?.[id] as Record<string,unknown>|undefined;
     if(!entry)continue;
-    if((entry.status as {status_str?:string}|undefined)?.status_str==="error")throw new Error("Overlay inpaint failed");
+    if((entry.status as {status_str?:string}|undefined)?.status_str==="error"){over();throw new Error("Overlay inpaint failed");}
     const file=savedVideo(entry);
     if(!file)continue;
+    over();
     const query=new URLSearchParams({filename:file.filename,subfolder:file.subfolder,type:file.type});
     const response=await fetch(`${base(worker)}/view?${query}`,{redirect:"error",signal:timeout(signal,UPLOAD_TIMEOUT_MS)});
     if(!response.ok)throw new Error("Overlay inpaint result could not be read");
@@ -540,6 +543,7 @@ async function inpaintWindow(worker:OverlayWorker,graph:unknown,signal:AbortSign
     return;
   }
   throw new Error("Overlay inpaint took too long");
+  });
 }
 
 async function ffmpeg(args:string[],signal:AbortSignal){

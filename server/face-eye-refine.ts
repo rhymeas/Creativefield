@@ -1,3 +1,4 @@
+import { ownJob, ownPrompt } from "./comfy-prompt";
 import { mkdtemp, rmdir, unlink } from "node:fs/promises";
 import { confirmFaces, sidecarFaceScores } from "./face-confirm";
 import { sam3AllMatches } from "../src/capabilities/sam3-words";
@@ -439,7 +440,7 @@ async function uploadPng(fetchImpl: typeof fetch, base: string, buf: Buffer, nam
   if (!res.ok) throw new Error(`Upload ${name} failed (${res.status})`);
 }
 
-async function runSingleOutputGraph(
+export async function runSingleOutputGraph(
   fetchImpl: typeof fetch,
   base: string,
   graph: ApiGraph,
@@ -449,11 +450,12 @@ async function runSingleOutputGraph(
   const res = await fetchImpl(`${base}/prompt`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ prompt: graph }),
+    body: JSON.stringify(ownPrompt(graph, "face-refine")),
     signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) throw new Error(`Submit failed (${res.status})`);
   const { prompt_id: promptId } = (await res.json()) as { prompt_id: string };
+  return ownJob(base, promptId, fetchImpl, async over => {
   const deadline = Date.now() + timeoutMs;
 
   while (Date.now() < deadline) {
@@ -464,10 +466,12 @@ async function runSingleOutputGraph(
     const entry = hist[promptId];
     if (!entry) continue;
     if (entry.status?.status_str === "error") {
+      over();
       throw new Error(`Worker failed during eye refine (${JSON.stringify(entry.status?.messages?.at(-1) ?? "error").slice(0, 200)})`);
     }
     const img = entry.outputs?.[outputNodeId]?.images?.[0] as { filename: string; subfolder?: string; type?: string } | undefined;
     if (img?.filename) {
+      over();
       const viewUrl = `${base}/view?${new URLSearchParams({ filename: img.filename, subfolder: img.subfolder ?? "", type: img.type ?? "output" })}`;
       const viewRes = await fetchImpl(viewUrl, { signal: AbortSignal.timeout(15_000) });
       if (!viewRes.ok) throw new Error(`View failed (${viewRes.status})`);
@@ -475,14 +479,8 @@ async function runSingleOutputGraph(
     }
   }
 
-  // Per-job cancel only on stall/timeout (never global /interrupt).
-  await fetchImpl(`${base}/queue`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ delete: [promptId] }),
-    signal: AbortSignal.timeout(5000),
-  }).catch(() => undefined);
   throw new Error("eye_refine_timeout");
+  });
 }
 
 async function freeWorkerModels(fetchImpl: typeof fetch, base: string): Promise<void> {

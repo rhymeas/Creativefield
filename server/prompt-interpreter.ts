@@ -1,3 +1,4 @@
+import {ownJob,ownPrompt} from "./comfy-prompt";
 import {INTERPRETER,interpreterGraph,interpreterLines,interpreterSource,parseInterpreterAnswer,shotOf,type Said} from "../src/capabilities/prompt-interpreter";
 import type {ApiGraph} from "../src/workflow/build";
 
@@ -36,16 +37,18 @@ export async function readShot(origin:string,graph:ApiGraph,options:{fetcher?:Fe
     const model=INTERPRETER.models.find(name=>names.includes(name));
     if(!model)return undefined;
     const queued=await json(fetcher,`${base}/prompt`,{method:"POST",headers:{"content-type":"application/json"},
-      body:JSON.stringify({prompt:interpreterGraph(model,shot.text,shot.first),client_id:"comfyfield-prompt-interpreter"})});
+      body:JSON.stringify(ownPrompt(interpreterGraph(model,shot.text,shot.first),"prompt-interpreter"))});
     if(!queued?.prompt_id)return undefined;
+    return await ownJob<Said|undefined>(base,queued.prompt_id,fetcher,async over=>{
     const until=Date.now()+(options.waitMs??90000);
     while(Date.now()<until){
       await new Promise(resolve=>setTimeout(resolve,500));
       const entry=(await json(fetcher,`${base}/history/${encodeURIComponent(queued.prompt_id)}`).catch(()=>({})))?.[queued.prompt_id];
       if(!entry)continue;
-      if(entry.status?.status_str==="error")return undefined;
+      if(entry.status?.status_str==="error"){over();return undefined;}
       const text=entry.outputs?.["4"]?.text?.[0];
       if(typeof text!=="string")continue;
+      over();
       const data=parseInterpreterAnswer(text);
       if(!data)return undefined;
       const said:Said={for:source,lines:interpreterLines(data),model,version:INTERPRETER.version};
@@ -53,6 +56,8 @@ export async function readShot(origin:string,graph:ApiGraph,options:{fetcher?:Fe
       if(READ.size>KEEP)READ.delete(READ.keys().next().value!);
       return said;
     }
+    return undefined;
+    });
   }catch{
     return undefined;
   }

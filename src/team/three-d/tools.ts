@@ -3,11 +3,11 @@ import type {CapabilityManifestV2} from "../../capabilities/types";
 /* Native generation contracts are exposed in the studio; legacy template links retain recovery. */
 export const THREE_D_TOOLS = [
   {id:"viewer",title:"3D viewer",text:"Preview local models, lighting and materials."},
-  {id:"image",title:"Image to 3D",text:"Turn a subject image into a model with local 3D workflows."},
+  {id:"image",title:"Image to 3D",text:"Turn a picture of a thing into a 3D model."},
   {id:"text",title:"Text to 3D",text:"Create an image from text, then turn it into a 3D model."},
-  {id:"texture",title:"Textures",text:"Apply a Library image to an existing UV-mapped GLB."},
-  {id:"mesh",title:"Mesh tools",text:"Scale, rotate and center a static GLB; save a copy."},
-  {id:"workflows",title:"3D workflows",text:"Choose a local workflow in the native generation panel."},
+  {id:"texture",title:"Textures",text:"Put a picture from your Library onto a 3D model."},
+  {id:"mesh",title:"Mesh tools",text:"Resize, turn and center a 3D model, then save a copy."},
+  {id:"workflows",title:"3D workflows",text:"Choose how your 3D model is built."},
 ] as const;
 export type ThreeDTool = typeof THREE_D_TOOLS[number]["id"];
 export function threeDTool(value:string|undefined):ThreeDTool|null {

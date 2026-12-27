@@ -5,6 +5,7 @@ import { assetThumbUrl, assetUrl, type Call, type Worker, type Workspace } from 
 import { anyActive, filterCandidates, gb, loadTrials, removeTrial, startTrial, stopTrial, trialView, type ModelCandidate, type ModelTrial, type ModelTrials } from "./model-trials";
 import { useSetupLine } from "./use-setup-running";
 import { showSetup } from "./setup-running";
+import { SetupEmpty } from "./ImageSetupStep";
 
 type Props = { workspace: Workspace; /** The ComfyUI installations on this computer; trials download onto one of them. */ workers: Worker[]; call: Call; query: string; onClearQuery?: () => void; onWorkerSettings?: () => void };
 
@@ -72,7 +73,7 @@ export function ModelTrialsPanel({ workspace, workers, call, query, onClearQuery
   </div>;
 
   if (!workers.length) return <div className="cf-library">
-    <div className="cf-library__stage"><EmptyState icon={<Sparkles size={18} />} title="No ComfyUI on this computer" text="Trials download onto a ComfyUI on this computer. Add it in the worker settings; the list then appears here." action={onWorkerSettings ? <Button variant="secondary" onClick={onWorkerSettings}>Open worker settings</Button> : undefined} /></div>
+    <div className="cf-library__stage"><SetupEmpty viewer={workspace.role === "viewer"} admin={workspace.role === "admin"} onConnect={onWorkerSettings} then="Models to try are listed here afterwards." /></div>
   </div>;
 
   if (!data) return <div className="cf-library">

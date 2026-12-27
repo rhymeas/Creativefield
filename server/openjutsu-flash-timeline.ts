@@ -1,7 +1,8 @@
-import {mkdtemp, mkdir, rm} from "node:fs/promises";
+import {mkdtemp, mkdir} from "node:fs/promises";
 import {dirname, join} from "node:path";
 import {AudioProcessingError, ffmpegPath, ffprobePath, probeMedia, runTool, type MediaStream} from "./audio-processing-validation";
 import {tmpRoot} from "./paths";
+import {removeTree} from "../scripts/remove-folder.mjs";
 
 const FPS = 24;
 // The upstream planner rounds its last window down to the 5 + 17n grid.
@@ -66,7 +67,7 @@ export async function withPaddedOpenJutsuFlashSource<T>(source: string, use: (fi
     if (frames < 1) throw new AudioProcessingError("The source has no frames on the OpenJutsu timeline.");
     return await use(file, `-oj24-${frames}.mp4`);
   } finally {
-    await rm(scratch, {recursive: true, force: true});
+    await removeTree(scratch);
   }
 }
 
@@ -86,6 +87,6 @@ export async function withExactOpenJutsuFlashOutput<T>(source: string, rendered:
     if (await framesAt24(file) !== frames) throw new AudioProcessingError("OpenJutsu output did not retain the complete source timeline.");
     return await use(file);
   } finally {
-    await rm(scratch, {recursive: true, force: true});
+    await removeTree(scratch);
   }
 }

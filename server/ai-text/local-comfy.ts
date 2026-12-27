@@ -1,4 +1,5 @@
 import {HttpError} from "../auth";
+import {ownJob,ownPrompt} from "../comfy-prompt";
 import type {AiTextProvider,AiTextRequest,AiTextResult} from "../ai-text";
 
 export type Worker={origin:string;api_prefix:string};
@@ -33,17 +34,19 @@ export async function comfyGenerate(worker:Worker,prompt:string,maxTokens=DEFAUL
   const names:string[]=loader?.CLIPLoader?.input?.required?.clip_name?.[0]??[];
   const pick=COMFY_PLANNERS.find(candidate=>(!only||candidate.clip===only)&&names.includes(candidate.clip));
   if(!generator?.TextGenerate||!pick)throw new HttpError(503,NO_TEXT_MODEL);
-  const queued=await json("/prompt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:textGraph(pick,prompt,maxTokens)})});
+  const queued=await json("/prompt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(ownPrompt(textGraph(pick,prompt,maxTokens),"text"))});
   if(!queued?.prompt_id)throw new HttpError(503,"ComfyUI did not accept the text request.");
-  const until=Date.now()+180000;
-  while(Date.now()<until){
-    await new Promise(resolve=>setTimeout(resolve,1500));
-    const entry=(await json(`/history/${encodeURIComponent(queued.prompt_id)}`))?.[queued.prompt_id];
-    if(entry?.status?.status_str==="error")throw new HttpError(503,"ComfyUI failed while writing text.");
-    const text=entry?.outputs?.["3"]?.text?.[0];
-    if(typeof text==="string")return {model:`ComfyUI TextGenerate · ${pick.clip.replace(/\.safetensors$/,"")}`,text};
-  }
-  throw new HttpError(503,"Local text took longer than three minutes. Nothing was changed.");
+  return ownJob(api,queued.prompt_id,fetch,async over=>{
+    const until=Date.now()+180000;
+    while(Date.now()<until){
+      await new Promise(resolve=>setTimeout(resolve,1500));
+      const entry=(await json(`/history/${encodeURIComponent(queued.prompt_id)}`))?.[queued.prompt_id];
+      if(entry?.status?.status_str==="error"){over();throw new HttpError(503,"ComfyUI failed while writing text.");}
+      const text=entry?.outputs?.["3"]?.text?.[0];
+      if(typeof text==="string"){over();return {model:`ComfyUI TextGenerate · ${pick.clip.replace(/\.safetensors$/,"")}`,text};}
+    }
+    throw new HttpError(503,"Local text took longer than three minutes. Nothing was changed.");
+  });
 }
 
 export const localComfyProvider:AiTextProvider={

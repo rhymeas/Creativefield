@@ -1,0 +1,18 @@
+export type Process = {pid: number; parent: number; started: number; command: string; exe?: string};
+export type Look = (port: string, platform?: NodeJS.Platform) => Promise<{listener?: number; processes: Map<number, Process>}>;
+type Exec = (file: string, args: string[], options: object) => Promise<{stdout: string}>;
+type Ask = {platform?: NodeJS.Platform; timeout?: number; exec?: Exec};
+export const QUIT_LOOK_MS: number;
+export const QUIT_STOP_MS: number;
+export const lookUp: Look;
+export function lookOnce(options?: Ask): Look;
+export function snapshot(options?: Ask): Promise<{listeners: Map<string, number>; processes: Map<number, Process>}>;
+export function parentOf(processes: Map<number, Process>, one: Process): Process | undefined;
+export function stopProven(proven: Pick<Process, "pid" | "started" | "command">, options?: Ask): Promise<boolean>;
+export function recordedOrigins(home: string): string[];
+export function engineFromFolder(origin: string, folder: string, look?: Look): Promise<number | undefined>;
+export function writeDownEngine(home: string, origin: string, pid: number, look?: Look): Promise<boolean>;
+export function ownedEngine(home: string, origin: string, look?: Look): Promise<number | undefined>;
+export function hasRecord(home: string, origin: string): boolean;
+export function noteLaunch(home: string, origin: string, has: string[], at?: number): void;
+export function identify(pid: number, look?: Look): Promise<string | undefined>;

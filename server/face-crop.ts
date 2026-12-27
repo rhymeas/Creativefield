@@ -12,11 +12,12 @@
      stitched -> the render is pasted back on the source; the run publishes the stitched clip
      kept     -> stitching failed: the run publishes the crop render as made (never a broken clip) */
 import {execFile, spawn} from "node:child_process";
-import {mkdtemp, rm} from "node:fs/promises";
+import {mkdtemp} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {promisify} from "node:util";
 import sharp from "sharp";
+import {removeTree} from "../scripts/remove-folder.mjs";
 
 const run = promisify(execFile);
 const ffmpeg = () => process.env.FFMPEG_PATH ?? "ffmpeg";
@@ -182,6 +183,6 @@ export async function withStitchedFace<T>(source: string, rendered: string, plan
     await writeFrames(frames, plan.width, plan.height, fps, out, source);
     return await use(out);
   } finally {
-    await rm(dir, {recursive: true, force: true}).catch(() => {});
+    await removeTree(dir).catch(() => {});
   }
 }

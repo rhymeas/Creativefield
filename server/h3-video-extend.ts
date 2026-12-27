@@ -1,9 +1,10 @@
 import {execFile} from "node:child_process";
-import {mkdtemp,rm} from "node:fs/promises";
+import {mkdtemp} from "node:fs/promises";
 import {dirname,join} from "node:path";
 import {promisify} from "node:util";
 import {ffmpegPath,ffprobePath} from "./audio-processing-validation";
 import {EXACT_SWS,hasNvenc} from "./video-toe-hold";
+import {removeTree} from "../scripts/remove-folder.mjs";
 
 const execute=promisify(execFile);
 /* Only plain local media files: no network protocols, playlists or concat lists inside a file (as openjutsu-flash-timeline.ts). */
@@ -178,6 +179,6 @@ export async function withStitchedH3Continuation<T>(
     await execute(ffmpegPath(),args,{windowsHide:true,timeout:120000,maxBuffer:4*1024*1024,signal});
     return await use(output,{seamShiftFrames:seam.shiftFrames,audioGainDb:audioPlan.gainDb});
   }finally{
-    await rm(dir,{recursive:true,force:true}).catch(()=>{});
+    await removeTree(dir).catch(()=>{});
   }
 }

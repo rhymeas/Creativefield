@@ -41,7 +41,7 @@ export function ProjectCreateDialog({open,onClose,onCreate}:{open:boolean;onClos
   return <Dialog open={open} title="Add project" onClose={close} footer={<><Button variant="ghost" onClick={close}>Cancel</Button><Button variant="primary" disabled={busy} onClick={e=>void submit(e as unknown as React.FormEvent)}><Plus size={14}/>{failed?"Try again":"Add project"}</Button></>}>
     <form className="cf-form" onSubmit={submit}>
       <div className="cf-project-create__name"><TextField label="Project name" autoFocus required maxLength={120} value={name} error={unnamed||undefined} onChange={value=>{setName(value);setUnnamed("");}} disabled={busy}/></div>
-      <TextField label="Description" maxLength={500} value={description} onChange={setDescription} disabled={busy} hint="Optional · a short purpose shared with the team"/>
+      <TextField label="Description" maxLength={500} value={description} onChange={setDescription} disabled={busy} hint="Optional · what this project is for"/>
       {failed&&<Notice inline title="The project was not added">{plainProblem(failed).text}</Notice>}
     </form>
   </Dialog>;
@@ -54,7 +54,7 @@ export function TeamProjects({projects,projectId,loading,canCreate,onOpen,onCrea
   return <>
     <SectionHeader large title="Projects" end={projects.length>0?create:undefined}/>
     {projects.length?<ItemList label="Projects">{projects.map(p=><ListItem key={p.id} icon={<FolderOpen size={16}/>} title={p.name} text={p.description} status={p.id===projectId?<StatusText tone="ok">Current</StatusText>:undefined} selected={p.id===projectId} onClick={()=>onOpen(p.id)}/>)}</ItemList>
-      :<EmptyState stage icon={<FolderOpen size={18}/>} title="No projects yet" text={canCreate?"A project holds the runs, media and storyboards your team shares.":"Ask an admin or creator to add a project."} action={create}/>}
+      :<EmptyState stage icon={<FolderOpen size={18}/>} title="No projects yet" text={canCreate?"A project keeps your pictures, videos and storyboards together.":"Ask an admin or creator to add a project."} action={create}/>}
     <ProjectCreateDialog open={creating} onClose={()=>setCreating(false)} onCreate={onCreate}/>
   </>;
 }

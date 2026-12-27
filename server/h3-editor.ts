@@ -1,7 +1,7 @@
 ﻿import type {FastifyInstance} from "fastify";
 import type {Pool} from "pg";
 import {z} from "zod";
-import {mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
+import {mkdtemp, readFile, writeFile} from "node:fs/promises";
 import {execFile} from "node:child_process";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -9,6 +9,7 @@ import {Readable} from "node:stream";
 import {promisify} from "node:util";
 import {HttpError, member} from "./auth";
 import type {DiskStore} from "./storage";
+import {removeTree} from "../scripts/remove-folder.mjs";
 
 const workspaceParams = z.object({workspaceId: z.uuid()});
 const projectParams = z.object({workspaceId: z.uuid(), name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$/)});
@@ -153,7 +154,7 @@ async function stillMoveVideo(still: Buffer, move: "push-in" | "pull-out", frame
       "-vf", stillMoveFilter(move, frames), "-frames:v", String(frames), "-c:v", "libx264", "-crf", "16", "-preset", "medium", join(folder, "move.mp4")],
     {timeout: 120_000, windowsHide: true});
     return await readFile(join(folder, "move.mp4"));
-  } finally { await rm(folder, {recursive: true, force: true}); }
+  } finally { await removeTree(folder); }
 }
 /** The timeline frame right after the first placement of a clip, or undefined (the editor then puts
  *  the new clip at the end). The editor moves later clips to make room. Pure. */

@@ -7,7 +7,7 @@ import type {FastifyInstance} from 'fastify';
 import type {Pool} from 'pg';
 import {z} from 'zod';
 import {createReadStream} from 'node:fs';
-import {mkdir,writeFile,readFile,stat,rm} from 'node:fs/promises';
+import {mkdir,writeFile,readFile,stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {Readable} from 'node:stream';
 import {createHash} from 'node:crypto';
@@ -20,6 +20,7 @@ import type {DiskStore} from './storage';
 import {createDreaminaNative,dreaminaProfile,DREAMINA_IMAGE_MODELS,DREAMINA_RATIOS,DREAMINA_RESOLUTIONS,DREAMINA_MAX_CEILING,type DreaminaNative,type DreaminaLogin} from './dreamina-native';
 import {withRefinedFaces} from './face-eye-refine';
 import {linkThread} from './threads';
+import {removeTree} from "../scripts/remove-folder.mjs";
 
 export const DREAMINA_ROUTE='dreamina-native',DREAMINA_CAPABILITY='dreamina-image';
 const base='/api/v1/workspaces/:workspaceId/dreamina-image';
@@ -130,7 +131,7 @@ export class DreaminaImageService {
    const reason=active.abort.signal.aborted?'Image generation canceled.':(e as Error).message;
    await transaction(this.pool,async client=>{const r=await client.query("UPDATE runs SET state=CASE WHEN state IN ('cancel_requested','canceled') OR $3 THEN 'canceled' ELSE 'failed' END,error=$4,updated_at=now() WHERE workspace_id=$1 AND id=$2 AND state NOT IN ('succeeded','failed') RETURNING state",[run.workspace_id,run.id,active.abort.signal.aborted,reason.slice(0,2000)]);if(r.rowCount)await client.query('INSERT INTO run_events(workspace_id,run_id,state) VALUES($1,$2,$3)',[run.workspace_id,run.id,r.rows[0].state]);}).catch(()=>{});
   }finally{
-   await rm(work,{recursive:true,force:true}).catch(()=>{});
+   await removeTree(work).catch(()=>{});
    if(candidate){const existing=await this.pool.query('SELECT id FROM assets WHERE workspace_id=$1 AND storage_key=$2',[run.workspace_id,candidate.key]).catch(()=>null);if(existing?.rowCount===0)await this.store.remove(run.workspace_id,candidate.key).catch(()=>{});}
   }
  }

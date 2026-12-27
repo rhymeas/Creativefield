@@ -122,14 +122,14 @@ export class FrozenJobs{
   add(worker:any,remoteId:string){if(remoteId&&!this.jobs.has(remoteId))this.jobs.set(remoteId,{origin:worker.origin,worker,since:this.clock()});}
   get size(){return this.jobs.size;}
   /** `queue` reads a worker's /queue; `restart` restarts it and says how. */
-  async check(queue:(worker:any)=>Promise<{queue_running?:unknown[][]}>,restart:(origin:string)=>Promise<string>,log:(line:string)=>void=console.warn){
+  async check(queue:(worker:any)=>Promise<{queue_running?:unknown[][]}>,restart:(origin:string,remoteId:string)=>Promise<string>,log:(line:string)=>void=console.warn){
     for(const [remoteId,job] of [...this.jobs]){
       let running:boolean;
       try{running=((await queue(job.worker)).queue_running??[]).some(item=>item?.[1]===remoteId);}catch{continue;}
       if(!running){this.jobs.delete(remoteId);continue;}
       if(this.clock()-job.since<FROZEN_MS)continue;
       this.jobs.delete(remoteId);
-      log(`[runs] ComfyUI ${job.origin} kept running stopped job ${remoteId} after its cancel: ${await restart(job.origin).catch(error=>`restart failed: ${(error as Error).message}`)}`);
+      log(`[runs] ComfyUI ${job.origin} kept running stopped job ${remoteId} after its cancel: ${await restart(job.origin,remoteId).catch(error=>`restart failed: ${(error as Error).message}`)}`);
     }
   }
 }

@@ -6,7 +6,7 @@
 
    Never join process.cwd() with ".comfyfield" elsewhere: an installed app's current folder is read-only.
    test/paths-guard.test.ts keeps it that way. */
-import {mkdirSync, readFileSync, renameSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, readFileSync, renameSync, writeFileSync} from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 
@@ -70,6 +70,17 @@ export function storeExtraModelRoot(folder: string | undefined, env: NodeJS.Proc
   writeStorage({modelRoot: storedModelRoot(env), ...(folder ? {extraModelRoot: path.resolve(folder)} : {})}, env);
 }
 
+/** The models choice goes along when an unfinished setup moves to another engine folder. The old folder may have been
+ *  open to others, so only local folders are taken; a choice already made at the new place stays. */
+export function carryStorage(from: string, env: NodeJS.ProcessEnv = process.env) {
+  if (existsSync(storageFile(env))) return;
+  try {
+    const old = JSON.parse(readFileSync(path.join(from, "storage.json"), "utf8")) as Storage;
+    const kept = Object.fromEntries((["modelRoot", "extraModelRoot"] as const).filter(key => localFolder(old[key])).map(key => [key, path.resolve(old[key]!)]));
+    if (Object.keys(kept).length) writeStorage(kept, env);
+  } catch { /* none chosen there */ }
+}
+
 /** The one answer to "where do the models live", read fresh each time so a choice counts without a restart:
  *  COMFYFIELD_MODEL_ROOT (the person's own setting) > the first setup's choice (storage.json) > the default. */
 export function modelRoot(env: NodeJS.ProcessEnv = process.env): string {
@@ -93,10 +104,18 @@ const defaultEngineRoot = (env: NodeJS.ProcessEnv) => path.resolve(env.COMFYFIEL
  *  versions); desktop/main.mjs reads engineRoot from it. */
 export type EnginePlace = {engineRoot?: string; port?: number; reads?: Record<string, string[]>};
 
+/** A folder on this computer's own drives by its form: an absolute path, never a network or device path, one line.
+ *  Folders another program names (a ComfyUI, place.json) count only when they pass. */
+export const localFolder = (value: unknown): value is string => typeof value === "string" && !/[\x00-\x1f\x7f\u0085\u2028\u2029]/.test(value)
+  && (process.platform === "win32" ? /^[a-z]:[\\/]/i : /^\/(?!\/)/).test(value);
+
+const localReads = (reads: unknown) => Object.fromEntries(Object.entries(reads && typeof reads === "object" ? reads : {})
+  .map(([key, list]) => [key, Array.isArray(list) ? list.filter(localFolder) : []] as const).filter(([, list]) => list.length));
+
 export function enginePlace(env: NodeJS.ProcessEnv = process.env): EnginePlace {
   try {
     const stored = JSON.parse(readFileSync(path.join(defaultEngineRoot(env), "place.json"), "utf8")) as EnginePlace;
-    return {...stored, engineRoot: typeof stored.engineRoot === "string" && path.isAbsolute(stored.engineRoot) ? path.resolve(stored.engineRoot) : undefined};
+    return {...stored, reads: localReads(stored.reads), engineRoot: localFolder(stored.engineRoot) ? path.resolve(stored.engineRoot) : undefined};
   } catch { return {}; }
 }
 

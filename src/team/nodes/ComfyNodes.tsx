@@ -5,6 +5,7 @@ import type { Worker, Workspace } from "../api";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {request,workspacePath} from "../api";
 import {plainProblem} from "../problems";
+import {SetupEmpty} from "../ImageSetupStep";
 import "./comfy-nodes.css";
 import type {NodesScreen} from "../navigation";
 import type {ThreeDTool} from "../three-d/tools";
@@ -291,18 +292,15 @@ export function ComfyNodes({ workspace, workers, catalogue=[], tool, screen, can
   if (!importOnly&&(!worker || (worker.inventory?.online === false&&!workerConfirmedOnline))) {
     /* A failed start or check is the same cause as the offline state, so it is said once, with the
        same action that clears it (rule 36, rule 42). */
-    const fallback=!worker
-      ? <Button variant="secondary" onClick={onWorkerSettings}>Add a worker</Button>
-      : launchRequested
+    if(!worker)return <SetupEmpty stage viewer={workspace.role==="viewer"} admin={workspace.role==="admin"} onConnect={onWorkerSettings} then="The node editor opens here afterwards."/>;
+    const fallback=launchRequested
         ? <Button variant="secondary" disabled={!!workerAction} onClick={()=>void checkWorker()}>{workerAction==="probe"?"Checking…":"Check again"}</Button>
         : workerStartable
           ? <Button variant="secondary" disabled={!!workerAction} onClick={()=>void startWorker()}>{workerAction==="start"?"Starting…":"Start ComfyUI"}</Button>
           : <Button variant="secondary" onClick={onWorkerSettings}>Open worker settings</Button>;
     const action=workerError?<Button variant="secondary" disabled={!!workerAction} onClick={retryWorker}>Try again</Button>:fallback;
-    const title=!worker?"No ComfyUI worker":launchRequested?"ComfyUI is starting":"ComfyUI is offline";
-    const text=!worker
-      ? "Add a ComfyUI worker to open its node editor here."
-      : launchRequested
+    const title=launchRequested?"ComfyUI is starting":"ComfyUI is offline";
+    const text=launchRequested
         ? "The local launcher is running. The editor opens here by itself as soon as ComfyUI has finished loading."
         : workerStartable
           ? "ComfyUI is not answering. Start it on this computer to open its node editor here."

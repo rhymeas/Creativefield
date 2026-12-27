@@ -15,6 +15,7 @@ import { isSetupFile, useSetupFile } from "./SetupFile";
 import { ToolSetDialog } from "./ToolSet";
 import { useSetupLine } from "./use-setup-running";
 import { showSetup } from "./setup-running";
+import { SetupEmpty } from "./ImageSetupStep";
 import "./comfy-library.css";
 
 type Props = { workspace: Workspace; workers: Worker[]; call: Call; controls?: CatalogueControls; /** The place that registers workers, so a missing one can be added from here. */ onWorkerSettings?: () => void };
@@ -185,7 +186,6 @@ function ComfyLibraryView({ workspace, workers, call, controls, onWorkerSettings
   /** Why the models are not here yet, and the one action that gets them (rule 36). */
   function notReadyState(): { title: string; text: string; action?: ReactNode; reading?: boolean } {
     if (beingSetUp) return { title: "CreativeField is being set up", text: "Your models appear here once setup is done.", action: <Button variant="secondary" onClick={showSetup}>See setup progress</Button> };
-    if (!enabled.length) return { title: "No ComfyUI worker yet", text: "Add the address of a ComfyUI server and check it. Its models and nodes then appear here without extra configuration.", action: onWorkerSettings ? <Button variant="secondary" onClick={onWorkerSettings}>Open worker settings</Button> : undefined };
     if (!library) return { title: "Reading the ComfyUI library", text: "The selected worker is answering. Models and nodes appear as they arrive.", reading: true };
     if (launchRequested) return { title: "ComfyUI is starting", text: "Check again when ComfyUI has finished loading; this list then fills on its own.", action: <Button variant="secondary" disabled={!!task} onClick={() => void checkWorker()}>{task === "probe" ? "Checking…" : "Check again"}</Button> };
     // Its supervisor restarts it, or gave up: say that instead of asking the person to check the connection.
@@ -229,7 +229,9 @@ function ComfyLibraryView({ workspace, workers, call, controls, onWorkerSettings
         {!!enabled.length && workerChoice}
         {failure && error
           ? <ProblemCard title={failure.title} text={plainProblem(error.raw).text} details={error.raw} action={{ label: "Try again", onClick: failure.again, busy: busy || !!task }} />
-          : <EmptyState icon={state.reading ? <SparkleLoader size="sm" /> : undefined} title={state.title} text={state.text} action={state.action} />}
+          : !enabled.length && !beingSetUp
+            ? <SetupEmpty viewer={workspace.role === "viewer"} admin={workspace.role === "admin"} onConnect={onWorkerSettings} then="Your models are listed here afterwards." />
+            : <EmptyState icon={state.reading ? <SparkleLoader size="sm" /> : undefined} title={state.title} text={state.text} action={state.action} />}
       </div>
       {inspect && <Dialog open title={inspect.title} onClose={() => setInspect(null)}><Meta parts={inspect.parts} /></Dialog>}
     </div>;

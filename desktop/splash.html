@@ -59,6 +59,7 @@
   const note = document.getElementById("note");
   const failed = query.get("view") === "failed";
   if (query.get("first") === "1") starting.textContent = "Setting up your studio. The first start takes about a minute.";
+  const waiting = query.get("view") === "waiting";
   const stopped = query.get("view") === "stopped";
   if (stopped) {
     for (const id of ["name", "starting", "start"]) document.getElementById(id).hidden = true;
@@ -75,6 +76,9 @@
     reason.textContent = query.get("reason") || "CreativeField could not start.";
     reason.hidden = false;
     document.getElementById("actions").hidden = false;
+  } else if (waiting) {
+    document.getElementById("percent").hidden = true;
+    starting.textContent = "Waiting for CreativeField " + (query.get("version") || "") + " to close. This can take up to 40 seconds.";
   } else {
     const slowTimer = setTimeout(() => { note.hidden = false; }, 20_000);
     window.creativefieldShell?.onSplashPercent?.((percent) => {

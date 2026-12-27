@@ -91,9 +91,9 @@ export function ModelToolsPanel({mode,workspace,project,call,canEdit,onChanged,i
 
  return <Page fill><Split><Panel footer={mode!=="viewer"?<GenerateButton label={mode==="texture"?"Apply texture":"Save mesh copy"} busy={!!busy} disabled={!!busy||!canEdit||!selected||!valid||mode==="texture"&&!image} disabledReason={!selected?"Choose a GLB model":!valid?"Check scale and rotation":mode==="texture"&&!image?"Choose a texture image":undefined} onClick={()=>void apply()}/>:undefined}>
 
-  <WorkflowDescription title={mode==="texture"?"Textures":mode==="mesh"?"Mesh tools":"3D viewer"}><Meta>{mode==="texture"?"Uses the model’s existing UV coordinates. No UV unwrapping, texture generation or material baking. Static GLB only; rigged and animated models are unsupported.":mode==="mesh"?"Cleans topology, decimates with feature-edge preservation, unwraps clean UVs, and transforms a static GLB copy.":"Orbit the actual Library model. No node editor or generation starts here."}</Meta></WorkflowDescription>
+  <WorkflowDescription title={mode==="texture"?"Textures":mode==="mesh"?"Mesh tools":"3D viewer"}><Meta>{mode==="texture"?"Puts your picture on the model where its texture already is. It works with still 3D models, not with animated ones.":mode==="mesh"?"Makes a 3D model lighter and cleaner, and resizes or turns it. You get a copy; the original stays.":"Orbit the actual Library model. No node editor or generation starts here."}</Meta></WorkflowDescription>
 
-  <UploadSlot label="GLB model" hint={selected?.name??"Self-contained static GLB · up to 64 MB"} accept=".glb,model/gltf-binary" disabled={!!busy||!canEdit} onFile={f=>void upload(f,"model3d")}/>
+  <UploadSlot label="GLB model" hint={selected?.name??"A still 3D model (.glb) · up to 64 MB"} accept=".glb,model/gltf-binary" disabled={!!busy||!canEdit} onFile={f=>void upload(f,"model3d")}/>
 
   <LibraryChoice chosen={!!selected} value={source} disabled={!!busy} options={models.map(a=>({value:a.id,label:a.name,icon:<Suspense fallback={null}><ThumbPreview url={assetUrl(workspace.id,a.id)} alt={a.name} interactive={false}/></Suspense>}))} onChange={id=>{setPreviewStatus("loading");setSource(id);setResult(undefined);setCleanStats(null);setSavedNotice("");}}/>
 

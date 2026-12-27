@@ -1,19 +1,15 @@
 import {useEffect,useState} from "react";
-import {createPortal} from "react-dom";
 import {Download,Sparkles} from "lucide-react";
 import {Button,Dialog,LinkButton,Meta,Notice,Pill,StatusText} from "../ds";
-import {GITHUB_URL,GITHUB_ZIP} from "./Guide";
-import "./update-alert.css";
+import {GITHUB_URL,GITHUB_ZIP} from "../desktop-release";
 
 /** The app's own update check (server/update-check.ts). States: Pad. */
 type Info={current:string;latest?:string;available:boolean;notesUrl?:string;title?:string;canSelfUpdate:boolean;reason?:string};
 type Phase={kind:"closed"}|{kind:"open"}|{kind:"updating"}|{kind:"restart"}|{kind:"failed";error:string};
 
-/** "Update" at the right end of the top bar while a newer release exists; the dialog says what is new and updates a git clone
-    in place or shows the ZIP steps. Nothing shows when the app is current, offline or hosted. */
-export function UpdateAlert({hosted}:{hosted:boolean}){
+/** What the app says about its own version; nothing on the website. Read again every six hours. */
+function useAppInfo(hosted:boolean){
   const [info,setInfo]=useState<Info>();
-  const [phase,setPhase]=useState<Phase>({kind:"closed"});
   useEffect(()=>{
     if(hosted)return;
     let live=true;
@@ -21,9 +17,21 @@ export function UpdateAlert({hosted}:{hosted:boolean}){
     load();const timer=setInterval(load,6*60*60*1000);
     return()=>{live=false;clearInterval(timer);};
   },[hosted]);
-  /* The running version, quietly in the bottom right corner on every screen, so a screenshot always says which build it shows. */
-  const version=info&&typeof document!=="undefined"?createPortal(<div className="cf-app-version" aria-label={`CreativeField ${info.current}`}><Meta parts={[`v${info.current}`]}/></div>,document.body):null;
-  if(hosted||!info?.available)return version;
+  return info;
+}
+
+/** The running version, in the account menu: a screenshot of it says which build it is, and it lies over no picture. */
+export function AppVersion({hosted}:{hosted:boolean}){
+  const info=useAppInfo(hosted);
+  return info?<Meta>CreativeField {info.current}</Meta>:null;
+}
+
+/** "Update" at the right end of the top bar while a newer release exists; the dialog says what is new and updates a git clone
+    in place or shows the ZIP steps. Nothing shows when the app is current, offline or hosted. */
+export function UpdateAlert({hosted}:{hosted:boolean}){
+  const info=useAppInfo(hosted);
+  const [phase,setPhase]=useState<Phase>({kind:"closed"});
+  if(hosted||!info?.available)return null;
   const update=async()=>{
     setPhase({kind:"updating"});
     try{
@@ -35,7 +43,6 @@ export function UpdateAlert({hosted}:{hosted:boolean}){
   };
   const close=()=>{if(phase.kind!=="updating")setPhase({kind:"closed"});};
   return <>
-    {version}
     <Pill quiet title={`CreativeField ${info.latest} is out`} onClick={()=>setPhase({kind:"open"})}><Sparkles size={14}/>Update</Pill>
     <Dialog open={phase.kind!=="closed"} title={`CreativeField ${info.latest} is out`} onClose={close}
       footer={phase.kind==="restart"?<Button variant="primary" onClick={close}>Got it</Button>:

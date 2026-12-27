@@ -1,10 +1,11 @@
 import {execFile} from "node:child_process";
 import {promisify} from "node:util";
-import {mkdir,mkdtemp,writeFile,readFile,rm} from "node:fs/promises";
+import {mkdir, mkdtemp, writeFile, readFile} from "node:fs/promises";
 import path from "node:path";
 import {voiceWav} from "./voice-wav";
 import {HttpError} from "./auth";
 import type {SpeechMark,SpeechVisemeMark} from "../src/capabilities/speech-playback";
+import {removeTree} from "../scripts/remove-folder.mjs";
 export type SystemVoice={name:string;culture:string};
 export type SystemVoiceEngine={voices:()=>Promise<SystemVoice[]>;synthesize:(input:{text:string;voice:string;rate:number},tempRoot:string)=>Promise<{bytes:Buffer;marks?:SpeechMark[];visemes?:SpeechVisemeMark[]}>};
 const capture=`Add-Type -ReferencedAssemblies ([System.Speech.Synthesis.SpeechSynthesizer].Assembly.Location) -TypeDefinition @"
@@ -36,5 +37,5 @@ export const windowsSystemVoice:SystemVoiceEngine={
     // User text, paths and voice names are data in a UTF-8 JSON file, never PowerShell code or SSML.
     const raw=await speech(capture+"$r=Get-Content -LiteralPath $env:COMFYFIELD_SYSTEM_VOICE_REQUEST -Raw -Encoding UTF8 | ConvertFrom-Json;$synth.SelectVoice([string]$r.voice);$synth.Rate=[int]$r.rate;$format=New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000,[System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen,[System.Speech.AudioFormat.AudioChannel]::Mono);$synth.SetOutputToWaveFile([string]$r.output,$format);$cues=[ComfyFieldSpeechCues]::Capture($synth,[string]$r.text);ConvertTo-Json -InputObject $cues -Depth 4 -Compress",{...process.env,COMFYFIELD_SYSTEM_VOICE_REQUEST:request});
     const bytes=await readFile(output);voiceWav(bytes);const cues=JSON.parse(raw||"{}");return {bytes,marks:cues.marks,visemes:cues.culture==="en-US"?cues.visemes:undefined};
-  }finally{await rm(dir,{recursive:true,force:true});}},
+  }finally{await removeTree(dir);}},
 };

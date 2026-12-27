@@ -3,9 +3,10 @@
 // Wan Animate run, then verifies provenance, asset metadata and the file.
 
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {removeTree} from "./remove-folder.mjs";
 
 const BASE = process.env.COMFYFIELD_URL ?? "http://127.0.0.1:8787";
 const API = `${BASE}/api/v1`;
@@ -97,7 +98,7 @@ async function main() {
     }
     console.log(`e2e:motion OK ${facts.width}x${facts.height} ${facts.frames}f ${facts.fps} ${facts.seconds}s asset ${asset.name} workflow ${provenance.workflowHash.slice(0, 12)}`);
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    await removeTree(root);
   }
 }
 

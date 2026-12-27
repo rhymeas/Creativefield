@@ -21,10 +21,10 @@ const finite=(value:string,min:number,max:number)=>Number.isFinite(number(value)
 
 export function audioDraftIssues(draft:AudioDraft,assets:Asset[]):string[]{
   const issues:string[]=[],video=assets.find(asset=>asset.id===draft.videoAssetId&&asset.media_type==="video"),audio=assets.find(asset=>asset.id===draft.audioAssetId&&asset.media_type==="audio");
-  if(!video?.sha256)issues.push("Choose a project video with a recorded SHA-256.");
+  if(!video?.sha256)issues.push("Add a video here first.");
   if(!integer(draft.videoStreamIndex))issues.push("Video stream index must be a whole number.");
   if(needsSourceAudio(draft.operation)&&!integer(draft.sourceAudioStreamIndex))issues.push("Source audio stream index must be a whole number.");
-  if(needsExternalAudio(draft.operation)&&!audio?.sha256)issues.push("Choose a project audio asset with a recorded SHA-256.");
+  if(needsExternalAudio(draft.operation)&&!audio?.sha256)issues.push("Add a voice or sound here first.");
   if(needsExternalAudio(draft.operation)&&!integer(draft.audioStreamIndex))issues.push("External audio stream index must be a whole number.");
   if(needsExternalAudio(draft.operation)){
     if(!finite(draft.offsetSeconds,0,3600))issues.push("Offset must be between 0 and 3600 seconds.");

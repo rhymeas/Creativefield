@@ -6,7 +6,7 @@
    Both files are working files (metadata.intermediate), so they stay out of the Library. */
 import {execFile} from "node:child_process";
 import {promisify} from "node:util";
-import {mkdtemp,readFile,rm} from "node:fs/promises";
+import {mkdtemp, readFile} from "node:fs/promises";
 import path from "node:path";
 import {Readable} from "node:stream";
 import type {FastifyInstance} from "fastify";
@@ -17,6 +17,7 @@ import {member,HttpError} from "./auth";
 import {newId} from "./crypto";
 import type {DiskStore} from "./storage";
 import {SELF_CONTAINED_DEMUXERS} from "./export-profiles";
+import {removeTree} from "../scripts/remove-folder.mjs";
 
 /** FFmpeg and ffprobe read only the stored file itself: local files and self-contained containers, nothing remote. */
 const SAFE_INPUT = ["-protocol_whitelist", "file", "-format_whitelist", SELF_CONTAINED_DEMUXERS];
@@ -87,7 +88,7 @@ export async function swapReferenceRoutes(app: FastifyInstance, pool: Pool, stor
         metadata: {swapFrame: {version: 1, sourceAssetId: source.id, sourceSha256: source.sha256, at: body.at, seconds}}});
     } finally {
       const resolved = path.resolve(scratch);
-      if (path.dirname(resolved) === path.resolve(store.root) && path.basename(resolved).startsWith("swap-frame-")) await rm(resolved, {recursive: true, force: true});
+      if (path.dirname(resolved) === path.resolve(store.root) && path.basename(resolved).startsWith("swap-frame-")) await removeTree(resolved);
     }
   });
 

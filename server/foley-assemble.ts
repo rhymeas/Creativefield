@@ -1,8 +1,9 @@
-import {mkdir,mkdtemp,rm} from 'node:fs/promises';
+import {mkdir,mkdtemp} from 'node:fs/promises';
 import path from 'node:path';
 import {ffmpegPath,probeMedia,runTool,streamDuration,streamsOfType} from './audio-processing-validation';
 import {planFoleyWindows} from './foley-timeline';
 import {tmpRoot} from './paths';
+import {removeTree} from "../scripts/remove-folder.mjs";
 
 /** Combine generated window audio with the original video in a temporary MP4.
  * The callback must consume the file before returning. Original inputs are untouched. */
@@ -27,5 +28,5 @@ export async function withFoleyVideo<T>(video:string,audioFiles:readonly string[
   filters.push(`${windows.map((_,index)=>`[a${index}]`).join('')}concat=n=${windows.length}:v=0:a=1[out]`);
   args.push('-filter_complex',filters.join(';'),'-map','0:v:0','-map','[out]','-map_metadata','0','-c:v','copy','-c:a','aac','-t',String(windows.at(-1)!.endMs/1000),'-movflags','+faststart',output);
   await runTool(ffmpegPath(),args,signal);return await consume(output);
- }finally{await rm(dir,{recursive:true,force:true});}
+ }finally{await removeTree(dir);}
 }

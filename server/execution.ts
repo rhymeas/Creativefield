@@ -434,7 +434,7 @@ export class ExecutionService {
         } finally { lock.release(); }
       }
       await this.unloadIdleModels();
-      if(this.frozen.size)await this.frozen.check(async worker=>await (await this.fetch(worker,"/queue")).json() as {queue_running?:unknown[][]},origin=>restartFrozenWorker(origin));
+      if(this.frozen.size)await this.frozen.check(async worker=>await (await this.fetch(worker,"/queue")).json() as {queue_running?:unknown[][]},async(origin,remoteId)=>restartFrozenWorker(origin,process.env,Date.now(),[remoteId,...(await this.pool.query("SELECT remote_id FROM runs WHERE remote_id IS NOT NULL AND state IN ('queued','running','cancel_requested')")).rows.map(row=>row.remote_id)]));
   }
   /** Address of the ComfyUI on this computer that used the graphics card last (see gpu-lane.ts). */
   private gpuOwner:string|null=null;

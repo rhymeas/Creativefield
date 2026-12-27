@@ -12,10 +12,11 @@
  * build is not installed.
  */
 import {execFileSync} from "node:child_process";
-import {existsSync,mkdirSync,mkdtempSync,rmSync,writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {chromium} from "playwright-core";
+import {removeTree} from "./remove-folder.mjs";
 
 const APP="http://127.0.0.1:8787/",OUT="public/examples/nav",SIZE={width:1280,height:800};
 const args=process.argv.slice(2),flag=(name)=>args.includes(name)?args[args.indexOf(name)+1]:undefined;
@@ -136,6 +137,6 @@ try{
       const out=join(OUT,`${id}.mp4`);
       execFileSync("ffmpeg",["-v","error","-y","-f","concat","-safe","0","-i",list,"-t",Math.min(6,length).toFixed(2),"-an","-vf",`${crop?`crop=${crop.w}:${crop.h}:${crop.x}:${crop.y},`:""}fps=24,scale=640:400:flags=lanczos`,"-c:v","libx264","-preset","slow","-crf","27","-pix_fmt","yuv420p","-movflags","+faststart",out]);
       console.log("clip",id,`${length.toFixed(1)} s`,existsSync(out));
-    }finally{rmSync(dir,{recursive:true,force:true});}
+    }finally{await removeTree(dir);}
   }
 }finally{await browser.close();}

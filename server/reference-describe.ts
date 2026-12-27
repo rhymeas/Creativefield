@@ -4,6 +4,7 @@
    SCAIL-2 re-renders the whole frame from the prompt, so words that say how each person looks are what
    put two pictures on the two right people (docs/TRANSFORM-EVIDENCE.md, "the second person").
    The description is cached per picture, so the same picture costs one model run, not one per pass. */
+import {ownJob, ownPrompt} from "./comfy-prompt";
 import {readFile,stat} from "node:fs/promises";
 import type {FastifyInstance} from "fastify";
 import type {Pool} from "pg";
@@ -78,14 +79,16 @@ export async function askPicture(worker: Worker, picture: Picture, instruction: 
     if (typeof name !== "string" || !name) return undefined;
     const queued = await json("/prompt", {
       method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({prompt: visionGraph(name, instruction, maxTokens)}),
+      body: JSON.stringify(ownPrompt(visionGraph(name, instruction, maxTokens), "picture")),
     });
     const id: unknown = queued?.prompt_id;
     if (typeof id !== "string") return undefined;
+    return await ownJob(api, id, fetch, async (over) => {
     const until = Date.now() + LOOK_TIMEOUT_MS;
     while (Date.now() < until) {
       await new Promise((resolve) => setTimeout(resolve, 1_500));
       const entry = (await json(`/history/${encodeURIComponent(id)}`))?.[id];
+      if (entry?.status?.completed || entry?.status?.status_str === "error") over();
       if (entry?.status?.status_str === "error") return undefined;
       const text: unknown = entry?.outputs?.["4"]?.text?.[0];
       const look = typeof text === "string" ? parse(text) : undefined;
@@ -93,11 +96,13 @@ export async function askPicture(worker: Worker, picture: Picture, instruction: 
         if(entry?.status?.completed)return undefined;
         continue;
       }
+      over();
       looks.set(key, look);
       while (looks.size > LOOK_CACHE_LIMIT) looks.delete(looks.keys().next().value!);
       return look;
     }
     return undefined;
+    });
   } catch {
     return undefined;
   }

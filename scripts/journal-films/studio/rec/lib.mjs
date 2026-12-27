@@ -1,10 +1,11 @@
 // Records the running app for the journal films: a real Chromium, DevTools screencast at twice the CSS size, and a log
 // of every pointer move, so the film draws its own pointer. Raw frames stay outside the repository (JOURNAL_MEDIA_DIR).
 import {chromium} from "playwright-core";
-import {mkdirSync, readdirSync, rmSync, writeFileSync} from "node:fs";
+import {mkdirSync, readdirSync, writeFileSync} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {hold, letGo} from "../lock.mjs";
+import {removeTree} from "../../../remove-folder.mjs";
 
 export const APP = process.env.JOURNAL_APP ?? "http://127.0.0.1:8787";
 export const MEDIA = process.env.JOURNAL_MEDIA_DIR ?? "";
@@ -39,7 +40,7 @@ export const close = take => take.context.close();
 export async function start(take, name) {
   await hold();
   take.dir = path.join(MEDIA, "raw", name);
-  rmSync(take.dir, {recursive: true, force: true});
+  await removeTree(take.dir);
   mkdirSync(take.dir, {recursive: true});
   Object.assign(take, {frames: [], log: [], marks: [], t0: Date.now(), recording: true});
   await take.cdp.send("Page.startScreencast", {format: "jpeg", quality: 90, everyNthFrame: 1});

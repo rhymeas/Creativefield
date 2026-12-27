@@ -13,6 +13,7 @@ import {reasonWords} from "./problems";
 import {countEvent} from "./telemetry";
 import {OWN_KEY_NAMES,OWN_KEY_PROVIDERS} from "./own-keys";
 import type {SettingsNavigation,SettingsTabId} from "./navigation";
+import {showSetup} from "./setup-running";
 type Key={id:string;provider_id:string;updated_at:string};
 type Member={id:string;email:string;role:string};
 type Invite={id:string;email:string;role:string;expires_at:string;used_at:string|null};
@@ -64,7 +65,7 @@ export function TeamSettings({initialSection,navigation,onClose,workspace,user,w
       {navigation.layerModels&&<LayerModelChoice call={call} workspaceId={workspace.id} workers={workers}/>}
       {navigation.logs&&<DeveloperLogs call={call} workspaceId={workspace.id}/>}
     </>}
-    {tab==="aitext"&&(ai?.providers.length===0?<EmptyState title="No AI text can run here yet" text="Add a ComfyUI worker, or set an API endpoint on this server." action={<Button variant="secondary" onClick={()=>setTab("workers")}>Open Workers</Button>}/>:<>
+    {tab==="aitext"&&(ai?.providers.length===0?<EmptyState title="No AI text can run here yet" text="Set up CreativeField once, then it can help you write on this computer." action={<Button variant="secondary" onClick={()=>{onClose();showSetup();}}>Set up CreativeField</Button>}/>:<>
       {ai?.providers.map(p=>{const active=ai.active===p.id;return <DataRow key={p.id} title={p.label} meta={<Meta>{p.detail}</Meta>} status={<StatusText tone={active?"active":p.state==="ready"?"ok":"warn"}>{active?"Active":aiTextStateLabel(p.state)}</StatusText>} actions={!active&&p.state==="ready"?<Button variant="secondary" disabled={busy} onClick={()=>void action(()=>chooseAiText(call,workspace.id,p.id),`AI text now runs on ${p.label}`,"The AI text choice was not saved")}>Use</Button>:undefined}/>;})}
     </>)}
     {tab==="providers"&&<>

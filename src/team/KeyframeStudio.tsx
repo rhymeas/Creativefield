@@ -3,7 +3,7 @@ import {ProblemCard} from '../ds/problem-card';
 import {useActionProblem,useLatest} from './action-problem';
 import {plainProblem} from './problems';
 import {Info} from 'lucide-react';
-import {useEffect,useMemo,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {Button,Dialog,GenerateButton,IconButton,InlineSelect,LabeledRow,MediaPickerDialog,Meta,Panel,PromptField,UploadSlot} from '../ds';
 import type {CapabilityManifestV2} from '../capabilities/types';
 import {routeTask} from '../capabilities/tasks';
@@ -28,6 +28,7 @@ import {TeamChoice} from './TeamChoice';
 import {modelChoice} from "./model-option";
 import {modelName} from "../capabilities/model-names";
 import {RunHere} from './RunHere';
+import {ToolStepSlot} from './ToolStepSlot';
 import type {Connection} from './navigation';
 
 type Board={id:string;revision:number};
@@ -40,7 +41,7 @@ export const draftFrameRate=(draft:Pick<Draft,'modelId'|'fps'>,catalogue:Capabil
 function readDraft(key:string):Draft|null{try{const value=JSON.parse(localStorage.getItem(`${key}:draft`)??'null');return value&&typeof value.modelId==='string'&&Array.isArray(value.frames)&&value.frames.length>=2&&value.frames.length<=4&&value.frames.every((f:Keyframe)=>typeof f.assetId==='string'&&Number.isSafeInteger(f.frame)&&f.frame>=0)&&Array.isArray(value.prompts)&&value.prompts.length===value.frames.length-1&&value.prompts.every((p:unknown)=>typeof p==='string')?value:null;}catch{return null;}}
 
 /** Keyframe editing uses the existing first/last ComfyUI graph and durable storyboard jobs. */
-export function KeyframeStudio({workspace,project,user,catalogue,workers,call,authorized,canEdit,localEnabled,onChanged,incoming,connection,onComfyKey}:{/** From navigation: set on the website while nothing is connected. */connection?:Connection;onComfyKey?:()=>void;workspace:Workspace;project:Project;user:User;catalogue:CapabilityManifestV2[];workers:Worker[];call:Call;authorized:boolean;canEdit:boolean;localEnabled:boolean;onChanged:()=>void;/** A recreated example: its first and last picture become keyframes 1 and 2, its prompt the transition. */incoming?:{inputs:Record<string,string>;prompt:string}}){
+export function KeyframeStudio({workspace,project,user,catalogue,workers,call,authorized,canEdit,localEnabled,onChanged,incoming,connection,onComfyKey,setupStep,onModels}:{/** No ComfyUI is connected: the setup button stands where Animate does. */setupStep?:ReactNode;/** Opens Models, where a missing model is added. */onModels?:()=>void;/** From navigation: set on the website while nothing is connected. */connection?:Connection;onComfyKey?:()=>void;workspace:Workspace;project:Project;user:User;catalogue:CapabilityManifestV2[];workers:Worker[];call:Call;authorized:boolean;canEdit:boolean;localEnabled:boolean;onChanged:()=>void;/** A recreated example: its first and last picture become keyframes 1 and 2, its prompt the transition. */incoming?:{inputs:Record<string,string>;prompt:string}}){
  const models=useMemo(()=>keyframeModels(catalogue),[catalogue]);
  const storageKey=`keyframes:${user.id}:${workspace.id}:${project.id}`;
  const [initialDraft]=useState(()=>{
@@ -81,6 +82,8 @@ export function KeyframeStudio({workspace,project,user,catalogue,workers,call,au
  const routerModels=routerModelsFor('keyframes'),[routerId,setRouterId]=useState(routerModels[0]?.id??'');
  const routerModel:RouterModel|undefined=localEnabled?undefined:routerModels.find(m=>m.id===routerId)??routerModels[0];
  const canRender=canEdit&&(localEnabled||!!routerModel);
+ /* A ComfyUI is connected but has no model for this: the way on takes Animate's place, never a button that does nothing. */
+ const noModel=localEnabled&&canEdit&&!pending&&!readyWorker;
  const canGenerateSound=localEnabled&&!!model&&h3GeneratedAudio(model);
  const [sent,setSent]=useState('');
  const [promptFallback,setPromptFallback]=useState(false);
@@ -133,7 +136,7 @@ export function KeyframeStudio({workspace,project,user,catalogue,workers,call,au
  }catch(e){if(e instanceof ApiError&&definitiveKeyframeRejection(e.status)){setPending(null);try{sessionStorage.removeItem(`${storageKey}:pending`);}catch{}}const refused=e instanceof ApiError&&definitiveKeyframeRejection(e.status);fail(refused?'The animation did not start':'The animation may not have started',(e as Error).message,()=>void generateAgain(),'generate');}finally{gate.current=false;setBusy('');}}
  /* A press that stopped part way: Animate sends the rest, this sends every clip anew. */
  const clips=routerModel&&frames.every(f=>f.assetId)?routerSegmentRuns(routerModel,project.id,frames,prompts,fps):[],taken=takenClips(clips,clipSends.current);
- return <div className="cf-production cf-keyframes"><Panel footer={connection&&!localEnabled?<RunHere connection={connection} onComfyKey={onComfyKey}/>:<>{!creationUncertain&&card('generate')}<GenerateButton busy={busy==='prompt'||busy==='render'||rendering} label={busy==='prompt'?'Reading keyframes…':pending?'Retry submission':'Animate'} disabled={!canRender||!!busy||rendering||creationUncertain||(routerModel?frames.some(f=>!f.assetId):(!pending&&(!readyWorker||!!problem)))} disabledReason={routerModel?(frames.some(f=>!f.assetId)?'Add a picture to every keyframe':undefined):!localEnabled?'Choose This computer under Run on to animate':!readyWorker?'A ready local model is needed':problem||undefined} onClick={()=>void generate()}/></> }>
+ return <div className="cf-production cf-keyframes"><Panel footer={connection&&!localEnabled?<RunHere connection={connection} onComfyKey={onComfyKey}/>:localEnabled&&setupStep?setupStep:noModel&&onModels?<ToolStepSlot step={{kind:'do',action:'models',label:'Open Models',text:'Animating needs a keyframe model on this computer. Models shows what is missing.'}} generate={null} onAction={onModels}/>:<>{!creationUncertain&&card('generate')}<GenerateButton busy={busy==='prompt'||busy==='render'||rendering} label={busy==='prompt'?'Reading keyframes…':pending?'Retry submission':'Animate'} disabled={!canRender||!!busy||rendering||creationUncertain||(routerModel?frames.some(f=>!f.assetId):(!pending&&(!readyWorker||!!problem)))} disabledReason={routerModel?(frames.some(f=>!f.assetId)?'Add a picture to every keyframe':undefined):!localEnabled?'Choose This computer under Run on to animate':!readyWorker?'A ready local model is needed':problem||undefined} onClick={()=>void generate()}/></> }>
   <div className="cf-form">{routerModel&&routerModels.length>1&&<TeamChoice label="Model" display={modelName(routerModel.title)} value={routerModel.id} disabled={!!busy||rendering} options={routerModels.map(m=>modelChoice(m,'Comfy Router'))} onChange={setRouterId}/>}{!localEnabled&&<Meta>{routerModel?`Animates on ${routerModel.title} through Comfy Router, one clip per segment, on your Comfy credits.`:'Choose This computer under Run on to use local keyframe models.'}</Meta>}
    <KeyframeStrip frames={frames.map(f=>({frame:f.frame,filled:!!f.assetId}))} fps={fps} maxFrame={15*fps} disabled={locked} activeSegment={Math.min(activeSegment,frames.length-2)} positions={positionsFor} insertPositions={insertPositions} onMove={moveFrame} onReorder={reorder} onInsert={insertFrame} onRemove={frames.length>2?removeFrame:undefined} mention={mentionLabel} onMention={mentionFrame} end={<IconButton label="About keyframes" onClick={()=>setInfoOpen(true)}><Info size={16}/></IconButton>}
     media={index=><UploadSlot tile label={`Frame ${index+1}`} hint="" accept={imageTypes} kinds={['image']} preview={frames[index].assetId?assetUrl(workspace.id,frames[index].assetId):null} previewKind="image" disabled={locked} removeLabel={frames.length>2?`Remove frame ${index+1}`:`Clear frame ${index+1}`} onBrowse={()=>setPicker(index)} onFile={file=>{if(!file&&frames.length>2)removeFrame(index);else void upload(index,file);}} onAsset={id=>choose(index,id)}/>}/>

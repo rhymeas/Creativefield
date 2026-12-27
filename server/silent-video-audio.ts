@@ -1,8 +1,9 @@
 import {execFile} from "node:child_process";
-import {mkdtemp, mkdir, rm} from "node:fs/promises";
+import {mkdtemp, mkdir} from "node:fs/promises";
 import path from "node:path";
 import {promisify} from "node:util";
 import {tmpRoot} from "./paths";
+import {removeTree} from "../scripts/remove-folder.mjs";
 
 const execute=promisify(execFile);
 
@@ -21,5 +22,5 @@ export async function withVideoAudio<T>(source:string, use:(file:string)=>Promis
     const audio=streams.length?["-map","0:v:0","-map","0:a:0","-c:v","copy","-af","apad=pad_dur=0.25","-c:a","aac"]:["-f","lavfi","-i","anullsrc=channel_layout=stereo:sample_rate=48000","-map","0:v:0","-map","1:a:0","-c:v","copy","-c:a","aac","-shortest"];
     await execute(process.env.FFMPEG_PATH??"ffmpeg",["-hide_banner","-loglevel","error","-nostdin","-y","-protocol_whitelist","file,pipe","-i",source,...audio,output],{...options,timeout:300000});
     return await use(output);
-  }finally{await rm(dir,{recursive:true,force:true});}
+  }finally{await removeTree(dir);}
 }

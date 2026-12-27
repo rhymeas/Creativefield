@@ -6,6 +6,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import {removeTree} from "./remove-folder.mjs";
 
 const [unpackedArg, label] = process.argv.slice(2);
 if (!unpackedArg || !label) { console.error("Usage: node scripts/make-portable.mjs <unpacked folder> <system label>"); process.exit(2); }
@@ -30,5 +31,5 @@ rmSync(zip, { force: true });
 // Windows' own tar: the one Git brings reads "G:" as another computer and stops.
 if (process.platform === "win32") execFileSync(path.join(process.env.SystemRoot, "System32", "tar.exe"), ["-a", "-c", "-f", zip, "-C", path.dirname(unpacked), path.basename(unpacked)], { stdio: "inherit" });
 else execFileSync("zip", ["-r", "-y", "-q", zip, path.basename(unpacked)], { cwd: path.dirname(unpacked), stdio: "inherit" });
-rmSync(portable, { recursive: true, force: true }); // the unpacked build itself stays a normal one
+await removeTree(portable); // the unpacked build itself stays a normal one
 console.log(`[portable] ${zip}`);

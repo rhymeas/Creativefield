@@ -63,7 +63,7 @@ export type {ImageTab,RunTarget} from "./navigation";
 import {sectionFromHash} from "./route-state";
 import {videoWorkflowHash} from "../ui/studio-route";
 import {selectTransformManifest} from "./transform-video-state";
-import {CLOUD_REPLACE_MODELS,carryCreateDraft,imageDraftForTab,imageModelsForTab,isCloudWorker,targetWorkers} from "./workspace-drafts";import {useImagePromptDraft} from "./prompt-drafts";import {ImageSetupStep} from "./ImageSetupStep";import {platform} from "../platform/bridge";
+import {CLOUD_REPLACE_MODELS,carryCreateDraft,imageDraftForTab,imageModelsForTab,isCloudWorker,targetWorkers} from "./workspace-drafts";import {useImagePromptDraft} from "./prompt-drafts";import {ImageSetupStep,SetupEmpty} from "./ImageSetupStep";import {workflowPress} from "./menu-press";import {RecoveryScreen} from "./RecoveryScreen";import {platform} from "../platform/bridge";
 import {VIDEO_MENU_ICONS,importedHint,isImageCapability,isImported,menuTitle,sectionOf,videoWorkflowFromHash} from "./workspace-menu";
 import {catalogueTitles} from "./job-queue";
 import {ConnectionContext,ToolHero,type HeroKind} from "./heroes";
@@ -291,7 +291,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   /* A hosted guest has no worker to add: their worker is Comfy Cloud, reached by signing in. */
   /* With no ComfyUI connected on this computer, "Connect ComfyUI" finds and connects it (OnboardingGate); the
      settings list is for changing a worker that exists. */
-  function openWorkerSettings(){if(hosted){setCloudSignIn(true);return;}if(user.localSingleUser&&workspace.role==="admin"&&!workers.some(w=>w.enabled)){setOnboardingOpen(true);return;}setSettings("workers");}
+  function openWorkerSettings(){if(hosted){setCloudSignIn(true);return;}if(user.localSingleUser&&workspace.role==="admin"&&!workers.some(w=>w.enabled&&(w.inventory?.online!==false||workspaceMenu.settings.tabs.some(tab=>tab.id==="workers")))){setOnboardingOpen(true);return;}setSettings("workers");}
   function rememberCloudConsent(){try{localStorage.setItem(cloudConsentKey,"yes");}catch{}}
   function useCloud(){rememberCloudConsent();setCloudDialog(null);setRunOn("cloud");}
   function keepRunTarget(){setCloudDialog(null);if(!hosted)setRunOn("local");}
@@ -381,7 +381,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   }
   const intentModels:IntentModels={images:readyImages,ready:readyManifests,active:manifest,activeReady:!!manifest&&statuses[manifest.id]?.state==="ready",preferred:undefined};
   const intentAvailable={...intentModelsReady(intentModels,!!intentReference),edit:readyEdit,trim:trimReady,storyboard:!!project&&canCreate,audio:audioReady,"3d":workspaceMenu.threeD.tools.some(tool=>tool.id==="image")};
-  const choose=(id:string)=>{const selected=catalogue.find(m=>m.id===id);if(!selected||statuses[id]?.state!=="ready")return;setCapabilityId(id);if(isImageCapability(selected))setImageDraft(defaultImageDraft(selected));setVideoMode(videoWorkflowMode(selected));location.hash=nativeWorkflowHash(selected);};
+  const choose=(id:string)=>{const press=workflowPress(catalogue,id);if(!press)return;const {workflow:selected}=press;setCapabilityId(id);if(isImageCapability(selected))setImageDraft(defaultImageDraft(selected));setVideoMode(videoWorkflowMode(selected));location.hash=press.hash;};
   /** A workflow picked on the video screen takes its place in the address, so reload and back keep it. */
   const chooseWorkflow=(id:string)=>{
     setCapabilityId(id);
@@ -764,8 +764,10 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
       </section>
     </div>
   );
+  const bare=catalogueLoaded&&!localWorkers.some(w=>w.enabled),me={viewer:workspace.role==="viewer",admin:workspace.role==="admin",canQueue:canCreate,guest:hosted,onConnect:openWorkerSettings};
+  const setupStep=bare?<ImageSetupStep {...me}/>:undefined;
   const renderRecovery=inProject(()=><div className="cf-team__body">
-    <section className="cf-team__content"><Page narrow>{workspaceAudience!=="local"&&appOnlyTool(routeHash)?<AppOnly tool={appOnlyTool(routeHash)!}/>:<EmptyState stage title={fallbackTitle} text={fallbackText} action={fallbackNext?<Button variant="secondary" onClick={()=>{location.hash=fallbackNext.href;}}>{fallbackNext.label}</Button>:undefined}/>}</Page></section>
+    <section className="cf-team__content"><Page narrow>{workspaceAudience!=="local"&&appOnlyTool(routeHash)?<AppOnly tool={appOnlyTool(routeHash)!}/>:<RecoveryScreen {...me} noEngine={bare} title={fallbackTitle} text={fallbackText} next={fallbackNext}/>}</Page></section>
   </div>);
   const renderBlock=inProject(project=>block&&page(<BlockWorkspace screen={block} key={project.id} workspace={workspace} project={project} call={call}
     canCreate={canCreate} onQueued={refresh} onWorkerSettings={openWorkerSettings} depthRoute={id=>routeFor(id,localWorkers)}
@@ -859,7 +861,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
       onOpenScenes={canCreate?()=>openProjectTab("scenes"):undefined}
       onOpenImages={characterEditor?record=>openCharacterImages(record,characterEditor,project.id):undefined}
         />,undefined,characters.tab==="characters"?"cast":"scenes")),
-    audio:inProject(project=>audioRequirements&&page(<AudioStudio userId={user.id} key={`${workspace.id}:${project.id}`} workspace={workspace} project={project} call={call} requirements={audioRequirements} onChanged={refresh}/>)),
+    audio:inProject(project=>audioRequirements&&page(<AudioStudio userId={user.id} key={`${workspace.id}:${project.id}`} workspace={workspace} project={project} call={call} requirements={audioRequirements} onChanged={refresh} setupStep={setupStep}/>)),
     // An old Edit Area address: with the H3 swap installed it opens Change › Object swap (navigation.ts).
     "edit-area":inProject(project=>editArea&&page(changeScreen(project,"edit",
       <EmptyState title="Video editing is not ready" text="Check the required local workflows in Models."
@@ -881,9 +883,9 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     marketing:renderImage,
     keyframes:inProject(project=>keyframes&&page(<KeyframeStudio {...studioAccess} key={`${workspace.id}:${project.id}`} project={project}
       catalogue={catalogue} workers={runWorkers}
-      localEnabled={keyframes.target==="local"} connection={navigation.connection} onComfyKey={()=>setCloudSignIn(true)} onChanged={refresh} incoming={routerIncoming?.workspaceId===workspace.id&&routerIncoming.projectId===project.id?routerIncoming:undefined}/>,"fill")),
+      localEnabled={keyframes.target==="local"} connection={navigation.connection} onComfyKey={()=>setCloudSignIn(true)} setupStep={setupStep} onModels={openModels} onChanged={refresh} incoming={routerIncoming?.workspaceId===workspace.id&&routerIncoming.projectId===project.id?routerIncoming:undefined}/>,"fill")),
     storyboard:inProject(project=>storyboard&&page(<TeamStoryboard key={`${project.id}:${storyboard.boardId??""}`}
-      initialBoardId={storyboard.boardId} runTarget={storyboard.target} connection={navigation.connection}
+      initialBoardId={storyboard.boardId} setupStep={setupStep} runTarget={storyboard.target} connection={navigation.connection}
       incomingPremise={storyboardIdea?.projectId===project.id&&storyboardIdea.workspaceId===workspace.id?storyboardIdea.text:undefined}
       incomingAssetId={storyboardImage?.projectId===project.id&&storyboardImage.workspaceId===workspace.id?storyboardImage.assetId:undefined}
       onPremiseConsumed={()=>setStoryboardIdea(null)} onIncomingConsumed={()=>setStoryboardImage(null)}
@@ -916,8 +918,6 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     {guide&&<Guide
       hosted={hosted} cloudConnected={!!account?.connected} onClose={()=>setGuide(false)}
       onCloudSignIn={hosted?()=>{setGuide(false);setCloudSignIn(true);}:undefined}
-      onOpenWorkers={workspaceMenu.settings.workerSetup
-        ?()=>{setGuide(false);openWorkerSettings();}:undefined}
     />}
     {cloudSignIn&&<CloudSignIn workspaceId={workspace.id} call={call} onClose={()=>setCloudSignIn(false)} onSignedIn={signedInCloud}/>}
     <ScrollFades/><Reveal/>
@@ -981,7 +981,8 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
         loadFailed={offline?"CreativeField is not answering.":!catalogueLoaded&&error?.load?error.raw:undefined} onReload={refresh}
         recheckLabel={workspace.role==="admin"?"Probe workers and recheck":"Refresh status"}
         onRecheck={()=>void recheck()} onChoose={id=>{setModelsRequested(false);choose(id);}}
-        library={controls=><ComfyLibraryPanel workspace={workspace} workers={workers} call={call} controls={controls} onWorkerSettings={()=>setSettings("account")}/>}
+        setup={bare?<SetupEmpty {...me} onConnect={()=>{closeModels();openWorkerSettings();}} then="Then workflows appear here."/>:undefined}
+        library={controls=><ComfyLibraryPanel workspace={workspace} workers={workers} call={call} controls={controls} onWorkerSettings={()=>{closeModels();openWorkerSettings();}}/>}
         onLibrary={()=>{const enhancer=readyManifests.find(m=>m.category==="enhance");if(!enhancer)return;setModelsRequested(false);setVideoMode("create");setCapabilityId(enhancer.id);location.hash="video";}}/>
     </Dialog>
     <ProjectCreateDialog open={creatingProject&&canCreate} onClose={()=>setCreatingProject(false)} onCreate={createProject}/>

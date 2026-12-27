@@ -19,7 +19,7 @@ import path from "node:path";
 import { launchInstall, savedInstall } from "./comfy-install";
 import { managedLocalComfyFamily, startLocalComfy } from "./local-comfy-start";
 import { launchFolder, launchOutsideServer, splitCommandLine, workerProcess } from "./worker-restart";
-import { clearWorkerStoppedOnPurpose, isWorkerStoppedOnPurpose, markWorkerStartedByApp } from "./app-shutdown";
+import { clearWorkerStoppedOnPurpose, isWorkerStoppedOnPurpose, markWorkerStartedByApp, noteWorkerLaunch } from "./app-shutdown";
 import {homePath} from "./paths";
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
@@ -74,7 +74,10 @@ export function startMethod(origin: string, env: NodeJS.ProcessEnv = process.env
   if (command && existsSync(command.exe) && (!boot||comfyCommand(command,new URL(origin).port))) {
     const [exe, ...args] = splitCommandLine(command.commandLine);
     const rest = command.commandLine.slice(command.commandLine.indexOf(exe) + exe.length).replace(/^"/, "").trim();
-    return { says: "with the command line it last ran with", start: () => launchOutsideServer(exe || command.exe, rest, launchFolder(command.exe, args)) };
+    return { says: "with the command line it last ran with", start: async () => {
+      noteWorkerLaunch(origin, [rest || command.exe], env.COMFYFIELD_HOME);
+      markWorkerStartedByApp(origin, env.COMFYFIELD_HOME, await launchOutsideServer(exe || command.exe, rest, launchFolder(command.exe, args)));
+    } };
   }
   const saved = savedInstall(origin);
   if (saved) return { says: "from its remembered install", start: async () => launchInstall(saved.install, origin) };

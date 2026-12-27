@@ -1,7 +1,10 @@
 // File helpers of the desktop shell, kept free of Electron so they can be tested (test/desktop-shell.test.ts).
-import { cpSync, createWriteStream, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { createWriteStream, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { cp, realpath, rename } from "node:fs/promises";
 import path from "node:path";
 import { CARRIED_OVER, compareVersionKeys, versionKey } from "../scripts/app-paths.mjs";
+import { carriesDatabase } from "../scripts/database-folder.mjs";
+import { removeTree } from "../scripts/remove-folder.mjs";
 
 /** How long a clean stop may take before the shell stops waiting. */
 export const QUIT_LIMIT_MS = 40_000;
@@ -42,21 +45,75 @@ export function openLog(directory, name) {
   return createWriteStream(file, { flags: "a" });
 }
 
-/** Copies the previous version's settings into the new version's folder. The source is never changed. */
-export function carryOver(from, to) {
+// Settings or a database already there, or not readable enough to tell: nothing is copied over them.
+const there = (file) => { try { lstatSync(file); return true; } catch (error) { return error.code !== "ENOENT"; } };
+/* Removing goes through removeTree and copying through the async cp: the program that ships follows links in their
+   synchronous twins (scripts/remove-folder.mjs). */
+const fileSteps = { copy: cp, rename, remove: removeTree };
+const part = (to, name) => path.join(to, `${name}.copying`);
+const removeParts = async (to, io) => { for (const name of CARRIED_OVER) await io.remove(part(to, name)); };
+const isLink = (file) => lstatSync(file).isSymbolicLink();
+const holdsLink = (folder) => readdirSync(folder, { withFileTypes: true })
+  .some((entry) => entry.isSymbolicLink() || (entry.isDirectory() && holdsLink(path.join(folder, entry.name))));
+
+/** A carry-over cut off between the database getting its name and app.env getting its own: only a complete copy is
+ *  ever renamed, so app.env is renamed now. Without this the database would be there without its password. */
+export async function finishCarryOver(to, io = fileSteps) {
+  const settings = path.join(to, "app.env");
+  if (there(settings) || !there(path.join(to, "postgres")) || !there(part(to, "app.env"))) return false;
+  await io.rename(part(to, "app.env"), settings);
+  try { await removeParts(to, io); } catch { /* leftovers only */ }
+  return true;
+}
+
+/** Copies the previous version's settings into the new version's folder. The source is never changed. What is a link
+ *  (a database moved to another drive) is copied as what it leads to, so two versions never share it; a link inside
+ *  is not followed. */
+export async function carryOver(from, to, io = fileSteps) {
   mkdirSync(to, { recursive: true });
   const copied = [];
-  // Settings or a database already there, or not readable enough to tell: nothing is copied over them.
-  const there = (file) => { try { lstatSync(file); return true; } catch (error) { return error.code !== "ENOENT"; } };
   if (there(path.join(to, "app.env")) || there(path.join(to, "postgres"))) return copied;
-  for (const name of CARRIED_OVER) {
-    const source = path.join(from, name);
-    if (!existsSync(source)) continue;
-    // A stale lock file would make the copied database look as if it were running.
-    cpSync(source, path.join(to, name), { recursive: true, filter: (entry) => path.basename(entry) !== "postmaster.pid" });
-    copied.push(name);
+  // Read before anything is copied: a database that cannot be read stops here (scripts/database-folder.mjs).
+  const database = carriesDatabase(from);
+  if (database && !there(path.join(from, "app.env")))
+    throw new Error(`The database is there, but its settings file app.env is missing, so it cannot be opened. Nothing was copied. Restore app.env in ${from} from a backup, or start fresh.`);
+  // Parts of the database moved elsewhere would be shared or left behind: neither is a copy.
+  if (database && holdsLink(await realpath(path.join(from, "postgres"))))
+    throw new Error(`Parts of the database in ${path.join(from, "postgres")} are links to another place, so it cannot be copied. Nothing was copied.`);
+  const renamed = [];
+  try {
+    for (const name of CARRIED_OVER) {
+      if (name === "postgres" && !database) continue;
+      if (!existsSync(path.join(from, name))) continue;
+      const source = await realpath(path.join(from, name));
+      await io.remove(part(to, name));
+      // A stale lock file would make the copied database look as if it were running.
+      await io.copy(source, part(to, name), { recursive: true, filter: (entry) => path.basename(entry) !== "postmaster.pid" && !isLink(entry) });
+      copied.push(name);
+    }
+    // Only a complete copy gets its real name. app.env comes last: it is what says that this version has settings.
+    for (const name of [...copied].reverse()) if (!there(path.join(to, name))) { await io.rename(part(to, name), path.join(to, name)); renamed.push(name); }
+  } catch (error) {
+    // Back to nothing, so the next start asks again. The database goes back first; while that does not work, the
+    // copies stay and finishCarryOver completes them.
+    try {
+      for (const name of [...renamed.filter((done) => done === "postgres"), ...renamed.filter((done) => done !== "postgres")]) await io.rename(path.join(to, name), part(to, name));
+      await removeParts(to, io);
+    } catch { /* the next start finishes or copies anew */ }
+    throw error;
   }
+  try { await removeParts(to, io); } catch { /* leftovers only */ }
   return copied;
+}
+
+/** What is said when the carry-over failed. Starting fresh is offered only while no copied database is in the way. */
+export function carryFailure(earlier, error, to) {
+  const version = earlier ? `version ${earlier}` : "the earlier version";
+  return {
+    type: "error", title: "CreativeField", message: `Your settings from ${version} could not be copied`,
+    detail: `${error.message}\n\n${version[0].toUpperCase()}${version.slice(1)} still has everything. Open CreativeField again to retry.`,
+    buttons: there(path.join(to, "postgres")) ? ["Close"] : ["Close", "Start fresh"], defaultId: 0, cancelId: 0,
+  };
 }
 
 const versionsFile = (base) => path.join(base, "versions.json");

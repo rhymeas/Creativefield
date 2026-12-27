@@ -28,8 +28,9 @@ export function useBackClose(close: () => void, active: boolean) {
     return () => {
       open.splice(open.indexOf(sheet), 1);
       if (!open.length) removeEventListener("popstate", back);
-      /* Closed some other way: take the unused entry back, unless a link has moved on or another sheet now uses it. */
-      setTimeout(() => { if (depth() > open.length && location.href === sheet.address) history.back(); }, 0);
+      /* Closed some other way: take the unused entry back, unless a link has moved on or another sheet now uses it. A
+         dialog whose code is still loading gets a moment to claim the entry: stepping back under it closed it at once. */
+      setTimeout(() => { if (depth() > open.length && location.href === sheet.address) history.back(); }, 500);
     };
   }, [active]);
 }

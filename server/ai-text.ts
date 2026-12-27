@@ -119,7 +119,7 @@ export function availableProviders(facts:AiTextFacts):AiTextProviderStatus[]{
     const keyed=needsKey(facts.config);
     list.push({id:"openai-compatible",label:"API key",state:keyed?"needs_key":"ready",detail:keyed?"Set COMFYFIELD_LLM_API_KEY on the server.":facts.config.model});
   }
-  if(facts.codex)list.push({id:"chatgpt",label:"ChatGPT",state:facts.signedIn?"ready":"needs_sign_in",detail:facts.signedIn?"Uses your ChatGPT plan through Codex.":"Run codex login in a terminal first."});
+  if(facts.codex)list.push({id:"chatgpt",label:"ChatGPT",state:facts.signedIn?"ready":"needs_sign_in",detail:facts.signedIn?"Uses your ChatGPT plan through Codex.":"Not signed in yet. Open a command window on this computer, type codex login and press Enter."});
   return list;
 }
 

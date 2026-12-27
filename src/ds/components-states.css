@@ -2,5 +2,4 @@
 .ds-btn.ds-btn--primary:disabled, .ds-btn.ds-btn--brand:disabled { opacity: .75; box-shadow: none; }
 /* The Canvas keeps its own look, dialogs it opens included. */
 :root:has(.cf-team[data-layout="canvas"]) :is(.ds-btn--primary, .ds-generate) { background: var(--button-primary-bg); color: var(--button-primary-text); border-color: var(--glow-border); box-shadow: var(--accent-glow); }
-.cf-app-version .ds-meta { color: var(--text-tertiary); }
-.ds-fnmenu__model > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ds-fnmenu__model > span:last-child { min-width: 0; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }

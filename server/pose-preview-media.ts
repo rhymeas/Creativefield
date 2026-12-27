@@ -1,6 +1,6 @@
 import {execFile} from "node:child_process";
 import {promisify} from "node:util";
-import {mkdtemp,readFile,rm,stat} from "node:fs/promises";
+import {mkdtemp, readFile, stat} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import path from "node:path";
 import {poseFramePlan} from "../src/capabilities/pose-preview";
@@ -8,6 +8,7 @@ import {HttpError} from "./auth";
 import {fileSha256} from "./masked-media";
 import {motionReceiptSchema,verifyMotionOutput,type MotionMediaReceipt} from "./motion-media";
 import type {DiskStore} from "./storage";
+import {removeTree} from "../scripts/remove-folder.mjs";
 const execute=promisify(execFile);
 /** Extract measured samples from an existing verified 24-CFR normalization.
  * The caller owns the normalized asset and any subsequent durable publication. */
@@ -30,5 +31,5 @@ export async function extractPoseSamples(store:DiskStore,workspaceId:string,inpu
     }
     const [sourceHash,normalizedHash]=await Promise.all([fileSha256(source),fileSha256(normalized)]);if(sourceHash!==receipt.sourceSha256||normalizedHash!==receipt.normalizedSha256)throw new HttpError(422,"The driving media changed during pose extraction.");
     signal.throwIfAborted();return {version:1 as const,sourceSha256:receipt.sourceSha256,normalizedSha256:receipt.normalizedSha256,width:receipt.width,height:receipt.height,fps:24 as const,frames};
-  }finally{if(path.dirname(scratch)===root)await rm(scratch,{recursive:true,force:true});}
+  }finally{if(path.dirname(scratch)===root)await removeTree(scratch);}
 }

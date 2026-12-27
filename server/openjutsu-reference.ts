@@ -1,3 +1,4 @@
+import {ownJob,ownPrompt} from "./comfy-prompt";
 import {isOpenJutsuAdvanced} from "../src/capabilities/openjutsu-advanced";
 import {createHash} from "node:crypto";
 import sharp from "sharp";
@@ -76,7 +77,7 @@ export async function prepareOpenJutsuUpload(bytes:Buffer,mediaType:string,analy
 
 /** Uses the same local Qwen3-VL model and ComfyUI image graph as reference-describe.
  * The caller must run this only on an idle worker and handle its unavailable/error response.
- * This function never cancels or interrupts any worker job. */
+ * This function only ever takes back its own job, when it gives up on it. */
 export async function inspectCharacterReference(worker:Worker,bytes:Buffer,options:{signal?:AbortSignal;timeoutMs?:number}={}):Promise<CharacterReferenceAnalysis>{
   const api=`${worker.origin}${worker.api_prefix??""}`;
   const request=async(path:string,init?:RequestInit)=>{
@@ -92,8 +93,9 @@ export async function inspectCharacterReference(worker:Worker,bytes:Buffer,optio
   const form=new FormData();form.append("image",new Blob([new Uint8Array(bytes)],{type:"image/png"}),name);form.append("overwrite","true");
   const uploaded=await request("/upload/image",{method:"POST",body:form});
   if(uploaded?.name!==name||uploaded?.subfolder)throw new Error("The worker could not prepare the character reference.");
-  const queued=await request("/prompt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:visionGraph(name,CHARACTER_SHEET_INSTRUCTION)})});
+  const queued=await request("/prompt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(ownPrompt(visionGraph(name,CHARACTER_SHEET_INSTRUCTION),"character-sheet"))});
   if(typeof queued?.prompt_id!=="string"||!queued.prompt_id)throw new Error("The worker could not read the character reference.");
+  return ownJob(api,queued.prompt_id,fetch,async over=>{
   const until=Date.now()+(options.timeoutMs??240_000);
   while(Date.now()<until){
     options.signal?.throwIfAborted();
@@ -104,10 +106,11 @@ export async function inspectCharacterReference(worker:Worker,bytes:Buffer,optio
       options.signal?.addEventListener("abort",abort,{once:true});
     });
     const entry=(await request(`/history/${encodeURIComponent(queued.prompt_id)}`))?.[queued.prompt_id];
-    if(entry?.status?.status_str==="error")throw new Error("The worker could not read the character reference.");
+    if(entry?.status?.status_str==="error"){over();throw new Error("The worker could not read the character reference.");}
     const text=entry?.outputs?.["4"]?.text?.[0];
-    if(typeof text==="string")return parseCharacterReferenceAnalysis(text);
+    if(typeof text==="string"){over();return parseCharacterReferenceAnalysis(text);}
   }
   throw new Error("Reading the character reference timed out.");
+  });
 }
 

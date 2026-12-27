@@ -3,13 +3,14 @@
    every row that names it, then the guest user and their sessions. Their browser starts over as a new
    guest on the next visit. A workspace with a run still in flight waits for the next sweep. */
 
-import { rm } from "node:fs/promises";
+
 import path from "node:path";
 import type { Pool, PoolClient } from "pg";
 import { GUEST_DOMAIN } from "./auth";
 import { transaction } from "./db";
 import { forgetBrowserCloudKey, forgetIdleKeys, forgetKeysOf } from "./cloud-keys";
 import { ACTIVE_FILM } from "./storyboard-execution";
+import {removeTree} from "../scripts/remove-folder.mjs";
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const ACTIVE_RUN = ["pending","submitting","submission_unknown","queued","running","cancel_requested"];
@@ -52,7 +53,7 @@ async function deleteGuest(pool: Pool, storageRoot: string, workspaceId: string,
   });
   if(!removed)return false;
   forgetBrowserCloudKey(workspaceId);
-  if (UUID.test(workspaceId)) await rm(path.join(storageRoot, workspaceId), { recursive: true, force: true });
+  if (UUID.test(workspaceId)) await removeTree(path.join(storageRoot, workspaceId));
   return true;
 }
 

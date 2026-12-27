@@ -1,7 +1,7 @@
 import {execFile} from "node:child_process";
 import {promisify} from "node:util";
 import {createHash} from "node:crypto";
-import {mkdir,mkdtemp,readFile,rm} from "node:fs/promises";
+import {mkdir, mkdtemp, readFile} from "node:fs/promises";
 import {Readable} from "node:stream";
 import path from "node:path";
 import type {FastifyInstance} from "fastify";
@@ -13,6 +13,7 @@ import {newId} from "./crypto";
 import type {DiskStore} from "./storage";
 import {fileSha256AndBytes,inspectNormalizedVideo} from "./video-extension-media";
 import {secondsToWanFrames} from "../src/workflow/build";
+import {removeTree} from "../scripts/remove-folder.mjs";
 
 const execute=promisify(execFile),version=1;
 const digest=(bytes:Buffer)=>createHash("sha256").update(bytes).digest("hex");
@@ -82,7 +83,7 @@ export async function videoFrameInspectionRoutes(app:FastifyInstance,pool:Pool,s
         }
         const result={version,runId:id,sourceAssetId:source.id,sourceSha256:source.sha256,firstInputAssetId:inputs.find(a=>a.role==="start_image").id,lastInputAssetId:inputs.find(a=>a.role==="end_image").id,...extracted.facts,frames,measurement:extracted.measurement};
         await client.query("INSERT INTO video_frame_inspections(workspace_id,run_id,inspection_version,source_asset_id,result,created_by) VALUES($1,$2,$3,$4,$5,$6)",[workspaceId,id,version,source.id,JSON.stringify(result),user.id]);return result;
-      }finally{if(path.dirname(path.resolve(scratch))!==root||!path.basename(scratch).startsWith("job-"))throw new Error("Refusing unexpected inspection scratch cleanup");await rm(scratch,{recursive:true,force:true});}
+      }finally{if(path.dirname(path.resolve(scratch))!==root||!path.basename(scratch).startsWith("job-"))throw new Error("Refusing unexpected inspection scratch cleanup");await removeTree(scratch);}
     });}catch(e){for(const key of created)await store.remove(workspaceId,key).catch(()=>{});throw e;}
   });
 }

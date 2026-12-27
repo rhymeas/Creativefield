@@ -6,6 +6,7 @@ import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import { lookOnce, ownedEngine, QUIT_LOOK_MS, recordedOrigins, stopProven } from "./engine-owner.mjs";
 import { hiddenControl } from "./postgres-lifecycle.mjs";
 import { pgBinaries, plainData } from "./plain-path.mjs";
 import { afterOwnStart } from "./start-owner.mjs";
@@ -52,17 +53,6 @@ function defaultAlive(pid) {
   catch (error) { return error?.code === "EPERM"; }
 }
 
-async function defaultFindWorkerProcess(port) {
-  const script = `$c=Get-NetTCPConnection -LocalPort ${Number(port)} -State Listen -ErrorAction SilentlyContinue|Select-Object -First 1;if($c){$all=@{};`
-    + `Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CommandLine,ExecutablePath|ForEach-Object{$all[[int]$_.ProcessId]=$_};$p=$all[[int]$c.OwningProcess];`
-    + String.raw`$py=([regex]::Match([string]$p.CommandLine,'[^\\/\s\x22]+\.py')).Value;while`
-    + `($py){$q=$all[[int]$p.ParentProcessId];if($q -and ([string]$q.CommandLine).Contains($py)){$p=$q}else{break}};`
-    + `@{pid=$p.ProcessId;commandLine=$p.CommandLine;exe=$p.ExecutablePath}|ConvertTo-Json -Compress};exit 0`;
-  const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { windowsHide: true, timeout: 60_000 });
-  const found = stdout.trim() ? JSON.parse(stdout) : undefined;
-  return found?.pid ? found : undefined;
-}
-
 function defaultRunPgCtl(file, args) {
   return new Promise((resolve, reject) => {
     const child = spawn(file, args, hiddenControl);
@@ -98,7 +88,13 @@ export async function runShutdownCleanup(options = {}, deps = {}) {
   const platform = options.platform ?? process.platform;
   const homeDir = options.homeDir ? path.resolve(options.homeDir) : path.resolve(env.COMFYFIELD_HOME?.trim() || ".comfyfield");
   const request = deps.request ?? fetch;
-  const findProcess = deps.findProcess ?? defaultFindWorkerProcess;
+  /* One question to the system for all engines. */
+  const look = lookOnce({ platform, timeout: QUIT_LOOK_MS, exec: deps.exec });
+  const ownedProcess = deps.ownedProcess ?? ((home, origin) => ownedEngine(home, origin, look));
+  const stopEngine = deps.stopEngine ?? (async (origin, pid) => {
+    const proven = (await look(new URL(origin).port || "80")).processes.get(pid);
+    return !proven || stopProven(proven, { platform, exec: deps.exec });
+  });
   const killTask = deps.killTask ?? ((args) => execFileAsync("taskkill.exe", args, { windowsHide: true, timeout: 20_000 }));
   const isAlive = deps.isAlive ?? defaultAlive;
   const wait = deps.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
@@ -133,30 +129,37 @@ export async function runShutdownCleanup(options = {}, deps = {}) {
   const configured = [env.COMFYFIELD_COMFY_ORIGIN?.trim() || "http://127.0.0.1:8188", env.COMFYFIELD_HYPERFLOW_ORIGIN?.trim()]
     .filter((origin) => origin && isLoopbackOrigin(origin))
     .map(normalizeOrigin);
-  const allTargets = [...new Set([...appStarted, ...configured])];
+  const byPort = new Map();
+  for (const origin of [...appStarted, ...configured, ...recordedOrigins(homeDir)]) {
+    const port = new URL(origin).port || "80";
+    if (!byPort.has(port)) byPort.set(port, origin);
+  }
   const appSet = new Set(appStarted);
   const unloaded = [];
   const stoppedWorkers = [];
+  /* Started here and not proven gone: stays written down for the next start. */
+  const left = new Set();
 
-  await Promise.allSettled(allTargets.map(async (origin) => {
-    if (appSet.has(origin) && platform === "win32") {
+  await Promise.allSettled([...byPort.values()].map(async (origin) => {
+    /* Only an engine this app started is unloaded or stopped (engine-owner.mjs). */
+    let pid;
+    try { pid = await ownedProcess(homeDir, origin); }
+    catch { left.add(origin); log(`[cleanup] Could not ask about ${origin}; it stays written down`); return; }
+    if (!pid) return;
+    if (platform === "win32") {
       await unloadOrigin(origin, request);
-      const port = new URL(origin).port || "80";
-      const found = await findProcess(port).catch(() => undefined);
-      if (found?.pid) {
-        await terminatePid(found.pid);
-        stoppedWorkers.push(origin);
-        log(`[cleanup] Stopped local worker ${origin}`);
-      }
-      const nextStopped = [...readOriginList(stoppedFile), origin];
-      writeOriginList(stoppedFile, nextStopped);
-      return;
+      if (!await stopEngine(origin, pid).catch(() => false)) { left.add(origin); log(`[cleanup] Could not stop ${origin}; it stays written down`); return; }
+      stoppedWorkers.push(origin);
+      log(`[cleanup] Stopped local worker ${origin}`);
+    } else {
+      /* Only unloaded here, so it still runs. */
+      if (appSet.has(origin)) left.add(origin);
+      if (await unloadOrigin(origin, request)) unloaded.push(origin);
     }
-    if (await unloadOrigin(origin, request)) unloaded.push(origin);
-    if (appSet.has(origin)) writeOriginList(stoppedFile, [...readOriginList(stoppedFile), origin]);
+    writeOriginList(stoppedFile, [...readOriginList(stoppedFile), origin]);
   }));
 
-  if (existsSync(startedFile)) writeOriginList(startedFile, []);
+  if (existsSync(startedFile)) writeOriginList(startedFile, appStarted.filter((origin) => left.has(origin)));
 
   let postgresStopped = false;
   if (options.pgDir) {

@@ -3,9 +3,10 @@
 // assembled file with ffprobe. Requires `npm start`, ComfyUI and ffmpeg.
 
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {removeTree} from "./remove-folder.mjs";
 
 const BASE = process.env.COMFYFIELD_URL ?? "http://127.0.0.1:8787";
 const API = `${BASE}/api/v1`;
@@ -98,7 +99,7 @@ async function main() {
     console.log(`storyboard OK ${result.width}x${result.height} ${result.frames}f ${result.fps} ${result.seconds}s in ${((Date.now() - started) / 1000).toFixed(1)}s`);
     console.log(`asset ${asset.name} ${(asset.bytes / 1024).toFixed(0)} KiB`);
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    await removeTree(root);
   }
 }
 

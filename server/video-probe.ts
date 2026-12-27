@@ -1,6 +1,6 @@
 import {execFile} from "node:child_process";
 import {promisify} from "node:util";
-import {mkdtemp,readFile,rm} from "node:fs/promises";
+import {mkdtemp, readFile} from "node:fs/promises";
 import path from "node:path";
 import {Readable} from "node:stream";
 import type {FastifyInstance} from "fastify";
@@ -12,6 +12,7 @@ import {newId} from "./crypto";
 import type {DiskStore} from "./storage";
 import {fileSha256AndBytes,inspectNormalizedVideo} from "./video-extension-media";
 import {VIDEO_PROBE_FRAMES} from "../src/capabilities/replace-video-probe";
+import {removeTree} from "../scripts/remove-folder.mjs";
 const execute=promisify(execFile);
 
 /** CPU-only, exact 24fps preparation before bounded overlay cleaning/inference. */
@@ -36,7 +37,7 @@ export async function videoProbeSourceRoutes(app:FastifyInstance,pool:Pool,store
         const metadata={videoProbeSource:{version:1,sourceAssetId:source.id,sourceSha256:source.sha256,startFrame:0,frames:VIDEO_PROBE_FRAMES,fps:24},...facts};
         return (await client.query("INSERT INTO assets(id,workspace_id,project_id,name,media_type,content_type,storage_key,sha256,bytes,created_by,parent_id,metadata) VALUES($1,$2,$3,'Video frame test source','video','video/mp4',$4,$5,$6,$7,$8,$9) RETURNING *",[newId(),workspaceId,body.projectId,saved.key,saved.sha256,saved.bytes,user.id,source.id,JSON.stringify(metadata)])).rows[0];
       }catch(error){if(saved)await store.remove(workspaceId,saved.key).catch(()=>{});throw error;}
-      finally{const root=path.resolve(store.root),resolved=path.resolve(scratch);if(path.dirname(resolved)===root&&path.basename(resolved).startsWith("video-probe-"))await rm(resolved,{recursive:true,force:true});}
+      finally{const root=path.resolve(store.root),resolved=path.resolve(scratch);if(path.dirname(resolved)===root&&path.basename(resolved).startsWith("video-probe-"))await removeTree(resolved);}
     });
   });
 }

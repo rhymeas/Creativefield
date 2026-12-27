@@ -24,7 +24,7 @@ export function filterCatalogue(items:CapabilityManifestV2[],query:string,covera
   const needle=query.trim().toLowerCase();
   return items.filter(m=>(coverage!=="supported"||m.coverage.local==="implemented")&&(!needle||`${m.title} ${m.description} ${m.tickets.join(" ")}`.toLowerCase().includes(needle)));
 }
-export function CapabilityCatalogue({manifests,statuses,checking,onRecheck,recheckLabel="Recheck requirements",onChoose,onLibrary,library,embedded=false,loadFailed,onReload,plain,install}:{/** Outside Developer Mode: no node names, file names or checksums. */plain?:boolean;install?:CatalogueInstall;manifests?:CapabilityManifestV2[];statuses:Record<string,CatalogueStatus>;checking:boolean;onRecheck:()=>void;recheckLabel?:string;onChoose:(id:string)=>void;onLibrary:()=>void;library?:ReactNode|((controls:CatalogueControls)=>ReactNode);embedded?:boolean;/** Why the list did not arrive. */loadFailed?:string;/** Reads the list again. */onReload?:()=>void}) {
+export function CapabilityCatalogue({manifests,statuses,checking,onRecheck,recheckLabel="Recheck requirements",onChoose,onLibrary,library,embedded=false,loadFailed,onReload,plain,install,setup}:{/** While no ComfyUI is connected: the setup box, shown instead of workflows that could not run. */setup?:ReactNode;/** Outside Developer Mode: no node names, file names or checksums. */plain?:boolean;install?:CatalogueInstall;manifests?:CapabilityManifestV2[];statuses:Record<string,CatalogueStatus>;checking:boolean;onRecheck:()=>void;recheckLabel?:string;onChoose:(id:string)=>void;onLibrary:()=>void;library?:ReactNode|((controls:CatalogueControls)=>ReactNode);embedded?:boolean;/** Why the list did not arrive. */loadFailed?:string;/** Reads the list again. */onReload?:()=>void}) {
   const [query,setQuery]=useState(""),[coverage,setCoverage]=useState("all");
   const [view,setView]=useState<"models"|"nodes"|"try"|"workflows">(library?"models":"workflows");
   const [libraryQuery,setLibraryQuery]=useState(""),[late,setLate]=useState(false);
@@ -35,6 +35,7 @@ export function CapabilityCatalogue({manifests,statuses,checking,onRecheck,reche
   const items=useMemo(()=>filterCatalogue(visibleCapabilities(manifests??[]),query,coverage),[manifests,query,coverage]);
   const available=items.filter(m=>m.coverage.local==="implemented"&&statuses[m.id]?.state==="ready");
   const unavailable=items.filter(m=>!available.includes(m));
+  const needsSetup=!!setup&&!!manifests?.length&&!available.length;
   const search=workflows
     ? <SearchField label="Search capabilities" placeholder="Search workflows" value={query} onChange={setQuery}/>
     : <SearchField label={view==="nodes"?"Search installed nodes":view==="try"?"Search models to try":"Search installed models"} placeholder={view==="nodes"?"Search nodes":view==="try"?"Search models to try":"Search models or folders"} value={libraryQuery} onChange={setLibraryQuery}/>;
@@ -49,11 +50,12 @@ export function CapabilityCatalogue({manifests,statuses,checking,onRecheck,reche
     {!embedded&&<SectionHeader large title="Models" end={actions}/>}
     <Toolbar end={embedded?modalActions:undefined}>
       {library&&<SegmentedTabs quiet large label="Models view" value={view} onChange={setView} items={[{id:"models",label:"Models"},{id:"nodes",label:"Nodes"},{id:"try",label:"Try"},{id:"workflows",label:"Workflows"}]}/>}
-      {workflows&&filters}
+      {workflows&&!needsSetup&&filters}
       {!embedded&&search}
     </Toolbar>
     {!workflows&&libraryNode}
-    {workflows&&<>
+    {workflows&&needsSetup&&setup}
+    {workflows&&!needsSetup&&<>
       {empty&&(loadFailed||late
         ?<ProblemCard title="The workflow list did not load" text={loadFailed?"CreativeField is not answering right now.":"It is taking too long to arrive."} details={loadFailed} action={{label:"Try again",onClick:()=>{setLate(false);(onReload??onRecheck)();}}}/>
         :<EmptyState icon={<Sparkles size={18}/>} title="Loading workflows" text="Reading the workflow list."/>)}

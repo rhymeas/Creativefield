@@ -8,7 +8,7 @@ import {mkdir, writeFile} from "node:fs/promises";
 import path from "node:path";
 // @ts-expect-error plain ESM helper shared with the start scripts
 import {findComfyInstalls, portableAt} from "../scripts/find-comfy.mjs";
-import {markWorkerStartedByApp} from "./app-shutdown";
+import {markWorkerStartedByApp, noteWorkerLaunch} from "./app-shutdown";
 import {homePath, logsDir} from "./paths";
 import {LAUNCH_OUTSIDE_SCRIPT} from "./worker-restart";
 
@@ -78,7 +78,7 @@ const quoted = (part: string) => /[\s"&|<>^(),;=]/.test(part) || !part ? `"${par
 /** Windows: a program started by this server directly with no console of its own shows one as soon as it, or the
  *  interpreter a venv's python.exe starts, needs it. Start-Process gives a hidden one that everything below inherits,
  *  and no living parent (server/worker-restart.ts). The command shell around it keeps both outputs in one log. */
-function launchHidden(command: string[], cwd: string, logFile: string): Started {
+function launchHidden(command: string[], cwd: string, logFile: string, onPid: (pid: number) => void): Started {
   const started: Started = {exitCode: null};
   const line = `/d /s /c "${command.map(quoted).join(" ")} >> ${quoted(logFile)} 2>&1"`;
   const helper = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", LAUNCH_OUTSIDE_SCRIPT], {windowsHide: true, stdio: ["ignore", "pipe", "ignore"],
@@ -93,6 +93,7 @@ function launchHidden(command: string[], cwd: string, logFile: string): Started 
     const found = /^\s*(\d+)\r?\n/.exec(text);
     if (!found || started.pid !== undefined) return;
     started.pid = Number(found[1]);
+    onPid(started.pid);
     out.destroy();
     const look = setInterval(() => {
       try { process.kill(started.pid!, 0); }
@@ -118,7 +119,8 @@ export function launchInstall(install: ComfyInstall, origin: string): {child: St
   const command = install.kind === "portable" ? [install.python, "-s", install.main, ...(/python_embeded/i.test(install.python) ? ["--windows-standalone-build"] : []), "--listen", "127.0.0.1", "--port", port, ...(install.args ?? [])] : [];
   try {
     let child: Started;
-    if (install.kind === "portable" && process.platform === "win32" && typeof logFd === "number") child = launchHidden(command, install.home, logFile!);
+    noteWorkerLaunch(origin, install.kind === "portable" ? [install.main, `--port ${port}`] : [install.exe]);
+    if (install.kind === "portable" && process.platform === "win32" && typeof logFd === "number") child = launchHidden(command, install.home, logFile!, pid => markWorkerStartedByApp(origin, undefined, pid));
     else {
       const direct = install.kind === "portable"
         ? spawn(command[0], command.slice(1), {cwd: install.home, detached: true, stdio: ["ignore", logFd, logFd], windowsHide: true, env: {...process.env, ...UTF8_PYTHON}})
@@ -127,7 +129,7 @@ export function launchInstall(install: ComfyInstall, origin: string): {child: St
       direct.unref();
       child = direct;
     }
-    markWorkerStartedByApp(origin);
+    markWorkerStartedByApp(origin, undefined, child.pid);
     return {child, logFile};
   } finally {
     if (typeof logFd === "number") { try { closeSync(logFd); } catch { /* ignore */ } }
