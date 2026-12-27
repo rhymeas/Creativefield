@@ -3,6 +3,7 @@
 import {capabilityReadiness} from "../capabilities/readiness";
 import type {CapabilityManifestV2, Readiness} from "../capabilities/types";
 import {workerReadiness} from "./state";
+import {setupRunning} from "./setup-running";
 import type {Worker} from "./api";
 
 /** none: no ComfyUI is connected at all. */
@@ -22,11 +23,11 @@ export function toolGap(manifest: CapabilityManifestV2, workers: readonly Worker
 /** The tool's name without its note in brackets. */
 export const toolName = (manifest: Pick<CapabilityManifestV2, "title">) => manifest.title.split(" (")[0];
 
-/** The gap in one line. */
+/** The gap in one line. While CreativeField is being set up, that is the one thing to say. */
 export const gapText = (manifest: Pick<CapabilityManifestV2, "title">, gap: ToolGap) =>
-  gap === "files" ? `${toolName(manifest)} needs files that are not installed yet`
+  setupRunning() ?? (gap === "files" ? `${toolName(manifest)} needs files that are not installed yet`
   : gap === "none" ? `${toolName(manifest)} needs ComfyUI, and none is connected yet`
-  : `${toolName(manifest)} cannot run because ComfyUI is not answering. Start it, then try again`;
+  : `${toolName(manifest)} cannot run because ComfyUI is not answering. Start it, then try again`);
 
 /** The ComfyUI on this computer that Install fills: one that answers. */
 export const installTarget = (workers: readonly Worker[]) =>

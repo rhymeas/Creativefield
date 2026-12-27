@@ -11,7 +11,8 @@
    ready             child exits with 0        (app quits: the user chose Quit inside the app)
    ready             child dies                stopped    ("CreativeField stopped", Start again, Open log folder)
    stopped           Start again               starting   (then back to the page the person was on)
-   starting|ready    window closed / Quit      quitting   (child gets {type:"quit"}; 40 s limit, then force)
+   starting|ready    window closed / Quit      quitting   (child gets {type:"quit"}; 40 s limit, then force;
+                                                         a new start of the app may begin and waits for this one)
    quitting          child exited              (app exits)
    No restart of its own here: scripts/start-local.mjs already restarts a crashed server quietly (3 times in 10
    minutes) and only then exits, so a dead child means that gave up, or the child itself died, and its detached
@@ -24,8 +25,11 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolveAppPaths, previousVersion, settingsBase } from "../scripts/app-paths.mjs";
-import { carryOver, openLog, noteVersion, lastOtherVersion, readShellSettings, writeShellSettings, afterServerExit, returnAddress, QUIT_LIMIT_MS } from "./shell-lib.mjs";
+import { carryOver, openLog, noteVersion, lastOtherVersion, readShellSettings, writeShellSettings, afterServerExit, returnAddress, closeQuestion, unsavedQuestion, QUIT_LIMIT_MS } from "./shell-lib.mjs";
 import { createUpdates } from "./updates.mjs";
+import { startProgress } from "./start-progress.mjs";
+import { guardWindow } from "./page-guard.mjs";
+import { untilFree } from "../scripts/start-owner.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(here, "..");
@@ -54,6 +58,13 @@ let updates;
 let appOrigin;
 /** The page the person was on when the app stopped under them; the next start returns to it. */
 let lastUrl;
+/** What the page says is still running (setup, downloads): closing then asks first. */
+const running = new Set();
+let guard;
+/** The app page that kept dying, shown as the failure page until Try again. */
+let deadPage;
+/** Both questions have the safe answer first; true means the person chose to close. */
+const goesOn = (question) => guard.ask(() => dialog.showMessageBoxSync(window, { type: "question", title: "CreativeField", ...question, defaultId: 0, cancelId: 0, noLink: true }) === 1);
 const splashUrl = pathToFileURL(path.join(here, "splash.html")).href;
 /** The app (and its node editor one port up) on this computer; nothing else opens inside the shell. */
 function ownAddress(url) {
@@ -70,8 +81,12 @@ function trusted(event) {
 }
 const handle = (channel, listener) => ipcMain.handle(channel, (event, ...args) => (trusted(event) ? listener(event, ...args) : undefined));
 /** The models folder picked at the first setup (server/paths.ts storageFile), when there is one. */
+function engineFolder() {
+  try { const moved = JSON.parse(readFileSync(path.join(paths.engineRoot, "place.json"), "utf8")).engineRoot; if (typeof moved === "string" && path.isAbsolute(moved)) return moved; } catch { /* the usual place */ }
+  return paths.engineRoot;
+}
 function chosenModelRoot() {
-  try { const chosen = JSON.parse(readFileSync(path.join(paths.engineRoot, "storage.json"), "utf8")).modelRoot; return typeof chosen === "string" && path.isAbsolute(chosen) ? chosen : undefined; } catch { return undefined; }
+  try { const chosen = JSON.parse(readFileSync(path.join(engineFolder(), "storage.json"), "utf8")).modelRoot; return typeof chosen === "string" && path.isAbsolute(chosen) ? chosen : undefined; } catch { return undefined; }
 }
 /** Only folders the app itself owns can be shown; network and device paths are refused. */
 function insideOwnFolders(target) {
@@ -81,7 +96,7 @@ function insideOwnFolders(target) {
   try { real = realpathSync(target); } catch { return undefined; }
   if (network(real)) return undefined;
   const within = (root) => { try { const base = realpathSync(root); const rel = path.relative(base, real); return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel)); } catch { return false; } };
-  return [paths.home, paths.storageRoot, paths.modelRoot, paths.engineRoot, chosenModelRoot()].filter(Boolean).some(within) ? real : undefined;
+  return [paths.home, paths.storageRoot, paths.modelRoot, paths.engineRoot, engineFolder(), chosenModelRoot()].filter(Boolean).some(within) ? real : undefined;
 }
 
 function send(channel, payload) { if (window && !window.isDestroyed()) window.webContents.send(channel, payload); }
@@ -126,8 +141,18 @@ function createWindow() {
       : params.selectionText.trim() ? [{ role: "copy" }] : [];
     if (edit.length) Menu.buildFromTemplate(edit).popup({ window });
   });
-  // The server is gone, so a page asking to be kept open (unsaved work) has nowhere to save to.
-  window.webContents.on("will-prevent-unload", (event) => { if (state === "stopped") event.preventDefault(); });
+  // X, Alt+F4 and the taskbar come through here; tray Quit and a system shutdown use quit() and are never asked.
+  guard = guardWindow(window, app, {
+    log: (line) => log?.write(`${line}\n`),
+    giveUp: (address) => {
+      deadPage = address;
+      showSplash({ view: "failed", reason: "The window stopped working several times in a row. Try again; if it keeps happening, restart the computer." });
+    },
+  });
+  window.on("close", (event) => { const question = closeQuestion({ state, busy: running.size > 0 }); if (question && !goesOn(question)) event.preventDefault(); else guard.closing(); });
+  // A page asks to be kept open (unsaved work). Electron would block without a word: the person is asked instead.
+  // With the server gone there is nowhere to save to. Preventing this event is what lets the page go.
+  window.webContents.on("will-prevent-unload", (event) => { const question = unsavedQuestion({ state }); if (!question || goesOn(question)) event.preventDefault(); else guard.keep(); });
   // Windows shutting down or signing out ends the background program first: that is not a crash.
   window.on("session-end", () => quit());
   window.webContents.on("will-navigate", stay);
@@ -137,8 +162,28 @@ function createWindow() {
   showSplash({ view: "starting", ...(existsSync(path.join(paths.home, "postgres")) ? {} : { first: "1" }) });
 }
 
+const startTimes = () => path.join(paths.home, "start-times.json");
+/** The start screen's percentage, told four times a second while the background program starts. */
+function followStart() {
+  let times = {};
+  try { times = JSON.parse(readFileSync(startTimes(), "utf8")); } catch { /* the first start, or an unreadable file */ }
+  const progress = startProgress({ first: !existsSync(path.join(paths.home, "postgres")), times });
+  const beat = setInterval(() => send("cf:splash-percent", progress.percent()), 250);
+  return {
+    stage: (name) => progress.stage(name),
+    waiting: (share) => progress.waiting(share),
+    stop: () => clearInterval(beat),
+    ready() {
+      clearInterval(beat);
+      send("cf:splash-percent", 100);
+      try { writeFileSync(startTimes(), JSON.stringify(progress.done())); } catch { /* measured again next time */ }
+    },
+  };
+}
+
 function startChild() {
   if (child) return;
+  const start = followStart();
   state = "starting";
   mkdirSync(paths.home, { recursive: true });
   mkdirSync(paths.storageRoot, { recursive: true });
@@ -167,16 +212,21 @@ function startChild() {
     if (message?.type === "ready" && state === "starting") {
       state = "ready";
       appOrigin = new URL(message.url).origin;
+      start.ready();
       void window?.loadURL(returnAddress(message.url, lastUrl));
       lastUrl = undefined;
       // Checks only: saves a picture of the window's content a few seconds after the app loaded.
       if (process.env.COMFYFIELD_SHELL_SHOT) setTimeout(() => void window?.webContents.capturePage().then((image) => writeFileSync(process.env.COMFYFIELD_SHELL_SHOT, image.toPNG())), 9000);
+    } else if (message?.type === "waiting" && state === "starting") {
+      start.waiting(Number(message.share));
     } else if (message?.type === "stage" && state === "starting") {
+      start.stage(String(message.text ?? ""));
       send("cf:splash-stage", String(message.text ?? "").slice(0, 120));
     } else if (message?.type === "failed") reason = message.reason;
     else if (message?.type === "closing") closing = true;
   });
   child.on("exit", (code) => {
+    start.stop();
     child = undefined;
     log?.end();
     const next = afterServerExit({ state, code, closing });
@@ -197,6 +247,10 @@ function quit() {
   const running = child;
   state = "quitting";
   if (!running) return app.exit(0);
+  // Opening the app again while this one still closes starts a new one; its start waits for this one to finish
+  // (scripts/start-owner.mjs), also the start right after an update.
+  app.releaseSingleInstanceLock();
+  tray?.destroy();
   try { running.send({ type: "quit" }); } catch { running.kill(); }
   // Stall rule: a stop that takes longer than the limit is ended; the child's own detached clean-up
   // (lost channel) still stops the database and unloads the workers.
@@ -212,7 +266,13 @@ async function offerCarryOver() {
     title: "CreativeField", message: `Use your settings from version ${earlier}?`,
     detail: `They are copied. Version ${earlier} keeps its own, so you can go back to it at any time. Your projects and models are shared and stay where they are.`,
   });
-  if (response === 0) carryOver(path.join(base, earlier), paths.home);
+  if (response !== 0) return;
+  // The earlier version may still be closing (restart after an update): a database must not be copied while it runs.
+  if (!await untilFree(path.join(base, earlier), QUIT_LIMIT_MS)) {
+    await dialog.showMessageBox({ type: "info", title: "CreativeField", message: `CreativeField ${earlier} is still running`, detail: "Close it, then open CreativeField again. Nothing was copied." });
+    return false;
+  }
+  carryOver(path.join(base, earlier), paths.home);
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -222,7 +282,7 @@ else {
   app.on("before-quit", (event) => { if (state !== "quitting") { event.preventDefault(); quit(); } });
   void app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
-    await offerCarryOver();
+    if (await offerCarryOver() === false) return app.exit(0);
     if (base) noteVersion(base, app.getVersion());
     updates = createUpdates({
       app, mode: paths.mode, send, lastOtherVersion: () => (base ? lastOtherVersion(base, app.getVersion()) : undefined),
@@ -263,7 +323,9 @@ handle("cf:window", (_event, action) => {
   else if (action === "close") window.close();
   return window.isMaximized() || window.isFullScreen();
 });
+handle("cf:busy", (_event, what, on) => { if (typeof what !== "string") return; if (on) running.add(what.slice(0, 40)); else running.delete(what.slice(0, 40)); });
 handle("cf:splash", (_event, action) => {
   if (action === "retry" && (state === "failed" || state === "stopped")) { showSplash({ view: "starting" }); startChild(); }
+  else if (action === "retry" && deadPage) { guard.reset(); void window.loadURL(deadPage); deadPage = undefined; }
   if (action === "logs") void shell.openPath(path.join(paths.home, "logs"));
 });

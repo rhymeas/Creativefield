@@ -7,7 +7,7 @@ import type {ImageDraft} from "./image-state";
 import {angleBatchPendingPresets,angleBatchSubmittingCount,angleBatchStorageKey,angleRunRequest,extendAngleBatch,freezeAngleBatch,recoverAngleBatchForReview,type AngleBatch} from "./angle-batch";
 import {angleBatchActionState,type AngleBatchAction} from "./angle-batch-action";
 
-export function AngleBatchPanel({manifest,draft,workspace,project,userId,workerId,call,runs,disabled,onChanged,onBusy,onAction,onKnownRuns,onSubmittingCount}:{manifest:CapabilityManifestV2;draft:ImageDraft;workspace:Workspace;project:Project;userId:string;workerId:string;call:Call;runs:Run[];disabled:boolean;onChanged:()=>void;onBusy:(busy:boolean)=>void;onAction?:(action:AngleBatchAction|null)=>void;onKnownRuns?:(runs:Run[])=>void;onSubmittingCount?:(count:number)=>void}){
+export function AngleBatchPanel({manifest,draft,workspace,project,userId,workerId,call,runs,disabled,onChanged,onBusy,onAction,onKnownRuns,onSubmittingCount,onSent}:{manifest:CapabilityManifestV2;draft:ImageDraft;workspace:Workspace;project:Project;userId:string;workerId:string;call:Call;runs:Run[];disabled:boolean;onChanged:()=>void;onBusy:(busy:boolean)=>void;onAction?:(action:AngleBatchAction|null)=>void;onKnownRuns?:(runs:Run[])=>void;onSent?:(box:string)=>void;onSubmittingCount?:(count:number)=>void}){
   const scope={workspaceId:workspace.id,projectId:project.id,userId,workerId},storageKey=angleBatchStorageKey(scope,manifest.id),mounted=useRef(true),submitting=useRef(false);
   const [batch,setBatch]=useState<AngleBatch|null>(()=>{try{return recoverAngleBatchForReview(JSON.parse(sessionStorage.getItem(storageKey)??"null"),manifest,scope);}catch{return null;}});
   const [selected,setSelected]=useState<string[]>(()=>batch?.presetIds??[]),[known,setKnown]=useState<Run[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(""),[sheet,setSheet]=useState(false),[uncertain,setUncertain]=useState(false);
@@ -72,7 +72,7 @@ export function AngleBatchPanel({manifest,draft,workspace,project,userId,workerI
         current={...current,pendingPreset:preset};persist(current);
         const run:Run=await call<Run>(workspacePath(workspace.id,"runs"),"POST",angleRunRequest(current,preset));
         current={...current,pendingPreset:undefined,runIds:{...current.runIds,[preset]:run.id}};sessionStorage.setItem(storageKey,JSON.stringify(current));
-        if(mounted.current){setBatch(current);setKnown(old=>[run,...old.filter(r=>r.id!==run.id)]);onChanged();}
+        if(mounted.current){setBatch(current);setKnown(old=>[run,...old.filter(r=>r.id!==run.id)]);onChanged();onSent?.(String(current.draft.controls.prompt??""));}
       }
     }catch(e){if(mounted.current){setError((e as Error).message);const unknown=!(e instanceof ApiError)||e.status===0||e.status>=500||[408,409,429].includes(e.status);setUncertain(unknown);if(!unknown&&current){try{persist({...current,pendingPreset:undefined});}catch{}}}}
     finally{submitting.current=false;if(mounted.current){setBusy(false);onBusy(false);}}

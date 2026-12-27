@@ -70,6 +70,7 @@ import {videoExtensionRoutes} from "./video-extension-routes";
 import {posePreviewRoutes} from "./pose-preview-routes";
 import {characterRoutes} from "./characters";
 import {placementDraftRoutes} from "./placement-drafts";
+import {forgetPromptDrafts, promptDraftRoutes} from "./prompt-drafts";
 import {voiceRecordRoutes} from "./voice-records";
 import {systemVoiceRoutes} from "./system-voice-routes";
 import type {SystemVoiceEngine} from "./system-voice";
@@ -184,7 +185,10 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   });
   app.post("/api/v1/auth/logout", async (request, reply) => {
     const old = sessionToken(request);
+    /* Unsent words go with the session, like the ones the browser keeps. */
+    const leaving = await principal(pool, request).catch(() => undefined);
     if (old) await endSession(pool, hashToken(old));
+    if (leaving) await forgetPromptDrafts(pool, leaving.id);
     reply.clearCookie(sessionCookieName(), { path: "/" }); if (sessionCookieName() !== "cf_session") reply.clearCookie("cf_session", { path: "/" }); return { signedOut: true };
   });
   app.get("/api/v1/auth/me", async (request, reply) => {
@@ -474,6 +478,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   await editorDocumentRoutes(app,pool);
   await characterRoutes(app, pool);
   await placementDraftRoutes(app, pool);
+  await promptDraftRoutes(app, pool);
   await voiceRecordRoutes(app, pool);
   await systemVoiceRoutes(app,pool,store,dependencies.systemVoice);
   const marketing=await marketingRoutes(app,pool,store);

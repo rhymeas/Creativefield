@@ -18,7 +18,7 @@ export function useSignOutGuard(userId:string|undefined,leave:()=>Promise<void>)
   const anyway=()=>{setFailed("");return leave().then(()=>setAsking(false),(cause:Error)=>setFailed(cause.message));};
   const question=<Dialog open={asking} title="Some work is not saved yet" onClose={()=>setAsking(false)}
     footer={<><Button variant="secondary" onClick={()=>void anyway()}>Sign out anyway</Button><Button variant="primary" onClick={()=>setAsking(false)}>Stay</Button></>}>
-    {failed?<Notice title="You are still signed in" details={failed}>CreativeField did not answer.</Notice>
+    {failed?<Notice title="You are still signed in" details={failed} actions={<Button variant="secondary" onClick={()=>void anyway()}>Try again</Button>}>CreativeField did not answer.</Notice>
       :<Notice tone="info" title="Signing out removes it">Stay to save or send it first.</Notice>}
   </Dialog>;
   return {signOut,question};

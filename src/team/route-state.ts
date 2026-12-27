@@ -48,7 +48,9 @@ export const LANDING_HASH = "#home";
 const LANDING_KEY = "creativefield.landing.v1";
 
 /** Short addresses people type or share for places on the website. */
-export function siteAddress(hash: string): string | undefined {
+export function siteAddress(hash: string, desktop = false): string | undefined {
+  /* The desktop app never shows the website: every address of it opens the studio. */
+  if (desktop && /^#(home(\/|$)|download$|workflows$)/.test(hash)) return "#make";
   return hash === "#download" || hash === "#workflows" ? `${LANDING_HASH}/${hash.slice(1)}` : undefined;
 }
 

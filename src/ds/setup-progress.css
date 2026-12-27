@@ -1,0 +1,17 @@
+.ds-setup { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.ds-setup__steps { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.ds-setup__steps li { display: flex; gap: var(--space-2); font-size: var(--text-sm); color: var(--text-meta); }
+.ds-setup__steps li > span[aria-hidden] { width: 1em; flex: none; }
+.ds-setup__steps li[data-state="done"] { color: var(--text-secondary); }
+.ds-setup__steps li[data-state="active"] { color: var(--text-primary); }
+.ds-setup__steps li[data-state="active"] .ds-progress { flex: 1; min-width: 0; padding: var(--space-2) 0; }
+.ds-setup__steps .ds-progress__detail { overflow-wrap: anywhere; }
+/* This window stays open for a long time: only the spinner moves. The moving light band and the glow repaint on every
+   frame and cost about 40 % of a processor core (measured 2026-12-27). */
+.ds-setup .ds-shimmer { animation: none; background: none; color: var(--text-secondary); }
+.ds-setup .ds-progress__bar > span { animation: none; background: var(--accent); }
+.ds-setup .ds-sparkle__big { filter: none; }
+/* Behind it nothing moves either (use-still-behind.ts): film grain, slow zooms and drawn figures repainted all along. */
+html[data-still-behind] body *:not([role="dialog"], [role="dialog"] *, dialog, dialog *),
+html[data-still-behind] body *:not([role="dialog"], [role="dialog"] *, dialog, dialog *)::before,
+html[data-still-behind] body *:not([role="dialog"], [role="dialog"] *, dialog, dialog *)::after { animation-play-state: paused !important; }

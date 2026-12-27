@@ -48,3 +48,4 @@ export {ModelStage,type ModelStageSize} from "./ModelStage";
 export {ModelSelect,type ModelSelectOption} from "./model-select";
 export {DurationPicker,durationTicks} from "./duration-picker";
 export {LogView,atLogBottom} from "./LogView";
+export {SetupProgress, type SetupProgressStep} from "./setup-progress";

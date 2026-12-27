@@ -2,7 +2,7 @@ import {ModelTermsLine} from "./ModelTerms";
 import {isOpenJutsuAdvanced,isOpenJutsuFlash,openJutsuReferenceIssue,openJutsuSceneGuideIssue} from "../capabilities/openjutsu-advanced";
 import {SourceCredit,WorkflowDescription} from "./workflow-info";
 import {InstallNotice,type InstallJob} from "./InstallNotice";
-import {checkAgain,jobFor,nextStarted,removeWaiting,useInstallJob,useShownAtTool} from "./InstallProgress";
+import {checkAgain,jobFor,useInstallJob,useShownAtTool} from "./InstallProgress";
 import {press} from "./install-words";
 import {inputNeed,mayResend,screenSnapshot,sendConfirmed,toolStep,type StepAction} from "./tool-step";
 import {Described} from "./Described";
@@ -33,12 +33,17 @@ import {countOptions,frameControls} from "../capabilities/frame-controls";
 import {VIDEO_REFRAME_ID} from "../capabilities/video-reframe";
 import {catalogueTitles} from "./job-queue";
 import {PromptEnhanceTools,usePromptExpander} from "./prompt-enhance";
+import {fillsBox,useKeptPrompt} from "./prompt-drafts";
 import {ToolHero} from "./heroes";
 import {ProductionContent} from "./ProductionWorkspace";
 import type {CapabilityManifestV2,FinishStepRequest} from "../capabilities/types";
 import {ApiError,loadAiText,assetUrl,assetForm,uploadAsset,workspacePath,composerAssets,mergeAssets,type Asset,type Call,type Project,type ReusableElement,type User,type Worker,type Workspace} from "./api";
 import {bestWorkerReadiness,composerHyperflowRecoveryWorker,composerReadyWorker,defaultDraft,draftErrors,draftKey,draftPromptForHandoff,h3GeneratedAudio,hyperflowImageHandoff,modelSwitchHandoff,promptOptional,restoreDraft,submissionIntent,TOO_LONG,workerReadiness,type Draft} from "./state";
 import {plainProblem,plainReasons,workerBlocker} from "./problems";
+import {useSetupLine} from "./use-setup-running";
+import {setupRunning} from "./setup-running";
+import {showSetup} from "./setup-running";
+import {installStatus} from "./install-words";
 import {audienceOf,settingsLabel} from "./audience";
 import {TeamRuns} from "./TeamLibrary";
 import {effectGuide,effectPromptCopy} from "./effect-guides";
@@ -193,6 +198,7 @@ export function TeamComposer({beforeSend,manifest:chosenManifest,catalogue,onCap
   }
   /* A ComfyUI that is switched off in Settings is none: the way on is Connect. */
   const usable=workers.filter(w=>w.enabled),onlyCloud=usable.length>0&&usable.every(isCloudWorker);
+  useSetupLine();
   const blocker=workerBlocker({worker,workers:usable,readiness,offlineWorker:sleeping,starting,settings:settingsPlace,canRunLocal:!!onRunLocal,guest:!!user.guest,install:install.offer});
   /* On Comfy Cloud the screen has no local ComfyUI in its list, so it asks whether one could run the tool. */
   const askLocal=onlyCloud&&!!onRunLocal&&(blocker?.cause==="missing-files"||blocker?.cause==="incompatible"),[localCan,setLocalCan]=useState(false);
@@ -229,6 +235,7 @@ export function TeamComposer({beforeSend,manifest:chosenManifest,catalogue,onCap
     else if(action==="connect"||action==="sign-in"||action==="settings"){if(onWorkerSettings)onWorkerSettings();else location.hash="catalogue";}
     else if(action==="models"){if(onModels)onModels();else location.hash="catalogue";}
     else if(action==="local")onRunLocal?.();
+    else if(action==="setup")showSetup();
     else void checkWorker();
   }
   const unresolved=manifest.inputs.filter(p=>draft.inputs[p.id]&&!assets.some(a=>a.id===draft.inputs[p.id]&&assetMatchesPort(a,p)));
@@ -278,7 +285,7 @@ export function TeamComposer({beforeSend,manifest:chosenManifest,catalogue,onCap
   /* @N: compact picture reference badges in order (@1, @2, ...); compilers still accept @Image N too. */
   const mentionLabels=imagePorts.map((_,index)=>`@${index+1}`);
   function mentionImage(portId:string){if(locked)return;const index=imagePorts.findIndex(port=>port.id===portId);if(index<0)return;const label=manifest.id==="hyperflow-h3-flash-i2v"&&portId==="end_image"?"the end frame":mentionLabels[index];const area=promptArea.current,value=String(draft.controls.prompt??""),inserted=insertReferenceMention(value,area?.selectionStart??value.length,area?.selectionEnd??value.length,label);setPromptOn(true);changeControl("prompt",inserted.value);requestAnimationFrame(()=>{promptArea.current?.focus();promptArea.current?.setSelectionRange(inserted.caret,inserted.caret);});}
-  function changeControl(id:string,value:string|number|boolean){if(locked)return;setDraft(d=>({...d,controls:{...d.controls,[id]:value}}));}
+  function changeControl(id:string,value:string|number|boolean){if(locked)return;if(id==="prompt")keptPrompt.keep(String(value));setDraft(d=>({...d,controls:{...d.controls,[id]:value}}));}
   function choosePreset(id:string){if(locked)return;setDraft(d=>({...d,presetId:d.presetId===id?undefined:id}));}
   /* A picture can switch to the matching image-to-video workflow. */
   async function startWith(target:CapabilityManifestV2,port:string,file:File){
@@ -303,6 +310,7 @@ export function TeamComposer({beforeSend,manifest:chosenManifest,catalogue,onCap
   }
   async function upload(role:string,chosen?:File,isCurrent:()=>boolean=()=>true){const file=chosen??files[role];if(!file)return false;const sourceId=contract&&role===contract.maskInput?draft.inputs[contract.sourceInput]:undefined;if(contract&&role===contract.maskInput&&!sourceId){slotError(role,"Add the source clip first, then the mask.");return false;}const current=beginOperation(uploadGate.current,role);setBusy(role);slotError(role,"");try{const asset=sourceId?await call<Asset>(workspacePath(workspace.id,`assets/${sourceId}/mask-sequence`),"POST",assetForm(file),{timeoutMs:180000}):await uploadAsset(call,workspace.id,project.id,file);if(!ownsOperation(uploadGate.current,current)||!isCurrent())return false;setAssets(a=>[asset,...a]);setDraft(d=>({...d,inputs:{...d.inputs,[role]:asset.id}}));followPicture(role,asset.id);setFiles(f=>({...f,[role]:null}));return true;}catch(e){if(ownsOperation(uploadGate.current,current)&&isCurrent()){setFiles(f=>({...f,[role]:file}));slotError(role,(e as Error).message);}return false;}finally{if(finishOperation(uploadGate.current,current))setBusy("");}}
   function saveIntent(value:Intent|null){setPending(value);try{if(!value){sessionStorage.removeItem(`${key}:intent`);sessionStorage.removeItem(`${key}:intent-at`);}else{if(!pending)sessionStorage.setItem(`${key}:intent-at`,JSON.stringify({at:Date.now(),screen:screenSnapshot(draft),cloud:workers.some(w=>w.id===value.workerId&&isCloudWorker(w))}));sessionStorage.setItem(`${key}:intent`,JSON.stringify(value));}}catch{problems.fail("This start is only followed on this page","This browser would not keep it. Keep the page open until the run shows.");}}
+  const boxAtSend=useRef<string>();
   async function queue(){
     if(!canQueue||busy||(!pending&&(!ready||!valid)))return;
     if(!pending&&manifest.id==="hyperflow-h3-flash-i2v"&&draft.inputs.end_image&&!combinedVideoReferences&&(draft.controls.quality??"upscale")!=="normal"&&renderEndPair?.id!=="hyperflow-h3-flash-flf2v-deno"){problems.fail("This was not started","Upscale does not work with a start and an end picture here. Choose Normal as the finish.");return;}
@@ -319,10 +327,12 @@ export function TeamComposer({beforeSend,manifest:chosenManifest,catalogue,onCap
     /* A press is the one send: no second round starts by itself after it. */
     checked.current=true;
     saveIntent(intent);
+    /* What stood in the box, not what the run made of it; a request kept from an earlier visit only has the latter. */
+    if(!pending)boxAtSend.current=draftPromptForHandoff(manifest,draft,promptOn);
     const refused=(e:unknown)=>e instanceof ApiError&&e.status>=400&&e.status<500&&e.status!==409;
     /* A 401 was refused; only an earlier send that got no answer may still have started. */
     let lost=!!pending;
-    try{await sendConfirmed(()=>call<{id:string}>(workspacePath(workspace.id,"runs"),"POST",intent).catch(e=>{if(!refused(e))lost=true;throw e;}),refused);saveIntent(null);setSaved(`Started · ${new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}`);setRunVersion(v=>v+1);onQueued();}
+    try{await sendConfirmed(()=>call<{id:string}>(workspacePath(workspace.id,"runs"),"POST",intent).catch(e=>{if(!refused(e))lost=true;throw e;}),refused);saveIntent(null);keptPrompt.sent(boxAtSend.current??String(intent.controls.prompt??""));setSaved(`Started · ${new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}`);setRunVersion(v=>v+1);onQueued();}
     catch(e){
       const signedOut=e instanceof ApiError&&e.status===401;
       if(refused(e)&&!(signedOut&&lost)){saveIntent(null);problems.fail("This was not started",signedOut?"You were signed out. Sign in again, then try again.":(e as Error).message,()=>generateNow());}
@@ -350,6 +360,10 @@ export function TeamComposer({beforeSend,manifest:chosenManifest,catalogue,onCap
   const guide=effectGuide(manifest.id),promptCopy=isObjectSwapWorkflow(manifest.id)?{label:"What to change",placeholder:"Name one thing in the clip, for example the jacket"}:isEffectClips(manifest.id)?undefined:effectPromptCopy(guide);
   const candidates=useMemo(()=>catalogue.filter(m=>m.coverage.local==="implemented"&&(workflowIds?workflowIds.includes(m.id):surface==="motion"?capabilitySurface(m)==="motion":surface==="video-edit"?isMaskedEdit(m):surface==="video-enhance"?capabilitySurface(m)==="video-enhance"&&(!m.finishStep||m.id===manifest.id):surface==="video-effect"?capabilitySurface(m)==="video-effect":createVideoCandidate(m,manifest.id)&&(m.id===manifest.id||!isEndFrameVariant(m.id)))),[catalogue,surface,workflowIds,manifest.id]);
   const createSurface=createVideoCandidate(manifest,manifest.id)||masked;
+  const keptPrompt=useKeptPrompt(call,createSurface&&!masked&&canQueue?{workspaceId:workspace.id,projectId:project.id,place:"video"}:undefined,manifest.id,prompt=>{
+    if(!fillsBox(draft.controls.prompt,defaultDraft(manifest).controls.prompt))return;
+    setPromptOn(true);setDraft(d=>({...d,controls:{...d.controls,prompt}}));
+  });
   const imageTarget=createSurface&&!masked&&!manifest.inputs.some(port=>port.type==="image")?routeImageToVideoDraft(candidates.filter(m=>workers.some(w=>workerReadiness(m,w).state==="ready")),candidates)?.pack:undefined;
   function changeModel(id:string){
     const picked=catalogue.find(item=>item.id===id),target=picked&&videoManifest(picked,catalogue).manifest;   // as its screen shows it (H3 text's 2K)
@@ -360,7 +374,7 @@ export function TeamComposer({beforeSend,manifest:chosenManifest,catalogue,onCap
     onCapability(id);
   }
   const availableWorkflows=candidates.map(m=>({m,r:bestWorkerReadiness(m,workers)}));
-  const workflowOptions:TeamChoiceOption[]=availableWorkflows.map(({m,r})=>({...workflowChoice(m),status:!r||r.state==="offline"?"offline":r.state==="ready"?"ready":r.state==="download_required"?"missing":"incompatible",detail:r?.state==="ready"?undefined:plainReasons(r?.reasons??[],{settings:settingsPlace})||`Connect ComfyUI in ${settingsPlace} before queueing.`}));
+  const workflowOptions:TeamChoiceOption[]=availableWorkflows.map(({m,r})=>({...workflowChoice(m),status:!r||r.state==="offline"?"offline":r.state==="ready"?"ready":r.state==="download_required"?"missing":"incompatible",detail:r?.state==="ready"?undefined:!r&&setupRunning()||plainReasons(r?.reasons??[],{settings:settingsPlace})||(setupRunning()??`Connect ComfyUI in ${settingsPlace} before queueing.`)}));
   const length=manifest.controls.find(c=>c.id==="length"),seed=manifest.controls.find(c=>c.id==="seed");
   /* Output size sits next to Duration: megapixels (MiniMax H3 templates) or a short-side resolution (OpenJutsu). */
   /* Length in seconds: "length", or OpenJutsu's clip "seconds". */
@@ -432,7 +446,7 @@ export function TeamComposer({beforeSend,manifest:chosenManifest,catalogue,onCap
       const answer=await call<{prompt:string}>(workspacePath(workspace.id,"video-prompt"),"POST",{projectId:project.id,startImageId:start,...(end?{endImageId:end}:{}),referenceImageIds:references,intent:references.length?promptSlotsToPictures(direction,referenceEntries.map(entry=>entry.slot)):direction,seconds:Number(draft.controls.length??5)});
       if(!mounted.current)return;
       const result=promptPicturesToSlots(answer.prompt,referenceEntries.map(entry=>entry.slot));
-      setDraft(current=>current.inputs.start_image===start&&current.inputs.end_image===end&&REFERENCE_PORTS.every((id,slot)=>(current.inputs[id]||current.elementInputs[id]?.assetId||"")===(referenceEntries.find(entry=>entry.slot===slot)?.assetId||""))&&String(current.controls.prompt??"")===original?{...current,controls:{...current.controls,prompt:result}}:current);
+      setDraft(current=>current.inputs.start_image===start&&current.inputs.end_image===end&&REFERENCE_PORTS.every((id,slot)=>(current.inputs[id]||current.elementInputs[id]?.assetId||"")===(referenceEntries.find(entry=>entry.slot===slot)?.assetId||""))&&String(current.controls.prompt??"")===original?(keptPrompt.keep(result),{...current,controls:{...current.controls,prompt:result}}):current);
       setPromptOn(true);done=true;setPromptUndo({before:original,after:result});
     }catch(e){if(mounted.current){const text=(e as Error).message;setPromptProblem({text,settings:/Settings/.test(text)});}}
     finally{
@@ -454,7 +468,7 @@ const advanced=advancedControls(manifest,motionRoute).filter(c=>c.id!==meshDetai
   function controlField(c:(typeof manifest.controls)[number]){
     const label=c.id==="prompt"?(masked?"3 · Describe the change":motionRoute?"What should happen?":manifest.category==="motion"?"Describe the shot":promptCopy?.label??"Prompt"):c.id==="motion_prompt"?"Motion details":c.id==="negative"?"Negative prompt":c.label;
     if(c.disabledReason)return <Notice inline title={c.label}>{c.disabledReason}</Notice>;
-    if(c.type==="string")return <PromptField textareaRef={c.id==="prompt"?promptArea:undefined} tokens={c.id==="prompt"&&imagePorts.length?mentionLabels:undefined} disabled={locked} label={label} compact={c.id!=="prompt"||motionRoute} placeholder={c.id!=="prompt"?`Enter ${label.toLowerCase()}`:motionRoute?"Describe the character, setting and action":masked?"Say what should be there instead, for example a red mug in place of the blue one":promptCopy?.placeholder??"Describe the shot"} value={String(draft.controls[c.id]??"")} onChange={v=>changeControl(c.id,v)} tools={c.id==="prompt"?<PromptEnhanceTools busy={promptEnhancer.busy} run={promptEnhancer.run} disabled={locked}/>:undefined}/>;
+    if(c.type==="string")return <PromptField textareaRef={c.id==="prompt"?promptArea:undefined} tokens={c.id==="prompt"&&imagePorts.length?mentionLabels:undefined} disabled={locked} label={label} compact={c.id!=="prompt"||motionRoute} placeholder={c.id!=="prompt"?`Enter ${label.toLowerCase()}`:motionRoute?"Describe the character, setting and action":masked?"Say what should be there instead, for example a red mug in place of the blue one":promptCopy?.placeholder??"Describe the shot"} value={String(draft.controls[c.id]??"")} onChange={v=>changeControl(c.id,v)} tools={c.id==="prompt"?<PromptEnhanceTools text={String(draft.controls[c.id]??"")} busy={promptEnhancer.busy} run={promptEnhancer.run} disabled={locked}/>:undefined}/>;
     if(c.type==="select")return <Row disabled={locked} label={label} display={String(draft.controls[c.id]??"")} value={draft.controls[c.id] as string|number} options={c.options?.map(v=>({value:v,label:String(v)}))} onChange={v=>changeControl(c.id,v)}/>;
     if(c.type==="boolean")return <Checkbox checked={!!draft.controls[c.id]} onChange={v=>changeControl(c.id,v)}>{label}</Checkbox>;
     return <TextField label={label} type="number" min={c.min} max={c.max} step={c.id==="strength"?"0.05":c.type==="integer"?1:"any"} value={String(draft.controls[c.id]??"")} onChange={v=>changeControl(c.id,v===""?"":Number(v))}/>;
@@ -532,10 +546,9 @@ const advanced=advancedControls(manifest,motionRoute).filter(c=>c.id!==meshDetai
     {/* An unconfirmed request is a state, not a failure: it was asked again by itself, and Send again asks once more. */}
     {pending&&busy!=="queue"&&<Notice here tone="info" title="Not confirmed yet" details={unconfirmed||undefined} actions={<Button variant="ghost" onClick={()=>{saveIntent(null);setUnconfirmed("");}}>Discard</Button>}>{`We could not see whether it started. Send again starts ${pendingWords?`“${pendingWords.length>60?`${pendingWords.slice(0,57)}…`:pendingWords}”`:"it"}${pendingCloud?" on Comfy Cloud":""} if it is not running yet.${paid?" That can use credits.":""} It never starts twice.`}</Notice>}
     <Described className="cf-form">{note("")}
-    <ToolStepSlot step={checkingWorker&&shownStep.kind==="do"?{...shownStep,label:"Checking…"}:shownStep} onAction={runStep} busy={starting||checkingWorker||sendingInstall} failure={installFailure||(justChecked&&shownStep.kind==="do"&&shownStep.action==="check"?"Checked just now.":"")||(starter.failed?plainProblem(starter.failed).text:"")}
+    <ToolStepSlot progress={installing?.state==="installing"?installStatus(installing)?.progress:undefined} step={checkingWorker&&shownStep.kind==="do"?{...shownStep,label:"Checking…"}:shownStep} onAction={runStep} busy={starting||checkingWorker||sendingInstall} failure={installFailure||(justChecked&&shownStep.kind==="do"&&shownStep.action==="check"?"Checked just now.":"")||(starter.failed?plainProblem(starter.failed).text:"")}
       extra={step.kind==="do"&&step.action==="install"?<ModelTermsLine terms={install.terms}/>:undefined}
-      onRemove={installWorker?async()=>setInstallJob(await removeWaiting(call,workspace.id,{capabilityId:executionManifest.id,workerId:install.waitingOn??installWorker.id})):undefined}
-      notice={installing&&<InstallNotice inline brand call={call} workspaceId={workspace.id} job={installing} failure={installFailure} nextStarted={nextStarted(installJob,installing)} onStop={stopInstall} onRetry={startInstall} onCheck={()=>press(async()=>setInstallJob(await checkAgain(call,workspace.id,installing.workerId))).then(failure=>{setInstallFailure(failure);onQueued();})}/>}
+      notice={installing&&<InstallNotice inline brand call={call} workspaceId={workspace.id} job={installing} failure={installFailure} onStop={stopInstall} onRetry={startInstall} onCheck={()=>press(async()=>setInstallJob(await checkAgain(call,workspace.id,installing.workerId))).then(failure=>{setInstallFailure(failure);onQueued();})}/>}
       generate={<GenerateButton busy={!!busy} disabled={!!busy} onClick={generate} label={busy==="queue"?"Sending…":pending?"Send again":make3d?"Generate Mesh":"Generate"} estimate={pending?undefined:usual}/>}/></Described>
   </div>}>
     <div className="cf-form"><ModelSelect {...modelCardText(threeD?(text3d?"Text to 3D":"Make 3D"):finish?.title??modelChoice?.title??manifest.title.split(" (")[0],threeD?manifest.title.split(" (")[0]:finish?.subtitle??modelChoice?.subtitle??manifest.title.split(" (")[1]?.replace(")","")??"Local ComfyUI")} video={cardLoop(manifest.id,manifest.title)??reelForManifest(manifest.id)??reelForSection("video")} value={manifest.id} options={(modelChoice?.options??workflowOptions).map(o=>o.note?{...o,label:o.note,note:o.label}:o)} onChange={changeModel} disabled={locked||!!finish}/>{top}{memoryTight&&<Notice here tone="info" title="Low free memory, a run may wait to start"/>}
@@ -559,7 +572,7 @@ const advanced=advancedControls(manifest,motionRoute).filter(c=>c.id!==meshDetai
         {masked&&source&&<ParamButton disabled={locked} title="Edit ideas" icon={<WandSparkles size={16}/>} label="Edit ideas" value={MASK_EDIT_IDEAS.find(idea=>idea.prompt===draft.controls.prompt)?.value??"custom"} options={MASK_EDIT_IDEAS.map(idea=>({value:idea.value as string,label:idea.label}))} onChange={value=>{const idea=MASK_EDIT_IDEAS.find(idea=>idea.value===value);if(idea)changeControl("prompt",idea.prompt);}}/>}
         {promptControl&&optionalPrompt&&<ToggleRow label="Prompt" checked={promptOn} onChange={setPromptOn} disabled={locked}/>}
         {promptControl&&(!optionalPrompt||promptOn)&&<Described className="cf-form" data-need="prompt">{controlField(promptControl)}{note("prompt")}</Described>}
-        {createSurface&&usesH3Prompt(manifest)&&draft.inputs.start_image&&<><Button variant="secondary" disabled={locked} onClick={()=>void writeVideoPrompt()}>{busy==="video-prompt"&&promptLabel?<ShimmerText>{promptLabel.text}</ShimmerText>:promptLabel?.done?promptLabel.text:"Write prompt from images"}</Button>{promptUndo&&String(draft.controls.prompt??"")===promptUndo.after&&!busy&&<Button variant="ghost" onClick={()=>{const before=promptUndo.before;setDraft(d=>({...d,controls:{...d.controls,prompt:before}}));setPromptUndo(undefined);}}>Undo</Button>}<Meta>Sends your reference images to ChatGPT or your own text API.</Meta>{promptProblem&&<Notice here title="The prompt was not written" details={promptProblem.text} actions={<>{promptProblem.settings&&onWorkerSettings?<Button variant="secondary" onClick={onWorkerSettings}>Open Settings</Button>:<Button variant="secondary" disabled={locked} onClick={()=>void writeVideoPrompt()}>Try again</Button>}</>}>{plainProblem(promptProblem.text,{settings:settingsPlace}).text}</Notice>}</>}
+        {createSurface&&usesH3Prompt(manifest)&&draft.inputs.start_image&&<><Button variant="secondary" disabled={locked} onClick={()=>void writeVideoPrompt()}>{busy==="video-prompt"&&promptLabel?<ShimmerText>{promptLabel.text}</ShimmerText>:promptLabel?.done?promptLabel.text:"Write prompt from images"}</Button>{promptUndo&&String(draft.controls.prompt??"")===promptUndo.after&&!busy&&<Button variant="ghost" onClick={()=>{const before=promptUndo.before;keptPrompt.keep(before);setDraft(d=>({...d,controls:{...d.controls,prompt:before}}));setPromptUndo(undefined);}}>Undo</Button>}<Meta>Sends your reference images to ChatGPT or your own text API.</Meta>{promptProblem&&<Notice here title="The prompt was not written" details={promptProblem.text} actions={<>{promptProblem.settings&&onWorkerSettings?<Button variant="secondary" onClick={onWorkerSettings}>Open Settings</Button>:<Button variant="secondary" disabled={locked} onClick={()=>void writeVideoPrompt()}>Try again</Button>}</>}>{plainProblem(promptProblem.text,{settings:settingsPlace}).text}</Notice>}</>}
         {isOpenJutsuAdvanced(manifest.id)&&manifest.controls.filter(c=>c.id==="roles").map(c=><div key={c.id}>{controlField(c)}</div>)}
         {manifest.controls.filter(c=>c.id==="motion_prompt"&&!motionRoute).map(c=><div key={c.id}>{controlField(c)}</div>)}
         {(size||qualityOptions.length>0||lengthControl||aspect||count||openJutsuClip)&&<Params>

@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld("creativefield", {
   appInfo: () => ipcRenderer.invoke("cf:app-info"),
   pickFolder: (options) => ipcRenderer.invoke("cf:pick-folder", options),
   showInFolder: (target) => ipcRenderer.invoke("cf:show-in-folder", target),
+  busy: (what, on) => ipcRenderer.invoke("cf:busy", what, on),
   ...(process.argv.includes("--cf-frame=custom") ? { window: {
     minimize: () => ipcRenderer.invoke("cf:window", "minimize"),
     toggleMaximize: () => ipcRenderer.invoke("cf:window", "toggleMaximize"),
@@ -35,6 +36,11 @@ contextBridge.exposeInMainWorld("creativefieldShell", {
   retry: () => ipcRenderer.invoke("cf:splash", "retry"),
   logs: () => ipcRenderer.invoke("cf:splash", "logs"),
   close: () => ipcRenderer.invoke("cf:window", "close"),
+  onSplashPercent: (listener) => {
+    const handler = (_event, percent) => listener(percent);
+    ipcRenderer.on("cf:splash-percent", handler);
+    return () => ipcRenderer.removeListener("cf:splash-percent", handler);
+  },
   onSplashStage: (listener) => {
     const handler = (_event, text) => listener(text);
     ipcRenderer.on("cf:splash-stage", handler);

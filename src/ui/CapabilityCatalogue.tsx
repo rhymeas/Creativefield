@@ -3,7 +3,7 @@ import { RefreshCw,Sparkles } from "lucide-react";
 import { ProblemCard } from "../ds/problem-card";
 import { DensityControl,EmptyState,IconButton,Notice,Page,SearchField,SectionHeader,SegmentedTabs,Toolbar } from "../ds";
 import { visibleCapabilities } from "../capabilities/catalogue";
-import { CatalogueSections } from "./CatalogueSections";
+import { CatalogueSections,type CatalogueInstall } from "./CatalogueSections";
 import type { CapabilityManifestV2,ReadinessState,Requirement } from "../capabilities/types";
 import { describeReadiness,type Readiness } from "../workflow/readiness";
 
@@ -24,7 +24,7 @@ export function filterCatalogue(items:CapabilityManifestV2[],query:string,covera
   const needle=query.trim().toLowerCase();
   return items.filter(m=>(coverage!=="supported"||m.coverage.local==="implemented")&&(!needle||`${m.title} ${m.description} ${m.tickets.join(" ")}`.toLowerCase().includes(needle)));
 }
-export function CapabilityCatalogue({manifests,statuses,checking,onRecheck,recheckLabel="Recheck requirements",onChoose,onLibrary,library,embedded=false,loadFailed,onReload}:{manifests?:CapabilityManifestV2[];statuses:Record<string,CatalogueStatus>;checking:boolean;onRecheck:()=>void;recheckLabel?:string;onChoose:(id:string)=>void;onLibrary:()=>void;library?:ReactNode|((controls:CatalogueControls)=>ReactNode);embedded?:boolean;/** Why the list did not arrive. */loadFailed?:string;/** Reads the list again. */onReload?:()=>void}) {
+export function CapabilityCatalogue({manifests,statuses,checking,onRecheck,recheckLabel="Recheck requirements",onChoose,onLibrary,library,embedded=false,loadFailed,onReload,plain,install}:{/** Outside Developer Mode: no node names, file names or checksums. */plain?:boolean;install?:CatalogueInstall;manifests?:CapabilityManifestV2[];statuses:Record<string,CatalogueStatus>;checking:boolean;onRecheck:()=>void;recheckLabel?:string;onChoose:(id:string)=>void;onLibrary:()=>void;library?:ReactNode|((controls:CatalogueControls)=>ReactNode);embedded?:boolean;/** Why the list did not arrive. */loadFailed?:string;/** Reads the list again. */onReload?:()=>void}) {
   const [query,setQuery]=useState(""),[coverage,setCoverage]=useState("all");
   const [view,setView]=useState<"models"|"nodes"|"try"|"workflows">(library?"models":"workflows");
   const [libraryQuery,setLibraryQuery]=useState(""),[late,setLate]=useState(false);
@@ -59,7 +59,7 @@ export function CapabilityCatalogue({manifests,statuses,checking,onRecheck,reche
         :<EmptyState icon={<Sparkles size={18}/>} title="Loading workflows" text="Reading the workflow list."/>)}
       {!!manifests?.length&&!items.length&&<EmptyState icon={<Sparkles size={18}/>} title="No workflows match" text="Change the status or search text."/>}
       {!!unavailable.length&&!available.length&&<Notice tone="info" title="Setup required">Open a workflow to review its requirements and available model downloads.</Notice>}
-      <CatalogueSections items={items} statuses={statuses} checking={checking} onChoose={onChoose} onLibrary={onLibrary}/>
+      <CatalogueSections plain={plain} install={install} items={items} statuses={statuses} checking={checking} onChoose={onChoose} onLibrary={onLibrary}/>
     </>}
   </Page></main>;
 }

@@ -28,7 +28,9 @@ export function developPresentation(state: string, frame: DevelopPreview | null,
     ? `${frame.value}/${frame.max}` : undefined;
   // Before it runs: one calm word from runLabel ("Getting ready", "Sending", "Checking", "Waiting", "Stopping").
   const waiting = state === "pending" && frame?.waiting === "memory" ? MAKING_ROOM : state === "pending" && frame?.waiting === "worker" ? STARTING_UP : state === "pending" && frame?.waiting === "signin" ? runWaitLabel.signin : state === "running" ? undefined : runLabel[state];
-  const label = terminal ? `${state === "failed" ? "Failed" : "Cancelled"}${steps ? ` at step ${steps}` : ""}`
+  // A finished result the app cannot open yet: the sentence itself is the card (tools-wait.ts).
+  const said = !terminal && frame?.waiting === "tools" && state !== "cancel_requested" ? frame.waitingNote : undefined;
+  const label = said ? said : terminal ? `${state === "failed" ? "Failed" : "Cancelled"}${steps ? ` at step ${steps}` : ""}`
     : waiting ?? `${frame?.stage ? STAGE_WORDS[frame.stage] : runLabel.running}${frame?.part && frame?.parts && frame.parts > 1 ? ` · part ${frame.part} of ${frame.parts}` : ""}${steps ? ` · ${steps}` : ""}`;
   return {
     ...(frame?.preview && previewUrl ? { src: previewUrl } : {}),
@@ -37,6 +39,7 @@ export function developPresentation(state: string, frame: DevelopPreview | null,
     progress: steps ? Math.min(1, Math.max(0, frame!.value! / frame!.max!)) : undefined,
     active: !terminal,
     /* One short word for the clock: no step counts, so it stays small. */
-    stage: terminal ? undefined : waiting ?? (frame?.stage ? STAGE_WORDS[frame.stage] : undefined),
+    ...(said ? { said: true } : {}),
+    stage: terminal || said ? undefined : waiting ?? (frame?.stage ? STAGE_WORDS[frame.stage] : undefined),
   };
 }

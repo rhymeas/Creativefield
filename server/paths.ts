@@ -8,6 +8,7 @@
    test/paths-guard.test.ts keeps it that way. */
 import {mkdirSync, readFileSync, renameSync, writeFileSync} from "node:fs";
 import path from "node:path";
+import {fileURLToPath} from "node:url";
 
 /** The home folder. `override` is for callers that were handed one explicitly (tests, the shutdown helper). */
 export function homeDir(env: NodeJS.ProcessEnv = process.env, override?: string): string {
@@ -35,19 +36,38 @@ export function defaultModelRoot(env: NodeJS.ProcessEnv = process.env): string {
  *  models): `<engine root>/storage.json` = {"modelRoot": "<the chosen drive>/CreativeField/models"}. */
 export const storageFile = (env: NodeJS.ProcessEnv = process.env): string => path.join(engineRoot(env), "storage.json");
 
-export function storedModelRoot(env: NodeJS.ProcessEnv = process.env): string | undefined {
+type Storage = {modelRoot?: string; extraModelRoot?: string};
+
+function readStorage(env: NodeJS.ProcessEnv): Storage {
   try {
-    const stored = (JSON.parse(readFileSync(storageFile(env), "utf8")) as {modelRoot?: unknown}).modelRoot;
-    return typeof stored === "string" && path.isAbsolute(stored.trim()) ? path.resolve(stored.trim()) : undefined;
-  } catch { return undefined; }
+    const stored = JSON.parse(readFileSync(storageFile(env), "utf8")) as Record<string, unknown>;
+    const folder = (value: unknown) => typeof value === "string" && path.isAbsolute(value.trim()) ? path.resolve(value.trim()) : undefined;
+    return {modelRoot: folder(stored.modelRoot), extraModelRoot: folder(stored.extraModelRoot)};
+  } catch { return {}; }
 }
+
+function writeStorage(value: Storage, env: NodeJS.ProcessEnv) {
+  const file = storageFile(env), part = `${file}.part`;
+  mkdirSync(path.dirname(file), {recursive: true});
+  writeFileSync(part, `${JSON.stringify(value, null, 2)}\n`);
+  renameSync(part, file);
+}
+
+export const storedModelRoot = (env: NodeJS.ProcessEnv = process.env): string | undefined => readStorage(env).modelRoot;
 
 /** Saves the first setup's choice. It never moves files: callers offer it only before any model is there. */
 export function storeModelRoot(folder: string, env: NodeJS.ProcessEnv = process.env) {
-  const file = storageFile(env), part = `${file}.part`;
-  mkdirSync(path.dirname(file), {recursive: true});
-  writeFileSync(part, `${JSON.stringify({modelRoot: path.resolve(folder)}, null, 2)}\n`);
-  renameSync(part, file);
+  writeStorage({modelRoot: path.resolve(folder)}, env);
+}
+
+/** A second models folder for new files, picked at the first setup when the models folder already had files (those
+ *  stay where they are). The engine reads both (server/engine/extra-models.ts). None with a forced models folder. */
+export function extraModelRoot(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  return modelRootForced(env) ? undefined : readStorage(env).extraModelRoot;
+}
+
+export function storeExtraModelRoot(folder: string | undefined, env: NodeJS.ProcessEnv = process.env) {
+  writeStorage({modelRoot: storedModelRoot(env), ...(folder ? {extraModelRoot: path.resolve(folder)} : {})}, env);
 }
 
 /** The one answer to "where do the models live", read fresh each time so a choice counts without a restart:
@@ -63,5 +83,29 @@ export const modelRootForced = (env: NodeJS.ProcessEnv = process.env): boolean =
 /** The engine: uv, Python and one folder per engine version under runtimes/. Kept apart from the app (an app
  *  update leaves it alone) and from the models (an engine update never touches them). */
 export function engineRoot(env: NodeJS.ProcessEnv = process.env): string {
-  return path.resolve(env.COMFYFIELD_ENGINE_ROOT?.trim() || path.join(homeDir(env), "engine"));
+  return enginePlace(env).engineRoot ?? defaultEngineRoot(env);
 }
+
+const defaultEngineRoot = (env: NodeJS.ProcessEnv) => path.resolve(env.COMFYFIELD_ENGINE_ROOT?.trim() || path.join(homeDir(env), "engine"));
+
+/** Where a first setup put the engine when that is not the usual place, the port it answers on when 8188 was taken,
+ *  and model folders of the person's ComfyUI it reads too. Kept in the usual engine folder (shared across app
+ *  versions); desktop/main.mjs reads engineRoot from it. */
+export type EnginePlace = {engineRoot?: string; port?: number; reads?: Record<string, string[]>};
+
+export function enginePlace(env: NodeJS.ProcessEnv = process.env): EnginePlace {
+  try {
+    const stored = JSON.parse(readFileSync(path.join(defaultEngineRoot(env), "place.json"), "utf8")) as EnginePlace;
+    return {...stored, engineRoot: typeof stored.engineRoot === "string" && path.isAbsolute(stored.engineRoot) ? path.resolve(stored.engineRoot) : undefined};
+  } catch { return {}; }
+}
+
+/** Written only while no engine is installed: an installation keeps its place. */
+export function storeEnginePlace(place: EnginePlace, env: NodeJS.ProcessEnv = process.env) {
+  const file = path.join(defaultEngineRoot(env), "place.json");
+  mkdirSync(path.dirname(file), {recursive: true});
+  writeFileSync(file, `${JSON.stringify(place, null, 2)}\n`);
+}
+
+/** ffmpeg and ffprobe shipped with the desktop app (scripts/desktop-media-tools.mjs); absent in a checkout. */
+export const mediaToolsDir = (): string => fileURLToPath(new URL("../media-tools", import.meta.url));

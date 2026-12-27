@@ -13,6 +13,8 @@ import { ProblemCard } from "../ds/problem-card";
 import { ModelTrialsPanel } from "./ModelTrials";
 import { isSetupFile, useSetupFile } from "./SetupFile";
 import { ToolSetDialog } from "./ToolSet";
+import { useSetupLine } from "./use-setup-running";
+import { showSetup } from "./setup-running";
 import "./comfy-library.css";
 
 type Props = { workspace: Workspace; workers: Worker[]; call: Call; controls?: CatalogueControls; /** The place that registers workers, so a missing one can be added from here. */ onWorkerSettings?: () => void };
@@ -58,6 +60,7 @@ export function ComfyLibraryPanel(props: Props) {
 function ComfyLibraryView({ workspace, workers, call, controls, onWorkerSettings }: Props) {
   const enabled = useMemo(() => workers.filter(worker => worker.enabled), [workers]);
   const [workerId, setWorkerId] = useState(()=>libraryWorkerId(enabled));
+  const beingSetUp = useSetupLine();
   const [library, setLibrary] = useState<ComfyLibrary | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState<LibraryFailure | null>(null);
   const [task, setTask] = useState<"" | "start" | "probe">("");
@@ -181,6 +184,7 @@ function ComfyLibraryView({ workspace, workers, call, controls, onWorkerSettings
 
   /** Why the models are not here yet, and the one action that gets them (rule 36). */
   function notReadyState(): { title: string; text: string; action?: ReactNode; reading?: boolean } {
+    if (beingSetUp) return { title: "CreativeField is being set up", text: "Your models appear here once setup is done.", action: <Button variant="secondary" onClick={showSetup}>See setup progress</Button> };
     if (!enabled.length) return { title: "No ComfyUI worker yet", text: "Add the address of a ComfyUI server and check it. Its models and nodes then appear here without extra configuration.", action: onWorkerSettings ? <Button variant="secondary" onClick={onWorkerSettings}>Open worker settings</Button> : undefined };
     if (!library) return { title: "Reading the ComfyUI library", text: "The selected worker is answering. Models and nodes appear as they arrive.", reading: true };
     if (launchRequested) return { title: "ComfyUI is starting", text: "Check again when ComfyUI has finished loading; this list then fills on its own.", action: <Button variant="secondary" disabled={!!task} onClick={() => void checkWorker()}>{task === "probe" ? "Checking…" : "Check again"}</Button> };

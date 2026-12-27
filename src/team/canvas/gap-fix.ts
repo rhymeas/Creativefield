@@ -4,13 +4,15 @@ import type {CapabilityManifestV2} from "../../capabilities/types";
 import type {Worker} from "../api";
 import {workerReadiness} from "../state";
 import {hadIt,toolGap} from "../tool-gap";
+import {setupRunning} from "../setup-running";
 
-/** `ask`: ComfyUI is off and this person may not start or check it (only an admin may). */
-export type GapFix={kind:"start"|"check"|"ask";worker:Worker}|{kind:"install"|"connect"};
+/** `setup`: CreativeField is being set up, so nothing else is asked of the person. `ask`: ComfyUI is off and this person may not start or check it (only an admin may). */
+export type GapFix={kind:"start"|"check"|"ask";worker:Worker}|{kind:"install"|"connect"|"setup"};
 
 export function gapFix(tool:CapabilityManifestV2,workers:readonly Worker[],admin=true):GapFix|null{
   const enabled=workers.filter(worker=>worker.enabled);
   if(enabled.some(worker=>workerReadiness(tool,worker).state==="ready"))return null;
+  if(setupRunning())return {kind:"setup"};
   const gap=toolGap(tool,workers);
   if(gap==="none")return {kind:"connect"};
   if(gap==="files")return {kind:"install"};

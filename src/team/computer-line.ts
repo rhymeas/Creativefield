@@ -1,6 +1,6 @@
 // Plain-language lines about what this computer can run (server/engine/hardware.ts), for the welcome screen
 // and the first-start dialog. Exported pieces only; no component.
-export type Drive = {path: string; freeGb: number};
+export type Drive = {path: string; freeGb: number; slow?: boolean};
 /** What this computer can run (server/engine/hardware.ts); absent on a shared team server. */
 export type Computer = {
   hardware: {ramGb: number; gpus: Array<{name: string; vramGb: number; vendor: string}>};

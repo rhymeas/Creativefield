@@ -11,8 +11,8 @@ import {termsOf, type ModelTerms} from "../../src/capabilities/model-terms";
 import H3_TEXT_ENCODERS from "../../native-workflows/h3-text-encoders.json";
 import {FOLDER_FALLBACK, installPlan, keptBytes, toolNodes} from "../model-install";
 import {slimFiles, slimName} from "../slim-build";
-import {defaultModelRoot, engineRoot, modelRoot, modelRootForced, storedModelRoot, storeModelRoot} from "../paths";
-import {driveOf, fitsOn, type Drive, type Gpu} from "./hardware";
+import {defaultModelRoot, engineRoot, extraModelRoot, modelRoot, modelRootForced, storedModelRoot, storeExtraModelRoot, storeModelRoot} from "../paths";
+import {byRoom, driveOf, fitsOn, type Drive, type Gpu} from "./hardware";
 import type {ModelCatalog} from "./manifest";
 
 /** The pack whose lead tool (text to picture) the dialog opens when the setup reaches it. */
@@ -153,8 +153,9 @@ export function folderOn(drive: Drive, drives: Drive[], fallback = defaultModelR
 /** The engine's drive when the files fit there with 5 GB to spare, otherwise the drive with the most free space. */
 export function suggestDrive(drives: Drive[], bytes: number, engineDir = engineRoot()): Drive | null {
   const home = driveOf(engineDir, drives);
-  if (home && fitsOn(home, bytes)) return home;
-  return [...drives].sort((a, b) => b.freeGb - a.freeGb)[0] ?? null;
+  const fast = [...drives].sort(byRoom).find(found => !found.slow && fitsOn(found, bytes));
+  if (home && fitsOn(home, bytes) && !(home.slow && fast)) return home;
+  return fast ?? [...drives].sort(byRoom)[0] ?? null;
 }
 
 /** `first`: what has to arrive before the first tool works; the rest follows while the person works. */
@@ -180,28 +181,37 @@ export type StarterView = {
   drives: Drive[];
   /** Where the files go: the chosen or suggested drive while the choice is open, else the models folder's drive. */
   drive: string | null;
-  /** The drive can still be picked: first setup, no folder of the person's own, nothing installed or downloaded yet. */
+  /** The drive for new files can still be picked: first setup, no folder of the person's own, no engine yet. */
   choosable: boolean;
+  /** Models are already there and are used: a ComfyUI of the person's, or files in the models folder. */
+  found?: "comfy" | "files";
+  /** A drive the found ComfyUI does not read, where CreativeField can set up its own engine instead. */
+  own?: {drive: Drive; engineBytes: number};
 };
 
 export function starterView(input: {gpus: Gpu[]; drives: Drive[]; tier: string; catalog: ModelCatalog; bundles: CapabilityBundle[]; sizes: Sizes; engineInstalled: boolean; root?: string; plan?: ToolPlan; hasFiles?: boolean}): StarterView {
   const {gpus, drives, tier, catalog, bundles, sizes, engineInstalled, root = modelRoot(), plan, hasFiles} = input;
   const best = [...gpus].sort((a, b) => b.vramGb - a.vramGb)[0];
   const offers: StarterOffer[] = packOffers(tier, catalog, packs => offerPlan({tier, packs, catalog, bundles, sizes, root, plan})).map(({files: _files, ...offer}) => offer);
-  const choosable = !modelRootForced() && !engineInstalled && !(hasFiles ?? hasModelFiles(root));
-  const stored = storedModelRoot();
+  const files = hasFiles ?? hasModelFiles(root);
+  const choosable = !modelRootForced() && !engineInstalled;
+  /* The folder picked before; with files already there, their drive is preferred over the engine's. */
+  const stored = extraModelRoot() ?? (files ? undefined : storedModelRoot());
   const largest = Math.max(0, ...offers.map(offer => offer.bytes));
-  const drive = !choosable ? driveOf(root, drives) : stored ? driveOf(stored, drives) ?? suggestDrive(drives, largest) : suggestDrive(drives, largest);
-  return {gpu: best ? {vendor: best.vendor, name: best.name, vramGb: best.vramGb} : null, offers, drives, drive: drive?.path ?? null, choosable};
+  const suggested = () => suggestDrive(drives, largest, files ? root : undefined);
+  const drive = !choosable ? driveOf(root, drives) : stored ? driveOf(stored, drives) ?? suggested() : suggested();
+  return {gpu: best ? {vendor: best.vendor, name: best.name, vramGb: best.vramGb} : null, offers, drives, drive: drive?.path ?? null, choosable, ...(files ? {found: "files" as const} : {})};
 }
 
-/** Saves the picked drive's models folder (paths.ts storage.json) after checking CreativeField can write there. */
-export function chooseDrive(drivePath: string, drives: Drive[]): string {
+/** Saves the picked drive's models folder (paths.ts storage.json) after checking CreativeField can write there.
+ *  With files already in the models folder they stay, and another drive becomes a second folder for new files. */
+export function chooseDrive(drivePath: string, drives: Drive[], hasFiles = hasModelFiles(modelRoot())): string {
   const drive = drives.find(found => found.path.toLowerCase() === drivePath.trim().toLowerCase());
   if (!drive) throw new Error("That drive was not found. Choose another drive.");
+  if (hasFiles && driveOf(modelRoot(), drives)?.path === drive.path) { storeExtraModelRoot(undefined); return modelRoot(); }
   const folder = folderOn(drive, drives);
   try { mkdirSync(folder, {recursive: true}); accessSync(folder, constants.W_OK); }
   catch { throw new Error("CreativeField cannot save files on that drive. Choose another drive."); }
-  storeModelRoot(folder);
+  if (hasFiles) storeExtraModelRoot(folder); else storeModelRoot(folder);
   return folder;
 }

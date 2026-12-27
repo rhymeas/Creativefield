@@ -13,6 +13,8 @@ import {plainProblem} from "../problems";
 import {installTarget} from "../tool-gap";
 import {ToolInstallDialog} from "../ToolInstall";
 import {useInstallOffer} from "../useInstallOffer";
+import {useSetupLine} from "../use-setup-running";
+import {showSetup} from "../setup-running";
 import {workerReadiness} from "../state";
 import {shortTitle} from "./threads";
 import type {Unsent} from "./unsent";
@@ -26,6 +28,7 @@ export function UnsentTurn({unsent,tool,call,workspaceId,workers:given,canInstal
   const target=installTarget(workers),installing=gap?.kind==="install"&&canInstall&&!!target;
   const [open,setOpen]=useState(false),[install,setInstall]=useState(false);
   const {job,setJob}=useInstallJob(call,workspaceId,installing,()=>setInstall(true));
+  const setup=useSetupLine();
   const offer=useInstallOffer({call,workspaceId,workerId:target?.id,capabilityId:tool?.id??"",needsFiles:installing,
     missing:tool&&target?workerReadiness(tool,target).missing?.length:undefined,job});
   const name=tool?modelName(tool.title):"This model";
@@ -39,6 +42,8 @@ export function UnsentTurn({unsent,tool,call,workspaceId,workers:given,canInstal
         :{label:"Check again",busy:starting,onClick:()=>starter.check(gap.worker.id)}} onDismiss={onRemove} dismissLabel="Remove"/>;
   }else if(gap?.kind==="ask"){
     card=<ProblemCard tone="needs" title="ComfyUI is not running" text="Your message is kept. Ask an admin to start ComfyUI, then send it." action={{label:"Send again",busy,onClick:()=>onSend(workers)}} onDismiss={onRemove} dismissLabel="Remove"/>;
+  }else if(gap?.kind==="setup"){
+    card=<ProblemCard tone="working" title="CreativeField is being set up" text={`Your message is kept. ${setup??""}`} action={{label:"See setup progress",onClick:showSetup}} onDismiss={onRemove} dismissLabel="Remove"/>;
   }else if(gap?.kind==="connect"){
     card=<ProblemCard tone="needs" title="Not connected to ComfyUI" text="Your message is kept. Set ComfyUI up in Models, then send it." action={{label:"Open Models",onClick:()=>{location.hash="catalogue";}}} onDismiss={onRemove} dismissLabel="Remove"/>;
   }else if(gap?.kind==="install"&&!install){

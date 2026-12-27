@@ -8,7 +8,7 @@
 .ds-resulttile__grain { position: absolute; inset: -40px; background-color: var(--line-hover); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Ccircle cx='7' cy='7' r='1' fill='black'/%3E%3C/svg%3E") 0 0 / 14px 14px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Ccircle cx='7' cy='7' r='1' fill='black'/%3E%3C/svg%3E") 0 0 / 14px 14px; opacity: .55; animation: ds-develop-drift 14s linear infinite; pointer-events: none; }
 .ds-resulttile__develop:has(.ds-resulttile__preview) .ds-resulttile__grain { opacity: .25; }
 @keyframes ds-develop-drift { to { transform: translate(28px, 28px); } }
-.ds-resulttile__developtext { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: var(--space-3); text-align: center; font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--text-secondary); }
+.ds-resulttile__developtext { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: var(--space-3); padding-inline: var(--space-3); text-align: center; font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--text-secondary); }
 /* The loader is the CreativeField logo: dim yellow letters with a light sweeping through them, breathing softly. */
 .ds-resulttile__logo { display: block; width: calc(116px * var(--ui-scale)); aspect-ratio: 5805 / 784; -webkit-mask: url("../assets/creativefield-wordmark.svg") center / contain no-repeat; mask: url("../assets/creativefield-wordmark.svg") center / contain no-repeat; background: linear-gradient(105deg, var(--brand-dim) 0 38%, var(--brand) 46%, var(--brand-light) 50%, var(--brand) 54%, var(--brand-dim) 62% 100%); background-size: 280% 100%; animation: ds-logo-sweep 2.2s linear infinite, ds-logo-breathe 3.4s var(--ease) infinite alternate; }
 @keyframes ds-logo-sweep { from { background-position: 100% 0; } to { background-position: 0 0; } }
@@ -39,3 +39,5 @@
 /* A narrow card keeps the clock inside it: the stage word goes first, so the badge never runs past the left edge. */
 @container (max-width: 260px) { .ds-resulttile__stage { display: none; } }
 @media (prefers-reduced-motion: reduce) { .ds-resulttile__develop *, .ds-resulttile__develop *::before, .ds-resulttile__develop *::after { animation: none !important; } }
+/* A sentence on a low tile (develop.said, or a stopped job) takes the logo's place. */
+@container (max-height: 160px) { .ds-resulttile__developtext:has(.ds-status) .ds-resulttile__logo { display: none; } }

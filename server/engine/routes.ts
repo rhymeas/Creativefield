@@ -10,16 +10,18 @@ import {z} from "zod";
 import {HttpError, member} from "../auth";
 import {rememberedInstalls, rememberInstall, type ComfyInstall} from "../comfy-install";
 import type {ServerConfig} from "../config";
-import {engineRoot, logsDir, modelRoot} from "../paths";
-import {comfyPython, sources} from "../model-install";
-import {pickTier, scanHardwareCached} from "./hardware";
-import {engineArgs, enginePaths, failure, installEngine, readPointer, removeQuietly, runtimePython, TOTAL_MS, torchTarget, type EngineState, type EngineStep} from "./install";
+import {enginePlace, engineRoot, extraModelRoot, logsDir, modelRoot, modelRootForced, storeEnginePlace, type EnginePlace} from "../paths";
+import {forgetQueue, readQueue, writeQueue} from "./setup-queue";
+import {comfyFolders, comfyPython, installJob, sources} from "../model-install";
+import {installStatus} from "../../src/team/install-words";
+import {byRoom, bytesIn, driveOf, fitsOn, pickTier, scanHardwareCached, type Drive} from "./hardware";
+import {engineArgs, enginePaths, failure, installEngine, readPointer, removeQuietly, runtimePython, torchTarget, type EngineState, type EngineStep} from "./install";
 import {loadEngineManifest, loadModelCatalog, type EngineManifest, type ModelCatalog} from "./manifest";
 import {syncFilmStudio} from "./film-studio-pack";
 import {rememberedPackFolders, syncOwnPacks, type SyncTarget} from "./own-packs";
 import {updateOffer} from "./pointer";
 import {canGoBack, engineRestartNeeded, rollbackEngine, rollbackRunning, rollbackState, switchAfterUpdate} from "./rollback";
-import {buildSetupTimeline, chooseStarterPacks, continueFirstSetup, firstSetup} from "./first-setup";
+import {buildSetupTimeline, chooseStarterPacks, chosenStarterPacks, continueFirstSetup, firstSetup, setupPercent, setupSecondsLeft, type SetupStep, type SetupTimelineView} from "./first-setup";
 import {chooseDrive, hasModelFilesAsync, starterView} from "./starter-packs";
 import {toolOfferRoutes} from "./tool-routes";
 import type {CapabilityBundle} from "../../src/capabilities/types";
@@ -29,6 +31,11 @@ import type {CapabilityBundle} from "../../src/capabilities/types";
     computer that runs its own ComfyUI there). */
 const enginePort = Number(process.env.CREATIVEFIELD_ENGINE_PORT);
 export const ENGINE_ORIGIN = `http://127.0.0.1:${Number.isInteger(enginePort) && enginePort >= 1024 && enginePort <= 65535 ? enginePort : 8188}`;
+
+/** The engine's address: the port a setup had to move to (8188 was taken), else the usual one. */
+export const engineOrigin = () => enginePlace().port ? `http://127.0.0.1:${enginePlace().port}` : ENGINE_ORIGIN;
+/** About what the engine's own files and download cache take on their drive. */
+export const ENGINE_BYTES = 15 * 1024 ** 3;
 
 /** The active engine as a ComfyUI install the existing Start path can run; undefined when none is installed. */
 export function engineInstall(root = engineRoot()): Extract<ComfyInstall, {kind: "portable"}> | undefined {
@@ -131,7 +138,7 @@ export async function engineView(config: Pick<ServerConfig, "localSingleUser">, 
     ...current,
     available: torchTarget(hardware.platform, hardware.arch, hardware.gpus) !== null,
     setup,
-    timeline: buildSetupTimeline(current, setup),
+    timeline: measured(buildSetupTimeline(current, setup), setup),
     starter,
     /* Developer Mode controls: a newer engine in this version's manifest, and the runtime kept for going back. */
     update: offeredUpdate(root, previous) ?? null,
@@ -139,6 +146,28 @@ export async function engineView(config: Pick<ServerConfig, "localSingleUser">, 
     rollback: rollbackState() ?? null,
     restartNeeded: engineRestartNeeded(),
   };
+}
+
+/* The one bar: it never goes back within a run. */
+/* The setup goes on a spinning disk: said from the start, because it takes far longer there. */
+let slowDrive = false;
+let floor = 0, firstAt: number | undefined, tools = 0, phase = 0, phaseAt = 0;
+function measured(timeline: SetupTimelineView, setup: SetupStep | undefined): SetupTimelineView {
+  if (!timeline.active) { if (!timeline.failed) { floor = 0; firstAt = undefined; tools = 0; phase = 0; } return timeline; }
+  firstAt ??= timeline.startedAt ?? Date.now();
+  let share = timeline.bytesTotal ? (timeline.bytesDone ?? 0) / timeline.bytesTotal : 0;
+  if (setup?.step === "downloading") {
+    tools = Math.max(tools, setup.left + 1);
+    share = (tools - setup.left - 1 + (installStatus(installJob())?.progress ?? 0)) / tools;
+  }
+  const withTools = chosenStarterPacks().length > 0;
+  floor = Math.max(floor, setupPercent(timeline, share, withTools));
+  if (timeline.phaseIndex !== phase) { phase = timeline.phaseIndex; phaseAt = Date.now(); }
+  /* A step's own bar only once something of a known size has arrived: a bar stuck at zero says nothing. */
+  const known = setup?.step === "downloading" ? installStatus(installJob())?.progress : share > 0 ? share : undefined;
+  const secondsLeft = setupSecondsLeft(timeline, share, (Date.now() - phaseAt) / 1000, withTools);
+  return {...timeline, ...(withTools ? {} : {steps: timeline.steps.filter(step => step.id !== "tools"), totalPhases: timeline.steps.length - 1}),
+    percent: floor, startedAt: firstAt, stepStartedAt: phaseAt, ...(slowDrive ? {slowDrive} : {}), ...(secondsLeft === undefined ? {} : {secondsLeft}), ...(known === undefined ? {} : {stepPercent: Math.floor(100 * known)})};
 }
 
 type EngineSubscriber = {authorize: () => Promise<unknown>; write: (data: string) => boolean; close: () => void};
@@ -212,9 +241,175 @@ const params = z.object({workspaceId: z.uuid()});
 /** The first setup's choices: the starter packs (none = Later) and the drive for the AI files. */
 const installBody = z.object({
   update: z.boolean().optional(),
+  /** A ComfyUI of the person's whose models the new engine reads, set up because its drive is too full. */
+  reuse: z.uuid().optional(),
   packs: z.array(z.string().regex(/^[a-z][a-z0-9-]*$/)).max(10).optional(),
   drive: z.string().min(1).max(260).optional(),
 });
+
+/** The parts that touch the computer, swappable in tests. */
+export const engineParts = {install: installEngine, hardware: scanHardwareCached,
+  answers: async (origin: string) => { try { return (await fetch(`${origin}/system_stats`, {signal: AbortSignal.timeout(2000)})).ok; } catch { return false; } },
+  /* Swappable in tests; unset, ours() below. */
+  ours: undefined as ((origin: string) => Promise<boolean>) | undefined};
+
+type Deps = {pool: Pool; catalogue: CapabilityBundle[]};
+type Choice = z.infer<typeof installBody>;
+
+/** Whether the ComfyUI answering there is CreativeField's own: it was started with its data folders. */
+async function ours(origin: string) {
+  try {
+    const stats = await (await fetch(`${origin}/system_stats`, {signal: AbortSignal.timeout(2000)})).json() as {system?: {argv?: string[]}};
+    return !!stats.system?.argv?.some(arg => arg.toLowerCase().startsWith(engineRoot().toLowerCase()));
+  } catch { return false; }
+}
+/** Our engine's address for a start: never a port another program holds (it then takes, and keeps, the next free one). */
+export async function ownEngineOrigin() {
+  const usual = engineOrigin();
+  if (!await engineParts.answers(usual) || await (engineParts.ours ?? ours)(usual)) return usual;
+  let port = Number(new URL(usual).port) + 1;
+  while (port < 8250 && await engineParts.answers(`http://127.0.0.1:${port}`)) port++;
+  storeEnginePlace({...enginePlace(), port});
+  return engineOrigin();
+}
+
+/** Where a new engine goes: it moves off its usual drive only when the person chose to set it up beside their
+ *  ComfyUI, that drive has no room, or it is slow for programs while a fast one has room (the engine is many small
+ *  files; the chosen drive still takes the models). It also takes another port when a ComfyUI already answers on the usual one.
+ *  A setup that was `begun` stays where it is, and what it already has there is room it does not need again. */
+async function placeEngine(deps: Deps, workspaceId: string, choice: Choice, drives: Drive[], begun: boolean) {
+  const place: EnginePlace = {...enginePlace()};
+  if (choice.reuse) {
+    const worker = (await deps.pool.query("SELECT origin FROM workers WHERE workspace_id=$1 AND id=$2 AND kind<>'cloud'", [workspaceId, choice.reuse])).rows[0];
+    const folders = worker && await comfyFolders(worker.origin).catch(() => undefined);
+    const keys = ["checkpoints", "diffusion_models", "text_encoders", "vae", "loras", "clip_vision", "controlnet", "upscale_models", "latent_upscale_models", "model_patches"];
+    if (folders) place.reads = Object.fromEntries(keys.map(key => [key, folders.all(key)] as const).filter(([, list]) => list.length));
+  }
+  const usual = driveOf(engineRoot(), drives), wanted = drives.find(drive => drive.path.toLowerCase() === choice.drive?.toLowerCase());
+  const full = !begun && !!usual && !fitsOn(usual, ENGINE_BYTES);
+  const fast = [...drives].filter(drive => !drive.slow && fitsOn(drive, ENGINE_BYTES)).sort(byRoom)[0];
+  const target = !begun && (choice.reuse || full || usual?.slow && fast) ? fast ?? wanted ?? [...drives].sort(byRoom)[0] : undefined;
+  if (target && target.path !== usual?.path) place.engineRoot = path.join(target.path, "CreativeField", "engine");
+  const at = target ?? usual;
+  const missing = Math.max(0, ENGINE_BYTES - await bytesIn(place.engineRoot ?? engineRoot()));
+  if (at && !fitsOn(at, missing)) throw new HttpError(409, `Setting up needs about 15 GB free on drive ${at.path.replace(/[\\/:]+$/, "")}. Free some space there, then try again.`);
+  if (!place.port && await engineParts.answers(ENGINE_ORIGIN)) {
+    let port = Number(new URL(ENGINE_ORIGIN).port) + 1;
+    while (port < 8250 && await engineParts.answers(`http://127.0.0.1:${port}`)) port++;
+    place.port = port;
+  }
+  storeEnginePlace(place);
+  slowDrive = !!at?.slow;
+}
+
+/** The drive ("Q:") of a kept folder that is not connected any more. */
+const goneDrive = (...folders: (string | undefined)[]) => folders.map(folder => folder && path.parse(folder).root)
+  .find(root => root && !existsSync(root))?.replace(/[\\/]+$/, "");
+/** Said instead of the system's own error when a setup would write to such a drive. */
+function requireDrives(canChoose: boolean, ...folders: (string | undefined)[]) {
+  const gone = goneDrive(...folders);
+  if (gone) throw new HttpError(409, `Drive ${gone} is not connected. Plug it in and try again${canChoose ? ", or choose another place" : ""}.`);
+}
+
+/** "Set it up for me", also taken up again after the app was closed (`starts`: app starts this setup already took). */
+export async function startEngineSetup(deps: Deps, workspaceId: string, choice: Choice, starts = 0): Promise<EngineState> {
+  const {pool, catalogue} = deps;
+  if (running) throw new HttpError(409, "The engine is already being installed.");
+  if (rollbackRunning()) throw new HttpError(409, "The engine is being switched. Try again in a minute.");
+  /* Claimed before the first await: a second press meets the 409 above. */
+  const controller = running = new AbortController();
+  let started = false;
+  try {
+    /* An engine is installed: only the rest of the first setup runs again (start, connect, starter pictures),
+       unless the person asked for the update the manifest offers ({update: true}; the old runtime stays as previous). */
+    if (choice.packs) chooseStarterPacks(choice.packs);
+    const update = choice.update === true && !!offeredUpdate();
+    if (engineInstall() && !update) { state = undefined; void continueFirstSetup({pool, catalogue, workspaceId, origin: await ownEngineOrigin(), install: engineInstall(), starts, log: () => undefined, onUpdate: emitEngineUpdate}); return engineState(); }
+    const hardware = await engineParts.hardware();
+    const target = torchTarget(hardware.platform, hardware.arch, hardware.gpus);
+    if (!target) throw new HttpError(409, "This computer has no graphics card the engine can use. CreativeField uses the cloud instead.");
+    const updating = !!engineInstall(), earlier = readQueue();
+    const canChoose = !updating && !modelRootForced();
+    /* The engine's kept drive is gone and the person pressed with another place on the screen: it starts over there. */
+    const moved = !updating && !!choice.drive && !!goneDrive(enginePlace().engineRoot);
+    if (moved) storeEnginePlace({...enginePlace(), engineRoot: undefined});
+    if (!updating) await placeEngine(deps, workspaceId, choice, hardware.drives, !moved && !!earlier?.engine);
+    requireDrives(canChoose, engineRoot());
+    /* The drive counts only while it can still be picked (no engine yet). Files that are there never move. */
+    if (choice.drive && !updating && !modelRootForced()) {
+      const hasFiles = await hasModelFilesAsync(modelRoot());
+      try { chooseDrive(choice.drive, hardware.drives, hasFiles); } catch (error) { throw new HttpError(400, (error as Error).message); }
+    }
+    requireDrives(canChoose, modelRoot(), extraModelRoot());
+    const drive = choice.drive ?? earlier?.drive;
+    const queue = {workerId: "", packs: choice.packs ?? chosenStarterPacks(), ...(drive ? {drive} : {}), starts, engine: {workspaceId}};
+    if (!updating) writeQueue(queue);
+    const manifest = cachedEngineManifest(), root = engineRoot();
+    mkdirSync(logsDir(), {recursive: true});
+    const logFile = path.join(logsDir(), "engine-install.log");
+    const log = (line: string) => { try { appendFileSync(logFile, `${line}\n`); } catch { /* logging never stops the install */ } };
+    log(`== engine ${manifest.engine} for ${target}, ${new Date().toISOString()}`);
+    let step: EngineStep = "uv";
+    state = {state: "installing", step, detail: "Starting", engine: manifest.engine, startedAt: Date.now()};
+    emitEngineUpdate();
+    started = true;
+    const startedAt = Date.now();
+    void engineParts.install({
+      root, modelRoot: modelRoot(), manifest, target, log,
+      signal: controller.signal,
+      onState: next => { state = next.state === "installing" ? {...next, startedAt} : next; if (next.state === "installing" && next.step !== step) { noteInstall(step); step = next.step; } emitEngineUpdate(); },
+    }).then(async () => {
+      const install = engineInstall(root);
+      if (install) await rememberInstall(engineOrigin(), install);
+      noteInstall(step);
+      log("== ready");
+      /* An update: the engine running now moves to the new runtime by itself (rollback.ts); a failed check puts the old one back. */
+      if (updating) await switchAfterUpdate({root, origin: engineOrigin(), log}).catch(error => log(`== update switch: ${(error as Error).message}`));
+      const settled = engineInstall();
+      if (updating && settled) await rememberInstall(engineOrigin(), settled); // a failed switch put the old runtime back
+      // Straight on to a first picture: start it, connect it, download the starter pictures (first-setup.ts).
+      const setupPromise = continueFirstSetup({pool, catalogue, workspaceId, origin: engineOrigin(), install: engineInstall(), log, onUpdate: emitEngineUpdate});
+      state = undefined;
+      emitEngineUpdate();
+      void setupPromise;
+    }).catch(error => {
+      state = failure(step, error);
+      if (!controller.signal.aborted) noteInstall(step, error);
+      if (!controller.signal.aborted && !updating) writeQueue({...queue, engine: {workspaceId, reason: (state as {reason?: string}).reason}});
+      emitEngineUpdate();
+      log(`== failed at ${step}: ${(error as Error).message}`);
+      // The half-made folder goes; the active engine, if any, is untouched.
+      void removeQuietly(enginePaths(root, manifest.engine).partial, log);
+    }).finally(() => { running = undefined; });
+    return engineState();
+  } finally {
+    if (!started) running = undefined;
+  }
+}
+
+/** Starts a setup may take before it waits for the person. */
+const MAX_SETUP_STARTS = 3;
+
+export async function resumeEngineSetup(deps: Deps): Promise<void> {
+  const queue = readQueue();
+  if (!queue?.engine) return;
+  if (queue.starts >= MAX_SETUP_STARTS) {
+    state = {state: "failed", step: "uv", engine: cachedEngineManifest().engine, reason: queue.engine.reason ?? "Setting up did not finish after three tries. Check the internet connection and the free space, then try again."} as EngineState;
+    emitEngineUpdate();
+    return;
+  }
+  writeQueue({...queue, starts: queue.starts + 1});
+  try { await startEngineSetup(deps, queue.engine.workspaceId, {packs: queue.packs}, queue.starts + 1); }
+  catch (error) {
+    if (running) return; // a press came first and is setting up
+    /* Refused before it began (no room, no graphics card): said, with Try again, never a silent idle. */
+    const reason = error instanceof HttpError ? error.message : "Setting up could not go on. Try again; if it happens again, restart the computer.";
+    state = {state: "failed", step: "uv", reason};
+    writeQueue({...queue, starts: queue.starts + 1, engine: {...queue.engine, reason}});
+    emitEngineUpdate();
+    throw error;
+  }
+}
 
 export async function engineRoutes(app: FastifyInstance, pool: Pool, config: ServerConfig, catalogue: CapabilityBundle[] = []) {
   const base = "/api/v1/workspaces/:workspaceId/engine";
@@ -258,64 +453,14 @@ export async function engineRoutes(app: FastifyInstance, pool: Pool, config: Ser
     reply.raw.once("close", () => unsubscribe());
   });
 
+  /* The app was closed while the engine was being set up: it goes on by itself (setup-queue.ts). */
+  if (config.localSingleUser) app.addHook("onReady", async () => { void resumeEngineSetup({pool, catalogue}).catch(error => console.log(`== engine setup resume failed: ${(error as Error).message}`)); });
+
   app.post(`${base}/install`, async request => {
     const {workspaceId} = params.parse(request.params);
     await member(pool, request, workspaceId, "admin");
     local(request.ip);
-    if (running) throw new HttpError(409, "The engine is already being installed.");
-    /* An engine is installed: only the rest of the first setup runs again (start, connect, starter pictures),
-       unless the person asked for the update the manifest offers ({update: true}; the old runtime stays as previous). */
-    const choice = installBody.catch({}).parse(request.body ?? {});
-    const wantsUpdate = choice.update === true;
-    if (rollbackRunning()) throw new HttpError(409, "The engine is being switched. Try again in a minute.");
-    if (choice.packs) chooseStarterPacks(choice.packs);
-    /* The drive counts only while it can still be picked (first setup, nothing installed or downloaded): files never move. */
-    if (choice.drive) {
-      const hardware = await scanHardwareCached({force: true}), catalog = cachedModelCatalog();
-      const view = starterView({gpus: hardware.gpus, drives: hardware.drives, tier: pickTier(hardware, catalog), catalog, bundles: catalogue, sizes: sources.models, engineInstalled: !!engineInstall(), hasFiles: await hasModelFilesAsync(modelRoot())});
-      if (view.choosable) { try { chooseDrive(choice.drive, hardware.drives); } catch (error) { throw new HttpError(400, (error as Error).message); } }
-    }
-    if (engineInstall() && !(wantsUpdate && offeredUpdate())) { void continueFirstSetup({pool, catalogue, workspaceId, origin: ENGINE_ORIGIN, install: engineInstall(), log: () => undefined, onUpdate: emitEngineUpdate}); return engineState(); }
-    const hardware = await scanHardwareCached();
-    const target = torchTarget(hardware.platform, hardware.arch, hardware.gpus);
-    if (!target) throw new HttpError(409, "This computer has no graphics card the engine can use. CreativeField uses the cloud instead.");
-    const manifest = cachedEngineManifest(), root = engineRoot(), controller = new AbortController();
-    mkdirSync(logsDir(), {recursive: true});
-    const logFile = path.join(logsDir(), "engine-install.log");
-    const log = (line: string) => { try { appendFileSync(logFile, `${line}\n`); } catch { /* logging never stops the install */ } };
-    log(`== engine ${manifest.engine} for ${target}, ${new Date().toISOString()}`);
-    const updating = !!engineInstall();
-    let step: EngineStep = "uv";
-    running = controller;
-    state = {state: "installing", step, detail: "Starting", engine: manifest.engine};
-    emitEngineUpdate();
-    void installEngine({
-      root, modelRoot: modelRoot(), manifest, target, log,
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(TOTAL_MS)]),
-      onState: next => { state = next; if (next.state === "installing" && next.step !== step) { noteInstall(step); step = next.step; } emitEngineUpdate(); },
-    }).then(async () => {
-      const install = engineInstall(root);
-      if (install) await rememberInstall(ENGINE_ORIGIN, install);
-      noteInstall(step);
-      log("== ready");
-      /* An update: the engine running now moves to the new runtime by itself (rollback.ts); a failed check puts the old one back. */
-      if (updating) await switchAfterUpdate({root, origin: ENGINE_ORIGIN, log}).catch(error => log(`== update switch: ${(error as Error).message}`));
-      const settled = engineInstall();
-      if (updating && settled) await rememberInstall(ENGINE_ORIGIN, settled); // a failed switch put the old runtime back
-      // Straight on to a first picture: start it, connect it, download the starter pictures (first-setup.ts).
-      const setupPromise = continueFirstSetup({pool, catalogue, workspaceId, origin: ENGINE_ORIGIN, install: engineInstall(), log, onUpdate: emitEngineUpdate});
-      state = undefined;
-      emitEngineUpdate();
-      void setupPromise;
-    }).catch(error => {
-      state = failure(step, error);
-      if (!controller.signal.aborted) noteInstall(step, error);
-      emitEngineUpdate();
-      log(`== failed at ${step}: ${(error as Error).message}`);
-      // The half-made folder goes; the active engine, if any, is untouched.
-      void removeQuietly(enginePaths(root, manifest.engine).partial, log);
-    }).finally(() => { running = undefined; });
-    return state;
+    return startEngineSetup({pool, catalogue}, workspaceId, installBody.catch({}).parse(request.body ?? {}));
   });
 
   /* Back to the previous engine: stops the engine this app started, switches, starts it again and checks it;
@@ -330,9 +475,9 @@ export async function engineRoutes(app: FastifyInstance, pool: Pool, config: Ser
     const log = (line: string) => { try { appendFileSync(logFile, `${line}
 `); } catch { /* logging never stops it */ } };
     try {
-      const engine = await rollbackEngine({root: engineRoot(), origin: ENGINE_ORIGIN, log});
+      const engine = await rollbackEngine({root: engineRoot(), origin: engineOrigin(), log});
       const install = engineInstall();
-      if (install) await rememberInstall(ENGINE_ORIGIN, install);
+      if (install) await rememberInstall(engineOrigin(), install);
       emitEngineUpdate();
       return {engine};
     } catch (error) { throw new HttpError(409, (error as Error).message); }
@@ -342,6 +487,8 @@ export async function engineRoutes(app: FastifyInstance, pool: Pool, config: Ser
     const {workspaceId} = params.parse(request.params);
     await member(pool, request, workspaceId, "admin");
     local(request.ip);
+    /* Stopped on purpose: the next app start does not take it up again. */
+    if (running) forgetQueue();
     running?.abort();
     return {stopping: !!running};
   });

@@ -14,5 +14,5 @@ export function WelcomeDialogDemo(){
     <PresetCard size="tool" label="Make a picture" hint="Describe it, get a picture." thumb="/examples/picture.webp" onSelect={pick}/>
     <PresetCard size="tool" label="New look" hint="Before / after: the line sweeps, or follows the pointer." before="/examples/fotofield.webp" thumb="/examples/picture.webp" onSelect={pick}/>
     <PresetCard size="tool" label="3D models" hint="Preview or browse 3D." thumb="/examples/model3d.webp" onSelect={pick}/>
-  </>} note={<Meta>Local generation needs a connected ComfyUI worker and its models.</Meta>} action={<Button variant="primary" onClick={()=>setOpen(false)}>Let's create</Button>}/></>;
+  </>} note={<Meta>To make things on this computer, CreativeField needs the free program ComfyUI and its models.</Meta>} action={<Button variant="primary" onClick={()=>setOpen(false)}>Let's create</Button>}/></>;
 }

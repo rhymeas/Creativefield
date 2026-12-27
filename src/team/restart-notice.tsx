@@ -4,9 +4,10 @@
 import {useEffect,useState} from "react";
 import {Button,Notice} from "../ds";
 import {workspacePath} from "./api";
+import {useSetupTimeline} from "./use-setup-running";
 
 export type RestartWarning={level:"now"|"soon";title:string;text:string;details?:string;heldGb:number;perDayGb:number;days?:number};
-const READ_MS=10*60_000,LATER_MS=24*3_600_000,KEY="creativefield.restart-later";
+const READ_MS=60_000,LATER_MS=24*3_600_000,KEY="creativefield.restart-later";
 
 const later=()=>{try{return Number(localStorage.getItem(KEY))||0;}catch{return 0;}};
 
@@ -33,7 +34,8 @@ export function RestartNotice({workspaceId}:{workspaceId:string}){
     void read();
     return()=>{alive=false;clearTimeout(timer);};
   },[workspaceId]);
-  if(!warning||!restartShown(warning,until))return null;
+  const setting=!!useSetupTimeline()?.active;
+  if(setting||!warning||!restartShown(warning,until))return null;
   const wait=()=>{const next=Date.now()+LATER_MS;try{localStorage.setItem(KEY,String(next));}catch{/* private mode */}setUntil(next);};
   return <Notice title={warning.title} priority={warning.level==="now"?6:1} quiet={restartQuiet(warning)} details={warning.details}
     actions={warning.level==="soon"?<Button variant="ghost" onClick={wait}>Remind me tomorrow</Button>:undefined}>

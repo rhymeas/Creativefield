@@ -10,6 +10,7 @@ import path from "node:path";
 import {findComfyInstalls, portableAt} from "../scripts/find-comfy.mjs";
 import {markWorkerStartedByApp} from "./app-shutdown";
 import {homePath, logsDir} from "./paths";
+import {LAUNCH_OUTSIDE_SCRIPT} from "./worker-restart";
 
 /** args: extra start arguments, used by CreativeField's own engine (its data folders live outside the version folder). */
 export type ComfyInstall = {kind: "portable"; home: string; python: string; main: string; args?: string[]} | {kind: "desktop"; home: string; exe: string};
@@ -69,22 +70,65 @@ function openWorkerLog(port: string): number | "ignore" {
   }
 }
 
+/** What the caller may watch of a started ComfyUI. `pid` is there once it runs; `exitCode` once it has ended. */
+export type Started = {pid?: number; exitCode: number | null};
+
+const quoted = (part: string) => /[\s"&|<>^(),;=]/.test(part) || !part ? `"${part.replace(/"/g, '""')}"` : part;
+
+/** Windows: a program started by this server directly with no console of its own shows one as soon as it, or the
+ *  interpreter a venv's python.exe starts, needs it. Start-Process gives a hidden one that everything below inherits,
+ *  and no living parent (server/worker-restart.ts). The command shell around it keeps both outputs in one log. */
+function launchHidden(command: string[], cwd: string, logFile: string): Started {
+  const started: Started = {exitCode: null};
+  const line = `/d /s /c "${command.map(quoted).join(" ")} >> ${quoted(logFile)} 2>&1"`;
+  const helper = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", LAUNCH_OUTSIDE_SCRIPT], {windowsHide: true, stdio: ["ignore", "pipe", "ignore"],
+    env: {...process.env, ...UTF8_PYTHON, CF_LAUNCH_EXE: process.env.ComSpec || "cmd.exe", CF_LAUNCH_ARGS: line, CF_LAUNCH_CWD: cwd, CF_LAUNCH_PID: "1"}});
+  const failed = () => { if (started.pid === undefined) started.exitCode = 1; };
+  helper.on("error", failed);
+  /* The started program holds the helper's output open, so the number is read as it comes, not at the close. */
+  let text = "";
+  const out = helper.stdout as (NodeJS.ReadableStream & {destroy(): void}) | null;
+  out?.on("data", (chunk: Buffer) => {
+    text += String(chunk);
+    const found = /^\s*(\d+)\r?\n/.exec(text);
+    if (!found || started.pid !== undefined) return;
+    started.pid = Number(found[1]);
+    out.destroy();
+    const look = setInterval(() => {
+      try { process.kill(started.pid!, 0); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== "EPERM") { started.exitCode = 1; clearInterval(look); } }
+    }, 1000);
+    look.unref();
+  });
+  helper.on("exit", code => { if (code) failed(); });
+  helper.unref();
+  return started;
+}
+
 /** Starts a portable install silently in the background (no extra console window), or launches a desktop app, on the port of `origin`. Throws a sentence a person can act on. */
 /** Output into a file or pipe makes Windows Python use its old character set; an add-on that prints an emoji
     (ChatterBox) then fails to load. UTF-8 everywhere (seen 2026-12-10 on a fresh engine install). */
 export const UTF8_PYTHON = {PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8"} as const;
 
-export function launchInstall(install: ComfyInstall, origin: string) {
+export function launchInstall(install: ComfyInstall, origin: string): {child: Started; logFile?: string} {
   const port = new URL(origin).port || "8188";
   if (install.kind === "portable" ? !(existsSync(install.python) && existsSync(install.main)) : !existsSync(install.exe)) throw new Error("ComfyUI is no longer in the folder it was in. Start it yourself, then check again.");
   const logFd = install.kind === "portable" ? openWorkerLog(port) : "ignore";
+  const logFile = install.kind === "portable" ? path.join(logsDir(), `comfy-${port}.log`) : undefined;
+  const command = install.kind === "portable" ? [install.python, "-s", install.main, ...(/python_embeded/i.test(install.python) ? ["--windows-standalone-build"] : []), "--listen", "127.0.0.1", "--port", port, ...(install.args ?? [])] : [];
   try {
-    const child = install.kind === "portable"
-      ? spawn(install.python, ["-s", install.main, ...(/python_embeded/i.test(install.python) ? ["--windows-standalone-build"] : []), "--listen", "127.0.0.1", "--port", port, ...(install.args ?? [])], {cwd: install.home, detached: true, stdio: ["ignore", logFd, logFd], windowsHide: true, env: {...process.env, ...UTF8_PYTHON}})
-      : spawn(install.exe, [], {cwd: install.home, detached: true, stdio: "ignore", windowsHide: true});
-    child.on("error", () => { /* the caller's wait for an answer reports it */ });
-    child.unref();
+    let child: Started;
+    if (install.kind === "portable" && process.platform === "win32" && typeof logFd === "number") child = launchHidden(command, install.home, logFile!);
+    else {
+      const direct = install.kind === "portable"
+        ? spawn(command[0], command.slice(1), {cwd: install.home, detached: true, stdio: ["ignore", logFd, logFd], windowsHide: true, env: {...process.env, ...UTF8_PYTHON}})
+        : spawn(install.exe, [], {cwd: install.home, detached: true, stdio: "ignore", windowsHide: true});
+      direct.on("error", () => { /* the caller's wait for an answer reports it */ });
+      direct.unref();
+      child = direct;
+    }
     markWorkerStartedByApp(origin);
+    return {child, logFile};
   } finally {
     if (typeof logFd === "number") { try { closeSync(logFd); } catch { /* ignore */ } }
   }

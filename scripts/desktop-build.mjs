@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { provePackedDatabase, stageWindowsRuntime, trimPages } from "./desktop-trim.mjs";
+import { provePackedMediaTools, stageMediaTools } from "./desktop-media-tools.mjs";
 
 const env = process.env;
 /* GitHub passes a secret that is not set as an empty value; electron-builder would read an empty CSC_LINK as a
@@ -18,6 +19,7 @@ const pages = path.join("release", "app-dist");
 if (run("npx", ["tsc", "--noEmit"]) !== 0) process.exit(1);
 if (run("npx", ["vite", "build", "--outDir", pages, "--emptyOutDir"]) !== 0) process.exit(1);
 trimPages(pages);
+await stageMediaTools(path.join("release", "media-tools"));
 if (process.platform === "win32") console.log(`[desktop-build] Windows runtime files from ${stageWindowsRuntime(path.join("release", "windows-runtime"))}`);
 const megabytes = (dir) => readdirSync(dir, { recursive: true }).reduce((sum, name) => { const s = statSync(path.join(dir, name)); return s.isFile() ? sum + s.size : sum; }, 0) / 2 ** 20;
 const size = megabytes(pages);
@@ -46,4 +48,5 @@ if (run("npx", args) !== 0) process.exit(1);
 const packed = process.platform === "win32" ? path.join("release", "desktop", "win-unpacked", "resources", "app")
   : path.join("release", "desktop", "mac-arm64", "CreativeField.app", "Contents", "Resources", "app");
 provePackedDatabase(packed);
+provePackedMediaTools(packed);
 console.log("[desktop-build] The packed database starts.");

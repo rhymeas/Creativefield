@@ -3,6 +3,8 @@ import { RefreshCw, Sparkles } from "lucide-react";
 import { Button, ClampText, ConfirmDialog, EmptyState, IconButton, MediaCard, Meta, Notice, Row, SectionHeader, SparkleLoader, StatusText, Toolbar } from "../ds";
 import { assetThumbUrl, assetUrl, type Call, type Worker, type Workspace } from "./api";
 import { anyActive, filterCandidates, gb, loadTrials, removeTrial, startTrial, stopTrial, trialView, type ModelCandidate, type ModelTrial, type ModelTrials } from "./model-trials";
+import { useSetupLine } from "./use-setup-running";
+import { showSetup } from "./setup-running";
 
 type Props = { workspace: Workspace; /** The ComfyUI installations on this computer; trials download onto one of them. */ workers: Worker[]; call: Call; query: string; onClearQuery?: () => void; onWorkerSettings?: () => void };
 
@@ -14,6 +16,7 @@ export function ModelTrialsPanel({ workspace, workers, call, query, onClearQuery
   const [loadError, setLoadError] = useState(""), [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<{ title: string; text: string } | null>(null);
   const [pending, setPending] = useState(""), [confirm, setConfirm] = useState<ModelTrial | null>(null);
+  const setup = useSetupLine();
 
   useEffect(() => { if (!workers.some(w => w.id === workerId)) setWorkerId((workers.find(w => w.inventory?.online) ?? workers[0])?.id ?? ""); }, [workers, workerId]);
 
@@ -63,6 +66,10 @@ export function ModelTrialsPanel({ workspace, workers, call, query, onClearQuery
     {loadError && <Notice priority={40} title="The model list did not load" details={loadError} actions={<Button variant="secondary" disabled={busy} onClick={() => void load()}>{busy ? "Retrying…" : "Try again"}</Button>}>The models to try come from the ComfyUI on this computer. Try again reads the list once more.</Notice>}
     {actionError && <Notice priority={35} title={actionError.title} actions={<Button variant="secondary" onClick={() => setActionError(null)}>Close</Button>}>{actionError.text}</Notice>}
   </>;
+
+  if (!workers.length && setup) return <div className="cf-library">
+    <div className="cf-library__stage"><EmptyState icon={<Sparkles size={18} />} title="CreativeField is being set up" text="Models to try appear here once setup is done." action={<Button variant="secondary" onClick={showSetup}>See setup progress</Button>} /></div>
+  </div>;
 
   if (!workers.length) return <div className="cf-library">
     <div className="cf-library__stage"><EmptyState icon={<Sparkles size={18} />} title="No ComfyUI on this computer" text="Trials download onto a ComfyUI on this computer. Add it in the worker settings; the list then appears here." action={onWorkerSettings ? <Button variant="secondary" onClick={onWorkerSettings}>Open worker settings</Button> : undefined} /></div>

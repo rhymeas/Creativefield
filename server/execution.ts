@@ -11,7 +11,7 @@ import {FrozenJobs,StallWatch,stopStalled,watchDevelopSocket,type DevelopFrame} 
 import {restartFrozenWorker} from "./worker-restart";import {afterWorkerError,brokenWorkers,retryLostJob} from "./broken-worker";import {workerBreaker} from "./worker-breaker";
 import {jobFeedRoutes} from "./job-feed";
 import {developRoutes} from "./develop-routes";
-import {onThisComputer,usesGraphicsCard,gpuLaneEnabled,familyOf} from "./gpu-lane";import {gpuLaneOpen,type GpuLaneState} from "./gpu-lane-open";
+import {onThisComputer,usesGraphicsCard,gpuLaneEnabled} from "./gpu-lane";import {gpuLaneOpen,type GpuLaneState} from "./gpu-lane-open";
 import sharp from "sharp";
 import type { CapabilityBundle,Invocation } from "../src/capabilities/types";
 import { prepareImageGraph } from "./prepare-image-graph";
@@ -47,8 +47,8 @@ import { member, HttpError } from "./auth";
 import { transaction } from "./db";
 import { hashToken, newId } from "./crypto";
 import type { DiskStore } from "./storage";
-import {hasRoomToStart,IdleUnloader,freeIdleWorkerForMemory,MIN_FREE_RAM_SHARE,ramNote,preferInstalledEncoder,commitState,commitLow,commitBook,ramBelowFloor} from "./memory-guard";
-import { MediaProbeUnavailableError,probeVideo } from "./media";
+import {IdleUnloader,freeIdleWorkerForMemory,MIN_FREE_RAM_SHARE,ramNote,preferInstalledEncoder,commitState,commitLow,commitBook,ramBelowFloor} from "./memory-guard";
+import { MediaProbeUnavailableError,probeVideo } from "./media";import {forgetToolsWait,holdsForTools} from "./tools-wait";
 import {BackgroundMaskValidationError,assertBackgroundMaskRegions,fileSha256,inspectMaskCoverage,sourceLinkedMaskSchema,validateMaskPair,verifyMaskedOutput} from "./masked-media";
 import {AlignedMaskInputError,verifyAlignedMaskInputs} from "./aligned-mask-input";
 import {verifySceneReference} from "./scene-probe-admission";
@@ -170,7 +170,7 @@ function manifestMediaType(manifest:CapabilityBundle["manifest"]):"video"|"image
   return manifest.outputs.some(output=>output.required&&output.type==="image")?"image":"video";
 }
 
-import {imageArtifactLimit} from "./image-artifact-limit";export {imageArtifactLimit};import {foundNothing,finishFoundNothing} from "./empty-detection";import {runWaiting} from "./run-waiting";
+import {imageArtifactLimit} from "./image-artifact-limit";export {imageArtifactLimit};import {foundNothing,finishFoundNothing} from "./empty-detection";import {runWaiting} from "./run-waiting";import {roomToStart,submitWarm} from "./start-room";
 
 /** Resolve worker artifacts from the pinned contract. Source-linked masks have one
  * explicitly declared artifact; ordinary video workflows retain SaveVideo discovery. */
@@ -334,7 +334,7 @@ export class ExecutionService {
   private readonly memoryReliefAttempted=new Set<string>();
   waitingForMemory(id:string){return this.memoryWaiting.has(id);}
   memoryNote(id:string){return this.memoryNotes.get(id);}
-  clearMemoryWait(id:string){this.memoryWaiting.delete(id);this.memoryNotes.delete(id);}
+  clearMemoryWait(id:string){this.memoryWaiting.delete(id);this.memoryNotes.delete(id);commitBook.forgetWait(id);}
   constructor(readonly pool:Pool,readonly store:DiskStore,readonly catalogue:CapabilityBundle[],motion?:{ledger?:MotionLedgerStore;deps?:MotionMediaDeps}){
     this.motionLedger=motion?.ledger??new PgMotionLedgerStore(pool);
     this.motionDeps=motion?.deps??defaultMotionMediaDeps;
@@ -386,6 +386,7 @@ export class ExecutionService {
     if(!["submission_unknown","queued","running"].includes(current.state))throw new PermanentArtifactError("Run is no longer eligible to publish an artifact");
     return "publish";
   }
+  private holdsForTools(run:any,media:string){return holdsForTools(run.id,media,async()=>{await this.event(run.workspace_id,run.id,run.state,{waiting:"tools"});this.onDevelopUpdate?.(run.id);});}
   private async cancelImportIfRequested(run:any):Promise<boolean>{
     return transaction(this.pool,async client=>(await this.publicationGate(client,run))==="canceled");
   }
@@ -409,22 +410,22 @@ export class ExecutionService {
               try {
                 this.watchDevelop(run,worker);
                 if(run.state==="pending"){if(await holdsForSignIn(this.pool,run,worker,reason=>this.finish(run,"failed",reason))||gpuBlocked)continue;if(await workerBreaker.stopsPending(this.pool,run,worker,path=>this.fetch(worker,path)))continue;  // a broken or silent worker gets no run (worker-breaker.ts)
-                  const call=(path:string,init?:RequestInit)=>this.fetch(worker,path,init);
-                  let room=usesGraphicsCard(worker)?await hasRoomToStart(call,undefined,workerKind(worker),onThisComputer(worker)?commitState:undefined)&&(!onThisComputer(worker)||await commitBook.room(this.pool,run,worker.id,commitState,id=>familyOf(this.catalogue,id))):true;  // a worker without a graphics card loads no models; one here also waits for its workflow's memory need (commit-need.ts)
+                  if(gpuLaneEnabled()&&onThisComputer(worker)&&usesGraphicsCard(worker)&&(commitBook.olderWaits(run)||!(await this.gpuLaneOpen(run,worker,true)))){this.clearMemoryWait(run.id);gpuBlocked=true;continue;}const call=(path:string,init?:RequestInit)=>this.fetch(worker,path,init);const roomFor=()=>roomToStart(this.pool,this.catalogue,run,worker,call);  // the floor, and on this computer the workflow's memory need (start-room.ts)
+                  let room=await roomFor();if(!room&&(await this.pool.query("SELECT 1 FROM runs WHERE workspace_id=$1 AND worker_id=$2 AND state IN ('submitting','queued','running') LIMIT 1",[worker.workspace_id,worker.id])).rows.length){this.clearMemoryWait(run.id);gpuBlocked=true;continue;}  // behind its own worker's job: nothing to close
                   if(!room&&!this.memoryReliefAttempted.has(worker.id)){
                     const result=await freeIdleWorkerForMemory(call,workerKind(worker));
                     if(result!=="busy")this.memoryReliefAttempted.add(worker.id);
-                    if(result==="freed"){commitBook.unloaded(worker.id);this.gpuFamily.delete(worker.origin);room=await hasRoomToStart(call,undefined,workerKind(worker),onThisComputer(worker)?commitState:undefined)&&(!onThisComputer(worker)||await commitBook.room(this.pool,run,worker.id,commitState,id=>familyOf(this.catalogue,id)));}
+                    if(result==="freed"){commitBook.unloaded(worker.id);this.gpuFamily.delete(worker.origin);room=await roomFor();}
                   }
                   if(!room){
                     const note=commitBook.note(run.id)??await ramNote(call,workerKind(worker),undefined,onThisComputer(worker)?commitState:undefined);if(note)this.memoryNotes.set(run.id,note);
-                    if(!this.memoryWaiting.has(run.id)){this.memoryWaiting.add(run.id);await this.event(run.workspace_id,run.id,"pending",{waiting:"memory",detail:note??`Waiting for free memory (below ${Math.round(MIN_FREE_RAM_SHARE*100)} %)`}).catch(()=>{});}
-                    continue;
+                    if(!this.memoryWaiting.has(run.id)){this.memoryWaiting.add(run.id);this.lastIdleCheck=0;await this.event(run.workspace_id,run.id,"pending",{waiting:"memory",detail:note??`Waiting for free memory (below ${Math.round(MIN_FREE_RAM_SHARE*100)} %)`}).catch(()=>{});}
+                    gpuBlocked=onThisComputer(worker);continue;  // the older run goes first; runs elsewhere are not held
                   }
-                  if(brokenWorkers.holding(worker.id)||(gpuLaneEnabled()&&onThisComputer(worker)&&usesGraphicsCard(worker)&&!(await this.gpuLaneOpen(run,worker)))){gpuBlocked=true;continue;}  // keep FIFO order across engine switches; a restarting worker also holds (broken-worker.ts); so does a face refine after publish (gpu-lane-open.ts)
                   this.memoryWaiting.delete(run.id);this.memoryNotes.delete(run.id);
+                  if(brokenWorkers.holding(worker.id)||(gpuLaneEnabled()&&onThisComputer(worker)&&usesGraphicsCard(worker)&&!(await this.gpuLaneOpen(run,worker)))){gpuBlocked=true;continue;}  // keep FIFO order across engine switches; a restarting worker also holds (broken-worker.ts); so does a face refine after publish (gpu-lane-open.ts)
                   this.memoryReliefAttempted.delete(worker.id);
-                  await this.submit(run,worker);
+                  await submitWarm(this.pool,this.catalogue,run,worker.id,()=>this.submit(run,worker));
                 } else if(!(await workerBreaker.closesUnknown(this.pool,run,worker)))await this.reconcile(run,worker);
               }
               catch { /* Offline workers retain durable state for the next reconciliation. */ }
@@ -441,16 +442,16 @@ export class ExecutionService {
   /** Model family each local ComfyUI ran last (see modelFamily in gpu-lane.ts). */
   private gpuFamily=new Map<string,string>();
   /** One run at a time on this computer's graphics card (gpu-lane-open.ts). */
-  private async gpuLaneOpen(run:any,worker:any):Promise<boolean>{
+  private async gpuLaneOpen(run:any,worker:any,peek=false):Promise<boolean>{
     const lane:GpuLaneState={pool:this.pool,catalogue:this.catalogue,fetch:(w,path,init)=>this.fetch(w,path,init),event:(ws,id,state,detail)=>this.event(ws,id,state,detail),gpuFamily:this.gpuFamily,gpuWaiting:this.gpuWaiting,gpuOwner:this.gpuOwner};
-    try{return await gpuLaneOpen(lane,run,worker);}finally{this.gpuOwner=lane.gpuOwner;}
+    try{return await gpuLaneOpen(lane,run,worker,peek);}finally{this.gpuOwner=lane.gpuOwner;}
   }
   private lastIdleCheck=0;
   /** Every 30 s: workers with an empty queue for 5 minutes get their models unloaded through ComfyUI's /free. */
   private async unloadIdleModels():Promise<void>{
     if(Date.now()-this.lastIdleCheck<30_000)return;
     this.lastIdleCheck=Date.now();
-    const all=(await this.pool.query("SELECT w.*, EXISTS(SELECT 1 FROM runs r WHERE r.workspace_id=w.workspace_id AND r.worker_id=w.id AND r.state IN ('pending','submitting','submission_unknown','queued','running','cancel_requested')) AS has_runs FROM workers w WHERE w.enabled=true OR w.kind='local'")).rows.filter((w:any)=>w.enabled||onThisComputer(w));  // a disabled (retired) ComfyUI on this computer unloads too
+    const all=(await this.pool.query("SELECT w.*, EXISTS(SELECT 1 FROM runs r WHERE r.workspace_id=w.workspace_id AND r.worker_id=w.id AND r.state IN ('pending','submitting','submission_unknown','queued','running','cancel_requested') AND NOT (r.state='pending' AND $1::boolean)) AS has_runs FROM workers w WHERE w.enabled=true OR w.kind='local'",[commitBook.waiting()])).rows.filter((w:any)=>w.enabled||onThisComputer(w));  // a disabled (retired) ComfyUI on this computer unloads too
     for(const worker of all){
       try{if(await this.idle.check(worker.id,(path,init)=>this.fetch(worker,path,init),worker.has_runs,workerKind(worker),onThisComputer(worker)&&(ramBelowFloor()||commitLow(await commitState())||commitBook.waiting()))==="unloaded")this.gpuFamily.delete(worker.origin);}catch{/* offline worker: nothing to unload */}  // commit nearly used up, or a run waits for its memory need: idle workers here unload at once (,)
       /* A job this ComfyUI still runs although its CreativeField run has ended (stopped, cancelled) is frozen: it holds the card. */
@@ -723,7 +724,7 @@ export class ExecutionService {
       return;
     }
     if(status==="succeeded"){await this.ingestSdk(run,job);return;}
-    if(status==="failed"||status==="expired"){await this.finish(run,"failed",sdkFailure(job));return;}
+    if(status==="failed"||status==="expired"){commitBook.loadFailed(run.id,worker.id);await this.finish(run,"failed",sdkFailure(job));return;}
     if(status==="canceled"){await this.finish(run,"canceled");return;}
     const next=status==="running"?"running":"queued";
     if(run.state!==next){
@@ -752,11 +753,10 @@ export class ExecutionService {
       bucket[field]=[...items,{filename:output.name,subfolder:"",type:"output"}];
       byName.set(output.name,output);
     }
-    let files:OutputFile[];
-    try{files=declaredOutputFiles(graph,entry,undefined,media);}catch{await this.finish(run,"failed","Declared SDK artifact is unavailable");return;}
+    let files:OutputFile[];try{files=declaredOutputFiles(graph,entry,undefined,media);}catch{await this.finish(run,"failed","Declared SDK artifact is unavailable");return;}
     if(!files.length){await this.finish(run,"failed",`SDK workflow completed without a declared ${media} artifact`);return;}
-    const limit=media==="image"?imageArtifactLimit(run,manifest):4;
-    if(files.length>limit){await this.finish(run,"failed",`SDK proxy returned ${files.length} artifacts; this run accepts at most ${limit}`);return;}
+    if(await this.holdsForTools(run,media))return;
+    const limit=media==="image"?imageArtifactLimit(run,manifest):4;if(files.length>limit){await this.finish(run,"failed",`SDK proxy returned ${files.length} artifacts; this run accepts at most ${limit}`);return;}
     const saved:Array<{id:string;key:string;sha256:string;bytes:number;name:string;contentType?:string;metadata?:Record<string,unknown>}>=[];
     try {
       for(const file of files){
@@ -801,7 +801,7 @@ export class ExecutionService {
     }
   }
   private async finish(run:any,state:"failed"|"canceled",error:string|null=null) {
-    this.memoryWaiting.delete(run.id);this.memoryNotes.delete(run.id);
+    this.clearMemoryWait(run.id);
     await transaction(this.pool,async client=>{
       const current=(await client.query("SELECT state FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE",[run.workspace_id,run.id])).rows[0];
       if(!current||["succeeded","failed","canceled"].includes(current.state))return;
@@ -866,8 +866,8 @@ export class ExecutionService {
     const entry=history[run.remote_id];
     if(entry?.status?.messages?.some(([type])=>type==="execution_interrupted")) {await this.finish(run,"canceled");return;}
     /* Out of memory on this computer: free the card at once, so the smaller retry the app offers has room. */
-    const failure=workerFailureReason(entry),outOfMemory=isOutOfMemory(failure);
-    if(outOfMemory&&workerKind(worker)==="local")await this.fetch(worker,"/free",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({unload_models:true,free_memory:true})}).catch(()=>undefined);
+    const failure=workerFailureReason(entry),outOfMemory=isOutOfMemory(failure);if(failure&&!foundNothing(run,failure))commitBook.loadFailed(run.id,worker.id);
+    if(outOfMemory&&workerKind(worker)==="local")commitBook.unloaded(worker.id),await this.fetch(worker,"/free",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({unload_models:true,free_memory:true})}).catch(()=>undefined);
     if(entry?.status?.completed) {
       if(entry.status.status_str!=="success") {
         if(outOfMemory){await this.finish(run,"failed",failure!);return;}if(foundNothing(run,failure)&&await finishFoundNothing(this.pool,run)){this.clearDevelop(run.id,true);return;}
@@ -896,7 +896,7 @@ export class ExecutionService {
       // job, so it can never produce output. Wait for one more check to rule out a job finishing between the two reads.
       if(!this.missingOnWorker.has(run.id)){this.missingOnWorker.add(run.id);return;}
       this.missingOnWorker.delete(run.id);
-      if(!(await retryLostJob(this.pool,run,workerKind(worker))))await this.finish(run,"failed","ComfyUI no longer has this job, most likely because it restarted. Run it again.");return;
+      forgetToolsWait(run.id);if(!(await retryLostJob(this.pool,run,workerKind(worker))))await this.finish(run,"failed","ComfyUI no longer has this job, most likely because it restarted. Run it again.");return;
     }
     this.missingOnWorker.delete(run.id);
     if(pending||running) {
@@ -1012,6 +1012,7 @@ export class ExecutionService {
     let files:OutputFile[];
     try{files=motion&&!contract?motionOutputFiles(graph,entry,motion.artifactNode):declaredOutputFiles(graph,entry,contract,declaredMedia);}catch{await this.finish(run,"failed",motion?"Pinned motion artifact node is unavailable":contract?"Pinned mask artifact node is unavailable":"Declared output artifact is unavailable");return;}
     if(!files.length){await this.finish(run,"failed",`Worker completed without a declared ${declaredMedia} artifact`);return;}
+    if(await this.holdsForTools(run,declaredMedia))return;
     if(declaredMedia==="image"){
       const limit=imageArtifactLimit(run,manifest);
       if(files.length>limit){await this.finish(run,"failed",`Worker returned ${files.length} image artifacts; this run accepts at most ${limit}`);return;}
@@ -1028,8 +1029,7 @@ export class ExecutionService {
     try {
       const chained=run.invocation?.upscaleChain as {parentRunId?:unknown;sourceAssetId?:unknown}|undefined;
       let upscaleAudio: {file:string;metadata:{defaultTrack:0;originalTrack:1}}|undefined;
-      let chainAudio: unknown;
-      let upscaleAudioOptional=false;
+      let chainAudio: unknown, upscaleAudioOptional=false;
       if(declaredMedia==="video"&&typeof chained?.sourceAssetId==="string"){
         const source=(await this.pool.query(
           "SELECT a.storage_key,a.metadata->'audioPolish' AS audio_polish FROM run_inputs i JOIN assets a ON a.id=i.asset_id AND a.workspace_id=i.workspace_id WHERE i.workspace_id=$1 AND i.run_id=$2 AND i.role='source_video' AND a.id=$3",
@@ -1380,7 +1380,7 @@ export async function executionRoutes(app:FastifyInstance,pool:Pool,store:DiskSt
   const service=new ExecutionService(pool,store,catalogue);
   const developHub=developRoutes(app,pool,service);
   await editedRunRoutes(app,pool);retryRunRoutes(app,pool,store,catalogue,registry,service.ticks);
-  jobFeedRoutes(app,pool,id=>service.developFrame(id));
+  jobFeedRoutes(app,pool,id=>service.developFrame(id),service);
   app.post(`${base}/runs`,async request=>{
     const {workspaceId}=ws.parse(request.params),user=await member(pool,request,workspaceId,"creator");
     const parsed=admissionSchema.parse(request.body),{threadId,...body}=parsed,requestHash=hashToken(canonical(parsed));

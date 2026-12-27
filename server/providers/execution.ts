@@ -5,6 +5,7 @@ import type {DiskStore} from "../storage";
 import {transaction} from "../db";
 import {decryptProviderSecret,newId} from "../crypto";
 import {probeVideo} from "../media";
+import {holdsForTools} from "../tools-wait";
 import sharp from 'sharp';
 import {productionDirectRegistry,type DirectRegistry,type RegisteredAdapter} from "./registry";
 import {createProviderTransport} from "./transport";
@@ -75,6 +76,9 @@ export class DirectExecutionService {
     });
   }
   private async dueLater(run:any){await this.pool.query("UPDATE provider_run_bindings SET poll_failures=0,next_poll_at=now()+interval '2 seconds' WHERE workspace_id=$1 AND run_id=$2",[run.workspace_id,run.id]);}
+  private holdsForTools(run:any,outputs:Array<{mediaType:string}>){
+    return holdsForTools(run.id,outputs.some(o=>o.mediaType==="video")?"video":"",()=>this.pool.query("INSERT INTO run_events(workspace_id,run_id,state,detail) VALUES($1,$2,$3,$4)",[run.workspace_id,run.id,run.state,JSON.stringify({waiting:"tools"})]));
+  }
   private async reconcile(run:any){
     const entry=this.registry.resolve(run.manifest,run.route_id);
     if(!entry||entry.hash!==run.binding_hash){
@@ -163,6 +167,11 @@ export class DirectExecutionService {
     try{
       const outputs=await entry.adapter.outputs(run.remote_id,context);
       if(!Array.isArray(outputs)||!outputs.length||outputs.length>8)throw new Error("Invalid outputs");
+      /* Media tools missing: the result stays with the provider until they answer; a cancel still ends the run. */
+      if(await this.holdsForTools(run,outputs)){
+        if(await this.state(run)==="cancel_requested")await this.transition(run,"canceled");else await this.defer(run,messages.output);
+        return;
+      }
       for(const output of outputs){
         if(!['video','image','model3d'].includes(output.mediaType)||!run.manifest.outputs.some((p:any)=>p.type===output.mediaType)||typeof output.url!=="string")throw new Error("Invalid output");
         try{outputHost=new URL(output.url).hostname;}catch{outputHost='';}

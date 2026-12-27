@@ -42,8 +42,8 @@ import {ensureFilmStudio} from "./engine/film-studio-pack";
 import {copyCandidates, hasLocalCopy, linkLocalCopy} from "./local-copy";
 import {flushPending, forgetPending, keepDrives, pressedAgain, readDrives, readPending, writePending} from "./pending-install";
 import {relaunchWorker, workerProcess} from "./worker-restart";
-import {addSample, bytesPerSecond, type RateSample} from "./download-rate";
-import {answerError, giveUp, retryDelay, type DownloadError} from "./download-retry";
+import {addSample, steadyRate, type RateSample} from "./download-rate";
+import {answerError, giveUp, pauseUnlessStopped, retryDelay, type DownloadError} from "./download-retry";
 import {roomProblem} from "./download-room";
 import {forgetRanges, RangesUnsupported, SEGMENT_MIN_BYTES, segmentedDownload} from "./segmented-download";
 import type {CapabilityBundle, WorkerInventory} from "../src/capabilities/types";
@@ -327,7 +327,8 @@ async function downloadFrom({item, url, dest, signal, silentMs}: Fetching) {
       if (item.done > started && !err.final && !lost && ++resumes <= DOWNLOAD_MAX_RESUMES) { attempt = -1; continue; }
       const wait = err.final ? undefined : retryDelay(attempt, err);
       if (wait === undefined) throw err.final ? err : lost ? new Error(folderGoneSentence(path.dirname(dest))) : giveUp(err, stall.signal.aborted);
-      await pause(wait);
+      await pauseUnlessStopped(pause, wait, signal);
+      if (signal.aborted) throw new Error("stopped");
     }
   }
 }
@@ -739,10 +740,10 @@ async function startInstall(input: Parameters<typeof beginInstall>[0], turn: Tur
   if (own.capabilityId !== "setup") keepDrives(own.capabilityId, own.workerId, fileDrives(folders, targets));
   if (own.capabilityId !== "setup" && !turn.stopped) writePending({...own, starts: readPending(own.capabilityId, own.workerId)?.starts ?? 0, ...(drive ? {drive} : {})});
   /* Download speed for the time-left estimate (server/download-rate.ts). */
-  const samples: RateSample[] = [];
+  const samples: RateSample[] = [], steady = steadyRate();
   const meter = setInterval(() => {
     addSample(samples, {at: Date.now(), bytes: current.items.reduce((sum, item) => sum + Math.min(item.done, item.bytes), 0)});
-    current.rate = bytesPerSecond(samples);
+    current.rate = steady(samples, Date.now());
     emitInstallUpdate();
   }, 1000);
   meter.unref?.();

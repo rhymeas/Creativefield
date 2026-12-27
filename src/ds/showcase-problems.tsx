@@ -4,6 +4,7 @@ import {Button, Notice, FieldNote} from "./components";
 import {JobQueueMenu} from "./JobQueueMenu";
 import {ProblemBar, ProblemHost} from "./problem-bar";
 import {ProblemCard} from "./problem-card";
+import {SetupProgress} from "./setup-progress";
 import {ErrorBoundary} from "./error-boundary";
 
 const wait = () => new Promise<void>(done => setTimeout(done, 900));
@@ -15,8 +16,12 @@ function Broken(): never { throw new Error("TypeError: Cannot read properties of
 export function ProblemFamily() {
   const picture = "/examples/picture.webp";
   return <div style={{display: "flex", flexDirection: "column", gap: 24}}>
+    <div style={cell}><SetupProgress label="Setting up" value={46} detail="6 min so far · about 7 min left" steps={[
+      {id: "engine", label: "Setting up the AI engine", state: "done"},
+      {id: "packages", label: "Preparing your graphics card", state: "active", value: 48, detail: "Downloading the parts that use your graphics card · 1.4 of 2.9 GB"},
+      {id: "check", label: "Checking everything starts cleanly", state: "pending"}]}/></div>
     <div style={row}>
-      <ProblemCard size="page" tone="needs" title="Connect ComfyUI" text="CreativeField needs ComfyUI to make pictures and videos." action={{label: "Connect ComfyUI", onClick: wait, brand: true}}/>
+      <ProblemCard size="page" tone="needs" title="Set up CreativeField" text="Set up CreativeField once, then it makes pictures and videos on this computer." action={{label: "Set up CreativeField", onClick: wait, brand: true}}/>
       <div style={cell}><ErrorBoundary><Broken/></ErrorBoundary></div>
     </div>
     <div style={row}>

@@ -1,4 +1,4 @@
-import {useState} from "react";
+import {useEffect,useState} from "react";
 import {Sparkles} from "lucide-react";
 import {FieldNote} from "../ds/field-note";
 import {plainProblem} from "./problems";
@@ -42,8 +42,9 @@ export function expandPromptText(call:Call,workspaceId:string,text:string,video?
 }
 
 /** The button and explanation that every prompt field shows in the same place. */
-export function PromptEnhanceTools({busy,run,disabled}:{busy:boolean;/** Answers with why it did not work (usePromptExpander). */run:()=>unknown;disabled?:boolean}){
+export function PromptEnhanceTools({busy,run,disabled,text}:{/** The prompt as it stands: what was said about an earlier one goes when it changes. */text?:string;busy:boolean;/** Answers with why it did not work (usePromptExpander). */run:()=>unknown;disabled?:boolean}){
   const [failure,setFailure]=useState("");
+  useEffect(()=>setFailure(""),[text]);
   return <>
     <Button variant="ghost" disabled={disabled||busy} onClick={()=>{setFailure("");void Promise.resolve(run()).then(said=>setFailure(typeof said==="string"?said:""));}}>
       <Sparkles size={14}/>{busy?<ShimmerText>Enhancing prompt</ShimmerText>:"Enhance prompt"}

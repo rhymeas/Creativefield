@@ -73,8 +73,13 @@ export async function stopGracefully(origin: string, pid: number, deps: { reques
 /** Starts a worker that does not belong to this server's process tree: a child of the server died with it when the
  *  server was restarted (2026-12-02, ComfyUI 8188). PowerShell's Start-Process leaves no living parent and hides its
  *  console so restarting a worker never pops open an extra window; the program, its arguments and folder travel as
- *  environment variables, so nothing is quoted twice. */
-export const LAUNCH_OUTSIDE_SCRIPT = "$a=@{FilePath=$env:CF_LAUNCH_EXE;WorkingDirectory=$env:CF_LAUNCH_CWD;WindowStyle='Hidden'};if($env:CF_LAUNCH_ARGS){$a.ArgumentList=$env:CF_LAUNCH_ARGS};Start-Process @a";
+ *  environment variables, so nothing is quoted twice. The folder is escaped ([ ] are wildcards to Start-Process), and
+ *  a failed start ends the script with an error, so the caller hears of it at once. */
+export const LAUNCH_OUTSIDE_SCRIPT = "$ErrorActionPreference='Stop';$a=@{FilePath=$env:CF_LAUNCH_EXE;WorkingDirectory=[WildcardPattern]::Escape($env:CF_LAUNCH_CWD);WindowStyle='Hidden'};if($env:CF_LAUNCH_ARGS){$a.ArgumentList=$env:CF_LAUNCH_ARGS};"
+  /* CF_LAUNCH_PID: the program is a command shell around another one; answers with that one's process number. */
+  + "if(-not $env:CF_LAUNCH_PID){Start-Process @a;exit};$p=Start-Process @a -PassThru;$c=$null;"
+  + "for($i=0;$i -lt 50 -and -not $c -and -not $p.HasExited;$i++){Start-Sleep -Milliseconds 100;$c=Get-CimInstance Win32_Process -Filter \"ParentProcessId=$($p.Id) AND Name<>'conhost.exe'\"};"
+  + "if($c){@($c)[0].ProcessId}else{$p.Id}";
 export async function launchOutsideServer(exe: string, argumentLine: string, cwd: string) {
   await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", LAUNCH_OUTSIDE_SCRIPT], { windowsHide: true, timeout: 60_000, env: { ...process.env, CF_LAUNCH_EXE: exe, CF_LAUNCH_ARGS: argumentLine, CF_LAUNCH_CWD: cwd } });
 }

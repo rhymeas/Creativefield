@@ -61,7 +61,7 @@ export async function refreshWorkerInventory(
 /** What a job is doing, in one or two calm words (user 2026-12-05: "softer… like Checking"). The one list for every
  *  job status: the feed, the Jobs menu, the image screen and the running tile (develop-state.ts). */
 /** A pending run that waits, and why (develop-state.ts, JobQueueIndicator.tsx). */
-export const runWaitLabel={memory:"Making room",worker:"Starting up",signin:"Waiting for Comfy sign-in"} as const;
+export const runWaitLabel={memory:"Making room",worker:"Starting up",signin:"Waiting for Comfy sign-in",tools:"Cannot open yet"} as const;
 export const runLabel:Record<string,string>={pending:"Getting ready",submitting:"Sending",submission_unknown:"Checking",queued:"Waiting",running:"Working",succeeded:"Done",failed:"Failed",cancel_requested:"Stopping",canceled:"Cancelled"};
 export function activeRun(state:string){return ["pending","submitting","submission_unknown","queued","running","cancel_requested"].includes(state);}
 export type ElementInputBinding={elementId:string;assetId:string};

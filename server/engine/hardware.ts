@@ -3,7 +3,7 @@
 // The scan only reads; it starts nothing and sends nothing anywhere.
 import {execFile} from "node:child_process";
 import {existsSync} from "node:fs";
-import {statfs} from "node:fs/promises";
+import {lstat, readdir, statfs} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {promisify} from "node:util";
@@ -16,7 +16,20 @@ const GB = 1024 ** 3;
 export const MIN_NVIDIA_DRIVER = 580;
 
 export type Gpu = {vendor: "nvidia" | "apple" | "other"; name: string; vramGb: number; driver?: string};
-export type Drive = {path: string; freeGb: number; totalGb: number};
+export type Drive = {path: string; freeGb: number; totalGb: number; /** Slow for programs: a spinning disk, or no file links (exFAT, FAT32) so packages are written twice. */ slow?: boolean};
+
+/** The drive to suggest: a fast one with enough room for a starter set before a slow one with more. */
+export const ROOMY_GB = 60;
+export const byRoom = (a: Drive, b: Drive) => Number(!b.slow && b.freeGb >= ROOMY_GB) - Number(!a.slow && a.freeGb >= ROOMY_GB) || b.freeGb - a.freeGb;
+
+/** The letters slow for programs (Windows): spinning disks and drives without file links. */
+async function slowLetters(): Promise<Set<string>> {
+  try {
+    const script = "$hdd = @(Get-PhysicalDisk | Where-Object MediaType -eq 'HDD' | ForEach-Object DeviceId); Get-Partition | Where-Object { $_.DriveLetter -and $hdd -contains \"$($_.DiskNumber)\" } | ForEach-Object { $_.DriveLetter }; Get-CimInstance Win32_LogicalDisk | Where-Object { $_.FileSystem -in 'exFAT','FAT32','FAT' } | ForEach-Object { $_.DeviceID.TrimEnd(':') }";
+    const {stdout} = await run("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], {timeout: 10_000, windowsHide: true});
+    return new Set(stdout.split(/\r?\n/).map(line => line.trim().toUpperCase()).filter(line => /^[A-Z]$/.test(line)));
+  } catch { return new Set(); }
+}
 export type Hardware = {platform: NodeJS.Platform; arch: string; cpu: string; ramGb: number; gpus: Gpu[]; drives: Drive[]};
 export type Tier = ModelCatalog["tiers"][number]["id"];
 export type PackOffer = {id: string; title: string; summary: string; workflows: string[]; bytes: number};
@@ -57,8 +70,10 @@ async function localDiskRoots(): Promise<string[]> {
 }
 
 async function drives(platform: NodeJS.Platform): Promise<Drive[]> {
+  const slow = platform === "win32" ? await slowLetters() : new Set<string>();
   const places = platform === "win32" ? await localDiskRoots() : [...new Set([os.homedir(), "/"])];
-  return (await Promise.all(places.map(drive))).filter((found): found is Drive => !!found && found.totalGb > 1);
+  return (await Promise.all(places.map(drive))).filter((found): found is Drive => !!found && found.totalGb > 1)
+    .map(found => slow.has(found.path[0]?.toUpperCase() ?? "") && /^[A-Za-z]:/.test(found.path) ? {...found, slow: true} : found);
 }
 
 export async function scanHardware(): Promise<Hardware> {
@@ -138,6 +153,23 @@ export function recommend(hardware: Hardware, catalog: ModelCatalog, bundles: Ca
 export const DISK_BUFFER_GB = 5;
 export function fitsOn(target: Drive, bytes: number) {
   return target.freeGb - bytes / GB >= DISK_BUFFER_GB;
+}
+
+/** The bytes under a folder; 0 when it is not there. A file linked from two places (uv's cache and the runtime)
+ *  counts once. */
+export async function bytesIn(folder: string, seen = new Set<string>()): Promise<number> {
+  let total = 0;
+  for (const entry of await readdir(folder, {withFileTypes: true}).catch(() => [])) {
+    const file = path.join(folder, entry.name);
+    if (entry.isDirectory()) total += await bytesIn(file, seen);
+    else if (entry.isFile()) {
+      const info = await lstat(file, {bigint: true}).catch(() => undefined);
+      if (!info || info.nlink > 1n && seen.has(`${info.dev}:${info.ino}`)) continue;
+      if (info.nlink > 1n) seen.add(`${info.dev}:${info.ino}`);
+      total += Number(info.size);
+    }
+  }
+  return total;
 }
 
 export const driveOf = (folder: string, list: Drive[]) =>

@@ -9,7 +9,7 @@ import type {ModelTerms} from "../capabilities/model-terms";
 import {workspacePath, type Call} from "./api";
 import {ModelTermsLine} from "./ModelTerms";
 import {InstallNotice, type InstallJob} from "./InstallNotice";
-import {checkAgain, followInstallJob, InstallLine, nextStarted, removeWaiting} from "./InstallProgress";
+import {checkAgain, followInstallJob, InstallLine} from "./InstallProgress";
 import {press, waitingLine} from "./install-words";
 import {plainProblem} from "./problems";
 
@@ -98,21 +98,14 @@ export function useSetupFile({workspaceId, workerId, call, onInstalled}: {worksp
 
   const total = plan ? plan.present + plan.install.length + plan.yours.length + plan.refused.length : 0;
   const models = plan?.install.filter(line => line.kind === "model") ?? [], nodes = plan?.install.filter(line => line.kind === "node") ?? [];
-  const view = setupView(job), waits = view.waits[0];
+  const view = setupView(job);
   /* Nothing to install and nothing left to add by hand: the file is done here. */
   const complete = !!plan && !plan.install.length && !plan.yours.length && !plan.refused.length;
   const close = () => { setPlan(null); setFailure(""); };
   const overlay: ReactNode = <>
     {problem && <Notice priority={35} title={problem.title} details={problem.text} actions={<><Button variant="secondary" onClick={problem.again}>Try again</Button><Button variant="ghost" onClick={() => setProblem(null)}>Close</Button></>}>{plainProblem(problem.text).text}</Notice>}
-    {view.line && <InstallLine line={view.line} onRemove={waits && (async () => {
-      /* Said in the problem place too: once it has started, this line is gone. */
-      const remove = async () => {
-        setProblem(null);
-        try { setJob(await removeWaiting(call, workspaceId, waits)); } catch (cause) { setProblem({title: "The waiting install was not removed", text: (cause as Error).message, again: () => void remove()}); }
-      };
-      await remove();
-    })}/>}
-    {view.open.map((entry, index) => <InstallNotice key={`${entry.title} ${index}`} call={call} workspaceId={workspaceId} job={entry} failure={failure} nextStarted={nextStarted(job, entry)} onRetry={() => retry(entry)} onCheck={() => check(entry)}/>)}
+    {view.line && <InstallLine line={view.line}/>}
+    {view.open.map((entry, index) => <InstallNotice key={`${entry.title} ${index}`} call={call} workspaceId={workspaceId} job={entry} failure={failure} onRetry={() => retry(entry)} onCheck={() => check(entry)}/>)}
     <Dialog open={!!plan} title={`Load setup “${plan?.name ?? ""}”`} onClose={() => { setPlan(null); setFailure(""); }} footer={<>
       <Button variant="ghost" onClick={() => setPlan(null)}>Cancel</Button>
       <Button variant="primary" disabled={(!plan?.install.length && !complete) || !!busy} onClick={() => complete ? close() : void install()}>{busy === "starting" ? "Starting…" : failure ? "Try again" : plan?.install.length ? "Install" : complete ? "Done" : "Nothing to install"}</Button>

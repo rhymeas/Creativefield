@@ -6,7 +6,7 @@
 //   installing(check) --ComfyUI answers and no node pack failed to load--> ready
 //   (source places the pinned packs, then CreativeField's own packs from the app: own-packs.ts, then the Film Studio:
 //   film-studio-pack.ts; without it the engine still installs, and the next app start or Film Studio's Install adds it)
-//   installing(any)   --error, no sign of life for 10 min, 2 h in total, or stop--> failed
+//   installing(any)   --error, no sign of life for 10 min, or stop--> failed (no limit on the whole: a slow drive may take hours)
 // Folders (<engine> = server/paths.ts engineRoot):
 //   tools/uv, python/ (uv's own Pythons), cache/, data/{input,output,user} (kept across engine versions)
 //   runtimes/<engine id>.partial while installing, renamed to runtimes/<engine id> once the check passes
@@ -16,16 +16,19 @@
 // pack invents, lands outside the engine and survives an engine update.
 import {spawn, type ChildProcess} from "node:child_process";
 import {createHash} from "node:crypto";
-import {createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, statfsSync} from "node:fs";
+import {createWriteStream, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, statfsSync} from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import {rm} from "node:fs/promises";
 import {UTF8_PYTHON} from "../comfy-install";
+import {watchWritten} from "./process-bytes";
+import {lifeOf, untilAnswers} from "./alive";
 import type {Gpu} from "./hardware";
 import type {EngineManifest, TorchTarget} from "./manifest";
 import {ensureFilmStudio} from "./film-studio-pack";
 import {isLink, placeOwnPacks} from "./own-packs";
 import {modelRoot as sharedModels} from "../paths";
+import {extraModelArgs, writeExtraModels} from "./extra-models";
 import {afterInstall, staleRuntimes, type Pointer} from "./pointer";
 
 export type EngineStep = "uv" | "python" | "source" | "packages" | "check";
@@ -44,13 +47,16 @@ export type EngineState =
       bytesDone?: number;
       bytesTotal?: number;
       etaSeconds?: number;
+      /** Bytes the step has written so far, measured on the drive. */
+      bytesWritten?: number;
+      bytesPerSecond?: number;
+      startedAt?: number;
     }
   | {state: "ready"; engine: string; runtime: string}
   | {state: "failed"; step: EngineStep; reason: string; details?: string};
 
 /** No output, no downloaded byte for this long: the step is stuck (the project's stall rule). */
 export const STALL_MS = 10 * 60_000;
-export const TOTAL_MS = 2 * 60 * 60_000;
 const STEP_TEXT: Record<EngineStep, string> = {
   uv: "Getting the installer", python: "Setting up Python", source: "Getting ComfyUI and its add-ons",
   packages: "Installing PyTorch and the rest (the big part)", check: "Starting it once to check",
@@ -63,6 +69,20 @@ const STEP_LABEL: Record<EngineStep, string> = {
   check: "Checking everything starts cleanly",
 };
 export const stepText = (step: EngineStep) => STEP_TEXT[step];
+
+/** The download sizes uv announces for large packages ("Downloading torch (2.4GiB)") and which of them have arrived
+ *  ("Downloaded torch"): the only real byte counts the package step has. */
+export function packageBytes() {
+  const sizes = new Map<string, number>(), arrived = new Set<string>();
+  const unit: Record<string, number> = {KiB: 1024, MiB: 1024 ** 2, GiB: 1024 ** 3};
+  return (line: string) => {
+    const coming = /^\s*Downloading (\S+) \(([\d.]+)(KiB|MiB|GiB)\)/.exec(line), there = /^\s*Downloaded (\S+)/.exec(line);
+    if (coming) sizes.set(coming[1], Number(coming[2]) * unit[coming[3]]);
+    if (there && sizes.has(there[1])) arrived.add(there[1]);
+    const total = [...sizes.values()].reduce((sum, bytes) => sum + bytes, 0);
+    return total ? {bytesTotal: total, bytesDone: [...arrived].reduce((sum, name) => sum + sizes.get(name)!, 0)} : {};
+  };
+}
 
 const ETA_MAX_SECONDS = 86_400;
 
@@ -137,7 +157,7 @@ export const readPointer = (file: string): Pointer => { try { return JSON.parse(
 export function engineArgs(root: string, comfy: string, models = sharedModels()) {
   const data = path.join(root, "data");
   return ["--input-directory", path.join(data, "input"), "--output-directory", path.join(data, "output"), "--user-directory", path.join(data, "user"),
-    ...(isLink(path.join(comfy, "models")) ? [] : ["--models-directory", models])];
+    ...(isLink(path.join(comfy, "models")) ? [] : ["--models-directory", models]), ...extraModelArgs(root)];
 }
 
 /** Links ComfyUI/models to the shared models folder. A drive formatted as exFAT (many external drives, seen 2026-12-22)
@@ -157,9 +177,20 @@ const TAR = process.platform === "win32" && process.env.SystemRoot
   ? path.join(process.env.SystemRoot, "System32", "tar.exe")
   : "tar";
 
+/** Windows' tar cannot open a path with, say, Japanese characters, but works inside such a folder: it is run beside
+    the archive and given relative names. */
+const besideArchive = (archive: string, into: string) => ({cwd: path.dirname(archive), file: path.basename(archive), into: path.relative(path.dirname(archive), into) || "."});
+
 class StepError extends Error { constructor(message: string, readonly details?: string) { super(message); } }
 
 /** Windows' "file in use" and "access denied" for a moment, in uv's own words. */
+/** Whether files on this drive can be linked: uv then keeps one copy of a package, otherwise two. */
+export function canLink(folder: string, link: (from: string, to: string) => void = linkSync) {
+  const from = path.join(folder, ".link-probe"), to = `${from}-2`;
+  try { writeFileSync(from, ""); link(from, to); return true; }
+  catch { return false; }
+  finally { rmSync(from, {force: true}); rmSync(to, {force: true}); }
+}
 export const heldByAnotherProgram = (output = "") => /\(os error (5|32|33)\)/.test(output);
 
 /** Whether the drive's free space moved since the last look: a silent program that still writes is at work. uv says
@@ -176,14 +207,15 @@ export function diskMoves(folder: string, free: (folder: string) => number = pla
 }
 
 /** Runs a program, ends it when it prints nothing for STALL_MS and `folder`'s drive stands still too, and keeps its last
- *  lines for the reason. TOTAL_MS still ends an install that never finishes. */
-export function watched(command: string, args: string[], options: {cwd?: string; env?: NodeJS.ProcessEnv; signal: AbortSignal; log: (line: string) => void; onLine?: (line: string) => void; folder?: string; stallMs?: number}) {
+ *  lines for the reason. Only silence ends it, never the time in total: a slow drive may take hours. Once the program's
+ *  own written bytes are counted, the drive's free space no longer counts for it (other programs move that too). */
+export function watched(command: string, args: string[], options: {cwd?: string; env?: NodeJS.ProcessEnv; signal: AbortSignal; log: (line: string) => void; onLine?: (line: string) => void; folder?: string; stallMs?: number; /** Told the bytes the program has written; more of them is a sign of life. */ onWritten?: (bytes: number) => void; writes?: typeof watchWritten}) {
   if (options.signal.aborted) return Promise.reject(new StepError("Stopped."));
   return new Promise<void>((resolve, reject) => {
     const child = spawn(command, args, {cwd: options.cwd, env: options.env ?? process.env, windowsHide: true});
     const tail: string[] = [];
     let timer: NodeJS.Timeout;
-    const moved = options.folder ? diskMoves(options.folder) : undefined, look = moved && setInterval(() => { if (moved()) alive(); }, 30_000);
+    const moved = options.folder ? diskMoves(options.folder) : undefined, look = moved && setInterval(() => { if (moved() && !wrote) alive(); }, 30_000);
     /* The program we end exits with a code too; the reason it was ended is the one to report. */
     let stopped = false;
     const onAbort = () => stop(new StepError("Stopped."));
@@ -194,8 +226,11 @@ export function watched(command: string, args: string[], options: {cwd?: string;
       cleanupAbort();
       clearTimeout(timer);
       clearInterval(look);
+      unwatch?.();
       void killTree(child).then(() => reject(error));
     };
+    let wrote = 0;
+    const unwatch = options.onWritten && child.pid ? (options.writes ?? watchWritten)(child.pid, bytes => { if (bytes > wrote + 1e6) { wrote = bytes; alive(); } options.onWritten!(bytes); }) : undefined;
     const alive = () => { clearTimeout(timer); timer = setTimeout(() => stop(new StepError("No progress for 10 minutes, so it was stopped.", tail.join("\n"))), options.stallMs ?? STALL_MS); };
     const read = (chunk: Buffer | string) => { alive(); for (const line of String(chunk).split(/\r?\n/).filter(Boolean)) { options.log(line); options.onLine?.(line); tail.push(line); if (tail.length > 30) tail.shift(); } };
     (child.stdout as NodeJS.ReadableStream | null)?.on("data", read); (child.stderr as NodeJS.ReadableStream | null)?.on("data", read);
@@ -208,6 +243,7 @@ export function watched(command: string, args: string[], options: {cwd?: string;
       cleanupAbort();
       clearTimeout(timer);
       clearInterval(look);
+      unwatch?.();
       if (stopped) return;
       if (code === 0) return resolve();
       const details = tail.join("\n");
@@ -326,9 +362,10 @@ async function downloadRepoArchive(
   return archive;
 }
 
-async function unpackRepoArchive(archive: string, into: string, signal: AbortSignal, log: (line: string) => void = () => undefined): Promise<void> {
+export async function unpackRepoArchive(archive: string, into: string, signal: AbortSignal, log: (line: string) => void = () => undefined): Promise<void> {
   mkdirSync(into, {recursive: true});
-  await watched(TAR, ["-xmzf", archive, "-C", into, "--strip-components=1"], {signal, log});
+  const at = besideArchive(archive, into);
+  await watched(TAR, ["-xmzf", at.file, "-C", at.into, "--strip-components=1"], {cwd: at.cwd, signal, log});
 }
 
 async function runWithConcurrency<T>(items: T[], limit: number, signal: AbortSignal, worker: (item: T, index: number, localSignal: AbortSignal) => Promise<void>): Promise<void> {
@@ -378,7 +415,7 @@ export async function installEngine({root, modelRoot, manifest, target, signal, 
   const at = (
     step: EngineStep,
     detail = stepText(step),
-    extra?: {sublabel?: string; bytesDone?: number; bytesTotal?: number; etaSeconds?: number},
+    extra?: {sublabel?: string; bytesDone?: number; bytesTotal?: number; etaSeconds?: number; bytesWritten?: number; bytesPerSecond?: number},
   ) => {
     if (stopped || signal.aborted) return;
     onState({
@@ -395,9 +432,9 @@ export async function installEngine({root, modelRoot, manifest, target, signal, 
   const env = uvEnv(paths);
   /* A virus scanner can hold a file uv has just written (seen 2026-12-22: "being used by another process" ended a whole
      install). uv keeps what it downloaded and installs the rest, so asking again takes seconds. */
-  const run = async (args: string[], cwd?: string, onLine?: (line: string) => void) => {
+  const run = async (args: string[], cwd?: string, onLine?: (line: string) => void, onWritten?: (bytes: number) => void) => {
     for (let attempt = 1; ; attempt++) {
-      try { return await watched(paths.uv, args, {cwd, env, signal, log, onLine, folder: root}); }
+      try { return await watched(paths.uv, args, {cwd, env, signal, log, onLine, onWritten, folder: root}); }
       catch (error) {
         if (attempt >= 5 || signal.aborted || !heldByAnotherProgram((error as StepError).details)) throw error;
         log(`a file was held by another program; trying again (${attempt})`);
@@ -432,7 +469,8 @@ export async function installEngine({root, modelRoot, manifest, target, signal, 
     );
     const unpack = path.join(downloads, "uv");
     rmSync(unpack, {recursive: true, force: true}); mkdirSync(unpack, {recursive: true});
-    await watched(TAR, ["-xmf", archive, "-C", unpack], {signal, log});
+    const beside = besideArchive(archive, unpack);
+    await watched(TAR, ["-xmf", beside.file, "-C", beside.into], {cwd: beside.cwd, signal, log});
     const binary = readdirSync(unpack, {recursive: true}).map(String).find(name => path.basename(name) === path.basename(paths.uv));
     if (!binary) throw new StepError("The installer download did not contain uv.");
     mkdirSync(path.dirname(paths.uv), {recursive: true});
@@ -512,29 +550,44 @@ export async function installEngine({root, modelRoot, manifest, target, signal, 
   // Models live in the shared folder: keep ComfyUI's folder layout there, then link it in.
   const models = path.join(comfy, "models");
   for (const folder of readdirSync(models)) if (statSync(path.join(models, folder)).isDirectory()) mkdirSync(path.join(modelRoot, folder), {recursive: true});
+  writeExtraModels(root, modelRoot, readdirSync(models).filter(folder => statSync(path.join(models, folder)).isDirectory()));
   rmSync(models, {recursive: true, force: true});
   linkModels(modelRoot, models, log);
   for (const folder of ["input", "output", "user"]) mkdirSync(path.join(paths.data, folder), {recursive: true});
 
-  at("packages", stepText("packages"), {sublabel: "Installing PyTorch and add-on packages"});
+  at("packages", stepText("packages"), {sublabel: "Downloading the parts that use your graphics card"});
   const torch = manifest.torch[target];
   if (!torch) throw new StepError(`The engine has no PyTorch build for ${target}.`);
   const python = paths.python(paths.partial);
-  let lastPackagesEmit = 0;
-  const emitPackageLine = (line: string) => {
-    if (!/Downloading|Prepared|Installed/.test(line)) return;
-    const now = Date.now();
-    if (now - lastPackagesEmit < 500) return;
-    lastPackagesEmit = now;
-    const trimmed = line.trim().slice(0, 80);
-    at("packages", `${stepText("packages")}: ${trimmed}`, {sublabel: "Installing PyTorch and add-on packages"});
+  /* Said every two seconds even when uv is silent: what arrived of the announced files and what was written. */
+  const counted = packageBytes();
+  let bytes: ReturnType<typeof counted> = {}, installed = false;
+  /* What uv itself has written (both installs together): the speed is that of the last ten seconds. */
+  let before = 0, current = 0;
+  const onWritten = (value: number) => { current = value; };
+  const seen: {at: number; written: number}[] = [];
+  const report = () => {
+    const written = before + current, now = Date.now();
+    seen.push({at: now, written});
+    while (seen.length > 1 && now - seen[0].at > 10_000) seen.shift();
+    const rate = now - seen[0].at >= 4000 ? Math.max(0, (written - seen[0].written) * 1000 / (now - seen[0].at)) : undefined;
+    at("packages", stepText("packages"), {sublabel: installed ? "Putting the files in place" : "Downloading the parts that use your graphics card",
+      ...bytes, bytesWritten: written, ...(rate === undefined ? {} : {bytesPerSecond: Math.round(rate)})});
   };
-  await run(["pip", "install", "--python", python, ...torch.packages, ...(torch.index ? ["--index-url", torch.index] : [])], undefined, emitPackageLine);
+  const emitPackageLine = (line: string) => { bytes = counted(line); if (/^\s*(Prepared|Installed)/.test(line)) installed = true; else if (/^\s*Downloading/.test(line)) installed = false; };
+  const beat = setInterval(report, 2000);
+  beat.unref?.();
+  signal.addEventListener("abort", () => clearInterval(beat), {once: true});
+  try {
+  await run(["pip", "install", "--python", python, ...torch.packages, ...(torch.index ? ["--index-url", torch.index] : [])], undefined, emitPackageLine, onWritten);
+  before += current; current = 0;
   const constraints = path.join(paths.partial, "constraints.txt");
   writeFileSync(constraints, torch.packages.join("\n") + "\n");
   const requirements = [path.join(comfy, "requirements.txt"), ...[...packs, ...own].map(node => path.join(comfy, "custom_nodes", node.name, "requirements.txt")), ...film]
     .filter((file, index, all) => existsSync(file) && all.indexOf(file) === index);
-  await run(["pip", "install", "--python", python, ...requirements.flatMap(file => ["-r", file]), "-c", constraints], undefined, emitPackageLine);
+  await run(["pip", "install", "--python", python, ...requirements.flatMap(file => ["-r", file]), "-c", constraints], undefined, emitPackageLine, onWritten);
+
+  } finally { clearInterval(beat); }
 
   at("check");
   await checkRuntime(python, comfy, engineArgs(root, comfy, modelRoot), signal, log);
@@ -546,6 +599,8 @@ export async function installEngine({root, modelRoot, manifest, target, signal, 
   writeFileSync(paths.state, JSON.stringify(next, null, 2));
   for (const name of staleRuntimes(readdirSync(path.join(root, "runtimes")), next)) rmSync(path.join(root, "runtimes", name), {recursive: true, force: true});
   rmSync(downloads, {recursive: true, force: true});
+  /* Without file links (exFAT) every package lies twice, in uv's cache and in the runtime: the cache goes. */
+  if (!canLink(root)) await removeQuietly(paths.cache, log);
   return paths.runtime;
 }
 
@@ -556,17 +611,22 @@ async function checkRuntime(python: string, comfy: string, args: string[], signa
   const read = (chunk: Buffer | string) => { for (const line of String(chunk).split(/\r?\n/).filter(Boolean)) { log(line); const match = /\(IMPORT FAILED\):\s*(.+)$/.exec(line); if (match) failed.push(path.basename(match[1].trim())); } };
   (child.stdout as NodeJS.ReadableStream | null)?.on("data", read); (child.stderr as NodeJS.ReadableStream | null)?.on("data", read);
   try {
-    const until = Date.now() + STALL_MS;
-    while (Date.now() < until) {
-      if (signal.aborted) throw new StepError("Stopped.");
-      if (child.exitCode !== null) throw new StepError("The new ComfyUI closed while starting.");
-      try {
-        const response = await fetch(`http://127.0.0.1:${port}/object_info`, {signal: AbortSignal.timeout(5000)});
-        if (response.ok && Object.keys(await response.json() as object).length > 100) break;
-      } catch { /* not up yet */ }
-      await new Promise(resolve => setTimeout(resolve, 3000));
-    }
-    if (Date.now() >= until) throw new StepError("The new ComfyUI did not answer within 10 minutes.");
+    const life = lifeOf(child);
+    let said = 0, seen = 0;
+    const listen = () => { said++; };
+    (child.stdout as NodeJS.ReadableStream | null)?.on("data", listen); (child.stderr as NodeJS.ReadableStream | null)?.on("data", listen);
+    const end = await untilAnswers({pause: ms => new Promise(resolve => setTimeout(resolve, ms)),
+      life: {...life, dead: () => child.exitCode !== null, moved: () => { const spoke = said !== seen; seen = said; return life.moved() || spoke; }},
+      onSlow: () => log("== still loading; this can take a while on a slow drive"),
+      answers: async () => {
+        if (signal.aborted) throw new StepError("Stopped.");
+        try {
+          const response = await fetch(`http://127.0.0.1:${port}/object_info`, {signal: AbortSignal.timeout(5000)});
+          return response.ok && Object.keys(await response.json() as object).length > 100;
+        } catch { return false; }
+      }});
+    if (end === "dead") throw new StepError("The new ComfyUI closed while starting.");
+    if (end === "silent") throw new StepError("The new ComfyUI stopped responding while starting.");
     if (failed.length) throw new StepError(`These add-ons did not load: ${failed.join(", ")}.`);
   } finally { await killTree(child); }
 }

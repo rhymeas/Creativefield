@@ -107,6 +107,8 @@ export type NavigationInput={
   /** Developer Mode (, architecture skill rule 2): on this computer the node graph, workers and provider keys
    *  show only when it is on. Hosted is unchanged. Read only here. */
   developerMode?:boolean;
+  /** The desktop app: the logo leads to All tools, never to the website. */
+  desktopApp?:boolean;
 };
 
 /** A second ComfyUI on this computer is saved as "This computer, port 8309". Outside Developer Mode it is "This computer 2". */
@@ -596,7 +598,7 @@ export function resolveScreen(input:NavigationInput){
         ["source_video","depth_video"].every(id=>manifest.inputs.some(port=>port.id===id&&port.type==="video"&&port.required)));
       if(depth)return {kind:"block",delivery:{kind:"depth",manifest:depth}};
       if(!catalogueReady(input))return {kind:"checking"};
-      return missing("Block needs a ready video workflow","Check the local previs and depth workflows in Models.","#catalogue","Open Models");
+      return missing("Block cannot make a clip yet",input.developerMode?"Check the local previs and depth workflows in Models.":"Something for it is still missing on this computer. Models shows what.","#catalogue","Open Models");
     }
     if(openJutsu)return {kind:"openjutsu",selection:openJutsu.screen};
     if(studio&&hosted)return missing(studio==="remix"?"Remix Studio runs on this computer":"Ad Studio runs on this computer","Open the local app to use its image editing workflows.");
@@ -692,7 +694,10 @@ export function resolveScreen(input:NavigationInput){
     ["image","imageedit","remix","marketing","characters","influencer","3d"].includes(section)?"image":
     ["video","openjutsu","motion","block"].includes(section)?"video":section==="audio"?(hosted?"video":"audio"):section==="library"?"library":"home";
   const connection:Connection|undefined=hosted&&resolvedScreen.kind==="storyboard"?"pc":menu.connection;
-  return {requestedHash,redirect,section,layout,places,activePlace,connection,screen:resolvedScreen,tabs:tabs(),menu,topBarHref,runTargets,runPicker,overlay,catalogueManifests,makeRealEntry,imageWorkflow,videoTabs,projectTabs,finishPacks,
+  const brandHref=input.desktopApp?"#make":LANDING_HASH;
+  return {requestedHash,redirect,brandHref,section,layout,places,activePlace,connection,screen:resolvedScreen,tabs:tabs(),menu,topBarHref,runTargets,runPicker,overlay,catalogueManifests,makeRealEntry,imageWorkflow,videoTabs,projectTabs,finishPacks,
     imageTabs:section==="image"&&imageWorkspace?.active?{...imageWorkspace,active:imageWorkspace.active}:null,
-    access:input.access??"ready"};
+     access:input.access??"ready",
+    /** Node names, file names and checksums in the workflow list: Developer Mode only. */
+    plainCatalogue:input.developerMode!==true};
 }

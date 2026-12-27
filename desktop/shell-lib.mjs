@@ -1,5 +1,5 @@
 // File helpers of the desktop shell, kept free of Electron so they can be tested (test/desktop-shell.test.ts).
-import { cpSync, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, createWriteStream, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { CARRIED_OVER, compareVersionKeys, versionKey } from "../scripts/app-paths.mjs";
 
@@ -13,6 +13,18 @@ export function afterServerExit({ state, code, closing }) {
   if (state === "quitting") return "exit";
   if (state === "ready") return closing || code === 0 ? "exit" : "stopped";
   return "failed";
+}
+
+/** What closing the window asks, if anything. Never when the app is being quit (tray, system shutdown) or has
+ *  nothing left to keep it for; otherwise at once, so a press on X always shows something. */
+export function closeQuestion({ state, busy }) {
+  if (state === "quitting" || state === "stopped" || state === "failed" || !busy) return undefined;
+  return { message: "Setup is still running", detail: "If you close now, it carries on the next time you open CreativeField.", buttons: ["Keep it open", "Close, it carries on next time"] };
+}
+/** A page holding work that only it has asks to stay: said out loud, never a silent block. */
+export function unsavedQuestion({ state }) {
+  if (state === "quitting" || state === "stopped") return undefined;
+  return { message: "Some work is not saved yet", detail: "It is only in this window.", buttons: ["Stay", "Close anyway"] };
 }
 
 /** The new start's address on the page the person was on. The port can differ after a restart. */
@@ -34,6 +46,9 @@ export function openLog(directory, name) {
 export function carryOver(from, to) {
   mkdirSync(to, { recursive: true });
   const copied = [];
+  // Settings or a database already there, or not readable enough to tell: nothing is copied over them.
+  const there = (file) => { try { lstatSync(file); return true; } catch (error) { return error.code !== "ENOENT"; } };
+  if (there(path.join(to, "app.env")) || there(path.join(to, "postgres"))) return copied;
   for (const name of CARRIED_OVER) {
     const source = path.join(from, name);
     if (!existsSync(source)) continue;

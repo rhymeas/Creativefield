@@ -8,6 +8,7 @@ import {workspacePath, type Call} from "./api";
 import {plainProblem} from "./problems";
 import {engineBusy, type FirstSetup, type Starter} from "./engine-install";
 import {StarterChoice, starterChoice} from "./StarterChoice";
+import {watchSetup} from "./setup-running";
 
 type Offers = Starter & {outdated: boolean; setup?: FirstSetup};
 const running = (setup?: FirstSetup) => setup?.step === "downloading" || engineBusy({state: "ready", available: true, setup});
@@ -32,7 +33,10 @@ export function ToolSetDialog({call, workspaceId, workerId, quiet = false, onClo
   const start = async () => {
     setBusy(true); setError("");
     try {
-      await call(workspacePath(workspaceId, "engine/tools"), "POST", {workerId, packs: choice!.choice.packs, ...(choice!.choice.drive ? {drive: choice!.choice.drive} : {})});
+      const {packs, drive: where, own} = choice!.choice;
+      /* Their drive is too full: CreativeField sets up its own engine and reads their models. */
+      if (own) { await call(workspacePath(workspaceId, "engine/install"), "POST", {packs, drive: where, reuse: workerId}); watchSetup(call, workspaceId); }
+      else await call(workspacePath(workspaceId, "engine/tools"), "POST", {workerId, packs, ...(where ? {drive: where} : {})});
       toast("Downloading. You can keep working; the Jobs menu shows how far it is.");
       onClose();
     } catch (cause) { setError((cause as Error).message); setBusy(false); }

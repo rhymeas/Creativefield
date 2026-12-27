@@ -13,6 +13,7 @@
 // user on first start (server/main.ts), so setup ends after the build.
 
 import {createPersistentPostgres} from "./postgres-lifecycle.mjs";
+import { databaseFolder, removeEmptyLeftovers, setAside } from "./database-folder.mjs";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
@@ -68,11 +69,9 @@ async function ensurePostgres() {
     if (match) password = decodeURIComponent(match[1]);
   }
   const unfinished = path.join(homeDir, UNFINISHED_DATABASE);
-  if (existsSync(unfinished)) {
-    console.log("[setup] The first setup of the database was interrupted. Starting it again...");
-    await rm(pgDataDir, { recursive: true, force: true });
-  }
-  const clusterExists = existsSync(path.join(pgDataDir, "PG_VERSION"));
+  // Read before anything is written: a folder that is not clearly ours to make stops here, unchanged.
+  const folder = databaseFolder(homeDir);
+  const clusterExists = folder === "use";
   if (clusterExists && !password) {
     // Do not replace unknown credentials or keys for an existing cluster.
     throw new Error(
@@ -80,6 +79,11 @@ async function ensurePostgres() {
       `Preserve ${homeDir} and restore the matching app.env from a complete backup. ` +
       "Setup will not create replacement credentials for this existing cluster.",
     );
+  }
+  if (clusterExists) await rm(unfinished, { force: true });
+  if (folder === "set-aside") {
+    console.log("[setup] The first setup of the database was interrupted. Starting it again...");
+    console.log(`[setup] The half-made folder is kept as ${await setAside(homeDir)}.`);
   }
   password ??= generateSecret(18);
   // Keep matching credentials durable even if first initialization is interrupted.
@@ -126,6 +130,7 @@ async function ensurePostgres() {
     } finally {
       await client.end();
     }
+    await removeEmptyLeftovers(homeDir);
     console.log(`[setup] PostgreSQL ready on 127.0.0.1:${port}, database "${PG_DATABASE}".`);
   } finally {
     await pg.stop();
@@ -147,7 +152,8 @@ async function ensureEnvFile(password) {
     storageRoot,
     masterKey: generateMasterKey(),
   });
-  await writeFile(envPath, content, { encoding: "utf8", mode: 0o600 });
+  // Never over a file that is there but could not be seen: it holds the only key to the saved secrets.
+  await writeFile(envPath, content, { encoding: "utf8", mode: 0o600, flag: "wx" });
   await chmod(envPath, 0o600).catch(() => {});
   console.log(`[setup] Wrote ${envPath} with generated secrets.`);
 }

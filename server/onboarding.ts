@@ -13,7 +13,7 @@ import {modelRoot} from "./paths";
 import {driveOf, fitsOn, recommend, scanHardwareCached} from "./engine/hardware";
 import {loadModelCatalog} from "./engine/manifest";
 import {sources} from "./model-install";
-import {engineInstall} from "./engine/routes";
+import {engineOrigin, ownEngineOrigin, engineInstall} from "./engine/routes";
 import type {CapabilityBundle} from "../src/capabilities/types";
 
 async function computer(modelsDirectory: string, catalogue: CapabilityBundle[]) {
@@ -99,7 +99,7 @@ export async function onboardingRoutes(app: FastifyInstance, pool: Pool, config:
     const folder = await folderState(directory, fallback);
     const workers = (await pool.query("SELECT name,origin,enabled,inventory FROM workers WHERE workspace_id=$1 ORDER BY name,id", [workspaceId])).rows as Array<{name: string; origin: string; enabled: boolean; inventory?: {online?: boolean}}>;
     const online = workers.filter(worker => worker.enabled && worker.inventory?.online === true);
-    const detected = config.localSingleUser ? await detectLocalComfy(workers.map(worker => worker.origin), config.port) : [];
+    const detected = config.localSingleUser ? await detectLocalComfy([...workers.map(worker => worker.origin), ...(engineInstall() ? [engineOrigin()] : [])], config.port) : [];
     /* Installed but not running: the first start can offer to start it. */
     const engine = config.localSingleUser ? engineInstall() : undefined;
     const installs = config.localSingleUser && !online.length && !detected.length
@@ -149,7 +149,7 @@ export async function onboardingRoutes(app: FastifyInstance, pool: Pool, config:
     const install = engine && same(engine) ? engine : comfyInstalls(true).find(same);
     if (!install) throw new HttpError(409, "That ComfyUI folder was not found again. Check again, then confirm the folder shown.");
     /* Desktop answers on 8000, a portable or manual install on 8188. Confirmed here, so Start works later too. */
-    const origin = install.kind === "desktop" ? "http://127.0.0.1:8000" : "http://127.0.0.1:8188";
+    const origin = engine && same(engine) ? await ownEngineOrigin() : install.kind === "desktop" ? "http://127.0.0.1:8000" : "http://127.0.0.1:8188";
     try { launchInstall(install, origin); } catch (error) { throw new HttpError(409, (error as Error).message); }
     await rememberInstall(origin, install);
     return {state: "starting", kind: install.kind, home: install.home};

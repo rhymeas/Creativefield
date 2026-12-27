@@ -151,3 +151,58 @@ join, server/h3-video-extend.ts) follows the seam method of tritant's ComfyUI_Mi
 
 Upload from phone draws its QR code with uqr (https://github.com/unjs/uqr, MIT License, Copyright (c) 2023 Anthony Fu),
 which builds on Project Nayuki's QR Code generator (MIT License, Copyright (c) Project Nayuki).
+
+### FFmpeg in the desktop app
+
+The desktop installers include the `ffmpeg` and `ffprobe` programs of [FFmpeg](https://ffmpeg.org) by the FFmpeg
+developers, version 9.0.2, built under GPL-3.0. They run as separate programs. Each installation holds the GPL-3.0
+text and the source link in `resources/app/media-tools`. Download addresses and checksums are pinned in
+`scripts/desktop-media-tools.mjs`. A source checkout includes neither program.
+
+**Windows x64**: the "essentials" build by [Gyan Doshi](https://www.gyan.dev/ffmpeg/builds/)
+([release 9.0.2](https://github.com/GyanD/codexffmpeg/releases/tag/9.0.2)), FFmpeg commit
+[946fcce07b](https://github.com/FFmpeg/FFmpeg/commit/946fcce07b). The maintainer publishes the library versions in the
+build's `README.txt` (shipped beside the programs) and no build scripts for this build. The sources at those versions:
+
+- x264 0.165.3223 (revision 3223): https://code.videolan.org/videolan/x264
+- x265 4.3-45-g116b875: https://bitbucket.org/multicoreware/x265_git/commits/116b875
+- aom 3.15.0-25-g023743a7d7: https://aomedia.googlesource.com/aom/+/023743a7d7
+- vpx 1.17.0-57-gd2413e2ca: https://chromium.googlesource.com/webm/libvpx/+/d2413e2ca
+- libwebp 1.6.0-249-g1f34635: https://chromium.googlesource.com/webm/libwebp/+/1f34635
+- xvid 1.3.7: https://downloads.xvid.com/downloads/xvidcore-1.3.7.tar.gz
+- libass 0.17.5-8-gb2fe9d8: https://github.com/libass/libass/commit/b2fe9d8
+- harfbuzz 14.4.0-108-g64e2b532: https://github.com/harfbuzz/harfbuzz/commit/64e2b532
+- fribidi 1.0.16-19-gc928e4c: https://github.com/fribidi/fribidi/commit/c928e4c
+- freetype 2.14.3: https://gitlab.freedesktop.org/freetype/freetype/-/tags/VER-2-14-3
+- cairo 1.18.5: https://www.cairographics.org/releases/
+- opus 1.6.1-68-g503d81b1: https://github.com/xiph/opus/commit/503d81b1
+- vorbis 1.3.7-37-g1b75110b: https://github.com/xiph/vorbis/commit/1b75110b
+- speex 1.2.1-51-g0589522: https://github.com/xiph/speex/commit/0589522
+- theora 1.2.0: https://github.com/xiph/theora/releases/tag/v1.2.0
+- lame 3.100: https://sourceforge.net/projects/lame/files/lame/3.100/
+- gsm 1.0.24: https://www.quut.com/gsm/
+- opencore-amr 0.1.6 and vo-amrwbenc 0.1.3: https://sourceforge.net/projects/opencore-amr/files/
+- libgme 0.6.6: https://github.com/libgme/game-music-emu
+- openmpt 0.6.30-3-g6c0a06bc: https://github.com/OpenMPT/openmpt/releases/tag/libopenmpt-0.6.30
+- openjpeg 2.5.4: https://github.com/uclouvain/openjpeg/releases/tag/v2.5.4
+- rubberband 4.0.0: https://github.com/breakfastquay/rubberband/releases/tag/v4.0.0
+- vid.stab 1.1.2-214-ge2445c4: https://github.com/georgmartius/vid.stab/commit/e2445c4
+- vmaf 3.2.0-13-gf85a8536: https://github.com/Netflix/vmaf/commit/f85a8536
+- zimg 3.0.6-253-g67e0603: https://github.com/sekrit-twc/zimg/commit/67e0603
+- openal-soft 1.25.2-48-g7532541: https://github.com/kcat/openal-soft/commit/7532541
+- SDL 2.32.0-234-gb90ac9502: https://github.com/libsdl-org/SDL/commit/b90ac9502
+- srt 1.5.7-7-gcae8f62: https://github.com/Haivision/srt/commit/cae8f62
+- libssh 0.12.2: https://www.libssh.org/files/0.12/
+- zeromq 4.3.5: https://github.com/zeromq/libzmq/releases/tag/v4.3.5
+- AMF 1.5.2-2-gc35f613: https://github.com/GPUOpen-LibrariesAndSDKs/AMF/commit/c35f613
+- nv-codec-headers 13.1.15.0-1-geddcea9: https://github.com/FFmpeg/nv-codec-headers/commit/eddcea9
+- AviSynthPlus 3.7.5-383-g5c82777b: https://github.com/AviSynth/AviSynthPlus/commit/5c82777b
+- VAAPI 2.25.0 and VPL 2.17 headers: https://github.com/intel/libva and https://github.com/intel/libvpl
+- bzip2, gmp, gnutls, libiconv, libxml2, xz (lzma), zlib and fontconfig: linked in; the maintainer publishes no versions for them
+
+**macOS arm64**: the static build by [Martin Riedl](https://ffmpeg.martin-riedl.de). His
+[build scripts at the commit for 9.0.2](https://git.martin-riedl.de/ffmpeg/build-script/src/commit/6a611e19870e197bc37c6e4c7fccddebd3715466)
+name the source address of every library (x264, x265, aom, libass and the others), and the
+[version list of this build](https://ffmpeg.martin-riedl.de/download/macos/arm64/1789931890_9.0.2/versions.txt) gives
+each version. His script takes x264 from its newest sources, so only the version 0.165 is published for it.
+FFmpeg source: https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz

@@ -32,7 +32,7 @@ const getApp = () => { countEvent("run_choice", "get_app"); location.hash = GET_
 function ConnectPc({onClose}: {onClose: () => void}) {
   const phone = usePhone(), [copied, copy] = useCopy();
   const link = () => new URL(GET_APP_HREF, location.href).href;
-  const share = () => { countEvent("run_choice", "get_app"); void navigator.share({title: "CreativeField", url: link()}).catch(() => {}); };
+  const share = () => { countEvent("run_choice", "get_app"); void navigator.share({title: "CreativeField", url: link()}).catch((error: Error) => { if (error.name !== "AbortError") copy(link()); }); };
   const canShare = typeof navigator !== "undefined" && !!navigator.share;
   return <Dialog open title="Connect my PC" onClose={onClose} footer={phone ? <>
     {canShare && <Button variant="secondary" onClick={share}>Send the link</Button>}

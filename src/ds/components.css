@@ -381,7 +381,7 @@
 .ds-row--subtle .ds-row__label { font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: var(--weight-medium); color: var(--text-primary); }
 
 /* â”€â”€ Param button (compact chip in a row of three) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
-.ds-params { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: var(--space-2); }
+.ds-params { display: flex; flex-wrap: wrap; gap: var(--space-2); } .ds-params > * { flex: auto; min-width: 0; }
 .ds-param {
   height: var(--control-h); min-width: 0;
   display: inline-flex; align-items: center; justify-content: center; gap: var(--gap-inline);

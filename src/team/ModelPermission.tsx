@@ -7,7 +7,8 @@ import {workspacePath, type Call} from "./api";
 
 const KEYS_URL = "https://huggingface.co/settings/tokens";
 
-export type ModelPermissionNeed = {page: string; model: string};
+import type {ModelPermissionNeed} from "./install-job";
+export type {ModelPermissionNeed};
 
 export function ModelPermission({need, call, workspaceId, onClose, onSaved}: {need: ModelPermissionNeed; call: Call; workspaceId: string; onClose: () => void; onSaved: () => void}) {
   const [key, setKey] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState("");

@@ -44,6 +44,17 @@ function encoders() {
   }).catch(() => { preferred = null; return [[], []]; });
   return preferred;
 }
+/** The picture model to draw with: `wanted`, or, when its files are not here, the first one whose files are. Null when
+ *  none is installed. `refs`: how many reference pictures go along (a model below its least draws from words). */
+export async function installedModel(wanted, refs = 0) {
+  for (const key of new Set([wanted, ...Object.keys(IMAGE)])) {
+    const family = IMAGE[key];
+    const workflow = family && await load(family.ids[refs >= family.least ? 1 : 0]).catch(() => null);
+    if (workflow && !(await missingModels(workflow.template)).length) return key;
+  }
+  return null;
+}
+
 export function preferEncoder(graph, order, installed) {
   const pick = order.find((name) => installed.includes(name));
   for (const node of Object.values(graph)) {

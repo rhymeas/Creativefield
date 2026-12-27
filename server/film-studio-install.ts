@@ -78,7 +78,7 @@ export async function filmStudioStatus(pool: Pool, workspaceId: string, canInsta
 
 export async function startFilmStudioInstall(pool: Pool, workspaceId: string, probes: FilmStudioProbes = LIVE) {
   const rows = await localWorkers(pool, workspaceId), target = await installTarget(rows, probes.answers);
-  if (!target) throw new HttpError(409, rows.length ? "ComfyUI is not running. Start it, then press Install again." : "Connect ComfyUI first, then press Install again.");
+  if (!target) throw new HttpError(409, rows.length ? "ComfyUI is not running. Start it, then press Install again." : "Set up CreativeField first, then press Install again.");
   if (!filmStudioParts()) throw new HttpError(409, "This app version does not say what the Film Studio needs. Reinstall CreativeField.");
   const asked = {capabilityId: FILM_STUDIO, workerId: target.id, title: "Film Studio"};
   const items = (): InstallItem[] => [{kind: "node", name: "Film Studio", bytes: 0, done: 0, state: "queued", film: true}];

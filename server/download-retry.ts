@@ -51,3 +51,11 @@ export function giveUp(error: DownloadError, stalled: boolean): Error {
   if (networkError(error)) return new Error("The connection to the download server keeps dropping. Check the internet connection, then try again; the download continues where it stopped.");
   return error;
 }
+
+/** The wait between tries. Stop ends it at once: the server can ask for up to a minute. */
+export async function pauseUnlessStopped(pause: (ms: number) => Promise<unknown>, ms: number, signal: AbortSignal) {
+  let stop = () => {};
+  const stopped = new Promise<void>(resolve => { if (signal.aborted) resolve(); else signal.addEventListener("abort", stop = () => resolve(), {once: true}); });
+  try { await Promise.race([pause(ms), stopped]); }
+  finally { signal.removeEventListener("abort", stop); }
+}

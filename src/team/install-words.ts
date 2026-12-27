@@ -1,7 +1,7 @@
 // One way to say how far the install job is (server/model-install.ts), for every place that shows it: the Generate
 // line of the tool (InstallProgress) and the job row in the Jobs menu (JobQueueIndicator).
 // "File 2 of 4 · 3.4 of 6.8 GB · about 2 min left". The rate comes from the server; without it the time is left out.
-import type {InstallJob} from "./InstallNotice";
+import type {InstallJob} from "./install-job";
 import {plainProblem} from "./problems";
 import {driveName, type Drive} from "./computer-line";
 
@@ -24,17 +24,26 @@ export async function press(action: () => unknown) {
 
 const gb = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`;
 
-/** "under a minute left", "about 12 min left", "about 1 h 20 min left". */
+/** "under a minute left", "about 12 min left", "about 1 h 20 min left"; rounded to five minutes from a quarter hour on,
+    and nothing above a day: that is no estimate a person can use. */
 export function timeLeft(seconds: number) {
-  if (!Number.isFinite(seconds) || seconds < 0) return undefined;
+  if (!Number.isFinite(seconds) || seconds < 0 || seconds > 86_400) return undefined;
   if (seconds < 60) return "under a minute left";
-  const minutes = Math.round(seconds / 60);
+  const exact = Math.round(seconds / 60), minutes = exact < 15 ? exact : Math.round(exact / 5) * 5;
   if (minutes < 90) return `about ${minutes} min left`;
   const hours = Math.floor(minutes / 60), rest = minutes % 60;
   return `about ${hours} h${rest ? ` ${rest} min` : ""} left`;
 }
 
-export const WAITING_WORDS = "Waiting its turn, then downloads by itself";
+export const WAITING_WORDS = "Next in line";
+
+/** The one short line at a tool while its files come; amounts, files and other tools are in the Jobs menu. */
+export function toolLine(job: InstallJob | undefined) {
+  const status = installStatus(job);
+  if (!status) return undefined;
+  if (job!.preparing) return "Getting it ready";
+  return status.progress === undefined ? "Downloading" : `Downloading · ${Math.floor(status.progress * 100)}%`;
+}
 
 /** The waiting install of a tool, the one for `workerId` first: Remove must name its ComfyUI, not the screen's. */
 export function waitingEntry(job: InstallJob | undefined, capabilityId: string, workerId?: string) {
@@ -42,18 +51,9 @@ export function waitingEntry(job: InstallJob | undefined, capabilityId: string, 
   return found?.find(entry => entry.workerId === workerId) ?? found?.[0];
 }
 
-/** The line for a tool whose Install waits for another download; undefined otherwise. A setup file is not kept over
-    a restart of the app (server/pending-install.ts), so its line says so. */
+/** The line for a tool whose Install waits for another download; undefined otherwise. */
 export function waitingLine(job: InstallJob | undefined, capabilityId: string) {
-  if (!waitingEntry(job, capabilityId)) return undefined;
-  const words = capabilityId === "setup" ? `${WAITING_WORDS} while CreativeField stays open` : WAITING_WORDS;
-  return afterCurrent(words, job);
-}
-
-/** `words` for an install that waits; the running download's numbers are named as that one's. */
-export function afterCurrent(words: string, job: InstallJob | undefined) {
-  const running = installStatus(job);
-  return running ? `${words} · Current download: ${running.line}` : words;
+  return waitingEntry(job, capabilityId) ? WAITING_WORDS : undefined;
 }
 
 /** How far a running install is: the words, and the share done (0-1) for the Jobs ring. Undefined unless it runs. */

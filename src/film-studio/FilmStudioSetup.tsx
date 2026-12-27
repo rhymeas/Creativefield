@@ -7,6 +7,8 @@ import {removeWaiting} from "../team/InstallProgress";
 import {press} from "../team/install-words";
 import {startComfy} from "../team/canvas/start-comfy";
 import {plainProblem} from "../team/problems";
+import {showSetup} from "../team/setup-running";
+import {useSetupLine} from "../team/use-setup-running";
 import {ProblemCard} from "../ds/problem-card";
 
 export type FilmStudioStatus={/** `unread`: the app could not say where the studio stands (this screen's own state, never the server's). */state:"unread"|"no-comfy"|"offline"|"missing"|"installing"|"ready";worker?:{id:string;name:string;origin:string};canInstall:boolean;restarting?:boolean;waiting?:boolean;reason?:string};
@@ -38,9 +40,9 @@ export function useFilmStudio(call:Call,workspaceId:string){
 }
 
 /** The words for each state; the button's word when there is something to press. */
-export function setupWords(status:FilmStudioStatus,canStart:boolean):{title:string;text:string;action?:"Install"|"Try again"|"Start ComfyUI"|"Connect ComfyUI"}{
+export function setupWords(status:FilmStudioStatus,canStart:boolean):{title:string;text:string;action?:"Install"|"Try again"|"Start ComfyUI"|"Set up CreativeField"}{
   if(status.state==="unread")return {title:"Film Studio did not open",text:plainProblem(status.reason??"").text,action:"Try again"};
-  if(status.state==="no-comfy")return {title:"Film Studio needs ComfyUI",text:"No ComfyUI on this computer is connected yet. Film Studio opens here once it is.",action:"Connect ComfyUI"};
+  if(status.state==="no-comfy")return {title:"Film Studio needs ComfyUI",text:"No ComfyUI on this computer is connected yet. Film Studio opens here once it is.",action:"Set up CreativeField"};
   if(status.state==="offline")return {title:"ComfyUI is not running",text:canStart?"Film Studio works inside ComfyUI. Start it to go on.":"Film Studio works inside ComfyUI. Start ComfyUI; this page goes on by itself.",...(canStart?{action:"Start ComfyUI" as const}:{})};
   if(!status.canInstall)return {title:"Film Studio is not installed yet",text:"Open CreativeField on the computer that runs ComfyUI and press Install in Film Studio."};
   if(status.reason)return {title:"Film Studio was not installed",text:status.reason,action:"Try again"};
@@ -49,6 +51,7 @@ export function setupWords(status:FilmStudioStatus,canStart:boolean):{title:stri
 
 export function FilmStudioSetup({call,workspaceId,status,onStatus,onClassic,onConnect}:{call:Call;workspaceId:string;status?:FilmStudioStatus;onStatus:(status:FilmStudioStatus)=>void;/** The older studio that needs no editor. */onClassic:()=>void;/** Opens the place that connects ComfyUI; Models without it. */onConnect?:()=>void}){
   const [canStart,setCanStart]=useState(false);
+  const setup=useSetupLine();
   const [busy,setBusy]=useState(false);
   /* The last press that did not work, with its reason. */
   const [failed,setFailed]=useState<{title:string;raw:string}>();
@@ -64,6 +67,9 @@ export function FilmStudioSetup({call,workspaceId,status,onStatus,onClassic,onCo
   if(!status)return <EmptyState stage plain title="Film Studio" action={<ShimmerText>Opening</ShimmerText>}/>;
   if(status.state==="ready")return null;
   const classic=<Button variant="ghost" onClick={onClassic}>Use classic studio</Button>;
+  /* During the first setup nobody is asked to connect or start anything: the setup brings it. */
+  if(setup&&status.state!=="installing")return <EmptyState stage plain title="CreativeField is being set up" text="Film Studio opens here once setup is done."
+    action={<><Button variant="primary" onClick={showSetup}>See setup progress</Button>{classic}</>}/>;
   const read=async()=>onStatus(await call<FilmStudioStatus>(workspacePath(workspaceId,"film-studio"),"GET"));
   const remove=async()=>{
     setFailed(undefined);

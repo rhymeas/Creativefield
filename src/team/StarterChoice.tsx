@@ -12,19 +12,34 @@ export const LATER = "later";
 
 /** The packs the choice sends (none for Later), the bytes it still downloads, and the drive it goes to. */
 export function starterChoice(starter: Starter, picked: string | undefined, drive: string | undefined) {
-  const where = drive ?? starter.drive ?? undefined, place = starter.drives.find(found => found.path === where);
+  /* The own drive is offered only for what their drives cannot take: with a smaller pick it is left again. */
+  const size = starter.offers.find(found => found.id === picked)?.bytes ?? 0;
+  if (drive && drive === starter.own?.drive.path && starter.drives.some(found => roomFor(found, size))) drive = undefined;
+  const suggested = drive ?? starter.drive ?? undefined, first = starter.drives.find(found => found.path === suggested);
   /* Until the person picks: the first offer that fits where the files go. The server lists the smallest one first: a first
      setup never preselects 100 GB (user, 2026-12-22). */
-  const pick = picked ?? (starter.offers.find(found => roomFor(place, found.bytes)) ?? starter.offers[0])?.id ?? LATER;
+  const pick = picked ?? (starter.offers.find(found => roomFor(first, found.bytes)) ?? starter.offers[0])?.id ?? LATER;
   const offer = starter.offers.find(found => found.id === pick);
-  const room = roomFor(place, offer?.bytes ?? 0);
+  /* A found ComfyUI whose drives cannot take the pick: CreativeField's own engine on another drive. Preselected only
+     when they cannot take even the smallest pack. */
+  const fitsFound = (bytes: number) => starter.drives.some(found => roomFor(found, bytes));
+  const offered = starter.own && !fitsFound(offer?.bytes ?? 0) ? starter.own : undefined;
+  if (offered && (drive === offered.drive.path || !drive && !starter.offers.some(found => fitsFound(found.bytes)))) {
+    const own: Choice = {packs: offer ? [offer.id] : [], drive: offered.drive.path, own: true};
+    return {pick, where: offered.drive.path, room: roomFor(offered.drive, (offer?.bytes ?? 0) + offered.engineBytes), beside: offered, offered, choice: own};
+  }
+  /* The suggested drive is too full for the pick: the one with the most room is preselected, until the person chooses. */
+  const roomier = drive || !starter.choosable || roomFor(first, offer?.bytes ?? 0) ? undefined
+    : [...starter.drives].sort((a, b) => Number(!!a.slow) - Number(!!b.slow) || b.freeGb - a.freeGb).find(found => roomFor(found, offer?.bytes ?? 0));
+  const where = roomier?.path ?? suggested, room = roomFor(roomier ?? first, offer?.bytes ?? 0);
   const choice: Choice = {packs: offer ? [offer.id] : [], ...(starter.choosable && where ? {drive: where} : {})};
-  return {pick, where, room, choice};
+  return {pick, where, room, choice, beside: undefined, offered};
 }
 
 export function StarterChoice({starter, picked, onPick, drive, onDrive, later = true}: {starter: Starter; picked?: string; onPick: (id: string) => void; drive?: string; onDrive: (path: string) => void; /** Offer Later as a choice. */ later?: boolean}) {
-  const {pick, where} = starterChoice(starter, picked, drive);
-  const offer = starter.offers.find(found => found.id === pick), bytes = offer?.bytes ?? 0;
+  const {pick, where, beside, offered} = starterChoice(starter, picked, drive);
+  const extra = beside?.engineBytes ?? 0;
+  const offer = starter.offers.find(found => found.id === pick), bytes = offer ? offer.bytes + extra : 0;
   return <>
     <Meta>{foundLine(starter, where)}</Meta>
     <ItemList label="What to download first">
@@ -33,13 +48,13 @@ export function StarterChoice({starter, picked, onPick, drive, onDrive, later = 
         const details = offer.with.length > 0 ? `${offer.summary} ${offer.with.join(" and ")} included.` : offer.summary;
         const text = index === 0 ? `Recommended · ${details}` : details;
         return <ListItem key={offer.id} title={offer.title} text={text}
-          status={<Meta>{sizeText(offer.bytes)}</Meta>}
+          status={<Meta>{sizeText(offer.bytes + extra)}</Meta>}
           selected={pick === offer.id} onClick={() => onPick(offer.id)}/>;
       })}
       {later && <ListItem title="Later" text="Only the basics now. Add pictures or video whenever you like." selected={pick === LATER} onClick={() => onPick(LATER)}/>}
     </ItemList>
-    {offer && bytes > 0 && <Meta>{downloadLine(offer)}</Meta>}
+    {offer && bytes > 0 && <Meta>{downloadLine({...offer, bytes, first: offer.first + extra})}</Meta>}
     <ModelTermsLine terms={offer?.terms}/>
-    <DriveChoice drives={starter.drives} drive={where} bytes={bytes} choosable={starter.choosable} onDrive={onDrive}/>
+    <DriveChoice drives={offered ? [...starter.drives, offered.drive] : starter.drives} own={offered?.drive.path} drive={where} bytes={bytes} choosable={starter.choosable || !!offered} found={starter.found} onDrive={onDrive}/>
   </>;
 }

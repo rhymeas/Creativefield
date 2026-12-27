@@ -19,8 +19,10 @@ export type GpuLaneState={
 
 const FREE={method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({unload_models:true,free_memory:true})};
 
-/** Whether `run` may start on `worker` now; unloads what has to make room. Updates `lane.gpuOwner`. */
-export async function gpuLaneOpen(lane:GpuLaneState,run:any,worker:any):Promise<boolean>{
+/** Whether `run` may start on `worker` now; unloads what has to make room. Updates `lane.gpuOwner`.
+ *  With `peek` it only says whether our own jobs leave the card to this run, before memory is looked at: nothing is
+ *  unloaded or taken. */
+export async function gpuLaneOpen(lane:GpuLaneState,run:any,worker:any,peek=false):Promise<boolean>{
   // The face touch-up after the previous still holds the card (face-refine-later.ts); the waiting run says so ( check: 58 s silent).
   if(faceRefineHolding()){
     if(!lane.gpuWaiting.has(`${run.id}:face`)){lane.gpuWaiting.add(`${run.id}:face`);await lane.event(run.workspace_id,run.id,"pending",{waiting:"gpu",detail:"Waiting for the graphics card: faces in the previous picture are being checked"}).catch(()=>{});}
@@ -35,6 +37,7 @@ export async function gpuLaneOpen(lane:GpuLaneState,run:any,worker:any):Promise<
   const family=bundle&&!isLightPack(bundle.manifest)?modelFamily(bundle.manifest):undefined;
   const needUnload=family!==undefined&&familyChanged(lane.gpuFamily.get(worker.origin),family);
   const decision=laneDecision(worker.origin,origins,busy,lane.gpuOwner,!needUnload);
+  if(peek&&decision.go)return true;
   // Other local clients may submit straight to ComfyUI without creating a run
   // in our database. Do not unload or compete with those queued/running jobs.
   // Fast next run (opt-in): a face search running on another ComfyUI neither makes this run wait nor gets unloaded mid-search.

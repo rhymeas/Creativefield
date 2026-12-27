@@ -42,8 +42,8 @@ const statsOf=async(worker:WorkerRow,timeoutMs=1500)=>{
 /** Samples every running local run's worker every `everyMs` and records each run's peaks when it stops running. */
 /** Also feeds crawl detection (run-pace.ts): the learned pace per workflow comes from run_usage, the live free RAM
  *  from these samples, and each finished run's seconds per step are recorded with its peaks. */
-/** And it reads this computer's commit charge (RAM + page file reserved) while a run of a worker here runs: the growth
- *  over the run is how much memory its workflow needs to load (commit-need.ts,). */
+/** And it reads this computer's commit charge (RAM + page file reserved) and RAM in use while a run of a worker here
+ *  runs: the growth over the run is how much memory its workflow needs (commit-need.ts,). */
 export function startUsageSampler(pool:Pool,everyMs=2000,book:PaceBook=pace,commits:CommitBook=commitBook){
   /* Hosted try-outs have no local ComfyUI workers to sample; skip the 2 s polling loop entirely. */
   if(process.env.GUEST_PER_BROWSER==="1")return {tick:async()=>{},close:()=>{}};
@@ -55,24 +55,25 @@ export function startUsageSampler(pool:Pool,everyMs=2000,book:PaceBook=pace,comm
       const running=(await pool.query(`SELECT r.id,r.workspace_id,r.capability_id,w.id AS worker_id,w.kind,w.origin,w.api_prefix FROM runs r JOIN workers w ON w.workspace_id=r.workspace_id AND w.id=r.worker_id
         WHERE r.state='running' AND w.kind<>'cloud' AND w.enabled`)).rows as Array<WorkerRow&{worker_id:string;capability_id:string;kind:string}>;
       const here=running.filter(run=>onThisComputer(run)),commit=here.length?await commitState():null;
-      if(commit)for(const run of here){commits.sample(run.id,commit.limit-commit.free);owners.set(run.id,{workerId:run.worker_id,capabilityId:run.capability_id});}
+      for(const run of here){if(commit)commits.sample(run.id,commit.limit-commit.free);owners.set(run.id,{workerId:run.worker_id,capabilityId:run.capability_id});}
       const byWorker=new Map<string,Promise<Stats|null>>();
       for(const run of running){
         let stats=byWorker.get(run.worker_id);
         if(!stats){stats=statsOf({...run,id:run.worker_id}).catch(()=>null);byWorker.set(run.worker_id,stats);}
         const got=await stats;if(got)book.pressure(run.worker_id,got.ramTotal,got.ramUsed);
+        if(got&&got.ramUsed!==null&&here.includes(run))commits.sampleRam(run.id,got.ramUsed);
         if(got)peaks.set(run.id,addSample(peaks.get(run.id),{workspaceId:run.workspace_id,workerId:run.worker_id},got));
       }
       const still=new Set(running.map(run=>run.id));
       for(const [runId,peak] of peaks)if(!still.has(runId)){
         peaks.delete(runId);
         const steps=book.summary(runId);book.forget(runId);
-        const owner=owners.get(runId);owners.delete(runId);const growth=owner?commits.finished(runId,owner.workerId,owner.capabilityId):undefined;
-        await pool.query(`INSERT INTO run_usage(workspace_id,run_id,worker_id,gpu,vram_total,vram_peak,process_vram_peak,ram_total,ram_peak,samples,pace,commit_growth)
-          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT DO NOTHING`,[peak.workspaceId,runId,peak.workerId,peak.gpu,peak.vramTotal,peak.vramPeak,peak.processVramPeak,peak.ramTotal,peak.ramPeak,peak.samples,steps?JSON.stringify(steps):null,growth??null]).catch(()=>undefined);
+        const owner=owners.get(runId);owners.delete(runId);const growth=owner?commits.finished(runId,owner.workerId,owner.capabilityId):undefined,ram=commits.ramFinished(runId);
+        await pool.query(`INSERT INTO run_usage(workspace_id,run_id,worker_id,gpu,vram_total,vram_peak,process_vram_peak,ram_total,ram_peak,samples,pace,commit_growth,ram_growth,cold)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT DO NOTHING`,[peak.workspaceId,runId,peak.workerId,peak.gpu,peak.vramTotal,peak.vramPeak,peak.processVramPeak,peak.ramTotal,peak.ramPeak,peak.samples,steps?JSON.stringify(steps):null,growth??null,ram?.growth??null,ram?.cold??null]).catch(()=>undefined);
       }
       /* A run whose worker never answered /system_stats has no peaks row, but its workflow is still loaded there now. */
-      for(const [runId,owner] of owners)if(!still.has(runId)){owners.delete(runId);commits.finished(runId,owner.workerId,owner.capabilityId);}
+      for(const [runId,owner] of owners)if(!still.has(runId)){owners.delete(runId);commits.finished(runId,owner.workerId,owner.capabilityId);commits.ramFinished(runId);}
     }catch{/* the database is starting or closing: the next tick tries again */}
     finally{busy=false;}
   };

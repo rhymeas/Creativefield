@@ -5,8 +5,9 @@ import { takePreviewStream } from "./preview-streams";
 
 export type DevelopPreview = {
   active: boolean;
-  /** memory: held until this computer has the RAM; worker: its worker is starting again (worker-breaker.ts). */
-  waiting?: "memory" | "worker" | "signin";
+  /** memory: held until this computer has the RAM; worker: its worker is starting again (worker-breaker.ts);
+   *  tools: the result is ready and the app's media tools do not answer (tools-wait.ts). */
+  waiting?: "memory" | "worker" | "signin" | "tools";
   /** Why the run waits, in numbers: how much RAM is free and how much it needs. */
   waitingNote?: string;
   preview: boolean;

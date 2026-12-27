@@ -20,6 +20,8 @@
 // the packs' downloads run. What was chosen is kept in setup-queue.ts until the last tool is there or Stop.
 // Packs are fetched one tool after another through the one install job (model-install.ts beginInstall); each tool
 // waits its turn (install-queue.ts) and reads again what is missing. `tool` is the picture tool the dialog opens (the pictures pack's lead tool).
+import {STEADY_MS} from "../download-rate";
+import {lifeOf, untilAnswers} from "./alive";
 import {noteInstall} from "../telemetry";
 import type {Pool} from "pg";
 import type {CapabilityBundle} from "../../src/capabilities/types";
@@ -55,7 +57,40 @@ export type SetupTimelineView = {
   bytesDone?: number;
   bytesTotal?: number;
   etaSeconds?: number;
+  /** The whole setup, 0 to 100: steps weighted by their measured times, plus real bytes inside a step. */
+  percent?: number;
+  /** The running step's own share, only where its size is known. */
+  stepPercent?: number;
+  bytesWritten?: number;
+  bytesPerSecond?: number;
+  startedAt?: number;
+  stepStartedAt?: number;
+  /** Seconds left by the measured step times; absent while the running step is past its usual time. */
+  secondsLeft?: number;
+  slowDrive?: boolean;
 };
+
+/** Seconds each phase took on a measured install (RTX 4090 PC, 2026-12-26): their weight in the one bar. */
+export const PHASE_SECONDS = [20, 40, 300, 60, 20, 400];
+
+/** What is left by the same times: the rest of the running step and the later ones. Nothing is said once the
+ *  running step has taken longer than usual and its share is not measured. A share counts only after STEADY_MS:
+ *  the first seconds extrapolate to days. */
+export function setupSecondsLeft(timeline: Pick<SetupTimelineView, "phaseIndex">, share: number, stepSeconds: number, tools = true) {
+  const at = Math.max(0, timeline.phaseIndex - 1), weights = tools ? PHASE_SECONDS : PHASE_SECONDS.slice(0, -1), usual = weights[at] ?? 0;
+  const later = weights.slice(at + 1).reduce((all, value) => all + value, 0);
+  if (share > 0.05 && stepSeconds * 1000 >= STEADY_MS) return Math.round(later + stepSeconds * (1 - share) / share);
+  return stepSeconds < usual ? Math.round(later + usual - stepSeconds) : undefined;
+}
+
+/** Where the whole setup stands: finished phases by weight, plus the measured share of the running one. */
+export function setupPercent(timeline: Pick<SetupTimelineView, "phaseIndex" | "done">, share = 0, tools = true) {
+  if (timeline.done) return 100;
+  const at = Math.max(0, timeline.phaseIndex - 1), sum = (list: number[]) => list.reduce((all, value) => all + value, 0);
+  /* "Later": nothing to download, so the last phase has no weight. */
+  const weights = tools ? PHASE_SECONDS : PHASE_SECONDS.slice(0, -1);
+  return Math.min(99, Math.floor(100 * (sum(weights.slice(0, at)) + Math.min(1, Math.max(0, share)) * (weights[at] ?? 0)) / sum(weights)));
+}
 
 const TIMELINE_TEMPLATE: Array<{id: string; label: string}> = [
   {id: "engine", label: "Setting up the AI engine"},
@@ -106,11 +141,14 @@ export function buildSetupTimeline(engine: EngineState, setup?: SetupStep): Setu
       phaseIndex: idx + 1,
       totalPhases,
       headline: TIMELINE_TEMPLATE[idx].label,
-      sublabel: engine.sublabel ?? "This runs in the background — we'll take it from here.",
+      sublabel: engine.sublabel,
       steps: makeSteps(idx, idx),
       ...(engine.bytesDone !== undefined ? {bytesDone: engine.bytesDone} : {}),
       ...(engine.bytesTotal !== undefined ? {bytesTotal: engine.bytesTotal} : {}),
       ...(engine.etaSeconds !== undefined ? {etaSeconds: engine.etaSeconds} : {}),
+      ...(engine.bytesWritten !== undefined ? {bytesWritten: engine.bytesWritten} : {}),
+      ...(engine.bytesPerSecond !== undefined ? {bytesPerSecond: engine.bytesPerSecond} : {}),
+      ...(engine.startedAt !== undefined ? {startedAt: engine.startedAt} : {}),
     };
   }
 
@@ -149,8 +187,8 @@ export function buildSetupTimeline(engine: EngineState, setup?: SetupStep): Setu
       phaseIndex: 5,
       totalPhases,
       headline: "Connecting to your studio",
-      sublabel: "Almost there — we'll take it from here.",
-      steps: makeSteps(4, 4),
+      ...("slow" in setup && setup.slow ? {sublabel: "Still loading. This can take a while."} : {}),
+            steps: makeSteps(4, 4),
     };
   }
 
@@ -163,8 +201,8 @@ export function buildSetupTimeline(engine: EngineState, setup?: SetupStep): Setu
       totalPhases,
       headline: "Downloading starter tools",
       sublabel: setup.left > 0
-        ? `${setup.left} more to go after this one — we'll take it from here.`
-        : "Finishing your starter pack — we'll take it from here.",
+        ? `${setup.left} more to go after this one.`
+        : "Finishing your starter pack.",
       ...(setup.tool ? {tool: setup.tool} : {}),
       steps: makeSteps(5, 5),
     };
@@ -197,7 +235,7 @@ export function buildSetupTimeline(engine: EngineState, setup?: SetupStep): Setu
 }
 
 export type SetupStep =
-  | {step: "starting" | "connecting"}
+  | {step: "starting" | "connecting"; /** Still loading after some minutes. */ slow?: boolean}
   | {step: "downloading"; tool?: string; workflow: string; left: number}
   | {step: "done"; tool?: string}
   | {step: "failed"; reason: string; failedStep?: "starting" | "connecting" | "downloading"};
@@ -221,10 +259,10 @@ const LIVE = {
   tier: async () => pickTier(await scanHardware(), loadModelCatalog()) as string,
   pause: (ms: number) => new Promise(resolve => setTimeout(resolve, ms)),
 };
-export type SetupParts = typeof LIVE;
+export type SetupParts = typeof LIVE & {/** Signs of life of the program that was started. */ life?: typeof lifeOf; now?: () => number};
 
-/** Stall rule: no answer from the new ComfyUI within 3 minutes ends the chain with a plain reason (Try again). */
-const START_WAIT_MS = 180_000;
+/** How often a start that was given up is looked at again: an engine that answers late goes on by itself. */
+const LATE_LOOK_MS = 10_000;
 /** How often the chain looks whether the running install job ended. The job has its own stall rules
     (model-install.ts: silent downloads resume, at most 50 times; a restart waits at most 3 minutes). */
 const JOB_POLL_MS = 3000;
@@ -257,12 +295,13 @@ export async function continueFirstSetup(input: {pool: Pool; catalogue: Capabili
     if (!install && !input.worker) throw new Error("Some installed files are missing. Try again.");
     setStep({step: "starting"});
     if (!await parts.answers(origin)) {
-      if (install) parts.launch(install, origin);
-      const until = Date.now() + START_WAIT_MS;
-      while (!await parts.answers(origin)) {
-        if (Date.now() > until) throw new Error(input.worker ? "ComfyUI is not answering. Start it; the downloads continue the next time CreativeField opens." : "CreativeField could not start what it installed. Try again; if it happens again, restart the computer.");
-        await parts.pause(3000);
-      }
+      const launched = install ? parts.launch(install, origin) : undefined;
+      const end = await untilAnswers({answers: () => parts.answers(origin), life: (parts.life ?? lifeOf)(launched?.child, launched?.logFile), pause: parts.pause, now: parts.now,
+        onSlow: () => setStep({step: "starting", slow: true})});
+      if (mine !== run) return;
+      if (end !== "answers") throw new Error(input.worker ? "ComfyUI is not answering. Start it; the downloads continue the next time CreativeField opens."
+        : end === "dead" ? "CreativeField's engine closed while starting. Try again; if it happens again, restart the computer."
+        : "CreativeField's engine stopped responding while starting. Try again; if it happens again, restart the computer.");
     }
     if (install) await parts.remember(origin, install);
     noteInstall("start"); at = "connect";
@@ -275,6 +314,7 @@ export async function continueFirstSetup(input: {pool: Pool; catalogue: Capabili
       /* Read once, so the dialog sees it running; without it, "installed but not running" greeted the person whose
          setup had just finished (2026-12-22). */
       await parts.probe(pool, catalogue, worker);
+      parts.forget();
       setStep({step: "done"}); log("== first setup: no starter pack chosen (Later)"); return;
     }
     parts.save({workerId: worker.id, packs, ...(input.drive ? {drive: input.drive} : {}), starts: input.starts ?? 0});
@@ -327,6 +367,16 @@ export async function continueFirstSetup(input: {pool: Pool; catalogue: Capabili
     noteInstall(at, error);
     setStep({step: "failed", reason: (error as Error).message, failedStep: stage});
     log(`== first setup failed: ${(error as Error).message}`);
+    /* Given up, but it may still come: then the setup goes on without a press. */
+    if (stage === "starting" && !input.worker) {
+      const look = setInterval(() => void parts.answers(origin).then(up => {
+        if (mine !== run) return clearInterval(look);
+        if (!up) return;
+        clearInterval(look);
+        void continueFirstSetup(input, parts);
+      }), LATE_LOOK_MS);
+      look.unref?.();
+    }
   }
 }
 
@@ -336,7 +386,8 @@ const MAX_QUEUE_STARTS = 3;
 /** At the app start: goes on with the starter packs that were still downloading when the app closed. */
 export async function resumeFirstSetup(input: {pool: Pool; catalogue: CapabilityBundle[]; log: (line: string) => void; onUpdate?: () => void}, parts: SetupParts = LIVE, read = readQueue): Promise<boolean> {
   const {pool, catalogue, log, onUpdate} = input, queue = read();
-  if (!queue) return false;
+  /* The engine itself first (routes.ts resumeEngineSetup). */
+  if (!queue || queue.engine) return false;
   const worker = (await pool.query("SELECT * FROM workers WHERE id=$1", [queue.workerId])).rows[0];
   if (queue.starts >= MAX_QUEUE_STARTS || !worker) {
     parts.forget();

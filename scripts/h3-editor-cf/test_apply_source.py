@@ -136,3 +136,10 @@ def test_no_place_uses_the_open_project_after_a_wait_without_asking(source, tmp_
 def test_a_late_answer_never_changes_the_project_now_open(source, tmp_path):
     run_on_patched_editor(source, tmp_path, "test_cf_switch_editor.mjs", ("cf-problem.js", "cf-words.js", "cf-owner.js"),
                           lambda module: module)
+
+
+def test_a_shot_without_a_take_has_the_draft_as_its_main_button(source, tmp_path):
+    editor = copy(source, tmp_path)
+    apply.apply(str(editor), log=lambda line: None)
+    with open(os.path.join(editor, "editor", "editor.js"), encoding="utf-8") as file:
+        assert 'const cfMain = clip.takes.length ? "final" : "draft";' in file.read()

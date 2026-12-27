@@ -49,9 +49,9 @@ export function Guide({hosted,cloudConnected,onClose,onCloudSignIn,onOpenWorkers
       {section==="data"&&<HowItWorks title="Where your things are kept" lead={hosted?"Here is exactly where each thing lives.":"CreativeField runs on this computer, so your things stay here."}
         steps={hosted
           ?[{icon:<KeyRound size={20}/>,title:"Your Comfy Cloud key",clip:"/examples/guide/settings.mp4",text:"Saved in this browser only. The site holds it in memory while you use it and forgets it when it restarts; it is never written to disk or a database."},
-            {icon:<Monitor size={20}/>,title:"Drafts and choices",clip:"/examples/guide/prompt.mp4",text:"Prompt drafts and choices such as this guide stay in this browser."},
+            {icon:<Monitor size={20}/>,title:"Drafts and choices",clip:"/examples/guide/prompt.mp4",text:"Prompt drafts are kept with your account until you send them or sign out. Choices such as this guide stay in this browser."},
             {icon:<ImageIcon size={20}/>,title:"Pictures and videos",clip:"/examples/guide/library.mp4",text:"Files you add and results you make sit in your own private workspace on this site, because Comfy Cloud needs them to render. No other visitor can open it, and everything is deleted after a day without a visit. Download what you want to keep; the downloaded app keeps every file on your computer."}]
-          :[{icon:<Monitor size={20}/>,title:"On this computer",clip:"/examples/guide/runon.mp4",text:"Projects, pictures, videos and keys are stored on this computer. Prompt drafts stay in this browser."},
+          :[{icon:<Monitor size={20}/>,title:"On this computer",clip:"/examples/guide/runon.mp4",text:"Projects, pictures, videos and keys are stored on this computer. Prompt drafts are kept with your account until you send them or sign out."},
             {icon:<Cloud size={20}/>,title:"Cloud runs",clip:"/examples/guide/runon.mp4",text:"Only when you pick Comfy Cloud, Comfy Router or ChatGPT is a run's input sent to that service, on your own account."}]}/>}
       {section==="download"&&<>
         <HowItWorks title="Get CreativeField" action={download} lead="Free and open source. Run it on your own computer to keep everything private and render without cloud credits."

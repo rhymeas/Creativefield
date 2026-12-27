@@ -6,7 +6,9 @@ import { shutdownLocalWorkers } from "./app-shutdown";
 import { resumeDownloads } from "./install-resume";
 import { emitEngineUpdate } from "./engine/routes";
 import { startAdaptiveLoop } from "./tick-gate";
+import { startMediaTools } from "./media-tools";
 
+startMediaTools();
 const config = loadConfig();
 const pool = database(config.databaseUrl);
 await migrate(pool);

@@ -7,3 +7,4 @@ import "./pose-strip.css";
 import "./viseme-strip.css";
 import "./drop-stack.css";
 import "./compare-strip.css";
+import "./setup-progress.css";

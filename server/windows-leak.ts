@@ -124,7 +124,9 @@ export async function restartRoutes(app: FastifyInstance, pool: Pool, watch: {ve
   app.get("/api/v1/workspaces/:workspaceId/system-health", async request => {
     const {workspaceId} = z.object({workspaceId: z.uuid()}).strict().parse(request.params);
     await member(pool, request, workspaceId);
-    const v = watch.verdict();
+    /* Only for someone who renders: never a first impression, only after a render was started here in the last hour. */
+    const renders = !!watch.verdict() && !!(await pool.query("SELECT 1 FROM runs WHERE workspace_id=$1 AND created_at>now()-interval '1 hour' LIMIT 1", [workspaceId])).rows.length;
+    const v = renders ? watch.verdict() : null;
     return {restart: v ? {level: v.level, title: v.title, text: v.text, details: v.details, heldGb: Math.round(v.held / GB), perDayGb: Math.round(v.perDay / GB * 10) / 10, days: v.days} : null};
   });
 }

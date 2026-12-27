@@ -57,12 +57,12 @@ export function videoEditDraftIssues(draft:VideoEditDraft,assets:Asset[],plan:Vi
 
 export const planRequest=(projectId:string,sourceAssetId:string,startFrame:number,endFrameExclusive:number,audioPolicy:"mute"|"preserve"="mute")=>({projectId,sourceAssetId,startFrame,endFrameExclusive,extensionFrames:0,overlapFrames:0,audioPolicy});
 
-export function buildVideoEditRequest(draft:VideoEditDraft,assets:Asset[],plan:VideoEditPlan|null,projectId:string,idempotencyKey:string,extensionWorkerId?:string,maxGenerationFrames=81,engine:"vace"|"h3"="vace"){
+export function buildVideoEditRequest(draft:VideoEditDraft,assets:Asset[],plan:VideoEditPlan|null,projectId:string,idempotencyKey:string,extensionWorkerId?:string,maxGenerationFrames=81,engine:"vace"|"h3"="vace",/** A trim keeps the clip's own frame rate; false writes 16 FPS, what the VACE continuation reads. */keepRate=true){
   const issues=videoEditDraftIssues(draft,assets,plan,extensionWorkerId,maxGenerationFrames,engine);if(issues.length)throw new Error(issues[0]);
   const audioPolicy=plan?.source.hasAudio?draft.audioPolicy:"mute";
   const extension=Number(draft.extensionFrames??0);
   if(extension>0)return {...planRequest(projectId,draft.videoAssetId,Number(draft.startFrame),Number(draft.endFrameExclusive),audioPolicy),extensionFrames:extension,overlapFrames:Number(draft.overlapFrames??(engine==="h3"?22:5)),...(engine==="h3"?{engine:"h3" as const}:{}),workerId:extensionWorkerId!,idempotencyKey,controls:{prompt:draft.prompt!.trim()}};
-  return {...planRequest(projectId,draft.videoAssetId,Number(draft.startFrame),Number(draft.endFrameExclusive),audioPolicy),idempotencyKey,controls:{}};
+  return {...planRequest(projectId,draft.videoAssetId,Number(draft.startFrame),Number(draft.endFrameExclusive),audioPolicy),...(keepRate?{preserveFrameRate:true}:{}),idempotencyKey,controls:{}};
 }
 
 export const videoEditActive=(state:string)=>["pending","generating","stitching","cancel_requested"].includes(state);

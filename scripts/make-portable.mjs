@@ -4,7 +4,7 @@
 // app keeps settings, projects, engine and models inside it and writes nothing to the system
 // (scripts/app-paths.mjs). Usage: node scripts/make-portable.mjs <unpacked folder> <system label>
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const [unpackedArg, label] = process.argv.slice(2);
@@ -13,6 +13,8 @@ const unpacked = path.resolve(unpackedArg);
 if (!existsSync(unpacked)) { console.error(`No unpacked build at ${unpacked}. Run the installer build first.`); process.exit(1); }
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 const portable = path.join(unpacked, "portable");
+// The folder is removed again below: one that already holds a person's copy is left alone.
+if (existsSync(portable) && readdirSync(portable).some((name) => name !== "README.txt")) { console.error(`${portable} holds data. Move it away first.`); process.exit(1); }
 mkdirSync(portable, { recursive: true });
 writeFileSync(path.join(portable, "README.txt"), [
   "CreativeField portable",

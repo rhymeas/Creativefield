@@ -3,10 +3,10 @@
 // is said at the field after a press (inputNeed). Canvas blocks and the chat ask the same question (canvas/gap-fix.ts).
 //   Priority: viewer / signed out > the tool's own install > connect / start / starting / sign in >
 //   download on its way > files missing > computer not enough > a part still to check > Generate.
-import type {InstallJob} from "./InstallNotice";
+import type {InstallJob} from "./install-job";
 import type {WorkerBlocker} from "./problems";
 
-export type StepAction = "connect" | "sign-in" | "start" | "check" | "install" | "models" | "settings" | "local";
+export type StepAction = "connect" | "sign-in" | "start" | "check" | "install" | "models" | "settings" | "local" | "setup";
 export type ToolStep =
   | {kind: "ready"}
   /** Nothing to press here: one sentence says why. */
@@ -14,7 +14,7 @@ export type ToolStep =
   /** The tool's own install needs the person: its card carries the one button (InstallNotice). */
   | {kind: "install-notice"; job: InstallJob}
   /** Goes on by itself. `line`: the download's own line, which a waiting one can be removed from. */
-  | {kind: "wait"; label: string; text?: string; line?: string; remove?: boolean}
+  | {kind: "wait"; label: string; text?: string; line?: string}
   | {kind: "do"; action: StepAction; label: string; text: string; details?: string};
 
 export type StepInput = {
@@ -49,9 +49,10 @@ function blockerStep(blocker: WorkerBlocker, cloud?: boolean, onCloud?: StepInpu
   if (onCloud && (cause === "missing-files" || cause === "incompatible")) return onCloud.local
     ? doStep("local", "Run on this computer", "Comfy Cloud does not have this tool. This computer can run it.", details)
     : {kind: "locked", title: "Not on Comfy Cloud", text: "Comfy Cloud does not have this tool."};
+  if (cause === "setup") return doStep("setup", text.includes("could not") || text.includes("not running") ? "Try again" : "See setup progress", text);
   if (cause === "starting") return {kind: "wait", label: "Starting ComfyUI", text: "This tool is ready as soon as ComfyUI answers."};
   if (fix.kind === "cloud-sign-in") return doStep("sign-in", "Sign in", "Rendering on this website uses your own Comfy account, the free plan included.");
-  if (fix.kind === "connect-comfy") return doStep("connect", "Connect ComfyUI", text);
+  if (fix.kind === "connect-comfy") return doStep("connect", "Set up CreativeField", text);
   if (fix.kind === "start-comfy") return doStep("start", "Start ComfyUI", "ComfyUI is offline, so start it to use this tool.");
   if (cause === "offline") return doStep("check", "Check again", "ComfyUI is offline, so start it on the computer that runs it.");
   if (fix.kind === "install") return doStep("install", fix.label, "It downloads once, then this tool runs on this computer.", details);
@@ -66,7 +67,7 @@ export function toolStep({viewer, admin = true, signedOut, installing, line, wai
   if (viewer) return {kind: "locked", title: "Viewer access", text: "You can look, but not upload or queue runs."};
   if (signedOut) return {kind: "locked", title: "Sign in or reconnect to go on", text: "Your words and pictures are kept."};
   /* A download that stopped or failed cannot go on while no ComfyUI answers: connecting or starting comes first. */
-  const away = !!blocker && ["offline", "no-worker", "starting"].includes(blocker.cause);
+  const away = !!blocker && ["offline", "no-worker", "starting", "setup"].includes(blocker.cause);
   /* A tool that can run here or on the Cloud keeps Generate while its files download. */
   if (installing && !ready && !(away && installing.state !== "installing" && installing.state !== "restarting")) {
     if (installing.state === "installing") return {kind: "wait", label: "Downloading", ...(line ? {line} : {text: "This tool is ready when the download is done."})};
@@ -81,7 +82,7 @@ export function toolStep({viewer, admin = true, signedOut, installing, line, wai
       ? {kind: "locked", title: "ComfyUI is not ready", text: "Ask the person who manages this workspace to set it up or start it."} : step;
   };
   if (blocker && blocker.cause !== "missing-files") return blocked(blocker);
-  if (line && !ready) return {kind: "wait", label: waiting ? "Waiting its turn" : "Downloading", line, ...(waiting ? {remove: true} : {})};
+  if (line && !ready) return {kind: "wait", label: waiting ? "Waiting its turn" : "Downloading", line};
   if (blocker) return blocked(blocker);
   if (parts?.checking) return {kind: "wait", label: "Checking", text: "Looking for the parts this tool needs."};
   if (parts?.missing.length) return doStep("models", "Open Models", `This tool still needs ${parts.missing.join(" and ")}.`, parts.instructions);

@@ -1,3 +1,4 @@
+import {forgetPromptDrafts} from "./prompt-drafts";
 import type {FastifyInstance, FastifyRequest} from "fastify";
 import type {Pool, PoolClient} from "pg";
 import {z} from "zod";
@@ -75,6 +76,7 @@ export function profileRoutes(app:FastifyInstance,pool:Pool,config:ServerConfig,
         return {revoked:revoked.rowCount,signedOut:true};
       });
       await endKeysOf(pool,id);
+      await forgetPromptDrafts(pool,id);
       return answer;
     }
     return transaction(pool,async client=>{

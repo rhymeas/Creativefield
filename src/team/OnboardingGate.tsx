@@ -1,10 +1,12 @@
 import {useEffect, useRef, useState} from "react";
-import {Button,Dialog,ItemList,LinkButton,ListItem,Meta,Notice,StatusText,TextField,useToast} from "../ds";
+import {SetupProgress,Button,Dialog,LinkButton,Meta,Notice,StatusText,TextField,useToast} from "../ds";
 import {workspacePath, type Call} from "./api";
 import {computerLine, type Computer} from "./computer-line";
-import {engineBusy, etaText, setupLine, useEngineInstall, type SetupTimelineStep} from "./engine-install";
+import {useStillBehind} from "./use-still-behind";
+import {engineBusy, type EngineView, setupLine, setupTimes, stepNumbers, useEngineInstall} from "./engine-install";
 import {StarterChoice, starterChoice} from "./StarterChoice";
 import {ToolSetDialog} from "./ToolSet";
+import {SHOW_SETUP, watchSetup} from "./setup-running";
 import {NVIDIA_DRIVER_URL,setupProblem} from "./setup-problem";
 import {WELCOME_CLOSED, welcomeShowing} from "./Welcome";
 
@@ -40,14 +42,12 @@ type Phase = "checking" | "connected" | "found" | "installed" | "starting" | "mi
 
 const START_WAIT_MS = 120_000, POLL_MS = 3_000;
 const label = (origin: string) => origin.endsWith(":8000") ? "ComfyUI Desktop" : "ComfyUI";
-const STEP_STATUS: Record<SetupTimelineStep["state"], {tone: "idle" | "active" | "ok" | "warn"; text: string}> = {
-  done: {tone: "ok", text: "Done"},
-  active: {tone: "active", text: "Working"},
-  pending: {tone: "idle", text: "Next"},
-  failed: {tone: "warn", text: "Did not finish"},
-};
 
-export function OnboardingGate({open,workspaceId,call,onClose}:{open: boolean; workspaceId: string; call: Call; onClose: () => void}) {
+export function OnboardingGate({open: wanted,workspaceId,call,onClose: closed}:{open: boolean; workspaceId: string; call: Call; onClose: () => void}) {
+  /* "See setup progress" on any screen brings this window back without the app around it having to know. */
+  const [asked, setAsked] = useState(false);
+  useEffect(() => { const show = () => setAsked(true); window.addEventListener(SHOW_SETUP, show); return () => window.removeEventListener(SHOW_SETUP, show); }, []);
+  const open = wanted || asked, onClose = () => { setAsked(false); closed(); };
   const [state, setState] = useState<OnboardingState | null>(null);
   const [phase, setPhase] = useState<Phase>("checking");
   const [address, setAddress] = useState("http://127.0.0.1:8188");
@@ -60,9 +60,13 @@ export function OnboardingGate({open,workspaceId,call,onClose}:{open: boolean; w
   const startAttempt = useRef(0), unsaved = useRef(false);
   const toast = useToast();
   useEffect(() => () => { alive.current = false; }, []);
+  /* This is always mounted: a setup that runs (also one the app took up again) is said on every screen. */
+  useEffect(() => watchSetup(call, workspaceId), [workspaceId]);
 
   const finish = async (completed: boolean) => {
     startAttempt.current++;
+    /* While setting up, X and Close close at once: a busy drive must not make the press look dead. */
+    if (working) { onClose(); void call(workspacePath(workspaceId, "onboarding"), "PUT", completed ? {completed: true} : {dismissed: true}).catch(() => {}); return; }
     try { await call(workspacePath(workspaceId, "onboarding"), "PUT", completed ? {completed: true} : {dismissed: true}); }
     catch (cause) {
       /* Said once. Pressing Later again leaves anyway: the setup stays reachable from All tools. */
@@ -112,6 +116,10 @@ export function OnboardingGate({open,workspaceId,call,onClose}:{open: boolean; w
       if (next.detected?.length) setAddress(next.detected[0]);
       /* Already connected: nothing to ask, so the first start goes straight to the studio. */
       if (next.system.comfyWorkers.online > 0) { setPhase("connected"); if (!next.completed) await offerTools(); return; }
+      /* CreativeField's own engine (set up, setting up or failed) is handled by its setup: its person is never asked
+         for a ComfyUI or an address. */
+      const own = await call<EngineView>(workspacePath(workspaceId, "engine"), "GET").catch(() => undefined);
+      if (own && (own.state === "installing" || own.state === "failed" || own.setup && own.setup.step !== "done" && own.setup.step !== "downloading" || own.state === "ready" && !next.detected?.length)) { setPhase("missing"); return; }
       /* ComfyUI already answers on this computer: there is nothing to decide, so it connects without a question. */
       if (next.detected?.length) { await connect(next.detected); return; }
       setPhase(next.installs?.length ? "installed" : "missing");
@@ -149,7 +157,7 @@ export function OnboardingGate({open,workspaceId,call,onClose}:{open: boolean; w
 
   const install = state?.installs?.[0];
   const busy = phase === "checking" || phase === "connecting" || phase === "starting";
-  const {engine, error: engineError, install: installEngine, stop: stopEngine} = useEngineInstall(call, workspaceId, open && phase === "missing", next => {
+  const {engine, error: engineError, install: installEngine, stop: stopEngine, starting} = useEngineInstall(call, workspaceId, open && phase === "missing", next => {
     /* The server connected the new engine (first-setup.ts): on to the starter picture tool, where its download shows. */
     if (openRef.current && (next.setup?.step === "downloading" || next.setup?.step === "done") && next.setup.tool) location.hash = `#image/${next.setup.tool}`;
     void check();
@@ -175,14 +183,14 @@ export function OnboardingGate({open,workspaceId,call,onClose}:{open: boolean; w
   const choice = starter ? starterChoice(starter, picked, drive) : undefined;
   const primary = installing ? <Button variant="secondary" onClick={stopEngine}>Stop</Button>
     : settingUp ? <Button variant="primary" disabled>Setting up…</Button>
-    : offerEngine && !own ? <Button variant="primary" disabled={choosing && !choice?.room} onClick={() => void installEngine(choice?.choice)}>{engine?.state === "failed" || failedSetup ? "Try again" : "Set it up for me"}</Button>
+    : offerEngine && !own ? <Button variant="primary" disabled={starting || choosing && !choice?.room} onClick={() => void installEngine(choice?.choice)}>{starting ? "Starting…" : engine?.state === "failed" || engine?.state === "ready" || failedSetup ? "Try again" : "Set it up for me"}</Button>
     : phase === "installed" ? <Button variant="primary" onClick={() => void start()}>Start ComfyUI</Button>
     : phase === "starting" ? <Button variant="primary" disabled>Starting…</Button>
     : <Button variant="primary" disabled={busy} onClick={() => void connect()}>{phase === "connecting" ? "Connecting…" : phase === "missing" ? "Connect" : `Use this ${label(address)}`}</Button>;
   const footer = phase === "connected"
     ? <Button variant="primary" onClick={() => void finish(true)}>Let's create</Button>
     : <><Button variant="ghost" disabled={phase === "connecting"} onClick={() => void finish(false)}>{working ? "Close" : choosing ? "Not now" : "Later"}</Button>
-      {offerEngine && <Button variant="ghost" onClick={() => setOwn(value => !value)}>{own ? "Set it up for me instead" : "I already have ComfyUI"}</Button>}
+      {offerEngine && engine?.state !== "ready" && <Button variant="ghost" onClick={() => setOwn(value => !value)}>{own ? "Set it up for me instead" : "I already have ComfyUI"}</Button>}
       {(manual && phase === "missing" || phase === "installed") && <Button variant="secondary" onClick={() => void check()}>Check again</Button>}
       {primary}</>;
 
@@ -190,9 +198,9 @@ export function OnboardingGate({open,workspaceId,call,onClose}:{open: boolean; w
   const card = setupProblem({driverTooOld: !!state?.computer?.recommendation.driverTooOld, error,
     engine: phase === "missing" && engine?.state === "failed" ? engine : undefined, setup: phase === "missing" ? failedSetup : undefined, press: engineError});
   const asks = phase === "installed" || phase === "starting" || phase === "missing" || !!error;
+  useStillBehind(open && asks && !welcomeUp && working);
   if (open && offering && !welcomeUp) return <ToolSetDialog quiet call={call} workspaceId={workspaceId} workerId={offering} onClose={() => { setOffering(undefined); void finish(true); }}/>;
   const timeline = engine?.timeline ?? undefined;
-  const remaining = timeline ? etaText(timeline.etaSeconds) : undefined;
   return <Dialog open={open && asks && !welcomeUp} title={working ? "Setting up your studio" : offerEngine && !own ? "Set up this computer" : "Connect ComfyUI"} onClose={() => void finish(false)} footer={footer}>
     {card && <Notice inline tone={card.calm ? "info" : "danger"} priority={10} title={card.title} details={card.details}
       actions={<>{card.driver && <LinkButton variant="secondary" href={NVIDIA_DRIVER_URL} target="_blank" rel="noreferrer">Get the driver</LinkButton>}
@@ -204,21 +212,15 @@ export function OnboardingGate({open,workspaceId,call,onClose}:{open: boolean; w
     {phase === "installed" && install && <Meta>Your {install.kind === "desktop" ? "ComfyUI Desktop" : "ComfyUI"} is installed but not running.</Meta>}
     {phase === "starting" && <StatusText tone="active">Starting ComfyUI. A window opens; leave it open. This takes up to a minute.</StatusText>}
     {working && timeline && <>
-      <StatusText tone="active">{timeline.headline}</StatusText>
-      {timeline.sublabel && <Meta>{timeline.sublabel}</Meta>}
-      {remaining && <Meta>{remaining}</Meta>}
-      {timeline.steps.length > 0 && <ItemList label="Setup progress">
-        {timeline.steps.map(step => {
-          const badge = STEP_STATUS[step.state];
-          return <ListItem key={step.id} title={step.label} status={<StatusText tone={badge.tone}>{badge.text}</StatusText>}/>;
-        })}
-      </ItemList>}
-      <Meta>We'll take it from here. You can close this window and keep browsing — setup keeps running automatically.</Meta>
+      <SetupProgress label="Setting up" value={timeline.percent ?? 0} detail={setupTimes(timeline)}
+        steps={timeline.steps.map(step => ({id: step.id, label: step.label, state: step.state, ...(step.state === "active" ? {value: timeline.stepPercent, detail: stepNumbers(timeline)} : {})}))}/>
+      {timeline.slowDrive && <Meta>This drive is slow for programs, so setup takes longer.</Meta>}
+      <Meta>You can close this window and keep browsing. Setup keeps running.</Meta>
     </>}
     {working && !timeline && <>
       {installing && engine?.state === "installing" && <StatusText tone="active">{setupLine(engine.step)}</StatusText>}
       {settingUp && <StatusText tone="active">Almost ready…</StatusText>}
-      <Meta>We'll take it from here. You can close this window and keep browsing — setup keeps running automatically.</Meta>
+      <Meta>You can close this window and keep browsing. Setup keeps running.</Meta>
     </>}
     {choosing && <StarterChoice starter={starter!} picked={picked} onPick={setPicked} drive={drive} onDrive={setDrive}/>}
     {offerEngine && !own && <Meta>Before the download, CreativeField sets itself up. That takes 10 to 30 minutes.</Meta>}

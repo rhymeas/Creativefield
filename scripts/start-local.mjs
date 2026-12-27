@@ -8,6 +8,9 @@
 
 import {createPersistentPostgres} from "./postgres-lifecycle.mjs";
 import {runShutdownCleanup} from "./shutdown-cleanup.mjs";
+import { claimHome, publishAddress } from "./start-owner.mjs";
+import { databaseFolder } from "./database-folder.mjs";
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile, rename } from "node:fs/promises";
 import { spawn } from "node:child_process";
@@ -15,13 +18,15 @@ import net from "node:net";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ensureUsable, pagesBuilt } from "./install-health.mjs";
-import { requireSupportedNode, UNFINISHED_DATABASE, SERVER_PORT, parseEnvContent, pgPort, resolveHomeDir } from "./local-setup-lib.mjs";
+import { requireSupportedNode, UNFINISHED_DATABASE, PG_DATABASE, SERVER_PORT, parseEnvContent, pgPort, resolveHomeDir } from "./local-setup-lib.mjs";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const homeDir = resolveHomeDir(projectRoot);
 const pgDataDir = path.join(homeDir, "postgres");
 const envPath = path.join(homeDir, "app.env");
 let serverPort = SERVER_PORT;
+/** This start, as its clean-up helpers know it (scripts/start-owner.mjs). */
+const startToken = randomUUID();
 const appUrl = () => `http://127.0.0.1:${serverPort}/#video`;
 
 /* Self-healing start (Pad: Current state: release, start flow). Each failure either repairs itself once or ends
@@ -40,7 +45,7 @@ async function creativeFieldAt(port) {
 }
 /* The desktop shell (desktop/main.mjs) runs this script as a child with a message channel: it gets the address
    instead of a browser tab, and asks for a clean stop with {type: "quit"}. */
-const tellShell = (message) => { if (process.send) process.send(message); };
+const tellShell = (message) => { if (process.connected) process.send(message); };
 function openBrowser(target) {
   tellShell({ type: "ready", url: target });
   if (process.env.COMFYFIELD_NO_BROWSER) return;
@@ -92,19 +97,22 @@ function run(command, args) {
   });
 }
 
+/** ShowWindow 0: a process WMI creates otherwise opens its own visible command window for as long as it lives. */
+export const WATCHDOG_LAUNCH_SCRIPT = "$s=New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ShowWindow=[uint16]0};"
+  + "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=$env:CF_WATCHDOG; CurrentDirectory=$env:CF_WATCHDOG_CWD; ProcessStartupInformation=$s} | Out-Null";
 /* Force-closing the desktop app (End task) makes Windows end every process the app started, this script and
    its clean-up helper included; only the database survives, because it is started outside that group. The
    watchdog is started outside the group the same way, waits for this script to disappear and then stops the
-   database and unloads the workers. Other systems have no such group: a detached helper is enough there. */
+   database and unloads the workers, unless a newer start owns the folder by then (scripts/start-owner.mjs).
+   Other systems have no such group: a detached helper is enough there. */
 function startWatchdog(dbPort) {
   const script = path.join(projectRoot, "scripts", "shutdown-cleanup.mjs");
-  const args = [script, "--home", homeDir, "--pg-dir", pgDataDir, "--pg-port", String(dbPort), "--watch-pid", String(process.pid)];
+  const args = [script, "--home", homeDir, "--pg-dir", pgDataDir, "--pg-port", String(dbPort), "--token", startToken];
   try {
     if (process.platform !== "win32") { spawn(process.execPath, args, { cwd: projectRoot, detached: true, stdio: "ignore" }).unref(); return; }
     const quoted = [process.execPath, ...args].map((part) => `"${part}"`).join(" ");
     const commandLine = `cmd.exe /d /c "set ELECTRON_RUN_AS_NODE=1&& ${quoted}"`;
-    spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
-      "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=$env:CF_WATCHDOG; CurrentDirectory=$env:CF_WATCHDOG_CWD} | Out-Null"],
+    spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", WATCHDOG_LAUNCH_SCRIPT],
       { stdio: "ignore", windowsHide: true, env: { ...process.env, CF_WATCHDOG: commandLine, CF_WATCHDOG_CWD: projectRoot } }).unref();
   } catch { /* without a watchdog a force-close leaves the database running; the next start takes it over */ }
 }
@@ -112,6 +120,21 @@ function startWatchdog(dbPort) {
 export function healthRetryDelayMs(attempt) {
   const n = Number.isFinite(attempt) ? Math.max(0, Math.floor(attempt)) : 0;
   return Math.min(400, 50 * 2 ** Math.min(n, 3));
+}
+
+export const HEALTH_LIMIT_MS = 5 * 60_000;
+/** Waits for the starting server as long as its process lives (a slow drive needs more than a minute): "answers",
+ *  "gone" (the process ended) or "silent" (no answer within HEALTH_LIMIT_MS). `onWait` gets the share of it used. */
+export async function untilHealthy({ answers, alive, onWait = () => {}, now = Date.now, pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
+  const since = now();
+  for (let attempt = 0; alive(); attempt++) {
+    if (await answers()) return "answers";
+    const waited = now() - since;
+    if (waited >= HEALTH_LIMIT_MS) return "silent";
+    onWait(waited / HEALTH_LIMIT_MS);
+    await pause(Math.min(healthRetryDelayMs(attempt), HEALTH_LIMIT_MS - waited));
+  }
+  return "gone";
 }
 
 export const SERVER_RESTART_LIMIT = 3;
@@ -151,10 +174,33 @@ export async function clearStalePostmaster(directory, io = {}) {
 async function main() {
   requireSupportedNode();
 
+  // Close and a vanished shell are heard from the first moment (a quit sent during setup used to be lost, and the app
+  // stayed for 43 s). Nothing is started yet, so ending is enough; later steps replace what happens.
+  let quit = () => process.exit(0), lost = quit;
+  process.on("message", (message) => { if (message?.type === "quit") quit(); });
+  if (process.send) process.on("disconnect", () => lost());
+  if (process.send && !process.connected) process.exit(0); // the shell was gone before anyone listened
+
   // Already running from here or another folder: open it. Never repair files a running copy is using.
   if (!process.send && await creativeFieldAt(serverPort)) {
     console.log(`[start] CreativeField is already running. Opening it: ${appUrl()}`);
     openBrowser(appUrl());
+    return;
+  }
+
+  // One start per folder. An earlier one that is closing is waited for; one that runs beside this one (a terminal
+  // and the desktop app) has written down its address and is opened. The desktop app's own earlier start is closing.
+  let running, told = false;
+  const claimed = await claimHome(homeDir, startToken, { onWait: async (share, owner) => {
+    tellShell({ type: "waiting", share });
+    if (owner?.url && !(process.send && owner.shell) && await creativeFieldAt(new URL(owner.url).port)) { running = owner.url; return true; }
+    if (!told) console.log("[start] CreativeField is still starting or closing on this folder. Waiting for it...");
+    told = true;
+    return false;
+  } });
+  if (!claimed) {
+    console.log(`[start] CreativeField is already running. Opening it: ${running}`);
+    openBrowser(running);
     return;
   }
 
@@ -168,7 +214,8 @@ async function main() {
     catch { throw new Error("Building the app failed. Delete the node_modules folder and start again; if it still fails, open an issue with the lines above."); }
   }
 
-  if (!existsSync(envPath) || !existsSync(path.join(pgDataDir, "PG_VERSION")) || existsSync(path.join(homeDir, UNFINISHED_DATABASE))) {
+  // Throws its own plain sentence for a database folder that may not be touched (scripts/database-folder.mjs).
+  if (databaseFolder(homeDir) !== "use" || !existsSync(envPath) || existsSync(path.join(homeDir, UNFINISHED_DATABASE))) {
     // A first setup beside another CreativeField (or any program on the database port) takes the next free port.
     if (!await portFree(pgPort())) {
       let free = pgPort() + 1;
@@ -178,7 +225,13 @@ async function main() {
     }
     console.log("[start] First run: running automated setup...");
     tellShell({ type: "stage", text: "Setting up your local database (first time only)" });
+    // A close now waits for the setup to finish: cut off, it left a database half made.
+    let left = false;
+    const heard = quit;
+    quit = lost = () => { left = true; };
     await run(process.execPath, [path.join(projectRoot, "scripts", "setup-local.mjs")]);
+    if (left) process.exit(0);
+    quit = lost = heard;
   }
 
   if (!await choosePort()) {
@@ -213,9 +266,20 @@ async function main() {
     persistent: true,
   });
   tellShell({ type: "stage", text: "Starting your local database" });
+  // Its launcher needs about a second; a start killed sooner leaves the database to the next start, which takes it over.
+  if (process.send) startWatchdog(dbPort);
+  // A quit while the database starts waits for it, then stops it: ending now would leave it running.
+  let quitAsked = false;
+  quit = lost = () => { quitAsked = true; };
   try { await pg.start(); }
   catch (error) { throw new Error(`The local database did not start (${error.message}). Restart the computer and start again; your projects are safe in the .comfyfield folder.`); }
   console.log("[start] Local PostgreSQL running.");
+  // A setup cut off after initdb left the cluster without its database: make it now. Existing data is never touched.
+  await pg.createDatabase(PG_DATABASE).catch((error) => { if (!/already exists/i.test(error.message)) throw error; });
+  if (quitAsked) {
+    await runShutdownCleanup({ homeDir, pgDir: pgDataDir, pgPort: dbPort, env: { ...process.env, ...envValues } });
+    process.exit(0);
+  }
 
   // Variables set here win over app.env, so a moved port needs no file change.
   let server;
@@ -252,12 +316,14 @@ async function main() {
     if (stopping) return;
     stopping = true;
     clearInterval(databaseMonitor);
+    publishAddress(homeDir, startToken); // closing: nothing to open here any more
     if (detachCleanup) {
       const cleanupArgs = [
         path.join(projectRoot, "scripts", "shutdown-cleanup.mjs"),
         "--home", homeDir,
         "--pg-dir", pgDataDir,
         "--pg-port", String(dbPort),
+        "--token", startToken,
         ...(server?.pid ? ["--server-pid", String(server.pid)] : []),
       ];
       try {
@@ -274,7 +340,8 @@ async function main() {
     }
     server?.kill();
     if (unloadWorkers) {
-      await runShutdownCleanup({ homeDir, env: { ...process.env, ...envValues }, log: console.log }).catch(() => undefined);
+      // The database too: one found running at the start is this folder's, and pg.stop() alone leaves it.
+      await runShutdownCleanup({ homeDir, pgDir: pgDataDir, pgPort: dbPort, env: { ...process.env, ...envValues }, log: console.log }).catch(() => undefined);
     }
     try { await pg.stop(); } catch (error) { console.error("[start] Database shutdown needs attention:",error.message); code=1; }
     process.exit(code);
@@ -285,9 +352,8 @@ async function main() {
   process.on("SIGBREAK", () => void shutdown(0, { detachCleanup: true }));
   // The shell asks for a clean stop; a shell that vanished (crash, End task) must not leave the database and
   // the workers running, so a lost channel cleans up from a detached helper.
-  process.on("message", (message) => { if (message?.type === "quit") void shutdown(0, { unloadWorkers: true }); });
-  if (process.send) startWatchdog(dbPort);
-  if (process.send) process.on("disconnect", () => void shutdown(0, { detachCleanup: true }));
+  quit = () => void shutdown(0, { unloadWorkers: true });
+  lost = () => void shutdown(0, { detachCleanup: true });
 
   function spawnServer() {
     const child = spawn(process.execPath, ["--env-file", envPath, "--import", "tsx", "server/main.ts"], {
@@ -326,28 +392,24 @@ async function main() {
   tellShell({ type: "stage", text: "Opening your studio" });
   server = spawnServer();
 
-  async function waitForHealth() {
-    const deadline = Date.now() + 60_000;
-    for (let attempt = 0; Date.now() < deadline; attempt++) {
-      try {
-        const response = await fetch(`http://127.0.0.1:${serverPort}/api/v1/health`);
-        if (response.ok) return true;
-      } catch { /* server not up yet */ }
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) break;
-      await new Promise((resolve) => setTimeout(resolve, Math.min(healthRetryDelayMs(attempt), remaining)));
-    }
-    return false;
-  }
-
-  if (await waitForHealth()) {
+  const health = await untilHealthy({
+    answers: async () => {
+      try { return (await fetch(`http://127.0.0.1:${serverPort}/api/v1/health`, { signal: AbortSignal.timeout(10_000) })).ok; }
+      catch { return false; }
+    },
+    alive: () => !stopping && server.exitCode === null && server.signalCode === null,
+    onWait: (share) => tellShell({ type: "waiting", share }),
+  });
+  if (health === "answers") {
     healthyOnce = true;
+    if (!stopping) publishAddress(homeDir, startToken, { url: appUrl(), shell: !!process.send });
     tellShell({ type: "stage", text: "Almost ready" });
     console.log(`[start] CreativeField is ready at ${appUrl()}`);
     openBrowser(appUrl());
-  } else {
-    tellShell({ type: "failed", reason: "CreativeField did not answer within a minute. Start it again; if it keeps happening, restart the computer." });
-    console.error("[start] Server did not become healthy within 60 seconds.");
+  } else if (health === "silent") {
+    // A server that ended is handled by its "close" event above.
+    tellShell({ type: "failed", reason: "CreativeField did not answer within 5 minutes. Start it again; if it keeps happening, restart the computer." });
+    console.error("[start] Server did not become healthy within 5 minutes.");
     await shutdown(1);
   }
 }

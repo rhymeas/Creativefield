@@ -15,6 +15,9 @@
   .name { display: block; width: 208px; height: auto; }
   .line { font-size: 13px; color: rgba(255, 255, 255, 0.42); max-width: 460px; line-height: 1.5; }
   .line.problem { color: #f7f7f8; }
+  .start { position: relative; }
+  .percent { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 14px; font-size: 13px; line-height: 1.5; color: rgba(255, 255, 255, 0.55); font-variant-numeric: tabular-nums; }
+  #start:not([hidden]) ~ #note { margin-top: 32px; }
   .shimmer { background: linear-gradient(90deg, rgba(255,255,255,.42) 30%, #f7f7f8 50%, rgba(255,255,255,.42) 70%); background-size: 200% 100%; -webkit-background-clip: text; color: transparent; animation: shimmer 2.4s linear infinite; }
   @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
   @media (prefers-reduced-motion: reduce) { .shimmer { animation: none; color: rgba(255,255,255,.42); background: none; } }
@@ -38,7 +41,11 @@
   <img class="name" id="name" src="../src/assets/creativefield-wordmark.svg" alt="CreativeField" />
   <div class="badge" id="badge" aria-hidden="true" hidden>!</div>
   <h1 id="title" hidden>CreativeField stopped</h1>
-  <div class="line shimmer" id="starting">Getting your studio ready</div>
+  <!-- The percentage hangs below the subtitle without taking room: nothing above it moves. -->
+  <div class="start" id="start">
+    <div class="line shimmer" id="starting">Getting your studio ready</div>
+    <div class="percent" id="percent" role="progressbar" aria-label="Starting" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">0%</div>
+  </div>
   <div class="line" id="note" hidden>Still working — the first start sets up everything locally.</div>
   <div class="line problem" id="reason" role="alert" hidden></div>
   <div class="actions" id="actions" hidden>
@@ -54,7 +61,7 @@
   if (query.get("first") === "1") starting.textContent = "Setting up your studio. The first start takes about a minute.";
   const stopped = query.get("view") === "stopped";
   if (stopped) {
-    for (const id of ["name", "starting"]) document.getElementById(id).hidden = true;
+    for (const id of ["name", "starting", "start"]) document.getElementById(id).hidden = true;
     for (const id of ["badge", "title", "reason", "actions"]) document.getElementById(id).hidden = false;
     const reason = document.getElementById("reason");
     reason.className = "line";
@@ -62,6 +69,7 @@
     document.getElementById("retry").textContent = "Start again";
   } else if (failed) {
     starting.hidden = true;
+    document.getElementById("start").hidden = true;
     note.hidden = true;
     const reason = document.getElementById("reason");
     reason.textContent = query.get("reason") || "CreativeField could not start.";
@@ -69,6 +77,11 @@
     document.getElementById("actions").hidden = false;
   } else {
     const slowTimer = setTimeout(() => { note.hidden = false; }, 20_000);
+    window.creativefieldShell?.onSplashPercent?.((percent) => {
+      const bar = document.getElementById("percent");
+      bar.setAttribute("aria-valuenow", String(percent));
+      bar.textContent = percent + "%";
+    });
     window.creativefieldShell?.onSplashStage?.((text) => {
       if (typeof text === "string" && text.trim()) starting.textContent = text;
     });

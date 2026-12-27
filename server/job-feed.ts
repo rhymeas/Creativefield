@@ -1,6 +1,6 @@
 import type {FastifyInstance} from "fastify";
-import {signInWaitingIds,waitingForSignIn} from "./cloud-key-wait";
-import {workerBreaker} from "./worker-breaker";
+import {signInWaitingIds} from "./cloud-key-wait";
+import {runWaiting,type MemoryWaits} from "./run-waiting";
 import type {Pool} from "pg";
 import {z} from "zod";
 import {member,HttpError} from "./auth";
@@ -55,7 +55,7 @@ export class WorkspaceJobFeed {
   close(){for(const [workspace,group] of this.groups)for(const client of [...group.clients]){this.remove(workspace,group,client);client.close();}}
 }
 
-export function jobFeedRoutes(app:FastifyInstance,pool:Pool,frame:(id:string)=>{value:number|null;max:number|null}|undefined){
+export function jobFeedRoutes(app:FastifyInstance,pool:Pool,frame:(id:string)=>{value:number|null;max:number|null}|undefined,memory:MemoryWaits){
   const feed=new WorkspaceJobFeed(async workspace=>{
     // Filter active records before limiting: an old pending job must not vanish
     // behind 200 newer completed jobs. count(*) OVER counts all active jobs.
@@ -77,7 +77,7 @@ export function jobFeedRoutes(app:FastifyInstance,pool:Pool,frame:(id:string)=>{
       ORDER BY p.created_at DESC,p.id DESC LIMIT 4`,[workspace,preparingStates])).rows;
     const progress:Record<string,number>={};
     for(const row of rows){const current=frame(row.id);if(current?.value!=null&&current.max!=null&&current.max>0){const value=current.value/current.max;if(Number.isFinite(value))progress[row.id]=Math.max(0,Math.min(1,value));}}
-    return {runs:rows.map(({total:_,...run})=>run.state==="pending"&&waitingForSignIn(run.id)?{...run,waiting:"signin"}:run.state==="pending"&&workerBreaker.waitingForWorker(run.id)?{...run,waiting:"worker"}:run),preparations:preparations.map(({total:_,...preparation})=>preparation),total:(rows[0]?.total??0)+(preparations[0]?.total??0),progress};
+    return {runs:rows.map(({total:_,...run})=>{const {waiting}=runWaiting(memory,run.id,run.state);return waiting?{...run,waiting}:run;}),preparations:preparations.map(({total:_,...preparation})=>preparation),total:(rows[0]?.total??0)+(preparations[0]?.total??0),progress};
   });
   app.get('/api/v1/workspaces/:workspaceId/jobs/stream',async(request,reply)=>{
     const {workspaceId}=z.object({workspaceId:z.uuid()}).parse(request.params);

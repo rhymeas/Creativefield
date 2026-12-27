@@ -2273,7 +2273,7 @@ function DevelopPreviewImage({ src }: { src?: string }) {
 }
 
 /* ResultTile: one image in a ResultGrid, or its place while it is being made (pass a status instead of children). */
-export function ResultTile({ children, status, caption, actions, onOpen, develop, dragAsset, onRecreate, onDelete, viewerInfo, viewerCompare, deleteTitle = "Delete this file?", deleteText = "It is removed from this project for everyone." }: { /** Opens the tool this was made in with the same inputs and settings: the hover button bottom right. */ onRecreate?: () => void; /** Removes the tile after a confirm (rule 69): every upload, reference, film and example can go, not only results. */ onDelete?: () => Promise<void> | void; deleteTitle?: string; deleteText?: string; children?: ReactNode; status?: ReactNode; caption?: ReactNode; actions?: ReactNode; onOpen?: () => void; viewerInfo?: ReactNode; /** Puts this file beside the result in the full view (for example the original under an upscale). */ viewerCompare?: {src:string;name:string}; dragAsset?: { id: string; url: string; contentType?: string }; develop?: { src?: string; label: ReactNode; detail?: ReactNode; elapsed?: ReactNode; /** One word for what the job does now ("Rendering", "Upscaling"), set small before the clock. */ stage?: ReactNode; progress?: number; active?: boolean; onCancel?: () => void; cancelling?: boolean } }) {
+export function ResultTile({ children, status, caption, actions, onOpen, develop, dragAsset, onRecreate, onDelete, viewerInfo, viewerCompare, deleteTitle = "Delete this file?", deleteText = "It is removed from this project for everyone." }: { /** Opens the tool this was made in with the same inputs and settings: the hover button bottom right. */ onRecreate?: () => void; /** Removes the tile after a confirm (rule 69): every upload, reference, film and example can go, not only results. */ onDelete?: () => Promise<void> | void; deleteTitle?: string; deleteText?: string; children?: ReactNode; status?: ReactNode; caption?: ReactNode; actions?: ReactNode; onOpen?: () => void; viewerInfo?: ReactNode; /** Puts this file beside the result in the full view (for example the original under an upscale). */ viewerCompare?: {src:string;name:string}; dragAsset?: { id: string; url: string; contentType?: string }; develop?: { src?: string; label: ReactNode; detail?: ReactNode; elapsed?: ReactNode; /** One word for what the job does now ("Rendering", "Upscaling"), set small before the clock. */ stage?: ReactNode; progress?: number; active?: boolean; onCancel?: () => void; cancelling?: boolean; /** The label is a sentence for the person, shown while the job still runs. */ said?: boolean } }) {
   const preview=useSurfacePreview({onRecreate,info:viewerInfo,navigable:!develop&&!onOpen,compare:viewerCompare,onDelete});
   const open=onOpen??preview.open;
   const [removing,setRemoving]=useState(false),[deleting,setDeleting]=useState(false);
@@ -2298,8 +2298,8 @@ export function ResultTile({ children, status, caption, actions, onOpen, develop
           {develop.elapsed && <span className="ds-resulttile__elapsed">{develop.stage && develop.active !== false && <span className="ds-resulttile__stage">{develop.stage}</span>}{develop.elapsed}</span>}
           <span className="ds-resulttile__developtext">
             <span className="ds-resulttile__logo" aria-hidden="true" />
-            {/* While it runs the shimmering logo says it; the words stay for screen readers. A stopped job shows them. */}
-            {develop.active === false ? <StatusText tone="warn">{develop.label}</StatusText> : <span className="ds-sr-only">{develop.label}</span>}
+            {/* While it runs the shimmering logo says it; the words stay for screen readers. A stopped job, or one that has to say why, shows them. */}
+            {develop.active === false || develop.said ? <StatusText tone="warn">{develop.label}</StatusText> : <span className="ds-sr-only">{develop.label}</span>}
           </span>
           {(develop.detail || (develop.onCancel && develop.active !== false)) && <span className="ds-resulttile__developbar">
             {develop.detail && <span className="ds-resulttile__developdetail">{develop.detail}</span>}
@@ -4099,7 +4099,7 @@ export function Progress({
         <ShimmerText>{label}</ShimmerText>
         {value !== null && <span className="ds-progress__pct">{value}%</span>}
       </span>
-      {value !== null && <span className="ds-progress__bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.max(0, Math.min(100, value)))}><span style={{ width: `${Math.max(0, Math.min(100, value))}%` }} /></span>}
+      {value !== null && <span className="ds-progress__bar" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.max(0, Math.min(100, value)))}><span style={{ width: `${Math.max(0, Math.min(100, value))}%` }} /></span>}
       {detail && <span className="ds-progress__detail">{detail}</span>}
       {action && <span className="ds-progress__action">{action}</span>}
     </div>

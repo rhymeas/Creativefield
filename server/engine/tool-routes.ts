@@ -8,10 +8,13 @@ import {HttpError, member} from "../auth";
 import {savedInstall} from "../comfy-install";
 import type {ServerConfig} from "../config";
 import {installPlace, type InstallPlace} from "../install-place";
+import {engineRoot} from "../paths";
+import {runtimeOf} from "./install";
 import {comfyFolders, installPlan, LOOPBACK_HOSTS, type InstallItem} from "../model-install";
 import {continueFirstSetup, firstSetup} from "./first-setup";
-import {pickTier, scanHardwareCached, type Drive, type Gpu} from "./hardware";
-import {emitEngineUpdate} from "./routes";
+import {byRoom, fitsOn, pickTier, scanHardwareCached, type Drive, type Gpu} from "./hardware";
+import {ENGINE_BYTES, emitEngineUpdate, engineInstall} from "./routes";
+import {torchTarget} from "./install";
 import {loadModelCatalog, type ModelCatalog} from "./manifest";
 import {packOffers, packQueue, planQueue, type StarterView} from "./starter-packs";
 
@@ -23,8 +26,16 @@ export type ToolOffers = StarterView & {
   outdated: boolean;
 };
 
+/** When a pack fits on none of the drives this ComfyUI reads: the roomiest other drive that takes it with an engine. */
+export function ownEngineDrive(offers: {bytes: number}[], read: Drive[], all: Drive[]) {
+  const stuck = offers.filter(offer => !read.some(drive => fitsOn(drive, offer.bytes)));
+  if (!stuck.length) return undefined;
+  const other = all.filter(drive => !read.some(mine => mine.path === drive.path)).sort(byRoom)[0];
+  return other && stuck.some(offer => fitsOn(other, offer.bytes + ENGINE_BYTES)) ? {drive: other, engineBytes: ENGINE_BYTES} : undefined;
+}
+
 /** What each starter pack still brings to this ComfyUI. Packs with nothing left to fetch are left out. */
-export function toolOffers(input: {tier: string; gpus: Gpu[]; catalog: ModelCatalog; bundles: CapabilityBundle[]; inventory: WorkerInventory; place: InstallPlace; drives?: Drive[]}): ToolOffers {
+export function toolOffers(input: {tier: string; gpus: Gpu[]; catalog: ModelCatalog; bundles: CapabilityBundle[]; inventory: WorkerInventory; place: InstallPlace; drives?: Drive[]; /** The person's own ComfyUI, not CreativeField's engine. */ own?: boolean}): ToolOffers {
   const {tier, gpus, catalog, bundles, inventory, place} = input;
   const plans = new Map(bundles.map(bundle => [bundle.manifest.id, () => installPlan(bundle, inventory)]));
   const needs = (id: string) => { const plan = plans.get(id)?.(); return plan && !plan.manual.length ? plan.items : undefined; };
@@ -32,7 +43,7 @@ export function toolOffers(input: {tier: string; gpus: Gpu[]; catalog: ModelCata
   const offers = packOffers(tier, catalog, packs => planQueue(tier, packs, catalog, needs)).filter(offer => offer.files > 0);
   const starters = tier === "C" ? [] : catalog.packs.filter(pack => pack.starter).map(pack => pack.id);
   const outdated = packQueue(tier, starters, catalog).some(slot => slot.candidates.every(id => { const plan = plans.get(id)?.(); return !!plan?.manual.length; }));
-  return {gpu: best ? {vendor: best.vendor, name: best.name, vramGb: best.vramGb} : null, offers, drives: place.drives, drive: place.drive, choosable: place.drives.length > 1, outdated};
+  return {gpu: best ? {vendor: best.vendor, name: best.name, vramGb: best.vramGb} : null, offers, drives: place.drives, drive: place.drive, choosable: place.drives.length > 1, outdated, ...(input.own && inventory.models.length ? {found: "comfy" as const} : {})};
 }
 
 export async function toolOfferRoutes(app: FastifyInstance, pool: Pool, config: ServerConfig, catalogue: CapabilityBundle[]) {
@@ -56,7 +67,10 @@ export async function toolOfferRoutes(app: FastifyInstance, pool: Pool, config: 
     const items = planQueue(tier, catalog.packs.filter(pack => pack.starter).map(pack => pack.id), catalog, needs).items as InstallItem[];
     const folders = await comfyFolders(worker.origin).catch(() => undefined);
     const place = folders ? await installPlace(folders, items, async () => hardware.drives) : {drive: null, drives: []};
-    return {...toolOffers({tier, gpus: hardware.gpus, catalog, bundles: catalogue, inventory, place}), setup: firstSetup()};
+    const own = !!folders?.base && !runtimeOf(engineRoot(), folders.base);
+    const view = toolOffers({tier, gpus: hardware.gpus, catalog, bundles: catalogue, inventory, place, own});
+    const beside = own && !engineInstall() && torchTarget(hardware.platform, hardware.arch, hardware.gpus) ? ownEngineDrive(view.offers, view.drives, hardware.drives) : undefined;
+    return {...view, ...(beside ? {own: beside} : {}), setup: firstSetup()};
   });
 
   app.post(base, async request => {

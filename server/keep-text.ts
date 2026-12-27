@@ -73,7 +73,7 @@ export async function keepTextRoutes(app: FastifyInstance, pool: Pool, store: Di
       const report = JSON.parse(stdout.trim().split("\n").pop() ?? "{}") as {boxes?: Array<{skipped?: string}>};
       if (report.boxes?.length && report.boxes.every(box => box.skipped)) throw new HttpError(422, `The lettering could not be followed: ${report.boxes[0].skipped}. Make the frame a little larger around it.`);
       /* Same picture quality as a render, the original sound kept when there is any. */
-      await run("ffmpeg", ["-v", "error", "-y", "-i", raw, "-i", videoFile, "-map", "0:v", "-map", "1:a?", "-c:v", "libx264", "-crf", "17", "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", final], {timeout: 10 * 60_000})
+      await run(process.env.FFMPEG_PATH ?? "ffmpeg", ["-v", "error", "-y", "-i", raw, "-i", videoFile, "-map", "0:v", "-map", "1:a?", "-c:v", "libx264", "-crf", "17", "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", final], {timeout: 10 * 60_000})
         .catch(() => { throw new HttpError(500, "The video could not be written. Check that FFmpeg is installed."); });
       const assetId = newId(), saved = await store.put(workspaceId, createReadStream(final), assetId);
       const name = `${path.parse(video.name).name} · text kept.mp4`;

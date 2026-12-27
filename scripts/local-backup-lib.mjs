@@ -29,8 +29,10 @@ export async function pathExists(target) {
   try {
     await stat(target);
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    // Unreadable is not missing: a restore must not go ahead over it.
+    if (error.code === "ENOENT") return false;
+    throw error;
   }
 }
 

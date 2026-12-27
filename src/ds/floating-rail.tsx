@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import { createPortal } from "react-dom";
 
 /* The tool rail floats over the whole window: a grip at its top drags it, it remembers where it was
-   left, and only the viewport limits it. It is portalled out of the canvas so its side panel can
+   left, and only the viewport limits it. Until it was dragged it follows its place beside the work surface, so a bar
+   that appears above (brush options) pushes it down instead of lying under it. It is portalled out of the canvas so its side panel can
    never cover or clip it. */
 const RAIL_KEY = "cf-floating-rail-v2";
 /** True while `anchor` sits inside a hidden ancestor, such as a kept screen in the background. A part portalled out to
@@ -23,15 +24,12 @@ export function FloatingRail({ children }: { children: ReactNode }) {
   const hiddenHost = useInHiddenAncestor(anchor);
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<{ dx: number; dy: number } | null>(null);
-  const [pos, setPos] = useState<{ x: number; y: number } | null>(() => {
+  const [placed, setPos] = useState<{ x: number; y: number } | null>(() => {
     try { const saved = JSON.parse(localStorage.getItem(RAIL_KEY) ?? "null"); if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) return saved; } catch { /* no saved place */ }
     return null;
   });
-  useLayoutEffect(() => {
-    if (pos) return;
-    const rect = anchor.current?.getBoundingClientRect();
-    setPos(rect ? { x: rect.left + 16, y: rect.top + 16 } : { x: 16, y: 16 });
-  }, [pos]);
+  const [beside, setBeside] = useState<{ x: number; y: number } | null>(null);
+  const pos = placed ?? beside;
   const clamp = (x: number, y: number) => {
     const self = box.current?.getBoundingClientRect(), edge = 8;
     if (!self) return { x, y };
@@ -40,6 +38,16 @@ export function FloatingRail({ children }: { children: ReactNode }) {
       y: Math.min(Math.max(edge, y), Math.max(edge, window.innerHeight - self.height - edge)),
     };
   };
+  useLayoutEffect(() => {
+    const self = anchor.current;
+    if (placed || hiddenHost || !self) return;
+    const follow = () => { const rect = self.getBoundingClientRect(); setBeside(clamp(rect.left + 16, rect.top + 16)); };
+    follow();
+    if (!window.ResizeObserver) return;
+    const watch = new ResizeObserver(follow);
+    watch.observe(self.parentElement!);
+    return () => watch.disconnect();
+  }, [placed, hiddenHost, !!beside]);
   if (!pos || hiddenHost) return <span ref={anchor} className="ds-floatrail__anchor" aria-hidden />;
   return <>
     <span ref={anchor} className="ds-floatrail__anchor" aria-hidden />

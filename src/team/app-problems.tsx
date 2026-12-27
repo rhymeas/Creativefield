@@ -1,5 +1,6 @@
 /* The app-wide problems of the signed-in studio (rule 36): connection lost, signed out, a tool check that keeps failing,
    and the last action or read that failed, named and repeatable. */
+import {useSetupTimeline} from "./use-setup-running";
 import {useCallback,useEffect,useRef,useState,useSyncExternalStore} from "react";
 import {Button,Notice} from "../ds";
 import {useProblemCause} from "../ds/problem-bar";
@@ -61,14 +62,26 @@ export function useScreenReload(refresh:()=>void){
   return useCallback((reload:boolean)=>{refresh();if(reload)reloadScreens();},[refresh]);
 }
 
-export function AppProblems({call,offline,authorized,failure,check,onBack,onReconnect}:{
+/** A busy server answers late now and then: only a gap this long is worth a line. */
+const GAP_MS=20_000;
+
+export function AppProblems({call,offline,authorized,failure,check,onBack,onReconnect,gapMs=GAP_MS}:{
   call:Call;offline:boolean;authorized:boolean;failure:AppFailure|null;
   /** The tool check that keeps failing, if one does. */
   check?:FailedCheck;
   /** `reload`: a screen's card was hidden behind this outage. */
   onBack:(reload:boolean)=>void;onReconnect:()=>unknown;
+  gapMs?:number;
 }){
   const [still,setStill]=useState(false),[refused,setRefused]=useState("");
+  const [gone,setGone]=useState(()=>offline&&!gapMs);
+  useEffect(()=>{
+    if(!offline){setGone(false);return;}
+    const timer=setTimeout(()=>setGone(true),gapMs);
+    return()=>clearTimeout(timer);
+  },[offline,gapMs]);
+  /* While CreativeField sets itself up, its own progress is the one message. */
+  const setting=!!useSetupTimeline()?.active;
   const takeHidden=useProblemCause(offline?"server":authorized?undefined:"session");
   useRetryLoop(()=>call("/auth/me"),offline);
   const [returning,setReturning]=useState(false),wasOffline=useRef(false);
@@ -91,13 +104,13 @@ export function AppProblems({call,offline,authorized,failure,check,onBack,onReco
     try{await onReconnect();}catch(cause){setRefused((cause as Error).message||"No detail was reported.");}
   }
   return <>
-    {offline&&<Notice root tone="working" priority={100} title="CreativeField is not answering" actions={<Button variant="secondary" onClick={()=>void retryConnection()}>Try again</Button>}>
+    {gone&&offline&&!setting&&<Notice root tone="working" priority={100} title="CreativeField is not answering" actions={<Button variant="secondary" onClick={()=>void retryConnection()}>Try again</Button>}>
       {still?"Still no answer. Your drafts are kept, and it keeps trying by itself.":"Your drafts are kept. It reconnects by itself."}</Notice>}
     {!authorized&&!offline&&<Notice root priority={90} title="Sign in again" details={refused||undefined} actions={<Button variant="secondary" onClick={()=>void signInAgain()}>Sign in again</Button>}>
       {refused?"That did not work. Your words are kept; try again in a moment.":acceptsWork()?"Your words and pictures are kept.":"You signed out in another tab. Keep this one open until you are signed in again."}</Notice>}
-    {check&&!offline&&authorized&&<Notice tone="working" quiet={checkQuiet(check,long)} priority={45} consequence={!!failure?.load} title="Some tools could not be checked" details={check.raw} actions={<Button variant="secondary" onClick={check.retry}>Try again</Button>}>
+    {check&&!offline&&authorized&&!setting&&<Notice tone="working" quiet={checkQuiet(check,long)} priority={45} consequence={!!failure?.load} title="Some tools could not be checked" details={check.raw} actions={<Button variant="secondary" onClick={check.retry}>Try again</Button>}>
       They stay as they were, and CreativeField keeps checking.</Notice>}
-    {failure&&plain&&!plain.calm&&!offline&&authorized&&<Notice priority={50} title={failure.title} details={failure.raw}
+    {failure&&plain&&!plain.calm&&!offline&&authorized&&!setting&&<Notice priority={50} title={failure.title} details={failure.raw}
       actions={again&&<Button variant="secondary" onClick={()=>void again()}>Try again</Button>}>{plain.text}</Notice>}
   </>;
 }

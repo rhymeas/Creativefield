@@ -289,7 +289,12 @@ function scaleLines(action, pointed, refs) {
 // look is added to plain words; a shot sheet has its LOOK line and is not rewritten by a prompt helper. Returns the
 // PNG blob (opened when the workflow's still tone asks for it, as H3 Image's does) and the model's title.
 export async function picture(prompt, modelId, refs, w, h, t, say = () => {}, seed = null) {
-  const family = workflows.IMAGE[modelId === "h3refs" ? "h3" : modelId] || workflows.IMAGE.h3;
+  let key = modelId === "h3refs" ? "h3" : modelId;
+  // Nobody chose this model (its chip was never pressed): without its files, one that is installed draws the picture.
+  let chosen = null;
+  try { chosen = localStorage.getItem(STORE); } catch (_) {}
+  if (chosen !== key) key = (await workflows.installedModel(key, refs.length)) || key;
+  const family = workflows.IMAGE[key] || workflows.IMAGE.h3;
   const shown = refs.length >= family.least ? refs.slice(0, 4) : [];
   const title = family.title + (shown.length ? " with " + shown.length + (shown.length === 1 ? " reference" : " references") : "");
   const sheet = /\nLOOK: /.test(prompt);
@@ -555,7 +560,7 @@ export async function viewPictures(clip, quality, t) {
   t.renderAll();   // the render buttons show that the start picture is being drawn
   const refs = referencesOf(clip, t);
   const shown = pictured(refs, clip.action);
-  const model = "h3refs";
+  let model = "h3refs";
   const megapixels = quality === "final" ? 8 : 6;   // user 2026-11-27: the quality is nice without overwhelming the GPU, more resolution
   const sizes = {};
   for (const m of thingsOf(refs)) {
@@ -602,8 +607,8 @@ export async function viewPictures(clip, quality, t) {
   };
   try {
     // Without the picture model the shot renders from its words and references; the app offers Install where it can.
-    const stills = await workflows.load(workflows.IMAGE.h3.ids[0]).catch(() => null);
-    if (stills && (await workflows.missingModels(stills.template)).length) return false;
+    model = await workflows.installedModel("h3", shown.length);
+    if (!model) return false;
     t.toast("Drawing the " + what + " of " + clip.name + " from its references first...");
     const started = Date.now();
     let live = t.clipOf(clip.id) || clip;

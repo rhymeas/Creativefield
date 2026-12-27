@@ -3,10 +3,10 @@
 // (server/engine/first-setup.ts), shows its progress where the person is. Finished: the ComfyUI that received the
 // files is checked again, so the tool becomes ready without a reload.
 import {useContext, useEffect, useRef, useState} from "react";
-import {Button, ProblemContext, StatusText} from "../ds";
+import {ProblemContext, Progress, StatusText} from "../ds";
 import {workspacePath, type Call} from "./api";
 import {InstallNotice, type InstallJob} from "./InstallNotice";
-import {installStatus, press} from "./install-words";
+import {press, toolLine} from "./install-words";
 
 /** Subscribes to install updates over SSE, falling back only when EventSource errors or is unavailable. */
 export function subscribeInstallJob(
@@ -124,9 +124,6 @@ export const jobFor = (job: InstallJob | undefined, capabilityId: string, worker
   return found?.state === "done" ? undefined : found;
 };
 
-/** Another install has taken over since `entry` was stopped. */
-export const nextStarted = (all: InstallJob | undefined, entry: InstallJob) => entry !== all && (all?.state === "installing" || all?.state === "restarting");
-
 const found = (update: InstallJob | {state: "idle"} | undefined) => !update || update.state === "idle" ? undefined : update as InstallJob;
 
 /** Check again: the ComfyUI is read again, then the install says what is still open. */
@@ -173,26 +170,18 @@ function ShownAtTool({job}: {job: InstallJob}) {
   return null;
 }
 
-/** A download or waiting line; a waiting one can be removed. */
-export function InstallLine({line, onRemove}: {line: string; onRemove?: () => unknown}) {
-  const [failure, setFailure] = useState(""), [removing, setRemoving] = useState(false);
-  const remove = async () => { setRemoving(true); setFailure(await press(onRemove!)); setRemoving(false); };
-  return <>
-    <StatusText tone="active">{line}</StatusText>
-    {onRemove && <Button variant="ghost" disabled={removing} onClick={() => void remove()}>{removing ? "Removing…" : "Remove"}</Button>}
-    {failure && <StatusText tone="warn">{failure}</StatusText>}
-  </>;
+/** The tool's one download or waiting line. Cancel is in the Jobs menu. */
+export function InstallLine({line, progress}: {line: string; /** The measured share (0 to 1) of a running download: it gets the bar. */ progress?: number}) {
+  /* Progress writes the percentage itself. */
+  return progress === undefined ? <StatusText tone="active">{line}</StatusText> : <Progress label={line.replace(/ · \d+%$/, "")} value={Math.floor(progress * 100)}/>;
 }
 
-/** The footer line while the tool's files download, in plain words; undefined otherwise. */
-export function downloadLine(job: InstallJob | undefined) {
-  const status = installStatus(job);
-  return status && `Downloading what this tool needs · ${status.line}`;
-}
+/** The footer line while the tool's files download; undefined otherwise. */
+export const downloadLine = toolLine;
 
 /** A download that stopped or failed for one tool, as a problem with its way out; a running one is a job in the Jobs
     menu instead. `onLine` gets a plain line for the tool's own footer while the files download
-    ("Downloading what this tool needs · File 1 of 3 · 4.1 of 17.3 GB · about 3 min left"). */
+    ("Downloading · 12%"). */
 export function InstallProgress({call, workspaceId, capabilityId, workerId, onDone, onLine, onStopped, onJob}: {call: Call; workspaceId: string; capabilityId: string; /** The ComfyUI this screen installs into. */ workerId?: string; onDone: () => void; onLine?: (line?: string) => void; /** This tool's download needs the person: its own notice is shown. */ onStopped?: (stopped: boolean) => void; /** The one install job, whichever tool it is for. */ onJob?: (job?: InstallJob) => void}) {
   const {job, setJob, stop} = useInstallJob(call, workspaceId, true, onDone);
   const mine = jobFor(job, capabilityId, workerId);
@@ -208,5 +197,5 @@ export function InstallProgress({call, workspaceId, capabilityId, workerId, onDo
   if (!mine) return null;
   const retry = () => press(async () => setJob(await call<InstallJob>(workspacePath(workspaceId, "install"), "POST", {capabilityId: mine.capabilityId, workerId: mine.gone && workerId || mine.workerId}))).then(setFailure);
   const check = () => press(async () => { setJob(await checkAgain(call, workspaceId, mine.workerId)); onDone(); }).then(setFailure);
-  return <><ShownAtTool job={mine}/><InstallNotice inline call={call} workspaceId={workspaceId} job={mine} failure={failure} nextStarted={nextStarted(job, mine)} onStop={stop} onRetry={retry} onCheck={check}/></>;
+  return <><ShownAtTool job={mine}/><InstallNotice inline call={call} workspaceId={workspaceId} job={mine} failure={failure} onStop={stop} onRetry={retry} onCheck={check}/></>;
 }

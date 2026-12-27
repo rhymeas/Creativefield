@@ -20,3 +20,16 @@ export function bytesPerSecond(samples: RateSample[]): number | undefined {
   const seconds = (last.at - first.at) / 1000, bytes = last.bytes - first.bytes;
   return seconds >= 2 && bytes > 0 ? bytes / seconds : undefined;
 }
+
+/** A time left is only worth saying from a speed that has held this long. */
+export const STEADY_MS = 30_000;
+
+/** The measured speed, but only after it has been there without a gap for STEADY_MS. */
+export function steadyRate() {
+  let since: number | undefined;
+  return (samples: RateSample[], at: number): number | undefined => {
+    const rate = bytesPerSecond(samples);
+    since = rate === undefined ? undefined : since ?? at;
+    return since !== undefined && at - since >= STEADY_MS ? rate : undefined;
+  };
+}

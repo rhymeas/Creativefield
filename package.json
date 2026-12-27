@@ -1,6 +1,6 @@
 {
   "name": "creativefield",
-  "version": "0.6.0-rc.1",
+  "version": "0.6.0-rc.3",
   "private": true,
   "license": "GPL-3.0-only",
   "type": "module",
@@ -177,6 +177,10 @@
         {
           "from": "release/windows-runtime",
           "to": "app/node_modules/@embedded-postgres/windows-x64/native/bin"
+        },
+        {
+          "from": "release/media-tools",
+          "to": "app/media-tools"
         }
       ]
     },
@@ -202,7 +206,13 @@
       ],
       "category": "public.app-category.graphics-design",
       "icon": "build/icon.png",
-      "hardenedRuntime": true
+      "hardenedRuntime": true,
+      "extraResources": [
+        {
+          "from": "release/media-tools",
+          "to": "app/media-tools"
+        }
+      ]
     },
     "dmg": {
       "artifactName": "CreativeField-${version}-${arch}.${ext}"

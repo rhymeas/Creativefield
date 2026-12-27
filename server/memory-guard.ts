@@ -72,7 +72,7 @@ export async function freeRamShare(call: Call, kind: WorkerKind = "local"): Prom
   const ram = await freeRam(call, kind);
   return ram && ram.free / ram.total;
 }
-async function freeRam(call: Call, kind: WorkerKind): Promise<{total: number; free: number} | null> {
+export async function freeRam(call: Call, kind: WorkerKind): Promise<{total: number; free: number} | null> {
   if (kind === "cloud") return null;
   const res = await call("/system_stats");
   if (!res.ok) return null;

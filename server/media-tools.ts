@@ -1,10 +1,31 @@
 import {execFile} from "node:child_process";
+import {existsSync} from "node:fs";
+import path from "node:path";
 import {promisify} from "node:util";
 import {finishingReadiness} from "./finishing-readiness";
+import {mediaToolsDir} from "./paths";
 
 const execute=promisify(execFile);
 export async function maskedEditReadiness(){
   return finishingReadiness();
+}
+/** The one place that finds ffmpeg and ffprobe: the person's FFMPEG_PATH / FFPROBE_PATH, else the pair shipped with
+ *  the app, else the PATH (the variable stays unset). Every call site reads the two variables. The shipped folder also
+ *  goes to the end of PATH for child processes that call the tools by name. */
+export function useMediaTools(env:NodeJS.ProcessEnv=process.env,folder=mediaToolsDir()):void{
+  for(const [key,name] of [["FFMPEG_PATH","ffmpeg"],["FFPROBE_PATH","ffprobe"]]){
+    if(env[key]?.trim())continue;
+    const shipped=path.join(folder,process.platform==="win32"?`${name}.exe`:name);
+    if(existsSync(shipped))env[key]=shipped;else delete env[key];
+  }
+  if(!existsSync(folder))return;
+  const key=Object.keys(env).find(name=>name.toUpperCase()==="PATH")??"PATH";
+  if(!env[key]?.split(path.delimiter).includes(folder))env[key]=[env[key],folder].filter(Boolean).join(path.delimiter);
+}
+/** At server start: set the paths once and say in the log when a tool does not answer. */
+export function startMediaTools():void{
+  useMediaTools();
+  void finishingReadiness().then(tools=>{if(tools.state!=="ready")console.warn(`[media] ${tools.instructions}`);}).catch(()=>{});
 }
 export type MediaToolchain={ffmpegVersion?:string;ffprobeVersion?:string;libx264:boolean};
 function versionLine(output:string,tool:string):string|undefined{

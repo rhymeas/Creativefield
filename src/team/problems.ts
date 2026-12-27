@@ -1,3 +1,4 @@
+import {ownEngine, SETUP_FAILED, setupRunning} from "./setup-running";
 import { causeOf } from "../ds/problems";
 import type { Readiness, Requirement } from "../capabilities/types";
 import type { Worker } from "./api";
@@ -29,7 +30,7 @@ export type ProblemContext = { address?: string; settings?: string };
 const FIX_LABELS: Record<FixKind, string> = {
   install: "Install",
   "start-comfy": "Start ComfyUI",
-  "connect-comfy": "Connect ComfyUI",
+  "connect-comfy": "Set up CreativeField",
   "cloud-sign-in": "Sign in with your Comfy key",
   "check-again": "Check again",
   "open-settings": "Open worker settings",
@@ -246,7 +247,7 @@ function needsText(missing: Requirement[]): string {
 }
 
 /** Why this tool cannot run on the chosen worker, and the one action that gets it running. */
-export type BlockerCause = "starting" | "offline" | "no-worker" | "missing-files" | "credentials" | "incompatible";
+export type BlockerCause = "setup" | "starting" | "offline" | "no-worker" | "missing-files" | "credentials" | "incompatible";
 export type WorkerBlocker = PlainProblem & { cause: BlockerCause };
 
 export function workerBlocker(input: {
@@ -265,13 +266,17 @@ export function workerBlocker(input: {
   install?: { bytes: number; files: number; /** Files without a public download. */ manual?: number };
 }): WorkerBlocker | null {
   const { worker, workers, readiness, offlineWorker, starting, settings = "Settings", canRunLocal, guest, install } = input;
+  const setup = setupRunning();
+  if (setup && !guest && readiness?.state !== "ready") return { cause: "setup", title: setup === SETUP_FAILED ? "Setup did not finish" : "CreativeField is being set up", text: setup, fix: fixFor("start-comfy") };
   if (starting) return { cause: "starting", title: "ComfyUI is starting", text: "This model runs as soon as ComfyUI answers.", fix: fixFor("start-comfy") };
   if (offlineWorker) return offlineBlocker(offlineWorker);
   if (!workers.length && guest) {
     return { cause: "no-worker", title: "Sign in with your Comfy key", text: "On this website, renders run on your own Comfy account, the free plan included. Sign in with your Comfy API key to start, or get the free app and render on your own computer.", fix: fixFor("cloud-sign-in") };
   }
+  /* Our own engine is set up: its person is never sent to add an address. */
+  if (!workers.length && ownEngine()) return { cause: "setup", title: "CreativeField is not running", text: "CreativeField's engine is not running yet.", fix: fixFor("start-comfy") };
   if (!workers.length) {
-    return { cause: "no-worker", title: "Not connected to ComfyUI", text: `CreativeField isn't connected to ComfyUI yet. Add its address in ${settings} and check it.`, fix: fixFor("connect-comfy") };
+    return { cause: "no-worker", title: "Not connected to ComfyUI", text: "Set up CreativeField once, then it makes pictures and videos on this computer.", fix: fixFor("connect-comfy") };
   }
   const state = readiness?.state;
   if (!readiness || state === "ready") return null;

@@ -8,9 +8,9 @@ import {workspacePath, type Call, type Worker, type Workspace} from "./api";
 import {roomFor, sizeText, staysLine, type Drive} from "./computer-line";
 import {DriveChoice} from "./DriveChoice";
 import {InstallNotice, type InstallJob} from "./InstallNotice";
-import {checkAgain, downloadLine, InstallLine, InstallProgress, jobFor, nextStarted, removeWaiting, useInstallJob} from "./InstallProgress";
+import {checkAgain, downloadLine, InstallLine, InstallProgress, jobFor, useInstallJob} from "./InstallProgress";
 import {ModelTermsLine} from "./ModelTerms";
-import {diskShort, press, waitingEntry, waitingLine} from "./install-words";
+import {diskShort, installStatus, press, waitingLine} from "./install-words";
 import {plainProblem} from "./problems";
 import {gapText, installTarget, missingFiles, toolName} from "./tool-gap";
 import {useInstallOffer} from "./useInstallOffer";
@@ -61,13 +61,13 @@ export function useToolInstall({call, workspace, workers, canInstall}: {call: Ca
       const tool = problem?.install;
       if (!problem || !tool || !worker) return null;
       const downloading = downloadLine(jobFor(job, tool.id, worker.id)), waits = waitingLine(job, tool.id);
-      if (!downloading && waits) return {tone: "info" as const, text: failure || waits, action: {label: "Remove", onClick: () => void press(async () => setJob(await removeWaiting(call, workspace.id, {capabilityId: tool.id, workerId: waitingEntry(job, tool.id, worker.id)?.workerId ?? worker.id}))).then(setFailure)}};
+      if (!downloading && waits) return {tone: "info" as const, text: waits};
       const line = downloading;
       return line ? {tone: "info" as const, text: line} : {tone: "error" as const, text: problem.text, action: {label: "Install", onClick: () => setAsked(tool)}};
     },
     dialog: <>
       {asked && worker && <ToolInstallDialog tool={asked} worker={worker} call={call} workspaceId={workspace.id} onClose={() => setAsked(undefined)} onStarted={next => { setJob(next); setStarted(asked); setAsked(undefined); }}/>}
-      {mine && <InstallNotice job={mine} call={call} workspaceId={workspace.id} failure={failure} nextStarted={nextStarted(job, mine)} onRetry={retry} onCheck={check}/>}
+      {mine && <InstallNotice job={mine} call={call} workspaceId={workspace.id} failure={failure} onRetry={retry} onCheck={check}/>}
     </>,
   };
 }
@@ -88,7 +88,7 @@ export function ToolInstallSlot({call, workspace, tool, what, readiness, workers
   useEffect(() => { onLine(text); }, [text]);
   return <>
     <InstallProgress key={round} call={call} workspaceId={workspace.id} capabilityId={tool.id} workerId={worker?.id} onDone={onDone} onLine={setLine} onStopped={setStopped} onJob={setJob}/>
-    {shown && <InstallLine line={shown} onRemove={!line && coming.waiting && worker ? async () => setJob(await removeWaiting(call, workspace.id, {capabilityId: tool.id, workerId: coming.waitingOn ?? worker.id})) : undefined}/>}
+    {shown && <InstallLine line={shown} progress={line ? installStatus(jobFor(job, tool.id, worker?.id))?.progress : undefined}/>}
     {missing && <Notice inline tone="info" title={`${what ? `The ${what}` : toolName(tool)} is not on this computer yet`} actions={<><Button variant="secondary" onClick={() => setAsked(true)}>Install</Button>{onDismiss && <Button variant="ghost" onClick={onDismiss}>Not now</Button>}</>}>It downloads once. After that it runs here, as often as you like.</Notice>}
     {asked && worker && <ToolInstallDialog tool={tool} what={what} worker={worker} call={call} workspaceId={workspace.id} onClose={() => setAsked(false)} onStarted={() => { setAsked(false); setRound(value => value + 1); }}/>}
   </>;

@@ -3,8 +3,8 @@
 import {useEffect, useRef, useState} from "react";
 import type {ModelTerms} from "../capabilities/model-terms";
 import {workspacePath, type Call} from "./api";
-import {afterCurrent, WAITING_WORDS, waitingEntry, waitingLine} from "./install-words";
-import type {InstallJob} from "./InstallNotice";
+import {WAITING_WORDS, waitingEntry, waitingLine} from "./install-words";
+import type {InstallJob} from "./install-job";
 import {downloadLine} from "./InstallProgress";
 
 export type InstallPlanView = {bytes: number; files: number; manual: string[]; terms?: ModelTerms[];
@@ -12,7 +12,7 @@ export type InstallPlanView = {bytes: number; files: number; manual: string[]; t
   coming?: {files: number; bytes: number; now: boolean}};
 
 /** `line`: a download covers this tool, so it shows that and no Install. `offer`: what Install would still fetch. */
-export function installOffer(plan: InstallPlanView | undefined, job: InstallJob | undefined, capabilityId: string, workerId?: string): {line?: string; /** The line is this tool's own waiting install, which can be removed. */ waiting?: boolean; /** The ComfyUI that waiting install is for. */ waitingOn?: string; offer?: {bytes: number; files: number; manual: number}} {
+export function installOffer(plan: InstallPlanView | undefined, job: InstallJob | undefined, capabilityId: string, workerId?: string): {line?: string; /** The line is this tool's own waiting install. */ waiting?: boolean; /** The ComfyUI that waiting install is for. */ waitingOn?: string; offer?: {bytes: number; files: number; manual: number}} {
   const own = job?.capabilityId === capabilityId ? downloadLine(job) : undefined;
   if (own) return {line: own};
   const waits = waitingLine(job, capabilityId);
@@ -20,8 +20,8 @@ export function installOffer(plan: InstallPlanView | undefined, job: InstallJob 
   if (!plan?.files) return {};
   const coming = plan.coming ?? {files: 0, bytes: 0, now: false};
   if (coming.files >= plan.files && !plan.manual.length) {
-    if (coming.now) return {line: downloadLine(job) ?? "Downloading what this tool needs"};
-    return {line: afterCurrent(WAITING_WORDS, job)};
+    if (coming.now) return {line: downloadLine(job) ?? "Downloading"};
+    return {line: WAITING_WORDS};
   }
   return {offer: {bytes: plan.bytes - coming.bytes, files: plan.files - coming.files, manual: plan.manual.length}};
 }

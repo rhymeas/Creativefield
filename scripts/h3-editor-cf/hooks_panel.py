@@ -183,6 +183,11 @@ HOOKS = [
      'cfStudioControls();\n',
      'cfStudioControls();\n'
      'cfCut4k.bind(cfTools, { openExporter, runExport });  // CreativeField: Export in 4K (upscale every 2K final, then export as rendered)\n'),
+    # A shot with no take yet has one main button, the draft: the slate above says "Press Render draft" (2026-12-27).
+    ("editor/editor.js", "draft is the main button first",
+     '    for (const [quality, label, style] of [["draft", "Render draft", "quiet"], ["final", "Render final", "primary"]]) {\n',
+     '    const cfMain = clip.takes.length ? "final" : "draft";  // CreativeField: before a draft, the draft is the main button\n'
+     '    for (const [quality, label, style] of [["draft", "Render draft", cfMain === "draft" ? "primary" : "quiet"], ["final", "Render final", cfMain === "final" ? "primary" : "quiet"]]) {\n'),
     ("editor/editor.js", "cut 4K dialog sync",
      '  if ($("cfOpenFolder")) $("cfOpenFolder").hidden = true;\n'
      '  $("exporterLink").hidden = true;\n',

@@ -16,6 +16,8 @@ import { countOptions, frameControls } from "../capabilities/frame-controls";
 import type { CapabilityManifestV2, Control, Readiness } from "../capabilities/types";
 import { UploadSlot, Block, Canvas, ConfirmDialog, GenerateButton, HintButton, Meta, ModelCard, Panel, PanelSection, ParamButton, Params, PromptField, Button, ContactSheet, Dialog, Flashlight, IconButton, InfoButton, MediaViewer, MediaViewerInfo, ResultGrid, ResultTile, CameraAngleSheet, useToast, Row, SectionHeader, StatusText, TextField, Thumb, ThumbGrid, Toolbar, type ContactSheetItem, CompareWipe, LinkButton, ModelMark } from "../ds";
 import {adjacentItem} from "../ds/MediaSequence";
+import {useSetupLine} from "../team/use-setup-running";
+import {showSetup} from "../team/setup-running";
 import {AngleBatchPanel} from "./AngleBatchPanel";
 import {IdentityPhotoset} from "./IdentityPhotoset";
 import {useRunInputs} from "./use-run-inputs";
@@ -61,8 +63,12 @@ export type ImageStudioProps = {
   workerName?: string;
   /** A running download of this tool's files (InstallProgress): its notice, and a line for the Generate footer. */
   install?: (onLine: (line?: string) => void) => ReactNode;
+  /** No ComfyUI is connected: this next step stands where Generate and its hint stand. */
+  setupStep?: ReactNode;
   onDraftChange: (draft: ImageDraft) => void;
   onGenerate: (draft: ImageDraft) => void;
+  /** An angle batch started with these words in the box. */
+  onPromptSent?: (box: string) => void;
   onCancel?: (run: Run) => Promise<void>;
   canCancelRun?: (run: Run) => boolean;
   onRetake?: (run: Run) => void;
@@ -152,7 +158,7 @@ function ControlField({
         placeholder={control.id === "prompt" ? "Describe the image to create" : `Enter ${control.label.toLowerCase()}`}
         value={typeof value === "string" ? value : ""}
         onChange={onChange}
-        tools={control.id === "prompt" && expand ? <PromptEnhanceTools busy={expand.busy} run={expand.run} disabled={disabled}/> : undefined}
+        tools={control.id === "prompt" && expand ? <PromptEnhanceTools text={String(value??"")} busy={expand.busy} run={expand.run} disabled={disabled}/> : undefined}
       />
     );
   }
@@ -205,8 +211,10 @@ export function ImageStudio({
   busy: externalBusy = false,
   workerName,
   install,
+  setupStep,
   onDraftChange,
   onGenerate,
+  onPromptSent,
   onCancel,
   canCancelRun,
   onRetake,
@@ -291,6 +299,7 @@ export function ImageStudio({
   function mentionImage(index:number){const area=promptArea.current,prompt=String(draft.controls.prompt??""),inserted=insertReferenceMention(prompt,area?.selectionStart??prompt.length,area?.selectionEnd??prompt.length,`@${index+1}`);onDraftChange({...draft,controls:{...draft.controls,prompt:inserted.value}});requestAnimationFrame(()=>{promptArea.current?.focus();promptArea.current?.setSelectionRange(inserted.caret,inserted.caret);});}
   const imageAssets = assets.filter((asset) => asset.media_type === "image");
   const issues = imageDraftIssues(manifest, draft);
+  const setup = useSetupLine();
   const status = imageGenerateStatus(readiness, issues, busy);
   const assetsById = new Map(assets.map((asset) => [asset.id, asset]));
   const listedImageRuns = runs.filter((run) => sharedCreate ? createModelIds.includes(run.capability_id) : run.capability_id === manifest.id);
@@ -400,7 +409,8 @@ export function ImageStudio({
   const actionEnabled=angleBatchMode?!!angleAction?.enabled:status.enabled;
   const actionBusy=busy||activeImageGeneration||(angleBatchMode&&!!angleAction?.busy);
   /* While this tool's files download, the footer says so in plain words instead of naming missing files. */
-  const actionHint=installLine&&!actionEnabled?installLine:angleBatchMode?(!actionEnabled&&readiness.state!=="ready"?readiness.reasons[0]??"Choose a ready worker.":angleAction?.hint??"Choose a source image and select angles."):status.text;
+  /* While CreativeField sets itself up, that is the reason, not a missing worker. */
+  const actionHint=setup&&readiness.state!=="ready"?setup:installLine&&!actionEnabled?installLine:angleBatchMode?(!actionEnabled&&readiness.state!=="ready"?readiness.reasons[0]??"Choose a ready worker.":angleAction?.hint??"Choose a source image and select angles."):status.text;
   const lightTemperatures = [
     { id: "auto", label: "From prompt" },
     { id: "candle", label: "Candle" },
@@ -466,11 +476,13 @@ export function ImageStudio({
                 {cancelError&&latest&&<ProblemCard title="The run was not cancelled" text={plainProblem(cancelError).text} details={cancelError} action={{label:"Try again",onClick:()=>cancelRun(latest)}} onDismiss={()=>setCancelError("")}/>}
                 {latest&&showsFailure(latest)&&<ProblemCard title={failedTitle("image")} text={notRemoved===latest.id?"It was not removed. Press X to try again.":plainProblem(retry.blocked??retry.said??latest.error??"").text} details={latest.error?shortPaths(latest.error):undefined} action={retry.action&&{...retry.action,busy}} onDismiss={canCancelRun?.(latest)===false||!batchContext?undefined:()=>void removeRun(latest)} dismissLabel="Remove"/>}{retry.dialog}
                 {install?.(setInstallLine)}
-                <HintButton id={hintId}>
+                {/* A download says its one line above; no info icon and no grey button beside it. */}
+                {setupStep??<>
+                {!(installLine&&!actionEnabled&&!setup)&&<HintButton id={hintId}>
                   <StatusText tone={actionEnabled ? "ok" : installLine ? "active" : readiness.state === "ready" ? "idle" : "warn"}>{actionHint}</StatusText>
                   <Meta parts={["Ctrl+Enter to generate", manifest.version]} />
-                </HintButton>
-                <GenerateButton
+                </HintButton>}
+                {setup&&readiness.state!=="ready"?<GenerateButton label="See setup progress" onClick={showSetup}/>:installLine&&!actionEnabled?null:<GenerateButton
                   busy={actionBusy}
                   disabled={actionBusy}
                   aria-disabled={!actionBusy && !actionEnabled}
@@ -478,7 +490,8 @@ export function ImageStudio({
                   disabledReason={!actionBusy && !actionEnabled ? actionHint : undefined}
                   label={actionBusy?"Generating…":angleBatchMode?angleAction?.label??"Generate angles":"Generate image"}
                   onClick={generate}
-                />
+                />}
+                </>}
               </>
             }
           >
@@ -525,7 +538,7 @@ export function ImageStudio({
               {!sharedCreate&&controls.filter(control=>control.id==="prompt").map(control=><ControlField key={control.id} control={control} textareaRef={promptArea} disabled={busy} value={draft.controls[control.id]} onChange={value=>changeControl(control.id,value)} expand={control.id==="prompt"?{busy:promptEnhancer.busy,run:promptEnhancer.run}:undefined}/>)}
               {anglesRoute&&<PanelSection label="Angles">
                 {angleBatchMode
-                  ? <AngleBatchPanel manifest={manifest} draft={draft} workspace={workspace} project={project} {...batchContext!} runs={listedImageRuns} disabled={externalBusy||readiness.state!=="ready"} onBusy={setBatchBusy} onChanged={batchContext.onChanged} onAction={setAngleAction} onKnownRuns={setAngleKnownRuns} onSubmittingCount={setAngleSubmittingCount}/>
+                  ? <AngleBatchPanel manifest={manifest} draft={draft} workspace={workspace} project={project} {...batchContext!} runs={listedImageRuns} disabled={externalBusy||readiness.state!=="ready"} onBusy={setBatchBusy} onChanged={batchContext.onChanged} onSent={onPromptSent} onAction={setAngleAction} onKnownRuns={setAngleKnownRuns} onSubmittingCount={setAngleSubmittingCount}/>
                   : <CameraAngleSheet compact source={{src:lightSource?assetUrl(workspace.id,lightSource.id):undefined}} items={manifest.presets.map(preset=>({id:preset.id,label:preset.title}))} selected={draft.presetId?[draft.presetId]:[]} multiple={false} disabled={busy} onChange={ids=>onDraftChange({...draft,presetId:ids[0]})}/>
                 }
               </PanelSection>}

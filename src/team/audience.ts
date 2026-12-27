@@ -40,7 +40,7 @@ export function comfyStep(audience: Audience, connected: boolean): { title: stri
   if (audience === "solo") {
     return connected
       ? { title: "2. ComfyUI connected", text: "ComfyUI answered from this computer; its models and nodes are in Models." }
-      : { title: "2. Connect ComfyUI", text: "Add ComfyUI's address and check it; its models and nodes then appear in Models." };
+      : { title: "2. Set up CreativeField", text: "Set up CreativeField once, then it makes pictures and videos on this computer." };
   }
   return connected
     ? { title: "2. Local worker connected", text: "A ComfyUI worker is connected and answering; its models and nodes are in Models." }

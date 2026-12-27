@@ -197,3 +197,5 @@ The part grid's word search helper (`scripts/part-grid/concepts.py`, program `sa
 
 Optional final decoder by wertz6969, Apache-2.0. [Pinned source and weights](https://huggingface.co/wertz6969/MOSSFET/tree/30755bde023fbbbe19dc7dd960628d15643a2df5).
 CreativeField adapts the loader. Weights are installed separately for ideogram46-slim, ideogram46-slim-edit, fibo2-t2i, fibo2-edit, moss-kromoss-create, moss-kromoss-edit.
+
+Desktop installers also ship FFmpeg 9.0.2 (`ffmpeg`, `ffprobe`; GPL-3.0): Gyan Doshi essentials build on Windows x64, Martin Riedl static build on macOS arm64. Versions, library sources and build scripts are in `NOTICE.md`, checksums in `scripts/desktop-media-tools.mjs`.

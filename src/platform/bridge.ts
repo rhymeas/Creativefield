@@ -37,6 +37,8 @@ export type DesktopApi = {
   appInfo(): Promise<AppInfo>;
   pickFolder(options?: {title?: string; startAt?: string}): Promise<string | null>;
   showInFolder(path: string): Promise<void>;
+  /** Something that goes on while the app is open (setup, downloads): closing the window then asks first. */
+  busy?(what: "setup" | "download", on: boolean): Promise<void>;
   window?: WindowApi;
   update: {
     state(): Promise<UpdateState>;

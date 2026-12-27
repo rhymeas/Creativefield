@@ -8,6 +8,7 @@ import {plainProblem} from "../problems";
 import {failedTitle,useRetry,type RetryConsent} from "../run-failures";
 import {blockModel,blockTask,type BlockProblem} from "./blocks";
 import {gapFix} from "./gap-fix";
+import {setupRunning,showSetup} from "../setup-running";
 import {resultKind} from "./starting";
 import type {BlockItem,MediaItem} from "./board";
 
@@ -46,6 +47,7 @@ export function blockAlert({block,inputs,model,catalogue,workers,runs,sendError,
     fix={label:gap.kind==="start"?(busy?"Starting…":"Start ComfyUI"):(busy?"Checking…":"Check again"),busy,onClick:()=>(gap.kind==="start"?starter.start:starter.check)(gap.worker.id)};
     note=starter.failed?plainProblem(starter.failed).text:"";
   }else if(gap?.kind==="connect")fix={label:"Open Models",onClick:onModels};
+  else if(gap?.kind==="setup")fix={label:"See setup progress",onClick:showSetup};
   else if(gap?.kind==="install"){
     const said=install.message(problem);
     if(said?.action?.label==="Install")fix={label:"Install",onClick:said.action.onClick};
@@ -67,9 +69,9 @@ export function blockAlert({block,inputs,model,catalogue,workers,runs,sendError,
   /* A press that stopped part way, read after a reload: the requests that were not sent went with the page. */
   if(block.notSent&&!sendError)return {fix,state:"needs",card:<ProblemCard tone="needs" text={`${block.notSent} of the last press ${block.notSent===1?"was":"were"} not sent. Generate starts a full new set.`} onDismiss={()=>onRemove([])} dismissLabel="Remove"/>};
   if(working)return {state:"needs",card:<ProblemCard tone="working" text={working}/>};
-  if(gap&&problem)return {fix,state:"needs",card:<ProblemCard tone="needs" text={note||(gap.kind==="start"?"ComfyUI is not running. Start it, then generate.":gap.kind==="check"?"ComfyUI is not answering. Start it on that computer, then check again."
+  if(gap&&problem)return {fix,state:"needs",card:<ProblemCard tone={gap.kind==="setup"?"working":"needs"} text={note||(gap.kind==="start"?"ComfyUI is not running. Start it, then generate.":gap.kind==="check"?"ComfyUI is not answering. Start it on that computer, then check again."
     :gap.kind==="ask"?"ComfyUI is not running. Ask an admin to start it."
-    :gap.kind==="connect"?"No ComfyUI is connected yet.":problem.text)} action={waiting}/>};
+    :gap.kind==="connect"?"No ComfyUI is connected yet.":gap.kind==="setup"?setupRunning()??problem.text:problem.text)} action={waiting}/>};
   return null;
 }
 

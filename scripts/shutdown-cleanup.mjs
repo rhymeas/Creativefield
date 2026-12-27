@@ -7,6 +7,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { hiddenControl } from "./postgres-lifecycle.mjs";
+import { pgBinaries, plainData } from "./plain-path.mjs";
+import { afterOwnStart } from "./start-owner.mjs";
 
 const execFileAsync = promisify(execFile);
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
@@ -102,7 +104,7 @@ export async function runShutdownCleanup(options = {}, deps = {}) {
   const wait = deps.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   const read = deps.readFile ?? readFile;
   const canonical = deps.realpath ?? realpath;
-  const binaries = deps.binaries ?? (() => import(`@embedded-postgres/${platform === "win32" ? "windows" : platform}-${process.arch}`));
+  const binaries = deps.binaries ?? (() => pgBinaries(homeDir));
   const execPgCtl = deps.execPgCtl ?? defaultRunPgCtl;
   const log = deps.log ?? console.log;
 
@@ -170,7 +172,7 @@ export async function runShutdownCleanup(options = {}, deps = {}) {
       const key = (value) => (platform === "win32" ? value.toLowerCase() : value);
       if (Number.isInteger(pid) && pid > 0 && key(dir) === key(expectedDir) && (!options.pgPort || pidPort === Number(options.pgPort))) {
         const { pg_ctl } = await binaries();
-        await execPgCtl(pg_ctl, ["-D", expectedDir, "-m", "fast", "-w", "-t", "30", "stop"]).catch(async () => {
+        await execPgCtl(pg_ctl, ["-D", deps.binaries ? expectedDir : plainData(pgDir), "-m", "fast", "-w", "-t", "30", "stop"]).catch(async () => {
           try { await read(pidFile, "utf8"); } catch (error) { if (error?.code === "ENOENT") return; }
         });
         postgresStopped = true;
@@ -191,18 +193,15 @@ function parseArgs(argv) {
     else if (flag === "--pg-dir") out.pgDir = argv[++i];
     else if (flag === "--pg-port") out.pgPort = Number(argv[++i]);
     else if (flag === "--server-pid") out.serverPid = Number(argv[++i]);
-    else if (flag === "--watch-pid") out.watchPid = Number(argv[++i]);
+    else if (flag === "--token") out.token = argv[++i];
   }
   return out;
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const options = parseArgs(process.argv.slice(2));
-  // Watchdog mode (desktop shell): wait until the starter is gone, then clean up whatever it left behind.
-  // A clean stop leaves nothing, so this then finds no database to stop.
-  if (Number.isInteger(options.watchPid) && options.watchPid > 0) {
-    while (defaultAlive(options.watchPid)) await new Promise((resolve) => setTimeout(resolve, 2000));
-    await new Promise((resolve) => setTimeout(resolve, 3000));
-  }
-  await runShutdownCleanup(options).catch(() => process.exit(1));
+  // Waits for its own start to end, then cleans up what that start left behind (a clean stop leaves nothing).
+  // A newer start on this folder owns everything in it: then this helper ends without touching anything.
+  const home = path.resolve(options.homeDir ?? (process.env.COMFYFIELD_HOME?.trim() || ".comfyfield"));
+  await afterOwnStart(home, options.token, () => runShutdownCleanup(options)).catch(() => process.exit(1));
 }
