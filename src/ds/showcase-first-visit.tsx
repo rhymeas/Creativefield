@@ -5,6 +5,7 @@ import {SiteBand,SiteCard,SiteCards,SiteHistory,SiteFooter,SiteHero,SiteNav,Site
 import {SiteArticle} from "./SiteArticle";
 import {SiteEntries,SiteEntry,SiteTopic,SiteTopics} from "./SiteBlog";
 import {WelcomeDialogDemo} from "./showcase-dialog-demos";
+import {RunHere} from "../team/RunHere";
 
 /* What a newcomer sees first, for the #ds showcase: the welcome dialog inside the studio and the landing page
    parts (#home). In its own file so Showcase.tsx does not grow past its size. */
@@ -21,7 +22,11 @@ export function FirstVisitDemos({Section}: {Section: SectionFrame}) {
       </Toolbar>
     </Section>
     <Section title="Opening the studio"><EntryLoading/></Section>
-    <Section title="Welcome dialog (first visit)"><WelcomeDialogDemo/></Section>
+    <Section title="Welcome dialog (first visit, the app on a computer)"><WelcomeDialogDemo/></Section>
+    <Section title="Website with nothing connected (rule 26): RunHere stands where Create would">
+      <RunHere/>
+      <RunHere connection="pc"/>
+    </Section>
     <Section title="Landing page parts (#home, rule 78)"><SiteDemo/></Section>
     <Section title="Journal article (#home/journal, rule 79)"><ArticleDemo/></Section>
   </>;

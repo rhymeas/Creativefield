@@ -10,6 +10,7 @@ import {isMaskedEdit} from "./masked-state";
 import {resolveOpenJutsu} from "./openjutsu-navigation";
 import {LANDING_HASH,rootViewFromHash,routeState,sectionFromHash,type RouteState} from "./route-state";
 import {changeChoiceFromHash,startTasks} from "./start-tasks";
+import {tasksWithoutConnection} from "./start-without-connection";
 import {imageTo3DWorkflows,NATIVE_THREE_D_TOOLS,threeDTool,type ThreeDTool} from "./three-d/tools";
 import {videoModeFromHash} from "./video-edit/state";
 import {isMotionTransfer,type ChangeChoice} from "./transform-video-state";
@@ -19,6 +20,10 @@ export type RunTarget="local"|"cloud"|"router"|"chatgpt";
 export type ImageTab="create"|"angles"|"relight"|"edit"|"upscale"|"cutout";
 export type ImageEditEntry="annotate"|"modify"|"relight";
 type Readiness="checking"|"ready"|"unavailable";
+/** The website has no graphics card: what the visitor can still connect before a main action works.
+ *  "checking": the Comfy account has not answered yet, so neither the choice nor the main action shows.
+ *  "pc-or-comfy": nothing is connected. "pc": only the app can do it (cloud films do not start yet,). */
+export type Connection="checking"|"pc-or-comfy"|"pc";
 type RouterAvailability=(feature:CloudFeature)=>boolean;
 export type VideoMenuId="openjutsu"|"create"|"trim"|"edit"|"talk"|"storyboard"|"transform"|"motion"|"enhance";
 
@@ -86,7 +91,7 @@ export type NavigationInput={
   hostedAccount?:boolean;
   access?:"ready"|"offline"|"reconnect";
   runTarget:RunTarget;
-  cloud:{worker:boolean;connected?:boolean;canSubmit?:boolean;consent?:boolean};
+  cloud:{worker:boolean;connected?:boolean;canSubmit?:boolean;consent?:boolean;/** Website: the account has not answered yet. */pending?:boolean};
   catalogue:CapabilityManifestV2[]|null;
   ready:ReadonlySet<string>;
   localReady?:ReadonlySet<string>;
@@ -360,6 +365,9 @@ function resolveMenu(input:NavigationInput,models:Models,router:RouterAvailabili
     .map(task=>hosted&&task.id==="sharpen"
       ? cloudJobs?{...task,href:"#video/create",workflow:upscale?.id}:{...task,href:"#video/transform/upscale",workflow:undefined}
       : task);
+  const connection:Connection|undefined=input.audience!=="guest"?undefined:input.cloud.pending?"checking":"pc-or-comfy";
+  /* Home leads with the choice while nothing is connected, and lists only what works without it. */
+  const homeTools=connection==="pc-or-comfy"?tasksWithoutConnection(tools):tools;
   const jobs=signedIn||!hosted&&!!(input.hasWorkers||input.cloud.connected);
   /* History: every run, in the account menu; the top bar shows Jobs only while one runs or waits (user 2026-12-07). */
   const history=jobs?["history"] as const:[];
@@ -396,7 +404,8 @@ function resolveMenu(input:NavigationInput,models:Models,router:RouterAvailabili
   /* A visitor without an account menu keeps "How it works" in the bar; they have no Models or Nodes to reach. */
   const barHelp=account.kind==="sign-in";
   const topBar={jobs,workspacePicker:(input.workspaceCount??0)>1,addProject:input.canCreate};
-  return {sections,video,image,threeD,tools,account,settings,topBar,barHelp,site,
+  /* The first-visit welcome belongs to the app on a computer; on the website it would cover Sign in. */
+  return {sections,video,image,threeD,tools,homeTools,connection,welcome:!hosted,account,settings,topBar,barHelp,site,
     videoWorkflows:videoWorkflows.filter(manifest=>!finishing||!finishRoleOf(manifest)).map(manifest=>manifest.id),imageWorkflows:hosted?[]:models.image.map(manifest=>manifest.id),
     videoFooter:footer,imageFooter:footer};
 }
@@ -682,7 +691,8 @@ export function resolveScreen(input:NavigationInput){
   const activePlace:PlaceId|null=overlay.open||layout==="simple"?null:layout==="canvas"?"canvas":
     ["image","imageedit","remix","marketing","characters","influencer","3d"].includes(section)?"image":
     ["video","openjutsu","motion","block"].includes(section)?"video":section==="audio"?(hosted?"video":"audio"):section==="library"?"library":"home";
-  return {requestedHash,redirect,section,layout,places,activePlace,screen:resolvedScreen,tabs:tabs(),menu,topBarHref,runTargets,runPicker,overlay,catalogueManifests,makeRealEntry,imageWorkflow,videoTabs,projectTabs,finishPacks,
+  const connection:Connection|undefined=hosted&&resolvedScreen.kind==="storyboard"?"pc":menu.connection;
+  return {requestedHash,redirect,section,layout,places,activePlace,connection,screen:resolvedScreen,tabs:tabs(),menu,topBarHref,runTargets,runPicker,overlay,catalogueManifests,makeRealEntry,imageWorkflow,videoTabs,projectTabs,finishPacks,
     imageTabs:section==="image"&&imageWorkspace?.active?{...imageWorkspace,active:imageWorkspace.active}:null,
     access:input.access??"ready"};
 }

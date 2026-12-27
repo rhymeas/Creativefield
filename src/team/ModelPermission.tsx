@@ -13,13 +13,14 @@ export function ModelPermission({need, call, workspaceId, onClose, onSaved}: {ne
   const [key, setKey] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const submit = async () => {
     const token = key.trim();
-    if (!token || busy) return;
+    if (busy) return;
+    if (!token) { setError("Paste the access key first."); return; }
     setBusy(true); setError("");
     try { await call(workspacePath(workspaceId, "install/permission"), "POST", {token}); onSaved(); }
     catch (cause) { setError((cause as Error).message); setBusy(false); }
   };
   return <Dialog open title="Get this model's permission" onClose={onClose}
-    footer={<><Button variant="ghost" onClick={onClose}>Not now</Button><Button variant="primary" disabled={busy || !key.trim()} onClick={() => void submit()}>{busy ? "Checking…" : "Save and download"}</Button></>}>
+    footer={<><Button variant="ghost" onClick={onClose}>Not now</Button><Button variant="primary" disabled={busy} onClick={() => void submit()}>{busy ? "Checking…" : "Save and download"}</Button></>}>
     <Meta>{need.model} is free, but its maker asks you to sign in at Hugging Face and accept the terms once.</Meta>
     <LinkButton variant="secondary" href={need.page} target="_blank" rel="noreferrer">1. Open the model's page and accept</LinkButton>
     <LinkButton variant="secondary" href={KEYS_URL} target="_blank" rel="noreferrer">2. Create an access key (type: Read)</LinkButton>

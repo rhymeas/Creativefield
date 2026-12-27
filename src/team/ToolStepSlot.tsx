@@ -24,7 +24,8 @@ export function ToolStepSlot({step, generate, notice, onAction, busy, failure, o
   if (step.kind === "install-notice") return <>{notice}</>;
   if (step.kind === "locked") return <Notice here tone="info" title={step.title}>{step.text}</Notice>;
   if (step.kind === "wait") return <div className="cf-form">
-    <GenerateButton busy disabled label={step.label}/>
+    {/* While files download, the button says so and a press opens the progress. */}
+    <GenerateButton busy disabled={!step.line} label={step.label} onClick={step.line?()=>onAction("models"):undefined}/>
     {step.line ? <InstallLine line={step.line} onRemove={step.remove ? onRemove : undefined}/> : <Meta>{step.text}</Meta>}
   </div>;
   return <div className="cf-form">

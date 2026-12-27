@@ -1,4 +1,6 @@
+import {createContext,useContext} from "react";
 import {Hero,RotatingVideo} from "../ds";
+import type {Connection} from "./navigation";
 import {POOL_VIDEOS,cardLoop,reelForManifest} from "./reels";
 import {LOAD_TURN} from "./reload-turn";
 
@@ -30,15 +32,22 @@ const LINES:Record<string,{title:string;text:string}>={
   create:{title:"Make a video from an idea",text:"Write what should happen, add a picture if you have one, and press Generate."},
 };
 export type HeroKind=keyof typeof LINES;
+/** navigation.ts `connection`, for the line under a tool's title. */
+export const ConnectionContext=createContext<Connection|undefined>(undefined);
+/** With nothing connected, no tool promises a result: they all say this one line. */
+const UNCONNECTED="See the examples here. To make your own, connect your PC or Comfy.";
+/** These tools work on the website without a connection and keep their own line. */
+const WORKS_UNCONNECTED:HeroKind[]=["library","cast","trim","imageedit","film"];
 /** Creating a video opens on the coast, not on a turn of the set; the Library banner is a still without any logo. */
 const COAST="/examples/landing/hero-reel",BANNER="/examples/landing/pier.webp";
-export function ToolHero({kind,workflowId,latest,compact}:{kind:HeroKind;workflowId?:string;/** Half height, title on one line: the tool has its input and the work area gets the room. */compact?:boolean;/** The newest finished clip, used when the tool has no reel of its own. */latest?:string}){
+export function ToolHero({kind,workflowId,latest,compact,usable}:{kind:HeroKind;/** This tool can run anyway (an own provider key, free pictures). */usable?:boolean;workflowId?:string;/** Half height, title on one line: the tool has its input and the work area gets the room. */compact?:boolean;/** The newest finished clip, used when the tool has no reel of its own. */latest?:string}){
   /* Every kind starts the placeholder set at a different clip, so neighbouring areas do not open on the same loop. */
   const start=(Object.keys(LINES).indexOf(kind)+LOAD_TURN)%POOL_VIDEOS.length;
+  const connection=useContext(ConnectionContext),waits=!usable&&!WORKS_UNCONNECTED.includes(kind)?connection:undefined;
   const line=LINES[kind],reel=(workflowId?cardLoop(workflowId)??reelForManifest(workflowId):undefined)??cardLoop(kind)??latest;
   /* Rule 11/49: motion is off when the system asks for less. The clip stays in place as its first
      frame instead of looping, so the tool still shows what it makes. */
-  return <Hero spotlight compact={compact} title={line.title} text={line.text} media={kind==="library"?<img className="ds-rotvid" src={BANNER} alt=""/>
+  return <Hero spotlight compact={compact} title={line.title} text={waits==="pc-or-comfy"?UNCONNECTED:waits==="checking"?undefined:line.text} media={kind==="library"?<img className="ds-rotvid" src={BANNER} alt=""/>
     :kind==="create"&&!reel?<RotatingVideo poster={`${COAST}.webp`} srcs={[`${COAST}.mp4`]}/>
     :<RotatingVideo srcs={reel?[reel,...POOL_VIDEOS.filter(v=>v!==reel)]:POOL_VIDEOS.slice(start).concat(POOL_VIDEOS.slice(0,start))}/>}/>;
 }

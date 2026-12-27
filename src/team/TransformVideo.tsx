@@ -13,7 +13,7 @@ const ICONS:Record<ChangeChoice,ReactNode>={person:<UserRoundPen size={18}/>,mot
 
 /* The card says what the tool does in large type; the model is already chosen, so the small line only names it. */
 const CHOICE_MODEL:Record<ChangeChoice,string>={person:"MiniMax H3",motion:"HyperFlow H3",swap:"MiniMax H3",restyle:"HyperFlow H3",reframe:"HyperFlow H3"};
-const CHOICE_LOOP:Partial<Record<ChangeChoice,string>>={swap:"/examples/promo/swap-thing.mp4",person:"/examples/squarehead/jutsu-01.mp4"};
+const CHOICE_LOOP:Partial<Record<ChangeChoice,string>>={swap:"/examples/promo/swap-thing.mp4",person:"/examples/tiles/swap-person.mp4"};
 
 /** "Change a video": the choice of tool sits at the top of the tool's own panel, so this page has exactly the
  *  same layout as Create (panel left, results in the free space). Replace character renders its own panel. */

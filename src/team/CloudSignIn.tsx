@@ -18,13 +18,13 @@ const KEYS_URL="https://platform.comfy.org/profile/api-keys";
 export function CloudSignIn({workspaceId,call,onClose,onSignedIn}:{workspaceId:string;call:Call;onClose:()=>void;onSignedIn:(account:CloudAccountFacts)=>void|Promise<void>}){
   const [key,setKey]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState("");
   async function submit(){
-    const value=key.trim();if(!value||busy)return;
+    const value=key.trim();if(busy)return;if(!value){setError("Paste your Comfy key first.");return;}
     setBusy(true);setError("");
     try{const owner=storedOwner()?.id,account=await call<CloudAccountFacts>(workspacePath(workspaceId,"cloud-key"),"POST",{key:value});if(keepCloudKeyOf(owner,value))await onSignedIn(account);}
     catch(e){const stale=e instanceof ApiError&&(e.status===401||e.status===403);if(stale)try{sessionStorage.setItem(REOPEN,"1");}catch{/* storage may be unavailable */}setError(stale?"This tab was out of date and has been refreshed. Sign in again.":plainProblem((e as Error).message).text);}
     finally{setBusy(false);}
   }
-  return <Dialog open title="Sign in with your Comfy key" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Not now</Button><Button variant="primary" disabled={busy||!key.trim()} onClick={()=>void submit()}>{busy?"Checking…":"Sign in"}</Button></>}>
+  return <Dialog open title="Sign in with your Comfy key" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Not now</Button><Button variant="primary" disabled={busy} onClick={()=>void submit()}>{busy?"Checking…":"Sign in"}</Button></>}>
     <form onSubmit={event=>{event.preventDefault();void submit();}}>
       <TextField label="Comfy API key" type="password" autoComplete="off" autoFocus value={key} onChange={setKey} error={error||undefined}
         hint="The key stays in this browser. Renders run on your Comfy account and use its credits, the free plan included."/>

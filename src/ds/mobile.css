@@ -375,6 +375,9 @@
   .cf-team .ds-topbar__end { flex: 1 1 0; min-width: 0; justify-content: flex-end; }
   .ds-topbar__end .ds-popbtn { flex: 0 1 auto; min-width: 0; }
   .ds-topbar__end .ds-popbtn .ds-picker { max-width: 100%; }
+  /* Sign in is drawn smaller than the bar, so air stays above and below; the finger still gets 48 px. */
+  :root:not(:has(#root > .ds-site)) .cf-team .ds-topbar__end > .ds-btn--primary { position: relative; min-height: 36px; }
+  :root .cf-team .ds-topbar__end > .ds-btn--primary::after { content: ""; position: absolute; inset: -7px 0; }
   /* The quiet pills keep their drawn size; the finger still gets 44 px around them. */
   :is(.ds-topbar__end, .ds-wsbar__pick) .ds-picker { position: relative; }
   :is(.ds-topbar__end, .ds-wsbar__pick) .ds-picker::after { content: ""; position: absolute; inset: min(0px, calc(50% - 22px)) 0; }

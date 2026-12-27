@@ -27,20 +27,20 @@ export function useProjectSelection(userId:string,workspaceId:string){
 }
 
 export function ProjectCreateDialog({open,onClose,onCreate}:{open:boolean;onClose:()=>void;onCreate:(name:string,description:string)=>Promise<boolean>}){
-  const [name,setName]=useState(""),[description,setDescription]=useState(""),[busy,setBusy]=useState(false),[failed,setFailed]=useState("");
+  const [name,setName]=useState(""),[description,setDescription]=useState(""),[busy,setBusy]=useState(false),[failed,setFailed]=useState(""),[unnamed,setUnnamed]=useState("");
   /* Said inside the dialog, where the button was pressed; the words stay. */
   async function submit(e:React.FormEvent){
-    e.preventDefault();if(!name.trim()||busy)return;setBusy(true);setFailed("");
+    e.preventDefault();if(busy)return;if(!name.trim()){setUnnamed("Give the project a name first.");return;}setBusy(true);setFailed("");
     try{
       if(await onCreate(name.trim(),description.trim())){setName("");setDescription("");onClose();}
       else setFailed("Your words are kept. Try again in a moment.");
     }catch(error){setFailed((error as Error).message);}
     finally{setBusy(false);}
   }
-  const close=()=>{setFailed("");onClose();};
-  return <Dialog open={open} title="Add project" onClose={close} footer={<><Button variant="ghost" onClick={close}>Cancel</Button><Button variant="primary" disabled={!name.trim()||busy} onClick={e=>void submit(e as unknown as React.FormEvent)}><Plus size={14}/>{failed?"Try again":"Add project"}</Button></>}>
+  const close=()=>{setFailed("");setUnnamed("");onClose();};
+  return <Dialog open={open} title="Add project" onClose={close} footer={<><Button variant="ghost" onClick={close}>Cancel</Button><Button variant="primary" disabled={busy} onClick={e=>void submit(e as unknown as React.FormEvent)}><Plus size={14}/>{failed?"Try again":"Add project"}</Button></>}>
     <form className="cf-form" onSubmit={submit}>
-      <div className="cf-project-create__name"><TextField label="Project name" autoFocus required maxLength={120} value={name} onChange={setName} disabled={busy}/></div>
+      <div className="cf-project-create__name"><TextField label="Project name" autoFocus required maxLength={120} value={name} error={unnamed||undefined} onChange={value=>{setName(value);setUnnamed("");}} disabled={busy}/></div>
       <TextField label="Description" maxLength={500} value={description} onChange={setDescription} disabled={busy} hint="Optional · a short purpose shared with the team"/>
       {failed&&<Notice inline title="The project was not added">{plainProblem(failed).text}</Notice>}
     </form>

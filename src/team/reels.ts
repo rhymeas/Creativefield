@@ -13,9 +13,9 @@ const REELS = {
   "h3-object-swap": "/examples/promo/swap-thing.mp4",
   "h3-object-swap-hyperflow": "/examples/promo/swap-thing.mp4",
   "h3-object-swap-hyperflow-area": "/examples/promo/swap-thing.mp4",
-  "openjutsu-h3-swap": "/examples/squarehead/jutsu-01.mp4",
-  "openjutsu-h3-swap-hyperflow": "/examples/squarehead/jutsu-01.mp4",
-
+  "openjutsu-h3-swap": "/examples/squarehead/jutsu-02.mp4",
+  "openjutsu-h3-swap-hyperflow": "/examples/squarehead/jutsu-02.mp4",
+  "scail2-character-replace": "/examples/tiles/swap-person.mp4",
 } as const;
 
 /** The placeholder clips that take turns behind heroes (Midjourney set). */
@@ -27,27 +27,30 @@ export const poolPoster = (video: string) => video.replace(/\.mp4$/, ".webp");
 export const FEATURED_VIDEO_EXAMPLES = ["/examples/promo/beach-portrait.mp4"];
 
 /** Squarehead's OpenJutsu examples and stills extracted from those actual renders. */
-export const SQUAREHEAD_EXAMPLE_VIDEOS = Array.from({length:5},(_,i)=>`/examples/squarehead/jutsu-0${i+1}.mp4`);
-export const SQUAREHEAD_EXAMPLE_IMAGES = Array.from({length:5},(_,i)=>`/examples/squarehead/jutsu-0${i+1}.webp`);
+export const SQUAREHEAD_EXAMPLE_VIDEOS = [2,3,5].map(n=>`/examples/squarehead/jutsu-0${n}.mp4`);
+export const SQUAREHEAD_EXAMPLE_IMAGES = [2,3,5].map(n=>`/examples/squarehead/jutsu-0${n}.webp`);
 
 /** Actual local OpenJutsu renders, with their corresponding input assets. */
-export const OPENJUTSU_SHOWCASE = Array.from({length:4},(_,index)=>{
-  const number=index+1;
+export const OPENJUTSU_SHOWCASE = [2,3].map(number=>{
   return {result:`/examples/showcase/result-${number}.mp4`,original:`/examples/showcase/original-${number}.mp4`,source:`/examples/showcase/source-${number}.mp4`,character:`/examples/showcase/character-${number}.png`,number};
 });
 
-/** The early test clips: grey-backdrop studio tests, colour gradients, the first ocean take and one plain promo.
-    They stay available, but every feed shows them last and never rotates them to the top. */
-export const LOW_PRIORITY_EXAMPLES:readonly string[] = [
-  ...["persona-studio"].map(name=>`/examples/promo/${name}.mp4`),
+/** Files that stay in public/ (older screens, the design showcase, tests) and are offered to nobody: the early test
+    clips and gradients, the neon take, and the two takes whose input shows another company's costume, and the one with a chair (user 2026-12-26). */
+export const RETIRED_EXAMPLES:readonly string[] = [
   ...["feature-effects","feature-swap","wan22-flf-14b","wan22-i2v-14b","wan22-i2v-5b","wan22-t2v-5b"].map(name=>`/reels/${name}.mp4`),
+  ...Array.from({length:8},(_,i)=>`/reels/mj-0${i}.mp4`),
+  "/examples/tiles/video.mp4","/examples/showcase/result-1.mp4","/examples/squarehead/jutsu-01.mp4","/examples/showcase/result-4.mp4","/examples/squarehead/jutsu-04.mp4",
 ];
+
+/** Feeds show these last and never rotate them to the top. */
+export const LOW_PRIORITY_EXAMPLES:readonly string[] = ["/examples/promo/persona-studio.mp4"];
 
 /** All bundled video examples, in the order feeds show them: the OpenJutsu renders, the best promo clips, the
     Midjourney loops, then the early test clips. Available in the Library and media picker. */
 export const LIBRARY_EXAMPLE_VIDEOS = [...FEATURED_VIDEO_EXAMPLES,...SQUAREHEAD_EXAMPLE_VIDEOS,...OPENJUTSU_SHOWCASE.map(item=>item.result),
   ...["reshoot","effects-lab","copy-moves","film-studio","block-shot","swap-thing","new-look","video-studio","ad-studio"].map(name=>`/examples/promo/${name}.mp4`),
-  ...POOL_VIDEOS,...["upscale","edit","picture","character","angles","relight"].map(id=>`/examples/tiles/menu-${id}.mp4`),"/examples/tiles/block-grey.mp4",/* no hero shows it any more; it stays an example */"/examples/tiles/video.mp4","/examples/tiles/replace-source.mp4",...Array.from({ length: 8 }, (_, i) => `/reels/mj-0${i}.mp4`),...LOW_PRIORITY_EXAMPLES];
+  ...POOL_VIDEOS,...["upscale","edit","picture","character","angles","relight"].map(id=>`/examples/tiles/menu-${id}.mp4`),"/examples/tiles/block-grey.mp4",/* no hero shows it any more; it stays an example */"/examples/tiles/replace-source.mp4",...LOW_PRIORITY_EXAMPLES];
 
 /** These clips illustrate each area; they are not claims that the named workflow made the clip. */
 export function promoReelForCapability(ids?:string|string[]){
@@ -65,10 +68,10 @@ export function promoStillForImage(id:string,ad=false,remix=false){
 
 /** The one loop behind a whole section's surfaces. */
 const SECTION_REELS: Record<string, string> = {
-  video: "/reels/wan22-t2v-5b.mp4",
-  image: "/reels/mj-05.mp4",
-  characters: "/reels/mj-06.mp4",
-  influencer: "/reels/mj-00.mp4",
+  video: "/examples/tiles/coast.mp4",
+  image: "/examples/tiles/menu-picture.mp4",
+  characters: "/examples/tiles/menu-character.mp4",
+  influencer: "/examples/tiles/talk.mp4",
 };
 
 /** A card without a reel of its own shows none: it never borrows a gradient. */
@@ -149,9 +152,8 @@ export const EXAMPLE_RECIPES:Record<string,ExampleRecipe>={
     info:[{src:`${T}replace-source.mp4`,label:"Source clip",video:true},{src:`${T}boy.webp`,label:"New character"}]},
   [`${T}menu-upscale.mp4`]:{title:"Pixelated pier made sharp",mode:"Upscale",model:"Fibo 2.0",capabilityId:"fibo2-edit",
     inputs:{source_image:file("sharpen-before.webp")},controls:{prompt:UPSCALE,megapixels:4,steps:4,sampler:"euler_ancestral",improve_prompt:false,seed:79},prompt:UPSCALE,
-    cloud:{hash:"#image/upscale",inputs:{source_image:file("sharpen-before.webp")},prompt:""},
     info:[{src:`${T}sharpen-before.webp`,label:"Low-resolution picture"}]},
   [`${T}menu-edit.mp4`]:{title:"Short film in the clip editor",mode:"Edit video",model:"Trim and crop",capabilityId:"trim",
     inputs:{source_video:file("film.mp4")},info:[{src:`${T}film.mp4`,label:"Clip",video:true}]},
 };
-export const RECIPE_VIDEOS=Object.keys(EXAMPLE_RECIPES);
+export const RECIPE_VIDEOS=Object.keys(EXAMPLE_RECIPES).filter(src=>!RETIRED_EXAMPLES.includes(src));

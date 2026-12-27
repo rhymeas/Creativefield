@@ -475,6 +475,7 @@ export function ImageStudio({
                   disabled={actionBusy}
                   aria-disabled={!actionBusy && !actionEnabled}
                   aria-describedby={!actionEnabled ? hintId : undefined}
+                  disabledReason={!actionBusy && !actionEnabled ? actionHint : undefined}
                   label={actionBusy?"Generating…":angleBatchMode?angleAction?.label??"Generate angles":"Generate image"}
                   onClick={generate}
                 />

@@ -50,8 +50,8 @@ const PROMPT="Replace the person in <Video 1> with the fantasy character in <Pic
 const SQUAREHEAD_PROMPT="Replace the person in <Video 1> with the single CreativeField mascot shown in <Picture 1>. The picture is a character sheet with front, side and back views of the same character. Give the performer the giant rounded yellow cube head with raised yellow CF, black CreativeField hoodie and black shorts, white gloves and glossy oversized black shoes. Keep the original action, body motion, camera and environment. No phone interface, text overlays or extra people.";
 
 function SquareheadTile({src,kind,onHide}:{src:string;kind:"image"|"video";onHide:()=>void}){
-  const index=(kind==="video"?SQUAREHEAD_EXAMPLE_VIDEOS:SQUAREHEAD_EXAMPLE_IMAGES).indexOf(src);
-  const number=index+1,source=`/examples/squarehead/source-0${number}.mp4`,character="/examples/squarehead/mascot-character-sheet.jpg",seed=index===0?904239:904240+index;
+  /* The take's own number: it names its source clip. */
+  const number=Number(/(\d+)\.\w+$/.exec(src)?.[1]),index=number-1,source=`/examples/squarehead/source-0${number}.mp4`,character="/examples/squarehead/mascot-character-sheet.jpg",seed=index===0?904239:904240+index;
   const recreate=useRecreateMedia()({capabilityId:"openjutsu-h3-swap-hyperflow",inputs:{source_video:{src:source,name:`mascot-source-${number}.mp4`},character_image:{src:character,name:"mascot-character-sheet.jpg"}},controls:{prompt:SQUAREHEAD_PROMPT,seconds:5,resolution:480,seed}});
   return <ResultTile caption={kind==="image"?"Video still":"OpenJutsu example"} onDelete={onHide} {...REMOVE} onRecreate={recreate}
     viewerInfo={<MediaViewerInfo mode={kind==="image"?"Still from character swap":"Character swap"} model="MiniMax H3 · OpenJutsu" inputs={[{src:source,label:"Source video (5 s)",video:true},{src:character,label:"CreativeField mascot character sheet"}]} prompt={SQUAREHEAD_PROMPT} facts={[{label:"Workflow",value:"5 s source → H3 character swap"},{label:"Settings",value:`480p · 8 steps · CFG 1 · seed ${seed}`},...(kind==="image"?[{label:"Image",value:"Frame extracted from the generated video"}]:[])]}/>}>

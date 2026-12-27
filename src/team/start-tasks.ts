@@ -4,7 +4,7 @@
 export type StartTaskId =
   | "block" | "effect-clips" | "swap-person" | "copy-moves" | "new-look" | "swap-thing" | "sharpen" | "video" | "film" | "filmstudio"
   | "keyframes" | "picture" | "fix-picture" | "angles" | "character" | "ad"
-  | "talk" | "model3d";
+  | "talk" | "model3d" | "library";
 export type StartGroup = "Create" | "Change" | "Upscale" | "Film Studio";
 /** What a task needs on this computer, matching the app's own readiness flags. */
 export type StartNeed = "replace" | "motion" | "effects" | "restyle" | "film" | "block" | "h3effects" | "adimage" | "remiximage" | "edit" | "vfx" | "video" | "image" | "audio" | "always";
@@ -13,7 +13,7 @@ export type StartTask = { /** One of a few promoted tiles: picture edge to edge,
 
 export const START_TASKS: StartTask[] = [
   { promo: true, video: "/examples/tiles/coast.mp4", id: "video", group: "Create", label: "Make a video", text: "From a photo or from a few words.", href: "#video/create", needs: "video", thumb: "/examples/tiles/coast.webp" },
-  { video: "/examples/tiles/menu-picture.mp4", id: "picture", group: "Create", label: "Make a picture", text: "Describe it in words and get a picture.", href: "#image", needs: "image", thumb: "/reels/wan22-i2v-5b.png" },
+  { video: "/examples/tiles/menu-picture.mp4", id: "picture", group: "Create", label: "Make a picture", text: "Describe it in words and get a picture.", href: "#image", needs: "image", thumb: "/examples/tiles/picture.webp" },
   { video: "/examples/tiles/effect-clips.mp4", id: "effect-clips", group: "Create", label: "Effect clips", text: "One photo, one effect: breathe fire, call a storm, let flowers bloom.", href: "#video/effects", needs: "h3effects" },
   { video: "/examples/tiles/ad.mp4", id: "ad", group: "Create", label: "Ad Studio", text: "Create a product shot and turn it into a video.", href: "#marketing", needs: "adimage" },
   { video: "/examples/tiles/talk.mp4", id: "talk", group: "Create", label: "Make it talk", text: "Type the words, get a voice.", href: "#audio", needs: "audio" },
@@ -21,13 +21,13 @@ export const START_TASKS: StartTask[] = [
   { video: "/examples/tiles/menu-character.mp4", id: "character", group: "Create", label: "My characters", text: "Save a person once, then use them to replace a face, make a picture or fill a shot.", href: "#characters", needs: "always" },
   { promo: true, video: "/examples/welcome-fotofield.mp4", id: "fix-picture", group: "Change", label: "FotoField", text: "Our free, open-source photo editor: layers, masks and AI edits.", href: "#imageedit/layers", needs: "always", thumb: "/examples/fotofield.webp", featured: true },
   { video: "/examples/tiles/swap-person.mp4", id: "swap-person", group: "Change", label: "Replace character", text: "Put a face from a photo onto someone in a video.", href: "#video/transform/person", needs: "replace" },
-  { video: "/examples/features/swap-thing.mp4", id: "swap-thing", group: "Change", label: "Swap a thing", text: "Mark something in the clip and turn it into something else.", href: "#video/transform/swap", needs: "edit", thumb: "/reels/feature-swap.png" },
-  { video: "/examples/features/new-look.mp4", id: "new-look", group: "Change", label: "New look", text: "Same video as a cartoon, a painting or at night.", href: "#video/transform/restyle", needs: "restyle", thumb: "/reels/feature-effects.png" },
+  { video: "/examples/features/swap-thing.mp4", id: "swap-thing", group: "Change", label: "Swap a thing", text: "Mark something in the clip and turn it into something else.", href: "#video/transform/swap", needs: "edit", thumb: "/examples/tiles/swap-thing.webp" },
+  { video: "/examples/features/new-look.mp4", id: "new-look", group: "Change", label: "New look", text: "Same video as a cartoon, a painting or at night.", href: "#video/transform/restyle", needs: "restyle", thumb: "/examples/tiles/new-look.webp" },
   { video: "/examples/features/copy-moves.mp4", id: "copy-moves", group: "Change", label: "Copy moves", text: "Make your character dance or move like someone in a video.", href: "#motion", needs: "motion" },
-  { video: "/examples/tiles/menu-angles.mp4", id: "angles", group: "Change", label: "Turn it around", text: "Turn a photo of an object to new angles.", href: "#image", needs: "image", thumb: "/reels/wan22-i2v-14b.png" },
+  { video: "/examples/tiles/menu-angles.mp4", id: "angles", group: "Change", label: "Turn it around", text: "Turn a photo of an object to new angles.", href: "#image", needs: "image", thumb: "/examples/tiles/angles.webp" },
   { video: "/examples/tiles/menu-upscale.mp4", id: "sharpen", group: "Upscale", label: "Upscale", text: "Make a clip sharper, bigger or smoother in one run.", href: "#video/enhance", needs: "vfx" },
   { promo: true, featured: true, video: "/examples/tiles/filmstudio.mp4", id: "filmstudio", group: "Film Studio", label: "Film Studio", text: "Our film editor: write the shots, make them on your own GPU, cut them with effects and export the film.", href: "#block/film", needs: "always" },
-  { video: "/examples/tiles/film.mp4", id: "film", group: "Film Studio", label: "Short film", text: "Write the shots, make each one, get one video.", href: "#video/storyboard", needs: "film", thumb: "/reels/wan22-flf-14b.png" },
+  { video: "/examples/tiles/film.mp4", id: "film", group: "Film Studio", label: "Short film", text: "Write the shots, make each one, get one video.", href: "#video/storyboard", needs: "film", thumb: "/examples/tiles/film.webp" },
   { video: "/examples/tiles/keyframes.mp4", id: "keyframes", group: "Film Studio", label: "Keyframes", text: "Set the key pictures of a shot, then animate between them.", href: "#video/keyframes", needs: "film" },
   { video: "/examples/tiles/block.mp4", id: "block", group: "Film Studio", label: "Block a shot", text: "Draw a grey layout with a camera move, then make it a shot.", href: "#block", needs: "block" },
 ];

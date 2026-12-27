@@ -142,13 +142,13 @@ export function CanvasBoard({workspace,project,call,canEdit,offline=false,boardI
   /* Where each block's ports sit (measured by the block, batched per frame), and what the pointer is over: wires land on their input row and wake. */
   const {ports,reportPorts}=useBatchedPorts(),[pointerOn,setPointerOn]=useState<string|null>(null);
   const handleStageView=useCallback((next:WorkbenchView)=>{startTransition(()=>setView(next));},[]);
-  const [styles,setStyles]=useState<SavedStyle[]>([]),[styleDialog,setStyleDialog]=useState<{blockId:string;assetIds:string[];name:string}|null>(null);
+  const [styles,setStyles]=useState<SavedStyle[]>([]),[styleDialog,setStyleDialog]=useState<{blockId:string;assetIds:string[];name:string;asked?:boolean}|null>(null);
   const [stylesError,setStylesError]=useState("");
   const loadStyles=useCallback(()=>listStyles(call,workspace.id).then(list=>{setStyles(list);setStylesError("");},e=>setStylesError((e as Error).message)),[call,workspace.id]);
   useEffect(()=>{void loadStyles();},[loadStyles]);
   /* The material library: saved materials as tiles (bottom left) to drag onto parts; a picture saves itself as one,
      and gets its extracted swatch in the background (useMaterialLibrary). */
-  const [materialDialog,setMaterialDialog]=useState<{assetId:string;name:string}|null>(null);
+  const [materialDialog,setMaterialDialog]=useState<{assetId:string;name:string;asked?:boolean}|null>(null);
   const library=useMaterialLibrary({call,workspaceId:workspace.id,projectId:project.id,boardId,ready,catalogue,workers,onError:say});
   const saveAsMaterial=(assetId:string,name:string)=>void library.save(assetId,name);
   /* Desktop files dropped on the tray are uploaded and saved under their file names. */
@@ -940,14 +940,14 @@ export function CanvasBoard({workspace,project,call,canEdit,offline=false,boardI
     {phoneLink.dialog}
     {sheetSource.dialog}
     {materialDialog&&<Dialog open title="Save as material" onClose={()=>setMaterialDialog(null)} footer={<><Button variant="secondary" onClick={()=>setMaterialDialog(null)}>Cancel</Button>
-      <Button variant="primary" disabled={!materialDialog.name.trim()} onClick={()=>{const draft=materialDialog;setMaterialDialog(null);saveAsMaterial(draft.assetId,draft.name.trim());}}>Save</Button></>}>
-      <TextField label="Name" value={materialDialog.name} onChange={name=>setMaterialDialog(d=>d&&{...d,name})} placeholder="Cognac leather" autoFocus/>
+      <Button variant="primary" onClick={()=>{const draft=materialDialog;if(!draft.name.trim()){setMaterialDialog({...draft,asked:true});return;}setMaterialDialog(null);saveAsMaterial(draft.assetId,draft.name.trim());}}>Save</Button></>}>
+      <TextField label="Name" error={materialDialog.asked&&!materialDialog.name.trim()?"Type a name first.":undefined} value={materialDialog.name} onChange={name=>setMaterialDialog(d=>d&&{...d,name})} placeholder="Cognac leather" autoFocus/>
     </Dialog>}
     {styleDialog&&<Dialog open title="Save style" onClose={()=>setStyleDialog(null)} footer={<><Button variant="secondary" onClick={()=>setStyleDialog(null)}>Cancel</Button>
-      <Button variant="primary" disabled={!styleDialog.name.trim()} onClick={()=>{const draft=styleDialog;setStyleDialog(null);
+      <Button variant="primary" onClick={()=>{const draft=styleDialog;if(!draft.name.trim()){setStyleDialog({...draft,asked:true});return;}setStyleDialog(null);
         const save=()=>saveStyle(call,workspace.id,project.id,draft.name.trim(),draft.assetIds).then(saved=>{setStyles(list=>[saved,...list]);change(x=>{const current=itemById(x,draft.blockId);return isBlock(current)?updateItem<BlockItem>(x,draft.blockId,{params:{...current.params,style:saved.id}}):x;});});
         void save().catch(e=>say((e as Error).message,"The style was not saved",save));}}>Save</Button></>}>
-      <TextField label="Name" value={styleDialog.name} onChange={name=>setStyleDialog(d=>d&&{...d,name})} placeholder="Golden hour film" autoFocus/>
+      <TextField label="Name" error={styleDialog.asked&&!styleDialog.name.trim()?"Type a name first.":undefined} value={styleDialog.name} onChange={name=>setStyleDialog(d=>d&&{...d,name})} placeholder="Golden hour film" autoFocus/>
     </Dialog>}
     <CanvasProblems save={{error:state.error??"",stopped:state.stopped,retry:retrySave,saveAsNew:canEdit?goOnAsNew:undefined,offer:canEdit&&state.offer?{restore:takeOffer,discard:discardOffer}:undefined}} said={said} onClear={clear} runs={{error:runsError,retry:refresh}} styles={{error:stylesError,retry:loadStyles}}/>
     <MediaViewer open={!!viewer} src={viewer?url(viewer):""} name={viewer?.name??"Picture"} mediaType={viewer?.kind==="video"?"video":"image"} onClose={()=>setViewer(null)} onCrop={canEdit&&viewer?.kind==="image"?cropOnBoard:undefined}

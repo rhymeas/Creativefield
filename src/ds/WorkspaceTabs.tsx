@@ -8,7 +8,7 @@ export function WorkspaceTabs<T extends string>({ tabs }: { tabs: { label: strin
   if (phone && tabs.items.length > 2) return (
     <div className="ds-wsbar__pick">
       <PillMenu sheet name={tabs.label} sheetTitle={tabs.label.replace(" workspace", " tools")} align="left" value={tabs.value} items={tabs.items}
-        label={(tabs.items.find((t) => t.id === tabs.value) ?? tabs.items[0]).label} onPick={(id) => tabs.onChange(id as T)} />
+        label={tabs.items.find((t) => t.id === tabs.value)?.label ?? tabs.label.replace(" workspace", " tools")} onPick={(id) => tabs.onChange(id as T)} />
     </div>
   );
   return (

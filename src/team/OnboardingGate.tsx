@@ -74,6 +74,7 @@ export function OnboardingGate({open,workspaceId,call,onClose}:{open: boolean; w
   /** Adds each ComfyUI as one of this computer's workers (or reuses the one already saved for that address) and reads
       its models and nodes once. Every ComfyUI found is connected: each tool then runs on the one that has its files. */
   const connect = async (origins = [address.trim()]) => {
+    if (!origins[0]) { setError({title: "Type the address first", text: "Enter your ComfyUI address, then press Connect."}); return; }
     setPhase("connecting"); setError(undefined);
     let origin = origins[0], first: string | undefined;
     try {
@@ -177,7 +178,7 @@ export function OnboardingGate({open,workspaceId,call,onClose}:{open: boolean; w
     : offerEngine && !own ? <Button variant="primary" disabled={choosing && !choice?.room} onClick={() => void installEngine(choice?.choice)}>{engine?.state === "failed" || failedSetup ? "Try again" : "Set it up for me"}</Button>
     : phase === "installed" ? <Button variant="primary" onClick={() => void start()}>Start ComfyUI</Button>
     : phase === "starting" ? <Button variant="primary" disabled>Starting…</Button>
-    : <Button variant="primary" disabled={busy || !address.trim()} onClick={() => void connect()}>{phase === "connecting" ? "Connecting…" : phase === "missing" ? "Connect" : `Use this ${label(address)}`}</Button>;
+    : <Button variant="primary" disabled={busy} onClick={() => void connect()}>{phase === "connecting" ? "Connecting…" : phase === "missing" ? "Connect" : `Use this ${label(address)}`}</Button>;
   const footer = phase === "connected"
     ? <Button variant="primary" onClick={() => void finish(true)}>Let's create</Button>
     : <><Button variant="ghost" disabled={phase === "connecting"} onClick={() => void finish(false)}>{working ? "Close" : choosing ? "Not now" : "Later"}</Button>

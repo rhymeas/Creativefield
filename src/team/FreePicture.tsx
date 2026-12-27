@@ -37,6 +37,6 @@ export function FreePicture({free, workerId, workspace, project, user, call, ver
         {!left && <RunHere onComfyKey={onComfyKey} />}
       </div>
     </Panel>
-    <Block><ToolHero kind="picture" /><TeamRuns workspace={workspace} project={project} user={user} call={call} canEdit={canEdit} authorized version={version} titles={{[FREE_PICTURE]: "Z-Image Turbo"}} capabilityId={[FREE_PICTURE]} /></Block>
+    <Block><ToolHero kind="picture" usable={left > 0} /><TeamRuns workspace={workspace} project={project} user={user} call={call} canEdit={canEdit} authorized version={version} titles={{[FREE_PICTURE]: "Z-Image Turbo"}} capabilityId={[FREE_PICTURE]} /></Block>
   </Split></Page>;
 }

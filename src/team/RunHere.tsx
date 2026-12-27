@@ -1,11 +1,12 @@
-/* The one choice a visitor of the website gets wherever a tool needs a graphics card. The site has none of its
-   own, so a tool either runs on the visitor's Comfy account, on the operator's shared card (pictures only, when one is
-   set up) or in the app on their own computer. Every such place shows this, never an error and never a dead end. */
+/* The one choice a visitor of the website gets wherever a tool needs a graphics card (,): connect the
+   own PC (the app, for now) or a Comfy account, plus the operator's shared card for pictures when one is set up. Every
+   such place shows this, never an error and never a dead button. When to show it: `connection` in navigation.ts. */
 import {useEffect, useState} from "react";
-import {Cloud, Download, Sparkles} from "lucide-react";
-import {Button, EmptyState, ItemList, ListItem} from "../ds";
+import {Sparkles} from "lucide-react";
+import {Button, Dialog, EmptyState, ItemList, ListItem, Meta, Toolbar, useCopy, usePhone} from "../ds";
 import {AccountDialog} from "./AccountDialog";
 import type {Call} from "./api";
+import type {Connection} from "./navigation";
 import {countEvent} from "./telemetry";
 
 export const GET_APP_HREF = "#home/download";
@@ -27,25 +28,40 @@ export function useFreeRenders(call: Call, wanted: boolean): FreeRenders | undef
 }
 
 const getApp = () => { countEvent("run_choice", "get_app"); location.hash = GET_APP_HREF; };
-function GetApp() {
-  return <ListItem icon={<Download size={16} />} title="Get the free app" text="Every tool runs on your own computer, without a key. You need a recent NVIDIA graphics card."
-    onClick={getApp} />;
+/** Connecting the own PC means the app for now: download it on a computer; a phone sends or copies the link to it. */
+function ConnectPc({onClose}: {onClose: () => void}) {
+  const phone = usePhone(), [copied, copy] = useCopy();
+  const link = () => new URL(GET_APP_HREF, location.href).href;
+  const share = () => { countEvent("run_choice", "get_app"); void navigator.share({title: "CreativeField", url: link()}).catch(() => {}); };
+  const canShare = typeof navigator !== "undefined" && !!navigator.share;
+  return <Dialog open title="Connect my PC" onClose={onClose} footer={phone ? <>
+    {canShare && <Button variant="secondary" onClick={share}>Send the link</Button>}
+    <Button variant="primary" onClick={() => { countEvent("run_choice", "get_app"); copy(link()); }}>{copied === "done" ? "Link copied" : copied === "failed" ? "Copy did not work" : "Copy the link"}</Button>
+  </> : <Button variant="primary" onClick={() => { onClose(); getApp(); }}>Download the app</Button>}>
+    <p>{phone ? "The app is installed on your PC, not on this phone." : "The free app runs every tool on your own PC. It needs a recent NVIDIA graphics card."}</p>
+  </Dialog>;
 }
 
-export function RunHere({onComfyKey, free}: {onComfyKey: () => void; free?: FreeRenders}) {
-  const [account, setAccount] = useState(false);
-  useEffect(() => countEvent("run_choice", "shown"), []);
-  return <>
-    <ItemList label="Choose how to render">
-      {free?.offered && <ListItem icon={<Sparkles size={16} />} title={free.signedIn ? "Make pictures here for free" : "Sign in and make pictures here for free"}
+export function RunHere({onComfyKey = () => {}, free, connection = "pc-or-comfy", note}: {onComfyKey?: () => void; free?: FreeRenders; connection?: Connection;
+  /** The line under the buttons; "" where the screen already says it. */ note?: string}) {
+  const [account, setAccount] = useState(false), [pc, setPc] = useState(false);
+  useEffect(() => { if (connection !== "checking") countEvent("run_choice", "shown"); }, [connection]);
+  if (connection === "checking") return null;
+  const line = note ?? (connection === "pc" ? "Making the film needs the app on your PC." : "To make it, connect your PC or a Comfy account.");
+  return <div className="cf-form cf-runhere">
+    {free?.offered && <ItemList label="Free pictures">
+      <ListItem icon={<Sparkles size={16} />} title={free.signedIn ? "Make pictures here for free" : "Sign in and make pictures here for free"}
         text={`Up to ${free.perDay} pictures a day on our graphics card. Pictures only, no video.`}
-        onClick={() => { countEvent("run_choice", "shared"); if (free.signedIn) location.hash = "#image"; else setAccount(true); }} />}
-      <ListItem icon={<Cloud size={16} />} title="Use my Comfy key" text="Render right here in the browser. Comfy does the work and uses the credits of your Comfy account."
-        onClick={() => { countEvent("run_choice", "comfy_key"); onComfyKey(); }} />
-      <GetApp />
-    </ItemList>
+        onClick={() => { countEvent("run_choice", "shared"); if (free.signedIn) location.hash = "#image"; else setAccount(true); }} />
+    </ItemList>}
+    <Toolbar>
+      <Button variant="primary" onClick={() => setPc(true)}>Connect my PC</Button>
+      {connection === "pc-or-comfy" && <Button variant="surface" onClick={() => { countEvent("run_choice", "comfy_key"); onComfyKey(); }}>Connect Comfy</Button>}
+    </Toolbar>
+    {line && <Meta>{line}</Meta>}
+    {pc && <ConnectPc onClose={() => setPc(false)} />}
     {account && <AccountDialog onClose={() => setAccount(false)} onSignedIn={async () => location.reload()} onComfyKey={onComfyKey} />}
-  </>;
+  </div>;
 }
 
 /** A whole screen for a tool that only the app has. */

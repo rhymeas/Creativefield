@@ -13,6 +13,7 @@ export {useReducedMotion, useStillPreviews} from "./preview-motion";
 export {RotatingVideo} from "./RotatingVideo";
 import { adjacentMedia,MediaSequence,MediaSequenceContext,type MediaDirection } from "./MediaSequence";
 import {useDragDismiss,useSwipeClose} from "./gestures";
+import {showMissing} from "./show-missing";
 import {MediaPlaceButton,MediaQuickTools,MediaToolbar,MediaToolChooser,type MediaQuickStart} from "./MediaToolbar";
 import {linkMediaPlayback} from "./linked-playback";
 import {useMasonry} from "./masonry";
@@ -1192,15 +1193,17 @@ export function GenerateButton({
   /** Where the glitter trail runs when pressed; "auto" follows the box the button sits in. */
   glitter?: GlitterDirection | false;
 }) {
-  // The main action says why it cannot run in plain view, never only on hover.
-  const off=rest.disabled||rest["aria-disabled"]===true||rest["aria-disabled"]==="true";
+  // It never looks dead: a press that cannot run yet says why and goes to what is missing (rule 95).
+  const off=rest.disabled||rest["aria-disabled"]===true||rest["aria-disabled"]==="true",blocked=off&&!busy;
+  const [told,setTold]=useState("");
+  const reason=blocked?disabledReason||told:"";
   const button=(
-    <button type="button" data-once className={cx("ds-generate", inline && "ds-generate--inline", className)} {...rest} onClick={(event)=>{if(glitter&&!off&&!busy)emitGlitter(event.currentTarget,glitter);onClick?.(event);}}>
+    <button type="button" data-once className={cx("ds-generate", inline && "ds-generate--inline", className)} {...rest} disabled={rest.disabled&&!!busy} aria-disabled={off||undefined} onClick={(event)=>{if(glitter&&!off&&!busy)emitGlitter(event.currentTarget,glitter);if(blocked){const missing=showMissing(event.currentTarget);setTold(missing);}if(!rest.disabled||busy)onClick?.(event);}}>
       {busy ? <SparkleLoader size="sm" /> : <Sparkles size={14} />}
       {busy ? <ShimmerText>{label ?? "Generating"}</ShimmerText> : <span className="ds-generate__word">{label ?? "Generate"}{estimate && <span key={String(estimate)} className="ds-generate__estimate">{estimate}</span>}</span>}
     </button>
   );
-  return off&&disabledReason&&!busy?<span className="ds-generate-wrap">{button}<span className="ds-generate__reason">{disabledReason}</span></span>:button;
+  return reason?<span className="ds-generate-wrap">{button}<span className="ds-generate__reason" role="status">{reason}</span></span>:button;
 }
 
 /* ── Buttons ────────────────────────────────────────────────── */
@@ -4410,22 +4413,5 @@ export function Hero({ title, text, media, stage, spotlight, accent, aside, chil
   );
 }
 
-/* FrameStrip: a row of labelled pictures that explain one result, such as what a model was given and what it
-   made first. Each picture opens in the full view; the label sits under it as an L3 caption. */
-export function FrameStrip({ label, items }: { label: string; items: Array<{ src: string; label: string }> }) {
-  return (
-    <figure className="ds-framestrip" aria-label={label}>
-      <figcaption className="ds-framestrip__title">{label}</figcaption>
-      <div className="ds-framestrip__row">
-        {items.map((item) => (
-          <span key={item.label} className="ds-framestrip__item">
-            <img src={item.src} alt={item.label} loading="lazy" />
-            <Meta>{item.label}</Meta>
-          </span>
-        ))}
-      </div>
-    </figure>
-  );
-}
-
+export { FrameStrip } from "./FrameStrip";
 export { DayRail, dayAnchor } from "./DayRail";

@@ -95,6 +95,8 @@ body:has(> .ds-dialog__scrim) > .ds-usage-dock { visibility:hidden; }
 
 /* All tools: the controls stay in the page header; available tools occupy the visual centre. */
 .cf-start { display:flex; flex-direction:column; gap:var(--gap-section); min-height:100%; }
+.cf-start .cf-runhere,.cf-start .cf-runhere .ds-toolbar { align-items:center; justify-content:center; }
+.cf-start .cf-runhere { margin-bottom:var(--space-3); }
 .cf-start__tools { flex:1; display:grid; align-content:start; gap:var(--gap-block); padding-block:var(--space-5); }
 /* All tools: the tool tiles stay narrower than the page frame, so the whole set reads as one quiet menu. */
 .cf-start .ds-presetgrid { grid-template-columns:repeat(auto-fill,minmax(min(100%,calc(230px * var(--ui-scale))),1fr)); justify-content:start; align-items:stretch; grid-auto-flow:dense; gap:var(--gap-block); }

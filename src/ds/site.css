@@ -33,7 +33,7 @@ html:has(#root > .ds-site), body:has(#root > .ds-site), #root:has(> .ds-site) { 
 }
 .ds-sitenav__brand { display: inline-flex; align-items: center; justify-self: start; border-radius: var(--radius-xs); }
 .ds-sitenav__brand img { display: block; height: calc(19px * var(--ui-scale)); width: auto; }
-.ds-sitenav__links { display: flex; gap: var(--space-1); }
+.ds-sitenav__links { display: flex; gap: max(4px, var(--space-1)); }
 .ds-sitenav__link {
   position: relative;
   padding: var(--space-1) var(--space-3);

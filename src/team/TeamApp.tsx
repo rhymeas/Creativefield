@@ -66,7 +66,7 @@ import {selectTransformManifest} from "./transform-video-state";
 import {CLOUD_REPLACE_MODELS,carryCreateDraft,imageDraftForTab,imageModelsForTab,isCloudWorker,targetWorkers} from "./workspace-drafts";
 import {VIDEO_MENU_ICONS,importedHint,isImageCapability,isImported,menuTitle,sectionOf,videoWorkflowFromHash} from "./workspace-menu";
 import {catalogueTitles} from "./job-queue";
-import {ToolHero,type HeroKind} from "./heroes";
+import {ConnectionContext,ToolHero,type HeroKind} from "./heroes";
 import {ProductionContent} from "./ProductionWorkspace"; import {AppOnly,appOnlyTool} from "./RunHere";
 import {RecreateMediaProvider,RecreateProvider,RescueProvider,type RecreateMedia,type RecreateRun,type RescueRun} from "./recreate";
 import {isOutOfMemory,smallerRun} from "../capabilities/memory-rescue";
@@ -145,7 +145,9 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   const [workspaceMode,setWorkspaceMode]=useWorkspaceMode(user,call,failure=>setError(old=>choiceFailure<AppFailure>(old,failure)));
   const [developerMode,setDeveloperMode]=useDeveloperMode(user,call);
   const [account,setAccount]=useState<CloudAccountFacts|null>(null),[cloudSignIn,setCloudSignIn]=useState(reopenCloudSignIn),[accountOpen,setAccountOpen]=useState(false),[guide,setGuide]=useState(false);
-  useEffect(()=>{if(!authorized)return;let live=true;void call<NonNullable<typeof account>>(workspacePath(workspace.id,"cloud-account")).then(a=>{if(live)setAccount(a);}).catch(()=>{});return()=>{live=false;};},[authorized,workspace.id,call]);
+  useEffect(()=>{if(!authorized)return;let live=true;void call<NonNullable<typeof account>>(workspacePath(workspace.id,"cloud-account")).then(a=>{if(live)setAccount(a);}).catch(()=>{if(live)setAccount(old=>old??{connected:false});});return()=>{live=false;};},[authorized,workspace.id,call]);
+  /* The website never waits for the account answer for good: after 4 seconds it counts as not connected. */
+  useEffect(()=>{const late=setTimeout(()=>setAccount(old=>old??{connected:false}),4000);return()=>clearTimeout(late);},[workspace.id]);
   /* A port in a worker's name is a technical detail: Developer Mode only (navigation.ts). */
   const workers=useMemo(()=>shownWorkers(allWorkers,developerMode),[allWorkers,developerMode]);
   const cloudWorker=workers.find(isCloudWorker),runWorkers=targetWorkers(workers,runOn==="router"?"local":runOn),cloudConsentKey=`comfyfield.cloud-consent:v1:${user.id}:${workspace.id}`;
@@ -185,7 +187,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     workspaceCount:workspaces.length,
     access:offline?"offline":authorized?"ready":"reconnect",
     runTarget:runOn,
-    cloud:{worker:!!cloudWorker,connected:account?.connected,canSubmit:account?.canSubmit,consent:readCloudConsent()},
+    cloud:{worker:!!cloudWorker,connected:account?.connected,canSubmit:account?.canSubmit,consent:readCloudConsent(),pending:account===null},
     catalogue:offline||!authorized||project||catalogue.length?catalogue:null,
     ready:readyIds,
     localReady,
@@ -687,6 +689,8 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
       const clip=Object.values(setup.inputs)[0];
       return clip?async()=>{location.hash=`#video/trim/${await mediaAssetId(clip)}`;}:undefined;
     }
+    /* The website offers no Recreate for a screen it cannot open. */
+    const opens=(hash:string)=>!hosted||resolveScreen({...navigationInput,hash:"#"+hash.replace(/^#/,"")}).screen.kind!=="missing";
     /* Online, local workflows are listed but cannot run: an example with a cloud recipe opens the cloud tool with the
        same files and prompt instead. */
     if(hosted&&canCreate&&project&&setup?.cloud){
@@ -699,7 +703,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     }
     if(!canCreate||!project||!setup||!target)return undefined;
     const image=isImageCapability(target),place=image?undefined:recreatePlace(target),files=setup.inputs,controls=setup.controls??{};
-    if(!image&&!place)return undefined;
+    if(!image&&!place||!opens(image?nativeWorkflowHash(target):place!.hash))return undefined;
     return async()=>{
       const inputs:Record<string,string>={};
       for(const [port,media] of Object.entries(files))if(target.inputs.some(item=>item.id===port))inputs[port]=await mediaAssetId(media);
@@ -729,7 +733,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
         call={call} canEdit={canCreate} onChanged={refresh}/>);
     }
     return <CloudRenderStudio key={`${workspace.id}:${project.id}:openjutsu`} feature="openjutsu"
-      workspace={workspace} project={project} user={user} hosted={hosted} call={call} version={version} canEdit={canCreate}
+      workspace={workspace} project={project} user={user} hosted={hosted} connection={navigation.connection} call={call} version={version} canEdit={canCreate}
       onQueued={refresh} onSettings={()=>hosted?setCloudSignIn(true):setSettings("account")}
       onLocal={()=>{setRunOn("local");location.hash=openjutsuCanRunLocal?"openjutsu":"video";}}/>;
   }
@@ -817,7 +821,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
           {...screenAccess} incoming={incoming} project={project} user={user} version={version} onQueued={refresh}/>
       </section>),
     router:inProject(project=>routerScreen&&<section className="cf-team__content"><CloudRenderStudio key={`${workspace.id}:${project.id}:${route}:${videoMode}:${routerImageTab}:${linkedImage??""}:${changeChoiceFromHash(routeHash)}`}
-      {...screenAccess} incoming={incoming} feature={routerScreen.feature} project={project} user={user} hosted={hosted} version={version} onQueued={refresh}
+      {...screenAccess} incoming={incoming} feature={routerScreen.feature} project={project} user={user} hosted={hosted} connection={navigation.connection} version={version} onQueued={refresh}
       onSettings={()=>hosted?setCloudSignIn(true):setSettings("account")} onLocal={()=>setRunOn("local")}
       onFeature={f=>{location.hash=`video/transform/${f==="replace-character"?"person":f==="motion-transfer"?"motion":f==="object-swap"?"swap":f==="video-upscale"?"upscale":f==="video-cutout"?"cutout":"restyle"}`;}}/></section>),
     "3d":inProject(project=>threeD&&<section className="cf-team__content cf-nodes-page">
@@ -845,7 +849,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     "film-studio":renderBlock,
     workflow:inProject(project=>explicitWorkflow&&page(<TeamComposer key={`${project.id}:${routeHash}`} manifest={explicitWorkflow}
       onCapability={choose} {...composerProps} project={project} workers={runWorkers}/>,"fill")),
-    make:inProject(()=>page(<StartScreen tools={workspaceMenu.tools} onOpen={openStartTask} hosted={hosted}/>)),
+    make:inProject(()=>page(<StartScreen tools={workspaceMenu.homeTools} onOpen={openStartTask} hosted={hosted} connection={navigation.connection} onComfyKey={()=>setCloudSignIn(true)}/>)),
     imageedit:renderEdit,
     fotofield:renderEdit,
     characters:inProject(project=>characters&&page(<CharacterWorkspace {...studioAccess} mode={characters.tab} project={project} catalogue={catalogue}
@@ -876,9 +880,9 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     marketing:renderImage,
     keyframes:inProject(project=>keyframes&&page(<KeyframeStudio {...studioAccess} key={`${workspace.id}:${project.id}`} project={project}
       catalogue={catalogue} workers={runWorkers}
-      localEnabled={keyframes.target==="local"} onChanged={refresh} incoming={routerIncoming?.workspaceId===workspace.id&&routerIncoming.projectId===project.id?routerIncoming:undefined}/>,"fill")),
+      localEnabled={keyframes.target==="local"} connection={navigation.connection} onComfyKey={()=>setCloudSignIn(true)} onChanged={refresh} incoming={routerIncoming?.workspaceId===workspace.id&&routerIncoming.projectId===project.id?routerIncoming:undefined}/>,"fill")),
     storyboard:inProject(project=>storyboard&&page(<TeamStoryboard key={`${project.id}:${storyboard.boardId??""}`}
-      initialBoardId={storyboard.boardId} runTarget={storyboard.target}
+      initialBoardId={storyboard.boardId} runTarget={storyboard.target} connection={navigation.connection}
       incomingPremise={storyboardIdea?.projectId===project.id&&storyboardIdea.workspaceId===workspace.id?storyboardIdea.text:undefined}
       incomingAssetId={storyboardImage?.projectId===project.id&&storyboardImage.workspaceId===workspace.id?storyboardImage.assetId:undefined}
       onPremiseConsumed={()=>setStoryboardIdea(null)} onIncomingConsumed={()=>setStoryboardImage(null)}
@@ -906,7 +910,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   return <div className="cf-team" data-layout={navigation.layout}>
     {/* Outside the workspace bar: Canvas mode has none, and the first start must still offer the setup. */}
     <OnboardingGate open={onboardingOpen} workspaceId={workspace.id} call={call} onClose={()=>{setOnboardingOpen(false);refresh();}}/>
-    <Welcome tools={workspaceMenu.tools} onOpen={openStartTask} onCloud={accountMenu.kind==="sign-in"?signIn:undefined} cloudLabel={user.accounts?"Create free account":undefined}/>
+    {workspaceMenu.welcome&&<Welcome tools={workspaceMenu.tools} onOpen={openStartTask}/>}
     {accountOpen&&<AccountDialog onClose={()=>setAccountOpen(false)} onSignedIn={onAccount} onComfyKey={()=>setCloudSignIn(true)}/>}
     {guide&&<Guide
       hosted={hosted} cloudConnected={!!account?.connected} onClose={()=>setGuide(false)}
@@ -932,7 +936,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
         {accountControl}
       </>}
     /></HoverPreview>
-    <WorkflowInfoProvider><MediaEditProvider canAnnotate={!!editRoute} onEdit={canCreate?editPreview:undefined} saveCrop={canCreate?savePreviewCrop:undefined} tools={mediaTools}><RecreateProvider value={recreate}><RescueProvider value={rescue}><RecreateMediaProvider value={recreateMedia}><AmbientReelProvider src={reelForSection(section)}>
+    <ConnectionContext.Provider value={navigation.connection}><WorkflowInfoProvider><MediaEditProvider canAnnotate={!!editRoute} onEdit={canCreate?editPreview:undefined} saveCrop={canCreate?savePreviewCrop:undefined} tools={mediaTools}><RecreateProvider value={recreate}><RescueProvider value={rescue}><RecreateMediaProvider value={recreateMedia}><AmbientReelProvider src={reelForSection(section)}>
     <div className="cf-team__body">
     <div className="cf-team__main ds-canvas">
     {home&&setup}{home&&<ProblemBar/>}
@@ -970,7 +974,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     <KeptScreens activeKey={keptScreenKey(resolved.kind,workspace.id,projectId)} render={()=>screenRenderers[resolved.kind]()}/>
     </div>
     </div>
-    </AmbientReelProvider></RecreateMediaProvider></RescueProvider></RecreateProvider></MediaEditProvider></WorkflowInfoProvider>
+    </AmbientReelProvider></RecreateMediaProvider></RescueProvider></RecreateProvider></MediaEditProvider></WorkflowInfoProvider></ConnectionContext.Provider>
     <Dialog wide className="cf-models-dialog" open={modelsOverlay.open&&authorized} title="Models" onClose={closeModels}>
       <CapabilityCatalogue embedded manifests={navigation.catalogueManifests} statuses={statuses} checking={checking}
         loadFailed={offline?"CreativeField is not answering.":!catalogueLoaded&&error?.load?error.raw:undefined} onReload={refresh}

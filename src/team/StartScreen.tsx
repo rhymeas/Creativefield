@@ -2,18 +2,21 @@ import {useState} from "react";
 import {examplePicture, useExamplePool, useExampleIndex} from "./example-lists";
 import type {ReactNode} from "react";
 import {useStillPreviews,Block,Button,EmptyState,Hero,PresetCard,PresetGrid,SearchField,SectionHeader,SegmentedTabs,Toolbar } from "../ds";
-import {Box,Brush,Camera,Clapperboard,Film,Flame,Footprints,ImagePlus,Maximize2,MessageCircle,Palette,RotateCw,Shapes,UserRound,UserRoundPen} from "lucide-react";
+import {Box,Brush,Camera,Clapperboard,Film,Flame,Footprints,FolderOpen,ImagePlus,Maximize2,MessageCircle,Palette,RotateCw,Shapes,UserRound,UserRoundPen} from "lucide-react";
 import {LOAD_TURN} from "./reload-turn";
+import {RunHere} from "./RunHere";
+import type {Connection} from "./navigation";
 import {START_GROUPS,leadFeatured,matchTasks,type StartTask,type StartTaskId} from "./start-tasks";
 
 const ICONS:Record<StartTaskId,ReactNode>={
   ad:<Camera size={20}/>,block:<Camera size={20}/>,"effect-clips":<Flame size={20}/>,"swap-person":<UserRoundPen size={20}/>,"copy-moves":<Footprints size={20}/>,"new-look":<Palette size={20}/>,"swap-thing":<Shapes size={20}/>,
   sharpen:<Maximize2 size={20}/>,video:<Film size={20}/>,film:<Clapperboard size={20}/>,keyframes:<Film size={20}/>,filmstudio:<Clapperboard size={20}/>,picture:<ImagePlus size={20}/>,"fix-picture":<Brush size={20}/>,angles:<RotateCw size={20}/>,
-  character:<UserRound size={20}/>,talk:<MessageCircle size={20}/>,model3d:<Box size={20}/>,
+  character:<UserRound size={20}/>,talk:<MessageCircle size={20}/>,model3d:<Box size={20}/>,library:<FolderOpen size={20}/>,
 };
 
 /** What a task works on: the filter over the cards, in the words a visitor looks for. */
-const MEDIUM:Record<StartTaskId,"Pictures"|"Video"|"Film"|"3D">={
+/* Library holds every medium: it shows under All only. */
+const MEDIUM:Partial<Record<StartTaskId,"Pictures"|"Video"|"Film"|"3D">>={
   "fix-picture":"Pictures",picture:"Pictures",angles:"Pictures",ad:"Pictures",sharpen:"Pictures",
   video:"Video","effect-clips":"Video",talk:"Video","swap-person":"Video","swap-thing":"Video","new-look":"Video","copy-moves":"Video",
   filmstudio:"Film",film:"Film",keyframes:"Film",block:"Film",character:"Film",model3d:"3D",
@@ -23,7 +26,7 @@ const MEDIA=["Pictures","Video","Film","3D"] as const;
 /** "All tools": one card per task this computer can run, each opening its screen directly. The start field narrows them
     by name and line.
     A task with its own workflow opens the composer on that workflow through `onOpen`. */
-export function StartScreen({tools,onOpen,hosted=false}:{tools:StartTask[];onOpen?:(task:StartTask)=>void;hosted?:boolean}){
+export function StartScreen({tools,onOpen,hosted=false,connection,onComfyKey}:{tools:StartTask[];onOpen?:(task:StartTask)=>void;hosted?:boolean;/** From navigation: set on the website while nothing is connected. */connection?:Connection;onComfyKey?:()=>void}){
   const [query,setQuery]=useState("");
   /* The media are a quiet filter, not stacked blocks: "All" is one grid without gaps between groups. */
   const [group,setGroup]=useState<string>("All");
@@ -34,7 +37,8 @@ export function StartScreen({tools,onOpen,hosted=false}:{tools:StartTask[];onOpe
   const still = useStillPreviews();
   const shown=matchTasks(tools,query);
   return <div className="cf-start">
-    <Hero spotlight title="What do you want to make?" text={hosted?"Editing photos and planning a film is free here. New pictures and videos need the free app or your own Comfy key.":"Turn a few words, a photo or a clip into pictures, video and 3D."} media={<img className="ds-rotvid" src="/examples/landing/hero-reel.webp" alt=""/>}>
+    <Hero spotlight title="What do you want to make?" text={connection==="pc-or-comfy"?"Edit a photo, plan a film or look at 3D right here. For new pictures and videos, connect your PC or Comfy.":hosted?"Editing photos and planning a film is free here. New pictures and videos need the free app or your own Comfy key.":"Turn a few words, a photo or a clip into pictures, video and 3D."} media={<img className="ds-rotvid" src="/examples/landing/hero-reel.webp" alt=""/>}>
+      {connection&&<RunHere connection={connection} note="" onComfyKey={onComfyKey}/>}
       <SearchField label="Find a tool" value={query} onChange={setQuery} placeholder="Find a tool"/>
     </Hero>
     <Toolbar>

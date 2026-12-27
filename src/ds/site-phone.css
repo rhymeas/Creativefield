@@ -12,6 +12,7 @@
   .ds-site .ds-codeline__copy { min-width: 48px; }
   /* Every target is a full 48 px finger, `:root` in front so mobile.css cannot make it smaller again. */
   :root .ds-site :is(.ds-btn, .ds-iconbtn, .ds-seg__item, .ds-sitefooter__link, .ds-sitenav__brand, .ds-sitenav__link) { min-height: 48px; min-width: 48px; }
+  :root .ds-site .ds-sitenav__links { gap: var(--space-2); }
   :root .ds-site .ds-article__pause { width: 48px; height: 48px; }
   :root .ds-site .ds-comparewipe__handle { width: 48px; }
   /* One card per row: each keeps its distance from the next, also where the buttons line up. */
