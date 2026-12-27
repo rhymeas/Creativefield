@@ -36,6 +36,9 @@ export function mediumOf(href:string):Medium|undefined{
   return undefined;
 }
 
+/** The still of a clip: the feature and recorded menu clips keep theirs as .jpg, all others as .webp. */
+const posterOf = (clip:string) => clip.replace(/\.mp4$/,/^\/examples\/(features|nav)\//.test(clip)?".jpg":".webp");
+
 export type MediumExtra = MenuEntry & {medium:Medium; row:string};
 /** One row per tool for each medium. `tasks` are the ready All-tools tasks; `extras` are screens that are no task
  *  (Trim, OpenJutsu, Camera angles, Relight). FotoField is its own Image row. Empty rows are left out. */
@@ -57,7 +60,7 @@ export function mediumMenus(tasks:readonly TaskLike[],openTask:(id:string)=>void
       const order = own.map(entry=>entry.id);
       const tiles = own.length ? groupMenu(medium,own).flatMap(group=>group.tiles).sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id))
         /* A tool with its own All tools loop shows that same loop in the menu, so both places tell one story. */
-        .map(tile=>{const own=MENU_MEDIA[tile.title],task=tasks.find(t=>t.id===tile.id);return own?{...tile,clip:`${T}${own[0]}.mp4`,poster:`${T}${own[1]}.webp`}:task?.video?{...tile,clip:task.video,poster:task.video.replace(/\.mp4$/,".webp")}:tile;}) : [];
+        .map(tile=>{const own=MENU_MEDIA[tile.title],task=tasks.find(t=>t.id===tile.id);return own?{...tile,clip:`${T}${own[0]}.mp4`,poster:`${T}${own[1]}.webp`}:task?.video?{...tile,clip:task.video,poster:posterOf(task.video)}:tile;}) : [];
       return tiles.length ? [{id:`${medium}:${row.id}`,title:row.title,text:row.text,tiles}] : [];
     });
   }

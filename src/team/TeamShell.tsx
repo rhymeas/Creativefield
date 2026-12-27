@@ -8,6 +8,8 @@ import {TeamWorkspace} from "./TeamApp";
 import {audienceOf,noWorkspaceText} from "./audience";
 import {hostedSite} from "./route-state";
 import {countStudio} from "./telemetry";
+import {storeCloudKey} from "./api";
+import {claimBrowser} from "./browser-owner";
 
 const HOSTED_WORKSPACE_ACCESS=/workspace (?:permission|membership|not found)/i;
 /** Hosted guest sessions resync on 401 or lost workspace access, never on business-logic 403s. */
@@ -42,14 +44,16 @@ export default function TeamApp(){
       }throw e;}
   },[]);
   const signIn=useCallback(async()=>{
-    const account=await request<User>("/auth/me"),memberships=await request<Workspace[]>("/workspaces");
+    const account=await request<User>("/auth/me");
+    claimBrowser(account);
+    const memberships=await request<Workspace[]>("/workspaces");
     if(account.guest)await enableBrowserLibrary(account.account?memberships.map(w=>w.id):[]);
     guestTab.current=!!account.guest;localTab.current=!!account.localSingleUser;setUser(account);setWorkspaces(memberships);setWorkspaceId(id=>memberships.some(w=>w.id===id)?id:memberships[0]?.id??"");setAuthRequired(false);setOffline(false);setError("");setLoading(false);
   },[]);
   resync.current=signIn;
   useEffect(()=>entry?undefined:countStudio(),[entry]);
   useEffect(()=>{if(entry)return;let active=true;void signIn().catch(e=>{if(active){if(!(e instanceof ApiError)||e.status!==401)setError((e as Error).message);setLoading(false);}});return()=>{active=false;};},[signIn,entry]);
-  const signOut=useCallback(async()=>{await call("/auth/logout","POST");/* A hosted account signs out to a fresh guest. */if(guestTab.current){await signIn();return;}setUser(null);setWorkspaces([]);setWorkspaceId("");setAuthRequired(false);},[call,signIn]);
+  const signOut=useCallback(async()=>{await call("/auth/logout","POST");storeCloudKey("");/* A hosted account signs out to a fresh guest. */if(guestTab.current){await signIn();return;}setUser(null);setWorkspaces([]);setWorkspaceId("");setAuthRequired(false);},[call,signIn]);
   const retryHosted=useCallback(()=>{setLoading(true);setError("");void signIn().catch(e=>{setError((e as Error).message);setLoading(false);});},[signIn]);
   const closeReauth=useCallback(()=>{},[]);
   const workspace=workspaces.find(w=>w.id===workspaceId);

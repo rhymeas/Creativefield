@@ -17,7 +17,8 @@ export const BUILT_IN_TEMPLATES:readonly PromptTemplate[]=[
     colours:{dominant:{colour:"[dominant colour]",from:"[walls/floor/shadow]"},secondary:{colour:"[secondary]",from:"[furniture/materials]"},accent:{colour:"[accent]",from:"[small object near the action]"}},
     planes:{foreground:"[framing element, soft/dark]",midground:"[action zone]",background:"[room details]"},wear:"[2–3 specific signs of use]"})},
 ];
-const KEY="creativefield.promptTemplates";
+export const TEMPLATES_KEY="creativefield.promptTemplates";
+const KEY=TEMPLATES_KEY;
 const MAX=40;
 
 /** A template is named by its first words, so a list reads like the prompts it holds. */

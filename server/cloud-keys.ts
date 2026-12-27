@@ -9,6 +9,9 @@ import {comfyCloudKey} from "./config";
 /** The header a browser sends its own key in. */
 export const CLOUD_KEY_HEADER = "x-comfy-cloud-key";
 
+/** Who entered that key. A browser another person used before never hands theirs to this one's workspace. */
+export const CLOUD_KEY_OWNER_HEADER = "x-comfy-cloud-key-owner";
+
 type Credential = {readonly key:string; used:number};
 const browserKeys = new Map<string, Credential>();
 

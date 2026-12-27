@@ -16,7 +16,7 @@ import { clientAddress } from "./client-address";
 import { RateLimiter, guestRules, otherAuthRules } from "./rate-limit";
 import {accountUsageRoutes} from "./account-usage";
 import {profileRoutes} from "./account-profile";
-import { CLOUD_KEY_HEADER, browserCloudKey, guestRouterKey, forgetBrowserCloudKey, plausibleCloudKey, rememberBrowserCloudKey } from "./cloud-keys";
+import { CLOUD_KEY_HEADER, CLOUD_KEY_OWNER_HEADER, browserCloudKey, guestRouterKey, forgetBrowserCloudKey, plausibleCloudKey, rememberBrowserCloudKey } from "./cloud-keys";
 import { generateOpaqueToken, hashToken, hashPassword, verifyPassword, verifyPasswordEvenly, newId, encryptProviderSecret } from "./crypto";
 import { guardPool, queryWithRetry, transaction } from "./db";
 import { DiskStore } from "./storage";
@@ -154,12 +154,12 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
     if (!["GET", "HEAD", "OPTIONS"].includes(request.method) && request.headers.origin !== config.publicOrigin && !sameSite) throw new HttpError(403, "Request origin is not allowed");
   });
   /* A browser that signed in to Comfy Cloud sends its key with every request. After a restart the
-     server has forgotten it, so the next request from a member of that workspace hands it back. */
+     server has forgotten it, so the next request from the admin who entered it hands it back. */
   app.addHook("preHandler", async request => {
     const key = request.headers[CLOUD_KEY_HEADER], workspaceId = /^\/api\/v1\/workspaces\/([^/?]+)/.exec(request.url)?.[1];
     /* Only a lost key is handed back, by someone who may sign in; a different key needs the sign-in itself. */
     if (!workspaceId || !plausibleCloudKey(key) || browserCloudKey(workspaceId)) return;
-    try { await member(pool, request, workspaceId, "admin"); rememberBrowserCloudKey(workspaceId, key); } catch { /* The route answers for itself. */ }
+    try { if ((await member(pool, request, workspaceId, "admin")).id === request.headers[CLOUD_KEY_OWNER_HEADER]) rememberBrowserCloudKey(workspaceId, key); } catch { /* The route answers for itself. */ }
   });
   app.get("/api/v1/health", async () => { await queryWithRetry(pool, "SELECT 1"); return { status: "ready", mode: "team", storage: "disk", database: "postgresql" }; });
 

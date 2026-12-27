@@ -6,6 +6,12 @@ export type WorkspaceMode="studio"|"simple"|"canvas";
 export const CLOUD_KEY_STORAGE="creativefield.comfy-cloud-key";
 export function storedCloudKey():string{try{return localStorage.getItem(CLOUD_KEY_STORAGE)??"";}catch{return "";}}
 export function storeCloudKey(key:string){try{if(key)localStorage.setItem(CLOUD_KEY_STORAGE,key);else localStorage.removeItem(CLOUD_KEY_STORAGE);}catch{/* storage may be unavailable */}}
+/** Whose data this browser holds (browser-owner.ts). The key goes out with this name, so a server never adopts it for anybody else. */
+export const OWNER_STORAGE="creativefield.browser-owner";
+export type BrowserOwner={id:string;local:boolean};
+export function storedOwner():BrowserOwner|null{try{return JSON.parse(localStorage.getItem(OWNER_STORAGE)??"null") as BrowserOwner|null;}catch{return null;}}
+/** Keeps a key the server just accepted, unless somebody else signed in to this browser since it was sent by `owner`. */
+export function keepCloudKeyOf(owner:string|undefined,key:string):boolean{if(storedOwner()?.id!==owner)return false;storeCloudKey(key);return true;}
 export type Workspace={id:string;name:string;role:"admin"|"creator"|"viewer"};
 export type Project={id:string;name:string;description?:string};
 export type Asset={id:string;project_id:string|null;name:string;media_type:string;content_type:string;sha256?:string;bytes:string;created_at:string;parent_id:string|null;metadata?:Record<string,unknown>};
@@ -21,7 +27,7 @@ export class ApiError extends Error {constructor(readonly status:number,message:
 export type RequestOptions={signal?:AbortSignal;timeoutMs?:number};
 /** JSON bodies say so; a browser signed in to Comfy Cloud sends its key. Nothing else is added. */
 function requestHeaders(body:unknown):Record<string,string>|undefined{
-  const key=storedCloudKey(),headers:Record<string,string>={...(body===undefined||body instanceof FormData?{}:{"Content-Type":"application/json"}),...(key?{"X-Comfy-Cloud-Key":key}:{})};
+  const key=storedCloudKey(),owner=storedOwner()?.id,headers:Record<string,string>={...(body===undefined||body instanceof FormData?{}:{"Content-Type":"application/json"}),...(key?{"X-Comfy-Cloud-Key":key,...(owner?{"X-Comfy-Cloud-Key-Owner":owner}:{})}:{})};
   return Object.keys(headers).length?headers:undefined;
 }
 export async function request<T>(path:string,method="GET",body?:unknown,options:AbortSignal|RequestOptions={}):Promise<T>{

@@ -10,10 +10,12 @@ export type UserMenuItem = { id: string; label: string; icon?: ReactNode; /** It
 export function UserMenu({ initials, photo, name, meta, extra, items }: { initials: string; photo?: string | null; name: string; meta?: ReactNode; /** A short block under the name, such as a credit balance and its link. */ extra?: ReactNode; items: UserMenuItem[] }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
+  /* A dialog opened from the menu (Run on) is drawn outside it in the page: React still counts a press there as inside. */
+  const inside = useRef<Event | null>(null);
   useEffect(() => {
     if (!open) return;
     const key = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const away = (e: MouseEvent) => e !== inside.current && !ref.current?.contains(e.target as Node) && setOpen(false);
     addEventListener("keydown", key);
     addEventListener("mousedown", away);
     return () => {
@@ -22,7 +24,7 @@ export function UserMenu({ initials, photo, name, meta, extra, items }: { initia
     };
   }, [open]);
   return (
-    <span className="ds-usermenu" ref={ref}>
+    <span className="ds-usermenu" ref={ref} onMouseDown={(e) => { inside.current = e.nativeEvent; }}>
       <button type="button" className="ds-usermenu__trigger" aria-haspopup="menu" aria-expanded={open} aria-label="Account menu" onClick={() => setOpen((o) => !o)}>
         <Avatar initials={initials} photo={photo} />
       </button>
