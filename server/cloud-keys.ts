@@ -41,9 +41,14 @@ export function awaitsCloudKey(workspaceId:string,key:string,owner:unknown){
 }
 /** True while the held key only finishes work: new runs, films, Router runs and imports refuse it. */
 export function cloudKeyEnded(workspaceId:string|undefined){return !!(workspaceId&&browserKeys.get(workspaceId)?.ended);}
+/** How often each person signed out since this server started. A request that was under way at a sign-out reads another
+ *  number than the one it began with, and stores no key. */
+const signOuts=new Map<string,number>();
+export const signOutsOf=(owner:string)=>signOuts.get(owner)??0;
 /** Signing out ends this person's keys. A key with work still going stays for that work until the next sweep after it;
  *  their next request brings it back. A check that cannot be made never keeps a key. */
 export async function forgetKeysOf(owner:string,busy:(ids:string[])=>Promise<Set<string>>){
+  signOuts.set(owner,signOutsOf(owner)+1);
   const held=[...browserKeys].filter(([,entry])=>entry.owner===owner);
   if(!held.length)return;
   const reads=held.map(([,entry])=>{entry.used=0;entry.ended=true;return entry.reads;});

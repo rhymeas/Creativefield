@@ -16,7 +16,7 @@ import { clientAddress } from "./client-address";
 import { RateLimiter, guestRules, otherAuthRules } from "./rate-limit";
 import {accountUsageRoutes} from "./account-usage";
 import {profileRoutes} from "./account-profile";
-import { CLOUD_KEY_HEADER, CLOUD_KEY_OWNER_HEADER, awaitsCloudKey, browserCloudKey, browserKeySeen, cloudKeyEnded, forgetKeysOf, forgetBrowserCloudKey, openRouterKey, plausibleCloudKey, rememberBrowserCloudKey } from "./cloud-keys";
+import { CLOUD_KEY_HEADER, CLOUD_KEY_OWNER_HEADER, awaitsCloudKey, browserCloudKey, browserKeySeen, cloudKeyEnded, forgetBrowserCloudKey, openRouterKey, plausibleCloudKey, rememberBrowserCloudKey, signOutsOf } from "./cloud-keys";
 import { generateOpaqueToken, hashToken, hashPassword, verifyPassword, verifyPasswordEvenly, newId, encryptProviderSecret } from "./crypto";
 import { guardPool, queryWithRetry, transaction } from "./db";
 import { DiskStore } from "./storage";
@@ -99,7 +99,7 @@ import {dreaminaImageRoutes} from './dreamina-images';
 import {startTurnTitles} from './turn-titles';
 import {dreaminaRunsHook} from './dreamina-catalogue';
 import type {DreaminaNative} from './dreamina-native';
-import { busyWorkspaces, startCleanup } from "./guest-cleanup";
+import { endSession, startCleanup } from "./guest-cleanup";
 import type {ChatgptNative} from './chatgpt-native';
 import {ExportProfileError,exportProfile,exportReadiness,exportVideo,type ExportResult} from "./export-profiles";
 import {managedLocalComfyFamily,managedLocalComfyOrigin,startLocalComfy,type LocalComfyStarter} from "./local-comfy-start";
@@ -157,10 +157,11 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
      server has forgotten it, so the next request from the admin who entered it hands it back, as it does after
      they signed out and in again. */
   app.addHook("preHandler", async request => {
-    const key = request.headers[CLOUD_KEY_HEADER], workspaceId = /^\/api\/v1\/workspaces\/([^/?]+)/.exec(request.url)?.[1];
+    const key = request.headers[CLOUD_KEY_HEADER], owner = request.headers[CLOUD_KEY_OWNER_HEADER], workspaceId = /^\/api\/v1\/workspaces\/([^/?]+)/.exec(request.url)?.[1];
     /* Only a lost or ended key is handed back, by someone who may sign in; a different key needs the sign-in itself. */
-    if (!workspaceId || !plausibleCloudKey(key) || browserKeySeen(workspaceId, key) || !awaitsCloudKey(workspaceId, key, request.headers[CLOUD_KEY_OWNER_HEADER])) return;
-    try { const user = await member(pool, request, workspaceId, "admin"); if (user.id === request.headers[CLOUD_KEY_OWNER_HEADER]) rememberBrowserCloudKey(workspaceId, key, user.id); } catch { /* The route answers for itself. */ }
+    if (!workspaceId || !plausibleCloudKey(key) || browserKeySeen(workspaceId, key) || typeof owner !== "string" || !awaitsCloudKey(workspaceId, key, owner)) return;
+    const since = signOutsOf(owner);
+    try { const user = await member(pool, request, workspaceId, "admin"); if (user.id === owner && signOutsOf(owner) === since && awaitsCloudKey(workspaceId, key, owner)) rememberBrowserCloudKey(workspaceId, key, owner); } catch { /* The route answers for itself. */ }
   });
   app.get("/api/v1/health", async () => { await queryWithRetry(pool, "SELECT 1"); return { status: "ready", mode: "team", storage: "disk", database: "postgresql" }; });
 
@@ -175,14 +176,15 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
     const result = await pool.query("SELECT id,email,password_hash FROM users WHERE email=$1", [input.email]);
     const user = result.rows[0];
     if (!await verifyPasswordEvenly(input.password, user?.password_hash) || !user) throw new HttpError(401, "Email or password is incorrect");
-    const token = generateOpaqueToken();
+    const token = generateOpaqueToken(), old = sessionToken(request);
     await pool.query("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+($3 * interval '1 hour'))", [hashToken(token), user.id, config.sessionTtlHours]);
+    if (old) await endSession(pool, hashToken(old), user.id);
     reply.setCookie(sessionCookieName(), token, { path: "/", httpOnly: true, sameSite: "strict", secure: config.cookieSecure, maxAge: config.sessionTtlHours * 3600 });
     return { id: user.id, email: user.email };
   });
   app.post("/api/v1/auth/logout", async (request, reply) => {
-    const ended = sessionToken(request) ? (await pool.query("DELETE FROM sessions WHERE token_hash=$1 RETURNING user_id", [hashToken(sessionToken(request)!)])).rows[0] : undefined;
-    if (ended) await forgetKeysOf(ended.user_id, busyWorkspaces(pool));
+    const old = sessionToken(request);
+    if (old) await endSession(pool, hashToken(old));
     reply.clearCookie(sessionCookieName(), { path: "/" }); if (sessionCookieName() !== "cf_session") reply.clearCookie("cf_session", { path: "/" }); return { signedOut: true };
   });
   app.get("/api/v1/auth/me", async (request, reply) => {
@@ -372,7 +374,9 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
       throw new HttpError(400, account.reason === CLOUD_KEY_REFUSED_REASON || !account.reason ? "Comfy Cloud did not accept this key. Copy the whole key from your Comfy account and try again." : account.reason);
     }
     /* Kept only now that Comfy took it, and only if this person did not sign out meanwhile. */
+    const since = signOutsOf(user.id);
     await member(pool, request, workspaceId, "admin");
+    if (signOutsOf(user.id) !== since) throw new HttpError(401, "Sign in again, then add your key.");
     rememberBrowserCloudKey(workspaceId, key, user.id);
     await probeWorker(pool, catalogue, worker).catch(() => undefined);
     return cloudAccountFor(pool, workspaceId, key);

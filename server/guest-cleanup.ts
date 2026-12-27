@@ -8,7 +8,7 @@ import path from "node:path";
 import type { Pool, PoolClient } from "pg";
 import { GUEST_DOMAIN } from "./auth";
 import { transaction } from "./db";
-import { forgetBrowserCloudKey, forgetIdleKeys } from "./cloud-keys";
+import { forgetBrowserCloudKey, forgetIdleKeys, forgetKeysOf } from "./cloud-keys";
 import { ACTIVE_FILM } from "./storyboard-execution";
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
@@ -64,6 +64,15 @@ export const busyWorkspaces=(pool:Pool)=>async (ids:string[])=>{
     UNION SELECT workspace_id FROM storyboard_renders WHERE workspace_id=ANY($1::uuid[]) AND state=ANY($3)`,[ids,ACTIVE_RUN,ACTIVE_FILM]);
   return new Set<string>(result.rows.map(row=>row.workspace_id));
 };
+
+/** Goes with every end of a person's sessions (sign-out, everywhere, a new password, somebody else signing in here):
+ *  their Comfy keys end too. Called after the sessions are gone. */
+export const endKeysOf=(pool:Pool,userId:string)=>forgetKeysOf(userId,busyWorkspaces(pool));
+/** Ends the one session with this token hash, and its owner's keys unless `next`, the person signing in here, is the owner. */
+export async function endSession(pool:Pool,tokenHash:string|undefined,next?:string){
+  const owner=tokenHash?(await pool.query("DELETE FROM sessions WHERE token_hash=$1 RETURNING user_id",[tokenHash])).rows[0]?.user_id as string|undefined:undefined;
+  if(owner&&owner!==next)await endKeysOf(pool,owner);
+}
 
 /** Deletes every idle guest's workspace. Returns how many were removed. */
 export async function sweepIdleGuests(pool: Pool, storageRoot: string, idleHours = guestIdleHours()): Promise<number> {

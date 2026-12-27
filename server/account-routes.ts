@@ -11,6 +11,7 @@ import {STATE_COOKIE, enabledProviders, linkAccount, OAUTH_PROVIDERS, oauthUrl, 
 import {clientAddress} from "./client-address";
 import {generateOpaqueToken, hashToken} from "./crypto";
 import {transaction} from "./db";
+import {endKeysOf, endSession} from "./guest-cleanup";
 import {accountMode, checkSignIn, nativeAccounts, recover, signUp, wrongSignIn} from "./native-accounts";
 import {OAUTH_COOKIE, OAUTH_MINUTES, directProviders, readIdentity, signInIdentity, startOAuth, takeOAuth} from "./oauth-direct";
 import {otherAuthRules, signInRules, signUpRules, type RateLimiter} from "./rate-limit";
@@ -49,11 +50,13 @@ export function canonicalOAuthRedirect(requestHost: string | undefined, requestU
 /** Ends the browser's session and starts a new one for this account, so a session id from before never carries over. */
 export async function openSession(pool: Pool, config: ServerConfig, request: FastifyRequest, reply: FastifyReply, userId: string, event?: string): Promise<void> {
   const token = generateOpaqueToken(), old = sessionToken(request);
-  await transaction(pool, async client => {
-    if (old) await client.query("DELETE FROM sessions WHERE token_hash=$1", [hashToken(old)]);
+  const before = await transaction(pool, async client => {
+    const ended = old ? (await client.query("DELETE FROM sessions WHERE token_hash=$1 RETURNING user_id", [hashToken(old)])).rows[0] : undefined;
     await client.query("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+($3 * interval '1 hour'))", [hashToken(token), userId, config.sessionTtlHours]);
     if (event) await historyEvent(client, userId, event);
+    return ended?.user_id as string | undefined;
   });
+  if (before && before !== userId) await endKeysOf(pool, before);
   await attachSharedGpu(userId);
   reply.setCookie(sessionCookieName(), token, {path: "/", httpOnly: true, sameSite: "lax", secure: config.cookieSecure, maxAge: config.sessionTtlHours * 3600});
 }
@@ -81,6 +84,7 @@ export function accountRoutes(app: FastifyInstance, pool: Pool, config: ServerCo
       if (newPassword || claimed) await client.query("DELETE FROM sessions WHERE user_id=$1", [linked.id]);
       return {user: linked, event: newPassword ? "recovered" : claimed ? "linked" : "signed_in"};
     });
+    if (newPassword) await endKeysOf(pool, user.id);
     await openSession(pool, config, request, reply, user.id, event);
     return answer(user);
   }
@@ -115,6 +119,7 @@ export function accountRoutes(app: FastifyInstance, pool: Pool, config: ServerCo
     const input = z.object({email: accountEmail, code: z.string().min(1).max(64), newPassword: typedPassword}).strict().parse(request.body);
     const undo = limits.take(signInRules(clientAddress(request), input.email));
     const {user, recoveryCode} = await recover(pool, input.email, input.code, input.newPassword);
+    await endKeysOf(pool, user.id);
     undo();
     await openSession(pool, config, request, reply, user.id);
     return answer(user, {recoveryCode});
@@ -166,8 +171,10 @@ export function accountRoutes(app: FastifyInstance, pool: Pool, config: ServerCo
       const left = takeOAuth(provider, query.data.state, cookie);
       const identity = await readIdentity(provider, query.data.code, left.verifier, origin);
       const {user, created} = await signInIdentity(pool, identity, left.session);
-      /* The guest that left is over when it became this account, or stays a guest nobody opens and is swept after a day. */
+      /* The guest that left is over when it became this account, or stays a guest nobody opens and is swept after a day.
+         Its session is named here because the browser does not send a Strict cookie on the way back from the provider. */
       await openSession(pool, config, request, reply, user.id, created ? undefined : "signed_in");
+      await endSession(pool, left.session, user.id);
       return back();
     } catch (error) {
       if (!(error instanceof HttpError)) console.error(`[accounts] ${provider} sign-in failed: ${(error as Error).message}`);

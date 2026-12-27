@@ -6,6 +6,7 @@ import {hashToken} from "./crypto";
 import {sessionToken} from "./session-cookie";
 import {isOperator} from "./account-operator";
 import {transaction} from "./db";
+import {endKeysOf} from "./guest-cleanup";
 import type {ServerConfig} from "./config";
 import {clientAddress} from "./client-address";
 import {signInRules,type RateLimiter} from "./rate-limit";
@@ -68,11 +69,13 @@ export function profileRoutes(app:FastifyInstance,pool:Pool,config:ServerConfig,
     const {everywhere}=z.object({everywhere:z.boolean().default(false)}).strict().parse(request.body??{});
     if(everywhere){
       reply.clearCookie(sessionCookieName(),{path:"/"});
-      return transaction(pool,async client=>{
+      const answer=await transaction(pool,async client=>{
         const revoked=await client.query("DELETE FROM sessions WHERE user_id=$1",[id]);
         await historyEvent(client,id,"sessions_revoked");
         return {revoked:revoked.rowCount,signedOut:true};
       });
+      await endKeysOf(pool,id);
+      return answer;
     }
     return transaction(pool,async client=>{
       const revoked=await client.query("DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2",[id,hashToken(sessionToken(request)!)]);
@@ -86,6 +89,7 @@ export function profileRoutes(app:FastifyInstance,pool:Pool,config:ServerConfig,
     const input=z.object({current:z.string().min(1).max(256),next:z.string().min(1).max(256)}).strict().parse(request.body);
     const undo=limits.take(signInRules(clientAddress(request),"id:"+id));
     await changePassword(pool,id,input.current,input.next);
+    await endKeysOf(pool,id);
     undo();
     await openSession(pool,config,request,reply,id);
     return {changed:true};
