@@ -6,11 +6,12 @@ import "./workbench.css";
 import {Children,memo,startTransition,useEffect,useLayoutEffect,useRef,useState,type DragEvent,type PointerEvent as ReactPointerEvent,type ReactNode} from "react";
 import {Folder,Info,Minus,Pause,Play,Plus,Send,X} from "lucide-react";
 import {Badge,Button,IconButton,Meta,ShimmerText,SparkleLoader,Tooltip,emitGlitter} from "./components";
-import {toWorld,wheelIntent,zoomAt,type WorkbenchView} from "./workbench-view";
+import {toWorld,wheelIntent,wheelOwner,zoomAt,type WheelOwner,type WorkbenchView} from "./workbench-view";
 import {handleStageDrop} from "./workbench-drop";
+import {liftAbove,placePanel,trayBoxes} from "./stay-clear";
 import {WrapDots} from "./WrapDots";
 import {copyWidth,firstCopy,hasShownCopy,noteShownCopy} from "./picture-copies";
-import {beginCanvasMotion,endCanvasMotion,enqueueImageDecode,touchCanvasMotion,whenCanvasIdle} from "./canvas-motion";
+import {beginCanvasMotion,endCanvasMotion,enqueueImageDecode,isCanvasMoving,touchCanvasMotion,whenCanvasIdle} from "./canvas-motion";
 
 const cx=(...names:(string|false|null|undefined)[])=>names.filter(Boolean).join(" ");
 /** How long a pan or zoom rests before the board is told its new view (one re-render per gesture, not per frame). */
@@ -102,7 +103,15 @@ export function WorkbenchStage({view,onView,children,overlay,label,onBackgroundP
   },[]);
   useEffect(()=>{
     const stage=ref.current;if(!stage)return;
+    let owner:WheelOwner|undefined;
     const wheel=(event:WheelEvent)=>{
+      /* A scrolling panel or the board owns the wheel from a gesture's first tick until it rests; pinch and Ctrl
+         always zoom the board. */
+      if(!event.ctrlKey&&!event.metaKey){
+        const over=!!(event.target as Element).closest?.("[data-scrolls]");
+        owner=wheelOwner(owner,over,event.timeStamp,COMMIT_MS);
+        if(owner.panel){if(!over)event.preventDefault();return;}
+      }
       event.preventDefault();const v=latest.current;
       /* About ×1.4 per wheel notch. */
       if(wheelIntent(event)==="zoom")preview(zoomAt(v,local(event),Math.exp(-event.deltaY*(event.ctrlKey||event.metaKey?.0034:.0034))),true);
@@ -328,6 +337,8 @@ export type WorkbenchBlockTone="idle"|"ready"|"info"|"error";
 /** A status, hint or error message shown behind the block's corner (i) popover. */
 export type WorkbenchBlockMessage={tone:WorkbenchBlockTone;text:string;action?:{label:string;onClick:()=>void}};
 
+/** The space a floating part keeps to what it must not cover (screen px). */
+const PANEL_GAP=8;
 /** A block (the user's pick, 2026-12-01: design A with design C's settings line). Header: icon, title, state-coloured
  *  corner (i) button (its upward popover holds the description, missing-step hint and errors) and the out port.
  *  One inset prompt box holds the wired pictures as numbered thumbnails, the words (they grow, then offer the larger
@@ -363,6 +374,22 @@ export function WorkbenchBlock({icon,title,meta,metaTitle,about,facts,inputs,pro
     const timer=setTimeout(()=>window.addEventListener("pointerdown",away,true),0);window.addEventListener("keydown",key);
     return()=>{clearTimeout(timer);window.removeEventListener("pointerdown",away,true);window.removeEventListener("keydown",key);};
   },[infoOpen]);
+  /* The settings stay inside the window (stay-clear.ts). Placed when they open or change; a pan or zoom carries the
+     panel with its card, and it is placed again once the view rests, so no frame of a gesture reads the layout. */
+  const pop=useRef<HTMLDivElement>(null);
+  useLayoutEffect(()=>{
+    if(!open)return;
+    const card=root.current,panel=pop.current,stage=card?.closest(".ds-wb");if(!card||!panel||!stage)return;
+    let frame=0,waiting=()=>{};
+    const place=()=>{frame=0;placePanel(card,panel,stage,PANEL_GAP);};
+    const next=()=>{frame||=requestAnimationFrame(place);};
+    const changed=()=>{waiting();waiting=whenCanvasIdle(next);};
+    if(isCanvasMoving())changed();else place();
+    window.addEventListener("resize",changed);
+    const world=stage.querySelector(".ds-wb__world"),watch=typeof MutationObserver==="undefined"?null:new MutationObserver(changed);
+    if(world)watch?.observe(world,{attributes:true,attributeFilter:["style"]});
+    return()=>{window.removeEventListener("resize",changed);watch?.disconnect();waiting();cancelAnimationFrame(frame);};
+  });
   const panelOpen=open||infoOpen;
   useEffect(()=>{
     if(!panelOpen)return;
@@ -440,7 +467,7 @@ export function WorkbenchBlock({icon,title,meta,metaTitle,about,facts,inputs,pro
         <button type="button" className="ds-picker ds-wb-block__facts" aria-haspopup="dialog" aria-expanded={open} onClick={()=>setOpen(!open)}>
           <span className="ds-picker__value">{facts||"Settings"}</span><span className="ds-picker__caret" aria-hidden>▾</span>
         </button>
-        {open&&<div className="ds-wb-block__pop" role="dialog" aria-label={`${title} settings`} onPointerDown={event=>event.stopPropagation()}>{children}</div>}
+        {open&&<div ref={pop} className="ds-wb-block__pop" role="dialog" aria-label={`${title} settings`} onPointerDown={event=>event.stopPropagation()}>{children}</div>}
       </div>}
       {send&&<button type="button" className="ds-wb-block__go" aria-label={send.label} {...aria} disabled={send.busy} onClick={event=>go(event.currentTarget)}>
         {/* The loader takes the button's own ink: in the accent it vanished on the accent fill (user 2026-12-07). */}
@@ -528,7 +555,21 @@ export function WorkbenchMenu({at,label,query,rows,items,tiles,onPick,onClose}:{
 
 /** Something held over the stage at a screen point, centred above it (the multi-select toolbar). */
 export function WorkbenchFloat({x,y,below,children}:{x:number;y:number;/** Hang under the point instead (no room above). */below?:boolean;children:ReactNode}){
-  return <div className={cx("ds-wb-float",below&&"ds-wb-float--below")} style={{left:x,top:y}}>{children}</div>;
+  const ref=useRef<HTMLDivElement>(null),lift=useRef(0);
+  /* Never over the Materials trays: it moves up above the one it would cover, also when a tray opens or grows. */
+  useLayoutEffect(()=>{
+    const float=ref.current,stage=float?.closest(".ds-wb");if(!float||!stage)return;
+    const place=()=>{
+      const r=float.getBoundingClientRect(),at={left:r.left,right:r.right,top:r.top-lift.current,bottom:r.bottom-lift.current};
+      lift.current=liftAbove(at,trayBoxes(stage),PANEL_GAP,stage.getBoundingClientRect().top);
+      float.style.marginTop=lift.current?`${lift.current}px`:"";
+    };
+    place();
+    if(typeof ResizeObserver==="undefined")return;
+    const watch=new ResizeObserver(place);stage.querySelectorAll(".ds-mtray").forEach(tray=>watch.observe(tray));
+    return()=>watch.disconnect();
+  });
+  return <div ref={ref} className={cx("ds-wb-float",below&&"ds-wb-float--below")} style={{left:x,top:y}}>{children}</div>;
 }
 /** A sticky note (N): plain words on the board. */
 /** The five post-it papers a note can be (tokens --note-*). */

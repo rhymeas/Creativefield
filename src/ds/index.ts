@@ -1,5 +1,6 @@
 // Design system entry point. Import styles once (main.tsx) and components from here.
 export * from "./components";
+export {UserMenu,type UserMenuItem} from "./UserMenu";
 export {PromptField,PromptHelp,type PromptHelpWriter} from "./PromptField";
 import "./clamp-text.css";
 import "./account.css";

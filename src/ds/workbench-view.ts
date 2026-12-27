@@ -25,3 +25,8 @@ export function wheelIntent(event:Pick<WheelEvent,"ctrlKey"|"metaKey"|"deltaMode
   if(event.ctrlKey||event.metaKey||event.deltaMode===1)return "zoom";
   return event.deltaX===0&&event.deltaY!==0?"zoom":"pan";
 }
+/** Who has the wheel: decided on a gesture's first tick (over a scrolling panel or not) and kept until no tick came
+ *  for `rest` ms, so a panel that slides or starts scrolling under the pointer does not take a zoom over. */
+export type WheelOwner={panel:boolean;at:number};
+export const wheelOwner=(last:WheelOwner|undefined,overPanel:boolean,now:number,rest:number):WheelOwner=>
+  ({panel:last&&now-last.at<rest?last.panel:overPanel,at:now});

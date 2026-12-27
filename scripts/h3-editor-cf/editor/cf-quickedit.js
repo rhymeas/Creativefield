@@ -26,7 +26,10 @@ async function upload(blob, name) {
 async function run(graph) {
   const sent = await fetch("/prompt", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ prompt: graph, front: true }) }).then((r) => r.json()).catch(() => ({}));
-  if (!sent.prompt_id) throw new Error("ComfyUI refused the edit: " + JSON.stringify(sent.node_errors || sent.error || sent).slice(0, 200));
+  if (!sent.prompt_id) {
+    console.warn("ComfyUI refused the edit", sent.node_errors || sent.error || sent);
+    throw new Error("ComfyUI could not start the edit, its log says why");
+  }
   for (;;) {
     await new Promise((done) => setTimeout(done, POLL_MS));
     const entry = (await fetch("/history/" + sent.prompt_id).then((r) => r.json()).catch(() => ({})))[sent.prompt_id];

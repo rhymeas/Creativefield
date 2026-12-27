@@ -1,38 +1,18 @@
 {
   "slug": "light-direction",
-  "covers": [
-    "image.relight",
-    "task.image.relight"
-  ],
-  "area": "Image",
+  "covers": ["image.relight", "task.image.relight"],
   "order": 21,
-  "title": "Relight · Move the light across a face",
-  "date": "13 December 2026",
-  "lead": "Changing the direction of a light can tell a different story with the same composition.",
-  "action": "Open Relight with a picture that has a clear light source. Change the direction in small steps and keep the subject and framing fixed.",
-  "example": "Try a lamp beside a seated figure. Move it from front to side and compare how the face separates from the wall.",
-  "check": "Follow the direction of the shadow on the floor. If it contradicts the bright cheek, soften the change.",
-  "alt": "Image · Where is the light coming from?. Open Relight on a single picture. Move the light to one side. Trace the shadow on the floor.",
-  "shots": [
-    {
-      "src": "public/examples/journal/views-frames-sound/film.mp4",
-      "at": 18,
-      "line": "Where is the light coming from?"
-    },
-    {
-      "src": "public/examples/menu/relight.mp4",
-      "at": 0,
-      "line": "Open Relight on a single picture"
-    },
-    {
-      "src": "public/examples/features/relight.mp4",
-      "at": 0,
-      "line": "Move the light to one side"
-    },
-    {
-      "src": "public/examples/journal/views-frames-sound/film.mp4",
-      "at": 23,
-      "line": "Trace the shadow on the floor"
-    }
-  ]
+  "area": "Image",
+  "title": "Move the light across a face",
+  "date": "26 December 2026",
+  "lead": "Relight makes a new version of your picture with the light coming from somewhere else. You show the side on the light control and describe the light in words.",
+  "steps": [
+    {"title": "Drag the light", "text": "Drag on the light control to the side the light should come from."},
+    {"title": "Press Generate image", "text": "Your picture stays as it is. The new version appears beside it."},
+    {"title": "Compare two sides", "text": "Drag the light across and generate again, then look where the shadow falls on each face."}
+  ],
+  "check": "Look at the face, the hands and any lettering. The new version is drawn again, so small details can change.",
+  "compare": {"before": "Light left", "after": "Light right"},
+  "example": "Take a portrait in soft, even light. Write warm sunlight from one side under Edit prompt, then make one version from each side.",
+  "alt": "A portrait is relit from the left and then from the right with the light control, and the shadow on the face changes sides."
 }

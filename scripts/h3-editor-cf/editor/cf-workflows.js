@@ -25,10 +25,10 @@ export async function load(id) {
       const reply = await fetch(new URL("./cf-workflows/" + id + "/" + file, import.meta.url));
       if (!reply.ok) throw new Error("The workflow " + id + " is not installed in the editor; run scripts/h3-editor-cf/apply.py.");
       return reply.json();
-    })).then(async ([manifest, template]) => ({ id, manifest, template: preferEncoder(template, ...(await encoders())) }))
-      .catch((error) => { cache.delete(id); throw error; }));
+    })).catch((error) => { cache.delete(id); throw error; }));
   }
-  return cache.get(id);
+  const [manifest, template] = await cache.get(id);
+  return { id, manifest, template: preferEncoder(structuredClone(template), ...(await encoders())) };
 }
 
 // The H3 32B text encoder the app prefers (native-workflows/h3-text-encoders.json,), as the server does
@@ -38,7 +38,10 @@ function encoders() {
   preferred ||= Promise.all([
     fetch(new URL("./cf-workflows/h3-text-encoders.json", import.meta.url)).then((r) => (r.ok ? r.json() : { order: [] })).then((j) => j.order || []),
     fetch("/object_info/CLIPLoader").then((r) => (r.ok ? r.json() : {})).then((j) => j?.CLIPLoader?.input?.required?.clip_name?.[0] || []),
-  ]).catch(() => [[], []]);
+  ]).then((found) => {
+    if (!found[0].some((name) => found[1].includes(name))) preferred = null;   // none yet: ask again after an install
+    return found;
+  }).catch(() => { preferred = null; return [[], []]; });
   return preferred;
 }
 export function preferEncoder(graph, order, installed) {
@@ -47,6 +50,20 @@ export function preferEncoder(graph, order, installed) {
     if (pick && node.class_type === "CLIPLoader" && order.includes(node.inputs?.clip_name)) node.inputs.clip_name = pick;
   }
   return graph;
+}
+
+// The model files a graph loads that this ComfyUI does not list. A list that cannot be read counts as complete.
+const LOADERS = { UNETLoader: "unet_name", CreativeFieldSlimH3Image: "unet_name", CLIPLoader: "clip_name", VAELoader: "vae_name" };
+export async function missingModels(graph) {
+  const missing = await Promise.all(Object.values(graph).map(async ({ class_type: kind, inputs }) => {
+    const field = LOADERS[kind];
+    if (!field) return null;
+    const info = await fetch("/object_info/" + kind).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const spec = info?.[kind]?.input?.required?.[field];
+    const listed = Array.isArray(spec?.[0]) ? spec[0] : spec?.[1]?.options;
+    return listed && !listed.includes(inputs[field]) ? inputs[field] : null;
+  }));
+  return missing.filter(Boolean);
 }
 
 // Takes a node out and every input that read it.

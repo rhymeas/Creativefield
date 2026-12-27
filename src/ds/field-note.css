@@ -1,0 +1,4 @@
+.ds-fieldnote { display: flex; align-items: flex-start; gap: var(--gap-inline); min-width: 0; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--text-primary); text-align: left; overflow-wrap: anywhere; }
+.ds-fieldnote > svg { flex: none; margin-top: 2px; color: var(--status-danger); }
+/* On a filled upload slot the line sits on the picture, on its own quiet ground. */
+.ds-upload__note { position: absolute; left: var(--space-2); right: var(--space-2); bottom: var(--space-2); z-index: 1; display: flex; padding: var(--space-2); border-radius: var(--radius-md); background: var(--surface-overlay); }

@@ -5,33 +5,24 @@
   ],
   "area": "Canvas",
   "order": 15,
-  "title": "Canvas · Collect colours and material samples",
-  "date": "13 December 2026",
-  "lead": "Pull a palette from one image or isolate the surface you want to reuse in another design.",
-  "action": "Connect your source to Extract. Choose colours for a palette or materials for a swatch. When several finishes meet, describe the one you need.",
-  "example": "Take a shoe with a leather upper and a rubber sole. Ask for the leather alone, then use that swatch on a second design.",
-  "check": "Check that the swatch contains texture rather than a cast shadow or a bright highlight. Try a larger source if the sample is mostly glare.",
-  "alt": "Canvas · From product to palette. Connect a picture to Extract. Choose colours or name one material. Check the sample before reusing it.",
-  "shots": [
+  "title": "Take colours and a material from one picture",
+  "date": "26 December 2026",
+  "lead": "The Extract block reads the colours of a picture and can cut out one of its materials as a sample. You can then put that sample on something else.",
+  "steps": [
     {
-      "src": "public/examples/features/angles.mp4",
-      "at": 0,
-      "line": "From product to palette"
+      "title": "Read the colours",
+      "text": "Click the picture, press the plus, choose Extract and press Extract colours. Six colour cards appear with their codes."
     },
     {
-      "src": "public/examples/nav/canvas.mp4",
-      "at": 0,
-      "line": "Connect a picture to Extract"
+      "title": "Cut out one material",
+      "text": "Open Settings, choose Material, name the part, such as the yellow suede, and press Generate to get a flat sample."
     },
     {
-      "src": "public/examples/journal/layers-and-materials/film.mp4",
-      "at": 12,
-      "line": "Choose colours or name one material"
-    },
-    {
-      "src": "public/examples/journal/canvas-mode/material-drop.mp4",
-      "at": 17,
-      "line": "Check the sample before reusing it"
+      "title": "Put it on another object",
+      "text": "Pick the object and then the sample, add Material swap, name the part to change and press Generate."
     }
-  ]
+  ],
+  "check": "Compare the sample with the part it came from, and check that only the part you named has changed on the second object.",
+  "example": "Try a photo of a shoe: take the yellow suede, then use Material swap on a backpack and write: only the front pocket.",
+  "alt": "Colour cards and a yellow suede sample are taken from a photo of a sneaker, and the sample turns the front pocket of a backpack yellow."
 }

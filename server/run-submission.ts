@@ -47,7 +47,7 @@ export const finishStepsSchema=z.array(z.object({capabilityId:z.string().max(120
 /** Every idempotency-key prefix the server uses for runs it creates itself; a public request may not take one, or it
     could stand in for (and so block) that internal run. Add a prefix here when new server code writes such a key. */
 export const INTERNAL_KEY_PREFIXES=["storyboard:","storyboard-still:","video-extension:","pose-preview:","upscale:","finish:","keep-face:","replace-anchor:","sheet-rebuild:"] as const;
-export const requestSchema=z.object({projectId:z.uuid(),workerId:z.uuid(),idempotencyKey:z.string().min(8).max(128).refine(key=>!INTERNAL_KEY_PREFIXES.some(prefix=>key.startsWith(prefix)),"Internal execution prefixes are reserved"),capabilityId:z.string().max(120),version:z.string().max(40),routeId:z.string().max(80),inputs:z.record(z.string(),z.uuid()),elementInputs:elementInputsSchema.optional(),controls:scalarControls,presetId:z.string().min(1).max(80).optional(),consent:consentSchema.optional(),audioPolicy:z.enum(["preserve","replace","mix","mute"]),tracking:trackingRequestSchema.optional(),finish:finishStepsSchema.optional(),fromDraftRun:z.uuid().optional()}).strict();
+export const requestSchema=z.object({projectId:z.uuid(),workerId:z.uuid(),idempotencyKey:z.string().min(8).max(128).refine(key=>!INTERNAL_KEY_PREFIXES.some(prefix=>key.startsWith(prefix)),"Internal execution prefixes are reserved"),capabilityId:z.string().max(120),version:z.string().max(40),routeId:z.string().max(80),inputs:z.record(z.string(),z.uuid()),elementInputs:elementInputsSchema.optional(),controls:scalarControls,presetId:z.string().min(1).max(80).optional(),consent:consentSchema.optional(),audioPolicy:z.enum(["preserve","replace","mix","mute"]),tracking:trackingRequestSchema.optional(),finish:finishStepsSchema.optional(),/** The person's Upscale choice is Off: the server chains no upscale of its own. */upscale:z.literal("off").optional(),fromDraftRun:z.uuid().optional()}).strict();
 export type RunRequest=z.infer<typeof requestSchema>;
 /** A run the server queues itself (an Enhance chain step): its key is server-owned and its prefix is reserved for
     public requests, so the body is validated without the key and the key joins afterwards. */
@@ -199,6 +199,7 @@ export async function prepareInvocation(client:PoolClient,catalogue:CapabilityBu
   if(keptDraft)invocation.keptDraft=keptDraft;
   /* A model without a mask input gets a crop and is pasted back by the app (src/image/crop-edit.ts); the stitch route reads this. */
   if(bundle.manifest.mask==="crop")invocation.cropEdit=true;
+  if(body.upscale)invocation.upscaleOff=true;
   if(fpsPrepare)invocation.fpsPrepare=fpsPrepare.snapshot;
   if(cleanSource)invocation.cleanSource=cleanSource.snapshot;
   if(bundle.manifest.posePreviewContract){if(!store)throw new HttpError(422,"Pose preview requires stored driving frames");invocation.posePreviewSnapshot=await admitPosePreview(client,bundle.manifest,assets,workspaceId,body.projectId,store);}

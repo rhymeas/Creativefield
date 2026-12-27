@@ -1,0 +1,11 @@
+/* UserMenu's groups and links (UserMenu.tsx); the panel itself is in components.css. */
+.ds-usermenu__sep { flex: none; height: 1px; margin: var(--space-1) 0; background: var(--line-hairline); }
+.ds-usermenu__panel a.ds-menu__item { color: inherit; text-decoration: none; }
+/* A long menu stays inside the window and scrolls. */
+.ds-usermenu__panel { max-height: calc(100dvh - var(--topbar-h) - var(--space-6)); overflow-y: auto; }
+.ds-usermenu__panel > * { flex-shrink: 0; }
+/* On a phone the menu ends above the bottom tab bar. */
+@media (max-width: 760px) { .ds-usermenu__panel { max-height: calc(100dvh - var(--topbar-h) - var(--bottomnav-h) - var(--space-6)); } }
+/* Three modes side by side in the phone menu: the icons keep their size. */
+.ds-usermenu__extra .ds-seg__item { padding-inline: var(--pad-min); }
+.ds-usermenu__extra .ds-seg__item svg { flex: none; }

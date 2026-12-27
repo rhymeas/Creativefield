@@ -1,9 +1,9 @@
-import type {ModelTerms} from "../capabilities/model-terms";
 import {ModelTermsLine} from "./ModelTerms";
 import {isOpenJutsuAdvanced,isOpenJutsuFlash,openJutsuReferenceIssue,openJutsuSceneGuideIssue} from "../capabilities/openjutsu-advanced";
 import {SourceCredit,WorkflowDescription} from "./workflow-info";
 import {InstallNotice,type InstallJob} from "./InstallNotice";
 import {useInstallJob} from "./InstallProgress";
+import {useInstallOffer} from "./useInstallOffer";
 import {TeamMediaInput} from "./TeamMediaInput";
 import {pictureShapeControls} from "./picture-format";
 import {imageReaderName,promptStep} from "./prompt-steps";
@@ -17,7 +17,7 @@ import {isEffectClips,isObjectSwapWorkflow,isFlashVideoCreate,routeImageToVideoD
 import {endFrameFinishPair,isEndFrameVariant} from "./end-frame";
 import {videoCamera,videoImagePorts,videoManifest,videoRoute,videoRunBody} from "./video-request";
 import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from "react";
-import { ModelSelect, DurationPicker, acceptsFile, Button, DropStack, SegmentedTabs, UploadPair, useToast, Checkbox, TextField, Collapsible, GenerateButton, Meta, Notice, Panel, PromptField, Params, ParamButton, ReferenceTray, Row, Rule, Thumb, ToggleRow, Dialog, ShimmerText, LinkButton, PresetGrid, PresetCard, HowItWorks, useMediaEditor } from "../ds";
+import { ModelSelect, DurationPicker, acceptsFile, Button, DropStack, SegmentedTabs, UploadPair, useToast, Checkbox, TextField, Collapsible, GenerateButton, Meta, Notice, Panel, PromptField, Params, ParamButton, ReferenceTray, Row, Rule, Thumb, ToggleRow, Dialog, ShimmerText, LinkButton, PresetGrid, PresetCard, HowItWorks, useMediaEditor, StatusText } from "../ds";
 import {readSweepFrames} from "../image/sweep-frames";
 import {Gauge,Images,RectangleHorizontal,Sparkles,Volume2,WandSparkles, Maximize2} from "lucide-react";
 import {countOptions,frameControls} from "../capabilities/frame-controls";
@@ -46,7 +46,7 @@ import {chooseElementInput,compatibleElementOptions} from "./element-selection";
 import {capabilitySurface} from "../capabilities/surfaces";
 import {finishRows,offersFinishChoice,planFinish} from "../capabilities/finish-steps";
 import {VIDEO_TIERS,currentTier,offersTiers,shapeLabel,shapeOf,shapes,tierById,tierControls,tierNote} from "../capabilities/video-tiers";
-import {FinishParams,useFinishChoice} from "./finish-params";
+import {FinishParams,upscaleChoice,useFinishChoice} from "./finish-params";
 import {WAN_ANIMATE_MAX_DESIRED_FRAMES} from "../capabilities/motion";
 import {reelForManifest,reelForSection,cardLoop} from "./reels";
 import {CAMERA_MOVES,cameraMovePose,cameraPoseMove,supportsH3PromptCamera} from "./camera-route";
@@ -60,7 +60,7 @@ const MaskCorrectionEditor=lazy(()=>import("./video-mask/MaskCorrectionEditor").
 
 type Intent={projectId:string;workerId:string;idempotencyKey:string;capabilityId:string;version:string;routeId:string;inputs:Record<string,string>;elementInputs:Draft["elementInputs"];controls:Draft["controls"];audioPolicy:Draft["audioPolicy"];presetId?:string;consent?:{webcam?:boolean;voice?:boolean};finish?:FinishStepRequest[]};
 /** What a tool built on the composer (Enhance video) puts in place of the model picker, and the run it asks for. */
-export type ComposerFinish={title:string;subtitle:string;params:ReactNode;request:()=>{capabilityId:string;version:string;controls:Draft["controls"];audioPolicy:Draft["audioPolicy"];finish?:FinishStepRequest[]}|undefined};
+export type ComposerFinish={title:string;subtitle:string;params:ReactNode;request:()=>{capabilityId:string;version:string;controls:Draft["controls"];audioPolicy:Draft["audioPolicy"];finish?:FinishStepRequest[];upscale?:"off"}|undefined};
 function readDraft(key:string,m:CapabilityManifestV2):Draft {try{const draft=restoreDraft(m,JSON.parse(localStorage.getItem(key)??"null"));if(draft.cameraMove&&!CAMERA_MOVES.some(move=>move.id===draft.cameraMove))delete draft.cameraMove;return draft;}catch{return defaultDraft(m);}}
 /** A picture's width over height, once it has loaded; undefined when it does not load. */
 function pictureShape(url:string):Promise<number|undefined>{return new Promise(resolve=>{const picture=new Image();picture.onload=()=>resolve(picture.naturalHeight?picture.naturalWidth/picture.naturalHeight:undefined);picture.onerror=()=>resolve(undefined);picture.src=url;});}
@@ -157,17 +157,9 @@ export function TeamComposer({beforeSend,manifest:chosenManifest,catalogue,onCap
   /* Install: on this computer, CreativeField fetches the missing model files and node packs itself
      (server/model-install.ts). The plan gives the size for the button; the job is followed while it runs. */
   const installWorker=user.localSingleUser&&!user.guest&&workspace.role==="admin"?(worker??workers.find(w=>w.enabled&&w.inventory?.online&&/^http:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(w.origin))):undefined;
-  const [installPlan,setInstallPlan]=useState<{bytes:number;files:number;manual:string[];terms?:ModelTerms[]}>();
   /* The job is followed by the shared hook (InstallProgress.tsx); finished, the ComfyUI that got the files is checked again. */
   const {job:installJob,setJob:setInstallJob,stop:stopInstall}=useInstallJob(call,workspace.id,!!installWorker,()=>onQueued());
-  const needsFiles=!!readiness.missing?.length&&readiness.state!=="ready";
-  useEffect(()=>{
-    setInstallPlan(undefined);
-    if(!installWorker||!needsFiles)return;
-    let live=true;
-    call<{bytes:number;files:number;manual:string[];terms?:ModelTerms[]}>(workspacePath(workspace.id,`install/plan?capabilityId=${encodeURIComponent(executionManifest.id)}&workerId=${installWorker.id}`),"GET").then(plan=>{if(live)setInstallPlan(plan);}).catch(()=>{});
-    return()=>{live=false;};
-  },[installWorker?.id,executionManifest.id,needsFiles,readiness.missing?.length]);
+  const install=useInstallOffer({call,workspaceId:workspace.id,workerId:installWorker?.id,capabilityId:executionManifest.id,needsFiles:!!readiness.missing?.length&&readiness.state!=="ready",missing:readiness.missing?.length,job:installJob});
   const installing=installJob&&installJob.capabilityId===executionManifest.id?installJob:undefined;
   async function startInstall(){
     if(!installWorker)return;
@@ -175,7 +167,7 @@ export function TeamComposer({beforeSend,manifest:chosenManifest,catalogue,onCap
     try{setInstallJob(await call<InstallJob>(workspacePath(workspace.id,"install"),"POST",{capabilityId:executionManifest.id,workerId:installWorker.id}));}
     catch(e){setError((e as Error).message);}
   }
-  const blocker=workerBlocker({worker,workers,readiness,offlineWorker:sleeping,starting,settings:settingsPlace,canRunLocal:!!onRunLocal,guest:!!user.guest,install:installPlan&&installPlan.files?{bytes:installPlan.bytes,files:installPlan.files,manual:installPlan.manual.length}:undefined});
+  const blocker=workerBlocker({worker,workers,readiness,offlineWorker:sleeping,starting,settings:settingsPlace,canRunLocal:!!onRunLocal,guest:!!user.guest,install:install.offer});
   async function startComfy(target=sleeping){
     if(!target)return;
     setStarting(true);setError("");
@@ -304,7 +296,7 @@ export function TeamComposer({beforeSend,manifest:chosenManifest,catalogue,onCap
     const finishRequest=!pending&&finish?finish.request():undefined;
     if(finish&&!pending&&!finishRequest){setBusy("");setError("Choose at least one step.");return;}
     let sendInputs=draft.inputs;try{if(!pending&&beforeSend)sendInputs=await beforeSend(draft.inputs);}catch(e){setBusy("");setError((e as Error).message);return;}
-    const intent=pending??(finishRequest?submissionIntent({projectId:project.id,workerId,capabilityId:finishRequest.capabilityId,version:finishRequest.version,routeId:"local",inputs:sendInputs,elementInputs:draft.elementInputs,controls:finishRequest.controls,audioPolicy:finishRequest.audioPolicy,...(finishRequest.finish?.length?{finish:finishRequest.finish}:{})}):undefined)??submissionIntent(videoRunBody({chosen:chosenManifest,catalogue,draft:{...draft,inputs:sendInputs},projectId:project.id,workerId,promptOn,seed:nextSeed,consent,finish:afterSteps.map(({capabilityId,controls})=>({capabilityId,controls}))}));
+    const intent=pending??(finishRequest?submissionIntent({projectId:project.id,workerId,capabilityId:finishRequest.capabilityId,version:finishRequest.version,routeId:"local",inputs:sendInputs,elementInputs:draft.elementInputs,controls:finishRequest.controls,audioPolicy:finishRequest.audioPolicy,...(finishRequest.finish?.length?{finish:finishRequest.finish}:{}),...(finishRequest.upscale?{upscale:finishRequest.upscale}:{})}):undefined)??submissionIntent(videoRunBody({chosen:chosenManifest,catalogue,draft:{...draft,inputs:sendInputs},projectId:project.id,workerId,promptOn,seed:nextSeed,consent,finish:afterSteps.map(({capabilityId,controls})=>({capabilityId,controls})),...upscaleChoice(afterRows,afterSteps)}));
     saveIntent(intent);
     try {await call<{id:string}>(workspacePath(workspace.id,"runs"),"POST",intent);saveIntent(null);setSaved(`Started · ${new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}`);setRunVersion(v=>v+1);onQueued();}
     catch(e){setError((e as Error).message);if(e instanceof ApiError&&e.status>=400&&e.status<500&&e.status!==401&&e.status!==409)saveIntent(null);}
@@ -479,7 +471,8 @@ const advanced=advancedControls(manifest,motionRoute).filter(c=>c.id!==meshDetai
   }
   return <div className="cf-production"><WorkflowDescription title={finish?.title??manifest.title}>{workflowInfo??<><Meta>{manifest.description}</Meta>{masked&&<MaskHowItWorks/>}{guide&&<HowItWorks compact title={guide.summary} lead="" steps={guide.steps.map(step=>({icon:<WandSparkles size={16}/>,...step}))}/>}<SourceCredit credit={manifest.credit}/></>}</WorkflowDescription><div className="cf-make3d-drop" onDragEnter={make3d?fileDragEnter:undefined} onDragLeave={make3d?fileDragLeave:undefined} onDrop={make3d?fileDrop:undefined}><Panel card={threeD} footer={<div className="cf-form">
     {installing&&installing.state!=="done"?<InstallNotice inline call={call} workspaceId={workspace.id} job={installing} onStop={stopInstall} onRetry={()=>void startInstall()} onCheck={()=>void call(workspacePath(workspace.id,`workers/${installing.workerId}/probe`),"POST").finally(onQueued)}/>
-      :blocker&&<Notice inline={blocker.cause==="missing-files"} consequence priority={35} title={blocker.title} actions={blockerAction()} details={blocker.details}>{blocker.text}{blocker.cause==="missing-files"&&<ModelTermsLine terms={installPlan?.terms}/>}</Notice>}
+      :blocker&&!(install.line&&blocker.cause==="missing-files")&&<Notice inline={blocker.cause==="missing-files"} consequence priority={35} title={blocker.title} actions={blockerAction()} details={blocker.details}>{blocker.text}{blocker.cause==="missing-files"&&<ModelTermsLine terms={install.terms}/>}</Notice>}
+    {install.line&&<StatusText tone="active">{install.line}</StatusText>}
     {masked&&requirements&&requirements.state!=="ready"&&<Notice priority={40} title="Installation required" actions={<Button variant="secondary" disabled={locked} onClick={()=>{if(onModels)onModels();else onQueued();}}>Open Models</Button>} details={requirements.missing.join("\n")}>{requirements.missing.join(", ")}. Models shows which files are missing and how to add them{requirements.instructions?`; ${requirements.instructions}`:""}</Notice>}
     {!canQueue&&(workspace.role==="viewer"
       ?<Notice tone="info" title="Viewer access">You can look, but not upload or queue runs.</Notice>
@@ -489,7 +482,7 @@ const advanced=advancedControls(manifest,motionRoute).filter(c=>c.id!==meshDetai
     {pending&&busy!=="queue"&&<Notice tone="info" title="Not confirmed yet">Press Check. It never starts the job twice.</Notice>}{masked&&requirements===null&&<ShimmerText>Checking FFmpeg and FFprobe…</ShimmerText>}
     {motionNotice&&<Notice inline>{motionNotice}</Notice>}
     {error&&failure&&<Notice priority={60} title={failure.title||"This request did not go through"} actions={<Button variant="secondary" disabled={!!busy||!canQueue} onClick={()=>void queue()}>Try again</Button>} details={error}>{failure.text}</Notice>}
-    {<GenerateButton disabled={!!busy} aria-disabled={!busy&&(!canQueue||(!pending&&(!ready||!valid)))} disabledReason={pending?undefined:[missing.length?`Add ${missing.map(p=>p.label.toLowerCase()).join(" and ")}.`:"",...errors].filter(Boolean).join(" ")||undefined} onClick={()=>{if(busy||!canQueue||(!pending&&(!ready||!valid))){if(!pending&&!ready)toast(blocker?.text??"This workflow cannot run here yet.");else if(!pending&&!valid)toast(missing[0]?`${missing[0].label}: select available shared ${missing[0].type} media.`:errors[0]??motionNotice??"This request is not ready yet.");return;}void queue();}} label={busy==="queue"?"Sending…":pending?"Check":make3d?"Generate Mesh":"Generate"} estimate={pending?undefined:usual}/>}
+    {<GenerateButton disabled={!!busy} aria-disabled={!busy&&(!canQueue||(!pending&&(!ready||!valid)))} disabledReason={pending?undefined:[missing.length?`Add ${missing.map(p=>p.label.toLowerCase()).join(" and ")}.`:"",...errors].filter(Boolean).join(" ")||undefined} onClick={()=>{if(busy||!canQueue||(!pending&&(!ready||!valid))){if(!pending&&!ready)toast(install.line??blocker?.text??"This workflow cannot run here yet.");else if(!pending&&!valid)toast(missing[0]?`${missing[0].label}: select available shared ${missing[0].type} media.`:errors[0]??motionNotice??"This request is not ready yet.");return;}void queue();}} label={busy==="queue"?"Sending…":pending?"Check":make3d?"Generate Mesh":"Generate"} estimate={pending?undefined:usual}/>}
     {promptProblem&&<Notice priority={60} title="The prompt was not written" actions={<>{promptProblem.settings&&onWorkerSettings?<Button variant="secondary" onClick={onWorkerSettings}>Open Settings</Button>:<Button variant="secondary" disabled={locked} onClick={()=>void writeVideoPrompt()}>Try again</Button>}</>}>{promptProblem.text}</Notice>}
   </div>}>
     <div className="cf-form"><ModelSelect {...modelCardText(threeD?(text3d?"Text to 3D":"Make 3D"):finish?.title??modelChoice?.title??manifest.title.split(" (")[0],threeD?manifest.title.split(" (")[0]:finish?.subtitle??modelChoice?.subtitle??manifest.title.split(" (")[1]?.replace(")","")??"Local ComfyUI")} video={cardLoop(manifest.id,manifest.title)??reelForManifest(manifest.id)??reelForSection("video")} value={manifest.id} options={(modelChoice?.options??workflowOptions).map(o=>o.note?{...o,label:o.note,note:o.label}:o)} onChange={changeModel} disabled={locked||!!finish}/>{top}{memoryTight&&<Notice inline title="Low free memory, a run may wait to start"/>}

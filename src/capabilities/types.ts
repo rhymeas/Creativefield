@@ -400,6 +400,8 @@ export type Invocation = {
   /** Server-derived from the manifest's `mask: "crop"`: the app sent a crop around a selection and pastes the result
    *  back itself (src/image/crop-edit.ts), so the run may get a stitched result (server/drop-stitch.ts). */
   cropEdit?: true;
+  /** From the request's `upscale: "off"`: the person switched Upscale off, so no upscale step is added. */
+  upscaleOff?: true;
   /** Set on a chained upscale the server queued for another run; never accepted from public requests. */
   upscaleChain?: UpscaleChainSnapshot;
   /** Server-derived prompt interpreter reading of the shot text (server/prompt-interpreter.ts); never accepted from public requests. */

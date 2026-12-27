@@ -6,33 +6,24 @@
   ],
   "area": "Canvas",
   "order": 1,
-  "title": "Canvas · A chair in three finishes",
-  "date": "13 December 2026",
-  "lead": "Keep the original drawing in sight while you try a new material, a new angle and a moving shot.",
-  "action": "Place a chair picture on Canvas. Pull from its handle to add a Material swap block and connect a second picture as the finish. Start a New view from the original as a separate branch.",
-  "example": "Try oak first. Then change the finish to dark leather without changing the angle branch. Keep the original card between them for comparison.",
-  "check": "Follow the wires back from the result. If the new angle inherits the leather, its input is already an edit. Reconnect it to the original.",
-  "alt": "Canvas · One chair, three finishes. Place the original on Canvas. Connect a finish to Material swap. Branch from the original to compare.",
-  "shots": [
+  "title": "Keep all your ideas for one object on a board",
+  "date": "26 December 2026",
+  "lead": "A board holds one original picture and every new idea that starts from it. You can try a new finish, a new place and a new angle without losing anything.",
+  "steps": [
     {
-      "src": "public/examples/journal/canvas-mode/material-drop.mp4",
-      "at": 18,
-      "line": "One chair, three finishes"
+      "title": "Start from one picture",
+      "text": "Put your best picture in the middle. Click it and press the plus beside it to start a new branch."
     },
     {
-      "src": "public/examples/nav/canvas.mp4",
-      "at": 0,
-      "line": "Place the original on Canvas"
+      "title": "Add one idea at a time",
+      "text": "Choose a block such as New view, pick One view, then Left side, and press Generate."
     },
     {
-      "src": "public/examples/journal/canvas-mode/material-drop.mp4",
-      "at": 5,
-      "line": "Connect a finish to Material swap"
-    },
-    {
-      "src": "public/examples/journal/canvas-mode/material-drop.mp4",
-      "at": 31,
-      "line": "Branch from the original to compare"
+      "title": "Compare the branches",
+      "text": "Press Shift and 1 to see the whole board. Each result stands beside the card that made it."
     }
-  ]
+  ],
+  "check": "Check each new picture against the original. Shape and proportions should match, and only the thing you asked for should differ.",
+  "example": "Try one backpack picture with three branches: a rust orange canvas with Modify, a jetty by a lake with Modify, and a side view with New view.",
+  "alt": "A board with a canvas backpack in the middle, a rust orange version and a lake jetty version, gets a new side view as a third branch."
 }

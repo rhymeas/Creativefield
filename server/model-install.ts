@@ -23,6 +23,7 @@ import {z} from "zod";
 import {HttpError, member} from "./auth";
 import type {ServerConfig} from "./config";
 import {hubHeaders, hubPage, saveHubToken, useHubKey} from "./hf-access";
+import {comingFiles} from "./install-coming";
 import {folderFor, installPlace} from "./install-place";
 import {clearBroken, fileState} from "./model-files";
 import {capabilityReadiness} from "../src/capabilities/readiness";
@@ -447,7 +448,7 @@ export async function installRoutes(app: FastifyInstance, pool: Pool, config: Se
     const {worker, bundle} = await workerAndBundle(workspaceId, capabilityId, workerId);
     const plan = installPlan(bundle, worker.inventory ?? {online: false, nodes: [], models: [], credentials: []});
     const folders = await comfyFolders(worker.origin).catch(() => undefined);
-    return {bytes: plan.bytes, stays: keptBytes(plan.items), terms: termsOf(plan.items.map(item => item.name)), files: plan.items.length, manual: plan.manual, ...(folders ? await installPlace(folders, plan.items) : {drive: null, drives: []}), items: plan.items.map(({kind, name, bytes}) => ({kind, name, bytes}))};
+    return {bytes: plan.bytes, stays: keptBytes(plan.items), terms: termsOf(plan.items.map(item => item.name)), files: plan.items.length, manual: plan.manual, coming: comingFiles(plan.items, job, worker.id), ...(folders ? await installPlace(folders, plan.items) : {drive: null, drives: []}), items: plan.items.map(({kind, name, bytes}) => ({kind, name, bytes}))};
   });
 
   app.get(`${base}/install`, async request => { await guard(request, false); return job ?? {state: "idle"}; });

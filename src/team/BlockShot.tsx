@@ -5,9 +5,10 @@ import {nativeWorkflowHash} from "./workflow-navigation";
 import type {BlockScreen} from "./navigation";
 import {WorkflowDescription} from "./workflow-info";
 import type {CapabilityManifestV2} from "../capabilities/types";
+import type {FilmTools} from "../capabilities/film-tools";
 import {closestAspectOption,type VideoHandoff} from "../capabilities/shot-direction";
 
-type FilmProps={workspace:Workspace;project:Project;call:Call;canCreate:boolean;onOpenShotGenerator:()=>void;onSendToVideo?:(assetId:string,handoff?:VideoHandoff)=>void};
+type FilmProps={workspace:Workspace;project:Project;call:Call;canCreate:boolean;onOpenShotGenerator:()=>void;onSendToVideo?:(assetId:string,handoff?:VideoHandoff)=>void;filmTools?:FilmTools};
 const filmModule=Object.values(import.meta.glob<{H3FilmStudio:ComponentType<FilmProps>}>("../film-studio/H3FilmStudio.tsx"))[0];
 const FilmStudio=filmModule?lazy(async()=>({default:(await filmModule()).H3FilmStudio})):undefined;
 export const filmStudioInstalled=!!FilmStudio;
@@ -124,7 +125,7 @@ export function BlockWorkspace({screen,depthRoute,presetTool,onTarget,onRouter,.
     }):undefined;
     return FilmStudio?<Suspense fallback={null}>
       <FilmStudio workspace={props.workspace} project={props.project} call={props.call} canCreate={props.canCreate}
-        onOpenShotGenerator={()=>{location.hash="block";}} onSendToVideo={onSendToVideo}/>
+        onOpenShotGenerator={()=>{location.hash="block";}} onSendToVideo={onSendToVideo} filmTools={screen.filmTools}/>
     </Suspense>:null;
   }
   const delivery=screen.delivery;

@@ -25,7 +25,8 @@ writeFileSync(path.join(portable, "README.txt"), [
 ].join("\r\n"));
 const zip = path.join(path.dirname(unpacked), `CreativeField-${version}-${label}-portable.zip`);
 rmSync(zip, { force: true });
-if (process.platform === "win32") execFileSync("tar.exe", ["-a", "-c", "-f", zip, "-C", path.dirname(unpacked), path.basename(unpacked)], { stdio: "inherit" });
+// Windows' own tar: the one Git brings reads "G:" as another computer and stops.
+if (process.platform === "win32") execFileSync(path.join(process.env.SystemRoot, "System32", "tar.exe"), ["-a", "-c", "-f", zip, "-C", path.dirname(unpacked), path.basename(unpacked)], { stdio: "inherit" });
 else execFileSync("zip", ["-r", "-y", "-q", zip, path.basename(unpacked)], { cwd: path.dirname(unpacked), stdio: "inherit" });
 rmSync(portable, { recursive: true, force: true }); // the unpacked build itself stays a normal one
 console.log(`[portable] ${zip}`);

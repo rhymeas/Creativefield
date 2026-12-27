@@ -1,11 +1,12 @@
 ﻿import type {IncomingHttpHeaders} from "node:http";
-import type {FastifyInstance, FastifyRequest} from "fastify";
+import type {FastifyInstance, FastifyReply, FastifyRequest} from "fastify";
 import proxy from "@fastify/http-proxy";
 import type {Pool} from "pg";
 import type {ClientOptions} from "ws";
 import {HttpError, member} from "./auth";
 import {hashToken} from "./crypto";
 import {forgetH3Worker,h3WorkerFor} from "./h3-editor";
+import {sendEditorProblem,wantsPage} from "./static-page";
 import {sessionToken} from "./session-cookie";
 
 type H3Request = FastifyRequest & {h3Origin?: string};
@@ -81,7 +82,7 @@ export async function h3EditorProxyRoutes(app: FastifyInstance, pool: Pool, publ
     return headers;
   }
 
-  app.get("/h3-editor/:workspaceId/h3take/editor", async (request, reply) => {
+  async function editorPage(request: FastifyRequest, reply: FastifyReply) {
     const {workspaceId} = request.params as {workspaceId: string};
     if (!/^[0-9a-f-]{36}$/i.test(workspaceId)) throw new HttpError(400, "Unknown workspace");
     const origin = await resolveProxyWorker(pool, request, workspaceId);
@@ -95,6 +96,14 @@ export async function h3EditorProxyRoutes(app: FastifyInstance, pool: Pool, publ
       .header("X-Content-Type-Options", "nosniff")
       .type("text/html; charset=utf-8")
       .send(html);
+  }
+  app.get("/h3-editor/:workspaceId/h3take/editor", async (request, reply) => {
+    try {
+      return await editorPage(request, reply);
+    } catch (error) {
+      if (!wantsPage(request)) throw error;
+      return sendEditorProblem(reply, error instanceof HttpError ? error.statusCode : 502, publicOrigin, error instanceof HttpError ? undefined : (error as Error).message);
+    }
   });
 
   const wsOptions: ClientOptions & {rewriteRequestHeaders: (headers: IncomingHttpHeaders, request: FastifyRequest) => IncomingHttpHeaders} = {
@@ -120,6 +129,7 @@ export async function h3EditorProxyRoutes(app: FastifyInstance, pool: Pool, publ
             (request as H3Request).h3Origin = await resolveProxyWorker(pool, request, workspaceId);
             done();
           } catch (error) {
+            if (wantsPage(request)) return sendEditorProblem(reply, error instanceof HttpError ? error.statusCode : 502, publicOrigin);
             if (error instanceof HttpError) return reply.code(error.statusCode).send({error: error.message});
             return reply.code(502).send({error: "The H3 Editor is not reachable"});
           }
@@ -142,6 +152,7 @@ export async function h3EditorProxyRoutes(app: FastifyInstance, pool: Pool, publ
           const origin = (reply.request as H3Request).h3Origin;
           forgetH3Worker(origin);
           clearH3ProxyAuthCache(pool, origin);
+          if (wantsPage(reply.request)) { void sendEditorProblem(reply as unknown as FastifyReply, 502, publicOrigin, (error as Error).message); return; }
           void reply.code(502).send({error: "The H3 Editor is not reachable", detail: (error as Error).message});
         },
       },

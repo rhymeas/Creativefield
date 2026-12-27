@@ -3,6 +3,7 @@
  * leads to one starts its download early, so by the time the click lands the code is usually there.
  */
 import {lazy,Suspense,type ComponentProps,type ComponentType} from "react";
+import {ErrorBoundary} from "../ds/error-boundary";
 
 type Loaded<C>=Promise<C>;
 export type Preloadable<C extends ComponentType<any>>=ComponentType<ComponentProps<C>>&{preload:()=>Loaded<C>};
@@ -12,7 +13,7 @@ export function preloadable<C extends ComponentType<any>>(load:()=>Loaded<C>):Pr
   let pending:Loaded<C>|null=null;
   const get=()=>pending??=load().catch(error=>{pending=null;throw error;});
   const Lazy=lazy(()=>get().then(component=>({default:component})));
-  const Screen=((props:ComponentProps<C>)=><Suspense fallback={null}><Lazy {...props}/></Suspense>) as Preloadable<C>;
+  const Screen=((props:ComponentProps<C>)=><ErrorBoundary><Suspense fallback={null}><Lazy {...props}/></Suspense></ErrorBoundary>) as Preloadable<C>;
   Screen.preload=get;
   return Screen;
 }

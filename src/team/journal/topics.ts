@@ -36,7 +36,7 @@ export type BlogEntry = {
   loop?: string;
 };
 
-/** "Canvas · A chair in three finishes" is shown as "A chair in three finishes" under its topic. */
+/** "Canvas · A lamp in three finishes" is shown as "A lamp in three finishes" under its topic. */
 export function splitTitle(title: string): {tool?: string; title: string} {
   const at = title.indexOf(" · ");
   return at < 0 ? {title} : {tool: title.slice(0, at), title: title.slice(at + 3)};

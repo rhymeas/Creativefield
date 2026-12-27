@@ -1,16 +1,17 @@
 import {useState,type ReactNode} from "react";
-import {UserRound,CircleHelp,History,LayoutGrid,LogOut,MessageSquare,Power,Settings,Sparkles,Workflow} from "lucide-react";
-import {Button,ConfirmDialog,Dialog,LinkButton,Meta,Notice,SegmentedTabs,ToggleRow,UserMenu,type UserMenuItem} from "../ds";
+import {Boxes,CircleHelp,Github,History,LayoutGrid,LogOut,MessageSquare,Network,Power,Settings,Sparkles,UserRound,Workflow} from "lucide-react";
+import {Button,ConfirmDialog,Dialog,LinkButton,Meta,Notice,PillMenu,SegmentedTabs,UserMenu,type UserMenuItem} from "../ds";
+import {GITHUB_URL} from "../desktop-release";
 import {workspacePath,type Call,type User,type Workspace,type WorkspaceMode} from "./api";
-import {audienceOf,settingsLabel,workspaceFacts} from "./audience";
+import {audienceOf,personName,settingsLabel,workspaceFacts} from "./audience";
 import {CLOUD_PLAN_LINE} from "./CloudRunDialog";
 import type {CloudAccountFacts} from "./CloudSignIn";
 import type {AccountAction,AccountNavigation} from "./navigation";
-import {PerformanceMeter,usePerformanceSetting} from "./performance";
+import {PerformanceMeter} from "./performance";
 import {ProfileDialog} from "./ProfileDialog";
 import {useHostedProfile} from "./hosted-profile";
-import {HELP_IMPROVE_TEXT} from "../telemetry-events";
 import {RestartNotice} from "./restart-notice";
+import {saveSwitch} from "./saved-switch";
 
 /** The person's workspace mode: saved on the server, remembered in this browser for the first paint.
  *  Only the navigation model reads it; screens never do. */
@@ -25,43 +26,34 @@ export function useWorkspaceMode(user:User,call:Call):[WorkspaceMode,(mode:Works
 }
 
 /** Developer Mode: saved on the server like the workspace mode; only the navigation model reads it. */
-export function useDeveloperMode(user:User,call:Call):[boolean,(on:boolean)=>void]{
+export function useDeveloperMode(user:User,call:Call):[boolean,(on:boolean)=>Promise<boolean>]{
   const [on,setOn]=useState(()=>user.developerMode===true);
-  return [on,next=>{setOn(next);void call("/auth/me/preferences","PATCH",{developerMode:next}).catch(()=>setOn(!next));}];
-}
-
-/** A yes or no saved on the server for this person, shown at once and put back when saving fails. */
-function useSavedSwitch(name:"fastNextRun"|"helpImprove",start:boolean):[boolean,(on:boolean)=>void]{
-  const [on,setOn]=useState(start);
-  return [on,next=>{setOn(next);void fetch("/api/v1/auth/me/preferences",{method:"PATCH",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({[name]:next})})
-    .then(res=>{if(!res.ok)setOn(!next);},()=>setOn(!next));}];
+  return [on,next=>saveSwitch(next,setOn,()=>call("/auth/me/preferences","PATCH",{developerMode:next}))];
 }
 
 const MODES:Array<{id:WorkspaceMode;label:string;icon:ReactNode}>=[{id:"studio",label:"Studio",icon:<LayoutGrid size={15}/>},{id:"simple",label:"Simple",icon:<MessageSquare size={15}/>},{id:"canvas",label:"Canvas",icon:<Workflow size={15}/>}];
-/** The Studio / Simple / Canvas switch, in the top bar so a mode is one click away (user 2026-12-01; it was only in the
- *  account menu). On a phone the top bar has no room, so the account menu keeps it there. */
-export function ModeSwitch({mode,onMode,iconOnly=false,caption}:{mode:WorkspaceMode;onMode:(mode:WorkspaceMode)=>void;iconOnly?:boolean;/** The top bar's lead-in ("Choose a mode"). */caption?:string}){
-  return <SegmentedTabs label="Workspace mode" quiet iconOnly={iconOnly} caption={caption} value={mode} onChange={onMode} items={MODES}/>;
+/** The Studio / Simple / Canvas switch. In the top bar it is one quiet pill naming the current mode (`pill`); on a phone
+ *  the bar has no room, so the account menu shows the three side by side. */
+export function ModeSwitch({mode,onMode,pill=false}:{mode:WorkspaceMode;onMode:(mode:WorkspaceMode)=>void;pill?:boolean}){
+  if(!pill)return <SegmentedTabs label="Workspace mode" quiet block value={mode} onChange={onMode} items={MODES}/>;
+  const current=MODES.find(item=>item.id===mode)!;
+  return <PillMenu name="Workspace mode" label={current.label} icon={current.icon} value={mode} items={MODES.map(item=>({...item,preview:item.id}))} onPick={id=>onMode(id as WorkspaceMode)}/>;
 }
 
-/** The account control in the top bar: Sign in, or the account menu (with the mode switch when the bar has no room). */
-export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMenu=false,hosted:isHosted=false,developer,runOn,onSignIn,onGuide,onSettings,onComfyKey,onSignOutComfy,onSignOut}:{
+/** The account control in the top bar: Sign in, or the account menu: managing and help, plus the mode switch when the
+ *  bar has no room. */
+export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMenu=false,hosted:isHosted=false,runOn,onSignIn,onModels,onGuide,onSettings,onComfyKey,onSignOutComfy,onSignOut}:{
   user:User;account:CloudAccountFacts|null;menu:AccountNavigation;workspace:Workspace;mode:WorkspaceMode;onMode:(mode:WorkspaceMode)=>void;modeInMenu?:boolean;
   /** Hosted on the website: hide local GPU/RAM meter and Windows restart watch. */hosted?:boolean;
-  /** The Developer Mode switch; absent where it does not apply (hosted). */developer?:{on:boolean;onChange:(on:boolean)=>void};
   /** Where jobs run (Run on), kept in this menu instead of the top bar. */runOn?:ReactNode;
-  onSignIn:()=>void;onGuide:()=>void;onSettings:()=>void;onComfyKey:()=>void;onSignOutComfy:()=>void;onSignOut:()=>void;
+  onSignIn:()=>void;onModels:()=>void;onGuide:()=>void;onSettings:()=>void;onComfyKey:()=>void;onSignOutComfy:()=>void;onSignOut:()=>void;
 }){
-  const [performance,setPerformance]=usePerformanceSetting(user.id);
-  /* Fast next run (opt-in, user 2026-12-17): the next picture starts while the last one's faces are searched; the
-     graphics-card lane reads it (face-refine-later.ts). */
-  const [fastNext,setFastNext]=useSavedSwitch("fastNextRun",user.fastNextRun===true);
-  const [helpImprove,setHelpImprove]=useSavedSwitch("helpImprove",user.helpImprove===true);
   const [confirmQuit,setConfirmQuit]=useState(false),[quitting,setQuitting]=useState(false),[stopped,setStopped]=useState(false),[quitError,setQuitError]=useState("");
   const [profileOpen,setProfileOpen]=useState(false);
   const hosted=useHostedProfile(menu.kind==="menu"&&menu.items.includes("profile")?user.id:undefined);
   if(menu.kind==="sign-in")return <Button variant="primary" onClick={onSignIn}>Sign in</Button>;
-  const name=hosted.profile?.displayName||account?.name||user.email,audience=audienceOf(user);
+  const name=hosted.profile?.displayName||account?.name||personName(user),audience=audienceOf(user);
+  const modeSwitch=modeInMenu&&!isHosted;
   async function quitApp(){
     if(quitting)return;
     setQuitting(true);setQuitError("");
@@ -77,15 +69,19 @@ export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMe
       setQuitError(cause instanceof Error?cause.message:"CreativeField could not stop cleanly.");
     }finally{setQuitting(false);}
   }
+  /* Menu groups, a line between them: what you manage, help and settings, the way out. */
   const actions:Record<AccountAction,UserMenuItem>={
-    profile:{id:"profile",label:"Your account",icon:<UserRound size={14}/>,onSelect:()=>setProfileOpen(true)},
-    history:{id:"history",label:"History",icon:<History size={14}/>,onSelect:()=>{location.hash="library/runs";}},
-    guide:{id:"guide",label:"How it works",icon:<CircleHelp size={14}/>,onSelect:onGuide},
-    settings:{id:"settings",label:settingsLabel(audience),icon:<Settings size={14}/>,onSelect:onSettings},
-    "connect-comfy":{id:"connect-comfy",label:"Add Comfy key",icon:<Sparkles size={14}/>,onSelect:onComfyKey},
-    "sign-out-comfy":{id:"cloud-out",label:"Sign out of Comfy",icon:<LogOut size={14}/>,onSelect:onSignOutComfy},
-    "sign-out":{id:"out",label:"Sign out",icon:<LogOut size={14}/>,onSelect:onSignOut},
-    quit:{id:"quit",label:"Quit CreativeField",icon:<Power size={14}/>,onSelect:()=>{setQuitError("");setConfirmQuit(true);}},
+    profile:{id:"profile",group:"manage",label:"Your account",icon:<UserRound size={14}/>,onSelect:()=>setProfileOpen(true)},
+    history:{id:"history",group:"manage",label:"History",icon:<History size={14}/>,onSelect:()=>{location.hash="library/runs";}},
+    models:{id:"models",group:"manage",label:"Models",icon:<Boxes size={14}/>,onSelect:onModels},
+    nodes:{id:"nodes",group:"manage",label:"Nodes",icon:<Network size={14}/>,onSelect:()=>{location.hash="nodes";}},
+    guide:{id:"guide",group:"help",label:"How it works",icon:<CircleHelp size={14}/>,onSelect:onGuide},
+    source:{id:"source",group:"help",label:"Source code on GitHub",icon:<Github size={14}/>,href:GITHUB_URL},
+    settings:{id:"settings",group:"help",label:settingsLabel(audience),icon:<Settings size={14}/>,onSelect:onSettings},
+    "connect-comfy":{id:"connect-comfy",group:"leave",label:"Add Comfy key",icon:<Sparkles size={14}/>,onSelect:onComfyKey},
+    "sign-out-comfy":{id:"cloud-out",group:"leave",label:"Sign out of Comfy",icon:<LogOut size={14}/>,onSelect:onSignOutComfy},
+    "sign-out":{id:"out",group:"leave",label:"Sign out",icon:<LogOut size={14}/>,onSelect:onSignOut},
+    quit:{id:"quit",group:"leave",label:"Quit CreativeField",icon:<Power size={14}/>,onSelect:()=>{setQuitError("");setConfirmQuit(true);}},
   };
   /* The opt-in performance meter (DS rule 85) places itself at the bottom right (performance.tsx). */
   /* The restart warning (restart-notice.tsx) goes to the problem bar on every screen, the meter on or off. */
@@ -95,15 +91,10 @@ export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMe
     name={name}
     meta={account?.connected
       ?<><Meta>{account.email}</Meta><Meta>{account.workspace}</Meta></>
-      :<Meta parts={workspaceFacts(audience,workspace)}/>}
+      :user.localSingleUser?undefined:<Meta parts={workspaceFacts(audience,workspace)}/>}
     extra={<>
-      {modeInMenu&&!isHosted&&<ModeSwitch mode={mode} onMode={onMode}/>}
+      {modeSwitch&&<ModeSwitch mode={mode} onMode={onMode}/>}
       {runOn}
-      {!isHosted&&<ToggleRow label="Show performance" hint="GPU and RAM use, and what each workflow needs here" checked={performance} onChange={setPerformance}/>}
-      {developer&&<ToggleRow label="Start the next picture right away" hint="Skip the wait while faces in the last picture are checked; uses a little more graphics memory" checked={fastNext} onChange={setFastNext}/>}
-      {developer&&<ToggleRow label="Help improve CreativeField" hint={HELP_IMPROVE_TEXT} checked={helpImprove} onChange={setHelpImprove}/>}
-      {developer&&<ToggleRow label="Developer mode" hint="Node graph, workers and provider keys" checked={developer.on} onChange={developer.onChange}/>}
-      {developer?.on&&<LinkButton variant="ghost" href={`/api/v1${workspacePath(workspace.id,"diagnostics.zip")}`} download>Save a report for support</LinkButton>}
       {account?.connected&&<>
         {typeof account.credits==="number"&&<span className="ds-usermenu__row">
           <Meta>{account.credits.toLocaleString()+" credits"}</Meta>

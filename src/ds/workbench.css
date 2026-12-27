@@ -211,7 +211,9 @@ button.ds-wb-block__meta:focus-visible { outline: 2px solid var(--accent-ring); 
   position: absolute; left: 0; right: 0; top: calc(100% + var(--space-2)); z-index: 8; min-width: calc(280px * var(--ui-scale));
   display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4) var(--space-5);
   border-radius: var(--radius-lg); background: var(--surface-tool); box-shadow: var(--shadow-pop);
+  overflow-y: auto; overscroll-behavior: contain; /* limited in a small window (stay-clear.ts) */
 }
+.ds-wb-block__pop > * { flex: none; }
 .ds-wb-frame[data-panel-open] { z-index: 6; }
 .ds-wb-block__facts { align-self: flex-start; } /* the one picker look: .ds-picker in components.css (rule 83) */
 .ds-wb-block__body { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }

@@ -8,6 +8,7 @@ import { HttpError, member } from "./auth";
 import { loadServerCatalogue } from "./catalogue";
 import { loadWorkspaceCatalogue } from "./workflow-imports";
 import { featureFileName } from "./feature-edit";
+import { sendEditorProblem, wantsPage } from "./static-page";
 import { runGraphRoutes } from "./comfy-editor";
 import { apiToUi } from "../src/workflow/api-to-ui";
 import type { ObjectInfo } from "../src/workflow/ui-to-api";
@@ -167,6 +168,7 @@ export async function comfyProxyRoutes(app: FastifyInstance, pool: Pool, publicO
           }
           done();
         } catch (error) {
+          if (wantsPage(request)) return sendEditorProblem(reply, error instanceof HttpError ? error.statusCode : 502, appOrigin);
           if (error instanceof HttpError) return reply.code(error.statusCode).send({ error: error.message });
           return reply.code(502).send({ error: "The ComfyUI node editor is not reachable" });
         }

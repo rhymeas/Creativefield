@@ -110,72 +110,8 @@
   .ds-wsbar__tabs::-webkit-scrollbar { display: none; }
   .ds-wsbar__tab { flex: none; }
 
-  /* ── Workspace bar & Problem bar: when a problem is visible without the Jobs tray, drop it onto its own full-width row ── */
-  .ds-wsbar:has(.ds-problembar:not([data-empty]):not([data-collapsed])) {
-    flex-wrap: wrap;
-    row-gap: var(--space-2);
-    column-gap: var(--space-2);
-    padding-bottom: var(--space-2);
-  }
-  .ds-wsbar:not(:has(> .ds-wsbar__tabs)):has(.ds-problembar:not([data-empty]):not([data-collapsed])) {
-    justify-content: flex-end;
-    padding-top: var(--space-2);
-  }
-  .ds-wsbar:has(.ds-problembar:not([data-empty]):not([data-collapsed])) > .ds-wsbar__tabs {
-    flex: 1 1 0;
-    min-height: calc(var(--topbar-h) + var(--space-2));
-  }
-  .ds-wsbar:has(.ds-problembar:not([data-empty]):not([data-collapsed])) > .ds-wsbar__end {
-    display: contents;
-  }
-  .ds-wsbar:has(.ds-problembar:not([data-empty]):not([data-collapsed])) > .ds-wsbar__end > .ds-problembar:not([data-empty]):not([data-collapsed]) {
-    order: 2;
-    flex: 1 0 100%;
-  }
-  .ds-problembar:not([data-empty]):not([data-collapsed]) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: start;
-    gap: var(--space-2);
-    width: 100%;
-    max-width: none;
-    margin-inline: 0;
-    padding: var(--space-2) var(--space-3);
-  }
-  .ds-problembar[data-collapsed]:not([data-empty]) {
-    display: inline-flex;
-    width: auto;
-    max-width: none;
-    margin-right: 0;
-    padding: 0;
-  }
-  .ds-problembar[data-empty] { display: none; }
-  .cf-team__main > .ds-problembar:not([data-empty]):not([data-collapsed]) {
-    width: auto;
-    margin-inline: var(--pad-page-x);
-  }
-  .cf-team__main > .ds-problembar[data-collapsed]:not([data-empty]) {
-    align-self: flex-end;
-    margin-inline: auto var(--pad-page-x);
-  }
-  .ds-problembar > .ds-problemslot { grid-column: 1; grid-row: 1; }
-  .ds-problembar > .ds-iconbtn { grid-column: 2; grid-row: 1; }
-  .ds-problembar > .ds-btn { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
-  .ds-problembar .ds-problemrow {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    column-gap: var(--space-2);
-    row-gap: var(--space-2);
-    align-items: start;
-    padding-block: 0;
-  }
-  .ds-problembar .ds-problemrow:not([data-shown]) { display: none; }
-  .ds-problembar .ds-problemrow__icon { grid-column: 1; grid-row: 1; }
-  .ds-problembar .ds-problemrow__body { grid-column: 2; grid-row: 1; flex-wrap: wrap; gap: var(--space-1) var(--space-2); overflow: visible; }
-  .ds-problembar .ds-problemrow__title,
-  .ds-problembar .ds-problemrow__text { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
-  .ds-problembar .ds-problemrow__ways { grid-column: 2; justify-self: start; display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-inline); }
-  .ds-problembar .ds-problemrow__actions { display: inline-flex; flex-wrap: wrap; gap: var(--gap-inline); }
+  /* The app-wide problem card: sheet width, just above the bottom bar. */
+  .ds-problemlayer:not(.ds-problemlayer--contained) { top: auto; right: var(--space-3); left: var(--space-3); bottom: calc(var(--bottomnav-h) + var(--space-2)); width: auto; }
 
   /* Grids: two columns at most; the size slider has nothing to choose on a phone, so it is not shown. */
   .ds-grid[class*="ds-density-cols-"]:not(.ds-density-cols-1) { --cols: 2; }

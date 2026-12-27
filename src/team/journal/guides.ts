@@ -135,7 +135,7 @@ export const CREATE_VIDEO_GUIDE: JournalPost = {
       {title: "Generate", text: "starts the run and shows an estimate. The clip appears in the results while it renders."},
     ]},
     {kind: "heading", text: "Where it runs"},
-    {kind: "text", text: "Run on, in the top bar, chooses between this computer, through your ComfyUI, and Comfy Cloud on your own credits. Locally, pi-H3 turns a picture into a clip with sound. On an RTX 4090 the three-second clip in the film took 53 seconds at 1024 × 576; a finish pass adds a few minutes. Your card, the length and the size change that."},
+    {kind: "text", text: "Run on, in the account menu (on a phone under More), chooses between this computer, through your ComfyUI, and Comfy Cloud on your own credits. Locally, pi-H3 turns a picture into a clip with sound. On an RTX 4090 the three-second clip in the film took 53 seconds at 1024 × 576; a finish pass adds a few minutes. Your card, the length and the size change that."},
     {kind: "heading", text: "What helps"},
     {kind: "list", items: [
       "One physical action per clip, in the present tense.",

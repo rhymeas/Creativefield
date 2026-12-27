@@ -6,33 +6,24 @@
   ],
   "area": "Canvas",
   "order": 17,
-  "title": "Canvas · Give a still one movement",
-  "date": "13 December 2026",
-  "lead": "A strong starting frame lets the motion prompt stay short and specific.",
-  "action": "Attach one picture to Animate. Describe how the subject moves and whether the camera should stay still. Keep a copy of the starting card for comparison.",
-  "example": "For a car on a ridge, ask for a short jump with a fixed camera. Save the tracking shot for a separate branch.",
-  "check": "Watch the tyres as they leave and meet the road. If the horizon pulls sideways, remove the camera instruction and try a simpler motion.",
-  "alt": "Canvas · One frame to start. Connect a picture to Animate. Describe a single movement. Watch the wheels touch down.",
-  "shots": [
+  "title": "Give a still one movement",
+  "date": "26 December 2026",
+  "lead": "Pick a still picture and say what should move in it. The app makes a short clip from it on your computer, and the still stays on the board.",
+  "steps": [
     {
-      "src": "public/examples/landing/jump.mp4",
-      "at": 0,
-      "line": "One frame to start"
+      "title": "Add an Animate block",
+      "text": "Click the picture, then the Insert button at the top, and choose Animate. The picture is already connected."
     },
     {
-      "src": "public/examples/nav/canvas.mp4",
-      "at": 0,
-      "line": "Connect a picture to Animate"
+      "title": "Say what should move",
+      "text": "Type one short sentence about the movement, for example waves or clouds."
     },
     {
-      "src": "public/examples/guide/pick.mp4",
-      "at": 0,
-      "line": "Describe a single movement"
-    },
-    {
-      "src": "public/examples/landing/hero-reel.mp4",
-      "at": 1,
-      "line": "Watch the wheels touch down"
+      "title": "Set the length and press Animate",
+      "text": "Open the 5 s button and pick a length. The clip lands on the board beside the block."
     }
-  ]
+  ],
+  "check": "Watch the things that must stand still, such as the lighthouse and the house. If they bend or slide, name fewer moving things and try again.",
+  "example": "Take a picture with water or clouds. Type: Waves hit the rocks and the clouds drift. Set Length to 3 s and press Animate.",
+  "alt": "A still of a lighthouse on a canvas board gets an Animate block and one sentence, then the waves break on the rocks and the finished clip sits beside the still."
 }

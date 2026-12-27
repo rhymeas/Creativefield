@@ -7,7 +7,7 @@ import { Check } from "lucide-react";
 export function Dropdown({ anchor, align, items, value, onPick, onDismiss }: {
   anchor: RefObject<HTMLElement>;
   align: "left" | "right";
-  items: Array<{ id: string; label: string; icon?: ReactNode }>;
+  items: Array<{ id: string; label: string; icon?: ReactNode; preview?: string }>;
   value?: string;
   onPick: (id: string, alt: boolean) => void;
   onDismiss: () => void;
@@ -42,7 +42,7 @@ export function Dropdown({ anchor, align, items, value, onPick, onDismiss }: {
   return createPortal(
     <div ref={menu} className="ds-menu ds-dropdown" role="menu" style={{ position: "fixed", top: pos?.top ?? -9999, left: pos?.left ?? "auto", right: pos?.right ?? "auto", bottom: "auto", minWidth: pos?.minWidth ?? 0, zIndex: 100 }}>
       {items.map((i) => (
-        <button key={i.id} type="button" role={value === undefined ? "menuitem" : "menuitemradio"} aria-checked={value === undefined ? undefined : i.id === value} className="ds-menu__item" onClick={(e) => onPick(i.id, e.altKey)}>
+        <button key={i.id} type="button" role={value === undefined ? "menuitem" : "menuitemradio"} aria-checked={value === undefined ? undefined : i.id === value} className="ds-menu__item" data-preview={i.preview} onClick={(e) => onPick(i.id, e.altKey)}>
           {value !== undefined && <span className="ds-dropdown__check">{i.id === value && <Check size={12} />}</span>}
           {i.icon}{i.label}
         </button>
@@ -54,7 +54,7 @@ export function Dropdown({ anchor, align, items, value, onPick, onDismiss }: {
 
 /* PillMenu: a small chip that shows a choice (the project, the free input's mode) and opens a short list under it,
    or above it near the bottom of the screen. `name` says what is chosen ("Mode") for its accessible name. */
-export function PillMenu({ icon, label, name, caption, items, value, footer, align = "right", onPick }: { icon?: ReactNode; label: string; name?: string; /** A small L3 word in front of the pill ("Projects:"), for the project picker (rule 83). */ caption?: string; items: Array<{ id: string; label: string; icon?: ReactNode }>; value?: string; footer?: { id: string; label: string }; align?: "left" | "right"; onPick: (id: string) => void }) {
+export function PillMenu({ icon, label, name, caption, items, value, footer, align = "right", onPick }: { icon?: ReactNode; label: string; name?: string; /** A small L3 word in front of the pill ("Projects:"), for the project picker (rule 83). */ caption?: string; items: Array<{ id: string; label: string; icon?: ReactNode; /** The `HoverPreview` key of this point (rule 87). */ preview?: string }>; value?: string; footer?: { id: string; label: string }; align?: "left" | "right"; onPick: (id: string) => void }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   const all = footer ? [...items, footer] : items;

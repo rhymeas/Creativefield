@@ -8,18 +8,23 @@
    starting          child says ready          ready      (the window loads the app)
    starting          child says failed/exits   failed     (plain sentence, Try again, Open log folder)
    failed            Try again                 starting
-   ready             child exits by itself     (app quits: the user chose Quit inside the app)
+   ready             child exits with 0        (app quits: the user chose Quit inside the app)
+   ready             child dies                stopped    ("CreativeField stopped", Start again, Open log folder)
+   stopped           Start again               starting   (then back to the page the person was on)
    starting|ready    window closed / Quit      quitting   (child gets {type:"quit"}; 40 s limit, then force)
    quitting          child exited              (app exits)
+   No restart of its own here: scripts/start-local.mjs already restarts a crashed server quietly (3 times in 10
+   minutes) and only then exits, so a dead child means that gave up, or the child itself died, and its detached
+   clean-up may still be stopping the database.
    Forbidden: two children at once; quitting without telling the child. */
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell, Tray, nativeImage } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, powerMonitor, shell, Tray, nativeImage } from "electron";
 import { fork } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolveAppPaths, previousVersion, settingsBase } from "../scripts/app-paths.mjs";
-import { carryOver, openLog, noteVersion, lastOtherVersion, readShellSettings, writeShellSettings, QUIT_LIMIT_MS } from "./shell-lib.mjs";
+import { carryOver, openLog, noteVersion, lastOtherVersion, readShellSettings, writeShellSettings, afterServerExit, returnAddress, QUIT_LIMIT_MS } from "./shell-lib.mjs";
 import { createUpdates } from "./updates.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -47,6 +52,8 @@ let log;
 let updates;
 /** The app's own address once it answered, e.g. http://127.0.0.1:8787. Only pages from here may use the shell. */
 let appOrigin;
+/** The page the person was on when the app stopped under them; the next start returns to it. */
+let lastUrl;
 const splashUrl = pathToFileURL(path.join(here, "splash.html")).href;
 /** The app (and its node editor one port up) on this computer; nothing else opens inside the shell. */
 function ownAddress(url) {
@@ -119,6 +126,10 @@ function createWindow() {
       : params.selectionText.trim() ? [{ role: "copy" }] : [];
     if (edit.length) Menu.buildFromTemplate(edit).popup({ window });
   });
+  // The server is gone, so a page asking to be kept open (unsaved work) has nowhere to save to.
+  window.webContents.on("will-prevent-unload", (event) => { if (state === "stopped") event.preventDefault(); });
+  // Windows shutting down or signing out ends the background program first: that is not a crash.
+  window.on("session-end", () => quit());
   window.webContents.on("will-navigate", stay);
   window.webContents.on("will-redirect", stay);
   window.on("closed", () => { window = undefined; quit(); });
@@ -151,25 +162,32 @@ function startChild() {
   });
   child.stdout.on("data", (chunk) => log.write(chunk));
   child.stderr.on("data", (chunk) => log.write(chunk));
-  let reason;
+  let reason, closing = false;
   child.on("message", (message) => {
     if (message?.type === "ready" && state === "starting") {
       state = "ready";
       appOrigin = new URL(message.url).origin;
-      void window?.loadURL(message.url);
+      void window?.loadURL(returnAddress(message.url, lastUrl));
+      lastUrl = undefined;
       // Checks only: saves a picture of the window's content a few seconds after the app loaded.
       if (process.env.COMFYFIELD_SHELL_SHOT) setTimeout(() => void window?.webContents.capturePage().then((image) => writeFileSync(process.env.COMFYFIELD_SHELL_SHOT, image.toPNG())), 9000);
     } else if (message?.type === "stage" && state === "starting") {
       send("cf:splash-stage", String(message.text ?? "").slice(0, 120));
     } else if (message?.type === "failed") reason = message.reason;
+    else if (message?.type === "closing") closing = true;
   });
   child.on("exit", (code) => {
     child = undefined;
     log?.end();
-    if (state === "quitting") return app.exit(0);
-    if (state === "ready") return app.exit(code ?? 0); // Quit chosen inside the app
-    state = "failed";
+    const next = afterServerExit({ state, code, closing });
+    if (next === "exit") return app.exit(state === "quitting" ? 0 : code ?? 0);
+    state = next;
     if (!window) return app.exit(1);
+    if (next === "stopped") {
+      const url = window.webContents.getURL();
+      if (ownAddress(url)) lastUrl = url;
+      return showSplash({ view: "stopped" });
+    }
     showSplash({ view: "failed", reason: reason ?? "CreativeField could not start. Try again; if it keeps happening, restart the computer." });
   });
 }
@@ -212,6 +230,7 @@ else {
       saveChannel: (channel) => { if (base) writeShellSettings(base, { updateChannel: channel }); },
     });
     createWindow();
+    powerMonitor.on("shutdown", () => quit()); // macOS and Linux shutting down
     tray = new Tray(nativeImage.createFromPath(path.join(here, "tray.png")));
     tray.setToolTip("CreativeField");
     tray.setContextMenu(Menu.buildFromTemplate([
@@ -245,6 +264,6 @@ handle("cf:window", (_event, action) => {
   return window.isMaximized() || window.isFullScreen();
 });
 handle("cf:splash", (_event, action) => {
-  if (action === "retry" && state === "failed") { showSplash({ view: "starting" }); startChild(); }
+  if (action === "retry" && (state === "failed" || state === "stopped")) { showSplash({ view: "starting" }); startChild(); }
   if (action === "logs") void shell.openPath(path.join(paths.home, "logs"));
 });

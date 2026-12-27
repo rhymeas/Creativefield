@@ -49,49 +49,53 @@ export function subscribeInstallJob(
   };
 }
 
-/** Follows the install job over SSE, falling back to 2 s polling only if EventSource is unavailable or errors;
-    `onDone` runs once when it finishes. */
+/** Follows the install job over SSE, falling back to polling only if EventSource is unavailable or errors. "idle"
+    (the app restarted) clears the job, so no screen keeps a frozen download; `onDone` runs once when one finishes.
+    Returns the unfollow. */
+export function followInstallJob(call: Call, workspaceId: string, onJob: (job?: InstallJob) => void, onDone: (job: InstallJob) => void | Promise<void>) {
+  let live = true, fallback = false, timer: ReturnType<typeof setTimeout> | undefined, lastState: InstallJob["state"] | undefined;
+  const handle = async (update: InstallJob | {state: "idle"}) => {
+    if (!live) return false;
+    const found = update.state === "idle" ? undefined : update as InstallJob;
+    const prev = lastState;
+    lastState = found?.state;
+    onJob(found);
+    if (found?.state === "done" && prev !== "done") {
+      await call(workspacePath(workspaceId, `workers/${found.workerId}/probe`), "POST").catch(() => undefined);
+      await onDone(found);
+    }
+    return found?.state === "installing" || found?.state === "restarting";
+  };
+  /* Without the stream the polling never ends, only slows: a later Install or a resumed download still shows. */
+  const poll = async () => {
+    if (!live) return;
+    const next = await call<InstallJob | {state: "idle"}>(workspacePath(workspaceId, "install"), "GET").catch(() => undefined);
+    if (!live) return;
+    if (!next) { timer = setTimeout(() => void poll(), 3000); return; }
+    const running = await handle(next);
+    if (live) timer = setTimeout(() => void poll(), running ? 2000 : 5000);
+  };
+  const unsubscribe = subscribeInstallJob(
+    workspaceId,
+    next => { void handle(next); },
+    () => {
+      if (!live || fallback) return;
+      fallback = true;
+      void poll();
+    },
+  );
+  return () => { live = false; unsubscribe(); if (timer) clearTimeout(timer); };
+}
+
 export function useInstallJob(call: Call, workspaceId: string, active: boolean, onDone: (job: InstallJob) => void | Promise<void>) {
   const [job, setJob] = useState<InstallJob>();
   const done = useRef(onDone);
   done.current = onDone;
   const callRef = useRef(call);
   callRef.current = call;
-  const lastState = useRef<InstallJob["state"] | undefined>(undefined);
   useEffect(() => {
-    lastState.current = undefined;
     if (!active) return;
-    let live = true, fallback = false, timer: ReturnType<typeof setTimeout> | undefined;
-    const handle = async (update: InstallJob | {state: "idle"}) => {
-      if (!live || update.state === "idle") return false;
-      const found = update as InstallJob;
-      const prev = lastState.current;
-      lastState.current = found.state;
-      setJob(found);
-      if (found.state === "done" && prev !== "done") {
-        await callRef.current(workspacePath(workspaceId, `workers/${found.workerId}/probe`), "POST").catch(() => undefined);
-        await done.current(found);
-      }
-      return found.state === "installing" || found.state === "restarting";
-    };
-    const poll = async () => {
-      if (!live) return;
-      const next = await callRef.current<InstallJob | {state: "idle"}>(workspacePath(workspaceId, "install"), "GET").catch(() => undefined);
-      if (!live) return;
-      if (!next) { timer = setTimeout(() => void poll(), 3000); return; }
-      const keepGoing = await handle(next);
-      if (live && keepGoing) timer = setTimeout(() => void poll(), 2000);
-    };
-    const unsubscribe = subscribeInstallJob(
-      workspaceId,
-      next => { void handle(next); },
-      () => {
-        if (!live || fallback) return;
-        fallback = true;
-        void poll();
-      },
-    );
-    return () => { live = false; unsubscribe(); if (timer) clearTimeout(timer); };
+    return followInstallJob(((...args) => callRef.current(...args)) as Call, workspaceId, setJob, found => done.current(found));
   }, [active, workspaceId]);
   const stop = () => void call(workspacePath(workspaceId, "install/stop"), "POST").then(() => setJob(current => current && {...current, state: "stopped"})).catch(() => undefined);
   return {job, setJob, stop};
@@ -109,7 +113,7 @@ export function downloadLine(job: InstallJob | undefined) {
 /** A download that stopped or failed for one tool, as a problem with its way out; a running one is a job in the Jobs
     menu instead. `onLine` gets a plain line for the tool's own footer while the files download
     ("Downloading what this tool needs · File 1 of 3 · 4.1 of 17.3 GB · about 3 min left"). */
-export function InstallProgress({call, workspaceId, capabilityId, onDone, onLine, onStopped}: {call: Call; workspaceId: string; capabilityId: string; onDone: () => void; onLine?: (line?: string) => void; /** This tool's download needs the person: its own notice is shown. */ onStopped?: (stopped: boolean) => void}) {
+export function InstallProgress({call, workspaceId, capabilityId, onDone, onLine, onStopped, onJob}: {call: Call; workspaceId: string; capabilityId: string; onDone: () => void; onLine?: (line?: string) => void; /** This tool's download needs the person: its own notice is shown. */ onStopped?: (stopped: boolean) => void; /** The one install job, whichever tool it is for. */ onJob?: (job?: InstallJob) => void}) {
   const {job, setJob, stop} = useInstallJob(call, workspaceId, true, onDone);
   const mine = jobFor(job, capabilityId);
   const line = downloadLine(mine);
@@ -119,6 +123,7 @@ export function InstallProgress({call, workspaceId, capabilityId, onDone, onLine
   useEffect(() => () => report.current?.(undefined), []);
   const waits = !!mine && mine.state !== "installing";
   useEffect(() => { onStopped?.(waits); }, [waits]);
+  useEffect(() => { onJob?.(job); }, [job]);
   if (!mine) return null;
   const retry = () => void call<InstallJob>(workspacePath(workspaceId, "install"), "POST", {capabilityId: mine.capabilityId, workerId: mine.workerId}).then(setJob).catch(() => undefined);
   const check = () => void call(workspacePath(workspaceId, `workers/${mine.workerId}/probe`), "POST").then(onDone).catch(() => undefined);

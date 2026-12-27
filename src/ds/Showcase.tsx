@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import {UserMenu} from "./UserMenu";
 import {LibraryButton} from "../team/LibraryChoice";
 import {AnnotationEditor} from "./AnnotationEditor";
 import {WordWave} from "./WordWave";
@@ -10,14 +11,14 @@ import speechPlaybackFixture from "./fixtures/speech-playback.json";
 import type {SpeechPlayback} from "../capabilities/speech-playback";
 import { DockStack } from "./DockStack";
 import {ModelStage} from "./ModelStage";
-import {JobsWithProblem} from "./showcase-problems";
+import {ProblemFamily} from "./showcase-problems";
 import {CropHandles} from "./CropHandles";
 import {MeshDemo,QuadDemo,TransformDemo} from "./showcase-transform"; import {DurationDemo,ModelSelectDemo} from "./showcase-studio";
 import {KeyframeOptions,KeyframeSegment,KeyframeStrip,PanelCrumb} from "./KeyframeStrip";
 import {ShotFrame} from "./ShotFrame";
 import {MosaicGrid,MosaicTile,mosaicAccent} from "./MosaicGrid";
 import {CameraPoseField,CameraPoseStage,describeCameraPose,type CameraPose} from "./CameraMovePicker";
-import { Box, ArrowUp, Github, Repeat, Lock, Undo2, Download, Pencil, Maximize2, Camera, Plus, Search, Clock, Dices, LogOut, Settings, Video, History, Image, Info, MinusCircle, RectangleHorizontal, Sparkles, Brush, UserRound } from "lucide-react";
+import { Box, ArrowUp, Github, Repeat, Lock, Undo2, Download, Pencil, Maximize2, Camera, Plus, Search, Clock, Dices, LogOut, Settings, Video, History, Image, Info, MinusCircle, RectangleHorizontal, Sparkles, Brush, UserRound, Boxes, Network, LayoutGrid, MessageSquare, Workflow } from "lucide-react";
 import {
   ClampText,
   Steps,
@@ -99,7 +100,6 @@ import {
   ToolChip,
   UnderlineTabs,
   UploadSlot,
-  UserMenu,
   AmbientReel,
   LazyVideo,
   AmbientReelProvider,
@@ -172,8 +172,6 @@ import {
   ForegroundBackground,
   StatusBar,
   UploadTile,
-  ProblemBar,
-  ProblemHost,
   ChoiceDialog,
 } from "./index";
 import {ChoiceDialogDemo,ClampTextDemo,ToastDemo} from "./showcase-demos";
@@ -357,7 +355,6 @@ export default function Showcase() {
       </Section>
 
       <Section title="Navigation">
-        <JobsWithProblem/>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <a className="ds-navlink" href="#ds">Inactive</a>
           <a className="ds-navlink" aria-current="page" href="#ds">Active</a>
@@ -517,7 +514,8 @@ export default function Showcase() {
               <MediaCard quiet media={<Video size={28} />} info={<><span>a-very-long-file-name-that-needs-to-be-cut-off-somewhere-source-clip-final.mp4</span><Meta>Validated mask</Meta></>} actions={fileActions} />
               <MediaCard quiet media={<Video size={28} />} info={<span>mask.mp4</span>} actions={fileActions} />
             </div>
-            <TopBar brand={<span>Brand</span>} current="#a" items={[{ label: "Video", href: "#a", icon: <Video size={20}/> }, { label: "Library", href: "#b", icon: <Image size={20}/> }, { label: "Projects", href: "#c", suffix: "Paket-Test", dropdown: { items: [{ id: "1", title: "Paket-Test", onSelect: () => {} }, { id: "2", title: "Launch Campaign", onSelect: () => {} }], selectedId: "1", footer: { id: "all", title: "All projects…", onSelect: () => {} } } }]} />
+            {/* The top bar holds making; the right end is the mode pill, Jobs and the avatar, with managing and help in its menu (rule 17). */}
+            <TopBar brand={<span>Brand</span>} current="#a" end={<><PillMenu name="Workspace mode" label="Studio" icon={<LayoutGrid size={15}/>} value="studio" items={[{id:"studio",label:"Studio",icon:<LayoutGrid size={15}/>},{id:"simple",label:"Simple",icon:<MessageSquare size={15}/>},{id:"canvas",label:"Canvas",icon:<Workflow size={15}/>}]} onPick={()=>{}}/><UserMenu initials="R" name="Alex Example" items={[{id:"history",group:"manage",label:"History",icon:<History size={14}/>,onSelect:()=>{}},{id:"models",group:"manage",label:"Models",icon:<Boxes size={14}/>,onSelect:()=>{}},{id:"nodes",group:"manage",label:"Nodes",icon:<Network size={14}/>,onSelect:()=>{}},{id:"how",group:"help",label:"How it works",icon:<Info size={14}/>,onSelect:()=>{}},{id:"source",group:"help",label:"Source code on GitHub",icon:<Github size={14}/>,href:"#ds"},{id:"settings",group:"help",label:"Settings",icon:<Settings size={14}/>,onSelect:()=>{}},{id:"quit",group:"leave",label:"Quit CreativeField",icon:<LogOut size={14}/>,onSelect:()=>{}}]}/></>} items={[{ label: "Video", href: "#a", icon: <Video size={20}/> }, { label: "Library", href: "#b", icon: <Image size={20}/> }, { label: "Projects", href: "#c", suffix: "Paket-Test", dropdown: { items: [{ id: "1", title: "Paket-Test", onSelect: () => {} }, { id: "2", title: "Launch Campaign", onSelect: () => {} }], selectedId: "1", footer: { id: "all", title: "All projects…", onSelect: () => {} } } }]} />
           </div>
         </div>
         <Split>
@@ -914,16 +912,8 @@ export default function Showcase() {
         </div>
       </Section>
 
-      <Section title="Problem bar: one place, one row">
-        <ProblemHost>
-          <ProblemBar />
-          <Notice priority={100} title="Team server unavailable" actions={<Button variant="secondary">Retry connection</Button>}>Drafts remain available.</Notice>
-          <Notice priority={20} title="Team server unavailable">Drafts remain available.</Notice>
-          <Notice priority={40} title="Image could not be decoded">Try another image.</Notice>
-          <Notice priority={45} title="ComfyUI isn't answering" actions={<Button variant="secondary">Start ComfyUI</Button>} details={"object_info:request_failed\nmodels:request_failed"}>ComfyUI isn't answering at 127.0.0.1:8188. It may not be running.</Notice>
-          <Notice priority={50} consequence title="Run update unavailable">Workspace permission required</Notice>
-          <Notice priority={30} consequence title="ComfyUI is offline" actions={<Button variant="secondary">Start ComfyUI</Button>}>Start it on this computer to run this model.</Notice>
-        </ProblemHost>
+      <Section title="Problems">
+        <ProblemFamily/>
       </Section>
 
       <Section title="Buttons">

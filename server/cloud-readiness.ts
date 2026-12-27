@@ -92,6 +92,7 @@ export async function prepareCloudInvocation(client: PoolClient, catalogue: Capa
   const preset = body.presetId ? manifest.presets.find(candidate => candidate.id === body.presetId) : undefined;
   if (body.presetId && !preset) throw new HttpError(400, "Selected preset is not part of this workflow");
   const invocation: Invocation = {capabilityId: body.capabilityId, version: body.version, routeId: route.id, inputs: resolved.inputIds, controls, audioPolicy: body.audioPolicy, ...(preset ? {presetId: preset.id} : {}), ...(body.consent ? {consent: body.consent} : {})};
+  if (body.upscale) invocation.upscaleOff = true;
   if (Object.keys(resolved.elementInputSnapshots).length) invocation.elementInputSnapshots = resolved.elementInputSnapshots;
   try { compileLocal(bundle, {...invocation, inputs}); } catch (error) { throw new HttpError(400, (error as Error).message); }
   return {projectId: body.projectId, workerId: body.workerId, revisionId: revision, invocation};

@@ -1,4 +1,4 @@
-/** The opt-in performance view (DS rule 85, LATER-2988): "Show performance" in the account menu, kept per browser and
+/** The opt-in performance view (DS rule 85, LATER-2988): "Show performance" in Settings, kept per browser and
  *  person; while it is on, the top bar's UsageMeter asks the server every few seconds what each local worker holds and
  *  what each workflow used when it ran here (server/usage.ts). Nothing polls while it is off. */
 import {Component,useEffect,useState,useSyncExternalStore,type ReactNode} from "react";

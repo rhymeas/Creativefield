@@ -13,6 +13,9 @@ export function audienceOf(user: { localSingleUser?: boolean; guest?: boolean } 
   return user?.localSingleUser || user?.guest ? "solo" : "team";
 }
 
+/** What a person is called. The one local person has a made-up address on the server; it is never shown. */
+export const personName = (user: { email: string; localSingleUser?: boolean }) => user.localSingleUser ? "Your studio" : user.email;
+
 /** The dialog that holds workers, providers, members and keys. One person has no team to name. */
 export const settingsLabel = (audience: Audience) => audience === "solo" ? "Settings" : "Team settings";
 

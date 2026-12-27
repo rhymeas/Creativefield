@@ -6,33 +6,28 @@
   ],
   "area": "Image",
   "order": 24,
-  "title": "Cutout · Make the background disappear",
-  "date": "13 December 2026",
-  "lead": "A useful cutout keeps fine hair, loose fabric and the space inside a handle.",
-  "action": "Open Cutout with a clear subject. Remove the background, then inspect the result against a surface that contrasts with the original.",
-  "example": "Use a chair with an open back. Try a dark background behind the light frame and inspect the gaps between its legs.",
-  "check": "A pale rim usually shows up first against the darker surface. Refine the edge before placing the subject in a new room.",
-  "alt": "Image · What belongs to the subject?. Open Cutout on the original. Remove the surrounding room. Inspect the gaps on a new background.",
-  "shots": [
+  "title": "Make the background disappear",
+  "date": "26 December 2026",
+  "lead": "Select a photo on the canvas and press Remove background. A second picture appears beside it, with the person cut out and nothing behind.",
+  "steps": [
     {
-      "src": "public/examples/menu/remix-studio.mp4",
-      "at": 0,
-      "line": "What belongs to the subject?"
+      "title": "Select the photo",
+      "text": "Click the picture on the canvas. A row of buttons appears next to it."
     },
     {
-      "src": "public/examples/nav/image.mp4",
-      "at": 0,
-      "line": "Open Cutout on the original"
+      "title": "Press Remove background",
+      "text": "It is the button with the scissors. The result lands beside your photo, and the photo itself stays as it was."
     },
     {
-      "src": "public/examples/journal/layers-and-materials/film.mp4",
-      "at": 9,
-      "line": "Remove the surrounding room"
-    },
-    {
-      "src": "public/examples/journal/layers-and-materials/layers.webp",
-      "at": 0,
-      "line": "Inspect the gaps on a new background"
+      "title": "Judge the edge",
+      "text": "Put the result on a light or dark surface that differs from the old background, then look closely at the hair."
     }
-  ]
+  ],
+  "check": "Hair should stay as thin strands without a bright rim. The finest loose strands can break up, so look at them up close before you use the picture.",
+  "compare": {
+    "before": "Photo",
+    "after": "Cut out"
+  },
+  "example": "Take a photo with loose hair, select it and press Remove background. Then press Download to save the cut-out. Its empty areas stay see-through.",
+  "alt": "A woman with long hair on a ferry deck. Remove background is pressed, the cut-out appears beside the photo, and is shown on a light ground up close."
 }

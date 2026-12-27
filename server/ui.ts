@@ -3,6 +3,7 @@ import {existsSync} from "node:fs";
 import path from "node:path";
 import type {FastifyInstance} from "fastify";
 import fastifyStatic from "@fastify/static";
+import {sendPage} from "./static-page";
 
 /** The public website, which also serves every article's films and pictures. */
 const WEBSITE="https://www.creativefield.app";
@@ -69,12 +70,14 @@ export async function serveTeamUi(app:FastifyInstance,root:string,nodeEditorOrig
   await app.register(fastifyStatic,{root:path.join(root,"icons"),prefix:"/icons/",decorateReply:false,redirect:false,index:false,maxAge:86400000});
   app.get("/favicon.svg",favicon);
   app.get("/favicon.ico",favicon);
+  /* The "updating" page below asks for the app again until it is built. */
+  app.get("/updating.js",async(_request,reply)=>reply.header("Cache-Control","no-cache").type("text/javascript; charset=utf-8").send("setTimeout(()=>location.reload(),2000);"));
   app.get("/",async(_request,reply)=>{
     reply.header("Cache-Control","no-store")
       .header("Content-Security-Policy",`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:${online?` ${WEBSITE}`:""}; media-src 'self' blob:${online?` ${WEBSITE}`:""}; connect-src 'self'; frame-src ${["'self'",nodeEditorOrigin,...frameOrigins,"https://www.youtube.com"].filter(Boolean).join(" ")||"'none'"}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`);
     let html:string;
     try{html=await readHtml();}
-    catch{return reply.code(503).header("Retry-After","1").type("text/plain; charset=utf-8").send("ComfyField is rebuilding. Keep existing editor tabs open. Try loading this page again shortly.");}
+    catch{return sendPage(reply.header("Retry-After","1"),503,{tone:"working",title:"CreativeField is updating",text:"This page opens by itself.",script:"/updating.js"});}
     return reply.type("text/html; charset=utf-8").send(html);
   });
 }

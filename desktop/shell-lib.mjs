@@ -7,6 +7,21 @@ import { CARRIED_OVER, compareVersionKeys, versionKey } from "../scripts/app-pat
 export const QUIT_LIMIT_MS = 40_000;
 const LOG_LIMIT_BYTES = 5 * 1024 * 1024;
 
+/** What an exit of the background program means: "exit" closes the app (Quit, update, shutdown), "failed" is a start
+ *  that did not work, "stopped" is the app dying under the person. `closing`: the program said Quit was chosen. */
+export function afterServerExit({ state, code, closing }) {
+  if (state === "quitting") return "exit";
+  if (state === "ready") return closing || code === 0 ? "exit" : "stopped";
+  return "failed";
+}
+
+/** The new start's address on the page the person was on. The port can differ after a restart. */
+export function returnAddress(readyUrl, lastUrl) {
+  if (!lastUrl) return readyUrl;
+  const last = new URL(lastUrl);
+  return new URL(`${last.pathname}${last.search}${last.hash}`, readyUrl).href;
+}
+
 /** Opens the app log for appending; a log past 5 MB becomes app.log.1 first, so one earlier log is kept. */
 export function openLog(directory, name) {
   mkdirSync(directory, { recursive: true });

@@ -1,4 +1,4 @@
-import {Box,CircleHelp,Github,Clapperboard,Footprints,Image as ImageIcon,LayoutGrid,Library as LibraryIcon,Palette,Sparkles,Video} from "lucide-react";
+import {Box,CircleHelp,Clapperboard,Footprints,Image as ImageIcon,LayoutGrid,Library as LibraryIcon,Palette,Sparkles,Video} from "lucide-react";
 import {annotationStorageKey,imageAnnotationsSchema} from "../image/annotations";
 import {StartScreen} from "./StartScreen";
 import {GettingStarted} from "./GettingStarted";
@@ -13,7 +13,7 @@ import {ProjectCreateDialog,TeamProjects,useProjectSelection} from "./TeamProjec
 import {useCallback,useEffect,useRef,useState,type ReactNode} from "react";
 import {beginReferenceEdit} from "./reference-return";
 import {dropRoute} from "./canvas/material-drop";
-import {usePhone,IconButton,IconLink,PillMenu,type NavItem,Panel,Reveal,AmbientReelProvider,MediaEditProvider,type MediaEditSource,type MediaToolSet,ScrollFades,useDensity,Button,EmptyState,Page,ProblemBar,Dialog,Notice,TopBar,WorkspaceBar,LinkButton,HoverPreview} from "../ds";
+import {usePhone,IconButton,PillMenu,type NavItem,Panel,Reveal,AmbientReelProvider,MediaEditProvider,type MediaEditSource,type MediaToolSet,ScrollFades,useDensity,Button,EmptyState,Page,ProblemBar,Dialog,Notice,TopBar,WorkspaceBar,LinkButton,HoverPreview} from "../ds";
 import {storeCloudKey,assetUrl,composerAssets,composerResultAssets,mergeAssets,postRun,uploadAsset,workspacePath,type Asset,type Call,type Run,type User,type Workspace,type Project,type Worker,type Catalogue,type CharacterRecord} from "./api";
 import {mediaPlace} from "./media-place";
 import {TeamComposer} from "./TeamComposer";
@@ -870,8 +870,8 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
 
   const runControls=<>{runOnControl}{workspaceControl}</>;const accountMenu=workspaceMenu.account;
   const signIn=()=>user.accounts?setAccountOpen(true):setCloudSignIn(true);
-  const accountControl=<AccountControl user={user} account={account} menu={accountMenu} workspace={workspace} mode={workspaceMode} onMode={setWorkspaceMode} modeInMenu={phone&&!hosted} hosted={hosted} developer={user.localSingleUser?{on:developerMode,onChange:setDeveloperMode}:undefined} runOn={phone?undefined:runControls}
-    onSignIn={signIn} onGuide={()=>setGuide(true)} onSettings={()=>setSettings("account")}
+  const accountControl=<AccountControl user={user} account={account} menu={accountMenu} workspace={workspace} mode={workspaceMode} onMode={setWorkspaceMode} modeInMenu={phone&&!hosted} hosted={hosted} runOn={phone?undefined:runControls}
+    onSignIn={signIn} onModels={openModels} onGuide={()=>setGuide(true)} onSettings={()=>setSettings("account")}
     onComfyKey={()=>setCloudSignIn(true)} onSignOutComfy={()=>void signOutCloud()} onSignOut={()=>void onSignOut()}/>;
   return <div className="cf-team">
     {/* Outside the workspace bar: Canvas mode has none, and the first start must still offer the setup. */}
@@ -890,24 +890,21 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
       more={phone?runControls:undefined}
       brand={<img className="ds-topbar__brand-image" src={logo} alt="CreativeField"/>} brandHref="#home"
       current={navigation.topBarHref}
-      items={[...(simple?[]:[ /* All tools, Models, Nodes and Library stay in every mode (user 2026-12-04). */
+      items={[...(simple?[]:[ /* All tools and Library stay in every mode (user 2026-12-04). */
         {label:"Video",href:"#video",menu:videoMenu,icon:<Clapperboard size={20}/>},
         {label:"Image",href:"#image",menu:imageMenu,icon:<ImageIcon size={20}/>},
         {label:"3D",href:"#3d",menu:threeDMenu},
         ...(workspaceMenu.sections.includes("audio")?[{label:"Audio",href:"#audio"}]:[]),
       ]),{label:"All tools",href:"#make",icon:<LayoutGrid size={20}/>},
-        ...(workspaceMenu.sections.includes("catalogue")?[{label:"Models",href:"#catalogue",onSelect:openModels}]:[]),
-        ...(workspaceMenu.sections.includes("nodes")?[{label:"Nodes",href:"#nodes"}]:[]),
       ]}
       secondary={[
         {label:"Library",href:"#library",icon:<LibraryIcon size={20}/>},
         ...workspaceMenu.site,
       ]}
       end={<>
-        {!phone&&!hosted&&accountMenu.kind!=="sign-in"&&<ModeSwitch iconOnly caption="Choose a mode:" mode={workspaceMode} onMode={setWorkspaceMode}/>}
         <UpdateAlert hosted={hosted}/>
-        <IconLink label="Source code on GitHub" href="https://github.com/rhymeas/Creativefield"><Github size={phone?18:16}/></IconLink>
-        <IconButton label="How it works" onClick={()=>setGuide(true)}><CircleHelp size={phone?18:16}/></IconButton>
+        {!phone&&!hosted&&accountMenu.kind!=="sign-in"&&<ModeSwitch pill mode={workspaceMode} onMode={setWorkspaceMode}/>}
+        {workspaceMenu.barHelp&&<IconButton label="How it works" onClick={()=>setGuide(true)}><CircleHelp size={phone?18:16}/></IconButton>}
         {jobs}
         {accountControl}
       </>}
@@ -962,7 +959,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     <ProjectCreateDialog open={creatingProject&&canCreate} onClose={()=>setCreatingProject(false)} onCreate={createProject}/>
     <TeamSettings
       initialSection={authorized?settings:null} navigation={workspaceMenu.settings} onClose={closeSettings}
-      workspace={workspace} user={user} workers={workers} call={call} onChanged={refresh} onSignOut={onSignOut}
+      workspace={workspace} user={user} workers={workers} call={call} developer={{on:developerMode,onChange:setDeveloperMode}} onChanged={refresh} onSignOut={onSignOut}
     />
   </div>;
 }

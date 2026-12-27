@@ -931,7 +931,7 @@ export class ExecutionService {
   private async chainUpscale(run:any,manifest:CapabilityBundle["manifest"],output:{id:string;metadata?:unknown}):Promise<void>{
     try{
       // An upscaled result is not upscaled again, and an Enhance chain is the finish the person chose.
-      if(run.invocation?.upscaleChain || run.invocation?.finishChain || run.invocation?.finishAfter?.length || keepsOwnFinish(manifest))return;
+      if(run.invocation?.upscaleOff || run.invocation?.upscaleChain || run.invocation?.finishChain || run.invocation?.finishAfter?.length || keepsOwnFinish(manifest))return;
       const facts=output.metadata as {width?:unknown;height?:unknown}|undefined;
       const plan=planUpscale({width:Number(facts?.width??0),height:Number(facts?.height??0)});
       if(!plan)return;

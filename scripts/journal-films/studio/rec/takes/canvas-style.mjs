@@ -1,0 +1,54 @@
+// Four watercolour studies are saved as a style, then the Style block paints a new subject in it. The real training run.
+// Usage: node rec/takes/canvas-style.mjs <board id>   (a board with four studies in a two by two)
+import {APP, clickOn, close, glide, mark, open, pause, press, release, resume, start, stop, type, wait} from "../lib.mjs";
+const DRY = process.env.JOURNAL_DRY;
+const t = await open(), {page} = t;
+await page.goto(`${APP}/#canvas/${process.argv[2]}`);
+await page.evaluate(() => { localStorage.setItem("creativefield.welcome.v2", "dismissed"); localStorage.setItem("cf.canvas.tip.material-drop", "1"); });
+await page.reload();
+const pictures = page.locator("img.ds-wb-media"); await pictures.first().waitFor(); await wait(5000);
+await page.mouse.move(1350, 500); await page.mouse.wheel(330, 0); await wait(1200);
+const boxes = await Promise.all((await pictures.all()).map(p => p.boundingBox()));
+const left = Math.min(...boxes.map(b => b.x)) - 30, top = Math.min(...boxes.map(b => b.y)) - 30;
+const right = Math.max(...boxes.map(b => b.x + b.width)) + 30, bottom = Math.max(...boxes.map(b => b.y + b.height)) + 30;
+await glide(t, left, top, 200);
+await start(t, "canvas-style");
+for (const [i, img] of (await pictures.all()).entries()) await mark(t, `study${i}`, img);
+await wait(600);
+await press(t); await glide(t, right, bottom, 1100); await release(t); await mark(t, "selected"); await wait(900);
+const save = page.getByRole("button", {name: "Save as style"});
+await mark(t, "save", save); await clickOn(t, save, 700); await wait(900);
+const name = page.getByRole("dialog").locator("input").first();
+await mark(t, "dialog", page.getByRole("dialog").first());
+await clickOn(t, name, 500); await type(t, "Coast watercolour", 70); await mark(t, "named"); await wait(600);
+const confirm = page.getByRole("dialog").getByRole("button", {name: /save/i});
+
+await mark(t, "confirm", confirm); await clickOn(t, confirm, 600); await wait(1500);
+const insert = page.locator('.ds-wb-tool[aria-label="Insert"]');
+await mark(t, "insert", insert); await clickOn(t, insert, 700); await wait(900);
+const item = page.getByText("Style", {exact: true}).first();
+await mark(t, "item", item); await clickOn(t, item, 600); await wait(1100);
+const block = page.getByRole("group", {name: "Style"}).first();
+await mark(t, "block", block);
+const settings = block.getByRole("button", {name: /steps/});
+await mark(t, "settings", settings); await clickOn(t, settings, 600); await wait(900);
+const select = page.getByText("These pictures", {exact: true}).last();
+await mark(t, "select", select); await clickOn(t, select, 600); await wait(900);
+const option = page.getByText("Coast watercolour", {exact: true}).last();
+await mark(t, "option", option); await clickOn(t, option, 600); await wait(1200);
+await page.keyboard.press("Escape"); await wait(600);
+await clickOn(t, page.locator("textarea").last(), 500); await wait(300);
+await mark(t, "typing"); await type(t, "A small wooden rowing boat in a quiet harbour.", 45); await mark(t, "typed"); await wait(700);
+await mark(t, "blockTyped", block);
+if (DRY) { await page.screenshot({path: DRY}); await stop(t); await close(t); process.exit(0); }
+const go = page.getByRole("button", {name: "Generate"});
+await mark(t, "go", go); await clickOn(t, go, 600); await mark(t, "started");
+await glide(t, 1330, 720, 800); await wait(1800);
+await pause(t);
+await page.waitForFunction(() => { const a = [...document.querySelectorAll("img.ds-wb-media")]; return a.length >= 5 && a.every(i => i.complete && i.naturalWidth > 0); }, null, {timeout: 900000, polling: 2000});
+await wait(1500);
+await resume(t);
+await wait(1500); await mark(t, "done");
+for (const [i, img] of (await pictures.all()).entries()) await mark(t, `picture${i}`, img);
+console.log((await pictures.evaluateAll(a => a.map(e => e.src.split("/assets/")[1]))).join("\n"));
+await stop(t); await close(t);

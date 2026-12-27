@@ -1,4 +1,4 @@
-import {useEffect,useId,useLayoutEffect,useRef,useState} from "react";
+import {useCallback,useEffect,useId,useLayoutEffect,useRef,useState} from "react";
 import {AlertCircle,ArrowUpRight,Check,X} from "lucide-react";
 import {Button,IconButton,Notice,SparkleLoader} from "./components";
 import {useProblemTray} from "./problem-bar";
@@ -18,12 +18,13 @@ export function ProgressRing({progress,spin,label}:{progress?:number;spin?:boole
   </svg>;
 }
 
-/** Shared header job surface. Data fetching belongs to the application. It is also the one place for problems
- *  (rule 36): the screen's danger Notices list at the top of the dropdown, a quiet amber marker on the button says
- *  how many, and Dismiss clears them. With `quietWhenEmpty` the button is away while there is nothing to show. */
+/** Shared header job surface. Data fetching belongs to the application. It also lists the app-wide problems
+ *  (rule 36): the screen's danger Notices at the top of the dropdown, a quiet amber count on the button, and Dismiss
+ *  clears them. With `quietWhenEmpty` the button is away only while there is neither a job nor a problem. */
 export function JobQueueMenu({items,total=items.length,loading=false,error=false,quietWhenEmpty=false,onRefresh,onSelect,onAll,onCancel}:{items:JobQueueItem[];total?:number;loading?:boolean;error?:boolean;quietWhenEmpty?:boolean;onRefresh:()=>void;onSelect:(id:string)=>void;onAll:()=>void;/** Stop a job; the row says "Cancelling…" until the next refresh drops it. */onCancel?:(id:string)=>Promise<void>}){
   const [open,setOpen]=useState(false),root=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null),panel=useRef<HTMLElement>(null);
-  const id=useId(),problems=useProblemTray();
+  const show=useCallback(()=>{setOpen(true);onRefresh();},[onRefresh]);
+  const id=useId(),problems=useProblemTray({root,open,onOpen:show});
   const away=quietWhenEmpty&&!items.length&&!error&&!problems.count;
   const [cancelling,setCancelling]=useState<Record<string,boolean>>({}),[cancelError,setCancelError]=useState("");
   const cancel=async(itemId:string)=>{if(!onCancel||cancelling[itemId])return;setCancelError("");setCancelling(old=>({...old,[itemId]:true}));
@@ -47,7 +48,7 @@ export function JobQueueMenu({items,total=items.length,loading=false,error=false
   },[open]);
   const latestProgress=items.find(item=>item.progress!=null&&Number.isFinite(item.progress))?.progress;
   return <div className="ds-job-queue" ref={root} hidden={away||undefined} onBlur={event=>{if(event.relatedTarget&&!event.currentTarget.contains(event.relatedTarget as Node))setOpen(false);}}>
-    <button ref={trigger} className="ds-job-queue__trigger" type="button" aria-label={[total?`${total} active jobs`:"Jobs",problems.count?`${problems.count} problem${problems.count===1?"":"s"}`:""].filter(Boolean).join(", ")} aria-expanded={open} aria-controls={id} aria-haspopup="dialog" onClick={()=>{if(open)close();else{setOpen(true);onRefresh();}}}>
+    <button ref={trigger} className="ds-job-queue__trigger" type="button" aria-label={[total?`${total} active jobs`:"Jobs",problems.count?`${problems.count} problem${problems.count===1?"":"s"}`:""].filter(Boolean).join(", ")} aria-expanded={open} aria-controls={id} aria-haspopup="dialog" onClick={()=>{if(open)close();else show();}}>
       <span className={`ds-job-queue__ring${total?" is-active":""}`} aria-hidden="true">{total?<><span>{total>99?"99+":total}</span><ProgressRing progress={latestProgress??0}/></>:<Check size={14}/>}</span><span>Jobs</span>
       {problems.count>0&&<span className="ds-job-queue__problems-mark"><AlertCircle size={14} aria-hidden/>{problems.count}</span>}
     </button>
@@ -61,7 +62,7 @@ export function JobQueueMenu({items,total=items.length,loading=false,error=false
         {/* Dismiss is the block's corner ✕, not a second text button beside Details (user 2026-12-11). */}
         <IconButton label={problems.count>1?"Dismiss all":"Dismiss"} className="ds-job-queue__dismiss" onClick={problems.dismiss}><X size={14}/></IconButton>
       </div>
-      {error?<Notice tone="danger" inline title="Could not update jobs" actions={<Button variant="secondary" onClick={onRefresh}>Try again</Button>}>Try again to check their status.</Notice>:items.length?<div className="ds-job-queue__list">{items.map(item=>{
+      {error?<Notice tone="danger" here title="Could not update jobs" actions={<Button variant="secondary" onClick={onRefresh}>Try again</Button>}>Try again to check their status.</Notice>:items.length?<div className="ds-job-queue__list">{items.map(item=>{
         const stopping=!!cancelling[item.id],measured=item.progress!=null&&Number.isFinite(item.progress)?Math.max(0,Math.min(1,item.progress)):undefined;
         /* The picture the job starts from, clean (the state is the line under the title), or a quiet tile. */
         const thumb=<span className="ds-job-queue__thumb" aria-hidden="true">{item.picture&&<img src={item.picture} alt="" loading="lazy"/>}</span>;
@@ -72,7 +73,7 @@ export function JobQueueMenu({items,total=items.length,loading=false,error=false
           {onCancel&&item.cancellable&&<button type="button" className="ds-job-queue__cancel" aria-label={`Cancel ${item.title}`} title="Cancel job" disabled={stopping} onClick={()=>void cancel(item.id)}><X size={16}/></button>}
           {measured!=null&&<span className="ds-job-queue__bar" aria-hidden="true"><span style={{width:`${measured*100}%`}}/></span>}</div>;
       })}</div>:<div className="ds-job-queue__empty">{loading?"Checking your jobs…":"No active jobs"}</div>}
-      {cancelError&&<Notice inline title="Could not cancel the job" actions={<Button variant="secondary" onClick={onRefresh}>Refresh</Button>}>{cancelError}</Notice>}
+      {cancelError&&<Notice here title="Could not cancel the job" details={cancelError} actions={<Button variant="secondary" onClick={onRefresh}>Refresh</Button>}>It may still be running.</Notice>}
     </section>
   </div>;
 }

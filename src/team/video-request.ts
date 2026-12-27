@@ -68,11 +68,13 @@ export type VideoRunRequest={
   consent?:VideoConsent;
   /** Enhance steps that run on the made clip (Create Video's after rows). */
   finish?:Array<{capabilityId:string;controls:FinishStepRequest["controls"]}>;
+  /** The screen shows an Upscale choice and it is on Off. */
+  upscale?:"off";
 };
 
 /** The `/runs` body (without its idempotency key) for one video request. */
 export function videoRunBody(request:VideoRunRequest){
-  const {chosen,catalogue,draft,projectId,workerId,promptOn,seed,consent,finish}=request;
+  const {chosen,catalogue,draft,projectId,workerId,promptOn,seed,consent,finish,upscale}=request;
   const {manifest,endPair,textDeno}=videoManifest(chosen,catalogue);
   const {renderEndPair,textFinish}=videoRoute(manifest,catalogue,endPair,textDeno,draft);
   const {cameraInstruction}=videoCamera(manifest,draft);
@@ -101,5 +103,6 @@ export function videoRunBody(request:VideoRunRequest){
     ...(draft.presetId?{presetId:draft.presetId}:{}),audioPolicy:draft.audioPolicy,
     ...(consent&&Object.keys(consent).length?{consent}:{}),
     ...(steps.length?{finish:steps}:{}),
+    ...(upscale?{upscale}:{}),
   };
 }

@@ -31,7 +31,8 @@ import {pickTier, scanHardware} from "./hardware";
 import type {EngineState, EngineStep} from "./install";
 import {loadModelCatalog} from "./manifest";
 import {forgetQueue, readQueue, writeQueue} from "./setup-queue";
-import {leadCandidates, packQueue, pickSlot, PICTURES_PACK} from "./starter-packs";
+import {leadCandidates, packQueue, pickSlot, PICTURES_PACK, planQueue} from "./starter-packs";
+import {noteSetupFiles} from "../install-coming";
 
 export type SetupTimelineStep = {
   id: string;
@@ -242,7 +243,11 @@ export async function continueFirstSetup(input: {pool: Pool; catalogue: Capabili
   const {pool, catalogue, workspaceId, origin, install, log, onUpdate} = input;
   if (current && current.step !== "done" && current.step !== "failed") return;
   const mine = ++run;
-  const setStep = (next: SetupStep) => { current = next; onUpdate?.(); };
+  const setStep = (next: SetupStep) => {
+    current = next;
+    if (next.step === "done" || next.step === "failed") noteSetupFiles("", []);
+    onUpdate?.();
+  };
   let at: "start" | "connect" | "download" = "start";
   let stage: "starting" | "connecting" | "downloading" = "starting";
   try {
@@ -274,7 +279,7 @@ export async function continueFirstSetup(input: {pool: Pool; catalogue: Capabili
     const siblings = input.worker ? (await pool.query("SELECT origin FROM workers WHERE workspace_id=$1 AND id<>$2 AND kind<>'cloud'", [workspaceId, worker.id])).rows
       .map(row => String(row.origin)).filter(other => other !== origin && LOOPBACK_HOSTS.has(new URL(other).hostname)) : [];
     noteInstall("connect"); at = "download";
-    const slots = packQueue(await parts.tier(), packs, loadModelCatalog());
+    const tier = await parts.tier(), slots = packQueue(tier, packs, loadModelCatalog());
     const taken = new Set<string>();
     let tool: string | undefined;
     for (const [index, slot] of slots.entries()) {
@@ -283,7 +288,10 @@ export async function continueFirstSetup(input: {pool: Pool; catalogue: Capabili
       /* Only a tool whose every missing file has a download address: a tool that downloads gigabytes and still
          cannot run is worse than none (tiers A/B lacked two FLUX.2 Klein sources on 2026-12-10). */
       const plan = (id: string) => { const bundle = catalogue.find(found => found.manifest.id === id); return bundle && {bundle, plan: installPlan(bundle, inventory)}; };
-      const id = pickSlot(slot, taken, found => !!plan(found) && !plan(found)!.plan.manual.length);
+      const usable = (found: string) => !!plan(found) && !plan(found)!.plan.manual.length;
+      /* Every tool screen knows what this queue still brings, and offers no second Install for it. */
+      noteSetupFiles(worker.id, planQueue(tier, packs, loadModelCatalog(), found => usable(found) ? plan(found)!.plan.items : undefined).items);
+      const id = pickSlot(slot, taken, usable);
       if (!id) { log(`== first setup: no tool of ${slot.candidates.join(", ")} can be downloaded for this computer`); continue; }
       taken.add(id);
       if (slot.opens) tool = id;

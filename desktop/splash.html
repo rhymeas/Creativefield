@@ -18,6 +18,9 @@
   .shimmer { background: linear-gradient(90deg, rgba(255,255,255,.42) 30%, #f7f7f8 50%, rgba(255,255,255,.42) 70%); background-size: 200% 100%; -webkit-background-clip: text; color: transparent; animation: shimmer 2.4s linear infinite; }
   @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
   @media (prefers-reduced-motion: reduce) { .shimmer { animation: none; color: rgba(255,255,255,.42); background: none; } }
+  /* The app stopped under the person: the same words and marks as every problem page (server/static-page.ts). */
+  .badge { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 999px; background: rgba(255, 255, 255, 0.05); color: #e8b46a; font-size: 18px; font-weight: 600; }
+  h1 { margin: 0; font-size: 17px; font-weight: 500; }
   .actions { display: flex; gap: 8px; margin-top: 8px; }
   button { -webkit-app-region: no-drag; font: inherit; font-size: 13px; font-weight: 600; border: 0; border-radius: 999px; padding: 8px 16px; cursor: pointer; background: rgba(255, 255, 255, 0.05); color: rgba(255, 255, 255, 0.6); }
   button:hover { background: rgba(255, 255, 255, 0.08); color: #f7f7f8; }
@@ -32,7 +35,9 @@
 <body>
 <main>
   <button class="close" id="close" aria-label="Close" title="Close">&#x2715;</button>
-  <div class="name">CreativeField</div>
+  <div class="name" id="name">CreativeField</div>
+  <div class="badge" id="badge" aria-hidden="true" hidden>!</div>
+  <h1 id="title" hidden>CreativeField stopped</h1>
   <div class="line shimmer" id="starting">Getting your studio ready</div>
   <div class="line" id="note" hidden>Still working — the first start sets up everything locally.</div>
   <div class="line problem" id="reason" role="alert" hidden></div>
@@ -47,7 +52,15 @@
   const note = document.getElementById("note");
   const failed = query.get("view") === "failed";
   if (query.get("first") === "1") starting.textContent = "Setting up your studio. The first start takes about a minute.";
-  if (failed) {
+  const stopped = query.get("view") === "stopped";
+  if (stopped) {
+    for (const id of ["name", "starting"]) document.getElementById(id).hidden = true;
+    for (const id of ["badge", "title", "reason", "actions"]) document.getElementById(id).hidden = false;
+    const reason = document.getElementById("reason");
+    reason.className = "line";
+    reason.textContent = "Your finished work is safe.";
+    document.getElementById("retry").textContent = "Start again";
+  } else if (failed) {
     starting.hidden = true;
     note.hidden = true;
     const reason = document.getElementById("reason");

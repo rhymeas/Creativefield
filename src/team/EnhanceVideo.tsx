@@ -32,7 +32,8 @@ export function EnhanceVideo({screen:{packs,assetId},...composer}:{screen:{packs
       const pack=first&&packs.find(item=>item.id===first.capabilityId);
       if(!first||!pack)return undefined;
       return {capabilityId:pack.id,version:pack.version,controls:first.controls,audioPolicy:pack.audioPolicies.includes("preserve")?"preserve":pack.audioPolicies[0]??"mute",
-        finish:rest.map(({capabilityId,controls})=>({capabilityId,controls}))};
+        /* The rows are the whole finish: the server adds no upscale of its own, also after a chosen Upscale. */
+        finish:rest.map(({capabilityId,controls})=>({capabilityId,controls})),upscale:"off"};
     },
   };
   if(!lead)return null;

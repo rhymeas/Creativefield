@@ -19,5 +19,6 @@ export function sharpenRunBody(run: Run, idempotencyKey: string) {
     controls: { ...invocation.controls, sharpen: true }, audioPolicy: invocation.audioPolicy,
     ...(invocation.presetId ? { presetId: invocation.presetId } : {}),
     ...(invocation.consent ? { consent: invocation.consent } : {}),
+    ...(invocation.upscaleOff ? { upscale: "off" as const } : {}),
   };
 }

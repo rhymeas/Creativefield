@@ -681,7 +681,7 @@
 .ds-navlink svg { color: var(--text-muted); }
 .ds-navlink:hover svg { color: var(--text-secondary); }
 .ds-navlink__suffix { max-width: calc(180px * var(--ui-scale)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-regular); color: var(--text-secondary); }
-.ds-navlink__suffix:not(.ds-seg__caption)::before { content: "\00b7"; margin-right: var(--space-2); color: var(--text-muted); }
+.ds-navlink__suffix::before { content: "\00b7"; margin-right: var(--space-2); color: var(--text-muted); }
 .ds-navdrop { position: absolute; z-index: 30; top: calc(100% + var(--space-2)); left: 0; min-width: calc(220px * var(--ui-scale)); max-width: calc(320px * var(--ui-scale)); display: flex; flex-direction: column; padding: calc(6px * var(--ui-scale)); border-radius: var(--radius-lg); background: var(--surface-control); border: 1px solid var(--line-hairline); box-shadow: var(--shadow-pop); animation: ds-pop var(--dur-med) var(--ease-spring); transform-origin: top left; }
 .ds-navdrop__check { width: calc(14px * var(--ui-scale)); flex: none; display: inline-flex; color: var(--accent); }
 .ds-navdrop__footer { margin-top: var(--space-1); border-top: 1px solid var(--line-hairline); border-radius: 0 0 var(--radius-xs) var(--radius-xs); color: var(--text-secondary); }
@@ -774,7 +774,7 @@
 .ds-empty--stage > :not(.ds-reel) { position: relative; z-index: 2; }
 .ds-empty--stage > .ds-reel video { opacity: 0.58; }
 .ds-empty__icon { width: calc(40px * var(--ui-scale)); height: calc(40px * var(--ui-scale)); display: grid; place-items: center; border-radius: 50%; background: var(--surface-subtle); color: var(--text-secondary); }
-.ds-empty__title { font-size: var(--text-md); line-height: var(--lh-md); font-weight: var(--weight-medium); color: var(--text-primary); }
+.ds-empty__title { font-size: var(--text-modal-size); line-height: var(--lh-modal); font-weight: var(--weight-medium); color: var(--text-primary); }
 .ds-empty__text { max-width: calc(var(--panel-w) * 1.4); font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--text-secondary); }
 .ds-search { display: flex; align-items: center; gap: var(--gap-inline); height: calc(40px * var(--ui-scale)); min-width: calc(var(--panel-w) * 1.1); padding: 0 var(--space-3); border-radius: var(--radius-full); background: var(--surface-subtle); color: var(--text-muted); transition: background var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .ds-search:hover { background: var(--surface-hover); }
@@ -826,7 +826,6 @@
 .ds-field__box input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--text-primary); }
 .ds-field__box input::placeholder { color: var(--text-placeholder); }
 .ds-field__note { font-size: var(--text-2xs); line-height: var(--lh-2xs); color: var(--text-tertiary); }
-.ds-field[data-invalid] .ds-field__note { color: var(--status-danger); }
 .ds-check { display: flex; align-items: center; gap: var(--gap-stack); min-height: var(--control-h); padding: 0 var(--space-2); border-radius: var(--radius-sm); font-size: var(--text-sm); color: var(--text-primary); cursor: pointer; transition: background var(--dur-fast) var(--ease); }
 .ds-check:hover { background: var(--surface-subtle); }
 .ds-check[data-disabled] { opacity: 0.5; cursor: not-allowed; }
@@ -1010,24 +1009,11 @@ button.ds-thumb__art:disabled { opacity: 0.45; cursor: not-allowed; }
 .ds-modetab[aria-selected="true"]::after { transform: scaleX(1); }
 .ds-modetab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-sm); }
 
-/* â”€â”€ Problem bar (the one place for problems) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
-.ds-problembar { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--gap-inline); max-width: min(100%, 66ch); margin-left: auto; padding: var(--space-1) var(--space-3); background: var(--status-danger-soft); border: 1px solid var(--status-danger-line); border-radius: var(--radius-lg); }
-.ds-problembar > .ds-iconbtn { flex: none; width: var(--pill-h); height: var(--pill-h); }
-.ds-problembar[data-empty] { display: none; }
-.ds-problembar[data-collapsed] { padding: 0; }
-.ds-problembar[data-collapsed] .ds-problemslot { display: none; }
+/* â”€â”€ Problem bar: a closed card's way back â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+.ds-problembar { flex: 0 1 auto; min-width: 0; display: flex; margin-left: auto; background: var(--surface-control); border: 1px solid var(--line-hairline); border-radius: var(--radius-full); }
 .ds-problembar__bubble { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--control-h); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-full); background: transparent; color: var(--text-primary); font: inherit; font-size: var(--text-sm); font-weight: var(--weight-semibold); cursor: pointer; }
 .ds-problembar__bubble:hover { background: var(--surface-control-hover); }
 .ds-problembar__bubble:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
-.ds-problemslot { flex: 1; min-width: 0; overflow: hidden; display: flex; flex-direction: column; gap: var(--space-1); }
-.ds-problemrow { display: flex; align-items: center; gap: var(--gap-block); min-width: 0; }
-.ds-problemrow:not([data-shown]) { display: none; }
-.ds-problemrow__icon { flex: none; color: var(--status-danger); }
-.ds-problemrow__body { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--gap-block); }
-.ds-problemrow__title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); line-height: var(--lh-xs); font-weight: var(--weight-medium); color: var(--text-primary); }
-.ds-problemrow__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--text-secondary); }
-.ds-problemslot:has(.ds-problemrow:nth-child(2)[data-shown]) .ds-problemrow__text { white-space: normal; }
-.ds-problemrow__actions { flex: none; display: inline-flex; gap: var(--gap-inline); }
 
 /* â”€â”€ Status (state with a dot, plain text) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .ds-status { display: inline-flex; align-items: center; gap: var(--gap-inline); font-size: var(--text-xs); line-height: var(--lh-xs); font-weight: var(--weight-regular); color: var(--text-secondary); }
@@ -1172,31 +1158,8 @@ button.ds-thumb__art:disabled { opacity: 0.45; cursor: not-allowed; }
 /* â”€â”€ Notice â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 /* Errors are quiet: normal text color, regular weight, a colored icon and
    hairline. The title is medium weight, never uppercase or bold. */
-.ds-notice {
-  display: flex; gap: 10px; align-items: flex-start;
-  padding: var(--pad-card); border-radius: var(--radius-xl);
-  background: var(--surface-subtle); border: 1px solid var(--line-hairline);
-  font-size: var(--text-xs); line-height: 18px; font-weight: var(--weight-regular);
-  color: var(--text-secondary);
-}
-.ds-notice__icon { flex: none; margin-top: 1px; color: var(--text-secondary); }
-.ds-notice__body { min-width: 0; overflow-wrap: anywhere; }
-.ds-notice__title { display: block; margin-bottom: 2px; color: var(--text-primary); font-weight: var(--weight-medium); font-size: var(--text-sm); line-height: var(--lh-sm); }
-.ds-notice ul { margin: 4px 0 0; padding-left: 16px; }
-.ds-notice__actions { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--gap-inline); margin-top: var(--gap-stack); min-width: 0; }
-/* A problem's ways out stay side by side, never a button under a button: long labels shorten instead. */
-.ds-notice__actions > * { min-width: 0; }
-.ds-notice__actions .ds-btn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ds-notice__stack { display: flex; flex-direction: column; gap: var(--space-2); margin-top: 6px; }
-.ds-notice__stack ul { margin: 0; }
-/* The technical text is one step away: a small "Details" line, then the code and its Copy action. */
-.ds-notice__details { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-inline); margin-top: var(--space-2); }
-.ds-notice__details > .ds-codeline { flex-basis: 100%; }
-/* Support text comes one issue per line, and a long address wraps instead of scrolling out of sight. */
-.ds-notice__details .ds-codeline code { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
+/* The look of a Notice is ProblemCard (problem-card.css). */
 .ds-notice code { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--text-primary); background: var(--surface-subtle); padding: 1px 5px; border-radius: 5px; }
-.ds-notice--danger { background: var(--status-danger-soft); border-color: var(--status-danger-line); }
-.ds-notice--danger .ds-notice__icon { color: var(--status-danger); }
 
 /* â”€â”€ Empty state: "How it works" â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .ds-howto { max-width: 980px; margin: 0 auto; padding: var(--space-8) var(--space-4); }
@@ -2076,8 +2039,6 @@ button.ds-castcard__main { cursor: pointer; }
 .ds-corkboard .ds-shot:is(:hover, :focus-within) .ds-shot__title { opacity: 1; }
 
 /* Model tile: the status sits at the top right of the tile. */
-/* Problem bar: in line with the page margin, wide enough for its message. */
-.ds-problembar { max-width: min(100%, 92ch); margin-right: var(--pad-page-x); }
 
 .ds-annotation { position:relative; width:fit-content; max-width:100%; margin:var(--gap-stack) auto var(--space-8); touch-action:none; }
 .ds-annotation > img { display:block; max-width:100%; max-height:55vh; width:auto; height:auto; user-select:none; }
@@ -2225,16 +2186,6 @@ button.ds-castcard__main { cursor: pointer; }
 .ds-dialog__head { padding: var(--space-5) var(--space-5) var(--space-2); }
 .ds-dialog__body { padding: var(--space-2) var(--space-5) var(--space-5); gap: var(--gap-block); }
 
-/* Problem details: the technical text opens as its own quiet bubble underneath, in full, with its copy button. */
-.ds-problemrow { align-items: center; padding-block: var(--space-1); min-width: 0; }
-.ds-problemrow__icon { margin-top: 0; }
-.ds-problemrow__body { flex-wrap: nowrap; min-width: 0; overflow: hidden; }
-.ds-problemrow__title, .ds-problemrow__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ds-problemrow__body:has(.ds-codeline) .ds-problemrow__text { white-space: normal; overflow: visible; }
-.ds-problemrow__body .ds-notice__details { flex: 1 1 100%; margin-top: 0; }
-.ds-notice__details .ds-codeline { align-items: flex-start; padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4); border-radius: var(--radius-lg); background: var(--surface-subtle); border: 0; }
-.ds-notice__details .ds-codeline code { font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--text-secondary); }
-.ds-notice__details .ds-codeline__copy { height: var(--pill-h); padding: 0 var(--space-3); }
 
 /* A pick-one list stays narrow so each row reads as one short line. */
 .ds-dialog--choice { width: min(440px, 100%); }

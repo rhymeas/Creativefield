@@ -11,13 +11,16 @@ type ViewPreset={id:string;title:string;values:Record<string,unknown>};
 
 /** Camera moves an image editor follows. The first four are the default set: each was a real new view of the lamp on
  *  MiniMax H3 Image (runs 911ead3f, cf7f2577, e7c4c956, 66b2bf5e). A 45° turn barely moved (c14c6228), and back-left
- *  barely left the back and copied a wired back view (7e44793e), so both are only a single view's choice. */
+ *  barely left the back and copied a wired back view (7e44793e), so both are only a single view's choice.
+ *  Sides are named by where the front points in the picture: "its right side" and "its left side" both put a sneaker's
+ *  toe on the left (whose left?). Proven on Fibo 2 Edit, 2026-12-26: toe right, then toe left. The back names where the
+ *  front points too: without it the same seed gave a sneaker and a car their front again (car add70b56, fixed 037bdce4). */
 export const VIEW_MOVES:ReadonlyArray<{id:string;title:string;move:string}>=[
   {id:"front",title:"Front",move:"Move the camera so it looks at the subject straight from the front: a frontal view, its front facing the camera."},
-  {id:"right-side",title:"Right side",move:"Turn the camera 90 degrees around the subject to its right side: a pure side view in profile."},
-  {id:"back",title:"Back",move:"Turn the camera 180 degrees around the subject: a view from directly behind it."},
-  {id:"left-side",title:"Left side",move:"Turn the camera 90 degrees around the subject to its left side: a pure side view in profile from the left."},
-  {id:"back-left",title:"Back left",move:"Turn the camera 135 degrees around the subject: a back-left three-quarter view from behind."},
+  {id:"right-side",title:"Right side",move:"Turn the camera 90 degrees around the subject so its front points to the right edge of the picture: a pure side view in profile."},
+  {id:"back",title:"Back",move:"Turn the camera 180 degrees around the subject so its front points away from the camera: a view from directly behind it, showing only its back side."},
+  {id:"left-side",title:"Left side",move:"Turn the camera 90 degrees around the subject so its front points to the left edge of the picture: a pure side view in profile."},
+  {id:"back-left",title:"Back left",move:"Turn the camera 135 degrees around the subject: a three-quarter view from behind, its front pointing away from the camera and toward the left edge of the picture."},
   {id:"from-above",title:"From above",move:"Raise the camera well above the subject and look down at it: a high-angle view from above."},
 ];
 const KEEP="Show the same single subject from the picture: the same shape, proportions, materials, colours and details. Keep the picture's background and light. The whole subject in frame, centred, at the same size.";

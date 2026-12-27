@@ -302,6 +302,8 @@ async function main() {
     });
     child.on("close", (code) => {
       if (stopping) return;
+      // Exit 0 is Quit chosen in the app: the desktop shell closes, whatever the clean-up below ends with.
+      if (code === 0) tellShell({ type: "closing" });
       if (!shouldAutoRestartServer(code, healthyOnce, stopping)) { void shutdown(code ?? 0); return; }
       const next = nextServerRestarts(serverRestarts, Date.now());
       if (!next) {

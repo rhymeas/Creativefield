@@ -154,8 +154,15 @@ export function wantsKeepFace(manifest: Pick<CapabilityBundle["manifest"], "cont
   return !!control && (controls?.keep_face ?? control.default) === true;
 }
 
-export type KeepFaceRun = {id: string; workspace_id: string; project_id: string; worker_id: string; created_by: string; scene?: number | null; shot?: number | null};
+export type KeepFaceRun = {id: string; workspace_id: string; project_id: string; worker_id: string; created_by: string; scene?: number | null; shot?: number | null; invocation?: {upscaleOff?: boolean} | null};
 export type KeepFaceOutcome = {runId: string; frame: number} | {skipped: string};
+
+/** The face pass's run request. An Upscale the person switched off stays off for it too. */
+export function keepFaceBody(run: KeepFaceRun, version: string, inputs: Record<string, string>, frames: number) {
+  return {projectId: run.project_id, workerId: run.worker_id, idempotencyKey: `keep-face:${run.id}`, capabilityId: KEEP_FACE_CAPABILITY, version, routeId: "local",
+    inputs, controls: keepFaceControls(frames, 202), audioPolicy: "preserve" as const,
+    ...(run.invocation?.upscaleOff ? {upscale: "off" as const} : {})};
+}
 
 /** Median height of the faces SAM 3 found (0 when none). */
 export function medianFaceHeight(candidates: readonly FaceCandidate[]): number {
@@ -250,8 +257,7 @@ export async function queueKeepFace(deps: {pool: Pool; store: DiskStore; catalog
         await client.query("INSERT INTO assets(id,workspace_id,project_id,name,media_type,content_type,storage_key,sha256,bytes,created_by,parent_id,metadata) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
           [asset.id, workspaceId, run.project_id, asset.name, asset.type, asset.content, saved.key, saved.sha256, saved.bytes, run.created_by, video.id, JSON.stringify(asset.metadata)]);
       }
-      const body = {projectId: run.project_id, workerId: run.worker_id, idempotencyKey: key, capabilityId: KEEP_FACE_CAPABILITY, version: pack.manifest.version, routeId: "local",
-        inputs: {source_video: sourceVideoId, character_image: referenceId}, controls: keepFaceControls(facts.frames, 202), audioPolicy: "preserve" as const};
+      const body = keepFaceBody(run, pack.manifest.version, {source_video: sourceVideoId, character_image: referenceId}, facts.frames);
       const prepared = await prepareInvocation(client, catalogue, workspaceId, body, store);
       const queued = await enqueuePreparedRun(client, workspaceId, run.created_by, prepared, key, hashToken(canonical(body)), {scene: run.scene ?? 1, shot: run.shot ?? 1});
       return {runId: queued.id as string, frame: best.frame};
@@ -315,8 +321,7 @@ async function queueFarFace(deps: {pool: Pool; store: DiskStore; catalogue: Capa
         await client.query("INSERT INTO assets(id,workspace_id,project_id,name,media_type,content_type,storage_key,sha256,bytes,created_by,parent_id,metadata) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
           [asset.id, workspaceId, run.project_id, asset.name, asset.type, asset.content, saved.key, saved.sha256, saved.bytes, run.created_by, video.id, JSON.stringify(asset.metadata)]);
       }
-      const body = {projectId: run.project_id, workerId: run.worker_id, idempotencyKey: key, capabilityId: KEEP_FACE_CAPABILITY, version: pack.manifest.version, routeId: "local",
-        inputs: {source_video: cropId, character_image: referenceId}, controls: keepFaceControls(facts.frames, 202), audioPolicy: "preserve" as const};
+      const body = keepFaceBody(run, pack.manifest.version, {source_video: cropId, character_image: referenceId}, facts.frames);
       const prepared = await prepareInvocation(client, catalogue, workspaceId, body, store);
       (prepared.invocation as Record<string, unknown>).faceCrop = {...plan, sourceAssetId: video.id};
       const queued = await enqueuePreparedRun(client, workspaceId, run.created_by, prepared, key, hashToken(canonical(body)), {scene: run.scene ?? 1, shot: run.shot ?? 1});

@@ -14,9 +14,9 @@
 .cf-models-dialog .ds-catalogue--modal .ds-page { flex: 1; }
 .cf-form { display:flex; flex-direction:column; gap:var(--gap-stack); min-width:0; }
 .cf-project-create__name { width:50%; min-width:0; }
-.cf-settings-problem .ds-notice__body { flex:1; display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:var(--gap-stack); }
-.cf-settings-problem .ds-notice__title, .cf-settings-problem .ds-notice__details { grid-column:1; }
-.cf-settings-problem .ds-notice__actions { grid-column:2; grid-row:1 / span 3; align-self:center; margin-top:0; }
+.cf-settings-problem .ds-pcard__body { flex:1; display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:var(--gap-stack); }
+.cf-settings-problem .ds-pcard__title, .cf-settings-problem .ds-pcard__text { grid-column:1; }
+.cf-settings-problem .ds-pcard__actions { grid-column:2; grid-row:1 / span 3; align-self:center; margin-top:0; }
 .cf-webcam { display:flex; flex-direction:column; gap:var(--gap-stack); }
 .cf-webcam__video { width:100%; aspect-ratio:4 / 3; object-fit:cover; }
 .cf-webcam__actions { display:flex; flex-wrap:wrap; gap:var(--gap-inline); }
@@ -45,6 +45,9 @@
 .cf-asset>img,.cf-asset>video { width:100%; aspect-ratio:16/9; object-fit:contain; }
 .cf-asset>audio { width:100%; }
 .cf-asset>strong { overflow-wrap:anywhere; }
+.ds-usermenu__extra:empty { display:none; }
+/* The performance meter turns on from inside Settings: it waits under the open dialog, not over its switches. */
+body:has(> .ds-dialog__scrim) > .ds-usage-dock { visibility:hidden; }
 .cf-settings-row { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:var(--gap-stack); padding:var(--pad-row); }
 .cf-settings-row p { overflow-wrap:anywhere; }
 .cf-storyboard-page { display:flex; flex-direction:column; gap:var(--gap-block); min-width:0; }

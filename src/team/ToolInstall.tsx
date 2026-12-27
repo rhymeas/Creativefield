@@ -11,10 +11,11 @@ import {InstallNotice, type InstallJob} from "./InstallNotice";
 import {downloadLine, InstallProgress, jobFor, useInstallJob} from "./InstallProgress";
 import {ModelTermsLine} from "./ModelTerms";
 import {gapText, installTarget, missingFiles, toolName} from "./tool-gap";
+import {useInstallOffer} from "./useInstallOffer";
 
 type Plan = {bytes: number; stays?: number; terms?: ModelTerms[]; files: number; manual: string[]; drive: string | null; drives: Drive[]};
 
-function ToolInstallDialog({tool, worker, call, workspaceId, onClose, onStarted}: {tool: CapabilityManifestV2; worker: Worker; call: Call; workspaceId: string; onClose: () => void; onStarted: (job: InstallJob) => void}) {
+function ToolInstallDialog({tool, what, worker, call, workspaceId, onClose, onStarted}: {tool: CapabilityManifestV2; what?: string; worker: Worker; call: Call; workspaceId: string; onClose: () => void; onStarted: (job: InstallJob) => void}) {
   const [plan, setPlan] = useState<Plan>(), [drive, setDrive] = useState<string>(), [busy, setBusy] = useState(false), [error, setError] = useState("");
   useEffect(() => {
     let live = true;
@@ -28,7 +29,7 @@ function ToolInstallDialog({tool, worker, call, workspaceId, onClose, onStarted}
     try { onStarted(await call<InstallJob>(workspacePath(workspaceId, "install"), "POST", {capabilityId: tool.id, workerId: worker.id, ...(drive ? {drive} : {})})); }
     catch (cause) { setError((cause as Error).message); setBusy(false); }
   };
-  return <Dialog open title={`Install ${toolName(tool)}`} onClose={onClose}
+  return <Dialog open title={`Install ${what ? `the ${what}` : toolName(tool)}`} onClose={onClose}
     footer={<><Button variant="ghost" onClick={onClose}>Not now</Button><Button variant="primary" disabled={busy || !possible} onClick={() => void start()}>{busy ? "Starting…" : "Install"}</Button></>}>
     {!plan && !error && <Meta>Checking what is missing…</Meta>}
     {plan && plan.files > 0 && <Meta>{plan.bytes ? [`Downloads ${sizeText(plan.bytes)}.`, staysLine(plan.bytes, plan.stays), "You can keep working meanwhile."].filter(Boolean).join(" ") : "Adds a small extension to ComfyUI and restarts it."}</Meta>}
@@ -65,17 +66,21 @@ export function useToolInstall({call, workspace, workers, canInstall}: {call: Ca
 /** The picture screen's place for its tool's files: missing (says so, with Install) -> dialog -> downloading (a line at
  *  Generate) -> stopped or failed (InstallNotice) -> ready (nothing). Without it a new computer showed a grey Generate
  *  and a file name (2026-12-22). It stays at Generate: the problem bar sits closed in the Jobs menu. `onLine` gets the sentence for the footer. */
-export function ToolInstallSlot({call, workspace, tool, readiness, workers, onDone, onLine}: {call: Call; workspace: Workspace; tool: CapabilityManifestV2; readiness?: Readiness | null; workers: readonly Worker[]; onDone: () => void; onLine: (line?: string) => void}) {
+export function ToolInstallSlot({call, workspace, tool, what, readiness, workers, onDone, onLine, onDismiss}: {call: Call; workspace: Workspace; tool: CapabilityManifestV2; /** What the tool brings, in plain words, where its own name says nothing (the Film Studio). */ what?: string; readiness?: Readiness | null; workers: readonly Worker[]; onDone: () => void; onLine: (line?: string) => void; /** The notice can be closed; the caller remembers that. */ onDismiss?: () => void}) {
   const [asked, setAsked] = useState(false), [round, setRound] = useState(0), [line, setLine] = useState<string>();
   const worker = workspace.role === "admin" ? installTarget(workers) : undefined;
-  const [stopped, setStopped] = useState(false);
-  const missing = !!worker && !line && !stopped && missingFiles(readiness);
-  const text = line ?? (missing ? gapText(tool, "files") : undefined);
+  const [stopped, setStopped] = useState(false), [job, setJob] = useState<InstallJob>();
+  const needsFiles = !!worker && missingFiles(readiness);
+  /* Files another download already brings are not offered a second time (useInstallOffer.ts). */
+  const coming = useInstallOffer({call, workspaceId: workspace.id, workerId: worker?.id, capabilityId: tool.id, needsFiles, missing: readiness?.missing?.length, job});
+  const shown = line ?? coming.line;
+  const missing = needsFiles && !shown && !stopped;
+  const text = shown ?? (missing ? gapText(tool, "files") : undefined);
   useEffect(() => { onLine(text); }, [text]);
   return <>
-    <InstallProgress key={round} call={call} workspaceId={workspace.id} capabilityId={tool.id} onDone={onDone} onLine={setLine} onStopped={setStopped}/>
-    {line && <StatusText tone="active">{line}</StatusText>}
-    {missing && <Notice inline title={`${toolName(tool)} is not on this computer yet`} actions={<Button variant="secondary" onClick={() => setAsked(true)}>Install</Button>}>It downloads once. After that it runs here, as often as you like.</Notice>}
-    {asked && worker && <ToolInstallDialog tool={tool} worker={worker} call={call} workspaceId={workspace.id} onClose={() => setAsked(false)} onStarted={() => { setAsked(false); setRound(value => value + 1); }}/>}
+    <InstallProgress key={round} call={call} workspaceId={workspace.id} capabilityId={tool.id} onDone={onDone} onLine={setLine} onStopped={setStopped} onJob={setJob}/>
+    {shown && <StatusText tone="active">{shown}</StatusText>}
+    {missing && <Notice inline title={`${what ? `The ${what}` : toolName(tool)} is not on this computer yet`} actions={<><Button variant="secondary" onClick={() => setAsked(true)}>Install</Button>{onDismiss && <Button variant="ghost" onClick={onDismiss}>Not now</Button>}</>}>It downloads once. After that it runs here, as often as you like.</Notice>}
+    {asked && worker && <ToolInstallDialog tool={tool} what={what} worker={worker} call={call} workspaceId={workspace.id} onClose={() => setAsked(false)} onStarted={() => { setAsked(false); setRound(value => value + 1); }}/>}
   </>;
 }

@@ -5,6 +5,7 @@ import {useHoverVideoPreview} from "./ds/components";
 import {useHoverTags} from "./ds/hover-tag";
 import {WindowControls} from "./ds/WindowControls";
 import {EntryLoading} from "./ds/EntryLoading";
+import {ErrorBoundary} from "./ds/error-boundary";
 import {preloadPoster} from "./web-loading";
 import "./ds/base.css";
 import "./ds/components.css";
@@ -49,6 +50,6 @@ function Root() {
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <WindowControls />
-    <Root />
+    <ErrorBoundary full><Root /></ErrorBoundary>
   </StrictMode>,
 );

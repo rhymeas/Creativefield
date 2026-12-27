@@ -1,3 +1,4 @@
+import {filmTools,type FilmTools} from "../capabilities/film-tools";
 import {createsImages,isSelectedImageModel} from "../capabilities/image-model-selection";
 import {cloudFeature,routerModelsFor,type CloudFeature} from "../capabilities/router-models";
 import {capabilitySurface,isCreateVideoWorkflow,isImageWorkflow,isVideoWorkflow} from "../capabilities/surfaces";
@@ -47,13 +48,15 @@ type ImageMenuAction=
   | {kind:"router";tab:"angles"|"relight"|"upscale"|"cutout"}
   | {kind:"workflow";workflowId:string};
 type ImageMenuEntry={id:string;title:string;text:string;action:ImageMenuAction};
-export type AccountAction="profile"|"history"|"guide"|"settings"|"connect-comfy"|"sign-out-comfy"|"sign-out"|"quit";
+export type AccountAction="profile"|"history"|"models"|"nodes"|"guide"|"source"|"settings"|"connect-comfy"|"sign-out-comfy"|"sign-out"|"quit";
 export type AccountNavigation=
   | {kind:"sign-in"}
   | {kind:"menu";items:AccountAction[];showKeyPrivacy:boolean};
 export type SettingsTabId="account"|"chatgpt"|"members"|"workers"|"aitext"|"providers";
 type SettingsTab={id:SettingsTabId;label:string};
-export type SettingsNavigation={tabs:SettingsTab[];canSignOut:boolean;workerSetup:boolean;
+/** The switches of the first Settings tab, in order; "report" is the support report's link. */
+export type SettingsSwitch="performance"|"fast-next"|"help-improve"|"developer"|"report";
+export type SettingsNavigation={tabs:SettingsTab[];switches:SettingsSwitch[];canSignOut:boolean;workerSetup:boolean;
   /** Developer Mode on this computer: the engine's Update and Go back buttons in the Workers tab. */engineControls:boolean;
   /** Developer Mode on this computer: the live app and engine logs in the Workers tab. */logs:boolean;
   /** Developer Mode on this computer: the Stable / Beta update choice in the Workers tab; drawn only where the
@@ -106,7 +109,7 @@ export type LibraryScreen={kind:"library";tab:"assets"}|{kind:"library";tab:"run
 type NodeEntry={kind:"feature"|"run";id:string};
 export type NodesScreen={kind:"nodes";target:"local";entry?:NodeEntry}|{kind:"nodes";target:"cloud"};
 export type BlockDelivery={kind:"router"}|{kind:"previs"|"depth";manifest:CapabilityManifestV2};
-export type BlockScreen={kind:"block";delivery?:BlockDelivery}|{kind:"film-studio";delivery?:BlockDelivery};
+export type BlockScreen={kind:"block";delivery?:BlockDelivery}|{kind:"film-studio";delivery?:BlockDelivery;/** What the studio films with, for its install offer. */filmTools:FilmTools};
 type OpenJutsuSelection=ReturnType<typeof resolveOpenJutsu>["screen"];
 export type ResolvedScreen=
   | Exclude<RouteState,{kind:"screen"}>
@@ -345,11 +348,14 @@ function resolveMenu(input:NavigationInput,models:Models,router:RouterAvailabili
   const jobs=signedIn||!hosted&&!!(input.hasWorkers||input.cloud.connected);
   /* History: every run, in the account menu; the top bar shows Jobs only while one runs or waits (user 2026-12-07). */
   const history=jobs?["history"] as const:[];
+  /* The bar is for making; managing and help live in the account menu (rule 17), Models and Nodes where the sections have them. */
+  const manage=[...history,...(sections.includes("catalogue")?["models"] as const:[]),...(sections.includes("nodes")?["nodes"] as const:[])];
+  const help=["guide","source"] as const;
   const account:AccountNavigation=input.hostedAccount?{
-    kind:"menu",items:["profile",...history,"guide",...(signedIn?["sign-out-comfy"] as const:["connect-comfy"] as const),"sign-out"],showKeyPrivacy:signedIn,
+    kind:"menu",items:["profile",...manage,...help,...(signedIn?["sign-out-comfy"] as const:["connect-comfy"] as const),"sign-out"],showKeyPrivacy:signedIn,
   }:input.audience==="guest"?{kind:"sign-in"}:{
     kind:"menu",
-    items:[...history,"guide","settings",...(signedIn?["sign-out-comfy"] as const:input.localSingleUser?[]:["sign-out"] as const),...(input.localSingleUser?["quit"] as const:[])],
+    items:[...manage,...help,"settings",...(signedIn?["sign-out-comfy"] as const:input.localSingleUser?[]:["sign-out"] as const),...(input.localSingleUser?["quit"] as const:[])],
     showKeyPrivacy:signedIn,
   };
   const workerSetup=!hosted&&!!input.workspaceAdmin;
@@ -363,14 +369,19 @@ function resolveMenu(input:NavigationInput,models:Models,router:RouterAvailabili
     );
   }
   const ownComputerDeveloper=workerSetup&&developer&&input.localSingleUser===true;
+  /* The meter reads this computer's card; the others belong to the one person on their own computer. */
+  const switches:SettingsSwitch[]=[...(hosted?[]:["performance"] as const),...(input.localSingleUser?["fast-next","help-improve","developer"] as const:[]),
+    ...(input.localSingleUser&&input.developerMode===true?["report"] as const:[])];
   const settings:SettingsNavigation={
-    tabs:settingsTabs,workerSetup,engineControls:ownComputerDeveloper,logs:ownComputerDeveloper,updateChannel:ownComputerDeveloper,layerModels:ownComputerDeveloper,canSignOut:account.kind==="menu"&&account.items.includes("sign-out"),
+    switches,tabs:settingsTabs,workerSetup,engineControls:ownComputerDeveloper,logs:ownComputerDeveloper,updateChannel:ownComputerDeveloper,layerModels:ownComputerDeveloper,canSignOut:account.kind==="menu"&&account.items.includes("sign-out"),
   };
-  /* The website's named ways out of the studio, beside Library (a phone keeps them in More); the app on a computer has none. */
-  const site=hosted?[{label:"Home",href:LANDING_HASH},{label:"Download",href:`${LANDING_HASH}/download`}]:[];
+  /* The website's named way out of the studio, beside Library (a phone keeps it in More); the logo leads home. */
+  const site=hosted?[{label:"Download",href:`${LANDING_HASH}/download`}]:[];
   /* No free input in the top bar: Simple and Canvas are the free-input workspaces (user 2026-12-01). */
+  /* A visitor without an account menu keeps "How it works" in the bar; they have no Models or Nodes to reach. */
+  const barHelp=account.kind==="sign-in";
   const topBar={jobs,workspacePicker:(input.workspaceCount??0)>1,addProject:input.canCreate};
-  return {sections,video,image,threeD,tools,account,settings,topBar,site,
+  return {sections,video,image,threeD,tools,account,settings,topBar,barHelp,site,
     videoWorkflows:videoWorkflows.filter(manifest=>!finishing||!finishRoleOf(manifest)).map(manifest=>manifest.id),imageWorkflows:hosted?[]:models.image.map(manifest=>manifest.id),
     videoFooter:footer,imageFooter:footer};
 }
@@ -550,7 +561,7 @@ export function resolveScreen(input:NavigationInput){
     if(filmStudio)return !hosted&&input.filmStudioInstalled?
       // The studio hands a shot to the same Grey-block-to-video delivery the generator uses,
       // so the two screens never pick different Make-it-real targets.
-      {kind:"film-studio",delivery:input.canCreate&&models.previs?{kind:"previs",manifest:models.previs}:undefined}:
+      {kind:"film-studio",delivery:input.canCreate&&models.previs?{kind:"previs",manifest:models.previs}:undefined,filmTools:filmTools(models.implemented)}:
       missing("Film Studio is unavailable here","You can draw a layout and make a shot in Block.","#block","Open Block");
     if(block){
       if(blockTarget==="router")return {kind:"block",delivery:{kind:"router"}};

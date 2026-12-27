@@ -5,33 +5,24 @@
   ],
   "area": "Video",
   "order": 42,
-  "title": "Trim · Cut on a moving frame",
-  "date": "13 December 2026",
-  "lead": "The frame you leave at the end matters as much as the first one you keep.",
-  "action": "Open Trim and choose a clip. Set the first frame to keep and the boundary just after the last wanted frame. Choose whether to preserve sound.",
-  "example": "Cut a jump just as the tyres leave the ground. Try another cut a few frames later to see which carries more energy.",
-  "check": "Replay the final second. A stray frame from the next shot is easiest to see when the trimmed clip repeats.",
-  "alt": "Video · Cut on the movement. Set the first frame to keep. End just after the last wanted frame. Loop the cut to find a stray frame.",
-  "shots": [
+  "title": "Cut a clip on a moving frame",
+  "date": "26 December 2026",
+  "lead": "Choose the first and the last moment of a clip with two handles. The app saves that part as a new, short video and keeps the old one.",
+  "steps": [
     {
-      "src": "public/examples/landing/jump.mp4",
-      "at": 0,
-      "line": "Cut on the movement"
+      "title": "Drag In to the start",
+      "text": "Open Video, then Trim, and choose a clip. Drag the left handle until the picture shows the moment just before the action."
     },
     {
-      "src": "public/examples/nav/video.mp4",
-      "at": 0,
-      "line": "Set the first frame to keep"
+      "title": "Drag Out to the end",
+      "text": "Drag the right handle to just after the action. The line above the handles shows both frame numbers and the length."
     },
     {
-      "src": "public/examples/journal/guides/film-studio-film.mp4",
-      "at": 18,
-      "line": "End just after the last wanted frame"
-    },
-    {
-      "src": "public/examples/landing/hero-reel.mp4",
-      "at": 1,
-      "line": "Loop the cut to find a stray frame"
+      "title": "Press Trim video",
+      "text": "The short clip appears where the picture was. Download saves it, and Undo trim takes you back."
     }
-  ]
+  ],
+  "check": "Watch the new clip to its end. The arrow keys move a chosen handle by one frame if the cut feels early or late.",
+  "example": "Take a car that jumps. Drag In to just before it lands and Out to just after. Press Trim video and play it twice.",
+  "alt": "A car jumping over a dune is cut on the Trim screen: the In handle goes to frame 12, the Out handle to frame 48, and the short clip of the landing plays."
 }

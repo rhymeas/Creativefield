@@ -10,7 +10,7 @@ import path from "node:path";
  *  (server/ui.ts), so an article opened inside the app still shows its media. */
 export const ONLINE_MEDIA = "examples/journal";
 /** Built files no page asks for. */
-export const UNUSED_MEDIA = ["examples/creativefield-promo-v3.mp4", "examples/welcome-3d.mp4", "examples/welcome-3d.webp"];
+export const UNUSED_MEDIA = ["examples/creativefield-promo-v3.mp4"];
 
 export function trimPages(pages) {
   for (const name of [ONLINE_MEDIA, ...UNUSED_MEDIA]) rmSync(path.join(pages, name), { recursive: true, force: true });

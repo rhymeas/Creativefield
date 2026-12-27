@@ -1,7 +1,11 @@
 import {Tooltip} from "./hover-tag";
 import { Dropdown, PillMenu } from "./PillMenu";
 export { PillMenu } from "./PillMenu";
-import {ProblemContext} from "./problem-bar";
+import {InDialogContext,Notice} from "./notice";
+import {EmptyState} from "./empty-state";
+import {FieldNote} from "./field-note";
+export {Notice,EmptyState,FieldNote};
+export {ToastHost,useToast} from "./toast";
 import {EXAMPLE_DRAG,readExampleFile} from "./example-media";
 import { isTopmostModal,useModalFocus } from "./useModalFocus";
 import {useReducedMotion} from "./preview-motion";import {LazyVideo} from "./LazyVideo";export {LazyVideo};
@@ -43,7 +47,6 @@ import { AlertCircle, MessageSquarePlus, Trash2, ArrowLeftRight, Repeat, Downloa
 
 import { ItemList, ListItem } from "./ItemList";
 import { RenameText } from "./Rename";
-import { ProblemWays } from "./problem-details";
 import { InfoDot } from "./InfoDot";
 import { FloatingRail } from "./floating-rail";
 const cx = (...c: Array<string | false | null | undefined>) => c.filter(Boolean).join(" ");
@@ -320,7 +323,7 @@ export function SegmentedTabs<T extends string>({
   label,
   quiet,
   block,
-  large, iconOnly, caption,
+  large,
 }: {
   items: TabItem<T>[];
   value: T;
@@ -330,9 +333,9 @@ export function SegmentedTabs<T extends string>({
   /** Fills the panel width in equal parts (a mode switch such as Motion transfer / Objects swap). */
   block?: boolean;
   /** Page-level filters: bigger targets and text. */
-  large?: boolean; /** Icons only, the names as tooltips (a tight top bar). */ iconOnly?: boolean; /** A visible lead-in before the tabs, in the top bar's navigation style ("Choose a mode"). */ caption?: string;
+  large?: boolean;
 }) {
-  return (<>{caption && <span className="ds-navlink__suffix ds-seg__caption">{caption}</span>}
+  return (
     <div className={cx("ds-seg", quiet && "ds-seg--quiet", block && "ds-seg--block", large && "ds-seg--large")} role="tablist" aria-label={label}>
       {items.map((t) => (
         <button
@@ -341,20 +344,20 @@ export function SegmentedTabs<T extends string>({
           className="ds-seg__item" data-preview={t.id}
           aria-selected={t.id === value}
           disabled={t.disabled}
-          title={t.disabled ? "Coming in a later milestone" : iconOnly ? t.label : undefined}
+          title={t.disabled ? "Coming in a later milestone" : undefined}
           onClick={() => onChange(t.id)}
         >
           {t.icon}
-          {iconOnly ? <span className="ds-sr-only">{t.label}</span> : t.label}
+          {t.label}
         </button>
       ))}
-    </div></>
+    </div>
   );
 }
 
 /* ── Ambient reel ───────────────────────────────────────────── */
 
-const reelContext = createContext<string | undefined>(undefined);
+export const reelContext = createContext<string | undefined>(undefined);
 
 /** One decorative loop for the current surface. It sits behind UI and never
     receives pointer input; panels, empty stages and the rail read it from here. */
@@ -641,7 +644,7 @@ export function UploadSlot({
         {tile?<><span className="ds-upload__tools"><IconButton label="Full view" onClick={surface.open}><Maximize2 size={14}/></IconButton>{surface.canEdit&&<IconButton label="Edit media" disabled={disabled} onClick={surface.edit}><Pencil size={14}/></IconButton>}</span></>:<span className="ds-upload__clear">
           {onBrowse && <GlassButton disabled={disabled} onClick={()=>{pasteRevision.current++;onBrowse();}}>Change</GlassButton>}
         </span>}
-        {(pasteError||exampleError) && <span role="status" className="ds-upload__clear">{pasteError||exampleError}</span>}
+        {(pasteError||exampleError) && <span className="ds-upload__note"><FieldNote>{pasteError||exampleError}</FieldNote></span>}
         {surface.viewer}
       </div>
     );
@@ -666,7 +669,7 @@ export function UploadSlot({
             {kinds.map((k) => <span key={k} className="ds-upload__icon">{icons[k]}</span>)}
           </div>
           <p className="ds-upload__label">{label}</p>
-          {(pasteError||exampleError) && <p role="status">{pasteError||exampleError}</p>}
+          {(pasteError||exampleError) && <FieldNote>{pasteError||exampleError}</FieldNote>}
         </div>
         <button type="button" className="ds-upload__browse" aria-label={label} disabled={disabled} onClick={() => { pasteRevision.current++; onBrowse(); }} />
         {!disabled && <button type="button" className="ds-upload__paste" aria-label="Paste from clipboard" onClick={(e)=>{e.preventDefault();e.stopPropagation();void pasteFromClipboard();}}>Paste</button>}
@@ -700,7 +703,7 @@ export function UploadSlot({
           ))}
         </div>
         <p className="ds-upload__label">{label}</p>
-        {(pasteError||exampleError) && <p role="status">{pasteError||exampleError}</p>}
+        {(pasteError||exampleError) && <FieldNote>{pasteError||exampleError}</FieldNote>}
       </div>
       {!disabled && <button type="button" className="ds-upload__paste" aria-label="Paste from clipboard" onClick={(e)=>{e.preventDefault();e.stopPropagation();void pasteFromClipboard();}}>Paste</button>}
       <input aria-label={label} disabled={disabled} type="file" accept={accept} multiple={multiple} onChange={(e) => {
@@ -2514,7 +2517,6 @@ export function Flashlight({ src, alt = "", direction, temperature, temperatures
         onPointerMove={(event) => { if (dragging) point(event); }}
         onPointerUp={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); setDragging(false); }}
         onPointerCancel={() => setDragging(false)}
-        onWheel={(event) => { event.preventDefault(); stepTemperature(event.deltaY > 0 ? 1 : -1); }}
         onKeyDown={(event) => {
           const nudge = 0.08;
           if (event.key.startsWith("Arrow")) {
@@ -2532,8 +2534,9 @@ export function Flashlight({ src, alt = "", direction, temperature, temperatures
         <span className="ds-flashlight__label">{label}</span>
       </div>
       <div className="ds-flashlight__readout">
-        <Meta parts={[direction, temperatures.find((item) => item.id === temperature)?.label ?? temperature]} />
-        {!compact && <Meta>Move the light · wheel or Page Up/Down changes temperature</Meta>}
+        <Meta parts={[direction]} />
+        <InlineSelect label="Light temperature" value={temperature} options={temperatures.map((item) => ({ value: item.id, label: item.label }))} onChange={onTemperatureChange} />
+        {!compact && <Meta>Move the light · Page Up/Down changes temperature</Meta>}
       </div>
     </div>
   );
@@ -3678,9 +3681,8 @@ export function ContextBar({ start, meta, center, end }: { start?: ReactNode; me
   );
 }
 
-/* Problems have ONE place (rule 36): the jobs dropdown, or the ProblemBar where a screen has none. See problem-bar.tsx. */
+/* App-wide problems: the floating card and the Jobs list (rule 36). See problem-bar.tsx. */
 export {ProblemBar,ProblemContext,ProblemHost} from "./problem-bar";
-const InDialogContext = createContext(false);
 
 /* TextField: the one text input (label above, hint or error below, password reveal). */
 export function TextField({
@@ -3707,20 +3709,21 @@ export function TextField({
   const id = useId();
   const [shown, setShown] = useState(false);
   const secret = type === "password";
+  const noteId = `${id}-note`;
   return (
     <div className="ds-field" data-invalid={error ? true : undefined}>
       <label className={hideLabel?"ds-sr-only":"ds-field__label"} htmlFor={id}>
         {label}
       </label>
       <span className="ds-field__box">
-        <input {...rest} id={id} ref={inputRef} type={secret && shown ? "text" : type} value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={error ? true : undefined} />
+        <input {...rest} id={id} ref={inputRef} type={secret && shown ? "text" : type} value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={error ? true : undefined} aria-describedby={error || hint ? noteId : undefined} />
         {secret && (
           <IconButton label={shown ? "Hide password" : "Show password"} onClick={() => setShown((v) => !v)}>
             {shown ? <EyeOff size={14} /> : <Eye size={14} />}
           </IconButton>
         )}
       </span>
-      {(error || hint) && <span className="ds-field__note">{error ?? hint}</span>}
+      {error ? <FieldNote id={noteId}>{error}</FieldNote> : hint && <span className="ds-field__note" id={noteId}>{hint}</span>}
     </div>
   );
 }
@@ -3762,8 +3765,11 @@ export function DataRow({ title, meta, status, actions }: { title: ReactNode; me
   );
 }
 
+/* "Delete image" fails as "Could not delete image"; a button that only confirms or is mid-way names nothing. */
+const couldNot = (label: string) => /^confirm$|…|\.\.\./i.test(label) ? "That didn't work" : `Could not ${label.charAt(0).toLowerCase()}${label.slice(1)}`;
+
 /* ConfirmDialog: every destructive action asks first, in one sentence, with a clear verb. */
-export function ConfirmDialog({ open, title, text, confirmLabel, busy, error, onConfirm, onCancel }: { open: boolean; title: string; text: string; confirmLabel: string; busy?: boolean; error?: string; onConfirm: () => void; onCancel: () => void }) {
+export function ConfirmDialog({ open, title, text, confirmLabel, busy, error, failedTitle, onConfirm, onCancel }: { open: boolean; title: string; text: string; confirmLabel: string; busy?: boolean; error?: string; /** Names the action that failed; by default from the confirm button. */ failedTitle?: string; onConfirm: () => void; onCancel: () => void }) {
   return (
     <Dialog
       open={open}
@@ -3781,74 +3787,8 @@ export function ConfirmDialog({ open, title, text, confirmLabel, busy, error, on
       }
     >
       <p className="ds-clamp__full">{text}</p>
-      {error&&<Notice inline priority={20} title="Action not completed">{error}</Notice>}
+      {error&&<Notice here title={failedTitle??couldNot(confirmLabel)}>{error}</Notice>}
     </Dialog>
-  );
-}
-
-/* Toasts: quiet confirmation after an action ("Saved", "Copied"). Never for problems; those are Notice. */
-type Toast = { id: number; text: string };
-const ToastContext = createContext<(text: string) => void>(() => {});
-export const useToast = () => useContext(ToastContext);
-export function ToastHost({ children }: { children: ReactNode }) {
-  const [toasts, setToasts] = useState<Toast[]>([]);
-  const push = useCallback((text: string) => {
-    const id = Date.now() + Math.random();
-    setToasts((t) => [...t.slice(-2), { id, text }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3500);
-  }, []);
-  return (
-    <ToastContext.Provider value={push}>
-      {children}
-      <div className="ds-toasts" aria-live="polite">
-        {toasts.map((t) => (
-          <span key={t.id} className="ds-toast">
-            <Check size={14} />
-            {t.text}
-          </span>
-        ))}
-      </div>
-    </ToastContext.Provider>
-  );
-}
-
-/* UserMenu: the avatar opens a small menu (account, settings, sign out), not a dialog. */
-export type UserMenuItem = { id: string; label: string; icon?: ReactNode; onSelect: () => void };
-export function UserMenu({ initials, photo, name, meta, extra, items }: { initials: string; photo?: string | null; name: string; meta?: ReactNode; /** A short block under the name, such as a credit balance and its link. */ extra?: ReactNode; items: UserMenuItem[] }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const key = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    addEventListener("keydown", key);
-    addEventListener("mousedown", away);
-    return () => {
-      removeEventListener("keydown", key);
-      removeEventListener("mousedown", away);
-    };
-  }, [open]);
-  return (
-    <span className="ds-usermenu" ref={ref}>
-      <button type="button" className="ds-usermenu__trigger" aria-haspopup="menu" aria-expanded={open} aria-label="Account menu" onClick={() => setOpen((o) => !o)}>
-        <Avatar initials={initials} photo={photo} />
-      </button>
-      {open && (
-        <div className="ds-usermenu__panel" role="menu">
-          <div className="ds-usermenu__who">
-            <span className="ds-usermenu__name">{name}</span>
-            {meta}
-          </div>
-          {extra && <div className="ds-usermenu__extra">{extra}</div>}
-          {items.map((i) => (
-            <button key={i.id} type="button" role="menuitem" className="ds-menu__item" onClick={() => { setOpen(false); i.onSelect(); }}>
-              {i.icon}
-              {i.label}
-            </button>
-          ))}
-        </div>
-      )}
-    </span>
   );
 }
 
@@ -3905,21 +3845,6 @@ export function Steps({ items }: { items: Array<{ title: string; text: string; a
         </li>
       ))}
     </ol>
-  );
-}
-
-/* EmptyState: nothing here yet. One title, one sentence, one action. Never an amber Notice. */
-export function EmptyState({ icon, title, text, action, stage, plain }: { icon?: ReactNode; title: string; text?: string; action?: ReactNode; /** No loop behind it: a calm empty area such as "No runs yet". */ plain?: boolean; /** The only content of a whole area: centered in it, calm, without a card. */ stage?: boolean }) {
-  const reel = useContext(reelContext);
-  const clip = stage && !plain ? reel : undefined;
-  return (
-    <div className={cx("ds-empty", stage && "ds-empty--stage")} data-reel={clip ? "" : undefined}>
-      <AmbientReel src={clip} />
-      {icon && <span className="ds-empty__icon">{icon}</span>}
-      <span className="ds-empty__title">{title}</span>
-      {text && <span className="ds-empty__text">{text}</span>}
-      {action}
-    </div>
   );
 }
 
@@ -4185,79 +4110,6 @@ export function Progress({
       {detail && <span className="ds-progress__detail">{detail}</span>}
       {action && <span className="ds-progress__action">{action}</span>}
     </div>
-  );
-}
-
-/**
- * The one way to show an error or a hint. Plain sentence case, regular weight;
- * the tone only changes the icon color and hairline.
- */
-export function Notice({
-  tone = "danger",
-  title,
-  children,
-  actions,
-  details,
-  priority = 20,
-  consequence,
-  inline,
-  global,
-}: {
-  tone?: "danger" | "info";
-  title?: string;
-  children?: ReactNode;
-  /** The ways out of the problem. Always below the text, left-aligned, never mixed into the sentence. */
-  actions?: ReactNode;
-  /** The technical text (a code, an address, a worker message), kept for support and shown only when asked. */
-  details?: string;
-  /** Higher is shown first in the problem bar. */
-  priority?: number;
-  /** Only a result of another problem: hidden while that one is shown. */
-  consequence?: boolean;
-  /** Keep it where it is (inside a form or dialog) instead of the problem bar. */
-  inline?: boolean;
-  /** Route a dialog-level problem into the workspace problem bar. */
-  global?: boolean;
-}) {
-  const { slot } = useContext(ProblemContext);
-  const inDialog = useContext(InDialogContext);
-  const Icon = tone === "danger" ? AlertCircle : Info;
-  if (tone === "danger" && slot && !inline && (!inDialog || global)) {
-    return createPortal(
-      <div className="ds-problemrow" role="alert" style={{ order: -priority }} data-consequence={consequence ? "" : undefined}>
-        <Icon size={16} className="ds-problemrow__icon" aria-hidden />
-        <div className="ds-problemrow__body">
-          {title && <span className="ds-problemrow__title">{title}</span>}
-          {!title && children && <span className="ds-problemrow__text">{children}</span>}
-        </div>
-        <ProblemWays title={title} details={details} icon={<Icon size={16} className="ds-problemrow__icon" aria-hidden />} actions={actions}>{children}</ProblemWays>
-      </div>,
-      slot,
-    );
-  }
-  return (
-    <div className={cx("ds-notice", tone === "danger" && "ds-notice--danger")} role={tone === "danger" ? "alert" : "note"}>
-      <Icon size={16} className="ds-notice__icon" aria-hidden />
-      <div className="ds-notice__body">
-        {title && <span className="ds-notice__title">{title}</span>}
-        {children}
-        {details && <NoticeDetails text={details} />}
-        {actions && <div className="ds-notice__actions">{actions}</div>}
-      </div>
-    </div>
-  );
-}
-
-/* The technical half of a problem: closed by default, copyable when a person asks for it (rule 39). */
-function NoticeDetails({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <span className="ds-notice__details">
-      <Button variant="ghost" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-        {open ? "Hide details" : "Details"}
-      </Button>
-      {open && <CodeLine copyLabel="Copy details">{text}</CodeLine>}
-    </span>
   );
 }
 

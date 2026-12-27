@@ -674,6 +674,9 @@ HOOKS += PANEL_HOOKS
 # Clip-to-SFX right-click action in the Film Studio (Phase 1 audio integration).
 from hooks_sfx import HOOKS as SFX_HOOKS  # noqa: E402
 HOOKS += SFX_HOOKS
+# A computer without the film models, and ComfyUI's refusals, in plain words.
+from hooks_models import HOOKS as MODEL_HOOKS  # noqa: E402
+HOOKS += MODEL_HOOKS
 
 
 def signs():

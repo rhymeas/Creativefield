@@ -6,33 +6,28 @@
   ],
   "area": "Canvas",
   "order": 8,
-  "title": "Canvas · Tell Modify what to keep",
-  "date": "13 December 2026",
-  "lead": "A precise edit starts by giving each reference a job and naming the parts that must stay still.",
-  "action": "Connect the original to Modify first. Refer to it as @1. A second picture can guide the edit as @2. Give the new material and the protected shape separate instructions.",
-  "example": "Try “Keep the speaker and shelf in @1. Use the brushed copper in @2 for the shell.” Keep the camera and daylight unchanged.",
-  "check": "Compare the control dial and the shelf line at the same scale. If either shifts, reduce the brief to the finish alone.",
-  "alt": "Canvas · Change the shell, keep the room. Connect the original first. Use a second picture for the finish. Check the dial and shelf line.",
-  "shots": [
+  "title": "Change one part and keep everything else",
+  "date": "26 December 2026",
+  "lead": "You pick a picture, add a Modify block and write what should change. You get a new picture in which the rest looks as before.",
+  "steps": [
     {
-      "src": "scripts/journal-films/sources/copper.webp",
-      "at": 0,
-      "line": "Change the shell, keep the room"
+      "title": "Add Modify to your picture",
+      "text": "Click the picture, press the plus beside it and choose Modify. The new card is already connected to it."
     },
     {
-      "src": "public/examples/nav/canvas.mp4",
-      "at": 0,
-      "line": "Connect the original first"
+      "title": "Name the change and what stays",
+      "text": "Write the one thing to change, then add: Keep everything else. Short and exact works best."
     },
     {
-      "src": "public/examples/journal/canvas-mode/material-drop.mp4",
-      "at": 13,
-      "line": "Use a second picture for the finish"
-    },
-    {
-      "src": "scripts/journal-films/sources/copper.webp",
-      "at": 0,
-      "line": "Check the dial and shelf line"
+      "title": "Press Generate and compare",
+      "text": "Press Generate. The new picture appears beside the card, and your original stays on the board."
     }
-  ]
+  ],
+  "check": "Put the two pictures side by side and look at the parts you did not mention. If one has moved or changed colour, run it again.",
+  "example": "Try a photo of a lamp: Make only the lamp shade matte black. Keep everything else. Then press Generate.",
+  "alt": "A brass desk lamp on the canvas gets a Modify card, and a new picture shows the same desk with only the lamp shade turned black.",
+  "compare": {
+    "before": "Original",
+    "after": "Only the shade changed"
+  }
 }

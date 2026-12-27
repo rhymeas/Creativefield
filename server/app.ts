@@ -39,6 +39,7 @@ import { threadRoutes } from "./threads";
 import { boardRoutes } from "./boards";
 import { phoneUploadRoutes } from "./phone-upload";
 import {serveTeamUi} from "./ui";
+import {unknownAddress} from "./static-page";
 import {videoFrameInspectionRoutes} from "./video-frame-inspection";
 import {storyboardExecutionRoutes} from "./storyboard-execution";
 import {storyboardPlanRoutes} from "./storyboard-plan";
@@ -137,6 +138,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
     console.error(`[api] ${request.method} ${request.routeOptions.url ?? "unknown route"} failed: ${(error as Error).stack ?? String(error)}`);
     return reply.code(500).send({ error: "The server could not complete this request" });
   });
+  app.setNotFoundHandler(unknownAddress(config.publicOrigin));
   app.addHook("onRequest", async (request, reply) => {
     reply.header("X-Content-Type-Options", "nosniff");
     reply.header("Cache-Control", "no-store");

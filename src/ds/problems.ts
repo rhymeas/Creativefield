@@ -14,3 +14,11 @@ export function selectProblems(entries: ProblemEntry[]): number[] {
     return true;
   }).map(entry => entry.index);
 }
+
+/** Which rows show, and the keys of the problems still listed. `closed` null is the Jobs list: every listed problem
+ *  shows. Otherwise it is the floating card: one problem that was not closed, the `at`-th of them. */
+export function arrangeProblems(entries: ProblemEntry[], dismissed: ReadonlySet<string>, closed: ReadonlySet<string> | null, at = 0): { shown: Set<number>; listed: string[] } {
+  const selected = selectProblems(entries).filter(index => !dismissed.has(entries[index].key));
+  const open = closed ? selected.filter(index => !closed.has(entries[index].key)) : selected;
+  return { shown: new Set(closed ? open.slice(at % (open.length || 1)).slice(0, 1) : open), listed: selected.map(index => entries[index].key) };
+}

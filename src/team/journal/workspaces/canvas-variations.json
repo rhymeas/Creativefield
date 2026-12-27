@@ -5,33 +5,28 @@
   ],
   "area": "Canvas",
   "order": 11,
-  "title": "Canvas · Compare colour and shape separately",
-  "date": "13 December 2026",
-  "lead": "Variate can explore a new colourway or change the form of a design. Pick one question for each pass.",
-  "action": "Connect a design to Variate. Begin with colourways. Return to the same source and make a separate form study so the two sets share a starting point.",
-  "example": "Try a sneaker in a quieter palette, then study a higher sole from the same original side view.",
-  "check": "Compare the lace holes in the colour study and the contact line in the shape study. Keep the version that answers the brief.",
-  "alt": "Canvas · A colourway or a new shape?. Branch from one design. Try colour before changing the form. Compare the small construction details.",
-  "shots": [
+  "title": "Try new colours, then new shapes",
+  "date": "26 December 2026",
+  "lead": "Connect one design to the Variate block and ask for new colours, then for new shapes. The results land side by side, so you can compare them.",
+  "steps": [
     {
-      "src": "public/examples/features/angles.mp4",
-      "at": 0,
-      "line": "A colourway or a new shape?"
+      "title": "Add the Variate block",
+      "text": "Click your picture, press the plus beside it and choose Variate. A card appears, already connected."
     },
     {
-      "src": "public/examples/nav/canvas.mp4",
-      "at": 0,
-      "line": "Branch from one design"
+      "title": "Generate the colour versions",
+      "text": "Color is already chosen, with two colourways. Press Generate and the two new versions appear beside the card."
     },
     {
-      "src": "public/examples/journal/layers-and-materials/film.mp4",
-      "at": 10,
-      "line": "Try colour before changing the form"
-    },
-    {
-      "src": "public/examples/menu/upscale.mp4",
-      "at": 0,
-      "line": "Compare the small construction details"
+      "title": "Switch to Form for new shapes",
+      "text": "Open the settings line beside Generate, press Form and pick a direction such as More organic. Generate again."
     }
-  ]
+  ],
+  "check": "Look for details that changed unasked. In these shape versions the pull chain is gone, and in one colour version the pen changed colour too.",
+  "compare": {
+    "before": "Brass",
+    "after": "Cream and navy"
+  },
+  "example": "Try a bag or a lamp on a plain background. Under Variate open the settings line, press Form, set Direction to Simpler and Variations to 4, then Generate.",
+  "alt": "A brass desk lamp gets a Variate card. Two new colour versions appear beside it, then two new shapes in the same brass."
 }

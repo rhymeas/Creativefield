@@ -5,33 +5,24 @@
   ],
   "area": "Canvas",
   "order": 7,
-  "title": "Canvas · Make a source picture from words",
-  "date": "13 December 2026",
-  "lead": "Start a board with a picture you can connect to every experiment that follows.",
-  "action": "Insert Create on an empty board. Describe the subject, the surface beneath it and a single light source. Leave space around the subject for later edits.",
-  "example": "Try a white teapot on dark stone beside a window. Ask for a side view so the handle and spout are separate shapes.",
-  "check": "Read the silhouette at thumbnail size. If the handle disappears, adjust the viewpoint before adding a material or lighting branch.",
-  "alt": "Canvas · Start with a clear silhouette. Insert Create on the board. Name the subject, surface and light. Read the shape at thumbnail size.",
-  "shots": [
+  "title": "Make your first picture from one sentence",
+  "date": "26 December 2026",
+  "lead": "You add a Create block to an empty board and type what you want to see. A new picture appears on the board, ready for your next idea.",
+  "steps": [
     {
-      "src": "public/examples/features/upscale.mp4",
-      "at": 0,
-      "line": "Start with a clear silhouette"
+      "title": "Add the Create block",
+      "text": "Press the plus at the top of the board and choose Create. A card appears in the middle of the board."
     },
     {
-      "src": "public/examples/nav/canvas.mp4",
-      "at": 0,
-      "line": "Insert Create on the board"
+      "title": "Say what you want to see",
+      "text": "Type one sentence that names the thing, what it stands on and the light. A side view shows its shape best."
     },
     {
-      "src": "public/examples/guide/prompt.mp4",
-      "at": 0,
-      "line": "Name the subject, surface and light"
-    },
-    {
-      "src": "public/examples/nav/image.mp4",
-      "at": 0,
-      "line": "Read the shape at thumbnail size"
+      "title": "Choose the shape and press Generate",
+      "text": "Open the small size button, pick a shape such as 3:2 and press Generate. The picture lands beside the card."
     }
-  ]
+  ],
+  "check": "Look at the outline of the object. If a part such as a handle is hidden, ask for another viewpoint and press Generate again.",
+  "example": "Try: A white teapot on dark stone beside a window, side view, soft morning light. Choose 3:2 before you press Generate.",
+  "alt": "A sentence is typed into a Create card on an empty board, and a picture of a white teapot by a window appears beside it."
 }

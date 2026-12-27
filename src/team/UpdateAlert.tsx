@@ -9,7 +9,7 @@ import "./update-alert.css";
 type Info={current:string;latest?:string;available:boolean;notesUrl?:string;title?:string;canSelfUpdate:boolean;reason?:string};
 type Phase={kind:"closed"}|{kind:"open"}|{kind:"updating"}|{kind:"restart"}|{kind:"failed";error:string};
 
-/** "Update" beside the GitHub icon while a newer release exists; the dialog says what is new and updates a git clone
+/** "Update" at the right end of the top bar while a newer release exists; the dialog says what is new and updates a git clone
     in place or shows the ZIP steps. Nothing shows when the app is current, offline or hosted. */
 export function UpdateAlert({hosted}:{hosted:boolean}){
   const [info,setInfo]=useState<Info>();

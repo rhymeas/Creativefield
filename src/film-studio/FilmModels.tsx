@@ -1,0 +1,114 @@
+// A computer without the film models (2026-12-26): the Film Studio says so above the editor, with the app's one install
+// offer (ToolInstallSlot), and tells the editor when the files are there. The film model is judged by what the editor
+// itself can render with, as its refusal is (scripts/h3-editor-cf/cf_models.py); the picture model for first frames by
+// its tool's files. Both are asked about, and installed on, the one ComfyUI that runs the editor.
+import {useEffect,useRef,useState} from "react";
+import type {FilmTools} from "../capabilities/film-tools";
+import type {CapabilityManifestV2,Readiness} from "../capabilities/types";
+import {workspacePath,type Call,type Worker,type Workspace} from "../team/api";
+import {inHiddenScreen} from "../team/kept-screens";
+import {workerReadiness} from "../team/state";
+import {installTarget,missingFiles} from "../team/tool-gap";
+import {ToolInstallSlot} from "../team/ToolInstall";
+
+/** What the open project films with: its own checkpoints, the chosen one (`profile`) and a chosen text encoder. */
+export type FilmProject={profile?:string;checkpoints?:readonly {id?:string;unet?:string}[];models?:{clip?:string|null}};
+/** The part of the editor's /h3take/api/projects answer that says whether it can film. */
+export type EditorModels={profiles?:readonly {available:boolean}[];/** The model files ComfyUI lists. */checkpoints?:readonly string[];
+  encoders?:{missing?:readonly string[];auto?:{text_encoder?:string|null};/** Small text encoders with an installed projection. */projections?:Record<string,readonly string[]>}};
+
+const slashed=(file:string)=>file.replace(/\\/g,"/");
+
+/** Judged as Render judges it: an own checkpoint or a small text encoder counts only when the project uses it. */
+export function filmModelMissing(editor:EditorModels,project:FilmProject={}){
+  const files=new Set((editor.checkpoints??[]).map(slashed));
+  const own=project.checkpoints?.find(row=>!!row.id&&row.id===project.profile)?.unet;
+  const usable=!!editor.profiles?.some(profile=>profile.available)||!!own&&files.has(slashed(own));
+  const {missing=[],auto,projections={}}=editor.encoders??{},clip=project.models?.clip;
+  // A 4B or 8B encoder with its projection stands in for the big text encoder the editor misses.
+  const standIn=auto?.text_encoder===null&&!!clip&&Object.entries(projections).some(([file,list])=>slashed(file)===slashed(clip)&&list.length);
+  return !usable||missing.length>(standIn?1:0);
+}
+
+export type FilmOffer={tool:CapabilityManifestV2;what:string;readiness:Readiness};
+/** What to offer Install for: the film model first, then the picture model. Undefined when nothing is missing. */
+export function filmModelOffer(tools:FilmTools,editorMissing:boolean,worker:Worker|undefined):FilmOffer|undefined{
+  const tool=editorMissing?tools.film:tools.picture;
+  if(!worker||!tool)return undefined;
+  const readiness=workerReadiness(tool,worker);
+  return missingFiles(readiness)?{tool,what:editorMissing?"film model":"picture model for first frames",readiness}:undefined;
+}
+
+export const ASK_AGAIN_MS=5000,ASK_SLOWLY_MS=60_000;
+const PROBE_AFTER_MS=4*60*1000;
+
+/** Asks whether the studio can film until there is nothing left to say: every few seconds while the editor has no
+ *  film model, slowly while only the picture model is missing, and not at all while the screen is hidden.
+ *  Returns the way to stop. */
+export function watchFilmModels({call,workspaceId,workerId,project,tools,hidden,pictureClosed,onFound,onArrived}:{call:Call;workspaceId:string;/** The ComfyUI that runs the editor. */workerId:string;project:string;tools:FilmTools;
+  hidden:()=>boolean;pictureClosed:()=>boolean;onFound:(offer:FilmOffer|undefined,worker:Worker|undefined)=>void;/** Files arrived. */onArrived:()=>void}){
+  let live=true,timer:ReturnType<typeof setTimeout>|undefined,filmMissing:boolean|undefined,offered:string|undefined;
+  const editor=async<T,>(path:string)=>{
+    const response=await fetch(`/h3-editor/${workspaceId}/h3take/api/${path}`,{credentials:"same-origin"});
+    return response.ok?await response.json() as T:undefined;
+  };
+  const askEditor=async()=>{
+    const models=await editor<EditorModels>("projects");
+    if(!models)throw new Error("The editor does not answer.");
+    if(!filmModelMissing(models))return false;
+    return filmModelMissing(models,await editor<FilmProject>(`project/${encodeURIComponent(project)}`));
+  };
+  const later=(wait:number)=>{if(live)timer=setTimeout(()=>void ask(),wait);};
+  const ask=async()=>{
+    if(hidden()){later(ASK_AGAIN_MS);return;}
+    try{
+      const read=async()=>(await call<Worker[]>(workspacePath(workspaceId,"workers"))).find(worker=>worker.id===workerId);
+      let found=await read();
+      // Readiness counts only a recent check of ComfyUI.
+      if(found&&Date.now()-new Date(found.checked_at??0).getTime()>PROBE_AFTER_MS){
+        await call(workspacePath(workspaceId,`workers/${workerId}/probe`),"POST");
+        found=await read();
+      }
+      const worker=found&&installTarget([found]);
+      // The editor's project list is costly: once it can film it is not asked again.
+      const missing=filmMissing===false?false:await askEditor();
+      if(!live)return;
+      const offer=filmModelOffer(pictureClosed()?{film:tools.film}:tools,missing,worker);
+      onFound(offer,worker);
+      if((filmMissing&&!missing)||(offered&&offered!==offer?.tool.id))onArrived();
+      filmMissing=missing;offered=offer?.tool.id;
+      if(missing)later(ASK_AGAIN_MS);
+      else if(tools.picture&&!pictureClosed()&&(!worker||workerReadiness(tools.picture,worker).state!=="ready"))later(ASK_SLOWLY_MS);
+    }catch{later(ASK_AGAIN_MS);}
+  };
+  void ask();
+  return()=>{live=false;clearTimeout(timer);};
+}
+
+// "Not now" on the picture model is remembered in this browser: many people film without it.
+const CLOSED_KEY="creativefield.film.picture-offer";
+const wasClosed=()=>{try{return localStorage.getItem(CLOSED_KEY)==="closed";}catch{return false;}};
+
+export function FilmModels({call,workspace,workerId,project,tools,onModels}:{call:Call;workspace:Workspace;workerId?:string;project:string;tools:FilmTools;/** Files arrived: the editor reads its models again. */onModels:()=>void}){
+  const [found,setFound]=useState<{offer?:FilmOffer;worker?:Worker}>({});
+  const [round,setRound]=useState(0);
+  const [closed,setClosed]=useState(wasClosed);
+  const marker=useRef<HTMLSpanElement>(null);
+  const latest=useRef({tools,closed,onModels});
+  latest.current={tools,closed,onModels};
+  const admin=workspace.role==="admin";
+  const ids=[tools.film?.id,tools.picture?.id].join();   // the manifests are new objects on every app render
+  useEffect(()=>{
+    if(!admin||!workerId)return;
+    return watchFilmModels({call,workspaceId:workspace.id,workerId,project,tools:latest.current.tools,
+      hidden:()=>document.hidden||inHiddenScreen(marker.current),pictureClosed:()=>latest.current.closed,
+      onFound:(offer,worker)=>setFound({offer,worker}),onArrived:()=>latest.current.onModels()});
+  },[call,workspace.id,workerId,project,admin,ids,round]);
+  const {offer,worker}=found;
+  const picture=!!offer&&offer.tool.id===tools.picture?.id;
+  const close=()=>{try{localStorage.setItem(CLOSED_KEY,"closed");}catch{/* closed for this visit only */}setClosed(true);};
+  return <>
+    <span ref={marker} hidden/>
+    {offer&&worker&&!(picture&&closed)&&<ToolInstallSlot key={offer.tool.id} call={call} workspace={workspace} tool={offer.tool} what={offer.what} readiness={offer.readiness} workers={[worker]} onDismiss={picture?close:undefined} onDone={()=>{onModels();setRound(value=>value+1);}} onLine={()=>{}}/>}
+  </>;
+}

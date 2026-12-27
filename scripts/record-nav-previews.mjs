@@ -64,9 +64,9 @@ const SCENES={
   "model3d-shaded":turn3d("Shaded"),
   "model3d-edges":turn3d("Edges"),
   "model3d-normals":turn3d("Normals"),
-  /* Models is a panel over the page, opened from the top bar: open it and let it read the ComfyUI library first, then
+  /* Models is a panel over the page, opened from the account menu: open it and let it read the ComfyUI library first, then
      move through its list. */
-  models:{mode:"studio",hash:"make",async prepare(page){await page.locator(".ds-navlink",{hasText:/^Models$/}).first().click();
+  models:{mode:"studio",hash:"make",async prepare(page){await page.getByRole("button",{name:"Account menu"}).click();await page.getByRole("menuitem",{name:"Models",exact:true}).click();
       await page.getByText("Reading the ComfyUI library").first().waitFor({state:"detached",timeout:90000}).catch(()=>{});await sleep(1500);return null;},
     async act(page){const panel=page.locator('[role="dialog"]').last(),box=await panel.boundingBox();const mid=box?{x:box.x+box.width/2,y:box.y+box.height*0.55}:{x:700,y:450};
       await glide(page,mid,700);await page.mouse.wheel(0,360);await sleep(1000);await page.mouse.wheel(0,360);await sleep(1100);}},

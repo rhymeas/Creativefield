@@ -5,33 +5,28 @@
   ],
   "area": "Canvas",
   "order": 13,
-  "title": "Canvas · Turn line work into a render",
-  "date": "13 December 2026",
-  "lead": "The outline of a sketch can carry the design while a few words define its material and light.",
-  "action": "Add a drawing to Canvas and connect Render drawing. Keep important contours continuous. Use the prompt for surface, finish and lighting rather than a new silhouette.",
-  "example": "Sketch a chair in profile and describe a pale moulded seat on a fine steel frame. Start with one soft light.",
-  "check": "Overlay the idea mentally on the sketch. Look for changes in the angle of the back or the number of visible legs.",
-  "alt": "Canvas · Give the sketch a surface. Connect the drawing on Canvas. Describe a seat and a steel frame. Compare the backrest with the lines.",
-  "shots": [
+  "title": "Turn a line drawing into a real-looking object",
+  "date": "26 December 2026",
+  "lead": "You give a simple line drawing to the Render drawing block and name the materials. You get a picture that looks like a photo and follows your lines.",
+  "steps": [
     {
-      "src": "public/examples/nav/model3d-edges.mp4",
-      "at": 0,
-      "line": "Give the sketch a surface"
+      "title": "Add Render drawing to your sketch",
+      "text": "Click the drawing, press the plus beside it and choose Render drawing. The card is already connected."
     },
     {
-      "src": "public/examples/nav/canvas.mp4",
-      "at": 0,
-      "line": "Connect the drawing on Canvas"
+      "title": "Name the materials and colours",
+      "text": "Say what each part is made of, for example enamel, wood or brass, and which light you want."
     },
     {
-      "src": "public/examples/nav/model3d-shaded.mp4",
-      "at": 0,
-      "line": "Describe a seat and a steel frame"
-    },
-    {
-      "src": "public/examples/nav/model3d.mp4",
-      "at": 0,
-      "line": "Compare the backrest with the lines"
+      "title": "Press Generate",
+      "text": "The new picture appears beside the card. Your drawing stays on the board, so you can try other materials."
     }
-  ]
+  ],
+  "check": "Compare the outline, the handle and the knobs with your drawing. If a line has moved, draw that part more clearly and run it again.",
+  "example": "Try a clean radio sketch: Portable radio, cream enamel body, walnut wood side, brass knobs, soft daylight.",
+  "alt": "A black line drawing of a portable radio on the canvas becomes a picture of the same radio in cream enamel with a walnut side.",
+  "compare": {
+    "before": "Drawing",
+    "after": "Rendered"
+  }
 }

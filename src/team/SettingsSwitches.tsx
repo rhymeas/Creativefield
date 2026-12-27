@@ -1,0 +1,52 @@
+// The person's switches in Settings, first tab. Which of them exist is navigation.settings.switches.
+import {useState} from "react";
+import {InfoButton,LinkButton,PanelSection,StatusText,ToggleRow} from "../ds";
+import {HELP_IMPROVE_TEXT} from "../telemetry-events";
+import {workspacePath,type Call,type User} from "./api";
+import type {SettingsSwitch} from "./navigation";
+import {usePerformanceSetting} from "./performance";
+import {saveSwitch} from "./saved-switch";
+
+export type DeveloperSwitch={on:boolean;onChange:(on:boolean)=>Promise<boolean>};
+type RowId=Exclude<SettingsSwitch,"report">;
+const ROWS:Record<RowId,{label:string;hint:string}>={
+  performance:{label:"Show performance",hint:"GPU and RAM use, and what each workflow needs here."},
+  "fast-next":{label:"Start the next picture right away",hint:"Skips the wait for the face check and uses a little more graphics memory."},
+  "help-improve":{label:"Help improve CreativeField",hint:"Shares hourly totals, never your prompts, files or name."},
+  developer:{label:"Developer mode",hint:"Node graph, workers and provider keys."},
+};
+
+/** The switches' values. Kept by the Settings dialog's owner, which stays mounted while the dialog is closed. */
+export function useSettingsSwitches(user:User,call:Call,developer:DeveloperSwitch){
+  const [performance,setPerformance]=usePerformanceSetting(user.id);
+  /* Fast next run (opt-in, user 2026-12-17): the next picture starts while the last one's faces are searched; the
+     graphics-card lane reads it (face-refine-later.ts). */
+  const [fastNext,setFastNext]=useState(user.fastNextRun===true),[helpImprove,setHelpImprove]=useState(user.helpImprove===true);
+  const [failed,setFailed]=useState<Partial<Record<RowId,boolean>>>({});
+  const save=(name:"fastNextRun"|"helpImprove",set:(on:boolean)=>void)=>(next:boolean)=>saveSwitch(next,set,()=>call("/auth/me/preferences","PATCH",{[name]:next}));
+  const rows:Record<RowId,{on:boolean;change:(on:boolean)=>Promise<boolean>|void}>={
+    performance:{on:performance,change:setPerformance},
+    "fast-next":{on:fastNext,change:save("fastNextRun",setFastNext)},
+    "help-improve":{on:helpImprove,change:save("helpImprove",setHelpImprove)},
+    developer:{on:developer.on,change:developer.onChange},
+  };
+  return {rows,failed,forget:()=>setFailed({}),
+    async change(id:RowId,next:boolean){
+      setFailed(all=>({...all,[id]:false}));
+      if(await rows[id].change(next)===false)setFailed(all=>({...all,[id]:true}));
+    }};
+}
+
+export function SettingsSwitches({switches,state,workspaceId}:{switches:SettingsSwitch[];state:ReturnType<typeof useSettingsSwitches>;workspaceId:string}){
+  if(!switches.length)return null;
+  /* What "Help improve" shares stands at the group's head, so every switch row keeps the full width. */
+  const shared=switches.includes("help-improve")&&<InfoButton title={ROWS["help-improve"].label}><p className="ds-dialog__text">{HELP_IMPROVE_TEXT}</p></InfoButton>;
+  return <PanelSection label="Preferences" meta={shared||undefined}>{switches.map(id=>{
+    if(id==="report")return <LinkButton key={id} variant="ghost" href={`/api/v1${workspacePath(workspaceId,"diagnostics.zip")}`} download>Save a report for support</LinkButton>;
+    const toggle=<ToggleRow label={ROWS[id].label} hint={ROWS[id].hint} checked={state.rows[id].on} onChange={next=>void state.change(id,next)}/>;
+    return <div key={id} className="cf-form">
+      {toggle}
+      {state.failed[id]&&<StatusText tone="warn">Not saved. Try again.</StatusText>}
+    </div>;
+  })}</PanelSection>;
+}

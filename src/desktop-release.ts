@@ -5,7 +5,9 @@ export const STABLE_TAG = /^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
 export const GITHUB_ZIP = `${GITHUB_URL}/archive/refs/heads/main.zip`;
 export const STORY_SKILL_ZIP = "/downloads/cinematic-narrative-engine.zip";
 export const CHECKSUMS = "SHA256SUMS.txt";
-export const PREVIEW_TAG = /^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)-(?:beta|rc|nightly)(?:\.\d+)?$/;
+/** Test versions are called beta and nothing else: an installed "rc" or "nightly" is never offered the finished version
+ *  on the Beta channel (electron-updater's GitHubProvider treats other names as channels of their own). */
+export const PREVIEW_TAG = /^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)-beta(?:\.\d+)?$/;
 
 export type ArchiveEntry = {tag: string; date: string; installers: boolean};
 export type Archive = {entries: ArchiveEntry[]; more: boolean};

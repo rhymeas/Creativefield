@@ -8,26 +8,26 @@
   "order": 12,
   "title": "Put a sample on a surface",
   "date": "26 December 2026",
-  "lead": "Drag a fabric from the tray and drop it on the part you want to change. The app finds the edges, the rest of the picture stays as it was.",
+  "lead": "Drag a material from the tray and drop it on the part you want to change. The app finds its edges, and the rest of the picture stays as it was.",
   "steps": [
     {
       "title": "Drag a sample onto the part",
-      "text": "Hold it over the picture for a moment. The part that will change turns blue."
+      "text": "Hold Green velvet over the lamp shade for a moment. The part that will change turns blue."
     },
     {
       "title": "Choose Part or Whole",
-      "text": "Part takes the face under the pointer. Whole takes the entire cushion, front and top. Then press Apply."
+      "text": "Part takes the surface under the pointer. Whole takes the complete piece. Then press Apply."
     },
     {
       "title": "Look at the edges",
-      "text": "The result lands beside the original, so nothing is lost. Zoom in where the fabric bends."
+      "text": "The result lands beside the original, so nothing is lost. Zoom in where the material meets metal."
     }
   ],
-  "check": "Ribs, weave and grain should bend with the shape. If a pattern runs flat over a rounded edge, use a closer photo of the fabric.",
+  "check": "The weave should bend with the shape, and the parts you did not choose should look exactly as before.",
   "compare": {
-    "before": "Linen",
-    "after": "Yellow corduroy"
+    "before": "Brass",
+    "after": "Green velvet"
   },
-  "example": "Start with a photo in which the part is clearly visible. Drop the sample in the middle of that part and pick Whole. To compare fabrics, drop the next sample on the original again.",
-  "alt": "An armchair on the canvas. A yellow corduroy sample is dragged onto its seat cushion, the whole cushion is chosen, and the finished chair appears beside the original."
+  "example": "Try it on a desk lamp by a window. Drop Green velvet on the outside of the shade, keep Part and press Apply. For another try, drop the next sample on the original again.",
+  "alt": "A brass desk lamp on the canvas. A green velvet sample is dragged onto its shade, Part is chosen, and the lamp with the velvet shade appears beside the original."
 }

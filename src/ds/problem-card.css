@@ -1,0 +1,58 @@
+/* The problem family (rule 36): neutral raised surface, neutral hairline, one round badge. No amber border or text. */
+.ds-pcard { position: relative; display: flex; align-items: flex-start; gap: var(--space-3); min-width: 0; padding: var(--space-4); border: 1px solid var(--line-hairline); border-radius: var(--radius-xl); background: var(--surface-control); color: var(--text-secondary); text-align: left; animation: ds-pcard-in 160ms var(--ease); }
+@keyframes ds-pcard-in { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .ds-pcard { animation: none; } }
+.ds-pcard__badge { flex: none; display: grid; place-items: center; width: calc(32px * var(--ui-scale)); height: calc(32px * var(--ui-scale)); border-radius: var(--radius-full); background: var(--surface-subtle); color: var(--accent); }
+.ds-pcard--failed > .ds-pcard__badge { color: var(--status-danger); }
+.ds-pcard__body { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: var(--space-1); overflow-wrap: anywhere; }
+.ds-pcard__title { color: var(--text-primary); font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: var(--weight-medium); }
+.ds-pcard__text { font-size: var(--text-caption); line-height: var(--lh-caption); }
+.ds-pcard__text[data-lead] { color: var(--text-primary); }
+/* A sentence alone sits level with the badge's middle. */
+.ds-pcard--panel .ds-pcard__text[data-lead] { padding-top: calc((32px * var(--ui-scale) - var(--lh-caption)) / 2); }
+.ds-pcard__text ul { margin: var(--space-1) 0 0; padding-left: var(--space-4); }
+/* Ways out stay side by side, never a button under a button: long labels shorten instead. */
+.ds-pcard__actions { display: flex; align-items: center; gap: var(--gap-inline); margin-top: var(--space-2); min-width: 0; }
+.ds-pcard__actions > * { min-width: 0; }
+.ds-pcard__actions .ds-btn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-pcard__actions .ds-btn.ds-pcard__more { flex: none; }
+/* The one action must be seen at once, so it reads as a button before anyone hovers. */
+.ds-pcard__actions .ds-btn--secondary { background: var(--surface-hover); color: var(--text-primary); }
+.ds-pcard__actions .ds-btn--secondary:hover { background: var(--surface-control-hover); }
+.ds-pcard__actions .ds-btn--ghost { color: var(--text-secondary); }
+.ds-pcard__body > .ds-codeline { display: flex; align-items: flex-start; gap: var(--gap-inline); margin-top: var(--space-2); padding: var(--space-3); border: 0; border-radius: var(--radius-lg); background: var(--surface-subtle); text-align: left; }
+.ds-pcard__body > .ds-codeline code { flex: 1; min-width: 0; max-height: 9.5em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--text-secondary); }
+.ds-pcard__close.ds-iconbtn { position: absolute; top: var(--space-2); right: var(--space-2); color: var(--text-muted); }
+.ds-pcard--closable:not(.ds-pcard--tile) > .ds-pcard__body { padding-right: var(--space-6); }
+
+/* Page: centred on a whole screen. */
+.ds-pcard--page { flex-direction: column; align-items: center; width: 100%; max-width: calc(420px * var(--ui-scale)); margin: auto; padding: var(--space-8) var(--space-6); text-align: center; }
+.ds-pcard--page > .ds-pcard__badge { width: calc(40px * var(--ui-scale)); height: calc(40px * var(--ui-scale)); }
+.ds-pcard--page > .ds-pcard__body { flex: none; align-self: stretch; align-items: center; gap: var(--space-2); padding-right: 0; }
+.ds-pcard--page .ds-pcard__title { font-size: var(--text-modal-size); line-height: var(--lh-modal); }
+.ds-pcard--page .ds-pcard__text { font-size: var(--text-sm); line-height: var(--lh-sm); }
+.ds-pcard--page .ds-pcard__actions { justify-content: center; margin-top: var(--space-3); max-width: 100%; }
+.ds-pcard--page .ds-pcard__body > .ds-codeline { align-self: stretch; }
+
+/* Tile: in a result's place. Usable from 160 px: the sentence stops at two lines, the action stays. */
+.ds-pcard--tile { container-type: inline-size; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); width: 100%; height: 100%; min-width: calc(160px * var(--ui-scale)); min-height: calc(168px * var(--ui-scale)); overflow: hidden; padding: var(--space-3); text-align: center; }
+.ds-pcard__picture { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .14; pointer-events: none; }
+.ds-pcard--tile > .ds-pcard__badge, .ds-pcard--tile > .ds-pcard__body { position: relative; }
+.ds-pcard--tile > .ds-pcard__body { flex: none; align-self: stretch; align-items: center; }
+.ds-pcard--tile .ds-pcard__title, .ds-pcard--tile .ds-pcard__text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.ds-pcard--tile .ds-pcard__actions { flex-wrap: wrap; justify-content: center; max-width: 100%; }
+@container (max-width: 230px) { .ds-pcard--tile > .ds-pcard__badge { display: none; } }
+
+/* The app-wide card: one card floating under the Jobs button, over the page, moving nothing. Below dialogs (60). */
+.ds-problemlayer { position: fixed; z-index: 45; top: var(--pl-top, calc(var(--topbar-h) + var(--space-6))); right: var(--pl-right, var(--pad-page-x)); display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-2); width: min(calc(384px * var(--ui-scale)), calc(100vw - var(--space-6))); pointer-events: none; }
+.ds-problemlayer[data-empty], .ds-problemlayer[hidden] { display: none; }
+.ds-problemlayer > * { pointer-events: auto; }
+.ds-problemlayer__slot { width: 100%; }
+.ds-problemcard:not([data-shown]) { display: none; }
+.ds-problemlayer .ds-pcard { box-shadow: var(--shadow-pop); }
+.ds-problemlayer__more.ds-btn { background: var(--surface-control); box-shadow: var(--shadow-pop); }
+.ds-problemlayer--contained { position: static; z-index: auto; width: min(calc(384px * var(--ui-scale)), 100%); margin: var(--space-2) 0 0 auto; }
+
+.ds-crash { flex: 1; display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 60vh; padding: var(--pad-page); }
+.ds-crash--full { min-height: 100dvh; }
+.ds-showcase-section .ds-crash { min-height: 0; padding: 0; }

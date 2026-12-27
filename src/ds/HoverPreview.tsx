@@ -27,9 +27,11 @@ export function HoverPreview({previews,children}:{previews:Record<string,HoverPr
     return el&&key&&previews[key]?{el,key}:null;
   };
   const close=()=>{window.clearTimeout(timer.current);timer.current=undefined;setOpen(null);};
+  /* A point inside an open menu shows its card outside that menu, never over it. */
+  const boxOf=(el:HTMLElement)=>(el.closest('[role="menu"]')??el).getBoundingClientRect();
   const show=(el:HTMLElement,key:string,x:number)=>{
     window.clearTimeout(timer.current);
-    const now=()=>{wasOpen.current=true;setOpen({key,anchor:el.getBoundingClientRect(),x});};
+    const now=()=>{wasOpen.current=true;setOpen({key,anchor:boxOf(el),x});};
     if(wasOpen.current)now();else timer.current=window.setTimeout(now,HOVER_PREVIEW_DELAY_MS);
   };
   const over=(e:ReactPointerEvent)=>{
@@ -43,7 +45,7 @@ export function HoverPreview({previews,children}:{previews:Record<string,HoverPr
   const leave=()=>{pressed.current=null;wasOpen.current=false;close();};
   /* A press opens what the point names (a menu, a mode); its preview stays away until the mouse leaves the group. */
   const press=(e:ReactPointerEvent)=>{pressed.current=target(e.target)?.key??null;close();};
-  const focus=(e:FocusEvent)=>{const hit=target(e.target);if(hit&&(e.target as Element).matches(":focus-visible")){const r=hit.el.getBoundingClientRect();wasOpen.current=true;setOpen({key:hit.key,anchor:r,x:r.left+r.width/2});}};
+  const focus=(e:FocusEvent)=>{const hit=target(e.target);if(hit&&(e.target as Element).matches(":focus-visible")){const r=boxOf(hit.el);wasOpen.current=true;setOpen({key:hit.key,anchor:r,x:r.left+r.width/2});}};
   useEffect(()=>{
     if(!open)return;
     const key=(e:KeyboardEvent)=>{if(e.key==="Escape")close();};
@@ -61,7 +63,7 @@ export function HoverPreview({previews,children}:{previews:Record<string,HoverPr
     node.dataset.side=top===below?"below":"above";
   },[open]);
   const preview=open&&previews[open.key];
-  return <div className="ds-hoverpreview-scope" onPointerOver={over} onPointerMove={move} onPointerLeave={leave} onPointerDown={press} onFocus={focus} onBlur={close}>
+  return <div className="ds-hoverpreview-scope" onPointerOver={over} onPointerMove={move} onPointerLeave={leave} onPointerDown={press} onClick={close} onFocus={focus} onBlur={close}>
     {children}
     {preview&&createPortal(<div ref={card} className="ds-hoverpreview" aria-hidden>
       <video key={preview.clip} className="ds-hoverpreview__clip" src={preview.clip} muted loop playsInline autoPlay={!reduced} preload={reduced?"metadata":"auto"}/>

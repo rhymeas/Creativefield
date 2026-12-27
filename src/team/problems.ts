@@ -19,6 +19,8 @@ export type PlainProblem = {
   fix: ProblemFix;
   /** The technical text, for support. Shown only behind "Details". */
   details?: string;
+  /** Not a failure (the person stopped it): show it calmly, never as a problem. */
+  calm?: true;
 };
 /** The place that changes what the person needs, named in this mode's words ("Settings" or "Team settings"). */
 export type ProblemContext = { address?: string; settings?: string };
@@ -104,7 +106,23 @@ export function plainProblem(raw: string, context: ProblemContext = {}): PlainPr
   const details = text || "No detail was reported.";
   /* Words written for a person ("Choose a project with creator access to save a crop.") are not
      rewritten: the map exists for codes and runtime messages, not for our own sentences. */
+  if (/^(?:The (?:run|job|test picture|render) was (?:stopped|cancell?ed)(?: by you)?|Cancell?ed(?: by (?:you|the user))?|Interrupted by (?:you|the user)|AbortError\b.*)\.?$/i.test(text)) {
+    return { title: "Stopped", text: "You stopped this. Nothing is wrong.", fix: fixFor("retry"), calm: true };
+  }
+  /* A worker's memory error reads like a sentence, so it is caught before plain sentences pass through. */
+  if (/out of memory|OutOfMemoryError|Allocation on device/i.test(text) && (!plainAlready(text) || /CUDA|HIP|MPS|GiB|MiB|OutOfMemoryError/.test(text))) {
+    return { title: "The graphics memory ran full", text: "This needs more graphics memory than is free. Choose a smaller size or a shorter clip, then try again.", fix: fixFor("retry"), details };
+  }
   if (plainAlready(text)) return { title: "", text, fix: fixFor("retry") };
+  if (/ComfyUI (?:was )?restart|restarted (?:during|while)|lost the job|stopped by a restart/i.test(text)) {
+    return { title: "ComfyUI restarted during this run", text: "The run was lost when ComfyUI restarted. Your settings are kept, so try again.", fix: fixFor("retry"), details };
+  }
+  if (/^413\b|\(413\)|payload too large|(?:file|image|video|picture|upload) (?:is )?too large|request entity too large|LIMIT_FILE_SIZE/i.test(text)) {
+    return { title: "That file is too big", text: "Choose a smaller file, or a shorter clip, and try again.", fix: fixFor("retry"), details };
+  }
+  if (/^415\b|\(415\)|unsupported media type|unsupported (?:file|image|video|audio) (?:type|format)|does not match the input/i.test(text)) {
+    return { title: "That kind of file does not work here", text: "Choose a different file, for example a PNG or JPG picture or an MP4 video.", fix: fixFor("retry"), details };
+  }
   const issue = parseIssue(text);
   if (issue) return libraryProblem([text], context) ?? notAnswering(context, details);
   if (/ECONNREFUSED|refused the connection/i.test(text)) return notAnswering(context, details);
@@ -136,7 +154,7 @@ export function plainProblem(raw: string, context: ProblemContext = {}): PlainPr
   if (status) return Number(status) >= 500
     ? { title: "The server had a problem", text: "It could not finish this request. Try again; if it keeps failing, the details help support.", fix: fixFor("retry"), details }
     : { title: "The server refused this request", text: "Something in this request is not accepted. Try again, or change what you asked for.", fix: fixFor("retry"), details };
-  return { title: "Something went wrong", text: "This didn't work, and the reason is not one CreativeField recognises. Try again; the details help support.", fix: fixFor("retry"), details };
+  return { title: "Something went wrong", text: "This didn't work. Try again; Details has the technical text for support.", fix: fixFor("retry"), details };
 }
 
 /** Readiness reasons are already sentences; a code that slips in is said in words instead. */

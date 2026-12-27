@@ -27,6 +27,11 @@ export function useFinishChoice(storageKey:string,initial:()=>FinishChoice):[Fin
   return [choice,setChoice];
 }
 
+/** What the run request says about an Upscale row the person sees: left on Off, the server adds no upscale step of
+ *  its own either. A screen without the row says nothing. */
+export const upscaleChoice=(rows:readonly FinishRow[],steps:readonly PlannedStep[]):{upscale?:"off"}=>
+  rows.some(row=>row.step==="upscale")&&!steps.some(step=>step.step==="upscale")?{upscale:"off"}:{};
+
 /** The rows as parameter buttons, plus what the chosen chain means: its order and any stand-in pack.
  *  The sound needs no line: the chain's last step takes the source clip's sound back (server/execution.ts). */
 export function FinishParams({rows,choice,steps,onChange,disabled,lead}:{rows:FinishRow[];choice:FinishChoice;steps:PlannedStep[];onChange:(step:string,option:string)=>void;disabled?:boolean;/** A button that sits first in the same row, such as the model's own Upscale finish, so the two share one line. */lead?:ReactNode}){

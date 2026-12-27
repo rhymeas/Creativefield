@@ -99,7 +99,11 @@ async function run(graph, step) {
   await new Promise((done) => { socket.onopen = done; socket.onerror = done; setTimeout(done, 1500); });
   const sent = await fetch("/prompt", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ prompt: graph, client_id: client }) }).then((r) => r.json()).catch(() => ({}));
-  if (!sent.prompt_id) { socket.close(); throw new Error("ComfyUI refused it: " + JSON.stringify(sent.node_errors || sent.error || sent).slice(0, 200)); }
+  if (!sent.prompt_id) {
+    socket.close();
+    console.warn("ComfyUI refused the picture", sent.node_errors || sent.error || sent);
+    throw new Error("ComfyUI could not start it, its log says why");
+  }
   socket.onmessage = (event) => {
     try {
       const message = JSON.parse(event.data);
@@ -293,6 +297,10 @@ export async function picture(prompt, modelId, refs, w, h, t, say = () => {}, se
   let sampled = false;
   say("Starting " + title);
   const workflow = await workflows.load(family.ids[shown.length ? 1 : 0]);
+  if ((await workflows.missingModels(workflow.template)).length) {
+    throw new Error(family === workflows.IMAGE.h3 ? "The picture model is not on this computer yet."
+      : "The files for " + family.title + " are not on this computer yet.");
+  }
   const names = await Promise.all(shown.map((member, i) => uploadRef(member.url || t.assetUrl(member), i)));   // url: a pasted picture
   const drawn = Number.isInteger(seed) ? seed : Math.floor(Math.random() * 2 ** 31);
   const megapixels = Math.round((w * h) / 1e5) / 10;
@@ -555,7 +563,6 @@ export async function viewPictures(clip, quality, t) {
   const what = needStart && needEnd ? "start and end pictures" : needEnd ? "end picture" : "first frame";
   // Plain words (2026-12-11): the model's name in this line was cut off mid-sentence in the editor and meant nothing to
   // most people; the picture's generation record still names it.
-  t.toast("Drawing the " + what + " of " + clip.name + " from its references first...");
   // Each still is looked at before it is used (cf-check.js): with a problem it is drawn once more, told what to avoid.
   const look = (system, user, pictures) => t.writer.ask(t.writer.settings(), system, user, pictures);
   const blind = () => Boolean(t.writer.lastSeen?.().blind);
@@ -577,6 +584,10 @@ export async function viewPictures(clip, quality, t) {
     if (!again.ok) left.push(...again.problems);
   };
   try {
+    // Without the picture model the shot renders from its words and references; the app offers Install where it can.
+    const stills = await workflows.load(workflows.IMAGE.h3.ids[0]).catch(() => null);
+    if (stills && (await workflows.missingModels(stills.template)).length) return false;
+    t.toast("Drawing the " + what + " of " + clip.name + " from its references first...");
     const started = Date.now();
     let live = t.clipOf(clip.id) || clip;
     if (needStart) {

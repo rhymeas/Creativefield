@@ -35,8 +35,9 @@ export async function checkArtifacts(tag: string, folder: string, platform: stri
   const files = desktopFiles(tag);
   const installers = windows ? [files.windows] : [files.macUpdate, files.mac];
   const portable = windows ? files.windowsPortable : files.macPortable;
-  const channel = tag.split("-")[1]?.split(".")[0] ?? "latest";
-  const yaml = channel + (windows ? ".yml" : "-mac.yml");
+  // For GitHub releases electron-builder names the update file "latest" for every version, test versions too;
+  // the app looks for beta.yml first and then takes latest.yml (electron-updater, GitHubProvider).
+  const yaml = windows ? "latest.yml" : "latest-mac.yml";
   const metadata = parse(readFileSync(join(folder, yaml), "utf8"));
   assert.equal(metadata.version, tag.slice(1), "Wrong update version");
   assert.equal(metadata.path, installers[0], "Wrong update path");
