@@ -123,7 +123,7 @@ export function WorkbenchStage({view,onView,children,overlay,label,onBackgroundP
   },[]);
   useEffect(()=>{
     const setHand=(on:boolean)=>{ref.current?.classList.toggle("ds-wb--hand",on);};
-    const down=(event:KeyboardEvent)=>{if(event.code==="Space"&&!typing(event.target)){event.preventDefault();setHand(true);}};
+    const down=(event:KeyboardEvent)=>{if(event.code==="Space"&&!typing(event.target)&&!ref.current?.closest("[hidden]")){event.preventDefault();setHand(true);}};
     const up=(event:KeyboardEvent)=>{if(event.code==="Space")setHand(false);};
     const blur=()=>setHand(false);
     window.addEventListener("keydown",down);window.addEventListener("keyup",up);window.addEventListener("blur",blur);

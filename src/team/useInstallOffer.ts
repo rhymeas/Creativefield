@@ -7,7 +7,7 @@ import {WAITING_WORDS, waitingEntry, waitingLine} from "./install-words";
 import type {InstallJob} from "./install-job";
 import {downloadLine} from "./InstallProgress";
 
-export type InstallPlanView = {bytes: number; files: number; manual: string[]; terms?: ModelTerms[];
+export type InstallPlanView = {bytes: number; files: number; manual: string[]; terms?: ModelTerms[]; /** Where the files would go. */ drive?: string | null;
   /** The part of bytes and files a running or queued download brings anyway. */
   coming?: {files: number; bytes: number; now: boolean}};
 
@@ -53,5 +53,5 @@ export function useInstallOffer({call, workspaceId, workerId, capabilityId, need
   const plan = needsFiles && found?.key === key ? found.plan : undefined;
   const shown = installOffer(plan, job, capabilityId, workerId);
   waiting.current = !!shown.line;
-  return {terms: plan?.terms, ...shown};
+  return {terms: plan?.terms, ...(plan?.drive ? {drive: plan.drive} : {}), ...shown};
 }

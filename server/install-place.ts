@@ -1,8 +1,10 @@
 /* Where a tool's files go for a ComfyUI that is already set up: into the folders that ComfyUI reads. When it reads
    models from several drives, the person may pick one of them; files never go where ComfyUI would not find them. */
-import {createWriteStream, existsSync} from "node:fs";
+import {createWriteStream, existsSync, realpathSync} from "node:fs";
 import path from "node:path";
 import {driveOf, scanHardware, type Drive} from "./engine/hardware";
+import {runtimeOf} from "./engine/install";
+import {enginePlace, engineRoot, extraModelRoot, modelRoot} from "./paths";
 import {FOLDER_FALLBACK, type InstallItem} from "./model-install";
 
 type Folders = {first: (key: string) => string | undefined; all: (key: string) => string[]};
@@ -15,6 +17,35 @@ const foldersFor = (folders: Folders, location: string) => {
 const sameDrive = (folder: string, drive: string) => path.resolve(folder).toLowerCase().startsWith(drive.toLowerCase());
 const rootOf = (folder: string) => path.parse(path.resolve(folder)).root;
 const driveName = (drive: string) => drive.replace(/[\\/]+$/, "") || drive;
+
+/** The folder as the disk knows it: links and junctions followed, also above a part that is not there yet. */
+function realFolder(folder: string): string {
+  const full = path.resolve(folder);
+  try { return realpathSync.native(full); }
+  catch { const above = path.dirname(full); return above === full ? full : path.join(realFolder(above), path.basename(full)); }
+}
+const plain = (folder: string) => realFolder(folder).toLowerCase();
+
+/** Whether a folder was only lent to the app's engine ("use my models", paths.ts `reads`): read, never written or
+ *  deleted from. Our own models folders never count, also when the person's ComfyUI lists them too. */
+export function lentFolders(): (folder: string) => boolean {
+  const lent = new Set(Object.values(enginePlace().reads ?? {}).flat().map(plain));
+  const ours = [modelRoot(), extraModelRoot()].filter((root): root is string => !!root).map(plain);
+  return folder => {
+    if (!lent.size) return false;
+    const real = plain(folder);
+    return !ours.some(root => real === root || real.startsWith(root + path.sep)) && lent.has(real);
+  };
+}
+
+/** For CreativeField's own engine: the folder lists without the lent folders, so no download, copy or drive offer may
+ *  lead there. */
+export function ownFolders<T extends Folders & {base?: string}>(folders: T): T {
+  if (!folders.base || !runtimeOf(realFolder(engineRoot()), realFolder(folders.base))) return folders;
+  const lent = lentFolders();
+  const all = (key: string) => folders.all(key).filter(folder => !lent(folder));
+  return {...folders, all, first: (key: string) => all(key)[0]};
+}
 
 /** The same lists without the folders whose drive is not there: ComfyUI goes on listing an unplugged drive. */
 export function onPresentDrives(folders: Folders): Folders {

@@ -117,7 +117,7 @@ export function CanvasBoard({workspace,project,call,canEdit,offline=false,boardI
   /* Material drop: carry a picture or a file onto a part of another picture (useMaterialDrop.tsx). */
   /* The board's zoom when a drop's result lands, so the result is decoded at the copy the board will draw. */
   const zoomRef=useRef(1);
-  const drop=useMaterialDrop({board,change,ready,workers,call,workspaceId:workspace.id,projectId:project.id,boardId,onError:say,
+  const drop=useMaterialDrop({board,change,ready,workers,call,workspaceId:workspace.id,projectId:project.id,boardId,onError:say,hidden:()=>inHiddenScreen(stage.current),
     shownSrc:(assetId,width)=>pictureSrc(assetUrl(workspace.id,assetId),width*zoomRef.current,window.devicePixelRatio||1)});
   activeDropRunsRef.current=useMemo(()=>new Set(drop.waiting.map(w=>w.runId).filter((id):id is string=>!!id)),[drop.waiting]);
   /* Material part maps are primed strictly on user intent (selecting a picture, hovering the shelf, dragging a picture or file), never automatically on reload so initial pan/zoom stay free of /part-grid and full-res original fetches. */

@@ -10,6 +10,9 @@ import {isMaskedEdit} from "./masked-state";
 import {resolveOpenJutsu} from "./openjutsu-navigation";
 import {LANDING_HASH,rootViewFromHash,routeState,sectionFromHash,type RouteState} from "./route-state";
 import {changeChoiceFromHash,startTasks} from "./start-tasks";
+import {transformCandidates} from "./transform-video-state";
+import {unrunnableTools} from "./unrunnable-tools";
+import type {Worker} from "./api";
 import {tasksWithoutConnection} from "./start-without-connection";
 import {imageTo3DWorkflows,NATIVE_THREE_D_TOOLS,threeDTool,type ThreeDTool} from "./three-d/tools";
 import {videoModeFromHash} from "./video-edit/state";
@@ -95,6 +98,8 @@ export type NavigationInput={
   catalogue:CapabilityManifestV2[]|null;
   ready:ReadonlySet<string>;
   localReady?:ReadonlySet<string>;
+  /** This computer's ComfyUIs: a tool they cannot run and the app cannot complete is left out (unrunnable-tools.ts). */
+  localWorkers?:readonly Worker[];
   routerFeatures?:ReadonlySet<CloudFeature>;
   /** editArea: the Wan mask+edit fallback is ready. changeSwap: the H3 object swap is ready, so Edit Area folds into Change › Object swap. */
   requirements:{trim:Readiness;audio:Readiness;editArea:boolean;changeSwap?:boolean};
@@ -266,7 +271,15 @@ function runTargetOption(value:RunTarget,input:NavigationInput){
 
 function modelAvailability(input:NavigationInput){
   const catalogue=input.catalogue??[];
-  const implemented=catalogue.filter(manifest=>manifest.coverage.local==="implemented");
+  const unrunnable=input.audience==="local"?unrunnableTools(catalogue,input.localWorkers??[]):new Set<string>();
+  const offered=catalogue.filter(manifest=>!unrunnable.has(manifest.id));
+  const implemented=offered.filter(manifest=>manifest.coverage.local==="implemented");
+  /* Which parts of Change are gone as a whole: each had a workflow and none of them can run or be completed here. */
+  const all=catalogue.filter(manifest=>manifest.coverage.local==="implemented");
+  const none=(list:CapabilityManifestV2[])=>list.length>0&&list.every(manifest=>unrunnable.has(manifest.id));
+  const gone={person:none(roleCandidates("change","replace-person",all)),
+    swap:none(all.filter(manifest=>isMaskedEdit(manifest)||taskPacks("video.swap-thing").includes(manifest.id))),
+    restyle:none(transformCandidates(all).restyle)};
   const ready=catalogue.filter(manifest=>input.ready.has(manifest.id));
   const image=implemented.filter(selectableImage);
   const localReady=input.localReady??input.ready;
@@ -274,7 +287,7 @@ function modelAvailability(input:NavigationInput){
   const defaultEffects=implemented.find(manifest=>isEffectClips(manifest.id)&&!isSupersededLocalVideoWorkflow(manifest.id));
   const imageStudios={remix:implemented.filter(remixImageModel),marketing:implemented.filter(adImageModel)};
   const motionChoices=implemented.filter(isMotionTransfer);
-  return {catalogue,implemented,ready,image,previs,defaultEffects,imageStudios,motionChoices,threeDImages:imageTo3DWorkflows(catalogue),
+  return {catalogue,offered,gone,implemented,ready,image,previs,defaultEffects,imageStudios,motionChoices,threeDImages:imageTo3DWorkflows(catalogue),
     effects:!!defaultEffects&&input.ready.has(defaultEffects.id)};
 }
 type Models=ReturnType<typeof modelAvailability>;
@@ -321,13 +334,15 @@ function resolveMenu(input:NavigationInput,models:Models,router:RouterAvailabili
   const enhance=videoWorkflows.find(manifest=>manifest.category==="enhance");
   /* One Enhance entry stands for every finishing pack; those packs leave the menu list (their links still open). */
   const finishing=!hosted&&models.ready.some(manifest=>!!finishRoleOf(manifest));
+  /* With Comfy Router picked in Run on, OpenJutsu still runs there. */
+  const openJutsuGone=models.gone.person&&input.runTarget!=="router";
   const video=[
-    ...(!hosted||router("openjutsu")?[videoEntry("openjutsu","OpenJutsu","Recast the characters of a clip from reference pictures","#openjutsu")]:[]),
+    ...(!openJutsuGone&&(!hosted||router("openjutsu"))?[videoEntry("openjutsu","OpenJutsu","Recast the characters of a clip from reference pictures","#openjutsu")]:[]),
     videoEntry("create","Create Video","Generate video from text or images","#video/create"),
     ...(input.requirements.trim==="ready"?[videoEntry("trim","Edit video","Cut a clip to the exact frame","#video/trim")]:[]),
     ...(hosted&&router("talk")?[videoEntry("talk","Make it talk","Lip sync a video to a voice","#audio")]:[]),
     ...(!hosted||router("video-create")?[videoEntry("storyboard","Storyboard","Plan shots and assemble them into one video","#video/storyboard")]:[]),
-    videoEntry("transform","Change a video","Swap a thing or a person, transfer motion or restyle a video","#video/transform"),
+    videoEntry("transform","Change a video",models.gone.swap&&models.gone.person?"Transfer motion from one video to another":"Swap a thing or a person, transfer motion or restyle a video","#video/transform"),
     ...(finishing?[videoEntry("enhance","Enhance video","Sharper, bigger or smoother, in one run","#video/enhance")]
       :enhance?[videoEntry("enhance","Video Upscale","Enhance video quality",nativeWorkflowHash(enhance))]:[]),
   ];
@@ -353,9 +368,9 @@ function resolveMenu(input:NavigationInput,models:Models,router:RouterAvailabili
   }:{
     block:hasSurface("video-effect"),h3effects:input.ready.has(FLASH_EFFECT_CLIPS_ID),
     audio:models.implemented.some(manifest=>manifest.category==="audio"||/chatterbox|lip-?sync|speech/.test(manifest.id)),
-    replace:models.implemented.some(manifest=>manifest.id==="scail2-character-replace")||roleCandidates("change","replace-person",models.implemented).length>0,
+    replace:!models.gone.person&&models.implemented.some(manifest=>manifest.id==="scail2-character-replace")||roleCandidates("change","replace-person",models.implemented).length>0,
     motion:models.motionChoices.length>0,edit:models.implemented.some(isMaskedEdit)||!!routeTask("video.swap-thing",models.implemented),
-    restyle:hasSurface("video-effect"),video:canMakeVideo,film:canMakeVideo,image:models.image.length>0,vfx:finishing||!!upscale,
+    restyle:!models.gone.restyle&&hasSurface("video-effect"),video:canMakeVideo,film:canMakeVideo,image:models.image.length>0,vfx:finishing||!!upscale,
     remiximage:models.imageStudios.remix.some(manifest=>localReady.has(manifest.id)),
     adimage:models.imageStudios.marketing.some(manifest=>localReady.has(manifest.id)),
   }).filter(task=>(!hosted&&input.filmStudioInstalled)||task.href!=="#block/film")
@@ -427,16 +442,16 @@ function nodeEntry(hash:string):NodeEntry|undefined{
 /** Resolves workspace navigation from an immutable snapshot. Components own drafts and events. */
 export function resolveScreen(input:NavigationInput){
   const requestedHash=input.hash;
+  const hosted=input.audience!=="local";
+  const router:RouterAvailability=feature=>input.routerFeatures?.has(feature)??routerModelsFor(feature).length>0;
+  const models=modelAvailability(input),menu=resolveMenu(input,models,router);
   // Edit Area and Change › Object swap are one job; with the H3 swap ready, every Edit Area address opens the card.
-  const editFolded=!!input.requirements.changeSwap&&input.audience==="local"&&input.runTarget==="local";
+  const editFolded=!!input.requirements.changeSwap&&!models.gone.swap&&input.audience==="local"&&input.runTarget==="local";
   const redirect=editFolded&&(requestedHash==="#video/transform/edit"||/^#video\/edit(\/|$)/.test(requestedHash))?"#video/transform/swap":
     requestedHash==="#video/transform/edit"?"#video/edit":undefined;
   const hash=redirect??requestedHash;
   const root=rootViewFromHash(hash),section=sectionFromHash(hash);
   const [,part,detail,assetId]=hash.replace(/^#/,"").split("/");
-  const hosted=input.audience!=="local";
-  const router:RouterAvailability=feature=>input.routerFeatures?.has(feature)??routerModelsFor(feature).length>0;
-  const models=modelAvailability(input),menu=resolveMenu(input,models,router);
   const catalogueAddress=section==="catalogue";
   const previousHash=input.models?.returnHash;
   const returnHash=previousHash&&sectionFromHash(previousHash)!=="catalogue"?previousHash:"#make";
@@ -448,7 +463,7 @@ export function resolveScreen(input:NavigationInput){
     `#${section==="openjutsu"?"video":section==="imageedit"?"image":section}`;
   const catalogueManifests=overlay.open?models.catalogue.filter(manifest=>
     !manifest.mediaContract?.additionalMaskInputs?.length&&(hosted||!isSupersededLocalVideoWorkflow(manifest.id))):[];
-  const openJutsu=section==="openjutsu"?resolveOpenJutsu({hash,catalogue:models.catalogue,
+  const openJutsu=section==="openjutsu"?resolveOpenJutsu({hash,catalogue:models.offered,
     localReady:input.localReady??input.ready,
     ready:models.ready,hosted,experiment:input.openJutsuExperiment}):undefined;
   const modeFromHash=videoModeFromHash(hash);
@@ -483,7 +498,7 @@ export function resolveScreen(input:NavigationInput){
   /* Change › Replace character: the person tool, on this computer only (guests keep the Router screen). A link
      `#video/transform/person/<id>` pins one workflow, as `#openjutsu/<id>` does; `#video/replace` opens it too. */
   const personPin=transform&&change==="person"?hash.replace(/^#/,"").split("/")[3]:undefined;
-  const personScreen=transform&&!hosted?resolveOpenJutsu({hash:personPin?`#openjutsu/${personPin}`:"#openjutsu",catalogue:models.catalogue,
+  const personScreen=transform&&!hosted?resolveOpenJutsu({hash:personPin?`#openjutsu/${personPin}`:"#openjutsu",catalogue:models.offered,
     localReady:input.localReady??input.ready,ready:models.ready,hosted,experiment:input.openJutsuExperiment}).screen:undefined;
   const person=personScreen?.kind==="composer"?personScreen:undefined;
   const reframe=transform&&!hosted?models.catalogue.find(manifest=>manifest.id===VIDEO_REFRAME_ID&&localReady.has(manifest.id)):undefined;
@@ -554,7 +569,7 @@ export function resolveScreen(input:NavigationInput){
       videoModeTab("create"),
       ...(input.requirements.editArea?[videoModeTab("edit")]:[]),
       videoModeTab("transform"),
-      ...(!hosted||router("openjutsu")?[videoTab("openjutsu","#openjutsu")]:[]),
+      ...(!(models.gone.person&&input.runTarget!=="router")&&(!hosted||router("openjutsu"))?[videoTab("openjutsu","#openjutsu")]:[]),
       ...(makeRealEntry?[videoTab("makereal",makeRealEntry.hash)]:[]),
       ...(models.effects||hosted&&router("effects")?[videoModeTab("effects")]:[]),
       ...(input.requirements.trim==="ready"?[videoModeTab("trim")]:[]),
@@ -600,6 +615,9 @@ export function resolveScreen(input:NavigationInput){
       if(!catalogueReady(input))return {kind:"checking"};
       return missing("Block cannot make a clip yet",input.developerMode?"Check the local previs and depth workflows in Models.":"Something for it is still missing on this computer. Models shows what.","#catalogue","Open Models");
     }
+    /* A tool this computer cannot complete, opened by its address: why, and what works instead. */
+    const cannot=(tool:string)=>missing(`${tool} cannot run on this computer`,"It needs add-ons that CreativeField cannot install, so make a new clip in Create Video instead.","#video/create","Create Video");
+    if(openJutsu&&models.gone.person&&input.runTarget!=="router"&&part!=="cloud")return cannot("OpenJutsu");
     if(openJutsu)return {kind:"openjutsu",selection:openJutsu.screen};
     if(studio&&hosted)return missing(studio==="remix"?"Remix Studio runs on this computer":"Ad Studio runs on this computer","Open the local app to use its image editing workflows.");
     if(layers||hosted&&remoteEditAssetId)return {kind:"fotofield",assetId:editAssetId,...editEntry};
@@ -675,6 +693,9 @@ export function resolveScreen(input:NavigationInput){
         // With the one Swap tool, a person or a new look is a swap too: old links open it.
         const unifiedSwap=oneSwapTool(hosted,models);
         if(unifiedSwap&&(wantsPerson||change==="restyle"||change==="swap"))return {kind:"transform",choice:"swap",reframe,unifiedSwap:true};
+        if(change==="swap"&&models.gone.swap)return cannot("Swap a thing");
+        if(wantsPerson&&models.gone.person)return cannot("Replace character");
+        if(change==="restyle"&&models.gone.restyle)return cannot("New look");
         return {kind:"transform",choice:wantsPerson&&person?"person":change&&change!=="person"?change:"motion",reframe,person,unifiedSwap};
       }
       const workflow=createVideo?createWorkflow:selectedVideo;
@@ -697,6 +718,8 @@ export function resolveScreen(input:NavigationInput){
   const brandHref=input.desktopApp?"#make":LANDING_HASH;
   return {requestedHash,redirect,brandHref,section,layout,places,activePlace,connection,screen:resolvedScreen,tabs:tabs(),menu,topBarHref,runTargets,runPicker,overlay,catalogueManifests,makeRealEntry,imageWorkflow,videoTabs,projectTabs,finishPacks,
     imageTabs:section==="image"&&imageWorkspace?.active?{...imageWorkspace,active:imageWorkspace.active}:null,
+    /** The workflows a screen may offer: without those this computer cannot complete. */
+    manifests:models.offered,
      access:input.access??"ready",
     /** Node names, file names and checksums in the workflow list: Developer Mode only. */
     plainCatalogue:input.developerMode!==true};

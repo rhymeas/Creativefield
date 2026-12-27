@@ -7,7 +7,8 @@
    (Try again resumes its .part file); the test picture is an ordinary run, covered by server/run-watch.ts; a restart
    ends a download, set-up or removal as "failed" and keeps watching a test run.
    Only the local single-user app, from this computer, for a ComfyUI on this computer (same guard as install). */
-import {createReadStream} from "node:fs";
+import {lentFolders, ownFolders} from "./install-place";
+import {createReadStream, existsSync} from "node:fs";
 import {stat, unlink} from "node:fs/promises";
 import path from "node:path";
 import type {FastifyInstance, FastifyRequest} from "fastify";
@@ -75,13 +76,21 @@ export async function modelTrialRoutes(app: FastifyInstance, pool: Pool, config:
 
   /* ---- the job: download -> set up -> test ---- */
   async function downloadFiles(record: TrialRecord, folders: Folders & {first: (key: string) => string | undefined}, signal: AbortSignal) {
+    const lent = lentFolders();
     for (const file of record.files) {
-      const found = existingFile(folders, file);
-      if (found) { file.path = found; file.bytes = (await stat(found)).size; file.done = file.bytes; continue; }
-      const folder = folderList(folders, file.directory)[0];
+      /* Still ours only where our download finished; a .part beside it says the file there was put by someone else. */
+      const begun = file.ours && file.path && !lent(path.dirname(file.path)) ? file.path : undefined;
+      const kept = begun && file.written && existsSync(begun) && !existsSync(`${begun}.part`) ? begun : undefined;
+      const found = kept ?? existingFile(folders, file);
+      if (found) {
+        if (!kept) { file.ours = file.written = false; if (begun) await unlink(`${begun}.part`).catch(() => undefined); }
+        file.path = found; file.bytes = (await stat(found)).size; file.done = file.bytes; continue;
+      }
+      const folder = folderList(ownFolders(folders), file.directory)[0];
       if (!folder) throw new Error(`ComfyUI has no ${file.directory} folder for ${file.name}.`);
       file.path = path.join(folder, file.name);
       file.ours = true;
+      file.written = false;
       if (!file.bytes) file.bytes = await remoteSize(file.url, signal);
     }
     record.bytes = record.files.reduce((sum, file) => sum + file.bytes, 0);
@@ -93,7 +102,8 @@ export async function modelTrialRoutes(app: FastifyInstance, pool: Pool, config:
       record.file = file.name;
       const item: InstallItem = {kind: "model", name: file.name, bytes: file.bytes, done: 0, state: "working", url: file.url};
       const progress = setInterval(() => { file.done = item.done; record.done = record.files.reduce((sum, entry) => sum + entry.done, 0); }, 500);
-      try { await download(item, file.path!, signal); }
+      const there = existsSync(file.path!);
+      try { await download(item, file.path!, signal); file.written ||= !there; }
       finally { clearInterval(progress); file.done = item.done; record.done = record.files.reduce((sum, entry) => sum + entry.done, 0); }
       store.put(record);
     }
@@ -209,9 +219,11 @@ export async function modelTrialRoutes(app: FastifyInstance, pool: Pool, config:
         await new Promise(resolve => setTimeout(resolve, 3000));
       }
       if (record.packId) await pool.query("DELETE FROM user_workflows WHERE workspace_id=$1 AND slug=$2", [record.workspaceId, record.packId]);
-      const ours = record.files.filter(file => file.ours && file.path && path.basename(file.path) === file.name);
+      /* A record written by an older version may call a lent file its own: nothing in a lent folder is deleted. */
+      const lent = lentFolders();
+      const ours = record.files.filter(file => file.ours && file.path && path.basename(file.path) === file.name && !lent(path.dirname(file.path)));
       const remove = removableFiles(ours, await otherModelUses(pool, catalogue, record, store));
-      for (const file of remove) for (const target of [file.path!, `${file.path}.part`]) await unlink(target).catch(error => { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; });
+      for (const file of remove) for (const target of [...(file.written ? [file.path!] : []), `${file.path}.part`]) await unlink(target).catch(error => { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; });
       store.step(record, "removed");
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
@@ -256,7 +268,7 @@ export async function modelTrialRoutes(app: FastifyInstance, pool: Pool, config:
     /* Try again keeps what the earlier attempt knew about its files (which ones it downloaded itself). */
     const files: TrialFile[] = templateModels(ui).models.map(model => {
       const known = previous?.files.find(file => file.name === model.name && file.directory === model.directory);
-      return {...model, bytes: known?.bytes ?? 0, done: 0, ...(known?.ours ? {ours: true, path: known.path} : {})};
+      return {...model, bytes: known?.bytes ?? 0, done: 0, ...(known?.ours ? {ours: true, path: known.path, written: known.written} : {})};
     });
     const record: TrialRecord = {name: body.name, title: entry.title ?? body.name, workerId: worker.id, workspaceId, state: "downloading", bytes: candidate.bytes, done: 0, files, updatedAt: ""};
     try { store.start(record); } catch (error) { if (error instanceof TrialTransitionError) throw new HttpError(409, error.message); throw error; }

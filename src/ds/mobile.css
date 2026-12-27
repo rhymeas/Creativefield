@@ -323,7 +323,6 @@
   :root .ds-shottimeline__open,
   :root .ds-kstrip__remove,
   :root .ds-kstrip__mention,
-  :root .ds-library-nav__manage,
   :root .ds-library-card-actions,
   :root .ds-item__rename,
   :root .ds-mosaic__filter,
@@ -333,7 +332,7 @@
   :root .ds-wb-frame__corner,
   :root .ds-wb-block__box .ds-prompt__head { opacity: 1; visibility: visible; pointer-events: auto; }
   /* Canvas keeps its look: the + over the trays comes only once something on the board was tapped. */
-  body:has(.ds-wb-frame[data-selected]) .ds-mtray-shelf__add,
+  body:has(.ds-wb-frame[data-selected]:not([hidden] *)) .ds-mtray-shelf__add,
   :root .ds-mtray-shelf:is(:hover, :focus-within) > .ds-mtray-shelf__add { opacity: 1; visibility: visible; pointer-events: auto; transform: none; }
   :root .ds-resulttile__developbar { opacity: 1; transform: none; }
   :root .ds-resulttile:has(.ds-resulttile__developbar) .ds-resulttile__developtext { transform: translateY(calc(-1 * var(--space-5))); }

@@ -196,7 +196,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
       trim:videoEditRequirements?(trimReady?"ready":"unavailable"):"checking",
       editArea:false,changeSwap:!!objectSwapLocal,
     },
-    openJutsuExperiment:replaceRoute?.manifest.id,filmStudioInstalled,workspaceMode,developerMode,desktopApp:platform.kind==="desktop",
+    openJutsuExperiment:replaceRoute?.manifest.id,filmStudioInstalled,workspaceMode,developerMode,desktopApp:platform.kind==="desktop",localWorkers,
     models:{open:modelsRequested,returnHash:modelsReturnHash.current},
     selection:{videoMode,workflowId:capabilityId,imageTab:routerImageTab},
   };
@@ -870,7 +870,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
       {...screenAccess} project={project} requirements={videoEditRequirements} onChanged={refresh}
       userId={user.id} extensionWorkerId={trimExtension?.workerId}
       maxGenerationFrames={trimExtension?.manifest.controls.find(control=>control.id==="generation_frames")?.max??13}/>,"fill")),
-    transform:inProject(project=>transform&&page(<TransformVideo manifests={catalogue} statuses={statuses} user={user} workspace={workspace} project={project}
+    transform:inProject(project=>transform&&page(<TransformVideo manifests={navigation.manifests} statuses={statuses} user={user} workspace={workspace} project={project}
       workers={transform.choice==="reframe"?localWorkers:runWorkers} call={call} canQueue={canCreate} authorized={authorized}
       onCapability={setCapabilityId} onQueued={refresh} onModels={openModels} choice={transform.choice} reframe={transform.reframe} unifiedSwap={transform.unifiedSwap}
       replace={transform.person?top=>renderOpenJutsu(project,transform.person!,top):undefined}

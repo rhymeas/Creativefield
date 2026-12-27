@@ -7,7 +7,7 @@ import type {CapabilityBundle, WorkerInventory} from "../../src/capabilities/typ
 import {HttpError, member} from "../auth";
 import {savedInstall} from "../comfy-install";
 import type {ServerConfig} from "../config";
-import {installPlace, type InstallPlace} from "../install-place";
+import {installPlace, ownFolders, type InstallPlace} from "../install-place";
 import {engineRoot} from "../paths";
 import {runtimeOf} from "./install";
 import {comfyFolders, installPlan, onThisComputer, type InstallItem} from "../model-install";
@@ -66,7 +66,7 @@ export async function toolOfferRoutes(app: FastifyInstance, pool: Pool, config: 
     const needs = (id: string) => { const bundle = catalogue.find(found => found.manifest.id === id), plan = bundle && installPlan(bundle, inventory); return plan && !plan.manual.length ? plan.items : undefined; };
     const items = planQueue(tier, catalog.packs.filter(pack => pack.starter).map(pack => pack.id), catalog, needs).items as InstallItem[];
     const folders = await comfyFolders(worker.origin).catch(() => undefined);
-    const place = folders ? await installPlace(folders, items, async () => hardware.drives) : {drive: null, drives: []};
+    const place = folders ? await installPlace(ownFolders(folders), items, async () => hardware.drives) : {drive: null, drives: []};
     const own = !!folders?.base && !runtimeOf(engineRoot(), folders.base);
     const view = toolOffers({tier, gpus: hardware.gpus, catalog, bundles: catalogue, inventory, place, own});
     const beside = own && !engineInstall() && torchTarget(hardware.platform, hardware.arch, hardware.gpus) ? ownEngineDrive(view.offers, view.drives, hardware.drives) : undefined;

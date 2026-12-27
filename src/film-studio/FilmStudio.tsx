@@ -24,6 +24,7 @@ import {initialShotStatuses, nextShotStatus, type ShotStatus} from "./shot-statu
 import type {AnalysisCacheState, ShotGeometry, ShotSkip} from "./analysis-contract";
 import type {LabelMode, ViewMode} from "./stage/StageViewport";
 import "./film-studio.css";
+import {inHiddenScreen} from "../team/kept-screens";
 
 export type FilmStudioProps = {
   workspace?: Workspace;
@@ -152,10 +153,11 @@ export function LegacyFilmStudio(props: FilmStudioProps) {
   };
 
   // Keyboard shortcuts of the reference studio: Space play/pause, arrows seek, Home/End, L cycles labels.
+  const shell = useRef<HTMLDivElement>(null);
   const keyboard = useRef<(event: KeyboardEvent) => void>(() => undefined);
   keyboard.current = (event: KeyboardEvent) => {
     const target = event.target as HTMLElement | null;
-    if (editorOpen) return;
+    if (editorOpen || inHiddenScreen(shell.current)) return; // a kept Film Studio behind another screen ignores keys
     if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
     if (event.key === " ") {
       event.preventDefault();
@@ -240,7 +242,7 @@ export function LegacyFilmStudio(props: FilmStudioProps) {
 
   return (
     <Page workspace>
-      <div className="fs-shell">
+      <div className="fs-shell" ref={shell}>
         <Toolbar
           className="fs-modebar"
           end={

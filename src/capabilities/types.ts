@@ -153,7 +153,9 @@ export type Control = {
 };
 export type Requirement = { id: string; kind: "node" | "model" | "credential" | "software"; name: string; location?: string; version?: string; source?: string; sourceRevision?: string; bytes?: number; instructions: string;
   /** A speed-up the tool works without: installed with it where a source for this computer exists, never counted as missing. */
-  optional?: boolean };
+  optional?: boolean;
+  /** Set by the server on a node the app has no way to install: no own pack brings it and no download is listed. */
+  byHand?: boolean };
 export type RouteDefinition = {
   id: string; execution: ExecutionRoute; provider: string; upstreamProviders: string[];
   implementation: Implementation; workflowId?: string; endpointOrigin?: string;

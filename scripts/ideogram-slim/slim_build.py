@@ -53,10 +53,36 @@ def complete(path: str) -> bool:
         return False
 
 
+def lent_folders(argv: list[str]) -> list[str]:
+    """The model folders the person only lent to CreativeField ("use my models"): the `found` section of the engine's
+    extra-model-paths file (server/engine/extra-models.ts). Nothing is written or deleted inside them."""
+    folders: list[str] = []
+    for flag, value in zip(argv, argv[1:]):
+        if flag != "--extra-model-paths-config":
+            continue
+        try:
+            import yaml  # ComfyUI has it
+            with open(value, encoding="utf-8") as fh:
+                found = (yaml.safe_load(fh) or {}).get("found") or {}
+            folders += [line for lines in found.values() for line in str(lines).split("\n") if line.strip()]
+        except (ImportError, OSError, ValueError, AttributeError) as error:
+            logging.warning("[CreativeField] Slim: could not read %s (%s)", value, error)
+    return folders
+
+
+def lent(path: str, argv: list[str] | None = None) -> bool:
+    """Whether the file sits in a lent folder: read only."""
+    def plain(value: str) -> str:
+        return os.path.normcase(os.path.realpath(value))
+
+    real = plain(path)
+    return any(real.startswith(plain(folder).rstrip(os.sep) + os.sep) for folder in lent_folders(sys.argv if argv is None else argv))
+
+
 def drop_source(src: str, dest: str) -> None:
     """Delete the source Install downloaded only for this copy. A file still open (Windows) is tried again on the next use."""
     marker = src + MARKER
-    if not os.path.isfile(marker) or not complete(dest):
+    if not os.path.isfile(marker) or not complete(dest) or lent(src):
         return
     try:
         if os.path.isfile(src):
@@ -113,6 +139,8 @@ def slim_copy(src: str, suffix: str, plan: str, free_memory=None) -> str:
     """The smaller copy beside an int8 file, built once (and again when the int8 file is newer); the int8 file itself
     when no copy can be made here."""
     dest = os.path.join(os.path.dirname(src), os.path.splitext(os.path.basename(src))[0] + suffix)
+    if lent(src):  # read only: a copy that is there is used, none is made and nothing is deleted
+        return dest if fresh(src, dest) else src
     if fresh(src, dest):
         drop_source(src, dest)
         return dest

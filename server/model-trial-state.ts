@@ -23,7 +23,8 @@ export type TrialEvent = "try" | "downloaded" | "ready" | "passed" | "fail" | "s
 
 /** One model file of the template, with what the trial knows about it. `ours` marks a file this trial downloaded itself
  *  (it did not exist before), the only kind Remove may delete. */
-export type TrialFile = {name: string; directory: string; url: string; bytes: number; done: number; path?: string; ours?: boolean};
+export type TrialFile = {name: string; directory: string; url: string; bytes: number; done: number; path?: string; ours?: boolean;
+  /** Set once our own download made the file: only such a file is ever deleted. */ written?: boolean};
 
 /** What the API returns (contract shared with the UI). */
 export type Trial = {name: string; title: string; workerId: string; state: TrialState; bytes: number; done: number;

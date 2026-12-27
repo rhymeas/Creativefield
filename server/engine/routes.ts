@@ -23,7 +23,7 @@ import {syncFilmStudio} from "./film-studio-pack";
 import {rememberedPackFolders, syncOwnPacks, type SyncTarget} from "./own-packs";
 import {updateOffer} from "./pointer";
 import {canGoBack, engineRestartNeeded, rollbackEngine, rollbackRunning, rollbackState, switchAfterUpdate} from "./rollback";
-import {buildSetupTimeline, chooseStarterPacks, chosenStarterPacks, continueFirstSetup, firstSetup, setupPercent, setupSecondsLeft, type SetupStep, type SetupTimelineView} from "./first-setup";
+import {buildSetupTimeline, chooseStarterPacks, chosenStarterPacks, continueFirstSetup, firstSetup, setupPercent, setupSecondsLeft, writtenShare, type SetupStep, type SetupTimelineView} from "./first-setup";
 import {chooseDrive, hasModelFilesAsync, starterView} from "./starter-packs";
 import {toolOfferRoutes} from "./tool-routes";
 import type {CapabilityBundle} from "../../src/capabilities/types";
@@ -112,7 +112,16 @@ let running: AbortController | undefined;
 export function engineState(): EngineState {
   if (state && state.state !== "ready") return state;
   const install = engineInstall();
-  return install ? {state: "ready", engine: readPointer(enginePaths(engineRoot(), "").state).active!, runtime: path.dirname(install.home)} : state ?? {state: "idle"};
+  return install ? {state: "ready", engine: readPointer(enginePaths(engineRoot(), "").state).active!, runtime: path.dirname(install.home)} : state ?? unfinished() ?? {state: "idle"};
+}
+
+/** No engine and no step said yet, but a setup is under way: claimed and still looking at the drives (installing), or
+ *  kept in the queue with nothing taking it up (failed, so there is a Try again). Never "idle": the window would ask
+ *  again for a setup that is already running. */
+function unfinished(): EngineState | undefined {
+  if (running) return {state: "installing", step: "uv", detail: "Starting", engine: cachedEngineManifest().engine};
+  const queued = readQueue()?.engine;
+  return queued ? {state: "failed", step: "uv", reason: queued.reason ?? "Setting up was interrupted."} : undefined;
 }
 
 export async function engineView(config: Pick<ServerConfig, "localSingleUser">, catalogue: CapabilityBundle[] = []) {
@@ -153,20 +162,24 @@ export async function engineView(config: Pick<ServerConfig, "localSingleUser">, 
 /* The one bar: it never goes back within a run. */
 /* The setup goes on a spinning disk: said from the start, because it takes far longer there. */
 let slowDrive = false;
-let floor = 0, firstAt: number | undefined, tools = 0, phase = 0, phaseAt = 0;
+let floor = 0, firstAt: number | undefined, tools = 0, phase = 0, phaseAt = 0, stepFloor = 0, phaseOfFloor = 0;
 function measured(timeline: SetupTimelineView, setup: SetupStep | undefined): SetupTimelineView {
   if (!timeline.active) { if (!timeline.failed) { floor = 0; firstAt = undefined; tools = 0; phase = 0; } return timeline; }
   firstAt ??= timeline.startedAt ?? Date.now();
   let share = timeline.bytesTotal ? (timeline.bytesDone ?? 0) / timeline.bytesTotal : 0;
+  /* The longest step: the announced files arrive in a few large lumps, what it has written moves all the time. */
+  const written = writtenShare(timeline);
   if (setup?.step === "downloading") {
     tools = Math.max(tools, setup.left + 1);
     share = (tools - setup.left - 1 + (installStatus(installJob())?.progress ?? 0)) / tools;
   }
   const withTools = chosenStarterPacks().length > 0;
-  floor = Math.max(floor, setupPercent(timeline, share, withTools));
+  floor = Math.max(floor, setupPercent(timeline, written ?? share, withTools));
   if (timeline.phaseIndex !== phase) { phase = timeline.phaseIndex; phaseAt = Date.now(); }
   /* A step's own bar only once something of a known size has arrived: a bar stuck at zero says nothing. */
-  const known = setup?.step === "downloading" ? installStatus(installJob())?.progress : share > 0 ? share : undefined;
+  stepFloor = timeline.phaseIndex === phaseOfFloor ? Math.max(stepFloor, written ?? share) : written ?? share;
+  phaseOfFloor = timeline.phaseIndex;
+  const known = setup?.step === "downloading" ? installStatus(installJob())?.progress : stepFloor > 0 ? stepFloor : undefined;
   const secondsLeft = setupSecondsLeft(timeline, share, (Date.now() - phaseAt) / 1000, withTools);
   return {...timeline, ...(withTools ? {} : {steps: timeline.steps.filter(step => step.id !== "tools"), totalPhases: timeline.steps.length - 1}),
     percent: floor, startedAt: firstAt, stepStartedAt: phaseAt, ...(slowDrive ? {slowDrive} : {}), ...(secondsLeft === undefined ? {} : {secondsLeft}), ...(known === undefined ? {} : {stepPercent: Math.floor(100 * known)})};
@@ -340,13 +353,15 @@ export async function startEngineSetup(deps: Deps, workspaceId: string, choice: 
   if (rollbackRunning()) throw new HttpError(409, "The engine is being switched. Try again in a minute.");
   /* Claimed before the first await: a second press meets the 409 above. */
   const controller = running = new AbortController();
+  /* What an earlier try left behind is old; a failure's reason stays in the queue (unfinished). */
+  state = undefined;
   let started = false;
   try {
     /* An engine is installed: only the rest of the first setup runs again (start, connect, starter pictures),
        unless the person asked for the update the manifest offers ({update: true}; the old runtime stays as previous). */
     if (choice.packs) chooseStarterPacks(choice.packs);
     const update = choice.update === true && !!offeredUpdate();
-    if (engineInstall() && !update) { state = undefined; void continueFirstSetup({pool, catalogue, workspaceId, origin: await ownEngineOrigin(), install: engineInstall(), starts, log: () => undefined, onUpdate: emitEngineUpdate}); return engineState(); }
+    if (engineInstall() && !update) { void continueFirstSetup({pool, catalogue, workspaceId, origin: await ownEngineOrigin(), install: engineInstall(), starts, log: () => undefined, onUpdate: emitEngineUpdate}); return engineState(); }
     const hardware = await engineParts.hardware();
     const target = torchTarget(hardware.platform, hardware.arch, hardware.gpus);
     if (!target) throw new HttpError(409, "This computer has no graphics card the engine can use. CreativeField uses the cloud instead.");
@@ -367,7 +382,8 @@ export async function startEngineSetup(deps: Deps, workspaceId: string, choice: 
     requireDrives(canChoose, modelRoot(), extraModelRoot());
     const drive = choice.drive ?? earlier?.drive;
     const queue = {workerId: "", packs: choice.packs ?? chosenStarterPacks(), ...(drive ? {drive} : {}), starts, engine: {workspaceId}};
-    if (!updating) writeQueue(queue);
+    /* Stop pressed while the drives were looked at: nothing is left to take up at the next start. */
+    if (!updating && !controller.signal.aborted) writeQueue(queue);
     const manifest = cachedEngineManifest(), root = engineRoot();
     log(`== engine ${manifest.engine} for ${target}, ${new Date().toISOString()}`);
     let step: EngineStep = "uv";
@@ -410,6 +426,8 @@ export async function startEngineSetup(deps: Deps, workspaceId: string, choice: 
 
 /** Starts a setup may take before it waits for the person. */
 const MAX_SETUP_STARTS = 3;
+/** Presses on Stop that met a setup: a resume refused afterwards does not put the queue back. */
+let stops = 0;
 
 export async function resumeEngineSetup(deps: Deps): Promise<void> {
   const queue = readQueue();
@@ -420,9 +438,11 @@ export async function resumeEngineSetup(deps: Deps): Promise<void> {
     return;
   }
   writeQueue({...queue, starts: queue.starts + 1});
+  const stopsBefore = stops;
   try { await startEngineSetup(deps, queue.engine.workspaceId, {packs: queue.packs}, queue.starts + 1); }
   catch (error) {
     if (running) return; // a press came first and is setting up
+    if (stops !== stopsBefore) return emitEngineUpdate(); // Stop was pressed: it stays stopped
     /* Refused before it began (no room, no graphics card): said, with Try again, never a silent idle. */
     const reason = error instanceof HttpError ? error.message : "Setting up could not go on. Try again; if it happens again, restart the computer.";
     state = {state: "failed", step: "uv", reason};
@@ -509,7 +529,7 @@ export async function engineRoutes(app: FastifyInstance, pool: Pool, config: Ser
     await member(pool, request, workspaceId, "admin");
     local(request.ip);
     /* Stopped on purpose: the next app start does not take it up again. */
-    if (running) forgetQueue();
+    if (running) { forgetQueue(); stops++; }
     running?.abort();
     return {stopping: !!running};
   });

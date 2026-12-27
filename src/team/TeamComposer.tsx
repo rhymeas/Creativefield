@@ -13,6 +13,7 @@ import {useStartComfy} from "./canvas/start-comfy";
 import {useActionProblem,useLatest} from "./action-problem";
 import {FieldNote} from "../ds/field-note";
 import {useInstallOffer} from "./useInstallOffer";
+import {useSendingLabel} from "./send-wait";
 import {TeamMediaInput} from "./TeamMediaInput";
 import {pictureShapeControls} from "./picture-format";
 import {imageReaderName,promptStep} from "./prompt-steps";
@@ -117,7 +118,7 @@ export function TeamComposer({beforeSend,manifest:chosenManifest,catalogue,onCap
   /* The one person on this PC has Settings; a shared workspace calls it Team settings. */
   const settingsPlace=settingsLabel(audienceOf(user));
   const [draft,setDraft]=useState<Draft>(()=>{const d=readDraft(key,manifest);return initialInputs&&!readIntent(key)?{...d,inputs:{...d.inputs,...initialInputs}}:d;}),[pending,setPending]=useState<Intent|null>(()=>readIntent(key)),[preferredWorkerId,setWorkerId]=useState("");
-  const [files,setFiles]=useState<Record<string,File|null>>({}),[assets,setAssets]=useState<Asset[]>([]),[elements,setElements]=useState<ReusableElement[]>([]),[busy,setBusy]=useState(""),[runVersion,setRunVersion]=useState(0),[saved,setSaved]=useState("");
+  const [files,setFiles]=useState<Record<string,File|null>>({}),[assets,setAssets]=useState<Asset[]>([]),[elements,setElements]=useState<ReusableElement[]>([]),[busy,setBusy]=useState(""),[runVersion,setRunVersion]=useState(0),[saved,setSaved]=useState(""),sending=useSendingLabel(busy==="queue");
   const [assetCursor,setAssetCursor]=useState<string|null>(null),[loadingAssets,setLoadingAssets]=useState(false),[assetPageError,setAssetPageError]=useState("");
   const [advancedOpen,setAdvancedOpen]=useState(false);
   /* A press that failed is said above Generate (or at its field), with the same press again. A failed upload is said at
@@ -232,7 +233,9 @@ export function TeamComposer({beforeSend,manifest:chosenManifest,catalogue,onCap
   function runStep(action:StepAction){
     if(action==="install")void startInstall();
     else if(action==="start")void startComfy(sleeping??worker);
-    else if(action==="connect"||action==="sign-in"||action==="settings"){if(onWorkerSettings)onWorkerSettings();else location.hash="catalogue";}
+    /* A screen with no way to the settings (3D, Change) still opens the setup itself, never Models (user 2026-12-27). */
+    else if(action==="connect")(onWorkerSettings??showSetup)();
+    else if(action==="sign-in"||action==="settings"){if(onWorkerSettings)onWorkerSettings();else location.hash="catalogue";}
     else if(action==="models"){if(onModels)onModels();else location.hash="catalogue";}
     else if(action==="local")onRunLocal?.();
     else if(action==="setup")showSetup();
@@ -549,7 +552,7 @@ const advanced=advancedControls(manifest,motionRoute).filter(c=>c.id!==meshDetai
     <ToolStepSlot progress={installing?.state==="installing"?installStatus(installing)?.progress:undefined} step={checkingWorker&&shownStep.kind==="do"?{...shownStep,label:"Checking…"}:shownStep} onAction={runStep} busy={starting||checkingWorker||sendingInstall} failure={installFailure||(justChecked&&shownStep.kind==="do"&&shownStep.action==="check"?"Checked just now.":"")||(starter.failed?plainProblem(starter.failed).text:"")}
       extra={step.kind==="do"&&step.action==="install"?<ModelTermsLine terms={install.terms}/>:undefined}
       notice={installing&&<InstallNotice inline brand call={call} workspaceId={workspace.id} job={installing} failure={installFailure} onStop={stopInstall} onRetry={startInstall} onCheck={()=>press(async()=>setInstallJob(await checkAgain(call,workspace.id,installing.workerId))).then(failure=>{setInstallFailure(failure);onQueued();})}/>}
-      generate={<GenerateButton busy={!!busy} disabled={!!busy} onClick={generate} label={busy==="queue"?"Sending…":pending?"Send again":make3d?"Generate Mesh":"Generate"} estimate={pending?undefined:usual}/>}/></Described>
+      generate={<GenerateButton busy={!!busy} disabled={!!busy} onClick={generate} label={busy==="queue"?sending:pending?"Send again":make3d?"Generate Mesh":"Generate"} estimate={pending?undefined:usual}/>}/></Described>
   </div>}>
     <div className="cf-form"><ModelSelect {...modelCardText(threeD?(text3d?"Text to 3D":"Make 3D"):finish?.title??modelChoice?.title??manifest.title.split(" (")[0],threeD?manifest.title.split(" (")[0]:finish?.subtitle??modelChoice?.subtitle??manifest.title.split(" (")[1]?.replace(")","")??"Local ComfyUI")} video={cardLoop(manifest.id,manifest.title)??reelForManifest(manifest.id)??reelForSection("video")} value={manifest.id} options={(modelChoice?.options??workflowOptions).map(o=>o.note?{...o,label:o.note,note:o.label}:o)} onChange={changeModel} disabled={locked||!!finish}/>{top}{memoryTight&&<Notice here tone="info" title="Low free memory, a run may wait to start"/>}
       <fieldset disabled={locked} className="cf-fieldset">

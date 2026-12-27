@@ -83,6 +83,15 @@ export function setupSecondsLeft(timeline: Pick<SetupTimelineView, "phaseIndex">
   return stepSeconds < usual ? Math.round(later + usual - stepSeconds) : undefined;
 }
 
+/** About what the package step writes (the engine's size on its drive, ENGINE_BYTES). */
+const PACKAGE_STEP_BYTES = 15 * 1024 ** 3;
+/** How far the package step is by what it has written: the longest step, whose announced files arrive in large lumps.
+ *  Never full from this alone; undefined in the other steps and before anything is measured. */
+export function writtenShare(timeline: Pick<SetupTimelineView, "steps" | "bytesWritten">) {
+  if (!timeline.bytesWritten || timeline.steps.find(step => step.state === "active")?.id !== "packages") return undefined;
+  return Math.min(0.95, timeline.bytesWritten / PACKAGE_STEP_BYTES);
+}
+
 /** Where the whole setup stands: finished phases by weight, plus the measured share of the running one. */
 export function setupPercent(timeline: Pick<SetupTimelineView, "phaseIndex" | "done">, share = 0, tools = true) {
   if (timeline.done) return 100;

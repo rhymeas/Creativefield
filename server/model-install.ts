@@ -29,7 +29,7 @@ import {comingFiles} from "./install-coming";
 import {alreadyAsked, carryOver, claimTurn, dropEntries, forgetRunning, holding, joinLine, leaveLine, OFFLINE, onQueueChange, openEntries, REMOVED_WORKER, sameInstall, waitingInstalls, type Asked, type Turn} from "./install-queue";
 import {finishedEntries, type SettleRow} from "./install-settle";
 import {probeWorker} from "./workers";
-import {driveChoice, driveUsed, fileDrives, folderGone, folderGoneSentence, folderOfFile, installPlace, onPresentDrives, partWriter} from "./install-place";
+import {driveChoice, driveUsed, fileDrives, folderGone, folderGoneSentence, folderOfFile, installPlace, onPresentDrives, partWriter, ownFolders} from "./install-place";
 import {clearBroken, fileState} from "./model-files";
 import {capabilityReadiness} from "../src/capabilities/readiness";
 import {termsOf} from "../src/capabilities/model-terms";
@@ -531,7 +531,7 @@ export async function installRoutes(app: FastifyInstance, pool: Pool, config: Se
     const {worker, bundle} = await workerAndBundle(workspaceId, capabilityId, workerId);
     const plan = installPlan(bundle, worker.inventory ?? {online: false, nodes: [], models: [], credentials: []});
     const folders = await comfyFolders(worker.origin).catch(() => undefined);
-    return {bytes: plan.bytes, stays: keptBytes(plan.items), terms: termsOf(plan.items.map(item => item.name)), files: plan.items.length, manual: plan.manual, coming: comingFiles(plan.items, job, worker.id), ...(folders ? await installPlace(folders, plan.items) : {drive: null, drives: []}), items: plan.items.map(({kind, name, bytes}) => ({kind, name, bytes}))};
+    return {bytes: plan.bytes, stays: keptBytes(plan.items), terms: termsOf(plan.items.map(item => item.name)), files: plan.items.length, manual: plan.manual, coming: comingFiles(plan.items, job, worker.id), ...(folders ? await installPlace(ownFolders(folders), plan.items) : {drive: null, drives: []}), items: plan.items.map(({kind, name, bytes}) => ({kind, name, bytes}))};
   });
 
   app.get(`${base}/install`, async request => {
@@ -700,7 +700,7 @@ export async function beginInstall(input: {capabilityId: string; workerId: strin
 }
 
 async function startInstall(input: Parameters<typeof beginInstall>[0], turn: Turn): Promise<InstallJob> {
-  const folders = await comfyFolders(input.origin).catch(error => { throw new HttpError(409, (error as Error).message); });
+  const folders = ownFolders(await comfyFolders(input.origin).catch(error => { throw new HttpError(409, (error as Error).message); }));
   if (!folders.base || !folders.customNodes) throw new HttpError(409, "ComfyUI did not say where its folders are. Update ComfyUI, then try again.");
   const own = {capabilityId: input.capabilityId, workerId: input.workerId};
   const before = input.drive ? {} : readDrives(own.capabilityId, own.workerId);

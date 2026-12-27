@@ -44,7 +44,7 @@ import comfy.sd
 import folder_paths
 
 from .quant import load_quantized, quantize_linears, save_quantized
-from .slim_build import slim_copy as _slim_copy
+from .slim_build import lent, slim_copy as _slim_copy
 
 FOLDER = "ideogram_slim"
 TEMPLATE = "<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n"
@@ -341,7 +341,7 @@ class CreativeFieldSlimFiboText:
 def _remove_superseded(src: str, suffix: str) -> None:
     """Delete an older smaller copy of src that a newer build replaced (disk space; the int8 source stays)."""
     old = os.path.join(os.path.dirname(src), os.path.splitext(os.path.basename(src))[0] + suffix)
-    if os.path.isfile(old):
+    if os.path.isfile(old) and not lent(old):
         try:
             os.remove(old)
             logging.info("CreativeField Slim: removed the superseded %s", os.path.basename(old))

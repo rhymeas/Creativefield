@@ -12,11 +12,13 @@ export function DriveChoice({drives, drive, bytes, choosable, found, own, onDriv
   /* Change lists only drives with room for what is picked; the one in use stays listed. */
   const others = drives.filter(found => found.path === drive || roomFor(found, bytes));
   if (!place) return null;
+  const slow = !place.slow ? "" : drives.some(found => !found.slow && roomFor(found, bytes)) ? " This drive is slow for programs. Models can live here."
+    : " This drive is slow. No faster one has enough room, so loading takes longer.";
   return <>
     <Toolbar>
       <Meta>{own === place.path
         ? `Your ComfyUI only uses ${drives.filter(other => other.path !== own).map(other => driveName(other.path)).join(" and ")}, which is too full. CreativeField sets up on its own, puts the new files on ${driveName(place.path)} and leaves your ComfyUI as it is.`
-        : `${found ? `${FOUND[found]} New files go on` : "The files go on"} ${driveName(place.path)} (${Math.floor(place.freeGb)} GB free).`}{place.slow ? " This drive is slow for programs. Models can live here." : ""}</Meta>
+        : `${found ? `${FOUND[found]} New files go on` : "The files go on"} ${driveName(place.path)} (${Math.floor(place.freeGb)} GB free).`}{slow}</Meta>
       {choosable && others.length > 1 && <Button variant="ghost" aria-expanded={changing} onClick={() => setChanging(value => !value)}>{changing ? "Done" : "Change"}</Button>}
     </Toolbar>
     {changing && <ItemList label="Drives">

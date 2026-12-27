@@ -28,9 +28,10 @@ export function starterChoice(starter: Starter, picked: string | undefined, driv
     const own: Choice = {packs: offer ? [offer.id] : [], drive: offered.drive.path, own: true};
     return {pick, where: offered.drive.path, room: roomFor(offered.drive, (offer?.bytes ?? 0) + offered.engineBytes), beside: offered, offered, choice: own};
   }
-  /* The suggested drive is too full for the pick: the one with the most room is preselected, until the person chooses. */
-  const roomier = drive || !starter.choosable || roomFor(first, offer?.bytes ?? 0) ? undefined
-    : [...starter.drives].sort((a, b) => Number(!!a.slow) - Number(!!b.slow) || b.freeGb - a.freeGb).find(found => roomFor(found, offer?.bytes ?? 0));
+  /* The suggested drive is too full or slow for the pick: a fast drive with room is preselected, a slow one only when
+     no fast one has it (DriveChoice then says so), until the person chooses. */
+  const takes = starter.drives.filter(found => roomFor(found, offer?.bytes ?? 0)).sort((a, b) => Number(!!a.slow) - Number(!!b.slow) || b.freeGb - a.freeGb);
+  const roomier = drive || !starter.choosable || roomFor(first, offer?.bytes ?? 0) && !(first!.slow && takes[0] && !takes[0].slow) ? undefined : takes[0];
   const where = roomier?.path ?? suggested, room = roomFor(roomier ?? first, offer?.bytes ?? 0);
   const choice: Choice = {packs: offer ? [offer.id] : [], ...(starter.choosable && where ? {drive: where} : {})};
   return {pick, where, room, choice, beside: undefined, offered};

@@ -92,7 +92,7 @@
     },
     {
       "id": "high-angle",
-      "title": "High angle",
+      "title": "High front-right",
       "values": { "prompt": "<mva> front-right quarter view, high-angle shot. Preserve the subject identity, pose, wardrobe, objects, lighting and background. Keep every visible background color, material and scene element consistent with the reference; do not recolor, restyle or replace the background." }
     }
   ],

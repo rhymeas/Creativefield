@@ -36,7 +36,7 @@
 
 /* The Simple mode screen fills the work area; its sidebar surface meets the window's left edge like the app rail,
    while its own content keeps the page padding. */
-.cf-team > .cf-team__body:has(> .cf-team__main .ds-thread-layout) { padding: 0; gap: 0; }
+.cf-team > .cf-team__body:has(> .cf-team__main .ds-thread-layout:not([hidden] *)) { padding: 0; gap: 0; }
 .ds-thread-layout { flex: 1; min-height: 0; display: flex; }
 .ds-thread-layout__side { flex: none; width: var(--panel-w); display: flex; flex-direction: column; gap: var(--gap-block); margin: var(--gap-block) 0 var(--gap-block) var(--gap-block); padding: var(--space-5) var(--gap-block); background: var(--surface-panel); border: 1px solid var(--line-soft); border-radius: var(--radius-2xl); overflow-y: auto; }
 .ds-thread-layout__main { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: var(--pad-page-y) var(--pad-page-x) 0; }

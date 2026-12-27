@@ -39,7 +39,7 @@ export {isCanvasMoving,whenCanvasIdle,waitForCanvasIdle,beginCanvasMotion,endCan
 export {fitView,toScreen,toWorld,zoomAt,clampZoom,type WorkbenchView} from "./workbench-view";
 export {WorkbenchEdgeHints,edgeSpot,type WorkbenchEdgeTarget} from "./WorkbenchEdgeHints";
 export {QrCode} from "./QrCode";
-export {ProblemScope} from "./problem-scope";
+export {ProblemScope,useScreenHidden} from "./problem-scope";
 export {PhoneLink,type PhoneLinkState} from "./PhoneLink";
 export {MaterialTray,TrayShelf,type MaterialTile} from "./MaterialTray";
 export {HoverPreview,HOVER_PREVIEW_DELAY_MS,type HoverPreviewItem} from "./HoverPreview";

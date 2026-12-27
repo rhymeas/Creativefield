@@ -508,7 +508,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     return () => stage.removeEventListener("wheel", onWheel);
   }, [applyView, hasDoc]);
   useEffect(() => {
-    const down = (e: KeyboardEvent) => { if (e.defaultPrevented || e.isComposing || ownsKeyboard(e.target, e.key)) return; if (e.key === "Alt") { altDown.current = true; setAltHeld(true); } if (e.code === "Space") { spaceDown.current = true; e.preventDefault(); } };
+    const down = (e: KeyboardEvent) => { if (inHiddenScreen(stageRef.current) || e.defaultPrevented || e.isComposing || ownsKeyboard(e.target, e.key)) return; if (e.key === "Alt") { altDown.current = true; setAltHeld(true); } if (e.code === "Space") { spaceDown.current = true; e.preventDefault(); } };
     const up = (e: KeyboardEvent) => {
       if (e.code === "Space") spaceDown.current = false;
       if (e.key === "Alt") { altDown.current = false; setAltHeld(false); }
@@ -1725,7 +1725,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
   const pasteHandler = useRef<(e: ClipboardEvent) => void>(() => {});
   const layerClip = useRef<{ key: string; bounds: Rect; name: string } | null>(null);
   pasteHandler.current = (e: ClipboardEvent) => {
-    if (e.defaultPrevented || !canEdit || ownsKeyboard(e.target, "v")) return;
+    if (e.defaultPrevented || inHiddenScreen(stageRef.current) || !canEdit || ownsKeyboard(e.target, "v")) return;
     const file = clipboardFile(e.clipboardData);
     const clip = layerClip.current;
     if (!file || !file.type.startsWith("image/")) {

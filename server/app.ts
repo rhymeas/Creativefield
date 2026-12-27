@@ -1,4 +1,5 @@
 import type { FastifyRequest } from "fastify";
+import {markByHand} from "./by-hand";
 import { allowedWorkerOrigins, assertPublicHost, publicTryout } from "./public-host";
 import Fastify from "fastify";
 import cookie from "@fastify/cookie";
@@ -270,7 +271,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
 
   app.get(`${base}/catalogue`, async request => {
     const { workspaceId } = workspaceParam.parse(request.params); await member(pool, request, workspaceId);
-    return retire(await loadWorkspaceCatalogue(pool,catalogue,workspaceId)).filter(b=>!b.manifest.posePreviewContract).map(b => b.manifest);
+    return retire(await loadWorkspaceCatalogue(pool,catalogue,workspaceId)).filter(b=>!b.manifest.posePreviewContract).map(b => markByHand(b.manifest));
   });
   app.get(`${base}/workers`, async request => {
     const { workspaceId } = workspaceParam.parse(request.params); await member(pool, request, workspaceId);

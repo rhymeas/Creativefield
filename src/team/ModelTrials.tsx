@@ -114,6 +114,6 @@ export function ModelTrialsPanel({ workspace, workers, call, query, onClearQuery
           : <EmptyState plain title="No models match" text={query.trim() ? "Clear the search to see every model." : "This ComfyUI lists no open models to try yet."} action={query.trim() && onClearQuery ? <Button variant="secondary" onClick={onClearQuery}>Clear search</Button> : <Button variant="secondary" disabled={busy} onClick={() => void load()}>Check again</Button>} />}
       </section>
     </div>
-    <ConfirmDialog open={!!confirm} title={`Remove ${confirm?.title ?? "this model"}?`} text="Deletes the model and its downloaded files that no other model uses. Trying it again downloads them once more." confirmLabel="Remove" onConfirm={() => confirm && remove(confirm)} onCancel={() => setConfirm(null)} />
+    <ConfirmDialog open={!!confirm} title={`Remove ${confirm?.title ?? "this model"}?`} text="Deletes the model and the files it downloaded that no other model uses. Files that were not downloaded by this trial, or by an earlier app version, stay." confirmLabel="Remove" onConfirm={() => confirm && remove(confirm)} onCancel={() => setConfirm(null)} />
   </div>;
 }

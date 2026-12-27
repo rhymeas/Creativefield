@@ -2,6 +2,7 @@
 (a Python with torch, safetensors and comfy_kitchen). A real access violation ends the child process here on Windows."""
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -115,6 +116,25 @@ class SlimBuild(unittest.TestCase):
             fh.truncate(os.path.getsize(dest) - 10)
         slim_build.drop_source(self.src, dest)
         self.assertTrue(os.path.exists(self.src))
+
+    def test_nothing_is_written_or_deleted_in_a_lent_models_folder(self):
+        int8_file(self.src)
+        lent = os.path.dirname(self.src)
+        paths = os.path.join(self.tmp.name, "..", os.path.basename(self.tmp.name) + ".yaml")
+        with open(paths, "w") as fh:
+            fh.write("found:\n  diffusion_models: %s\n" % json.dumps(lent))
+        argv, sys.argv = sys.argv, [*sys.argv, "--extra-model-paths-config", paths]
+        try:
+            self.assertTrue(slim_build.lent(self.src))
+            self.assertEqual(slim_build.slim_copy(self.src, "_cf_w4a8.safetensors", "h3_w4a8"), self.src)
+            self.assertFalse(os.path.exists(self.src.replace(".safetensors", "_cf_w4a8.safetensors")))
+            open(self.src + slim_build.MARKER, "w").close()
+            shutil.copy(self.src, self.src + ".copy.safetensors")
+            slim_build.drop_source(self.src, self.src + ".copy.safetensors")
+            self.assertTrue(os.path.exists(self.src))
+        finally:
+            sys.argv = argv
+            os.remove(paths)
 
     def test_a_crash_is_tried_once_more(self):
         self.use_child(CRASH_ONCE)

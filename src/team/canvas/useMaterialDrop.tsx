@@ -86,13 +86,15 @@ export const preciseHolds=(map:PartMap,lit:number,u:number,v:number)=>{
 const title=(text:string)=>text.charAt(0).toUpperCase()+text.slice(1);
 
 const FAILED="The material was not applied";
-export function useMaterialDrop({board,change,ready,workers,call,workspaceId,projectId,boardId,onError,shownSrc}:{
+export function useMaterialDrop({board,change,ready,workers,call,workspaceId,projectId,boardId,onError,shownSrc,hidden}:{
   board:Board|undefined;change:(update:(board:Board)=>Board,record?:boolean)=>void;ready:readonly CapabilityManifestV2[];workers:Worker[];
   call:Call;workspaceId:string;projectId:string;boardId:string;onError:Say;
   /** The address the board shows a picture at, `width` wide on the board: a result is decoded at that address before it
    *  lands, so its placeholder never gives way to an empty frame (2026-12-11: the original was decoded, the board drew a
    *  smaller copy and blinked). */
   shownSrc?:(assetId:string,width:number)=>string;
+  /** True while the board is a kept screen behind another one: its keys then mean nothing. */
+  hidden?:()=>boolean;
 }){
   const shown=(assetId:string,width:number)=>shownSrc?shownSrc(assetId,width):assetUrl(workspaceId,assetId);
   const context:DropContext=useMemo(()=>({call,workspaceId,projectId,threadId:boardId,ready,workers}),[call,workspaceId,projectId,boardId,ready,workers]);
@@ -567,7 +569,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
   const widen=(level:number)=>setProposal(p=>p&&{...p,level:Math.max(0,Math.min(level,p.levels.length-1))});
   useEffect(()=>{
     if(!proposal)return;
-    const key=(event:KeyboardEvent)=>{if(event.key==="Enter"){event.preventDefault();apply();}else if(event.key==="Escape"){event.preventDefault();setProposal(null);}
+    const key=(event:KeyboardEvent)=>{if(hidden?.())return;if(event.key==="Enter"){event.preventDefault();apply();}else if(event.key==="Escape"){event.preventDefault();setProposal(null);}
       else if(event.key==="Tab"){event.preventDefault();widen(proposal.level+(event.shiftKey?-1:1));}};
     window.addEventListener("keydown",key,true);return()=>window.removeEventListener("keydown",key,true);
   },[proposal]); // eslint-disable-line react-hooks/exhaustive-deps

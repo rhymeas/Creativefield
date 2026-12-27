@@ -1,5 +1,5 @@
 import {createContext,useCallback,useContext,useEffect,useId,useState,type ReactNode} from "react";
-import {InfoButton,LinkButton,Meta} from "../ds";
+import {InfoButton,LinkButton,Meta,useScreenHidden} from "../ds";
 type Entry={owner:string;title:string;content:ReactNode};
 const Context=createContext<{entry?:Entry;set:(entry:Entry)=>void;clear:(owner:string)=>void}>({set:()=>{},clear:()=>{}});
 export function WorkflowInfoProvider({children}:{children:ReactNode}){
@@ -8,7 +8,9 @@ export function WorkflowInfoProvider({children}:{children:ReactNode}){
 }
 /** Workflow help has one home: the workspace's top-right info dialog. */
 export function WorkflowDescription({title,children}:{title:string;children:ReactNode}){
- const owner=useId(),{set,clear}=useContext(Context);useEffect(()=>{set({owner,title,content:children});return()=>clear(owner);},[owner,title,children,set,clear]);return null;
+ const owner=useId(),{set,clear}=useContext(Context),hidden=useScreenHidden();
+ /* A kept screen in the background takes its help out of the one info button (Film Studio stayed there, 2026-12-27). */
+ useEffect(()=>{if(hidden)return;set({owner,title,content:children});return()=>clear(owner);},[hidden,owner,title,children,set,clear]);return null;
 }
 /** Where a workflow or idea comes from, with a link to it. Shown at the end of the workspace info dialog. */
 export function SourceCredit({credit}:{credit?:{name:string;url:string;license:string;what:string;usage?:string}}){

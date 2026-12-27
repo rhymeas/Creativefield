@@ -197,8 +197,9 @@ export function starterView(input: {gpus: Gpu[]; drives: Drive[]; tier: string; 
   const choosable = !modelRootForced() && !engineInstalled;
   /* The folder picked before; with files already there, their drive is preferred over the engine's. */
   const stored = extraModelRoot() ?? (files ? undefined : storedModelRoot());
-  const largest = Math.max(0, ...offers.map(offer => offer.bytes));
-  const suggested = () => suggestDrive(drives, largest, files ? root : undefined);
+  /* For the recommended pick, the smallest: asked for the largest, a slow drive with more room won over a fast one
+     that takes what the person gets (2026-12-27). A bigger pick moves on in StarterChoice.tsx. */
+  const suggested = () => suggestDrive(drives, offers[0]?.bytes ?? 0, files ? root : undefined);
   const drive = !choosable ? driveOf(root, drives) : stored ? driveOf(stored, drives) ?? suggested() : suggested();
   return {gpu: best ? {vendor: best.vendor, name: best.name, vramGb: best.vramGb} : null, offers, drives, drive: drive?.path ?? null, choosable, ...(files ? {found: "files" as const} : {})};
 }

@@ -129,7 +129,12 @@ export function useEngineInstall(call: Call, workspaceId: string, active: boolea
       setEngine(previous => ({...next, available: true, setup: {step: "starting"}, starter: previous?.starter}));
       watchSetup(call, workspaceId);
     }
-    catch (cause) { setError((cause as Error).message); }
+    catch (cause) {
+      /* Refused because a setup already runs (taken up again after the app was closed): show it, not a failure. */
+      const now = await read().catch(() => undefined);
+      if (engineBusy(now)) watchSetup(call, workspaceId);
+      else setError((cause as Error).message);
+    }
     finally { setStarting(false); }
   };
   const stop = () => void call(workspacePath(workspaceId, "engine/stop"), "POST").catch(() => undefined);
