@@ -9,10 +9,11 @@ import {ModelCard,StatusText,type OptionStatus} from "./components";
 export type ModelSelectOption={value:string;label:string;note?:string;/** The model's logo (`ModelMark`). */icon?:ReactNode;status?:OptionStatus;/** Why it cannot be used. */detail?:ReactNode;disabled?:boolean};
 const STATUS:Record<OptionStatus,string>={ready:"Ready",missing:"Not installed",incompatible:"Needs update",offline:"Offline",checking:"Checking"};
 
-export function ModelSelect({title,subtitle,image,video,label="Model",value,options,onChange,disabled=false,footer}:{
+export function ModelSelect({title,subtitle,image,video,label="Model",value,options,onChange,disabled=false,footer,action}:{
   /** What the studio does, in the card ("Picture to video"). */title:string;subtitle:string;image?:string;video?:string;
   label?:string;value:string;options:ModelSelectOption[];onChange:(value:string)=>void;disabled?:boolean;
   /** Extra actions at the end of the list (Load more). */footer?:ReactNode;
+  /** One small icon action of this panel, in the card's top right corner. */action?:ReactNode;
 }){
   const [open,setOpen]=useState(false),root=useRef<HTMLDivElement>(null),list=useId();
   const chosen=options.find(option=>option.value===value);
@@ -36,6 +37,7 @@ export function ModelSelect({title,subtitle,image,video,label="Model",value,opti
   }
   return <div className="ds-modelselect" ref={root} data-open={open||undefined}>
     <ModelCard title={title} subtitle={subtitle} image={image} video={video}/>
+    {action&&<span className="ds-modelselect__action">{action}</span>}
     <button type="button" className="ds-modelrow" disabled={!canOpen} aria-haspopup="listbox" aria-expanded={open} aria-controls={open?list:undefined} onClick={()=>setOpen(o=>!o)}>
       <span className="ds-modelrow__logo" aria-hidden>{chosen?.icon}</span>
       <span className="ds-modelrow__copy"><span className="ds-modelrow__label">{label}</span><span className="ds-modelrow__name">{chosen?.label??"Choose a model"}</span></span>

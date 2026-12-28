@@ -1,4 +1,5 @@
-// Is this installation really usable, and can it repair itself? Asked by scripts/start-local.mjs on every start.
+// Is this installation really usable, and can it repair itself? Asked by scripts/start-local.mjs: the files at every
+// start, the programs themselves after an update and after a start that failed.
 //
 // Newer npm versions skip the install scripts of packages, an install can be interrupted, a virus scanner can take a
 // file away: node_modules then exists but the database or esbuild cannot run. So the start asks the programs
@@ -14,7 +15,7 @@
 //
 // A linked node_modules folder (a second working copy) belongs to someone else and is never changed.
 import { spawn } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -100,9 +101,37 @@ export async function brokenPrograms(root, run = exitCode) {
 
 const winget = () => exitCode("winget", ["install", "-e", "--id", "Microsoft.VCRedist.2015+.x64", "--silent", "--accept-source-agreements", "--accept-package-agreements"], { timeoutMs: 10 * 60_000 });
 
+const stampFile = (home) => path.join(home, "programs-checked");
+/** This installation: another folder, another version or a freshly written package.json is an update. */
+const stamp = (root) => `${root}|${readJson(path.join(root, "package.json"))?.version}|${statSync(path.join(root, "package.json"), { throwIfNoEntry: false })?.mtimeMs}`;
+/** True when the last start with this installation reached its end. The note is taken away here and written again by
+ *  rememberPrograms once the app answers: a start that fails leaves none, so the next one checks the programs. */
+export function takeProgramsStamp(home, root) {
+  let kept;
+  try { kept = readFileSync(stampFile(home), "utf8"); } catch { return false; }
+  forgetPrograms(home);
+  return kept === stamp(root);
+}
+export function rememberPrograms(home, root) {
+  try { writeFileSync(stampFile(home), stamp(root)); } catch { /* the next start checks again */ }
+}
+export function forgetPrograms(home) {
+  try { rmSync(stampFile(home), { force: true }); } catch { /* a locked note: one start may skip the check */ }
+}
+
+/** Starts a program whose check an earlier start allowed to skip (`checked`). When it does not start after all, the
+ *  installation is checked and repaired now, which says in its own words what is wrong, and it is started once more. */
+export async function startRepairing(start, { checked, repair, failed }) {
+  try { return await start(); }
+  catch (error) { if (!checked) throw failed(error); }
+  await repair();
+  try { return await start(); }
+  catch (error) { throw failed(error); }
+}
+
 /** Checks the installation and repairs it. `install(mode)` runs npm ("clean" or "update") and throws a plain sentence.
  *  Resolves when everything runs; otherwise throws one sentence that says what to do. */
-export async function ensureUsable(root, { install, log = console.log, run = exitCode, installRuntime = winget, broken = brokenPrograms }) {
+export async function ensureUsable(root, { install, checked = false, log = console.log, run = exitCode, installRuntime = winget, broken = brokenPrograms }) {
   const mayInstall = isSourceDownload(root) && !nodeModulesLinked(root);
   const files = installedFiles(root);
   if (files !== "ready" && mayInstall) {
@@ -113,6 +142,8 @@ export async function ensureUsable(root, { install, log = console.log, run = exi
     }[files]);
     await install(files === "outdated" ? "update" : "clean");
   }
+  // Asking every program costs seconds on a slow drive; a start that worked with these files answered already.
+  if (checked && files === "ready") return;
   let problems = await broken(root);
   if (!problems.length) return;
 

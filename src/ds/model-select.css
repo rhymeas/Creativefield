@@ -50,3 +50,14 @@
   .ds-modelmenu { animation: none; }
   .ds-modelrow, .ds-modelrow__chev { transition: none; }
 }
+/* The panel's own icon action, over the card's top right corner. */
+.ds-modelselect__action { position: absolute; top: var(--space-2); right: var(--space-2); z-index: 1; display: inline-flex; }
+@media (max-width: 760px), (max-height: 499px) and (pointer: coarse) { .ds-modelselect__action .ds-iconbtn { width: 44px; height: 44px; } }
+/* The Create panel (the one with the action) on a short desktop screen: the model picture and the empty picture boxes
+   give up height so that everything down to Generate fits 1440×900 without scrolling. The prompt box keeps its size. */
+@media (min-width: 761px) and (max-height: 1000px) {
+  @media not all and (max-height: 499px) and (pointer: coarse) {
+    .ds-panel__body:has(.ds-modelselect__action) .ds-modelcard { height: calc(80px * var(--ui-scale)); }
+    .ds-panel__body:has(.ds-modelselect__action) .ds-upload:not(.ds-upload--filled):not(.ds-upload--compact) { min-height: calc(72px * var(--ui-scale)); }
+  }
+}

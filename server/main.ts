@@ -1,5 +1,6 @@
+import * as nodeModule from "node:module";
 import { loadConfig } from "./config";
-import { database, migrate } from "./db";
+import { database, databaseReady, migrate } from "./db";
 import { buildServer } from "./app";
 import { buildNodeEditorServer } from "./node-editor-server";
 import { shutdownLocalWorkers } from "./app-shutdown";
@@ -7,10 +8,13 @@ import { resumeDownloads } from "./install-resume";
 import { emitEngineUpdate } from "./engine/routes";
 import { startAdaptiveLoop } from "./tick-gate";
 import { startMediaTools } from "./media-tools";
+import { reportStartFailure } from "./start-failure";
 
+const started = reportStartFailure();
 startMediaTools();
 const config = loadConfig();
 const pool = database(config.databaseUrl);
+if (process.env.CREATIVEFIELD_WAIT_FOR_DATABASE) await databaseReady(pool);
 await migrate(pool);
 let stopHandler: (options?: { quit?: boolean }) => Promise<void> = async () => {};
 const { app, catalogue, execution, directExecution, storyboards, videoExtensions, posePreviews, audioProcessing, marketing, workerMonitor } =
@@ -20,8 +24,12 @@ try { await nodeEditor.listen({ host: config.guestPerBrowser ? "127.0.0.1" : con
 catch (error) { await app.close(); await nodeEditor.close(); await pool.end(); throw error; }
 try { await app.listen({ host: config.host, port: config.port }); }
 catch (error) { await Promise.all([app.close(), nodeEditor.close()]); await pool.end(); throw error; }
+started();
 console.log(`ComfyField team API listening on ${config.host}:${config.port}`);
 console.log(`ComfyUI editor isolated at ${config.nodeEditorOrigin}`);
+/* The desktop app keeps the compiled code (scripts/compile-cache.mjs). Node writes it at a normal exit only, and a
+   close ends this process from outside: written now. */
+(nodeModule as { flushCompileCache?: () => void }).flushCompileCache?.();
 void marketing.recover().catch(() => {});
 /* A tool download the app was closed during continues by itself (server/install-resume.ts), then the rest of the
    chosen starter packs (server/engine/first-setup.ts); when nothing was left running, ready tools then get the optional speed-up files they still lack (server/optional-topup.ts). */

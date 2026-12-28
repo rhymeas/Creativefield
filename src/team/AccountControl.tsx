@@ -1,6 +1,6 @@
 import {SignedOutWait} from "./SignInWait";
 import {useRef,useState,type ReactNode} from "react";
-import {Boxes,CircleHelp,Github,History,LayoutGrid,LogOut,MessageSquare,Network,Power,Settings,Sparkles,UserRound,Workflow} from "lucide-react";
+import {Boxes,CircleHelp,Github,History,LayoutGrid,LogOut,MessageSquare,Network,Settings,Sparkles,UserRound,Workflow} from "lucide-react";
 import {Button,ConfirmDialog,Dialog,LinkButton,Meta,Notice,SegmentedTabs,UserMenu,usePhone,type UserMenuItem} from "../ds";
 import {GITHUB_URL} from "../desktop-release";
 import {workspacePath,type Call,type User,type Workspace,type WorkspaceMode} from "./api";
@@ -46,11 +46,11 @@ export function ModeSwitch({mode,onMode}:{mode:WorkspaceMode;onMode:(mode:Worksp
   return <SegmentedTabs label="Workspace mode" quiet block value={mode} onChange={onMode} items={phone?MODES.filter(item=>item.id!=="canvas"):MODES}/>;
 }
 
-/** The account control in the top bar: Sign in, or the account menu: managing and help, and the mode switch. */
+/** The account control in the top bar: Sign in, or the account menu: the mode switch, managing, the run target and Quit. */
 export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMenu=false,hosted:isHosted=false,runOn,onSignIn,onModels,onGuide,onSettings,onComfyKey,onSignOutComfy,onSignOut}:{
   user:User;account:CloudAccountFacts|null;menu:AccountNavigation;workspace:Workspace;mode:WorkspaceMode;onMode:(mode:WorkspaceMode)=>void;modeInMenu?:boolean;
   /** Hosted on the website: hide local GPU/RAM meter and Windows restart watch. */hosted?:boolean;
-  /** Where jobs run (Run on), kept in this menu instead of the top bar. */runOn?:ReactNode;
+  /** Where jobs run (Run on): the menu's footer row, instead of the top bar. */runOn?:ReactNode;
   onSignIn:()=>void;onModels:()=>void;onGuide:()=>void;onSettings:()=>void;onComfyKey:()=>void;onSignOutComfy:()=>void;onSignOut:()=>unknown;
 }){
   const [confirmQuit,setConfirmQuit]=useState(false),[quitting,setQuitting]=useState(false),[stopped,setStopped]=useState(false),[quitError,setQuitError]=useState("");
@@ -77,31 +77,36 @@ export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMe
     }finally{setQuitting(false);}
   }
   /* Menu groups, a line between them: what you manage, help and settings, the way out. */
-  const actions:Record<AccountAction,UserMenuItem>={
+  const actions:Record<Exclude<AccountAction,"quit">,UserMenuItem>={
     profile:{id:"profile",group:"manage",label:"Your account",icon:<UserRound size={14}/>,onSelect:()=>setProfileOpen(true)},
     history:{id:"history",group:"manage",label:"History",icon:<History size={14}/>,onSelect:()=>{location.hash="library/runs";}},
     models:{id:"models",group:"manage",label:"Models",icon:<Boxes size={14}/>,onSelect:onModels},
     nodes:{id:"nodes",group:"manage",label:"Nodes",icon:<Network size={14}/>,onSelect:()=>{location.hash="nodes";}},
     guide:{id:"guide",group:"help",label:"How it works",icon:<CircleHelp size={14}/>,onSelect:onGuide},
     source:{id:"source",group:"help",label:"Source code on GitHub",icon:<Github size={14}/>,href:GITHUB_URL},
-    settings:{id:"settings",group:"help",label:settingsLabel(audience),icon:<Settings size={14}/>,onSelect:onSettings},
+    settings:{id:"settings",group:"manage",label:settingsLabel(audience),icon:<Settings size={14}/>,onSelect:onSettings},
     "connect-comfy":{id:"connect-comfy",group:"leave",label:"Add Comfy key",icon:<Sparkles size={14}/>,onSelect:onComfyKey},
     "sign-out-comfy":{id:"cloud-out",group:"leave",label:"Sign out of Comfy",icon:<LogOut size={14}/>,onSelect:onSignOutComfy},
     "sign-out":{id:"out",group:"leave",label:"Sign out",icon:<LogOut size={14}/>,onSelect:()=>void signOut()},
-    quit:{id:"quit",group:"leave",label:"Quit CreativeField",icon:<Power size={14}/>,onSelect:()=>{setQuitError("");setConfirmQuit(true);}},
   };
+  /* Quit is no row: it is the power icon at the end of the footer, only where the navigation model offers it. */
+  const power=menu.items.includes("quit")?{label:"Quit CreativeField",onSelect:()=>{setQuitError("");setConfirmQuit(true);}}:undefined;
+  /* The name is said only where it tells something: not to the one person on their own computer without a Comfy account. */
+  const head=!!account?.connected||!user.localSingleUser;
   /* The opt-in performance meter (DS rule 85) places itself at the bottom right (performance.tsx). */
   /* The restart warning (restart-notice.tsx) goes to the problem bar on every screen, the meter on or off. */
   return <>{waits}{!isHosted&&<PerformanceMeter workspaceId={workspace.id} userId={user.id}/>}{!isHosted&&<RestartNotice workspaceId={workspace.id}/>}{quitError&&<Notice priority={60} title="CreativeField did not stop" details={quitError} actions={<Button variant="secondary" onClick={()=>{setQuitError("");setConfirmQuit(true);}}>Try again</Button>}>{plainProblem(quitError).text}</Notice>}{signOutError&&<Notice priority={60} title="You are still signed in" details={signOutError} actions={<Button variant="secondary" onClick={()=>void signOut()}>Try again</Button>}>{plainProblem(signOutError).text}</Notice>}<UserMenu
     photo={hosted.profile?.photo}
     initials={name.slice(0,1).toUpperCase()}
     name={name}
+    head={head}
+    /* Without Settings in the menu (an account on the site) the version stays here. */
     meta={<>{account?.connected
       ?<><Meta>{account.email}</Meta><Meta>{account.workspace}</Meta></>
-      :user.localSingleUser?undefined:<Meta parts={workspaceFacts(audience,workspace)}/>}<AppVersion hosted={isHosted}/></>}
-    extra={<>
+      :user.localSingleUser?undefined:<Meta parts={workspaceFacts(audience,workspace)}/>}{!menu.items.includes("settings")&&<AppVersion hosted={isHosted}/>}</>}
+    foot={{target:runOn,power}}
+    extra={(modeSwitch||account?.connected)&&<>
       {modeSwitch&&<ModeSwitch mode={mode} onMode={onMode}/>}
-      {runOn}
       {account?.connected&&<>
         {typeof account.credits==="number"&&<span className="ds-usermenu__row">
           <Meta>{account.credits.toLocaleString()+" credits"}</Meta>
@@ -113,6 +118,6 @@ export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMe
         {menu.showKeyPrivacy&&<Meta>Your Comfy key is saved in this browser only. CreativeField never stores it.</Meta>}
       </>}
     </>}
-    items={menu.items.map(action=>actions[action])}
+    items={menu.items.flatMap(action=>action==="quit"?[]:[actions[action]])}
   />{profileOpen&&menu.items.includes("profile")&&<ProfileDialog {...hosted} onClose={()=>setProfileOpen(false)}/>}<ConfirmDialog open={confirmQuit} title="Quit CreativeField?" text="Unloads local models, stops any ComfyUI started by CreativeField, and closes the local server and database." confirmLabel={quitting?"Stopping…":"Quit CreativeField"} busy={quitting} onCancel={()=>{if(!quitting)setConfirmQuit(false);}} onConfirm={()=>void quitApp()}/><Dialog open={stopped} title="CreativeField stopped" className="ds-dialog--message" onClose={()=>setStopped(false)} footer={<Button variant="primary" onClick={()=>setStopped(false)}>Close</Button>}><p className="ds-dialog__text">Local workers, server, and database have stopped. You can close this browser tab.</p></Dialog></>;
 }

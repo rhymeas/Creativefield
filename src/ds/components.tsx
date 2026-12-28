@@ -46,9 +46,10 @@ import {
 import {createPortal} from "react-dom";
 import { AlertCircle, MessageSquarePlus, Trash2, ArrowLeftRight, Repeat, Download, Pencil, Grid3X3, Menu as GripIcon, Link2, Pause, Play, ArrowRight, Check, Copy, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, ImageIcon, Info, Maximize2, Music2, Plus, Search, Sparkles, Video, X } from "lucide-react";
 
-import { ItemList, ListItem } from "./ItemList"; import { WorkspaceTabs } from "./WorkspaceTabs";
+import { ItemList, ListItem } from "./ItemList"; import { WorkspaceTabs, type WorkspaceTabSet } from "./WorkspaceTabs";
 import { RenameText } from "./Rename";
 import { InfoDot } from "./InfoDot";
+export { Params } from "./params";
 import { FloatingRail } from "./floating-rail";
 const cx = (...c: Array<string | false | null | undefined>) => c.filter(Boolean).join(" ");
 
@@ -250,11 +251,11 @@ export function FunctionMenu({ groups, footer, onPick }: { groups: MenuGroup[]; 
       <span className="ds-sheet__grab" data-sheet-grab aria-hidden />
       {groups.map((g) => {
         return (
-          <section key={g.id} className="ds-fnmenu__row" aria-label={g.title} style={{ "--fn-n": Math.min(g.tiles.length, FN_LINE) } as CSSProperties}>
-            <div className="ds-fnmenu__head">
+          <section key={g.id} className="ds-fnmenu__row" aria-label={g.title || "Start"} style={{ "--fn-n": Math.min(g.tiles.length, FN_LINE) } as CSSProperties}>
+            {g.title && <div className="ds-fnmenu__head">
               <span className="ds-fnmenu__title">{g.title}</span>
               {g.text && <span className="ds-fnmenu__text">{g.text}</span>}
-            </div>
+            </div>}
             <div className="ds-fnmenu__tiles">{g.tiles.map((t) => <FunctionTile key={t.id} tile={t} onPick={onPick} />)}</div>
           </section>
         );
@@ -982,10 +983,6 @@ export function ParamButton<T extends string | number>({
       )}
     </div>
   );
-}
-
-export function Params({ children }: { children: ReactNode }) {
-  return <div className="ds-params">{children}</div>;
 }
 
 /* ── Generate button ────────────────────────────────────────── */
@@ -2939,13 +2936,13 @@ export function AppRail({ brand, label, items, current }: { brand?: ReactNode; l
   );
 }
 
-/* WorkspaceBar: mode tabs for the current section (accent underline on the active one) and the page's
+/* WorkspaceBar: mode tabs for the current section (icon and label, a quiet filled pill on the active one) and the page's
    end slot. The section is named by the rail and the page, never repeated here. */
 export function WorkspaceBar<T extends string>({ tabs, end, density, info }: {
   /** Show the items-per-row control at the end of the bar. */
   density?: boolean;
   info?: ReactNode;
-  tabs?: { label: string; value: T; items: Array<{ id: T; label: string }>; onChange: (id: T) => void };
+  tabs?: WorkspaceTabSet<T>;
   end?: ReactNode;
 }) {
   return (

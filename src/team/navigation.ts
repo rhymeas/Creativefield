@@ -1,3 +1,4 @@
+import {Clapperboard,GalleryHorizontalEnd,Gauge,History,ImagePlus,Images,LayoutGrid,Lightbulb,Mountain,Pencil,Replace,Rotate3d,Scissors,Sparkles,SquareDashedMousePointer,Users,Video,Wand2,Workflow,type LucideIcon} from "lucide-react";
 import {filmTools,type FilmTools} from "../capabilities/film-tools";
 import {createsImages,isSelectedImageModel} from "../capabilities/image-model-selection";
 import {cloudFeature,routerModelsFor,type CloudFeature} from "../capabilities/router-models";
@@ -33,21 +34,26 @@ export type VideoMenuId="openjutsu"|"create"|"trim"|"edit"|"talk"|"storyboard"|"
 const videoEntry=(id:VideoMenuId,title:string,text:string,href:string)=>({id,title,text,href});
 
 type VideoTabId=Exclude<VideoWorkspaceMode,"replace">|"openjutsu"|"makereal";
-type VideoTab={id:VideoTabId;label:string;href?:string;mode?:VideoWorkspaceMode};
+type VideoTab={id:VideoTabId;label:string;icon:LucideIcon;href?:string;mode?:VideoWorkspaceMode};
 const VIDEO_TAB_LABELS:Record<VideoTabId,string>={
   workflow:"Workflow",storyboard:"Storyboard",keyframes:"Keyframes",create:"Create Video",
   edit:"Edit Area",transform:"Change",openjutsu:"OpenJutsu",makereal:"Make it real",effects:"Effects",trim:"Trim",enhance:"Enhance",
 };
-const videoTab=(id:VideoTabId,href?:string,mode?:VideoWorkspaceMode):VideoTab=>({id,label:VIDEO_TAB_LABELS[id],href,mode});
+/* Every sub-navigation entry carries its icon here, beside its label; screens never map ids to icons. */
+const VIDEO_TAB_ICONS:Record<VideoTabId,LucideIcon>={
+  workflow:Workflow,storyboard:Clapperboard,keyframes:GalleryHorizontalEnd,create:Video,
+  edit:SquareDashedMousePointer,transform:Replace,openjutsu:Users,makereal:Wand2,effects:Sparkles,trim:Scissors,enhance:Gauge,
+};
+const videoTab=(id:VideoTabId,href?:string,mode?:VideoWorkspaceMode):VideoTab=>({id,label:VIDEO_TAB_LABELS[id],icon:VIDEO_TAB_ICONS[id],href,mode});
 const videoModeTab=(mode:Exclude<VideoWorkspaceMode,"replace"|"workflow">)=>videoTab(mode,mode==="create"?"#video":`#video/${mode}`,mode);
 
 const libraryTabs=[
-  {id:"assets",label:"Assets",href:"#library/assets"},
-  {id:"runs",label:"Runs",href:"#library/runs"},
+  {id:"assets",label:"Assets",icon:Images,href:"#library/assets"},
+  {id:"runs",label:"Runs",icon:History,href:"#library/runs"},
 ];
 const characterTabs=[
-  {id:"characters",label:"Cast",href:"#characters"},
-  {id:"scenes",label:"Scenes",href:"#characters/scenes"},
+  {id:"characters",label:"Cast",icon:Users,href:"#characters"},
+  {id:"scenes",label:"Scenes",icon:Mountain,href:"#characters/scenes"},
 ];
 
 type ImageMenuAction=
@@ -65,6 +71,7 @@ type SettingsTab={id:SettingsTabId;label:string};
 /** The switches of the first Settings tab, in order; "report" is the support report's link. */
 export type SettingsSwitch="performance"|"fast-next"|"help-improve"|"developer"|"report";
 export type SettingsNavigation={tabs:SettingsTab[];switches:SettingsSwitch[];canSignOut:boolean;workerSetup:boolean;
+  /** How it works, the source code and the version stand on the Settings screen wherever the menu has one; a menu without it keeps its two help rows. */about:boolean;
   /** Developer Mode on this computer: the engine's Update and Go back buttons in the Workers tab. */engineControls:boolean;
   /** Developer Mode on this computer: the live app and engine logs in the Workers tab. */logs:boolean;
   /** Developer Mode on this computer: the Stable / Beta update choice in the Workers tab; drawn only where the
@@ -130,7 +137,11 @@ export function shownWorkers<T extends {name:string}>(workers:T[],developerMode:
 type RunChoice={target:RunTarget;action:"select"|"sign-in"|"setup"|"consent"|"plan-required"};
 const runTargetLabels:Record<RunTarget,string>={local:"This computer",cloud:"Comfy Cloud",router:"Comfy Router",chatgpt:"ChatGPT"};
 /** The places of the top bar (the bottom bar on a phone), in order. */
-export type PlaceId="home"|"image"|"video"|"audio"|"canvas"|"library";
+export type PlaceId="home"|"image"|"video"|"3d"|"audio"|"fotofield"|"filmstudio"|"canvas"|"library";
+/* The phone bar holds five: there these are reached through the Image or Video menu, which then lights up. */
+const PHONE_HOME:Partial<Record<PlaceId,"image"|"video">>={"3d":"image",audio:"video",fotofield:"image",filmstudio:"video"};
+export const phonePlaces=(places:readonly PlaceId[])=>places.filter(id=>!PHONE_HOME[id]);
+export const phonePlace=(id:PlaceId)=>PHONE_HOME[id]??id;
 type NamedScreen="make"|"projects"|"catalogue"|"audio";
 export type LibraryScreen={kind:"library";tab:"assets"}|{kind:"library";tab:"runs";linkedRunId?:string};
 type NodeEntry={kind:"feature"|"run";id:string};
@@ -195,6 +206,7 @@ export function imageTabTarget<T extends {id:string}>(tab:ImageTab,models:T[]):T
 }
 
 const IMAGE_TAB_LABELS:Record<ImageTab,string>={create:"Create",angles:"Angles",relight:"Relight",edit:"Edit",upscale:"Upscale",cutout:"Cut out"};
+const IMAGE_TAB_ICONS:Record<ImageTab,LucideIcon>={create:ImagePlus,angles:Rotate3d,relight:Lightbulb,edit:Pencil,upscale:Gauge,cutout:Scissors};
 const NATIVE_IMAGE_TABS=["create","angles","relight"] as const;
 
 function nativeImageTabs<T extends {id:string}>(models:T[]){
@@ -209,14 +221,14 @@ export function imageTabs(models:Array<{id:string}>):Array<{id:ImageTab;label:st
 }
 
 type ImageTabAction={kind:"provider";href:string}|{kind:"workflow";manifest:CapabilityManifestV2;href:string};
-type ImageWorkspaceTab={id:ImageTab;label:string;action?:ImageTabAction};
+type ImageWorkspaceTab={id:ImageTab;label:string;icon:LucideIcon;action?:ImageTabAction};
 
 function resolveImageWorkspaceTabs(target:RunTarget,tab:ImageTab,models:CapabilityManifestV2[],router:RouterAvailability){
   const remoteTabs:ImageTab[]|undefined=target==="chatgpt"?["angles","relight"]:target==="router"?
     [...NATIVE_IMAGE_TABS,...(router("image-upscale")?["upscale" as const]:[]),...(router("image-cutout")?["cutout" as const]:[])]:undefined;
   const items:ImageWorkspaceTab[]=remoteTabs
-    ?remoteTabs.map(id=>({id,label:IMAGE_TAB_LABELS[id],action:{kind:"provider",href:"#image"}}))
-    :nativeImageTabs(models).map(({id,label,manifest})=>({id,label,
+    ?remoteTabs.map(id=>({id,label:IMAGE_TAB_LABELS[id],icon:IMAGE_TAB_ICONS[id],action:{kind:"provider",href:"#image"}}))
+    :nativeImageTabs(models).map(({id,label,manifest})=>({id,label,icon:IMAGE_TAB_ICONS[id],
       action:id===tab?undefined:{kind:"workflow",manifest,href:nativeWorkflowHash(manifest)},
     }));
   const active=items.some(item=>item.id===tab)||tab==="edit"?tab:items[0]?.id;
@@ -353,7 +365,7 @@ function resolveMenu(input:NavigationInput,models:Models,router:RouterAvailabili
   const threeDWorkflows=hosted||!input.canCreate?[]:models.implemented.filter(manifest=>manifest.category==="3d"&&imported(manifest));
   const threeD={canOpenMenu:input.canCreate,tools:threeDTools,
     workflows:threeDWorkflows.map(manifest=>({manifest,href:`#workflow/${manifest.id}`})),
-    tabs:[{id:"overview",label:"Overview",href:"#3d"},...threeDTools.map(({id,title,href})=>({id,label:id==="workflows"?"Workflows":title,href}))]};
+    tabs:[{id:"overview",label:"Overview",icon:LayoutGrid,href:"#3d"},...threeDTools.map(({id,title,icon,href})=>({id,label:id==="workflows"?"Workflows":title,icon,href}))]};
   const hasSurface=(surface:ReturnType<typeof capabilitySurface>)=>models.implemented.some(manifest=>capabilitySurface(manifest)===surface);
   const canMakeVideo=models.implemented.some(isCreateVideoWorkflow);
   const upscale=models.implemented.find(manifest=>manifest.id==="nvidia-vfx-upscale");
@@ -395,7 +407,7 @@ function resolveMenu(input:NavigationInput,models:Models,router:RouterAvailabili
     kind:"menu",items:["profile",...manage,...help,...(signedIn?["sign-out-comfy"] as const:["connect-comfy"] as const),"sign-out"],showKeyPrivacy:signedIn,
   }:input.audience==="guest"?{kind:"sign-in"}:{
     kind:"menu",
-    items:[...manage,...help,"settings",...(signedIn?["sign-out-comfy"] as const:input.localSingleUser?[]:["sign-out"] as const),...(input.localSingleUser&&!input.remoteDevice?["quit"] as const:[])],
+    items:[...manage,"settings",...(signedIn?["sign-out-comfy"] as const:input.localSingleUser?[]:["sign-out"] as const),...(input.localSingleUser&&!input.remoteDevice?["quit"] as const:[])],
     showKeyPrivacy:signedIn,
   };
   const workerSetup=!hosted&&!!input.workspaceAdmin;
@@ -413,7 +425,7 @@ function resolveMenu(input:NavigationInput,models:Models,router:RouterAvailabili
   const switches:SettingsSwitch[]=[...(hosted?[]:["performance"] as const),...(input.localSingleUser?["fast-next","help-improve","developer"] as const:[]),
     ...(input.localSingleUser&&input.developerMode===true?["report"] as const:[])];
   const settings:SettingsNavigation={
-    switches,tabs:settingsTabs,workerSetup,engineControls:ownComputerDeveloper,logs:ownComputerDeveloper,updateChannel:ownComputerDeveloper,layerModels:ownComputerDeveloper,canSignOut:account.kind==="menu"&&account.items.includes("sign-out"),
+    switches,tabs:settingsTabs,about:account.kind==="menu"&&account.items.includes("settings"),workerSetup,engineControls:ownComputerDeveloper,logs:ownComputerDeveloper,updateChannel:ownComputerDeveloper,layerModels:ownComputerDeveloper,canSignOut:account.kind==="menu"&&account.items.includes("sign-out"),
   };
   /* The website's named way out of the studio, beside Library (a phone keeps it in More); the logo leads home. */
   const site=hosted?[{label:"Download",href:`${LANDING_HASH}/download`}]:[];
@@ -710,8 +722,12 @@ export function resolveScreen(input:NavigationInput){
   const resolvedScreen=screen(),layout:"studio"|"simple"|"canvas"=resolvedScreen.kind==="chat"?"simple":resolvedScreen.kind==="canvas"?"canvas":"studio";
   if(layout!=="studio")menu.topBar={...menu.topBar,addProject:false};
   /* The chat keeps Home and Library; Canvas is this computer's (rule 81). A screen lights the place whose menu holds it. */
-  const places:PlaceId[]=layout==="simple"?["home","library"]:["home","image","video",...(hosted?[]:["audio" as const,"canvas" as const]),"library"];
-  const activePlace:PlaceId|null=overlay.open||layout==="simple"?null:layout==="canvas"?"canvas":
+  const places:PlaceId[]=layout==="simple"?["home","library"]:["home","image","video",
+    ...(menu.threeD.canOpenMenu?["3d" as const]:[]),...(hosted?[]:["audio" as const]),"fotofield",
+    ...(!hosted&&input.filmStudioInstalled?["filmstudio" as const]:[]),...(hosted?[]:["canvas" as const]),"library"];
+  /* The screen's own place when the bar has it, else the place whose menu holds it. */
+  const own:PlaceId|undefined=section==="3d"?"3d":section==="imageedit"?"fotofield":section==="block"&&requestedHash.startsWith("#block/film")?"filmstudio":undefined;
+  const activePlace:PlaceId|null=overlay.open||layout==="simple"?null:layout==="canvas"?"canvas":own&&places.includes(own)?own:
     ["image","imageedit","remix","marketing","characters","influencer","3d"].includes(section)?"image":
     ["video","openjutsu","motion","block"].includes(section)?"video":section==="audio"?(hosted?"video":"audio"):section==="library"?"library":"home";
   const connection:Connection|undefined=hosted&&resolvedScreen.kind==="storyboard"?"pc":menu.connection;

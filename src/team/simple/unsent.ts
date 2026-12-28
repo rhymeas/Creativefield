@@ -4,10 +4,11 @@
 import {useCallback,useEffect,useState} from "react";
 import {storedOwner,type Asset} from "../api";
 import type {ReferenceNotes} from "../intent/references";
+import type {RunSettings} from "../intent/plan";
 import type {IntentTarget} from "../intent/router";
 
 export type Unsent={words:string;target:Exclude<IntentTarget,"unknown">;pictures:Pick<Asset,"id"|"name"|"media_type"|"content_type">[];notes:ReferenceNotes;
-  /** The send key: sent again it never makes a second run. */key:string;model?:string;/** The technical words, when something threw. */reason?:string;
+  /** The send key: sent again it never makes a second run. */key:string;model?:string;/** The chips the person changed. */settings?:RunSettings;/** The technical words, when something threw. */reason?:string;
   /** The requests as they were first sent (seed and all): a retry after a lost answer sends exactly these. */bodies?:Record<string,unknown>[]};
 
 const PREFIX="cf.unsent.";

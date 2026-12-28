@@ -381,7 +381,6 @@
 .ds-row--subtle .ds-row__label { font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: var(--weight-medium); color: var(--text-primary); }
 
 /* â”€â”€ Param button (compact chip in a row of three) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
-.ds-params { display: flex; flex-wrap: wrap; gap: var(--space-2); } .ds-params > * { flex: auto; min-width: 0; }
 .ds-param {
   height: var(--control-h); min-width: 0;
   display: inline-flex; align-items: center; justify-content: center; gap: var(--gap-inline);
@@ -1551,10 +1550,6 @@ button.ds-thumb__art:disabled { opacity: 0.45; cursor: not-allowed; }
    catalogue page, the plain work-area gutter on a page that declares it fills the work area (`Page fill`,
    `Page workspace`), so its tabs still start above the panel they head (rule 35). */
 :is(.cf-team__main, .cf-three-d):has(.ds-page--workspace:not([hidden] *)) > .ds-wsbar { padding-inline: var(--pad-page-x); }
-.ds-wsbar__tabs { display: flex; align-items: stretch; align-self: stretch; gap: var(--space-1); }
-.ds-wsbar__tab { padding: 0 var(--space-3); border: 0; background: transparent; color: var(--text-secondary); font: inherit; font-size: var(--text-sm); cursor: pointer; box-shadow: inset 0 -2px 0 transparent; transition: color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-.ds-wsbar__tab:hover { color: var(--text-primary); }
-.ds-wsbar__tab[data-selected] { color: var(--text-primary); box-shadow: inset 0 -2px 0 var(--accent); }
 .ds-wsbar__end { margin-left: auto; display: flex; align-items: center; gap: var(--space-2); padding-block: var(--space-2); min-width: 0; }
 .ds-pillmenu { max-width: calc(220px * var(--ui-scale)); } .ds-inline__select { flex: 0 1 auto; }
 .ds-rail__item::after { content: attr(data-tip); position: absolute; left: calc(100% + 12px); top: 50%; transform: translate(-4px, -50%); padding: var(--space-1) var(--space-3); border-radius: var(--radius-full); background: var(--surface-control); color: var(--text-primary); font-size: var(--text-xs); line-height: var(--lh-xs); white-space: nowrap; box-shadow: var(--shadow-pop); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); z-index: 30; }

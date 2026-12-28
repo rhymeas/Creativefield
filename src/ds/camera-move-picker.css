@@ -77,6 +77,6 @@
 .ds-campose-inline .ds-campose__end i[data-handle="se"] { right: -5px; bottom: -5px; }
 .ds-campose-inline .ds-campose__monitor { display: none; }
 .ds-campose-inline .ds-campose__monitor-label { display: none; }
-.ds-campose-inline__bar { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.ds-campose-inline__readout { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--lh-xs); font-variant-numeric: tabular-nums; }
+.ds-campose-inline__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 2px; min-width: 0; }
+.ds-campose-inline__readout { flex: 1 0 100%; min-width: 0; color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--lh-xs); font-variant-numeric: tabular-nums; }
 .ds-campose-inline__bar .ds-iconbtn { width: 26px; height: 26px; min-width: 26px; min-height: 26px; }

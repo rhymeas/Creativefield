@@ -14,11 +14,18 @@
    starting|ready    window closed / Quit      quitting   (child gets {type:"quit"}; 40 s limit, then force;
                                                          a new start of the app may begin and waits for this one)
    quitting          child exited              (app exits)
+   starting|ready|
+   failed|stopped    restart to update         updating   (child gets {type:"quit"}; same limit; the installer
+                                                           runs only once the child is gone, desktop/updates.mjs)
+   updating          installer started         (app exits, the installer opens it again)
+   updating          installer did not start   starting
+   updating, no child  Quit                    quitting
+   quitting          over the limit, or the child ends non-zero: the app exits 1, so no downloaded update installs
    No restart of its own here: scripts/start-local.mjs already restarts a crashed server quietly (3 times in 10
    minutes) and only then exits, so a dead child means that gave up, or the child itself died, and its detached
    clean-up may still be stopping the database.
-   Forbidden: two children at once; quitting without telling the child. */
-import { app, BrowserWindow, dialog, ipcMain, Menu, powerMonitor, screen, shell, Tray, nativeImage } from "electron";
+   Forbidden: two children at once; quitting without telling the child; installing while a child runs. */
+import { app, BrowserWindow, dialog, ipcMain, Menu, powerMonitor, screen, shell, Tray, nativeImage, session } from "electron";
 import { fork } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -27,8 +34,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolveAppPaths, previousVersion, settingsBase } from "../scripts/app-paths.mjs";
 import { carryOver, finishCarryOver, carryFailure, openLog, noteVersion, lastOtherVersion, readShellSettings, writeShellSettings, afterServerExit, returnAddress, closeQuestion, unsavedQuestion, QUIT_LIMIT_MS } from "./shell-lib.mjs";
 import { createUpdates } from "./updates.mjs";
-import { closingSteps, startProgress } from "./start-progress.mjs";
+import { startProgress } from "./start-progress.mjs";
+import { compileCacheRoot } from "../scripts/compile-cache.mjs";
 import { guardWindow } from "./page-guard.mjs";
+import { guardPermissions } from "./permissions.mjs";
 import { keepOnScreen, placeWindow } from "./window-place.mjs";
 import { untilFree } from "../scripts/start-owner.mjs";
 
@@ -51,6 +60,8 @@ app.setPath("userData", path.join(paths.home, "shell"));
 const customFrame = process.platform !== "darwin";
 let state = "starting";
 let child;
+/** The quit ran over its limit: the background program may still be stopping. */
+let quitLate = false;
 let window;
 let tray;
 let log;
@@ -73,6 +84,17 @@ function ownAddress(url) {
     const target = new URL(url), own = appOrigin && new URL(appOrigin);
     return !!own && target.protocol === "http:" && target.hostname === own.hostname && (target.port === own.port || target.port === String(Number(own.port) + 1));
   } catch { return false; }
+}
+/** Whose page asks for a permission (permissions.mjs): the app's, the node editor's (the next port) or neither. */
+function asker(url) {
+  if (!ownAddress(url)) return "other";
+  return new URL(url).origin === appOrigin ? "app" : "editor";
+}
+/** The node editor's address: the app's, one port higher (ownAddress). */
+function editorOrigin() {
+  const own = new URL(appOrigin);
+  own.port = String(Number(own.port) + 1);
+  return own.origin;
 }
 /** Shell functions answer only the app's own main page or the start screen, never a page that got loaded some other way. */
 function trusted(event) {
@@ -126,13 +148,16 @@ function createWindow() {
   for (const event of ["maximize", "unmaximize", "enter-full-screen", "leave-full-screen"]) window.on(event, () => send("cf:window-state", window.isMaximized() || window.isFullScreen()));
   // Links to other sites open in the person's browser. Only the app's own pages (the node editor) open as app
   // windows, and those get no shell functions at all (no preload).
-  window.webContents.setWindowOpenHandler(({ url }) => {
+  const openOwnOnly = ({ url }) => {
     if (ownAddress(url)) return { action: "allow", overrideBrowserWindowOptions: { autoHideMenuBar: true, backgroundColor: "#0f1113", webPreferences: { preload: undefined, contextIsolation: true, sandbox: true, nodeIntegration: false } } };
     if (isWebAddress(url)) void shell.openExternal(url);
     return { action: "deny" };
-  });
+  };
+  window.webContents.setWindowOpenHandler(openOwnOnly);
   // The main window never leaves the app: any other address goes to the person's browser instead.
   const stay = (event, url) => {
+    // A redirect inside an embedded frame (will-redirect reports those too) is not the window leaving.
+    if (event.isMainFrame === false) return;
     if (ownAddress(url) || url.split("?")[0] === splashUrl) return;
     event.preventDefault();
     if (isWebAddress(url)) void shell.openExternal(url);
@@ -160,6 +185,15 @@ function createWindow() {
   window.on("session-end", () => quit());
   window.webContents.on("will-navigate", stay);
   window.webContents.on("will-redirect", stay);
+  // The same limits for every window the app's pages open (the node editor), and for the windows those open.
+  const guardChild = (child) => {
+    // A page may also open an empty window or a file it made itself (blob:); neither leaves the app.
+    child.webContents.setWindowOpenHandler((details) => (details.url === "about:blank" || details.url.startsWith(`blob:${appOrigin}`) || details.url.startsWith(`blob:${editorOrigin()}`) ? openOwnOnly({ url: appOrigin }) : openOwnOnly(details)));
+    child.webContents.on("will-navigate", stay);
+    child.webContents.on("will-redirect", stay);
+    child.webContents.on("did-create-window", guardChild);
+  };
+  window.webContents.on("did-create-window", guardChild);
   window.on("closed", () => { window = undefined; quit(); });
   // The first start sets up the database and takes about a minute; later starts take seconds.
   showSplash({ view: "starting", ...(existsSync(path.join(paths.home, "postgres")) ? {} : { first: "1" }) });
@@ -176,16 +210,12 @@ function followStart() {
     stage: (name) => progress.stage(name),
     waiting: (share) => progress.waiting(share),
     stop: () => clearInterval(beat),
-    /** `open` loads the app, after the number has run up to 100. */
+    /** The app answers: the number shows 100 and `open` loads the app at once. */
     ready(open) {
       clearInterval(beat);
-      const steps = closingSteps(progress.percent());
       try { writeFileSync(startTimes(), JSON.stringify(progress.done())); } catch { /* measured again next time */ }
-      const next = () => {
-        send("cf:splash-percent", steps.shift());
-        setTimeout(steps.length ? next : open, steps.length ? 70 : 150);
-      };
-      next();
+      send("cf:splash-percent", 100);
+      open();
     },
   };
 }
@@ -204,6 +234,8 @@ function startChild() {
     env: {
       ...process.env,
       ELECTRON_RUN_AS_NODE: "1",
+      // The start script and the server it starts keep their compiled code (scripts/compile-cache.mjs).
+      NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE ?? compileCacheRoot,
       COMFYFIELD_NO_BROWSER: "1",
       COMFYFIELD_HOME: paths.home,
       STORAGE_ROOT: paths.storageRoot,
@@ -239,8 +271,10 @@ function startChild() {
     start.stop();
     child = undefined;
     log?.end();
+    if (state === "updating") return; // stopServer() waits for exactly this
     const next = afterServerExit({ state, code, closing });
-    if (next === "exit") return app.exit(state === "quitting" ? 0 : code ?? 0);
+    // electron-updater installs a downloaded update on exit 0 only: never beside a program that did not stop cleanly.
+    if (next === "exit") return app.exit(state === "quitting" ? Number(quitLate || code !== 0) : code ?? 1);
     state = next;
     if (!window) return app.exit(1);
     if (next === "stopped") {
@@ -252,8 +286,41 @@ function startChild() {
   });
 }
 
+/** Stops the background program before an installer may touch the app, on the same limit as quit(). */
+function stopServer() {
+  const running = child, url = window?.webContents.getURL();
+  if (url && ownAddress(url)) lastUrl = url;
+  state = "updating";
+  showSplash({ view: "updating" });
+  if (!running) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    let last, late = false;
+    const limit = setTimeout(() => {
+      late = true;
+      try { running.disconnect(); } catch { /* already gone */ }
+      last = setTimeout(() => running.kill(), 3000);
+    }, QUIT_LIMIT_MS);
+    running.once("exit", (code) => {
+      clearTimeout(limit);
+      clearTimeout(last);
+      // start-local exits 1 when the database did not stop.
+      if (late) reject(new Error("CreativeField did not stop in time."));
+      else if (code !== 0) reject(new Error("CreativeField did not stop cleanly."));
+      else resolve();
+    });
+    try { running.send({ type: "quit" }, (error) => { if (error) running.kill(); }); } catch { running.kill(); }
+  });
+}
+/** After an install that did not happen: the app comes back where it was. */
+function startServer() {
+  state = "starting";
+  if (!window || window.isDestroyed()) createWindow(); else showSplash({ view: "starting" });
+  startChild();
+}
+
 function quit() {
-  if (state === "quitting") return;
+  // While the background program stops for an update, the update ends the app itself.
+  if (state === "quitting" || (state === "updating" && child)) return;
   const running = child;
   state = "quitting";
   if (!running) return app.exit(0);
@@ -264,7 +331,7 @@ function quit() {
   try { running.send({ type: "quit" }); } catch { running.kill(); }
   // Stall rule: a stop that takes longer than the limit is ended; the child's own detached clean-up
   // (lost channel) still stops the database and unloads the workers.
-  setTimeout(() => { try { running.disconnect(); } catch { /* already gone */ } setTimeout(() => app.exit(0), 3000); }, QUIT_LIMIT_MS).unref();
+  setTimeout(() => { quitLate = true; try { running.disconnect(); } catch { /* already gone */ } setTimeout(() => app.exit(1), 3000); }, QUIT_LIMIT_MS).unref();
 }
 
 async function offerCarryOver() {
@@ -306,15 +373,22 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on("second-instance", () => { if (window) { if (window.isMinimized()) window.restore(); window.focus(); } });
   app.on("window-all-closed", () => quit());
-  app.on("before-quit", (event) => { if (state !== "quitting") { event.preventDefault(); quit(); } });
+  app.on("before-quit", (event) => {
+    if (updates?.takeRefusedQuit()) return event.preventDefault();
+    if (state !== "quitting" && !(state === "updating" && !child)) { event.preventDefault(); quit(); }
+  });
   void app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
+    guardPermissions(session.defaultSession, asker);
     if (await offerCarryOver() === false) return app.exit(0);
     if (base) noteVersion(base, app.getVersion());
     updates = createUpdates({
       app, mode: paths.mode, send, lastOtherVersion: () => (base ? lastOtherVersion(base, app.getVersion()) : undefined),
       readChannel: () => (base ? readShellSettings(base).updateChannel : undefined),
       saveChannel: (channel) => { if (base) writeShellSettings(base, { updateChannel: channel }); },
+      readInstall: () => (base ? readShellSettings(base).updateInstall : undefined),
+      saveInstall: (record) => { if (base) writeShellSettings(base, { updateInstall: record }); },
+      stopServer, startServer, platform: process.platform,
     });
     // The waiting screen above may be open already; it goes back to the usual start screen.
     if (window) showSplash({ view: "starting" }); else createWindow();
@@ -328,7 +402,7 @@ else {
     ]));
     tray.on("click", () => { window?.show(); window?.focus(); });
     startChild();
-    updates.checkQuietly();
+    updates.start(powerMonitor);
   });
 }
 

@@ -17,8 +17,8 @@ import { spawn } from "node:child_process";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { ensureUsable, pagesBuilt } from "./install-health.mjs";
-import { requireSupportedNode, UNFINISHED_DATABASE, PG_DATABASE, SERVER_PORT, parseEnvContent, pgPort, resolveHomeDir } from "./local-setup-lib.mjs";
+import { ensureUsable, forgetPrograms, pagesBuilt, rememberPrograms, startRepairing, takeProgramsStamp } from "./install-health.mjs";
+import { requireSupportedNode, UNFINISHED_DATABASE, PG_DATABASE, SERVER_BUNDLE, SERVER_PORT, parseEnvContent, pgPort, resolveHomeDir } from "./local-setup-lib.mjs";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const homeDir = resolveHomeDir(projectRoot);
@@ -148,6 +148,13 @@ export async function untilHealthy({ answers, alive, onWait = () => {}, now = Da
   return "gone";
 }
 
+/** The first free port from `wanted` for the database. The app's two ports are taken too, although nothing listens on
+ *  them yet: the server starts beside the database, and both on one port ended the start. */
+export async function chooseDatabasePort(wanted, serverPort, free) {
+  for (let port = wanted; port < wanted + 40; port++) if (port !== serverPort && port !== serverPort + 1 && await free(port)) return port;
+  throw new Error(`The database ports ${wanted} to ${wanted + 39} are all in use. Close other programs or restart the computer, then start again.`);
+}
+
 export const SERVER_RESTART_LIMIT = 3;
 export const SERVER_RESTART_WINDOW_MS = 10 * 60_000;
 /** Deliberate Quit exits with 0 and never triggers auto-restart; unexpected crashes and agent kills do. */
@@ -216,9 +223,11 @@ async function main() {
   }
 
   // A source download (GitHub ZIP or clone) has no built app yet: install and build once, so nobody
-  // has to run npm install / npm run build by hand (GitHub issue #1: ENOENT on dist/index.html). Every start then
-  // asks the database and esbuild whether they really run (GitHub issue #2: npm skipped their install scripts).
-  await ensureUsable(projectRoot, { install: installOnce });
+  // has to run npm install / npm run build by hand (GitHub issue #1: ENOENT on dist/index.html). After an update
+  // and after a failed start, the database and esbuild are also asked whether they really run (GitHub issue #2:
+  // npm skipped their install scripts).
+  const programsChecked = takeProgramsStamp(homeDir, projectRoot);
+  await ensureUsable(projectRoot, { install: installOnce, checked: programsChecked });
   if (!pagesBuilt(projectRoot)) {
     console.log("[start] First start: building the app. This takes a minute or two...");
     try { await run("npm", ["run", "build"]); }
@@ -261,11 +270,10 @@ async function main() {
   const configuredDbPort = Number(/@[^/]+:(\d+)\//.exec(envValues.DATABASE_URL ?? "")?.[1]) || pgPort();
   let dbPort = configuredDbPort;
   const ownDatabaseRunning = existsSync(path.join(pgDataDir, "postmaster.pid"));
-  if (!ownDatabaseRunning && !await portFree(dbPort)) {
+  if (!ownDatabaseRunning) {
     const wanted = dbPort;
-    for (dbPort = wanted + 1; dbPort < wanted + 40 && !await portFree(dbPort); dbPort++);
-    if (dbPort >= wanted + 40) throw new Error(`The database ports ${wanted} to ${wanted + 40} are all in use. Close other programs or restart the computer, then start again.`);
-    console.log(`[start] Database port ${wanted} is used by another program, so CreativeField uses ${dbPort} this time.`);
+    dbPort = await chooseDatabasePort(wanted, serverPort, portFree);
+    if (dbPort !== wanted) console.log(`[start] Database port ${wanted} is used by another program, so CreativeField uses ${dbPort} this time.`);
   }
   // The launcher runs pg_ctl detached in its own process group, so a console
   // Ctrl+C meant for another program never reaches the postmaster.
@@ -279,23 +287,49 @@ async function main() {
   tellShell({ type: "stage", text: "Starting your local database" });
   // Its launcher needs about a second; a start killed sooner leaves the database to the next start, which takes it over.
   if (process.send) startWatchdog(dbPort);
+  // The server starts beside the database and waits for it (server/db.ts databaseReady): loading it takes as long
+  // as the database needs, or longer. The desktop build ships it as one file; without that file, or when it does
+  // not load, tsx runs the sources.
+  let bundled = existsSync(path.join(projectRoot, SERVER_BUNDLE));
+  // Variables set here win over app.env, so a moved port needs no file change.
+  /* The server says in a sentence why it could not start (server/start-failure.ts). A message channel, not a pipe:
+     programs the server starts would hold a pipe open. */
+  let startFailure;
+  /* Only the first start waits for the database beside it. A restart after a crash gives up when it is gone, or the
+     limit of restarts is never reached. */
+  let healthyOnce = false;
+  const launchServer = () => spawn(process.execPath, ["--env-file", envPath, ...(bundled ? [SERVER_BUNDLE] : ["--import", "tsx", "server/main.ts"])], {
+    cwd: projectRoot,
+    stdio: ["inherit", "inherit", "inherit", "ipc"],
+    windowsHide: true,
+    env: {
+      ...process.env,
+      CREATIVEFIELD_WAIT_FOR_DATABASE: healthyOnce ? "" : "1",
+      ...(serverPort === SERVER_PORT ? {} : { PORT: String(serverPort), NODE_EDITOR_PORT: String(serverPort + 1), PUBLIC_ORIGIN: `http://127.0.0.1:${serverPort}` }),
+      ...(dbPort === configuredDbPort ? {} : { DATABASE_URL: envValues.DATABASE_URL.replace(/@(127\.0\.0\.1|localhost):\d+\//, `@$1:${dbPort}/`) }),
+    },
+  });
+  let server = launchServer();
   // A quit while the database starts waits for it, then stops it: ending now would leave it running.
   let quitAsked = false;
-  quit = lost = () => { quitAsked = true; };
-  try { await pg.start(); }
-  catch (error) { throw new Error(`The local database did not start (${error.message}). Restart the computer and start again; your projects are safe in the .comfyfield folder.`); }
-  console.log("[start] Local PostgreSQL running.");
-  // A setup cut off after initdb left the cluster without its database: make it now. Existing data is never touched.
-  await pg.createDatabase(PG_DATABASE).catch((error) => { if (!/already exists/i.test(error.message)) throw error; });
+  quit = lost = () => { quitAsked = true; server.kill(); };
+  try {
+    await startRepairing(() => pg.start(), {
+      checked: programsChecked,
+      // The check was skipped to save seconds: run it now, so the person reads what is really wrong.
+      repair: async () => { server.kill(); await ensureUsable(projectRoot, { install: installOnce }); server = launchServer(); },
+      failed: (error) => new Error(`The local database did not start (${error.message}). Restart the computer and start again; your projects are safe in the .comfyfield folder.`),
+    });
+    console.log("[start] Local PostgreSQL running.");
+    // A setup cut off after initdb left the cluster without its database: make it now. Existing data is never touched.
+    await pg.createDatabase(PG_DATABASE).catch((error) => { if (!/already exists/i.test(error.message)) throw error; });
+  } catch (error) { server.kill(); throw error; }
   if (quitAsked) {
     await runShutdownCleanup({ homeDir, pgDir: pgDataDir, pgPort: dbPort, env: { ...process.env, ...envValues } });
     process.exit(0);
   }
 
-  // Variables set here win over app.env, so a moved port needs no file change.
-  let server;
   let stopping = false;
-  let healthyOnce = false;
   let serverRestarts = [];
   let databaseRestarts = 0;
   let checkingDatabase = false;
@@ -355,6 +389,7 @@ async function main() {
       await runShutdownCleanup({ homeDir, pgDir: pgDataDir, pgPort: dbPort, env: { ...process.env, ...envValues }, log: console.log }).catch(() => undefined);
     }
     try { await pg.stop(); } catch (error) { console.error("[start] Database shutdown needs attention:",error.message); code=1; }
+    if (code !== 0) forgetPrograms(homeDir);
     process.exit(code);
   }
   process.on("SIGINT", () => void shutdown(0, { unloadWorkers: true }));
@@ -366,22 +401,24 @@ async function main() {
   quit = () => void shutdown(0, { unloadWorkers: true });
   lost = () => void shutdown(0, { detachCleanup: true });
 
-  function spawnServer() {
-    const child = spawn(process.execPath, ["--env-file", envPath, "--import", "tsx", "server/main.ts"], {
-      cwd: projectRoot,
-      stdio: "inherit",
-      windowsHide: true,
-      env: {
-        ...process.env,
-        ...(serverPort === SERVER_PORT ? {} : { PORT: String(serverPort), NODE_EDITOR_PORT: String(serverPort + 1), PUBLIC_ORIGIN: `http://127.0.0.1:${serverPort}` }),
-        ...(dbPort === configuredDbPort ? {} : { DATABASE_URL: envValues.DATABASE_URL.replace(/@(127\.0\.0\.1|localhost):\d+\//, `@$1:${dbPort}/`) }),
-      },
-    });
-    child.on("close", (code) => {
+  /** Follows a running server: what its end means. */
+  function watch(child) {
+    startFailure = undefined;
+    child.on("message", (message) => { if (typeof message?.failed === "string") startFailure = message.failed; });
+    const ended = (code) => {
       if (stopping) return;
       // Exit 0 is Quit chosen in the app: the desktop shell closes, whatever the clean-up below ends with.
       if (code === 0) tellShell({ type: "closing" });
-      if (!shouldAutoRestartServer(code, healthyOnce, stopping)) { void shutdown(code ?? 0); return; }
+      if (bundled && !healthyOnce && code !== 0) {
+        bundled = false;
+        console.error(`[start] The bundled server did not load (exit ${code}). Starting it from its source files instead.`);
+        server = watch(launchServer());
+        return;
+      }
+      if (!shouldAutoRestartServer(code, healthyOnce, stopping)) {
+        if (!healthyOnce && startFailure) tellShell({ type: "failed", reason: startFailure });
+        void shutdown(code ?? 0); return;
+      }
       const next = nextServerRestarts(serverRestarts, Date.now());
       if (!next) {
         console.error("[start] CreativeField stopped unexpectedly several times in a row. Inspect the lines above, then start again.");
@@ -395,24 +432,29 @@ async function main() {
         if (stopping) return;
         await keepDatabaseRunning();
         if (stopping) return;
-        server = spawnServer();
+        server = watch(launchServer());
       })();
-    });
+    };
+    // It may have ended while the database was still starting.
+    if (child.exitCode !== null || child.signalCode !== null) queueMicrotask(() => ended(child.exitCode));
+    else child.on("close", ended);
     return child;
   }
   tellShell({ type: "stage", text: "Opening your studio" });
-  server = spawnServer();
+  watch(server);
 
   const health = await untilHealthy({
     answers: async () => {
       try { return (await fetch(`http://127.0.0.1:${serverPort}/api/v1/health`, { signal: AbortSignal.timeout(10_000) })).ok; }
       catch { return false; }
     },
-    alive: () => !stopping && server.exitCode === null && server.signalCode === null,
+    // A bundle that just ended is replaced by the source files above.
+    alive: () => !stopping && (bundled || (server.exitCode === null && server.signalCode === null)),
     onWait: (share) => tellShell({ type: "waiting", share }),
   });
   if (health === "answers") {
     healthyOnce = true;
+    rememberPrograms(homeDir, projectRoot);
     if (!stopping) publishAddress(homeDir, startToken, { url: appUrl(), shell: !!process.send });
     tellShell({ type: "stage", text: "Almost ready" });
     console.log(`[start] CreativeField is ready at ${appUrl()}`);

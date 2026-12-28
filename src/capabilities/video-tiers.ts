@@ -16,7 +16,7 @@ import {DELIVER_FINISH,deliverSize,draftSize,finishSize,nativeSize,scaleFor} fro
 export {DELIVER_FINISH} from "./finish-size";
 
 type TierSize="preview"|"standard"|"native";
-export type VideoTier={id:string;label:string;note:string;size:TierSize;finish:string;upscale?:{option:string;scale:number};
+export type VideoTier={id:string;label:string;/** Its name on the Create panel's level switch (video-level.tsx). */level?:string;note:string;size:TierSize;finish:string;upscale?:{option:string;scale:number};
   /** How the tier draws on an engine without a proven native draw (video-tiers.json native.engines). */
   fallback?:{size:TierSize;finish:string;note:string}};
 export const VIDEO_TIERS=TIERS.tiers as VideoTier[];

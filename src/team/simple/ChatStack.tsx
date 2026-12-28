@@ -51,6 +51,9 @@ export type ChatContext={
 
 const pictureOf=(group:readonly Run[])=>group.find(run=>run.state==="succeeded"&&run.output_content_type?.startsWith("image/"))?.output_ids[0];
 
+/** Where a turn stands on the page, for the run strip. */
+export const turnAnchor=(runId:string)=>`cf-turn-${runId}`;
+
 /** A stack of the chat's turns (`turns`, each a group of runs) shown as one turn. */
 export function ChatStack({stack,turns,context}:{stack:Stack;turns:readonly Run[][];context:ChatContext}){
   const {workspaceId,projectId,threadId,canEdit,catalogue,titles}=context;
@@ -73,7 +76,7 @@ export function ChatStack({stack,turns,context}:{stack:Stack;turns:readonly Run[
   })}</ThumbGrid>:undefined;
   /* While it renders, the step running is the card's accent tag (top right), not a quiet fact under the title (user 2026-12-07). */
   const running=group.some(run=>activeRun(run.state))&&!!model;
-  return <ThreadTurn title={title} prompt={turn.prompt} versions={versions}
+  return <ThreadTurn id={turnAnchor(turns[stack.turns[0]][0].id)} title={title} prompt={turn.prompt} versions={versions}
     tag={running?<Badge tone="accent">{model}</Badge>:shown>0?<Badge tone="soft">Iteration {shown+1}</Badge>:undefined}
     meta={[title===model||running?undefined:model,renderTime(first)]}
     references={turn.references.length?turn.references.map(id=>{const video=turn.videos.includes(id);return <Thumb key={id} mini video={video} src={video?assetUrl(workspaceId,id):assetThumbUrl(workspaceId,id,160)} label={video?"Clip given":"Picture given"}/>;}):undefined}

@@ -50,6 +50,17 @@ export async function transaction<T>(pool: Pool, work: (client: PoolClient) => P
   catch (e) { await client.query("ROLLBACK"); throw e; }
   finally { client.release(); }
 }
+/** The start script starts the server beside the database: waits until it accepts connections and has its database
+ *  (a setup cut off earlier makes it only now). Anything else, such as a wrong password, fails at once. */
+export async function databaseReady(pool: Pick<Pool, "query">, limitMs = 200_000, pauseMs = 100): Promise<void> {
+  for (const since = Date.now(); ; await new Promise(resolve => setTimeout(resolve, pauseMs))) {
+    try { await pool.query("SELECT 1"); return; }
+    catch (error) {
+      const code = (error as { code?: unknown }).code;
+      if ((!isDroppedConnection(error) && code !== "3D000") || Date.now() - since > limitMs) throw error;
+    }
+  }
+}
 export async function migrate(pool: Pool): Promise<void> {
   const encoding=(await pool.query("SHOW server_encoding")).rows[0]?.server_encoding;
   if(encoding!=="UTF8")throw new Error("ComfyField requires a UTF8 PostgreSQL database; create one from template0 with ENCODING 'UTF8'");

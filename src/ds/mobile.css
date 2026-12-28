@@ -109,6 +109,8 @@
   .ds-usermenu__panel .ds-usermenu__sep { margin: 0; }
   .ds-usermenu__panel .ds-seg__item { flex: 1; font-size: var(--text-sm); }
   .ds-usermenu__panel .ds-row { min-height: 56px; font-size: var(--text-sm); }
+  :root .ds-usermenu__panel .ds-usermenu__foot { gap: 10px; padding: 8px 16px 0 0; }
+  :root .ds-usermenu__panel .ds-usermenu__foot > .ds-iconbtn { width: 48px; height: 48px; }
 
   /* ── Pages: one column, nothing under the bottom bar ── */
   .cf-team { padding-bottom: var(--bottomnav-h); }

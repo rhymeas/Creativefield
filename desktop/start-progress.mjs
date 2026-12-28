@@ -9,9 +9,6 @@ const BOOT = "boot";
 /** Seconds, used until this computer has measured its own. */
 export const DEFAULT_SECONDS = { [BOOT]: 3, [FIRST_STAGE]: 8, "Starting your local database": 1, "Opening your studio": 3, "Almost ready": 2 };
 
-/** The last stretch, once the app answers: the numbers still to show up to 100, so it never opens from a low one. */
-export const closingSteps = (from, count = 8) => Array.from({ length: count }, (_, i) => Math.round(from + ((100 - from) * (i + 1)) / count));
-
 export function startProgress({ first, times = {}, now = Date.now() }) {
   const expected = Object.keys(DEFAULT_SECONDS).filter((name) => first || name !== FIRST_STAGE);
   /* A stage measured as instant was still measured: it weighs next to nothing, not its guess. */

@@ -47,8 +47,8 @@
     "engines": ["pi-h3"]
   },
   "tiers": [
-    {"id": "draft", "label": "Draft", "note": "Fast, to try the idea (480p; pi-H3 draws at its own 576p)", "size": "preview", "finish": "normal"},
-    {"id": "1080", "label": "1080p", "note": "The draft drawn again at 2K, delivered at 1080p", "size": "preview", "finish": "hd-1080"},
+    {"id": "draft", "label": "Draft", "level": "Standard", "note": "Fast, to try the idea (480p; pi-H3 draws at its own 576p)", "size": "preview", "finish": "normal"},
+    {"id": "1080", "label": "1080p", "level": "Final", "note": "The draft drawn again at 2K, delivered at 1080p", "size": "preview", "finish": "hd-1080"},
     {"id": "2k", "label": "2K", "note": "Drawn natively at 2K: the sharpest, a new take of the draft's idea", "size": "native", "finish": "normal",
      "fallback": {"size": "preview", "finish": "hd-upscale", "note": "The draft drawn again at 2K"}},
     {"id": "4k", "label": "4K", "note": "The native 2K video, upscaled", "size": "native", "finish": "normal", "upscale": {"option": "fast", "scale": 2},

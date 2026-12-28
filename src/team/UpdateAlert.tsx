@@ -2,6 +2,7 @@ import {useEffect,useState} from "react";
 import {Download,Sparkles} from "lucide-react";
 import {Button,Dialog,LinkButton,Meta,Notice,Pill,StatusText} from "../ds";
 import {GITHUB_URL,GITHUB_ZIP} from "../desktop-release";
+import {DesktopUpdate,useShellUpdates} from "./DesktopUpdate";
 
 /** The app's own update check (server/update-check.ts). States: Pad. */
 type Info={current:string;latest?:string;available:boolean;notesUrl?:string;title?:string;canSelfUpdate:boolean;reason?:string};
@@ -20,15 +21,23 @@ function useAppInfo(hosted:boolean){
   return info;
 }
 
-/** The running version, in the account menu: a screenshot of it says which build it is, and it lies over no picture. */
+/** The running version, on the Settings screen: a screenshot of it says which build it is, and it lies over no picture. */
 export function AppVersion({hosted}:{hosted:boolean}){
   const info=useAppInfo(hosted);
   return info?<Meta>CreativeField {info.current}</Meta>:null;
 }
 
-/** "Update" at the right end of the top bar while a newer release exists; the dialog says what is new and updates a git clone
-    in place or shows the ZIP steps. Nothing shows when the app is current, offline or hosted. */
+/** The one update control at the right end of the top bar: the installed desktop app updates itself (DesktopUpdate);
+    every other install is told about a new release below. */
 export function UpdateAlert({hosted}:{hosted:boolean}){
+  const own=useShellUpdates();
+  if(own===undefined)return null;
+  return own?<DesktopUpdate/>:<ReleaseAlert hosted={hosted}/>;
+}
+
+/** "Update" while a newer release exists; the dialog says what is new and updates a git clone
+    in place or shows the ZIP steps. Nothing shows when the app is current, offline or hosted. */
+function ReleaseAlert({hosted}:{hosted:boolean}){
   const info=useAppInfo(hosted);
   const [phase,setPhase]=useState<Phase>({kind:"closed"});
   if(hosted||!info?.available)return null;

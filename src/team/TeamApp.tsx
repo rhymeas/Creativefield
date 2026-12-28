@@ -1,4 +1,4 @@
-import {Box,CircleHelp,Clapperboard,Footprints,Image as ImageIcon,House,Library as LibraryIcon,Palette,Sparkles,Video,Workflow} from "lucide-react";
+import {CircleHelp,Clapperboard,Footprints,Image as ImageIcon,House,Library as LibraryIcon,Palette,Sparkles,Video,Workflow} from "lucide-react";
 import {annotationStorageKey,imageAnnotationsSchema} from "../image/annotations";
 import {StartScreen} from "./StartScreen";
 import {GettingStarted} from "./GettingStarted";
@@ -22,8 +22,8 @@ import {VIDEO_REFRAME_HASH,VIDEO_REFRAME_ID} from "../capabilities/video-reframe
 import {TeamLibrary,TeamRuns} from "./TeamLibrary";
 import {mediaGeneration} from "./media-generation";
 import {feedScope,feedVisibleRuns} from "./media-feed";
-import {groupMenu} from "./menu-groups";import {NAV_PREVIEWS} from "./nav-previews";
-import {imageEntryTool,mediumMenus} from "./tool-menus";
+import {NAV_PREVIEWS} from "./nav-previews";
+import {imageEntryTool,mediumMenus,phoneDoors,startingPoints} from "./tool-menus";
 import {UpdateAlert} from "./UpdateAlert";
 import {JobQueueIndicator} from "./JobQueueIndicator";
 import {TeamChoice} from "./TeamChoice";
@@ -57,7 +57,7 @@ import {chooseIntent,intentDraft,intentModelsReady,type IntentModels} from "./in
 import type {IntentTarget} from "./intent/router";
 import {nativeWorkflowHash,videoWorkflowMode,type VideoWorkspaceMode} from "./workflow-navigation";
 import {isOpenJutsuAdvanced} from "../capabilities/openjutsu-advanced";
-import {shownWorkers,imageTabFor,resolveScreen,type ImageTab,type NavigationInput,type PlaceId,type ResolvedScreen,type RunTarget} from "./navigation";
+import {shownWorkers,imageTabFor,resolveScreen,type ImageTab,type NavigationInput,type PlaceId,type ResolvedScreen,type RunTarget,phonePlace,phonePlaces} from "./navigation";
 export {imageTabFor,imageTabTarget,imageTabs} from "./navigation";
 export type {ImageTab,RunTarget} from "./navigation";
 import {sectionFromHash} from "./route-state";
@@ -497,12 +497,6 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     })),
     footer:menuFooter(workspaceMenu.videoFooter),
   };
-  const threeDMenu:NavItem["menu"]=workspaceMenu.threeD.canOpenMenu?{
-    features:workspaceMenu.threeD.tools.map(({id,title,text,href})=>({id,icon:<Box size={18}/>,title,text,onSelect:()=>{location.hash=href;}})),
-    /* Imported 3D workflows open in the general workflow screen, which runs any app and shows its model. */
-    models:workspaceMenu.threeD.workflows.map(({manifest:m,href})=>({id:m.id,icon:<Box size={18}/>,title:menuTitle(m),text:capabilityPurpose(m),
-      hint:m.inputs.some(p=>p.type==="image")?"image to 3d":"text to 3d",onSelect:()=>{location.hash=href;}})),
-  }:undefined;
   const imageMenu:NonNullable<NavItem["menu"]>={
     features:workspaceMenu.image.map(({id,title,text,action})=>({
       id,title,text,icon:id==="fotofield"?<Palette size={18}/>:<ImageIcon size={18}/>,
@@ -521,24 +515,25 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     })),
     footer:menuFooter(workspaceMenu.imageFooter),
   };
-  /* The 3D menu shows its entries as rows by function (FunctionMenu); "All workflows" opens the full list. */
-  if(threeDMenu)threeDMenu.groups=groupMenu("3d",[...threeDMenu.features,...threeDMenu.models]);
   /* Video and Image stay in the top bar; inside each, the rows are the tools (tool-menus.ts mediumMenus): tasks in
      plain words, plus the screens that are no task. Model workflows are chosen inside the tools, or via All workflows. */
   const byMedium=mediumMenus(workspaceMenu.tools,id=>{const task=workspaceMenu.tools.find(item=>item.id===id);if(task)openStartTask(task);},[
     ...videoMenu.features.filter(entry=>entry.id==="trim"||entry.id==="openjutsu").map(entry=>({...entry,medium:"video" as const,row:"change"})),
     ...imageMenu.features.filter(entry=>entry.id!=="create-image"&&entry.id!=="fotofield").map(entry=>({...entry,medium:"image" as const,row:imageEntryTool(entry.id)}))]);
-  videoMenu.groups=byMedium.video;
+  const openPlace=(hash:string)=>{location.hash=hash;};
+  videoMenu.groups=startingPoints(byMedium.video,phone?["film-studio"]:[],phone?phoneDoors(navigation.places,"video",openPlace):[]);
   const section=sectionOf(route);
-  /* 3D has no top-bar entry of its own: its rows stand under the Image menu's, the other way to make a picture of a thing. */
-  imageMenu.groups=[...byMedium.image,...(threeDMenu?.groups??[])];
+  imageMenu.groups=startingPoints(byMedium.image,phone?["fotofield"]:[],phone&&workspaceMenu.threeD.canOpenMenu?phoneDoors(navigation.places,"image",openPlace):[]);
   const simple=navigation.layout!=="studio",workspaceBar=!catalogueScreen&&!nodes&&section!=="3d"&&!simple;
   /* Which places show, and which one is lit, is the navigation model's (rule 19). */
   const PLACE:Record<PlaceId,NavItem>={
     home:{label:"Home",href:"#make",icon:<House size={20}/>},
     image:{label:"Image",href:"#image",menu:imageMenu,icon:<ImageIcon size={20}/>},
     video:{label:"Video",href:"#video",menu:videoMenu,icon:<Clapperboard size={20}/>},
+    "3d":{label:"3D",href:"#3d"},
     audio:{label:"Audio",href:"#audio"},
+    fotofield:{label:"FotoField",href:workspaceMenu.image.flatMap(entry=>entry.id==="fotofield"&&entry.action.kind==="open"?[entry.action.href]:[])[0]??"#imageedit"},
+    filmstudio:{label:"Film Studio",href:"#block/film"},
     canvas:{label:"Canvas",href:"#canvas",icon:<Workflow size={20}/>},
     library:{label:"Library",href:"#library",icon:<LibraryIcon size={20}/>},
   };
@@ -926,8 +921,8 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
       more={phone&&accountMenu.kind==="sign-in"?runControls:undefined}
       brand={<BrandLogo compact className="ds-topbar__brand-image"/>} brandHref={navigation.brandHref}
       /* The bottom bar holds five places: on a phone Audio is reached through the Video menu. */
-      current={navigation.activePlace?PLACE[phone&&navigation.activePlace==="audio"?"video":navigation.activePlace].href:""}
-      items={navigation.places.filter(id=>!phone||id!=="audio").map(id=>PLACE[id])}
+      current={navigation.activePlace?PLACE[phone?phonePlace(navigation.activePlace):navigation.activePlace].href:""}
+      items={(phone?phonePlaces(navigation.places):navigation.places).map(id=>PLACE[id])}
       secondary={workspaceMenu.site}
       end={<>
         <UpdateAlert hosted={hosted}/>
@@ -988,7 +983,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     <ProjectCreateDialog open={creatingProject&&canCreate} onClose={()=>setCreatingProject(false)} onCreate={createProject}/>
     <TeamSettings
       initialSection={authorized?settings:null} navigation={workspaceMenu.settings} onClose={closeSettings}
-      workspace={workspace} user={user} workers={workers} call={call} developer={{on:developerMode,onChange:setDeveloperMode}} onChanged={refresh} onSignOut={onSignOut}
+      workspace={workspace} user={user} workers={workers} call={call} developer={{on:developerMode,onChange:setDeveloperMode}} onChanged={refresh} onSignOut={onSignOut} onGuide={setGuide}
     />
   </div>;
 }

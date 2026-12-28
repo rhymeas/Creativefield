@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from "react";
 import {assetUrl,uploadAsset,workspacePath,type Call} from "../../team/api";
+import {holdUnsaved} from "../../team/unsaved-work";
 import {blankCanvas,getBitmap,loadBitmap,sizeOf} from "./bitmaps";
 import {DOCUMENT_FORMAT,documentKeys,mapDocumentKeys} from "./document-keys";
 import type {Doc} from "./doc";
@@ -57,6 +58,12 @@ export function useDocuments({workspaceId,projectId,call,doc,getRoot,enabled,onL
     queue.current=operation;return operation;
   }
   flush.current=()=>{if(currentDoc.current&&currentDoc.current!==synced.current)void persist("recovery","Recovered image").catch(()=>{});};
+  /* Seen by signing out and by restarting to update, not only by closing the tab. */
+  const held=useRef({enabled,persist});held.current={enabled,persist};
+  useEffect(()=>{
+    const unsaved=()=>held.current.enabled&&!!currentDoc.current&&currentDoc.current!==synced.current;
+    return holdUnsaved({pending:unsaved,onlyHere:unsaved,save:async()=>{if(unsaved())await held.current.persist("recovery","Recovered image");}});
+  },[]);
   useEffect(()=>{
     if(!doc||!enabled)return;
     const timer=setTimeout(()=>{void persist("recovery","Recovered image").catch(()=>{});},1500);

@@ -18,7 +18,7 @@ import {KeyframeOptions,KeyframeSegment,KeyframeStrip,PanelCrumb} from "./Keyfra
 import {ShotFrame} from "./ShotFrame";
 import {MosaicGrid,MosaicTile,mosaicAccent} from "./MosaicGrid";
 import {CameraPoseField,CameraPoseStage,describeCameraPose,type CameraPose} from "./CameraMovePicker";
-import { Box, ArrowUp, Github, Repeat, Lock, Undo2, Download, Pencil, Maximize2, Camera, Plus, Search, Clock, Dices, LogOut, Settings, Video, History, Image, Info, MinusCircle, RectangleHorizontal, Sparkles, Brush, UserRound, Boxes, Network, LayoutGrid, MessageSquare, Workflow } from "lucide-react";
+import { Box, ArrowUp, Github, Repeat, Lock, Undo2, Download, Pencil, Maximize2, Camera, Plus, Search, Clock, Dices, LogOut, Settings, Video, History, Image, Info, MinusCircle, RectangleHorizontal, Sparkles, Brush, UserRound, Boxes, Network, LayoutGrid, MessageSquare, Workflow, Clapperboard } from "lucide-react";
 import {
   ClampText,
   Steps,
@@ -515,7 +515,7 @@ export default function Showcase() {
               <MediaCard quiet media={<Video size={28} />} info={<span>mask.mp4</span>} actions={fileActions} />
             </div>
             {/* The top bar holds making; the right end is the mode pill, Jobs and the avatar, with managing and help in its menu (rule 17). */}
-            <TopBar brand={<span>Brand</span>} current="#a" end={<><PillMenu name="Workspace mode" label="Studio" icon={<LayoutGrid size={15}/>} value="studio" items={[{id:"studio",label:"Studio",icon:<LayoutGrid size={15}/>},{id:"simple",label:"Simple",icon:<MessageSquare size={15}/>},{id:"canvas",label:"Canvas",icon:<Workflow size={15}/>}]} onPick={()=>{}}/><UserMenu initials="R" name="Alex Example" items={[{id:"history",group:"manage",label:"History",icon:<History size={14}/>,onSelect:()=>{}},{id:"models",group:"manage",label:"Models",icon:<Boxes size={14}/>,onSelect:()=>{}},{id:"nodes",group:"manage",label:"Nodes",icon:<Network size={14}/>,onSelect:()=>{}},{id:"how",group:"help",label:"How it works",icon:<Info size={14}/>,onSelect:()=>{}},{id:"source",group:"help",label:"Source code on GitHub",icon:<Github size={14}/>,href:"#ds"},{id:"settings",group:"help",label:"Settings",icon:<Settings size={14}/>,onSelect:()=>{}},{id:"quit",group:"leave",label:"Quit CreativeField",icon:<LogOut size={14}/>,onSelect:()=>{}}]}/></>} items={[{ label: "Video", href: "#a", icon: <Video size={20}/> }, { label: "Library", href: "#b", icon: <Image size={20}/> }, { label: "Projects", href: "#c", suffix: "Paket-Test", dropdown: { items: [{ id: "1", title: "Paket-Test", onSelect: () => {} }, { id: "2", title: "Launch Campaign", onSelect: () => {} }], selectedId: "1", footer: { id: "all", title: "All projects…", onSelect: () => {} } } }]} />
+            <TopBar brand={<span>Brand</span>} current="#a" end={<><PillMenu name="Workspace mode" label="Studio" icon={<LayoutGrid size={15}/>} value="studio" items={[{id:"studio",label:"Studio",icon:<LayoutGrid size={15}/>},{id:"simple",label:"Simple",icon:<MessageSquare size={15}/>},{id:"canvas",label:"Canvas",icon:<Workflow size={15}/>}]} onPick={()=>{}}/><UserMenu head={false} foot={{target:<Row label="Run on" display="This computer"/>,power:{label:"Quit CreativeField",onSelect:()=>{}}}} extra={<SegmentedTabs label="Workspace mode" quiet block value="studio" onChange={()=>{}} items={[{id:"studio",label:"Studio"},{id:"simple",label:"Simple"},{id:"canvas",label:"Canvas"}]}/>} initials="R" name="Alex Example" items={[{id:"history",group:"manage",label:"History",icon:<History size={14}/>,onSelect:()=>{}},{id:"models",group:"manage",label:"Models",icon:<Boxes size={14}/>,onSelect:()=>{}},{id:"nodes",group:"manage",label:"Nodes",icon:<Network size={14}/>,onSelect:()=>{}},{id:"settings",group:"manage",label:"Settings",icon:<Settings size={14}/>,onSelect:()=>{}}]}/></>} items={[{ label: "Video", href: "#a", icon: <Video size={20}/> }, { label: "Library", href: "#b", icon: <Image size={20}/> }, { label: "Projects", href: "#c", suffix: "Paket-Test", dropdown: { items: [{ id: "1", title: "Paket-Test", onSelect: () => {} }, { id: "2", title: "Launch Campaign", onSelect: () => {} }], selectedId: "1", footer: { id: "all", title: "All projects…", onSelect: () => {} } } }]} />
           </div>
         </div>
         <Split>
@@ -813,7 +813,7 @@ export default function Showcase() {
         <div style={{ display: "flex", height: 220, border: "1px solid var(--line-hairline)", borderRadius: 12, overflow: "hidden" }}>
           <AppRail label="Sections" current="video" items={[{ id: "video", label: "Video", icon: <Video size={18} />, href: "#ds" }, { id: "image", label: "Image", icon: <Image size={18} />, href: "#ds" }]} />
           <div style={{ flex: 1 }}>
-            <WorkspaceBar tabs={{ label: "Video", value: "create", items: [{ id: "storyboard", label: "Storyboard" }, { id: "create", label: "Create" }], onChange: () => {} }}
+            <WorkspaceBar tabs={{ label: "Video", value: "create", items: [{ id: "storyboard", label: "Storyboard", icon: Clapperboard }, { id: "create", label: "Create", icon: Video }], onChange: () => {} }}
               end={<><PillMenu caption="Projects:" name="Project" label="CreativeField heist v4" items={[{ id: "p", label: "CreativeField heist v4" }]} value="p" onPick={() => {}} /><PillMenu sheet label="Character" items={[{ id: "a", label: "Character" }]} value="a" onPick={() => {}} /></>} />
           </div>
         </div>
@@ -1023,7 +1023,7 @@ export default function Showcase() {
           <ChoiceDialogDemo ChoiceDialog={ChoiceDialog} />
           <MenuButton label="Upscale" icon={<Maximize2 size={16}/>} items={["4K (4 MP)","LoopHR · 6 MP","LoopHR · 12 MP"].map(label=>({id:label,label,onSelect:()=>{}}))}/>
           <AdvancedSettingsDemo />
-          <Params>
+          <Params row>
             {/* Rule 37: Size and Length, side by side above the Advanced row on every video and image tool. */}
             <ParamButton title="Size" icon={<Maximize2 size={16} />} label="720p" value="b" onChange={() => {}} options={[{ value: "a", label: "480p" }, { value: "b", label: "720p" }, { value: "c", label: "900p" }]} />
             <DurationDemo />

@@ -3,6 +3,8 @@
   "id": "ideogram46-create",
   "faceRefine": "head",
   "version": "0.1.0",
+  "role": {"tool":"create","task":"image.create","option":"ideogram","rank":90,"order":92,"label":"Ideogram 4.6"},
+
   "tasks": [
     "image.create"
   ],

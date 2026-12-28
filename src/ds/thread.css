@@ -79,6 +79,14 @@
 .ds-thread__start > .ds-hero { text-align: center; }
 .ds-thread__start > .ds-hero .ds-hero__copy { align-items: center; margin-inline: auto; }
 
+/* Simple mode (rule 80): the left column is a tool panel (its own surface), the results in the middle, a strip of
+   small pictures on the right. */
+.ds-thread-layout--compose > .ds-thread-layout__side { margin-bottom: var(--gap-block); padding: 0; background: none; border: 0; overflow: hidden; }
+.ds-thread-layout--compose > .ds-thread-layout__side > .ds-panel { width: auto; flex: 0 1 auto; min-height: 0; align-self: stretch; }
+.ds-thread-layout--compose .ds-panel__body > * { flex: none; }
+.ds-thread-layout__rail { flex: none; width: calc(68px * var(--ui-scale)); overflow-y: auto; scrollbar-width: none; padding: var(--pad-page-y) var(--space-3); }
+.ds-thread-layout--compose .ds-thread-turn { scroll-margin-top: var(--space-4); }
+
 /* Keep the project list scrollable above the conversation on a narrow screen. */
 @media (max-width: 900px), (max-height: 499px) and (pointer: coarse) {
   .ds-thread-layout:has(.ds-thread) { flex-direction: column; min-width: 0; }
@@ -89,6 +97,13 @@
     padding: var(--space-3);
   }
   .ds-thread-layout:has(.ds-thread) .ds-thread-layout__main { padding-inline: var(--space-3); padding-bottom: calc(var(--site-nav-h) + env(safe-area-inset-bottom)); }
+  /* The page itself scrolls (it ends above the bottom bar): a scroll box of our own in between would keep the input's
+     sticky foot, Generate and what it says, from staying in view. */
+  .ds-thread-layout--compose:has(.ds-thread) { overflow: visible; gap: var(--gap-block); }
+  .ds-thread-layout--compose:has(.ds-thread) > .ds-thread-layout__side > .ds-panel { overflow: visible; }
+  .ds-thread-layout--compose:has(.ds-thread) > .ds-thread-layout__side { flex: none; max-height: none; margin: var(--space-2) var(--space-3) 0; padding: 0; overflow: visible; }
+  .ds-thread-layout--compose:has(.ds-thread) > .ds-thread-layout__main { flex: none; overflow: visible; padding-bottom: var(--space-4); }
+  .ds-thread-layout--compose .ds-thread-layout__rail { display: none; }
   .ds-thread-turn:has(.ds-mosaic__cell:only-child) { display: flex; gap: var(--gap-block); }
   .ds-thread-turn:has(.ds-mosaic__cell:only-child) > .ds-thread-turn__result { order: -1; }
   .ds-thread-turn { padding: var(--space-3); }
@@ -100,4 +115,10 @@
   .ds-thread .ds-commandbar__main { flex-basis: 100%; }
   .ds-thread .ds-commandbar__go { margin-left: auto; }
   .ds-thread .ds-commandbar__go > :is(button, .ds-generate-wrap) { min-height: var(--pill-h); }
+}
+
+/* A finger on a turn's next steps: 48 px each, at least 8 px apart (rule 27). */
+@media (pointer: coarse) {
+  .ds-thread-turn > .ds-toolbar { gap: 10px; }
+  :root .ds-thread-turn > .ds-toolbar .ds-iconbtn { width: 48px; height: 48px; }
 }

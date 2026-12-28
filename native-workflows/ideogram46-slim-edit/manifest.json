@@ -6,6 +6,8 @@
   "localUhdProfile": "ideogram-i716",
   "version": "0.5.0",
   "graphBuilder": "ideogram_edit_4k_v1",
+  "role": {"tool":"create","task":"image.edit","option":"ideogram-slim-edit","rank":90,"order":91,"label":"Ideogram 4.6 Slim"},
+
   "tasks": [
     "image.edit",
     "image.modify",

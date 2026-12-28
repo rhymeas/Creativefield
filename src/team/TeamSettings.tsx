@@ -1,6 +1,6 @@
 import {ChatgptImageAccount} from './ChatgptImageStudio';
 import {Fragment,useEffect,useState} from "react";
-import {Button,CodeLine,ConfirmDialog,DataRow,Dialog,EmptyState,FormSection,LinkButton,Meta,Notice,SegmentedTabs,StatusText,TextField,Row,useToast} from "../ds";
+import {Button,CodeLine,ConfirmDialog,DataRow,Dialog,EmptyState,FormSection,LinkButton,Meta,Notice,SegmentedTabs,StatusText,TextField,Row,useToast,PanelSection} from "../ds";
 import {aiTextStateLabel,chooseAiText,loadAiText,workspacePath,type AiTextSettings,type Call,type User,type Worker,type Workspace} from "./api";
 import {audienceOf,personName,settingsLabel,workspaceFacts} from "./audience";
 import {SettingsSwitches,useSettingsSwitches,type DeveloperSwitch} from "./SettingsSwitches";
@@ -9,6 +9,8 @@ import {DeveloperLogs} from "./DeveloperLogs";
 import {UpdateChannelChoice} from "./UpdateChannelChoice";
 import {LayerModelChoice} from "./LayerModelChoice";
 import {GET_APP_HREF} from "./RunHere";
+import {GITHUB_URL} from "../desktop-release";
+import {AppVersion} from "./UpdateAlert";
 import {reasonWords} from "./problems";
 import {countEvent} from "./telemetry";
 import {OWN_KEY_NAMES,OWN_KEY_PROVIDERS} from "./own-keys";
@@ -33,9 +35,9 @@ export function isRemoteWorker(worker:Worker):boolean{
     return host!=="localhost"&&host!=="127.0.0.1"&&host!=="[::1]"&&host!=="::1";
   }catch{return false;}
 }
-export function TeamSettings({initialSection,navigation,onClose,workspace,user,workers,call,developer,onChanged,onSignOut}:{
+export function TeamSettings({initialSection,navigation,onClose,workspace,user,workers,call,developer,onChanged,onSignOut,onGuide}:{
   initialSection:"account"|"workers"|null;navigation:SettingsNavigation;onClose:()=>void;
-  workspace:Workspace;user:User;workers:Worker[];call:Call;developer:DeveloperSwitch;onChanged:()=>void;onSignOut:()=>Promise<void>;
+  workspace:Workspace;user:User;workers:Worker[];call:Call;developer:DeveloperSwitch;onChanged:()=>void;onSignOut:()=>Promise<void>;/** Opens How it works. */onGuide:(open:boolean)=>void;
 }){
   const {tabs,canSignOut}=navigation;
   const open=initialSection!==null;
@@ -55,7 +57,7 @@ export function TeamSettings({initialSection,navigation,onClose,workspace,user,w
   async function action(work:()=>Promise<unknown>,message:string,failed:string,form=false){setBusy(true);setError(null);try{await work();toast(message);setVersion(v=>v+1);onChanged();}catch(e){setError({title:failed,raw:(e as Error).message,again:form?undefined:()=>void action(work,message,failed)});}finally{setBusy(false);}}
   return <Dialog open={open} title={settingsLabel(audienceOf(user))} onClose={onClose}><div className="cf-form"><SegmentedTabs label="Settings section" value={tab} onChange={id=>{setTab(id);setError(null);setSecret("");setDetailsWorkerId(null);setHeartbeatToken(null);}} items={tabs}/>
     {error&&<div className="cf-settings-problem"><Notice here priority={60} title={error.title} details={error.raw} actions={error.again&&<Button variant="secondary" disabled={busy} onClick={error.again}>Try again</Button>}>{reasonWords(error.raw)}</Notice></div>}
-    {tab==="account"&&<><DataRow title={personName(user)} meta={!user.localSingleUser&&<Meta parts={workspaceFacts(audienceOf(user),workspace)}/>} actions={canSignOut&&<Button variant="secondary" disabled={busy} onClick={()=>void action(onSignOut,"Signed out","You are still signed in")}>Sign out</Button>}/><Meta>{user.account?"Your projects and files are kept in your account on this site. Your Comfy Cloud key and prompt drafts stay in this browser.":user.guest?"Your Comfy Cloud key and prompt drafts stay in this browser. Files you add and results you make are kept in your own private workspace on this site and deleted after a day without a visit. An account keeps them.":user.localSingleUser?"Your projects, files and results stay on this computer.":"Projects and media are stored on this local server. Prompt drafts stay in this browser, scoped to your account and project."}</Meta><SettingsSwitches switches={navigation.switches} state={switches} workspaceId={workspace.id}/></>}
+    {tab==="account"&&<><DataRow title={personName(user)} meta={!user.localSingleUser&&<Meta parts={workspaceFacts(audienceOf(user),workspace)}/>} actions={canSignOut&&<Button variant="secondary" disabled={busy} onClick={()=>void action(onSignOut,"Signed out","You are still signed in")}>Sign out</Button>}/><Meta>{user.account?"Your projects and files are kept in your account on this site. Your Comfy Cloud key and prompt drafts stay in this browser.":user.guest?"Your Comfy Cloud key and prompt drafts stay in this browser. Files you add and results you make are kept in your own private workspace on this site and deleted after a day without a visit. An account keeps them.":user.localSingleUser?"Your projects, files and results stay on this computer.":"Projects and media are stored on this local server. Prompt drafts stay in this browser, scoped to your account and project."}</Meta><SettingsSwitches switches={navigation.switches} state={switches} workspaceId={workspace.id}/>{navigation.about&&<PanelSection label="About"><Button variant="ghost" onClick={()=>{onClose();onGuide(true);}}>How it works</Button><LinkButton variant="ghost" href={GITHUB_URL} target="_blank" rel="noreferrer">Source code on GitHub</LinkButton><AppVersion hosted={false}/></PanelSection>}</>}
     {tab==="chatgpt"&&<ChatgptImageAccount key={`${user.id}:${workspace.id}`} workspace={workspace} call={call}/>}
     {tab==="workers"&&<>
       {navigation.engineControls&&<EngineControls call={call} workspaceId={workspace.id}/>}

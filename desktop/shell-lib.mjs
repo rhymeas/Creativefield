@@ -1,5 +1,5 @@
 // File helpers of the desktop shell, kept free of Electron so they can be tested (test/desktop-shell.test.ts).
-import { createWriteStream, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { cp, realpath, rename } from "node:fs/promises";
 import path from "node:path";
 import { CARRIED_OVER, compareVersionKeys, versionKey } from "../scripts/app-paths.mjs";
@@ -21,12 +21,12 @@ export function afterServerExit({ state, code, closing }) {
 /** What closing the window asks, if anything. Never when the app is being quit (tray, system shutdown) or has
  *  nothing left to keep it for; otherwise at once, so a press on X always shows something. */
 export function closeQuestion({ state, busy }) {
-  if (state === "quitting" || state === "stopped" || state === "failed" || !busy) return undefined;
+  if (state === "quitting" || state === "updating" || state === "stopped" || state === "failed" || !busy) return undefined;
   return { message: "Setup is still running", detail: "If you close now, it carries on the next time you open CreativeField.", buttons: ["Keep it open", "Close, it carries on next time"] };
 }
 /** A page holding work that only it has asks to stay: said out loud, never a silent block. */
 export function unsavedQuestion({ state }) {
-  if (state === "quitting" || state === "stopped") return undefined;
+  if (state === "quitting" || state === "updating" || state === "stopped") return undefined;
   return { message: "Some work is not saved yet", detail: "It is only in this window.", buttons: ["Stay", "Close anyway"] };
 }
 
@@ -37,12 +37,32 @@ export function returnAddress(readyUrl, lastUrl) {
   return new URL(`${last.pathname}${last.search}${last.hash}`, readyUrl).href;
 }
 
-/** Opens the app log for appending; a log past 5 MB becomes app.log.1 first, so one earlier log is kept. */
-export function openLog(directory, name) {
+/** The app log for appending. A log past the limit becomes app.log.1, at the start and while the app runs, so it and
+ *  one earlier log are all there is (rotating while running follows T3 Code, MIT, github.com/pingdotgg/t3code). Each
+ *  line is written at once; a log that cannot be written is dropped, never an error. */
+export function openLog(directory, name, limit = LOG_LIMIT_BYTES) {
   mkdirSync(directory, { recursive: true });
   const file = path.join(directory, name);
-  try { if (statSync(file).size > LOG_LIMIT_BYTES) renameSync(file, `${file}.1`); } catch { /* no log yet */ }
-  return createWriteStream(file, { flags: "a" });
+  let size = 0, open = true;
+  try { size = statSync(file).size; } catch { /* no log yet */ }
+  const rotate = () => {
+    // An app still closing writes the same log: if it has just rotated, its earlier log is not overwritten.
+    try { size = statSync(file).size; } catch { size = 0; }
+    if (size <= limit / 2) return;
+    // Held by another program: kept and appended to; tried again after the next `limit` bytes.
+    try { renameSync(file, `${file}.1`); } catch { /* see above */ }
+    size = 0;
+  };
+  if (size > limit) rotate();
+  return {
+    write(chunk) {
+      if (!open) return;
+      const bytes = Buffer.from(chunk);
+      if (size && size + bytes.length > limit) rotate();
+      try { appendFileSync(file, bytes); size += bytes.length; } catch { /* a full drive: the app goes on */ }
+    },
+    end() { open = false; },
+  };
 }
 
 // Settings or a database already there, or not readable enough to tell: nothing is copied over them.
@@ -130,7 +150,7 @@ export function noteVersion(base, version, now = Date.now()) {
   writeFileSync(versionsFile(base), JSON.stringify(list.slice(-20), null, 2));
 }
 
-/* The shell's own settings (for now only the update channel), one file per installation beside versions.json,
+/* The shell's own settings (the update channel and the last restart to update), one file per installation beside versions.json,
    so every version installed here shares them. */
 const shellSettingsFile = (base) => path.join(base, "shell.json");
 export function readShellSettings(base) {

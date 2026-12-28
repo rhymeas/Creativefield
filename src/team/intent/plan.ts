@@ -108,13 +108,18 @@ export function intentDraft<T extends ImageDraft|Draft>(base:T,text:string,defau
 
 export type IntentRunScope={projectId:string;workerId:string;routeId:string;idempotencyKey:string};
 
+/** Settings a person changed from a model's defaults (controls by id, and the quality tier of a tiered video model). */
+export type RunSettings={controls?:Record<string,string|number|boolean>;tier?:string};
+
 /** The `/runs` bodies a request makes when it runs at once (the Simple chat; Studio runs plain images this way).
  *  Image and video bodies come from the tool tiles' own builders, so a chat run and a tile run are the same run. */
-export function intentRunBodies(choice:IntentChoice,request:{text:string;referenceId?:string;moreReferenceIds?:string[];catalogue:Manifest[];scope:IntentRunScope}&Pick<VideoRunRequest,"seed"|"finish">){
+export function intentRunBodies(choice:IntentChoice,request:{text:string;referenceId?:string;moreReferenceIds?:string[];catalogue:Manifest[];scope:IntentRunScope;/** What the person picked in the Simple panel's chips. */settings?:RunSettings}&Pick<VideoRunRequest,"seed"|"finish">){
   const {text,referenceId,catalogue,scope}=request;
   const reference=(port?:string)=>port&&referenceId?{port,assetId:referenceId}:undefined;
   if(choice.kind==="image"||choice.kind==="image-reference"){
-    const base=defaultImageDraft(choice.capability);
+    /* A fresh picture seed per send, as the Studio panel draws one; the manifest's default would repeat the picture. */
+    const seeded=request.seed!==undefined&&choice.capability.controls.some(control=>control.id==="seed");
+    const plain=defaultImageDraft(choice.capability),base:ImageDraft={...plain,controls:{...plain.controls,...(seeded?{seed:request.seed!}:{}),...request.settings?.controls}};
     const first=intentDraft(base,text,String(base.controls.prompt??""),reference(choice.kind==="image-reference"?choice.port:undefined));
     /* Pictures 2..n (the Simple chat) fill the edit model's reference ports, so @Image 2 is the second picture it gets. */
     const draft=choice.kind==="image-reference"&&request.moreReferenceIds?.length?intentMoreReferences(first,choice.capability.inputs,choice.port,request.moreReferenceIds):first;
@@ -122,7 +127,8 @@ export function intentRunBodies(choice:IntentChoice,request:{text:string;referen
   }
   if(choice.kind==="video"||choice.kind==="video-reference"){
     const base=defaultDraft(videoManifest(choice.capability,catalogue).manifest);
-    const draft=intentDraft(base,text,String(base.controls.prompt??""),reference(choice.kind==="video-reference"?choice.port:undefined));
+    const made=intentDraft(base,text,String(base.controls.prompt??""),reference(choice.kind==="video-reference"?choice.port:undefined));
+    const draft={...made,tier:request.settings?.tier??made.tier,controls:{...made.controls,...request.settings?.controls}};
     return [submissionIntent(videoRunBody({chosen:choice.capability,catalogue,draft,projectId:scope.projectId,workerId:scope.workerId,promptOn:true,seed:request.seed,finish:request.finish}),scope.idempotencyKey)];
   }
   throw new Error("This request opens a tool; it does not run on its own.");

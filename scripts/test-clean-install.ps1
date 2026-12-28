@@ -48,6 +48,8 @@ try {
 
   $answered = $null
   while (-not $answered -and $watch.Elapsed.TotalSeconds -lt $StartLimitSeconds) {
+    # A new minor version first asks about the earlier settings; nothing starts until it is answered.
+    try { [void](& (Join-Path $PSScriptRoot "test-press-carry-over.ps1")) } catch { Write-Log "could not press the settings question: $($_.Exception.Message)" }
     foreach ($port in 8787..8797) {
       try {
         $response = Invoke-WebRequest -Uri "http://127.0.0.1:$port/api/v1/health" -UseBasicParsing -TimeoutSec 3

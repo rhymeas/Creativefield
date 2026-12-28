@@ -7,6 +7,8 @@ import { readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { provePackedDatabase, provePackedLinks, stageWindowsRuntime, trimPages } from "./desktop-trim.mjs";
 import { provePackedMediaTools, stageMediaTools } from "./desktop-media-tools.mjs";
+import { bundleServer, provePackedServer } from "./desktop-server-bundle.mjs";
+import { removeTree } from "./remove-folder.mjs";
 
 const env = process.env;
 /* GitHub passes a secret that is not set as an empty value; electron-builder would read an empty CSC_LINK as a
@@ -19,6 +21,8 @@ const pages = path.join("release", "app-dist");
 if (run("npx", ["tsc", "--noEmit"]) !== 0) process.exit(1);
 if (run("npx", ["vite", "build", "--outDir", pages, "--emptyOutDir"]) !== 0) process.exit(1);
 await trimPages(pages);
+await removeTree(path.join("release", "server-bundle"));
+await bundleServer(process.cwd(), path.resolve("release", "server-bundle", "main.mjs"));
 await stageMediaTools(path.join("release", "media-tools"));
 if (process.platform === "win32") console.log(`[desktop-build] Windows runtime files from ${await stageWindowsRuntime(path.join("release", "windows-runtime"))}`);
 const megabytes = (dir) => readdirSync(dir, { recursive: true }).reduce((sum, name) => { const s = statSync(path.join(dir, name)); return s.isFile() ? sum + s.size : sum; }, 0) / 2 ** 20;
@@ -50,4 +54,7 @@ const packed = process.platform === "win32" ? path.join("release", "desktop", "w
 await provePackedDatabase(packed);
 provePackedMediaTools(packed);
 console.log("[desktop-build] The packed database starts.");
-provePackedLinks(path.resolve(packed), path.resolve(process.platform === "win32" ? path.join(packed, "..", "..", "CreativeField.exe") : path.join(packed, "..", "..", "MacOS", "CreativeField")));
+const program = path.resolve(process.platform === "win32" ? path.join(packed, "..", "..", "CreativeField.exe") : path.join(packed, "..", "..", "MacOS", "CreativeField"));
+provePackedLinks(path.resolve(packed), program);
+await provePackedServer(path.resolve(packed), program);
+console.log("[desktop-build] The packed server bundle starts and serves the app.");

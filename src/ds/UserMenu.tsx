@@ -1,14 +1,17 @@
 import "./user-menu.css";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { Avatar } from "./components";
+import { Avatar, IconButton } from "./components";
 import { BottomSheet } from "./BottomSheet";
+import { Power } from "lucide-react";
 
 /* UserMenu: the avatar opens a small menu (account, managing, help, sign out), not a dialog. */
 export type UserMenuItem = { id: string; label: string; icon?: ReactNode; /** Items of one group stand together; a hairline separates the groups. */ group?: string } & (
   | { onSelect: () => void; href?: never }
   /** A way to another site: a real link that opens in a new tab. */
   | { href: string; onSelect?: never });
-export function UserMenu({ initials, photo, name, meta, extra, items }: { initials: string; photo?: string | null; name: string; meta?: ReactNode; /** A short block under the name, such as a credit balance and its link. */ extra?: ReactNode; items: UserMenuItem[] }) {
+/** The footer row: where the work runs (a `Row`, drawn as a dot and its value) and, at its end, an icon-only way out. */
+export type UserMenuFoot = { target?: ReactNode; power?: { label: string; onSelect: () => void } };
+export function UserMenu({ initials, photo, name, meta, extra, items, head = true, foot }: { initials: string; photo?: string | null; name: string; meta?: ReactNode; /** A short block under the name, such as a credit balance and its link. */ extra?: ReactNode; items: UserMenuItem[]; /** Off where the name says nothing, on the person's own computer. */ head?: boolean; foot?: UserMenuFoot }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   /* A dialog opened from the menu (Run on) is drawn outside it in the page: React still counts a press there as inside. */
@@ -32,10 +35,10 @@ export function UserMenu({ initials, photo, name, meta, extra, items }: { initia
       {open && (
         /* Desktop: a panel under the avatar. Phone: a bottom sheet (mobile.css). */
         <BottomSheet close={() => setOpen(false)} scrim="ds-usermenu__scrim" className="ds-usermenu__panel" role="menu">
-          <div className="ds-usermenu__who">
+          {head && <div className="ds-usermenu__who">
             <span className="ds-usermenu__name">{name}</span>
             {meta}
-          </div>
+          </div>}
           {extra && <div className="ds-usermenu__extra">{extra}</div>}
           {items.map((i, at) => (
             <Fragment key={i.id}>
@@ -53,6 +56,10 @@ export function UserMenu({ initials, photo, name, meta, extra, items }: { initia
               )}
             </Fragment>
           ))}
+          {foot && <div className="ds-usermenu__foot">
+            <div className="ds-usermenu__target">{foot.target}</div>
+            {foot.power && <IconButton label={foot.power.label} role="menuitem" onClick={() => { setOpen(false); foot.power!.onSelect(); }}><Power size={16} /></IconButton>}
+          </div>}
         </BottomSheet>
       )}
     </span>

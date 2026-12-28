@@ -8,13 +8,15 @@
    server's job (plain HTTP), so they also work from a phone that is connected to the desktop app. */
 
 export type InstallMode = "dev" | "portable" | "installed" | "custom";
-export type UpdateState =
+export type UpdateState = (
   | {kind: "idle"}
   | {kind: "checking"}
   | {kind: "available"; version: string}
   | {kind: "downloading"; version: string; percent: number}
-  | {kind: "ready"; version: string}
-  | {kind: "failed"; reason: string};
+  | {kind: "ready"; version: string; /** Why the last restart to update did not happen. */ error?: string}
+  | {kind: "installing"; version: string}
+  | {kind: "failed"; version: string; reason: string}
+) & {/** The version an earlier restart should have brought, but did not. */ notApplied?: string};
 
 /** Stable takes only full releases; Beta also takes test versions (GitHub prereleases). */
 export type UpdateChannel = "stable" | "beta";
@@ -42,7 +44,8 @@ export type DesktopApi = {
   window?: WindowApi;
   update: {
     state(): Promise<UpdateState>;
-    check(): Promise<UpdateState>;
+    /** `checkFailed`: no answer could be had (offline). */
+    check(): Promise<UpdateState & {checkFailed?: boolean}>;
     /** Restarts into the downloaded version. */
     install(): Promise<void>;
     /** Restarts into the previous version; its settings were never touched. */

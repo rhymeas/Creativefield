@@ -18,6 +18,12 @@ Install downloads [Looped-DiT B/16](https://huggingface.co/sensenova/Looped-DiT-
 (MIT) and [FLAN-T5 large](https://huggingface.co/google/flan-t5-large) (Apache-2.0)
 from their publishers. No model weights are included.
 
+### Desktop start
+
+The desktop build ships the server as one bundled file and keeps Node's compile cache, following
+[T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools Inc. (MIT): `apps/server/vite.config.ts`,
+`apps/desktop/src/compileCache.ts` and `scripts/lib/compile-cache.ts`.
+
 ### Film Studio
 
 The Film Studio is [H3 Editor](https://github.com/igorls/comfyui-h3-editor) by Igor LS (GPL-3.0, commit 60c1784)
@@ -151,6 +157,27 @@ join, server/h3-video-extend.ts) follows the seam method of tritant's ComfyUI_Mi
 
 Upload from phone draws its QR code with uqr (https://github.com/unjs/uqr, MIT License, Copyright (c) 2023 Anthony Fu),
 which builds on Project Nayuki's QR Code generator (MIT License, Copyright (c) Project Nayuki).
+
+### Desktop app updates
+
+The update states, check schedule, install order and button wording of the desktop app follow the approach of
+[T3 Code](https://github.com/pingdotgg/t3code) (MIT License). Rewritten for CreativeField in
+`desktop/update-machine.mjs`, `desktop/updates.mjs` and `src/team/DesktopUpdate.tsx`.
+
+### Database upgrades
+
+The check that applied database migrations never change, and the upgrade test from an earlier release, follow the
+migration tests of [T3 Code](https://github.com/pingdotgg/t3code) (MIT License).
+
+### Desktop permissions, start failures and the app log
+
+Refusing page permissions the app does not need, saying why a start failed and rotating the log while the app runs follow
+[T3 Code](https://github.com/pingdotgg/t3code) (MIT License).
+
+### Update check with real data
+
+The update check that looks for a person's project in the updated app, and release actions pinned to a commit, also follow
+[T3 Code](https://github.com/pingdotgg/t3code) (MIT License).
 
 ### FFmpeg in the desktop app
 

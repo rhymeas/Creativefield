@@ -1,6 +1,6 @@
 {
   "name": "creativefield",
-  "version": "0.6.0-rc.8",
+  "version": "0.6.0-rc.12",
   "private": true,
   "license": "GPL-3.0-only",
   "type": "module",
@@ -118,7 +118,7 @@
   "engines": {
     "node": ">=22"
   },
-  "main": "desktop/main.mjs",
+  "main": "desktop/boot.mjs",
   "productName": "CreativeField",
   "author": "CreativeField",
   "build": {
@@ -133,6 +133,13 @@
       {
         "from": "release/app-dist",
         "to": "dist",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "release/server-bundle",
+        "to": "server-bundle",
         "filter": [
           "**/*"
         ]

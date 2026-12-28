@@ -4,7 +4,7 @@ import {mapPictureMentions} from "../prompt-reference";
  *  threads and turn a chat message into the same `/runs` bodies the tool tiles send (`intentRunBodies`). */
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {workspacePath,type Call,type Run,type Worker} from "../api";
-import {intentRunBodies,type IntentChoice} from "../intent/plan";
+import {intentRunBodies,type IntentChoice,type RunSettings} from "../intent/plan";
 import {composerReadyWorker} from "../state";
 
 export type Thread={id:string;workspace_id:string;project_id:string;created_by:string;title:string;created_at:string;updated_at:string;archived_at:string|null;/** A run of this chat is still being made. */active?:boolean};
@@ -28,9 +28,9 @@ export const runsInChat=(choice:IntentChoice):choice is RunnableChoice=>["image"
 
 /** The `/runs` bodies for one chat message, each on a ready local worker for the graph it really runs on,
  *  or `undefined` when no worker is ready for one of them. */
-export function chatRunBodies(choice:RunnableChoice,request:{text:string;referenceId?:string;moreReferenceIds?:string[];catalogue:CapabilityManifestV2[];workers:Worker[];projectId:string;idempotencyKey:string;threadId:string;seed:number}){
+export function chatRunBodies(choice:RunnableChoice,request:{text:string;referenceId?:string;moreReferenceIds?:string[];catalogue:CapabilityManifestV2[];workers:Worker[];projectId:string;idempotencyKey:string;threadId:string;seed:number;settings?:RunSettings}){
   const {catalogue,workers}=request;
-  const bodies=intentRunBodies(choice,{text:request.text,referenceId:request.referenceId,moreReferenceIds:request.moreReferenceIds,catalogue,seed:request.seed,
+  const bodies=intentRunBodies(choice,{text:request.text,referenceId:request.referenceId,moreReferenceIds:request.moreReferenceIds,catalogue,seed:request.seed,settings:request.settings,
     scope:{projectId:request.projectId,workerId:"",routeId:"local",idempotencyKey:request.idempotencyKey}});
   const placed=bodies.map(body=>{
     const runs=catalogue.find(manifest=>manifest.id===body.capabilityId);

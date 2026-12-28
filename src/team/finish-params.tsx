@@ -32,6 +32,12 @@ export function useFinishChoice(storageKey:string,initial:()=>FinishChoice):[Fin
 export const upscaleChoice=(rows:readonly FinishRow[],steps:readonly PlannedStep[]):{upscale?:"off"}=>
   rows.some(row=>row.step==="upscale")&&!steps.some(step=>step.step==="upscale")?{upscale:"off"}:{};
 
+/** What is switched on, in the buttons' own words ("Smooth: 2x"). */
+export const finishWords=(rows:readonly FinishRow[],choice:FinishChoice)=>rows.flatMap(row=>{
+  const value=choice[row.step];
+  return row.options.some(option=>option.option===value)?[`${ROW_SHORT[row.step]??ROW_TITLES[row.step]??optionLabel(row.step)}: ${optionLabel(value!)}`]:[];
+});
+
 /** The rows as parameter buttons, plus what the chosen chain means: its order and any stand-in pack.
  *  The sound needs no line: the chain's last step takes the source clip's sound back (server/execution.ts). */
 export function FinishParams({rows,choice,steps,onChange,disabled,lead}:{rows:FinishRow[];choice:FinishChoice;steps:PlannedStep[];onChange:(step:string,option:string)=>void;disabled?:boolean;/** A button that sits first in the same row, such as the model's own Upscale finish, so the two share one line. */lead?:ReactNode}){

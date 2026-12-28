@@ -76,6 +76,9 @@
     reason.textContent = query.get("reason") || "CreativeField could not start.";
     reason.hidden = false;
     document.getElementById("actions").hidden = false;
+  } else if (query.get("view") === "updating") {
+    document.getElementById("percent").hidden = true;
+    starting.textContent = "Installing the update. CreativeField opens again by itself.";
   } else if (waiting) {
     document.getElementById("percent").hidden = true;
     starting.textContent = "Waiting for CreativeField " + (query.get("version") || "") + " to close. This can take up to 40 seconds.";

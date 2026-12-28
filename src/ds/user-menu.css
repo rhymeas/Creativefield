@@ -9,3 +9,15 @@
 /* Three modes side by side in the phone menu: the icons keep their size. */
 .ds-usermenu__extra .ds-seg__item { padding-inline: var(--pad-min); }
 .ds-usermenu__extra .ds-seg__item svg { flex: none; }
+/* The footer row: a small accent dot, the run target's name (its `Row`, the label kept for screen readers) and the power icon. */
+.ds-usermenu__foot { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-1); padding-top: var(--space-2); border-top: 1px solid var(--line-hairline); }
+.ds-usermenu__foot:not(:has(button)) { display: none; }
+.ds-usermenu__target { flex: 1; min-width: 0; display: flex; align-items: center; }
+.ds-usermenu__target .ds-popwrap { flex: 1; min-width: 0; }
+.ds-usermenu__target:has(.ds-row)::before { content: ""; flex: none; width: 6px; height: 6px; margin-inline: var(--space-3) 0; border-radius: 50%; background: var(--accent); }
+:root .ds-usermenu__panel .ds-usermenu__target .ds-row { background: transparent; }
+:root .ds-usermenu__panel .ds-usermenu__target .ds-row:hover { background: var(--surface-control-hover); }
+:root .ds-usermenu__panel .ds-usermenu__target .ds-row__text { justify-content: flex-start; }
+.ds-usermenu__target .ds-row__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ds-usermenu__target .ds-row__chev { display: none; }
+.ds-usermenu__foot > .ds-iconbtn { flex: none; margin-left: auto; }

@@ -1,0 +1,9 @@
+/* The Simple input column: layout only. */
+.cf-compose { display: flex; flex-direction: column; gap: var(--gap-block); min-width: 0; }
+.cf-compose__foot { display: flex; flex-direction: column; align-items: stretch; gap: var(--gap-stack); }
+.cf-compose__foot > :not(.ds-generate, .ds-generate-wrap) { align-self: flex-start; }
+/* A phone on its side has little height: the model and Generate share one row. */
+@media (max-height: 499px) and (pointer: coarse) {
+  .cf-compose__foot { flex-direction: row; align-items: flex-start; }
+  .cf-compose__foot > :is(.ds-generate, .ds-generate-wrap) { flex: 1; min-width: 0; }
+}

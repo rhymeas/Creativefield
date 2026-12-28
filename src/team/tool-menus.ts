@@ -65,3 +65,18 @@ export function mediumMenus(tasks:readonly TaskLike[],openTask:(id:string)=>void
   }
   return menus;
 }
+
+/** The places a phone's bottom bar has no room for and that are no row of a menu: a tile in the menu that holds them
+ *  (rule 17), 3D under Image and Audio under Video. Only places this person has. */
+export function phoneDoors(places:readonly string[],medium:Medium,open:(hash:string)=>void):MenuGroup["tiles"]{
+  const [id,title]=medium==="image"?["3d","3D"]:["audio","Audio"];
+  return places.includes(id)?groupMenu(medium==="image"?"3d":"video",[{id,title,onSelect:()=>open(id)}]).flatMap(group=>group.tiles):[];
+}
+
+/** The flat dropdown: one group without a heading, the first tool of Create, Change and Upscale. Everything else is
+ *  picked inside those screens, on All tools or in All workflows. `rows` adds whole rows by name (a phone keeps
+ *  FotoField and Film Studio here) and `more` single tiles (a phone's way into 3D). */
+export function startingPoints(groups:readonly MenuGroup[],rows:readonly string[]=[],more:MenuGroup["tiles"]=[]):MenuGroup[]{
+  const tiles=[...groups.flatMap(group=>{const row=group.id.split(":")[1]!;return rows.includes(row)?group.tiles:["create","change","upscale"].includes(row)?group.tiles.slice(0,1):[];}),...more];
+  return tiles.length?[{id:"start",title:"",tiles}]:[];
+}

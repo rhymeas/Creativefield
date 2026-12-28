@@ -26,6 +26,7 @@
  * proven not to ask for a tab.
  */
 
+import {supportsTabCapture} from "./tab-capture-support";
 import type {AnalysisCaptureParams, AnalysisFrameScanRequest, AnalysisScan, KeyframeRole} from "./analysis-contract";
 
 /** Sample rate of the cut scan (the player clock only gets one sample per clock step). */
@@ -681,19 +682,7 @@ export function isAbortError(error: unknown): boolean {
   return Boolean(error && typeof error === "object" && (error as {name?: unknown}).name === "AbortError");
 }
 
-type NavigatorLike = {mediaDevices?: {getDisplayMedia?: unknown}; userAgent?: string};
-
-/**
- * Chromium/Edge are the only browsers that capture the current tab from a web
- * page (`preferCurrentTab`). Firefox and Safari expose getDisplayMedia but not
- * the self-tab capture this feature is built on, so they keep the poster draft.
- */
-export function supportsTabCapture(nav?: NavigatorLike): boolean {
-  const candidate = nav ?? (typeof navigator === "undefined" ? undefined : (navigator as NavigatorLike));
-  if (!candidate?.mediaDevices || typeof candidate.mediaDevices.getDisplayMedia !== "function") return false;
-  const userAgent = candidate.userAgent ?? "";
-  return /(Chrome|Chromium|Edg)\//.test(userAgent) && !/OPR\//.test(userAgent);
-}
+export {supportsTabCapture};
 
 export type CaptureNotice = {title: string; detail: string};
 
