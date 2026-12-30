@@ -346,15 +346,43 @@ export async function picturePartsRoutes(app: FastifyInstance, pool: Pool, store
   });
   /* The parts at one point (the pointer rests on a picture): the worker decodes SAM's three levels there from the
      picture's kept encoding (~0.1 s). A worker that no longer keeps it reads the picture again first. */
+  async function pointSource(workspaceId: string, body: z.infer<typeof gridSchema>) {
+    const worker = (await pool.query("SELECT origin,api_prefix FROM workers WHERE workspace_id=$1 AND id=$2 AND enabled=true AND kind='local' AND inventory->'nodes' ? 'CreativeFieldPartGrid'", [workspaceId, body.workerId])).rows[0] as {origin: string; api_prefix: string} | undefined;
+    if (!worker) throw new HttpError(404, "No worker here can find a picture's parts");
+    const asset = (await pool.query("SELECT storage_key,sha256,content_type FROM assets WHERE workspace_id=$1 AND project_id=$2 AND id=$3", [workspaceId, body.projectId, body.assetId])).rows[0];
+    if (!asset || !["image/png", "image/jpeg", "image/webp"].includes(asset.content_type)) throw new HttpError(404, "Picture not found");
+    return {worker, asset};
+  }
+  const coordinate = z.number().min(0).lt(1);
+  const previewSchema = gridSchema.extend({at: z.tuple([coordinate, coordinate]).optional()});
+  app.post("/api/v1/workspaces/:workspaceId/part-grid/preview", async (request, reply) => {
+    const {workspaceId} = z.object({workspaceId: z.uuid()}).parse(request.params);
+    await member(pool, request, workspaceId, "creator");
+    const body = previewSchema.parse(request.body ?? {});
+    const {worker, asset} = await pointSource(workspaceId, body);
+    // A preview is expendable. Never trigger normal retry, disk writes or
+    // queued inference, including when an older worker lacks this endpoint.
+    reply.header("Cache-Control", "no-store");
+    const side = await sidecarOf(worker);
+    if (!side) return reply.code(204).send();
+    const query = body.at ? `?x=${body.at[0]}&y=${body.at[1]}` : "";
+    const response = await fetch(`${side}/preview${query}`, {
+      method: "POST", body: await readFile(await store.file(workspaceId, asset.storage_key)),
+      headers: {"Content-Type": "application/octet-stream"}, signal: AbortSignal.timeout(1200), redirect: "error",
+    }).catch(() => undefined);
+    if (response?.status !== 200 || response.headers.get("X-Part-Kind") !== "preview" ||
+        response.headers.get("content-type") !== "image/png") return reply.code(204).send();
+    const png = Buffer.from(await response.arrayBuffer());
+    if (png.length > 4 * 1024 * 1024 || !looksLikePartMap(png)) return reply.code(204).send();
+    return reply.type("image/png").header("X-Part-Kind", "preview").send(png);
+  });
+
   const pointSchema = z.object({projectId: z.uuid(), assetId: z.uuid(), workerId: z.uuid(), u: z.number().min(0).lt(1), v: z.number().min(0).lt(1), cacheOk: z.boolean().optional()}).strict();
   app.post("/api/v1/workspaces/:workspaceId/part-grid/point", async (request, reply) => {
     const {workspaceId} = z.object({workspaceId: z.uuid()}).parse(request.params);
     await member(pool, request, workspaceId, "creator");
     const body = pointSchema.parse(request.body ?? {});
-    const worker = (await pool.query("SELECT origin,api_prefix FROM workers WHERE workspace_id=$1 AND id=$2 AND enabled=true AND kind='local' AND inventory->'nodes' ? 'CreativeFieldPartGrid'", [workspaceId, body.workerId])).rows[0] as {origin: string; api_prefix: string} | undefined;
-    if (!worker) throw new HttpError(404, "No worker here can find a picture's parts");
-    const asset = (await pool.query("SELECT storage_key,sha256,content_type FROM assets WHERE workspace_id=$1 AND project_id=$2 AND id=$3", [workspaceId, body.projectId, body.assetId])).rows[0];
-    if (!asset || !["image/png", "image/jpeg", "image/webp"].includes(asset.content_type)) throw new HttpError(404, "Picture not found");
+    const {worker, asset} = await pointSource(workspaceId, body);
     const gridKey = `v${PART_ANSWERS}|${worker.origin}|${asset.sha256}`;
     if (body.cacheOk) {
       let cached = grids.get(gridKey);
@@ -410,7 +438,7 @@ export async function picturePartsRoutes(app: FastifyInstance, pool: Pool, store
     if (!worker) throw new HttpError(404, "No worker here can find a picture's parts");
     const asset = (await pool.query("SELECT storage_key,sha256,content_type FROM assets WHERE workspace_id=$1 AND project_id=$2 AND id=$3", [workspaceId, body.projectId, body.assetId])).rows[0];
     if (!asset || !["image/png", "image/jpeg", "image/webp"].includes(asset.content_type)) throw new HttpError(404, "Picture not found");
-    const key = `v2|${worker.origin}|${asset.sha256}`;
+    const key = `v${PART_ANSWERS}|${worker.origin}|${asset.sha256}`;
     const result = await fetchPartGrid(worker, key, async () => readFile(await store.file(workspaceId, asset.storage_key)), {
       sha256: asset.sha256,
       onLoaded: picture => cacheAssetSha1(workspaceId, body.assetId, asset.storage_key, createHash("sha1").update(picture).digest("hex")),

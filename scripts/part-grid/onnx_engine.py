@@ -1,12 +1,16 @@
 """Zero-PyTorch ONNX SAM 2.1 engine with first-principles semantic feature seeding.
 
-Uses SAM 2.1 Hiera Small's 3-scale feature pyramid (`256x256`, `128x128`, `64x64x256`) on CPU with 0 MB GPU VRAM.
+The INT8 SAM 2.1 encoder stays on CPU. Compatible CUDA runtimes can accelerate repeated grid prompts.
 Instead of running 320 blind uniform grid prompts (most of which hit the same parts), `part_grid_rgb` clusters the
 L2-normalized `64x64x256` semantic feature map into coherent regions, computes each region's Euclidean Distance
 Transform (EDT) center (pole of inaccessibility), adds sharp CIELAB detail peaks for tiny parts, and decodes via
 greedy set-cover skipping already-covered regions (~20-42 decoder passes instead of 320).
 """
 import gc
+import logging
+import subprocess
+import threading
+import time
 import os
 import cv2
 import numpy as np
@@ -168,7 +172,7 @@ def _edt_peaks_from_binary(mask_u8: np.ndarray, min_dist: float = 1.5, ksize: in
     return [(int(xs[i]), int(ys[i]), float(vals[i])) for i in order]
 
 
-def discover_semantic_seeds(feat_64: np.ndarray, rgb_uint8: np.ndarray) -> tuple[list[tuple[float, float, float, bool]], np.ndarray]:
+def discover_semantic_seeds(feat_64: np.ndarray, rgb_uint8: np.ndarray, *, anchor_preview=False) -> tuple[list[tuple[float, float, float, bool]], np.ndarray]:
     """Compute candidate `(u, v, priority, is_detail)` seeds and a 128x128 `detail_mask` from SAM 2.1's `64x64`
     semantic embedding map and perceptual CIELAB contrast. Returns deduplicated seeds ordered by priority."""
     _, c, h, w = feat_64.shape
@@ -246,6 +250,7 @@ def discover_semantic_seeds(feat_64: np.ndarray, rgb_uint8: np.ndarray) -> tuple
     vals, counts = np.unique(q_id, return_counts=True)
     # Focus on medium/small distinct color regions rather than huge uniform backdrops
     order = np.argsort(-counts)
+    colour_start = len(raw_seeds)
     picked_buckets = 0
     for idx in order:
         if counts[idx] < 14 or counts[idx] > 4200:
@@ -278,6 +283,11 @@ def discover_semantic_seeds(feat_64: np.ndarray, rgb_uint8: np.ndarray) -> tuple
         if picked_buckets >= 28:
             break
 
+    if anchor_preview:
+        # Keep several image-derived poles ahead of noisy embedding peaks. Do
+        # this before deduplication, otherwise a nearby semantic peak wins.
+        raw_seeds.extend(interior_anchors(raw_seeds[colour_start:]))
+
     # 4. Sparse 5x5 coverage net for low-contrast areas without strong feature boundaries.
     for gy in range(5):
         for gx in range(5):
@@ -304,10 +314,153 @@ def discover_semantic_seeds(feat_64: np.ndarray, rgb_uint8: np.ndarray) -> tuple
     return deduped, detail_mask
 
 
+def interior_anchors(colour_seeds):
+    """Prefer well separated, deep interiors with deterministic tie breaks."""
+    candidates = sorted(colour_seeds, key=lambda s: (-s[2], s[1], s[0]))
+    anchors = []
+    for u, v, score, detail in candidates:
+        if all((u - x)**2 + (v - y)**2 >= 0.10**2 for x, y, *_ in anchors):
+            anchors.append((u, v, 3.1 + score, detail))
+            if len(anchors) == 4:
+                break
+    return anchors
+
+
+def _cuda_headroom(min_free=2048):
+    """Admit optional decoding only on an idle NVIDIA card with room to spare."""
+    if os.environ.get("CUDA_VISIBLE_DEVICES", "0") not in ("0", "0,1"):
+        return False
+    try:
+        result = subprocess.run(
+            ["nvidia-smi", "-i", "0", "--query-gpu=memory.free,utilization.gpu", "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=2, check=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        free, busy = map(int, result.stdout.strip().split(","))
+        return free >= min_free and busy < 70
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+
+class GridDecoder:
+    """One optional CUDA session. The CPU session stays ready throughout.
+    Preparing CUDA overlaps the encoder and never holds up a prompt. Only
+    the grid uses CUDA: point/box reads can preempt it on the CPU as before.
+    """
+
+    def __init__(self):
+        self.session = None
+        self.completed = 0
+        self.loading = None
+        self.failed = False
+        self._lock = threading.Lock()
+        self._next_probe = 0.0
+
+    model_name = "prompt_encoder_mask_decoder.onnx"
+
+    def can_stage(self):
+        return _cuda_headroom()
+
+    def create_session(self, path, options, providers):
+        return ort.InferenceSession(path, sess_options=options, providers=providers)
+
+    def stage(self, path):
+        if os.path.basename(path) != self.model_name:
+            return
+        if "CUDAExecutionProvider" not in ort.get_available_providers():
+            return
+        with self._lock:
+            if self.failed or self.session is not None or self.loading is not None:
+                return
+            if time.monotonic() < self._next_probe:
+                return
+            self._next_probe = time.monotonic() + 10
+            ticket = self.loading = object()
+
+        def finish(session=None, error=None):
+            with self._lock:
+                if self.loading is not ticket:
+                    return
+                self.loading = None
+                self.session = session
+                if error is not None:
+                    self.failed = True
+                    logging.warning("Optional CUDA session unavailable: %s", error)
+
+        # Native session creation is not interruptible. Abandon late results
+        # and prevent repeated attempts. Requests never wait on this thread.
+        deadline = threading.Timer(30, finish, kwargs={"error": "CUDA startup timed out"})
+        deadline.daemon = True
+
+        def load():
+            try:
+                if not self.can_stage():
+                    return
+                if hasattr(ort, "preload_dlls"):
+                    ort.preload_dlls()
+                options = ort.SessionOptions()
+                options.intra_op_num_threads = 1
+                providers = [("CUDAExecutionProvider", {
+                    "use_tf32": 0, "cudnn_conv_algo_search": "HEURISTIC",
+                    "arena_extend_strategy": "kSameAsRequested", "gpu_mem_limit": 512 * 1024**2,
+                }), "CPUExecutionProvider"]
+                session = self.create_session(path, options, providers)
+                if "CUDAExecutionProvider" not in session.get_providers():
+                    raise RuntimeError("CUDA unavailable")
+                finish(session)
+            except Exception as exc:
+                finish(error=exc)
+            finally:
+                deadline.cancel()
+                finish()
+
+        deadline.start()
+        threading.Thread(target=load, name="part-grid-cuda", daemon=True).start()
+
+    def release(self, failed=False):
+        with self._lock:
+            self.loading = None
+            self.session = None
+            self.failed |= failed
+
+    def run(self, feed, outputs, resident):
+        # Features are constant for this grid's adaptive sequence of up to
+        # 24 points. Upload once. Only prompts and result masks cross again.
+        session = self.session
+        if session is None:
+            return None
+        try:
+            binding = session.io_binding()
+            for name, value in feed.items():
+                if name in ("input_points", "input_labels", "input_boxes"):
+                    binding.bind_cpu_input(name, value)
+                else:
+                    if name not in resident:
+                        resident[name] = ort.OrtValue.ortvalue_from_numpy(value, "cuda", 0)
+                    binding.bind_ortvalue_input(name, resident[name])
+            for name in outputs:
+                binding.bind_output(name)
+            session.run_with_iobinding(binding)
+            result = binding.copy_outputs_to_cpu()
+            self.completed += 1
+            return result
+        except Exception as exc:
+            logging.warning("Retrying this point on CPU: %s", exc)
+            resident.clear()
+            self.release(failed=True)
+            return None
+
+
 class OnnxPartEngine:
-    """Lazy-loaded ONNX Runtime CPU inference engine for SAM 2.1 Hiera Small / Tiny."""
+    """Lazy-loaded ONNX Runtime inference engine for SAM 2.1 Hiera Small / Tiny."""
 
     def __init__(self, model_sub_dir: str):
+        self.grid_decoder = GridDecoder()
+        self._last_rgb = None
+        self._last_features = None
+        self.encoder_runs = 0
+        self.encoder_reuses = 0
+        self._enc_run = None
         self.model_dir = model_sub_dir
         self.enc_path = next(
             os.path.join(model_sub_dir, f)
@@ -334,13 +487,16 @@ class OnnxPartEngine:
         if self.loaded:
             return
         threads = min(8, os.cpu_count() or 4)
-        # Encoder: disable CPU mem arena so transient 1024x1024 attention slabs return to OS immediately (~180 MB WS vs ~850 MB).
+        # Reuse the encoder's temporary attention slabs within one run.
+        # Shrink at the end: leaving the arena resident can retain over 1 GB.
+        self._enc_run = ort.RunOptions()
+        self._enc_run.add_run_config_entry("memory.enable_memory_arena_shrinkage", "cpu:0")
         enc_so = ort.SessionOptions()
         enc_so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
         enc_so.intra_op_num_threads = threads
         enc_so.inter_op_num_threads = 1
-        enc_so.enable_mem_pattern = False
-        enc_so.enable_cpu_mem_arena = False
+        enc_so.enable_mem_pattern = True
+        enc_so.enable_cpu_mem_arena = True
         # Decoder: keep tiny arena enabled for ~40-60 ms instant hover responsiveness (~35 MB total).
         dec_so = ort.SessionOptions()
         dec_so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
@@ -355,7 +511,13 @@ class OnnxPartEngine:
         self._dec_in_names = {i.name for i in self._dec_sess.get_inputs()}
         self._dec_out_names = [o.name for o in self._dec_sess.get_outputs()]
 
+    def release_transient(self) -> None:
+        self.grid_decoder.release()
+        self._last_rgb = None
+        self._last_features = None
+
     def unload(self) -> None:
+        self.release_transient()
         self._enc_sess = None
         self._dec_sess = None
         gc.collect()
@@ -364,15 +526,31 @@ class OnnxPartEngine:
         """Encode one RGB uint8 image once and return `(fp16_cache_entry, float32_features)`."""
         self.ensure_loaded()
         img = cv2.resize(rgb_uint8, (SIZE, SIZE), interpolation=cv2.INTER_LINEAR)
+        # File metadata, codecs and canvas export can change the file key
+        # without changing any encoder input. Compare all bytes after resize,
+        # never a thumbnail hash. The original still supplies its own Lab data.
+        if self._last_rgb is not None and np.array_equal(img, self._last_rgb):
+            self.encoder_reuses += 1
+            feats_f32 = self._last_features
+        else:
+            feats_f32 = self._run_encoder(img)
+            self.encoder_runs += 1
+            self._last_rgb = img
+            self._last_features = feats_f32
+        feats_fp16 = {name: np.ascontiguousarray(val.astype(np.float16)) for name, val in feats_f32.items()}
+        return {"feats_fp16": feats_fp16, "out_names": self._enc_outs, "lab": holes.lab_of(rgb_uint8)}, feats_f32
+
+    def _run_encoder(self, img: np.ndarray) -> dict[str, np.ndarray]:
+        return self.encode_session(img, self._enc_sess, self._enc_run)
+
+    def encode_session(self, img, session, run_options=None):
         arr = img.astype(np.float32)
         arr *= 1.0 / 255.0
         arr -= _MEAN
         arr *= _INV_STD
         pixel_values = np.ascontiguousarray(arr.transpose(2, 0, 1)[None])
-        outs = self._enc_sess.run(None, {self._enc_in: pixel_values})
-        feats_f32 = {name: val.astype(np.float32, copy=False) for name, val in zip(self._enc_outs, outs)}
-        feats_fp16 = {name: np.ascontiguousarray(val.astype(np.float16)) for name, val in feats_f32.items()}
-        return {"feats_fp16": feats_fp16, "out_names": self._enc_outs, "lab": holes.lab_of(rgb_uint8)}, feats_f32
+        outs = session.run(None, {self._enc_in: pixel_values}, run_options)
+        return {name: val.astype(np.float32, copy=False) for name, val in zip(self._enc_outs, outs)}
 
     def encode(self, rgb_uint8: np.ndarray) -> dict:
         """Encode one RGB uint8 image into compact float16 multi-scale SAM 2.1 feature embeddings."""
@@ -381,7 +559,7 @@ class OnnxPartEngine:
     def _feats_f32(self, enc: dict) -> dict[str, np.ndarray]:
         return {k: v.astype(np.float32) for k, v in enc["feats_fp16"].items()}
 
-    def _decode_one(self, feats_f32: dict[str, np.ndarray], u: float, v: float) -> tuple[np.ndarray, np.ndarray, float]:
+    def _decode_one(self, feats_f32: dict[str, np.ndarray], u: float, v: float, resident=None) -> tuple[np.ndarray, np.ndarray, float]:
         """Run one single-point decoder pass -> `(masks_256 [3,256,256] f32, iou_prob [3] f32, obj_logit)`."""
         feed = {
             "input_points": np.array([[[[u * SIZE, v * SIZE]]]], dtype=np.float32),
@@ -392,7 +570,10 @@ class OnnxPartEngine:
         for k, val in feats_f32.items():
             if k in self._dec_in_names:
                 feed[k] = val
-        outs = dict(zip(self._dec_out_names, self._dec_sess.run(None, feed)))
+        result = self.grid_decoder.run(feed, self._dec_out_names, resident) if resident is not None else None
+        if result is None:
+            result = self._dec_sess.run(None, feed)
+        outs = dict(zip(self._dec_out_names, result))
         masks = outs["pred_masks"][0, 0].astype(np.float32)  # [3, 256, 256]
         raw_iou = outs["iou_scores"][0, 0].astype(np.float32).reshape(-1)
         iou_prob = 1.0 / (1.0 + np.exp(-raw_iou)) if (raw_iou.min() < 0.0 or raw_iou.max() > 1.0) else raw_iou
@@ -437,15 +618,16 @@ class OnnxPartEngine:
     def part_grid_rgb(self, rgb_uint8: np.ndarray, max_evals: int = 24, pred_iou_thresh: float = 0.62,
                       stability_thresh: float = 0.78, enc: dict | None = None,
                       feats_f32: dict[str, np.ndarray] | None = None,
-                      should_yield=None) -> tuple[np.ndarray, dict, int]:
+                      should_yield=None, *, anchor_preview=False) -> tuple[np.ndarray, dict, int]:
         """Encode (unless `enc` is already cached) + semantic-seeded adaptive set-cover decode -> `(packed_512x512x3_uint8, enc, eval_count)`."""
+        self.grid_decoder.stage(self.dec_path)
         if enc is None:
             enc, feats_f32 = self.encode_with_f32(rgb_uint8)
         elif feats_f32 is None:
             feats_f32 = self._feats_f32(enc)
         # Lowest-resolution 64x64 semantic embedding (typically image_embeddings.2)
         feat_64 = next((v for v in feats_f32.values() if v.ndim == 4 and v.shape[-1] <= 72), feats_f32[enc["out_names"][-1]])
-        seeds, detail_mask = discover_semantic_seeds(feat_64, rgb_uint8)
+        seeds, detail_mask = discover_semantic_seeds(feat_64, rgb_uint8, anchor_preview=anchor_preview)
 
         part_covered = np.zeros((128, 128), dtype=bool)
         fine_covered = np.zeros((128, 128), dtype=bool)
@@ -457,6 +639,8 @@ class OnnxPartEngine:
         evals = 0
         misses = 0
 
+        # Keep one provider per grid, even if CUDA finishes loading midway.
+        resident = {} if self.grid_decoder.session is not None else None
         for u, v, _prio, is_detail in seeds:
             if evals >= max_evals or misses >= 8:
                 break
@@ -474,7 +658,7 @@ class OnnxPartEngine:
             if should_yield is not None:
                 should_yield()
             evals += 1
-            masks_256, ious, obj_logit = self._decode_one(feats_f32, u, v)
+            masks_256, ious, obj_logit = self._decode_one(feats_f32, u, v, resident)
             if obj_logit <= 0.0:
                 misses += 1
                 continue
@@ -530,12 +714,12 @@ class OnnxPartEngine:
         return pack_bits_numpy(cleaned, OUT, OUT), enc, evals
 
     def point_parts_rgb(self, enc: dict, u: float, v: float, size: int = 1024,
-                        feats_f32: dict[str, np.ndarray] | None = None) -> np.ndarray:
+                        feats_f32: dict[str, np.ndarray] | None = None, *, resident=None) -> np.ndarray:
         """Decode one precise single-point stack (detail, part, whole) at `size` x `size` in ~40 ms."""
         self.ensure_loaded()
         if feats_f32 is None:
             feats_f32 = self._feats_f32(enc)
-        masks_256, ious, obj_logit = self._decode_one(feats_f32, u, v)
+        masks_256, ious, obj_logit = self._decode_one(feats_f32, u, v, resident)
         if obj_logit <= 0.0:
             return np.zeros((size, size, 3), dtype=np.uint8)
         chosen = select_masks_numpy(masks_256 > 0.0, ious, iou_limit=0.90, max_masks=3, min_area=0.0002, max_area=0.98)

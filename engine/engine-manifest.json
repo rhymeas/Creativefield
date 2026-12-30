@@ -52,7 +52,7 @@
   "ownNodes": [
     { "name": "creativefield_loophr", "path": "scripts/loophr", "provides": ["CreativeFieldLoopHRText", "CreativeFieldLoopHR"], "folders": ["loophr"] },
     { "name": "creativefield-mossfet", "path": "scripts/mossfet", "provides": ["CreativeFieldMOSSFETV2"] },
-    { "name": "creativefield-part-grid", "path": "scripts/part-grid", "provides": ["CreativeFieldPartGrid"], "folders": ["sams"] },
+    { "name": "creativefield-part-grid", "path": "scripts/part-grid", "provides": ["CreativeFieldPartGrid"], "folders": ["sams"], "cudaRuntime": "onnxruntime-gpu==1.31.1" },
     { "name": "creativefield-lama-remove", "path": "scripts/lama-remove", "provides": ["CreativeFieldRemove"], "folders": ["inpaint"] },
     { "name": "creativefield_detail_pass", "path": "scripts/detail-pass", "provides": ["CreativeFieldDetailBox", "CreativeFieldDetailPaste", "CreativeFieldDetailAtlas", "CreativeFieldDetailAtlasPaste", "CreativeFieldReferenceLayout"] },
     { "name": "creativefield_h3_engine", "path": "scripts/h3-engine", "provides": ["CreativeFieldH3Engine"] },

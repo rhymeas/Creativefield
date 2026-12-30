@@ -2,7 +2,7 @@
    the part finder selects the one object inside it (user 2026-12-11: "the pole in front of the tram" that a point
    missed). The click now lands on release, so a drag can become a box. Kept out of ImageEditor.tsx (at its size limit). */
 import {combine,type SelectMode} from "./selection";
-import {boxRegions,clickRegionIndex,scanSignature,type QuickBox} from "./part-select";
+import {waitingForRegion,boxRegions,clickRegionIndex,scanSignature,type QuickBox} from "./part-select";
 import type {ObjectRegion} from "./region-tools";
 import type {Doc} from "./doc";
 
@@ -11,6 +11,7 @@ export const BOX_AFTER_PX=5;
 type Point={x:number;y:number};
 type Press={start:Point;end:Point;screen:Point;box:boolean;click:()=>void;boxed:(box:QuickBox)=>void;width:number;height:number};
 let press:Press|undefined;
+let latestPress=0;
 
 /** A box from two corners in document pixels, as 0..1 of the picture, any drag direction. */
 export function quickBoxOf(a:Point,b:Point,width:number,height:number):QuickBox{
@@ -35,7 +36,7 @@ export function endBox(){
   if(done.box&&box.u1>box.u0&&box.v1>box.v0)done.boxed(box);else done.click();
   return true;
 }
-export const clearBox=()=>{press=undefined;};
+export const clearBox=()=>{if(press)latestPress++;press=undefined;};
 /** The box being drawn, a dashed accent frame on the stage overlay (the marquee's look). */
 export function drawQuickBox(ctx:CanvasRenderingContext2D,area:{left:number;top:number;width:number;height:number}){
   if(!press?.box)return;
@@ -54,7 +55,7 @@ export function quickSelectDown(o:{
   apply:(doc:Doc)=>void;/** Success only. */toast:(message:string)=>void;/** Nothing was selected: said as a problem, not a toast. */missed:(title:string,text:string)=>void;analyse:()=>Promise<ObjectRegion[]|undefined>;
   scope:{workspaceId:string;projectId:string;workerId:string};
 }){
-  const {doc,p,mode}=o,signature=scanSignature(doc);
+  const {doc,p,mode}=o,signature=scanSignature(doc),ticket=++latestPress;
   const take=(region:ObjectRegion)=>{
     const current=o.live();if(!current||scanSignature(current)!==signature)return;
     o.apply({...current,selection:combine(current,region.canvas,mode)});
@@ -70,9 +71,29 @@ export function quickSelectDown(o:{
   const click=()=>{
     /* A click beside the picture (a box may start there) clears the selection, as with the other tools. */
     if(outside){const current=o.live();if(current?.selection)o.apply({...current,selection:null});return;}
-    if(cached?.signature===signature&&(cached.regions.length||!o.scanning))select(cached.regions);
-    else if(o.scanning)o.missed("Nothing was selected yet","The picture is still being analysed. Click again in a moment.");
-    else void o.analyse().then(regions=>{if(regions)select(regions);});
+    if(cached?.signature===signature&&(!o.scanning||
+      clickRegionIndex(cached.regions,p.x,p.y,doc.width,doc.height,o.hovered,o.level)>=0)){
+      select(cached.regions);
+      return;
+    }
+    // Join the running scan. Consume the first matching full-resolution
+    // mask without requiring a second click or waiting on unrelated parts.
+    let consumed=false;
+    const valid=()=>ticket===latestPress&&(!o.scanning||cached===o.holder());
+    if(o.scanning&&cached?.signature===signature)waitingForRegion.set(cached.regions,{...p,take:()=>{
+      if(!valid())return true;
+      if(clickRegionIndex(cached.regions,p.x,p.y,doc.width,doc.height,o.hovered,o.level)<0)return false;
+      consumed=true;
+      select(cached.regions);
+      return true;
+    }});
+    void o.analyse().then(regions=>{
+      if(!valid())return;
+      if(cached)waitingForRegion.delete(cached.regions);
+      if(!regions||consumed)return;
+      const current=o.live();
+      if(current&&scanSignature(current)===signature)select(regions);
+    });
   };
   const boxed=(box:QuickBox)=>void (async()=>{
     let held=o.holder();

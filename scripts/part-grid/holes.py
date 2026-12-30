@@ -60,7 +60,15 @@ def see_through(mask: np.ndarray, hole: np.ndarray, lab_hw: np.ndarray, band: np
         return False
     # Each hole pixel against its nearest surroundings colour, on a sample: most of the hole must look like them.
     sample = inside[np.linspace(0, inside.shape[0] - 1, min(256, inside.shape[0])).astype(np.int64)]
-    nearest = np.min(np.linalg.norm(sample[:, None, :] - band[None, :, :], axis=2), axis=1)
+    # Only the closest colour matters. Avoid a 256 x 4096 x 3 temporary
+    # and a million square roots, especially during concurrent CPU encoding.
+    distances, _ = cv2.batchDistance(sample, band, cv2.CV_32F, normType=cv2.NORM_L2SQR, K=1)
+    nearest = np.sqrt(distances[:, 0])
+    # Rounding exactly at the strict threshold must follow the original
+    # NumPy reduction on every platform.
+    close = np.abs(nearest - LOOK) < 1e-4
+    if close.any():
+        nearest[close] = np.min(np.linalg.norm(sample[close, None, :] - band[None, :, :], axis=2), axis=1)
     return float((nearest < LOOK).mean()) >= SHARE
 
 

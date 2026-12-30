@@ -52,6 +52,7 @@ export const engineManifestSchema = z.object({
     provides: z.array(z.string().regex(/^CreativeField\w+$/)).min(1),
     folders: z.array(z.string().regex(/^[a-z0-9_]+$/)).optional(),
     everywhere: z.boolean().optional(),
+    cudaRuntime: z.string().regex(/^onnxruntime-gpu==\d+\.\d+\.\d+$/).optional(),
   }).strict()).default([]),
   /** The Film Studio's editor (H3 Editor by Igor LS, GPL-3.0) and the node packs its renders use. Fetched from their
       own repositories at install time, never shipped; server/engine/film-studio-pack.ts puts CreativeField's additions

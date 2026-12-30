@@ -5,7 +5,7 @@
  *  1. a ragged part (its edge a third longer than after a fine closing) is closed: bays and cracks narrower than
  *     about 12 % of its shorter side are bridged; a closing that would add more than a quarter (real gaps: chair slats)
  *     is retried smaller, then skipped. A clean outline is never closed: that webbed a mug handle's loop (2026-12-02);
- *  2. enclosed holes up to 6 % of the part are filled (a handle's loop, about 12 %, stays open);
+ *  2. enclosed holes up to 6 % of the part are filled unless the photo supports their boundaries;
  *  3. the outline is smoothed: SAM's edge wobbles by a few pixels and the preview's grow turned every bump into a tooth
  *     (the mug body, 2026-12-02); a blur of about 2.5 % of the part's shorter side, cut at half, removes bumps and notches
  *     narrower than that and keeps the outline where it was (thin parts, under 80 px across, are left alone);
@@ -54,6 +54,9 @@ export function cleanMask(inside:Uint8Array,width:number,height:number,guide?:Ui
   const pad=Math.max(r,g+band,2*k)+2,bx=Math.max(0,x0-pad),by=Math.max(0,y0-pad),bw=Math.min(width,x1+pad+1)-bx,bh=Math.min(height,y1+pad+1)-by;
   const shape=getU8(0,bw*bh);
   for(let y=0;y<bh;y++)shape.set(inside.subarray((by+y)*width+bx,(by+y)*width+bx+bw),y*bw);
+  // Preserve small real openings before closing or smoothing. A strong
+  // boundary on both sides is evidence for a slot, unlike a SAM pinhole.
+  const holes=guide?.length===width*height*4?visibleHoles(shape,bw,bh,guide,width,bx,by):[];
   if(r>=2){
     const words=(bw+31)>>>5,rem=bw&31,lastMask=rem?(-1>>>(32-rem)):0xffffffff,b0=getU32(0,words*bh);
     packMask(shape,b0,bw,bh);
@@ -82,10 +85,38 @@ export function cleanMask(inside:Uint8Array,width:number,height:number,guide?:Ui
     smooth(active,bw,bh,k);
     filterComponents(active,bw,bh,0,area*CLEAN.maxHole);
   }
+  for(const [start,end] of holes)active.fill(0,start,end);
   filterComponents(active,bw,bh,1,CLEAN.minPiece);
   const out=new Uint8Array(width*height);
   for(let y=0;y<bh;y++)out.set(active.subarray(y*bw,y*bw+bw),(by+y)*width+bx);
   return out;
+}
+
+function visibleHoles(shape:Uint8Array,w:number,h:number,guide:Uint8ClampedArray,stride:number,bx:number,by:number){
+  type Hole={area:number;contrast:number;edges:number;runs:[number,number][]};
+  const holes=new Map<number,Hole>();
+  filterComponents(shape,w,h,0,0,(id,start,end)=>{
+    let hole=holes.get(id);
+    if(!hole){hole={area:0,contrast:0,edges:0,runs:[]};holes.set(id,hole);}
+    hole.area+=end-start;
+    hole.runs.push([start,end]);
+    const row=(Math.floor(start/w)+by)*stride+bx;
+    const distinct=(p:number,q:number)=>{
+      const i=p*4,j=q*4;
+      return Math.abs(guide[i]-guide[j])+Math.abs(guide[i+1]-guide[j+1])+Math.abs(guide[i+2]-guide[j+2])>90;
+    };
+    const left=row+start%w,right=left+end-start-1;
+    if(left<right){
+      hole.edges++;
+      if(distinct(left,left-1)&&distinct(right,right+1))hole.contrast++;
+    }
+    for(let i=start;i<end;i++){
+      const p=left+i-start;
+      if(shape[i-w]){hole.edges++;if(distinct(p,p-stride))hole.contrast++;}
+      if(shape[i+w]){hole.edges++;if(distinct(p,p+stride))hole.contrast++;}
+    }
+  });
+  return [...holes.values()].filter(hole=>hole.area>=12&&hole.contrast>hole.edges*.55).flatMap(hole=>hole.runs);
 }
 
 /* 32-bit bit-packed morphology: separable 1D doubling passes over an octagon structuring element. */

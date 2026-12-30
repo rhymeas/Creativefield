@@ -38,6 +38,7 @@ import {loadEngineManifest} from "./engine/manifest";
 import {fetchRepoAt, runtimeOf, runtimePython} from "./engine/install";
 import {engineRoot, modelRoot} from "./paths";
 import {installRequirements, isLink, noteRequirementsInstalled, ownPackFolder, ownPackProviding, ownPacks, placeOwnPack, rememberPackFolder} from "./engine/own-packs";
+import {installSidecarCuda} from "./engine/sidecar-cuda";
 import {ensureFilmStudio} from "./engine/film-studio-pack";
 import {copyCandidates, hasLocalCopy, linkLocalCopy} from "./local-copy";
 import {flushPending, forgetPending, keepDrives, pressedAgain, readDrives, readPending, writePending} from "./pending-install";
@@ -373,6 +374,11 @@ export async function installNodePack(item: InstallItem, customNodes: string, py
       if (!tool) throw new Error(`Could not find ComfyUI's Python to install what ${item.name} needs.`);
       await installRequirements([requirements], tool);
       await noteRequirementsInstalled(requirements);
+    }
+    if (tool && pack.cudaRuntime && !isLink(dir)) {
+      await installSidecarCuda(dir, pack.cudaRuntime, tool).catch(() => {
+        console.warn("The optional selector GPU runtime could not be installed. CPU selection remains available.");
+      });
     }
     /* App updates bring new pack files to this folder too (engine/routes.ts ownPackTargets). */
     await rememberPackFolder(customNodes, tool?.python);

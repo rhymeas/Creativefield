@@ -1,3 +1,4 @@
+import {previewLayer} from "../drop-preview";
 /* Quick select's "analysing" light (user 2026-12-10: "some sort of analysing feedback when I hover over a section").
    While the whole picture is read, a light band sweeps all of it; while SAM reads the point under the resting pointer
    (0.1 s to a few seconds), the same band sweeps only that section: the part lit there now, or a small round patch at
@@ -75,9 +76,11 @@ export function drawQuickOverlay(o:{overlay:HTMLCanvasElement;stage:HTMLElement;
   if(o.analysing)drawAnalysingSheen(ctx,area,o.now);
   if(o.hovered){
     const accent=getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()||"#2fa8ff";
-    ctx.save();ctx.translate(left,top);ctx.scale(scale,scale);
-    ctx.globalAlpha=o.dragging?.2:.42;
-    ctx.drawImage(tintedRegion(o.hovered,accent),0,0);
+    ctx.save();ctx.translate(left,top);ctx.scale(scale*o.doc.width/o.hovered.canvas.width,scale*o.doc.height/o.hovered.canvas.height);
+    const proxy=o.dragging&&previewLayer(o.hovered.canvas);
+    ctx.globalAlpha=proxy?.55:o.dragging?.2:.42;
+    if(proxy)ctx.drawImage(proxy,0,0,o.hovered.canvas.width,o.hovered.canvas.height);
+    else ctx.drawImage(tintedRegion(o.hovered,accent),0,0);
     if(o.dragging)drawSelectionShimmer(ctx,o.hovered.canvas,0,o.doc.width/Math.max(1,canvasRect.width),accent);
     ctx.restore();
   }

@@ -4,8 +4,8 @@
  *  packed map, give it the photo guide and split it by value and colour (part-split.ts). Now both call this. */
 import {assetUrl,workspacePath} from "../team/api";
 import {guideFromUrl,guideKeyOf,keepParts,partsAt,type PartMap} from "./part-map";
-import {splitByValue,trimPhotoSpill} from "./part-split";
-import {workMapFromBlob} from "./part-work";
+import {trimPhotoSpill} from "./part-split";
+import {preloadSplit,workMapFromBlob,workSplitMap} from "./part-work";
 import {readPhoto} from "./part-photo-read";
 import {constrainPoint,labelAt,openingAt} from "./part-photo-map";
 
@@ -17,7 +17,7 @@ export async function readyMap(map:PartMap,url:string,guide?:Promise<Uint8Clampe
   map.guide=guide&&map.size===1024?await guide:await guideFromUrl(url,map.size);
   map.guideKey=guideKeyOf(url,map.size);
   const detail=map.size===1024?map.guide:await guideFromUrl(url,1024);
-  return splitByValue(map,detail?{rgba:detail,size:1024}:undefined);
+  return workSplitMap(map,detail?{rgba:detail,size:1024}:undefined);
 }
 
 /** SAM's levels at one point (u, v 0..1 of the picture), ready to pick from; `kind` "grid" when the server answered with
@@ -38,6 +38,9 @@ export async function readPointMap(
       return {map:keepParts(measured,partsAt(measured,pu,pv,0)),kind:"point"};
   }
   const guide=o.cacheOk?undefined:guideFromUrl(url,1024);
+  if(guide)void guide.then(rgba=>{
+    if(rgba&&!o.signal?.aborted)preloadSplit(rgba,1024,{rgba,size:1024});
+  });
   const response=await (o.fetcher??fetch)(`/api/v1${workspacePath(scope.workspaceId,"part-grid/point")}`,{
     method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},...(o.signal?{signal:o.signal}:{}),
     body:JSON.stringify({projectId:scope.projectId,assetId,workerId:scope.workerId,u:pu,v:pv,...(o.cacheOk?{cacheOk:true}:{})}),
@@ -47,6 +50,7 @@ export async function readPointMap(
   const map=await workMapFromBlob(await response.blob()).catch(()=>undefined);
   if(!map?.count||o.signal?.aborted)return undefined;
   const split=await readyMap(map,url,guide);
+  if(o.signal?.aborted)return;
   if(kind==="grid")return {map:split,kind};
   const ready=measured?.photo?trimPhotoSpill(constrainPoint(split,measured.photo.source,pu,pv),pu,pv):split;
   /* A point's levels are the parts under the pointer: splitting by value and colour also leaves pieces elsewhere (the

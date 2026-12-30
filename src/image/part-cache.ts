@@ -102,19 +102,13 @@ export async function savePartMap(key: string, map: PartMap): Promise<void> {
         updatedAt: Date.now(),
       };
       store.put(entry);
-      const allReq = store.getAll();
-      allReq.onsuccess = () => {
-        const items = (allReq.result as StoredPartMap[]) ?? [];
-        if (items.length > IDB_CAP) {
-          items.sort((a, b) => a.updatedAt - b.updatedAt);
-          for (let i = 0; i < items.length - IDB_CAP; i++) {
-            store.delete(items[i].key);
-          }
-        }
+      // Read keys in age order. getAll() copied up to 32 full bitmaps
+      // onto the UI thread every time a new image finished analysing.
+      const keys = store.index("updatedAt").getAllKeys();
+      keys.onsuccess = () => {
+        for (const key of keys.result.slice(0, Math.max(0, keys.result.length - IDB_CAP))) store.delete(key);
       };
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-      tx.onabort = () => resolve();
+      tx.oncomplete = tx.onerror = tx.onabort = () => resolve();
     });
   } catch {
     /* ignore IndexedDB quota or private-mode errors */

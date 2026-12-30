@@ -9,7 +9,7 @@
  *  3. each large zone becomes a part of its own, nested under the part it came from. The pointer then finds the door's
  *     panel and the window as the smallest parts, and the whole door is still one step out (Shift+Tab, the wheel).
  *  Lines are borders too (part-lines.ts): two zones of the same colour stay apart when a seam runs between them.
- *  Runs on the page where a map gets its guide, in a few milliseconds. Parts stay sorted smallest first (part-map.ts),
+ *  Runs in the part worker, with a synchronous fallback. Parts stay sorted smallest first (part-map.ts),
  *  at most 24 (the packed picture's three colour channels). */
 import type {PartMap} from "./part-map";
 import {linePixels,linesAt} from "./part-lines";
@@ -175,12 +175,23 @@ export function splitByValue(map:PartMap,detail?:{rgba:ArrayLike<number>;size:nu
 }
 /** The guide's colours in CIELAB, lightly blurred: worked out once per guide. */
 const labOf=(guide:ArrayLike<number>,size:number)=>onceFor(guide,`lab${size}`,()=>blurLab(labPixels(guide,size*size),size));
+function linesFor(guide:ArrayLike<number>,size:number,detail?:{rgba:ArrayLike<number>;size:number}){
+  const fine=detail&&detail.size>=size&&detail.rgba.length===detail.size*detail.size*4?detail:{rgba:guide,size};
+  return onceFor(fine.rgba,`lines${fine.size}>${size}`,()=>linesAt(linePixels(fine.rgba,fine.size),fine.size,size));
+}
+
+/** Compute just the image-dependent work while SAM builds the grid. The
+ * same weak caches serve splitByValue regardless of which finishes first. */
+export function prepareSplit(guide:Uint8ClampedArray,size:number,detail?:{rgba:Uint8ClampedArray;size:number}){
+  labOf(guide,size);
+  linesFor(guide,size,detail);
+}
+
 /** The split map and which of its parts are the added pieces. */
 function splitOnly(map:PartMap,detail?:{rgba:ArrayLike<number>;size:number}):{split:PartMap;pieces:Set<number>}{
   const {size,guide}=map,none={split:map,pieces:new Set<number>()};if(!guide||guide.length!==size*size*4||!map.count)return none;
   const lab=labOf(guide,size),boxes=boxesOf(map),zone=new Int32Array(size*size);
-  const fine=detail&&detail.size>=size&&detail.rgba.length===detail.size*detail.size*4?detail:{rgba:guide,size};
-  const lines=onceFor(fine.rgba,`lines${fine.size}>${size}`,()=>linesAt(linePixels(fine.rgba,fine.size),fine.size,size));
+  const lines=linesFor(guide,size,detail);
   const added:{piece:Int32Array;mask:Uint8Array}[]=[];
   /* A piece already there as another part, or as a piece of another part, is not added twice. */
   const known=(piece:Int32Array,own:number)=>{

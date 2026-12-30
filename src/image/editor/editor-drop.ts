@@ -3,6 +3,8 @@
  *  general instruction, so the part, the model and the result differed from the canvas's for the same picture and
  *  material. Here the picture as it looks (all visible layers) is the drop's source; the drop's answer comes back as a
  *  layer holding only what the drop changed, so the layers below stay editable. */
+import {pickedRegion} from "./part-select";
+import type {ObjectRegion} from "./region-tools";
 import {assetUrl} from "../../team/api";
 import {dropMaterialAt,dropPartAt,NO_PART_THERE} from "../../team/canvas/drop-at";
 import {UNCHANGED_DROP,type DropContext} from "../../team/canvas/material-drop";
@@ -25,12 +27,13 @@ export function changedOnly(after:Uint8ClampedArray,before:ArrayLike<number>,tol
  *  the size of `flat`; throws a plain sentence when nothing can be done there or nothing changed. */
 export async function dropOnPicture(context:DropContext,o:{
   flat:HTMLCanvasElement;source:()=>Promise<string>;u:number;v:number;whole?:boolean;material:()=>Promise<string>;
-  onPart?:(map:PartMap,part:number)=>void;
+  lit?:ObjectRegion;onPart?:(map:PartMap,part:number,region?:ObjectRegion)=>void;
 }):Promise<HTMLCanvasElement>{
   const source=await o.source();
-  const picked=await dropPartAt(context,source,o.u,o.v,undefined,o.whole);
+  const selected=pickedRegion(o.lit,o.u,o.v,o.flat.width,o.flat.height);
+  const picked=selected?{...selected,whole:!!o.whole}:await dropPartAt(context,source,o.u,o.v,undefined,o.whole);
   if(!picked)throw new Error(NO_PART_THERE);
-  o.onPart?.(picked.map,picked.part);
+  o.onPart?.(picked.map,picked.part,selected?.region);
   const made=await dropMaterialAt(context,{assetId:source,map:picked.map,part:picked.part,whole:picked.whole,material:o.material});
   const {width,height}=o.flat,{bitmap}=await loadBitmap(assetUrl(context.workspaceId,made));
   const layer=blankCanvas(width,height),c=layer.getContext("2d",{willReadFrequently:true})!;

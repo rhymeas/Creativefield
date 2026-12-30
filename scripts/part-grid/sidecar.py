@@ -1,8 +1,8 @@
 """CreativeField Part Grid sidecar (2026-12-01,): the canvas material drop's fast path, in its own process.
 
 Inside ComfyUI a second thread doing model work killed ComfyUI's job thread (its model management is not made for two
-threads). When SAM 2.1 ONNX weights exist under `<comfy>/models/sams/sam2.1-hiera-*-onnx`, this process runs purely on
-ONNX Runtime CPU with zero PyTorch / CUDA / ComfyUI imports (~240 MB RAM, 0 MB VRAM) using semantic feature seeding.
+threads). When SAM 2.1 ONNX weights exist under `<comfy>/models/sams/sam2.1-hiera-*-onnx`, this process uses
+ONNX Runtime with CPU encoding and optional CUDA grid decoding, using the same semantic feature seeds.
 Otherwise it falls back to slimmed PyTorch SAM 3.1. Answers over HTTP on 127.0.0.1 only:
   POST /part-grid  picture bytes in, every part packed as bits in a 512 x 512 PNG out (header X-Part-Key: SHA-1 of the
                    bytes); the picture's encoding is kept so points cost one decoder pass
@@ -28,7 +28,9 @@ import gc
 import hashlib
 import importlib.util
 import io
+import json
 import logging
+import re
 import os
 import sys
 import threading
@@ -42,6 +44,33 @@ if _HERE not in sys.path:
 import numpy as np  # noqa: E402
 from PIL import Image, UnidentifiedImageError  # noqa: E402
 from aiohttp import web  # noqa: E402
+
+def _use_private_runtime():
+    # Only this subprocess may see the CUDA wheel. ComfyUI keeps its own
+    # onnxruntime. A missing package, stale stamp or failed import stays CPU.
+    try:
+        with open(os.path.join(_HERE, ".creativefield-pack.json"), encoding="utf-8") as stamp:
+            pin = json.load(stamp).get("cudaRuntime")
+        if not isinstance(pin, str) or not re.fullmatch(r"onnxruntime-gpu==\d+\.\d+\.\d+", pin):
+            return
+        folder = os.path.join(_HERE + ".cuda.disabled", sys.implementation.cache_tag + "-" + pin)
+        if not os.path.isfile(os.path.join(folder, "onnxruntime", "__init__.py")):
+            return
+    except (OSError, ValueError, AttributeError):
+        return
+    sys.path.insert(0, folder)
+    try:
+        import onnxruntime  # noqa: F401
+    except Exception as exc:
+        logging.warning("Private selector runtime unavailable, using worker runtime: %s", exc)
+        for name in tuple(sys.modules):
+            if name == "onnxruntime" or name.startswith("onnxruntime."):
+                sys.modules.pop(name, None)
+    finally:
+        sys.path.remove(folder)
+
+
+_use_private_runtime()
 import onnx_engine  # noqa: E402
 import analyzers  # noqa: E402
 import concepts  # noqa: E402
@@ -123,10 +152,13 @@ def _commit_free_share():
 
 
 if ONNX_SUB_DIR:
-    # ── Zero-PyTorch ONNX SAM 2.1 mode (~240 MB RAM, 0 MB VRAM) ───────────────────────────────────────────────────────
+    # ONNX SAM 2.1. The optional CUDA grid session is released before the CPU embeddings.
+    from preview_encoder import PreviewEncoder
+
     KEEP = 6
     KEEP_RAM = 3
     engine = onnx_engine.OnnxPartEngine(ONNX_SUB_DIR)
+    preview = PreviewEncoder(engine)
     state = {"used": time.time()}
     logging.info("using zero-PyTorch ONNX SAM 2.1 backend (%s)", ONNX_SUB_DIR)
 
@@ -138,10 +170,14 @@ if ONNX_SUB_DIR:
         key = hashlib.sha1(data).hexdigest()
         with lock:
             state["used"] = time.time()
+            engine.grid_decoder.stage(engine.dec_path)
             cached_enc = encodings.get(key)
             reused = cached_enc is not None
             feats_f32 = None
             if cached_enc is None:
+                if engine.loaded:
+                    preview.stage(engine.enc_path)
+                preview.prepare(data, rgb)
                 cached_enc, feats_f32 = engine.encode_with_f32(rgb)
                 encodings[key] = cached_enc
             encodings.move_to_end(key)
@@ -187,6 +223,7 @@ if ONNX_SUB_DIR:
                     rgb = np.asarray(Image.open(io.BytesIO(data)).convert("RGB"), dtype=np.uint8)
                 except (UnidentifiedImageError, OSError, ValueError) as error:
                     raise UnreadablePictureError("unreadable picture") from error
+                preview.yield_to_pointer(data)
                 enc, feats_f32 = engine.encode_with_f32(rgb)
                 encodings[key] = enc
             encodings.move_to_end(key)
@@ -224,8 +261,22 @@ if ONNX_SUB_DIR:
     def warm():
         with lock:
             state["used"] = time.time()
+            engine.grid_decoder.stage(engine.dec_path)
             engine.ensure_loaded()
+            preview.stage(engine.enc_path)
             return True
+
+    def preload_once():
+        # A managed CUDA install can pay session startup while the worker
+        # comes online. No image reads. The normal idle clock still applies.
+        try:
+            free = _commit_free_share()
+            if free is not None and free < 0.15:
+                return
+            if "CUDAExecutionProvider" in onnx_engine.ort.get_available_providers():
+                warm()
+        except Exception as error:
+            logging.warning("Selector preload skipped. Will retry on demand: %s", error)
 
     def rest():
         while True:
@@ -242,6 +293,9 @@ if ONNX_SUB_DIR:
                     unused = time.time() - state["used"]
                     commit = _commit_free_share()
                     tight_commit = commit is not None and commit < 0.10
+                    if unused >= IDLE_S or tight_commit:
+                        preview.release()
+                        engine.release_transient()
                     if unused >= RELEASE_S or tight_commit:
                         encodings.clear()
                         engine.unload()
@@ -258,9 +312,14 @@ if ONNX_SUB_DIR:
             "ok": True,
             "loaded": engine.loaded,
             "kept": len(encodings),
-            "on_gpu": False,
-            "gpu_mb": 0,
+            "on_gpu": engine.grid_decoder.session is not None,
+            "gpu_mb": None if engine.grid_decoder.session is not None else 0,
             "backend": "onnx-sam2.1",
+            "preview_ready": preview.ready,
+            "preview_runs": preview.runs,
+            "cuda_prompts": engine.grid_decoder.completed,
+            "encoder_runs": engine.encoder_runs,
+            "encoder_reuses": engine.encoder_reuses,
         })
 
 else:
@@ -488,6 +547,42 @@ async def point(request):
     return web.Response(body=png, content_type="image/png")
 
 
+async def preview_image(request):
+    """Optional display-only lane. Never occupies either authoritative executor slot."""
+    if not ONNX_SUB_DIR:
+        return web.Response(status=204)
+    if not preview.ready:
+        if engine.loaded:
+            engine.grid_decoder.stage(engine.dec_path)
+            preview.stage(engine.enc_path)
+        return web.Response(status=204)
+    point = None
+    if request.query:
+        try:
+            x, y = float(request.query["x"]), float(request.query["y"])
+            if not (0 <= x < 1 and 0 <= y < 1):
+                raise ValueError()
+            point = (x, y)
+        except (KeyError, ValueError):
+            return web.Response(status=400)
+    data = await request.read()
+    if not data or len(data) > 40 * 1024 * 1024:
+        return web.Response(status=400)
+    if (preview.pointer if point is not None else preview.grid).locked():
+        return web.Response(status=204)
+    state["used"] = time.time()
+    try:
+        packed = await asyncio.wait_for(asyncio.to_thread(
+            preview.read, data, point, time.monotonic() + 1.0), timeout=1.1)
+    except asyncio.TimeoutError:
+        preview.release(failed=True)
+        return web.Response(status=204)
+    if packed is None:
+        return web.Response(status=204)
+    return web.Response(body=png_of_rgb(packed), content_type="image/png",
+                        headers={"Cache-Control": "no-store", "X-Part-Kind": "preview"})
+
+
 async def point_image(request):
     try:
         x = float(request.query.get("x", -1))
@@ -617,13 +712,15 @@ if __name__ == "__main__":
     executor = ThreadPoolExecutor(max_workers=2)  # point requests preempt background grid passes via _yield_for_point
     analysis_pool = ThreadPoolExecutor(max_workers=1)  # analysis has its own lane: a clip never holds up a hover
     concepts_pool = ThreadPoolExecutor(max_workers=1)  # word search has its own lane and its own process
+    if ONNX_SUB_DIR:
+        executor.submit(preload_once)
     threading.Thread(target=rest, daemon=True).start()
     threading.Thread(target=analysis.rest_forever, daemon=True).start()
     quick_pool = ThreadPoolExecutor(max_workers=1)  # warm edges and fill: one job at a time, own lane
     threading.Thread(target=words.rest_forever, daemon=True).start()
     threading.Thread(target=quick.rest_forever, daemon=True).start()
     app = web.Application(middlewares=[failures], client_max_size=400 * 1024 * 1024)
-    app.add_routes([web.post("/part-grid", part_grid), web.post("/point", point), web.post("/point-image", point_image), web.post("/box-image", box_image), web.post("/warm", warm_route), web.get("/health", health),
+    app.add_routes([web.post("/part-grid", part_grid), web.post("/point", point), web.post("/point-image", point_image), web.post("/preview", preview_image), web.post("/box-image", box_image), web.post("/warm", warm_route), web.get("/health", health),
                     web.post("/analyze", analyze), web.get("/analyze", analyze_status), web.post("/concepts", concepts_route),
                     web.post(r"/quick/{verb:matte|fill|warm}", quick_route)])
     try:

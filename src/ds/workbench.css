@@ -398,6 +398,10 @@ button.ds-wb-block__meta:focus-visible { outline: 2px solid var(--accent-ring); 
   position: absolute; inset: 0; border-radius: inherit; overflow: hidden; background: var(--accent); opacity: 0.4;
   -webkit-mask-image: var(--ds-mask); mask-image: var(--ds-mask); -webkit-mask-size: 100% 100%; mask-size: 100% 100%; mask-mode: luminance;
 }
+/* Blend the masked sample with the underlying photograph, leaving controls opaque. */
+.ds-wb-maskhi--preview { z-index: auto; }
+.ds-wb-maskhi__sample { background: transparent center / cover no-repeat; opacity: .85; mix-blend-mode: color; }
+.ds-wb-maskhi__sample--texture { mix-blend-mode: hard-light; opacity: .62; }
 .ds-wb-maskhi--whole .ds-wb-maskhi__fill { -webkit-mask-image: none; mask-image: none; opacity: 0.14; }
 .ds-wb-maskhi--whole:not(.ds-wb-maskhi--pending) .ds-wb-maskhi__fill { animation: ds-wb-maskpulse 1.4s var(--ease) infinite alternate; }
 /* Working on a part: the glitter sits on the picture itself, inside the part, and rises bottom to top (user 2026-12-02):
@@ -453,10 +457,13 @@ button.ds-wb-block__meta:focus-visible { outline: 2px solid var(--accent-ring); 
   padding: var(--space-3) var(--space-4); border-radius: var(--radius-2xl);
   background: var(--surface-tool); box-shadow: var(--shadow-pop); pointer-events: auto; transform: translate(-50%, -50%) scale(calc(1 / var(--wb-zoom, 1)));
 }
+/* Leave the drop point free even when the controls wrap on a zoomed-out card. */
+.ds-wb-maskhi__actions[data-placement="top"] { top: min(18%, calc(45% - 80px / var(--wb-zoom, 1))); }
+.ds-wb-maskhi__actions[data-placement="bottom"] { top: max(82%, calc(45% + 80px / var(--wb-zoom, 1))); }
 .ds-wb-maskhi__actions .ds-btn { min-height: var(--control-h); padding: 0 var(--space-5); font-size: var(--text-sm); line-height: var(--lh-sm); }
 @keyframes ds-wb-maskpulse { from { opacity: 0.12; } to { opacity: 0.42; } }
 @media (prefers-reduced-motion: reduce) { .ds-wb-maskhi__fill { animation: none !important; } }
-.ds-wb-frame[data-carrying] { opacity: 0.3; transition: opacity var(--dur-fast) var(--ease); pointer-events: none; }
+.ds-wb-frame[data-carrying] { opacity: 0; transition: opacity var(--dur-fast) var(--ease); pointer-events: none; }
 /* Carrying a picture onto a block (rule 81): the picture shrinks to a reference thumbnail at the pointer and the block's
    input box lights up where it will land. */
 .ds-wb-frame--media { transition: transform var(--dur-fast) var(--ease); }

@@ -6,6 +6,7 @@
 
 import { laplacianPyramidBlend } from "./laplacian-blend";
 import {stretchAlpha} from "./edge-stretch";
+import { blendGuidedRegion } from "./guided-blend";
 
 export type CompositeBox = { x: number; y: number; w: number; h: number };
 export type CropEdges = { left: boolean; top: boolean; right: boolean; bottom: boolean };
@@ -585,9 +586,13 @@ export function seamlessCompositePixels(o: {
       for (let i = 0; i < total; i++) clipped[i] = Math.round((alpha[i] * original[i * 4 + 3]) / 255);
       alpha = clipped;
     }
-    const levels = o.pyramidLevels ?? (o.hardEdge || o.feather !== undefined || o.perStretch ? 0 : width >= 32 && height >= 32 && total <= 1_500_000 ? (o.guide ? 2 : 4) : 0);
+    const usePyramid = !o.hardEdge && o.feather === undefined && !o.perStretch && width >= 32 && height >= 32 && total <= 1_500_000;
+    const levels = o.pyramidLevels ?? (usePyramid ? (o.guide ? 2 : 4) : 0);
     if (levels >= 2) {
-      const blended = laplacianPyramidBlend(original, corrected, alpha, width, height, levels);
+      // Measure the final alpha. Fibres may extend beyond the original part, and transparency can cut it back.
+      const blended = levels === 2 && usePyramid && o.guide
+        ? blendGuidedRegion(original, corrected, alpha, width, height, maskBounds(alpha, width, height, 1, 0, 0))
+        : laplacianPyramidBlend(original, corrected, alpha, width, height, levels);
       if (hasTransparency) {
         for (let i = 0; i < total; i++) blended[i * 4 + 3] = original[i * 4 + 3];
       }

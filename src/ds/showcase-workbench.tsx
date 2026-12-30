@@ -55,7 +55,7 @@ function Demo(){
         prompt={<PromptField compact label="Modify" placeholder="Describe your changes" value="Render in brushed aluminium" onChange={()=>undefined}/>}
         send={{label:"Generate",onSend:()=>undefined,missing:"Fibo 2.0 cannot run because ComfyUI is not answering. Start it, then try again",missingTone:"error"}}/>
     </WorkbenchFrame>
-    <WorkbenchFrame x={820} y={0} w={320} h={220} name="Result" label="Result" selected={selected==="r1"} onPointerDown={()=>setSelected("r1")}><WorkbenchMedia kind="image" src={STILL} label="Result"/><WorkbenchMaskOverlay at={{x:.5,y:.45}} label="Reading the picture"/></WorkbenchFrame>
+    <WorkbenchFrame x={820} y={0} w={320} h={220} name="Result" label="Result" selected={selected==="r1"} onPointerDown={()=>setSelected("r1")}><WorkbenchMedia kind="image" src={STILL} label="Result"/><WorkbenchMaskOverlay mask={PART_MASK} preview={{texture:"/examples/journal/canvas-mode/thumb.webp"}} at={{x:.5,y:.45}} label="Preview · Drop on this part"/></WorkbenchFrame>
     {/* A part being worked on: the dot glitter wraps around the part (crowded and flatter where it turns away), the light rises. */}
     <WorkbenchFrame x={0} y={410} w={320} h={220} name="Working on a part" label="Generating"><WorkbenchMedia kind="image" src={STILL} label="Generating"/><WorkbenchMaskOverlay mask={PART_MASK} photo={STILL} pending stage={{text:"Applying leather · ~15 s",onCancel:()=>undefined}}/></WorkbenchFrame>
     {["#d9d4c7","#3b3f44","#c46a2b"].map((color,index)=><WorkbenchFrame key={color} x={820+index*90} y={250} w={72} h={96} kind="swatch" label={color}><WorkbenchSwatch color={color}/></WorkbenchFrame>)}

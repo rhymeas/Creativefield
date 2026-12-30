@@ -31,7 +31,7 @@ export const STAMP_FILE = ".creativefield-pack.json";
 /** `requirements`: the hash of the requirements.txt installed into this ComfyUI's Python, set only after that install
     succeeded (noteRequirementsInstalled). A copy placed where no Python was known keeps the older hash, so the next
     Install still installs them (seen 2026-12-13: an app-start update marked bitsandbytes as installed; it was not). */
-export type Stamp = {pack: string; source: string; sha256: string; requirements?: string};
+export type Stamp = {pack: string; source: string; sha256: string; requirements?: string; cudaRuntime?: string};
 
 /** The app's own folder (scripts/ lives there in a checkout and in the installed app). */
 export const appRoot = () => fileURLToPath(new URL("../../", import.meta.url));
@@ -133,7 +133,7 @@ export async function placeOwnPack(pack: OwnPack, customNodes: string, {root = a
   const sha256 = packHash(source), stamp = existsSync(target) ? readStamp(target) : undefined;
   const requirements = requirementsText(source);
   const pending = () => requirements && stamp?.requirements !== textHash(requirements) ? path.join(target, "requirements.txt") : undefined;
-  if (stamp?.sha256 === sha256) return {result: "current", requirements: pending()};
+  if (stamp?.sha256 === sha256 && stamp.cudaRuntime === pack.cudaRuntime) return {result: "current", requirements: pending()};
   if (existsSync(target) && !stamp && !replaceUnstamped) { log(`own pack ${pack.name}: a copy not placed by the app, left as it is`); return {result: "kept"}; }
   /* ComfyUI skips folders ending in .disabled: a swap that stops half way never leaves a second copy it would load.
      The old folder is moved aside first (a move fails whole while a running ComfyUI or helper holds it), never
@@ -142,7 +142,7 @@ export async function placeOwnPack(pack: OwnPack, customNodes: string, {root = a
   await removeFolder(fresh);
   await mkdir(fresh, {recursive: true});
   for (const rel of packFiles(source)) await cp(path.join(source, rel), path.join(fresh, rel), {force: true});
-  await writeFile(path.join(fresh, STAMP_FILE), `${JSON.stringify({pack: pack.name, source: pack.path, sha256, ...(stamp?.requirements ? {requirements: stamp.requirements} : {})} satisfies Stamp, null, 2)}\n`);
+  await writeFile(path.join(fresh, STAMP_FILE), `${JSON.stringify({pack: pack.name, source: pack.path, sha256, cudaRuntime: pack.cudaRuntime, ...(stamp?.requirements ? {requirements: stamp.requirements} : {})} satisfies Stamp, null, 2)}\n`);
   await swapFolder(fresh, target, aside, log);
   log(`own pack ${pack.name}: ${stamp ? "updated" : "placed"}`);
   /* Requirements only when they are new, changed or never installed: an update that touched only code installs nothing. */
@@ -164,9 +164,9 @@ const run = promisify(execFile);
 
 /** Installs requirements files with the Python of a ComfyUI: uv for CreativeField's engine (its venv has no pip),
     pip for any other ComfyUI. */
-export async function installRequirements(files: string[], python: {python: string; uv?: string; env?: NodeJS.ProcessEnv; constraints?: string}) {
-  if (!files.length) return;
-  const args = files.flatMap(file => ["-r", file]);
+export async function installRequirements(files: string[], python: {python: string; uv?: string; env?: NodeJS.ProcessEnv; constraints?: string}, isolated?: {target: string; pin: string}) {
+  if (!files.length && !isolated) return;
+  const args = isolated ? ["--target", isolated.target, "--only-binary", ":all:", "--no-deps", isolated.pin] : files.flatMap(file => ["-r", file]);
   if (python.uv) await run(python.uv, ["pip", "install", "--python", python.python, ...args, ...(python.constraints && existsSync(python.constraints) ? ["-c", python.constraints] : [])], {env: python.env ?? process.env, timeout: 20 * 60_000, maxBuffer: 1 << 26, windowsHide: true});
   else {
     /* A venv made with uv has no pip (the HyperFlow worker's ComfyUI-H3 venv): uv installs into it instead. */

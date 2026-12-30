@@ -613,24 +613,27 @@ export function WorkbenchMarquee({x,y,w,h}:{x:number;y:number;w:number;h:number}
 /** Material drop (rule 81): one part of a picture lit in the accent, from its mask picture (white on black), with its
  *  name in a chip at the pointer. `pending` pulses a part waiting for its drop; without a mask the whole picture
  *  pulses (it is being read). Sits inside a picture's frame and never takes the pointer. */
-export function WorkbenchMaskOverlay({mask,label,at,pending,fill=true,actions,dim,photo,stage,viewport}:{mask?:string;label?:string;/** Where the chip sits, 0..1 of the frame. */at?:{x:number;y:number};
+export function WorkbenchMaskOverlay({mask,preview,label,at,pending,fill=true,actions,dim,photo,stage,viewport}:{preview?:import("../image/drop-preview").DropPreview;mask?:string;label?:string;/** Where the chip sits, 0..1 of the frame. */at?:{x:number;y:number};
   /** Working on the part: a dot glitter wrapped around the part (WrapDots) and a light rise over it, bottom to top. */pending?:boolean;
   /** The picture under the part: its shading bends the wrapped glitter over rims and creases. */photo?:string;/** False: only the chip (nothing to light here). */fill?:boolean;
   /** The rest of the picture darkens (a part waiting for Apply; a drop's placeholder, so it never reads as a copy of the picture). */dim?:boolean;
-  /** Buttons in the middle of the picture (a dropped material's Apply and Cancel); they take clicks, the rest does not. */actions?:ReactNode;
+  /** Buttons clear of the drop point (a dropped material's Apply and Cancel); they take clicks, the rest does not. */actions?:ReactNode;
   /** While it works: what it is doing now, in words, at the bottom of the picture; Cancel shows on hover. */stage?:{text:string;onCancel?:()=>void};
   /** Optional viewport rect (in stage CSS pixels) when sitting inside an editor stage rather than filling a frame. */viewport?:{x:number;y:number;w:number;h:number}}){
-  const className=`ds-wb-maskhi${mask?"":" ds-wb-maskhi--whole"}${pending?" ds-wb-maskhi--pending":""}`;
+  const proxy=mask&&!pending?preview:undefined;
+  const className=`ds-wb-maskhi${mask?"":" ds-wb-maskhi--whole"}${pending?" ds-wb-maskhi--pending":""}${proxy?" ds-wb-maskhi--preview":""}`;
   const overlayStyle={
     ...(mask?{["--ds-mask" as string]:`url("${mask}")`}:{}),
     ...(viewport?{left:viewport.x,top:viewport.y,width:viewport.w,height:viewport.h,right:"auto",bottom:"auto",zIndex:4}:{}),
   };
   /* With actions the label names the button group instead of a second chip beside it (they overlapped). */
   return <div className={className} aria-hidden={actions||stage?undefined:true} style={Object.keys(overlayStyle).length?overlayStyle:undefined}>
-    {dim&&mask&&<div className="ds-wb-maskhi__dim" aria-hidden/>}
-    {fill&&<div className="ds-wb-maskhi__fill" aria-hidden>{pending&&<>{mask?<WrapDots mask={mask} photo={photo}/>:<span className="ds-wb-maskhi__glitter"/>}<span className="ds-wb-maskhi__rise"/></>}</div>}
+    {dim&&mask&&!proxy&&<div className="ds-wb-maskhi__dim" aria-hidden/>}
+    {proxy&&<div aria-hidden className={cx("ds-wb-maskhi__fill","ds-wb-maskhi__sample",proxy.texture&&"ds-wb-maskhi__sample--texture")} style={proxy.texture?
+      {backgroundImage:`url("${proxy.texture}")`}:{backgroundColor:proxy.color}}/>}
+    {fill&&!proxy&&<div className="ds-wb-maskhi__fill" aria-hidden>{pending&&<>{mask?<WrapDots mask={mask} photo={photo}/>:<span className="ds-wb-maskhi__glitter"/>}<span className="ds-wb-maskhi__rise"/></>}</div>}
     {label&&!actions&&<span className="ds-wb-maskhi__label" style={{left:`${(at?.x??0.5)*100}%`,top:`${(at?.y??0.5)*100}%`}}>{label}</span>}
-    {actions&&<div className="ds-wb-maskhi__actions" role="group" aria-label={label} onPointerDown={event=>event.stopPropagation()} onDoubleClick={event=>event.stopPropagation()}>{actions}</div>}
+    {actions&&<div className="ds-wb-maskhi__actions" data-placement={at?(at.y>.45?"top":"bottom"):undefined} role="group" aria-label={label} onPointerDown={event=>event.stopPropagation()} onDoubleClick={event=>event.stopPropagation()}>{actions}</div>}
     {stage&&<div className="ds-wb-maskhi__stage" role="status" title={stage.text} onPointerDown={event=>event.stopPropagation()} onDoubleClick={event=>event.stopPropagation()}>
       <ShimmerText>{stage.text}</ShimmerText>{stage.onCancel&&<IconButton label="Cancel" className="ds-wb-maskhi__stop" onClick={stage.onCancel}><X size={12}/></IconButton>}</div>}
   </div>;

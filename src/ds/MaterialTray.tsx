@@ -1,3 +1,4 @@
+import {startTilePreview} from "../image/drop-preview";
 /** Saved materials as a row of small tiles (rule 81, the material library): drag a tile onto a part of a picture and
  *  only that part takes the material. Drop a picture (from the board, the Library or the desktop) on the tray to save it
  *  as a material: while it is saved a small stack of tiles moves in its place, then the new tile pops in.
@@ -134,8 +135,8 @@ export function MaterialTray({items,label="Materials",trayId,keepEmpty=false,dro
       data-carried={carried===item.id||undefined} data-landing={landing&&"tile" in landing&&landing.tile===item.id?(landing.after?"after":"before"):undefined}
       aria-label={`${item.name}: click to preview, drag onto a part, or along the tray to move it`} draggable
       onClick={event=>pick(event,item)} onContextMenu={event=>openMenu(event,item.id)}
-      onDragStart={event=>{event.dataTransfer.setData("application/json",item.dragData);event.dataTransfer.effectAllowed="copyMove";setCarried(item.id);}}
-      onDragEnd={()=>{setCarried(null);setLanding(null);}} onDragOver={event=>landOn(event,{tile:item.id,after:half(event)})}>
+      onDragStart={event=>{event.dataTransfer.setData("application/json",item.dragData);event.dataTransfer.effectAllowed="copyMove";startTilePreview(item.video?undefined:item.src);setCarried(item.id);}}
+      onDragEnd={()=>{startTilePreview();setCarried(null);setLanding(null);}} onDragOver={event=>landOn(event,{tile:item.id,after:half(event)})}>
       <Thumb tile={item}/>
       {onRemove&&<button type="button" className="ds-mtray__remove" draggable={false} aria-label={`Remove ${item.name} from ${label}`} title={`Remove ${item.name} from ${label}`} onMouseDown={event=>event.stopPropagation()} onClick={event=>{event.stopPropagation();onRemove(item.id);}}><X size={10} aria-hidden/></button>}</div></Tooltip>)}</>}
     {menu&&<ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.ids)} onClose={()=>setMenu(null)}/>}

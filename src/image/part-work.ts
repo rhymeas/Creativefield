@@ -2,6 +2,8 @@
  *  masks, shared by the canvas and the Simple chat. Where no worker can start (tests, an old browser) the same work
  *  runs here. The worker owns disposable copies of pictures, guides and masks. Its sent indexes retire with it. */
 import {bakeBestWords,bakePartMap} from "./part-bake";
+import {splitByValue} from "./part-split";
+import {partMaskAt} from "./part-smooth";
 import {firstRealLevel} from "./part-level";
 import {partMaskSvg} from "./part-mask-draw";
 import {mapFromBlob,type PartMap} from "./part-map";
@@ -20,6 +22,7 @@ function retire(run:Worker,restartable:boolean){
   worker=restartable?undefined:null;
   run.terminate();
   sentPictures.clear();
+  sentMaps.clear();sourceKey=undefined;preparedKey=undefined;
   sentGuides.clear();
   for(const [id,done] of waiting)done({id,error:UNANSWERED});
   waiting.clear();
@@ -101,6 +104,37 @@ export async function workFirstLevel(key:string,map:PartMap,list:readonly number
   }
   return firstRealLevel(map,list,edges,grid,lab);
 }
+type Detail={rgba:Uint8ClampedArray;size:number};
+const guideIds=new WeakMap<Uint8ClampedArray,number>();
+function guideId(guide:Uint8ClampedArray){
+  if(!guideIds.has(guide))guideIds.set(guide,++asked);
+  return guideIds.get(guide);
+}
+let preparedKey:string|undefined;
+const splitKey=(guide:Uint8ClampedArray,size:number,detail?:Detail)=>
+  [size,guideId(guide),detail?.size,detail&&guideId(detail.rgba)].join("/");
+export function preloadSplit(guide:Uint8ClampedArray|undefined,size:number,detail?:Detail){
+  if(!guide)return;
+  const run=partWorker(),key=splitKey(guide,size,detail);
+  if(!run||preparedKey===key)return;
+  preparedKey=key;
+  void ask(run,{kind:"prepareSplit",id:++asked,key,size,guide,detail});
+}
+
+/** Colour and seam detection can take hundreds of milliseconds on a new
+ * picture. Keep input and drawing responsive while the worker separates it. */
+export async function workSplitMap(map:PartMap,detail?:{rgba:Uint8ClampedArray;size:number}):Promise<PartMap>{
+  const run=partWorker();
+  if(run&&map.guide&&map.count){
+    const key=splitKey(map.guide,map.size,detail);
+    const submit=()=>ask(run,{kind:"split",id:++asked,key,map,detail});
+    let answer=key===preparedKey?await ask(run,{kind:"split",id:++asked,key,map:plainNoGuide(map)}):await submit();
+    if(answer.missing)answer=await submit();
+    if(answer.map)return {...map,...answer.map};
+  }
+  return splitByValue(map,detail);
+}
+
 /** A part map read from its packed PNG (part-map.ts mapFromBlob); fails as that does. */
 export async function workMapFromBlob(blob:Blob):Promise<PartMap>{
   const run=partWorker();
@@ -111,14 +145,48 @@ export async function workMapFromBlob(blob:Blob):Promise<PartMap>{
   }
   return mapFromBlob(blob);
 }
-/** A part's lit vector mask as an SVG blob (part-mask-draw.ts). Reuses worker-cached photo guides and part shapes. */
-export async function workPartMask(map:PartMap,part:number,grow:number,mapKey?:string):Promise<Blob>{
+// Asset ids alone are insufficient: successive point reads can reuse part numbers.
+const identities=new WeakMap<PartMap,number>();
+const sentMaps=new Set<string>();
+let sourceKey:string|undefined;
+export function mapIdentity(map:PartMap){
+  if(!identities.has(map))identities.set(map,++asked);
+  return "part:"+identities.get(map);
+}
+type MaskJob={kind:"mask";grow:number}|{kind:"exact";source:string;width:number;height:number;pixels?:Uint8ClampedArray};
+async function askMask(run:Worker,map:PartMap,part:number,job:MaskJob){
+  const mapKey=mapIdentity(map);
+  const submit=(retry:boolean)=>{
+    const payload=retry||!sentMaps.has(mapKey)?{...plain(map),photo:map.photo}:undefined;
+    if(payload){
+      sentMaps.add(mapKey);
+      if(sentMaps.size>32)sentMaps.delete(sentMaps.values().next().value!);
+    }
+    const id=++asked;
+    if(job.kind==="mask")return ask(run,{...job,id,mapKey,map:payload,part});
+    const pixels=retry||sourceKey!==job.source?job.pixels:undefined;
+    sourceKey=job.pixels?job.source:undefined;
+    return ask(run,{...job,id,mapKey,map:payload,part,pixels,hasPicture:!!job.pixels});
+  };
+  const answer=await submit(false);
+  return answer.missing?submit(true):answer;
+}
+
+/** Source is an immutable asset revision, or an identity for one editor snapshot. */
+export async function workExactMask(map:PartMap,part:number,source:string,width:number,height:number,pixels?:Uint8ClampedArray){
   const run=partWorker();
   if(run){
-    const sentKey=sendGuide(run,map);
-    const payload=sentKey?plainNoGuide(map):plain(map);
-    if(map.photo)payload.photo=map.photo;
-    const answer=await ask(run,{kind:"mask",id:++asked,mapKey,map:payload,part,grow,guideKey:sentKey});
+    const answer=await askMask(run,map,part,{kind:"exact",source,width,height,pixels});
+    if(answer.bytes&&answer.area!==undefined)return {rgba:answer.bytes,area:answer.area};
+  }
+  return partMaskAt(map,part,width,height,pixels);
+}
+
+/** A part's lit vector mask as an SVG blob (part-mask-draw.ts). Reuses worker-cached photo guides and part shapes. */
+export async function workPartMask(map:PartMap,part:number,grow:number,_mapKey?:string):Promise<Blob>{
+  const run=partWorker();
+  if(run){
+    const answer=await askMask(run,map,part,{kind:"mask",grow});
     if(answer.mask)return answer.mask;
   }
   return new Blob([partMaskSvg(map,part,grow)],{type:"image/svg+xml"});
@@ -127,7 +195,7 @@ let bakeQueue:Promise<unknown>=Promise.resolve();
 /** Pre-bakes all unique bitmask words -> best part index off the main thread, serialized one map at a time so
  *  background prefetching never floods the worker queue ahead of interactive asks or falls back onto the UI thread. */
 export function workBakeBestWords(
-  mapKey:string,map:PartMap,picture?:{key:string;edges:Float32Array;lab?:Float32Array},
+  _mapKey:string,map:PartMap,picture?:{key:string;edges:Float32Array;lab?:Float32Array},
 ):Promise<Array<[number,number]>|undefined>{
   const run=partWorker();
   if(!run){
@@ -138,7 +206,11 @@ export function workBakeBestWords(
     if(worker!==run)return undefined;
     sendPicture(run,picture);
     const sentKey=sendGuide(run,map);
-    const answer=await ask(run,{kind:"bake",id:++asked,mapKey,map:sentKey?plainNoGuide(map):plain(map),grow:1,pictureKey:picture?.key,guideKey:sentKey,masks:false});
+    const answer=await ask(run,{kind:"bake",id:++asked,mapKey:mapIdentity(map),map:map.photo?map:sentKey?plainNoGuide(map):plain(map),grow:1,pictureKey:picture?.key,guideKey:sentKey,masks:false});
+    if(answer.bestEntries&&worker===run){
+      sentMaps.add(mapIdentity(map));
+      if(sentMaps.size>32)sentMaps.delete(sentMaps.values().next().value!);
+    }
     return answer.bestEntries;
   }).catch(()=>undefined);
   bakeQueue=queued.then(()=>undefined,()=>undefined);

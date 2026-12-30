@@ -538,7 +538,7 @@ export function CanvasBoard({workspace,project,call,canEdit,offline=false,boardI
       const near=isMedia(carried)?trayAt(dragRects.current.trays,event.clientX,event.clientY,carried.kind,undefined,sr):null;
       setTrayNear(old=>old===near?old:near);
       const wasHovering=drop.isHovering();
-      drop.over(canDropTarget&&isMedia(hitItem)?hitItem:undefined,pt);
+      drop.over(canDropTarget&&isMedia(hitItem)?hitItem:undefined,pt,carried?.kind==="swatch"?{color:carried.color}:isMedia(carried)?{texture:assetThumbUrl(workspace.id,carried.assetId)}:undefined);
       if(canDropTarget&&!wasHovering&&isMedia(hitItem)&&hitItem.kind==="image")drop.prefetch(picturesInView(carried,carried.id).filter(p=>p.id!==hitItem.id));
     }else if(cur.kind==="marquee"){const nextDrag:Drag={...cur,end:loc};dragRef.current=nextDrag;setDrag(nextDrag);}
     else if(cur.kind==="spot"){change(b=>moveSpot(b,cur.runId,pt.x-cur.grab.x,pt.y-cur.grab.y),false);}
@@ -915,7 +915,7 @@ export function CanvasBoard({workspace,project,call,canEdit,offline=false,boardI
             label={item.name} name={item.name} onDoubleClick={canEdit?()=>folded?change(x=>foldGroup(x,item.id,false)):setRenaming(item.id):undefined}>
             {folded?<WorkbenchFolder count={inside(b,item).length}/>:<span/>}</WorkbenchFrame></div>;
         }
-        if(item.kind==="swatch")return <div key={item.id} data-item={item.id}><WorkbenchFrame {...common} kind="swatch" label={item.color}><WorkbenchSwatch color={item.color}/></WorkbenchFrame></div>;
+        if(item.kind==="swatch")return <div key={item.id} data-item={item.id}><WorkbenchFrame {...common} kind="swatch" carrying={drop.hovering&&drag?.kind==="move"&&drag.ids[0]===item.id} label={item.color}><WorkbenchSwatch color={item.color}/></WorkbenchFrame></div>;
         if(item.kind==="model"&&far)return <div key={item.id} data-item={item.id}><WorkbenchFrame {...common} far kind="media" label={item.name??"3D model"}
           onDoubleClick={()=>setModel3d(item)}><WorkbenchFar icon={<Box3D size={16}/>} title={item.name??"3D model"}/></WorkbenchFrame></div>;
         return <div key={item.id} data-item={item.id}><WorkbenchFrame {...common} {...rename} far={far} kind="media" label={item.name??item.kind} name={item.name??(item.kind==="model"?"3D model":item.kind==="video"?"Video":"Picture")}

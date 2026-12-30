@@ -54,7 +54,7 @@ import {mergeLayerIds,smartObjectIds,createSmartObject,applySmartContents,type M
 import {drawSelectionShimmer,OUTLINE_PHASES} from "./mask-outline";import {drawQuickOverlay} from "./hover-feedback";
 import {cropViewport,exposedBorder,hasExposedBorder,normalizeViewport,scaleViewport} from "./crop-extend";
 import {hitObject,imageSignature,type ObjectRegion} from "./region-tools";
-import {analyseRegions,scanScope,scanSignature,assetFile,draggedAssetId,isUuid,pointRegions,regionOf} from "./part-select";import {dropOnPicture} from "./editor-drop";import type {DropContext} from "../../team/canvas/material-drop";import {MaterialShelf,useMaterialDragReset} from "./MaterialShelf";
+import {scanHover,useScanSignature,analyseRegions,scanScope,scanSignature,assetFile,draggedAssetId,isUuid,pointRegions,regionOf} from "./part-select";import {dropOnPicture} from "./editor-drop";import type {DropContext} from "../../team/canvas/material-drop";import {MaterialShelf,useMaterialDragReset} from "./MaterialShelf";
 import { cropHandleAt, dragCrop, fullCrop, isFullCrop, type CropHandle, type CropRect } from "./crop";
 import { ADJUSTMENTS, addAdjustLayer, aiCropRect, type AdjustKind, groupLayers, groupSelectionState, groupAncestors, isGroupDescendant, moveWithLinks, reorderLayer, isVisible, ratioOf, resetAdjustment, toggleGroup, ungroupGroup, ungroupLayer, type Locks } from "./doc";
 import { groupMergeSource } from "./layer-actions";
@@ -1056,7 +1056,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
   },[annotations,quickProgress,subjectRelight,doc,tool]);
 
   /* Quick select starts its analysis by itself: when the tool is chosen, a material is dragged over, or the picture changes. */
-  const pictureSignature=doc?scanSignature(doc):"";
+  const pictureSignature=useScanSignature(doc,workspace.id,project.id,canEdit&&authorized&&!hosted&&segment&&!aiBusy&&tool!=="subject"&&!materialDragging?partGridWorkerId:undefined);
   useEffect(()=>{
     if(tool!=="subject"&&!materialDragging){if(objectScan?.status==="analysing"&&!materialDropPending.current){scanToken.current++;setObjectScan(null);}return;}
     if(!pictureSignature||!segment||!canEdit||!authorized||aiBusy)return;
@@ -1076,7 +1076,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     const draw=(now:number)=>{
       const stage=stageRef.current,canvas=canvasRef.current,overlay=quickOverlayRef.current;
       if(stage&&canvas&&overlay&&doc){
-        const hovered=objectRegions.current?.signature===scanSignature(doc)?objectRegions.current.regions[hoveredObject.current]:undefined;
+        const hovered=objectRegions.current?.signature===scanSignature(doc)?scanHover(objectRegions.current.regions,hoveredObject.current,doc,hoverAt.current,quickSelectScopeRef.current==="whole"):undefined;
         drawQuickOverlay({overlay,stage,canvas,doc,hovered,now,dragging:!!materialDragging,analysing:objectScan.status==="analysing"&&objectScan.signature===scanSignature(doc)});
       }
       frame=requestAnimationFrame(draw);
@@ -1177,7 +1177,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
         const layerAsset=scope.layerAsset;
         const cacheKeys=[...new Set([scope.scoped||!layerAsset?undefined:openAssetId,layerAsset,signature].filter((v):v is string=>Boolean(v)))];
         /* The part grid when the worker has it (every part in about half a second, or 0 ms via Canvas IndexedDB handoff), otherwise SAM 3 concept by concept. */
-        const found=await analyseRegions({doc:snapshot,current,workspaceId:workspace.id,projectId:project.id,segment,partGridWorkerId,uploadPng,runAndWait,regions:holder.regions,cacheKeys,sourceAssetId:scope.scoped||!layerAsset?layerAsset:openAssetId??layerAsset,onProgress:(done,total)=>setObjectScan({signature,status:"analysing",done,total})});
+        const found=await analyseRegions({doc:snapshot,current,workspaceId:workspace.id,projectId:project.id,segment,partGridWorkerId,uploadPng,runAndWait,regions:holder.regions,cacheKeys,focus:{at:()=>hoverAt.current,whole:()=>quickSelectScopeRef.current==="whole",show:index=>{hoveredObject.current=index;}},sourceAssetId:scope.scoped||!layerAsset?layerAsset:openAssetId??layerAsset,onProgress:(done,total)=>setObjectScan({signature,status:"analysing",done,total})});
         if(!found||!current())return;
         holder.sourceId=found.sourceId;problems.settle("The picture was not analysed");setObjectScan({signature,status:"ready",done:1,total:1});return found.regions;
       }catch(error){
@@ -1190,7 +1190,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     return run;
   }
   /* A material picture dropped on the picture: the canvas's and chat's drop (editor-drop.ts, canvas/drop-at.ts), its answer a layer. */
-  async function dropMaterial(file:File,x:number,y:number,existingAssetId?:string){
+  async function dropMaterial(file:File,x:number,y:number,existingAssetId?:string,litIndex=-1){
     materialDropPending.current=true;problems.clear();
     const docNow=liveDoc.current,signature=docNow&&imageSignature(docNow);
     try{
@@ -1198,9 +1198,9 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       if(!docNow||!dropContext)return problems.need("The material was not applied","No model on this computer can change the material of a part.",{action:{label:"Open Models",run:openModels}});
       const flat=blankCanvas(docNow.width,docNow.height);renderDoc(flat.getContext("2d")!,{...docNow,selection:null},{background:true});
       const cached=objectRegions.current?.signature===signature?objectRegions.current?.sourceId:undefined,context={...dropContext,call,workspaceId:workspace.id,projectId:project.id};
-      const layer=await dropOnPicture(context,{flat,u:x,v:y,whole:tool==="subject"&&quickSelectScopeRef.current==="whole",source:async()=>cached??(await uploadPng(flat,"image",`drop-source-${Date.now()}.png`,undefined,true)).id,
+      const layer=await dropOnPicture(context,{flat,lit:objectRegions.current?.signature===signature?objectRegions.current.regions[litIndex]:undefined,u:x,v:y,whole:tool==="subject"&&quickSelectScopeRef.current==="whole",source:async()=>cached??(await uploadPng(flat,"image",`drop-source-${Date.now()}.png`,undefined,true)).id,
         material:async()=>existingAssetId??(await uploadAsset(call,workspace.id,project.id,file)).id,
-        onPart:(map,part)=>{const shown={...docNow,selection:combine(docNow,regionOf(map,part,docNow.width,docNow.height).canvas,"replace")};apply(shown);setModifyOverlay({...selectionOverlayMedia(shown),label:AI_BUSY.modify});}});
+        onPart:(map,part,region)=>{const shown={...docNow,selection:combine(docNow,region?.canvas??regionOf(map,part,docNow.width,docNow.height).canvas,"replace")};apply(shown);setModifyOverlay({...selectionOverlayMedia(shown),label:AI_BUSY.modify});}});
       const key=`bmp:drop:${crypto.randomUUID()}`;setBitmap(key,layer);
       setHist(old=>old&&imageSignature(old.present)===signature?commit(old,{...addAiResultLayer(old.present,key,"Material"),selection:null}):old);refreshBitmaps();
     }catch(error){problems.fail("The material was not applied",error,{retry:()=>latest.current.dropMaterial(file,x,y,existingAssetId)});}finally{materialDropPending.current=false;setModifyOverlay(null);}
@@ -2487,9 +2487,9 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
         <Split>
           <Canvas workspace>
             <Stage ref={stageRef}
-              onDragOver={event=>{if(!subjectRelight&&(edit||hosted)&&canEdit&&authorized&&!aiBusy&&(event.dataTransfer.types.includes(CHARACTER_DRAG_TYPE)||event.dataTransfer.types.includes("text/plain")||event.dataTransfer.types.includes("Files")||event.dataTransfer.types.includes("application/json"))){event.preventDefault();if(event.dataTransfer.types.includes("Files")||event.dataTransfer.types.includes("application/json")){event.dataTransfer.dropEffect="copy";if(edit){setMaterialDragging(true);const box=canvasRef.current?.getBoundingClientRect(),cached=objectRegions.current;if(doc&&box&&box.width>0&&box.height>0&&cached?.signature===imageSignature(doc)&&cached.regions.length){const px=((event.clientX-box.left)/box.width)*doc.width,py=((event.clientY-box.top)/box.height)*doc.height;hoveredObject.current=tool==="subject"&&quickSelectScopeRef.current==="whole"?(hitObjectStack(cached.regions,px,py,doc.width,doc.height).at(-1)??-1):hitObject(cached.regions,px,py,doc.width,doc.height);}}}}}}
+              onDragOver={event=>{if(!subjectRelight&&(edit||hosted)&&canEdit&&authorized&&!aiBusy&&(event.dataTransfer.types.includes(CHARACTER_DRAG_TYPE)||event.dataTransfer.types.includes("text/plain")||event.dataTransfer.types.includes("Files")||event.dataTransfer.types.includes("application/json"))){event.preventDefault();if(event.dataTransfer.types.includes("Files")||event.dataTransfer.types.includes("application/json")){event.dataTransfer.dropEffect="copy";if(edit){setMaterialDragging(true);const box=canvasRef.current?.getBoundingClientRect(),cached=objectRegions.current;if(doc&&box&&box.width>0&&box.height>0&&cached?.signature===scanSignature(doc)){const px=((event.clientX-box.left)/box.width)*doc.width,py=((event.clientY-box.top)/box.height)*doc.height;hoverAt.current={x:px,y:py};hoveredObject.current=tool==="subject"&&quickSelectScopeRef.current==="whole"?(hitObjectStack(cached.regions,px,py,doc.width,doc.height).at(-1)??-1):hitObject(cached.regions,px,py,doc.width,doc.height);}}}}}}
               onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null)){setMaterialDragging(false);hoveredObject.current=-1;}}}
-              onDrop={event=>{hoveredObject.current=-1;const file=[...event.dataTransfer.files].find(f=>f.type.startsWith("image/")),box=canvasRef.current?.getBoundingClientRect(),dragged=draggedAssetId(event.dataTransfer);/* a saved material or Library picture: the same material drop as a file */if(dragged&&!file&&box&&box.width>0){event.preventDefault();event.stopPropagation();materialDropPending.current=true;setMaterialDragging(false);const at={x:(event.clientX-box.left)/box.width,y:(event.clientY-box.top)/box.height};void assetFile(workspace.id,dragged).then(f=>f?dropMaterial(f,at.x,at.y,dragged):(materialDropPending.current=false,problems.unreadable()),()=>{materialDropPending.current=false;problems.unreadable();});return;}if(file&&box&&box.width>0){event.preventDefault();event.stopPropagation();materialDropPending.current=true;setMaterialDragging(false);void dropMaterial(file,(event.clientX-box.left)/box.width,(event.clientY-box.top)/box.height);return;}setMaterialDragging(false);const id=characterDropId(event.dataTransfer.getData(CHARACTER_DRAG_TYPE),event.dataTransfer.getData("text/plain"));if(!id)return;event.preventDefault();event.stopPropagation();const canvas=canvasRef.current;if(!canvas)return;const bounds=canvas.getBoundingClientRect();if(bounds.width<=0||bounds.height<=0||event.clientX<bounds.left||event.clientX>bounds.right||event.clientY<bounds.top||event.clientY>bounds.bottom){problems.need("The character was not placed","Drop the character inside the picture.");return;}void placeCharacter(id,{x:(event.clientX-bounds.left)/bounds.width,y:(event.clientY-bounds.top)/bounds.height});}}
+              onDrop={event=>{const lit=hoveredObject.current;hoveredObject.current=-1;const file=[...event.dataTransfer.files].find(f=>f.type.startsWith("image/")),box=canvasRef.current?.getBoundingClientRect(),dragged=draggedAssetId(event.dataTransfer);/* a saved material or Library picture: the same material drop as a file */if(dragged&&!file&&box&&box.width>0){event.preventDefault();event.stopPropagation();materialDropPending.current=true;setMaterialDragging(false);const at={x:(event.clientX-box.left)/box.width,y:(event.clientY-box.top)/box.height};void assetFile(workspace.id,dragged).then(f=>f?dropMaterial(f,at.x,at.y,dragged,lit):(materialDropPending.current=false,problems.unreadable()),()=>{materialDropPending.current=false;problems.unreadable();});return;}if(file&&box&&box.width>0){event.preventDefault();event.stopPropagation();materialDropPending.current=true;setMaterialDragging(false);void dropMaterial(file,(event.clientX-box.left)/box.width,(event.clientY-box.top)/box.height,undefined,lit);return;}setMaterialDragging(false);const id=characterDropId(event.dataTransfer.getData(CHARACTER_DRAG_TYPE),event.dataTransfer.getData("text/plain"));if(!id)return;event.preventDefault();event.stopPropagation();const canvas=canvasRef.current;if(!canvas)return;const bounds=canvas.getBoundingClientRect();if(bounds.width<=0||bounds.height<=0||event.clientX<bounds.left||event.clientX>bounds.right||event.clientY<bounds.top||event.clientY>bounds.bottom){problems.need("The character was not placed","Drop the character inside the picture.");return;}void placeCharacter(id,{x:(event.clientX-bounds.left)/bounds.width,y:(event.clientY-bounds.top)/bounds.height});}}
               /* Rectangle, lasso and Quick select's box may start beside the picture (Photoshop); a click there with another tool
                  still clears the selection. While such a drag runs the work area forwards the pointer to the canvas logic. */
               onPointerDown={event=>{if(event.target!==event.currentTarget||transformSession.current||event.button!==0)return;if((tool==="rect"||tool==="lasso"||tool==="subject")&&canEdit){down(event);return;}if(doc.selection)lastSelection.current=doc.selection;if(doc.selection||doc.selectedId)apply({...doc,selection:null,selectedId:null});setMulti([]);}}

@@ -9,7 +9,8 @@
  *  3. The drop: whatever has an outline (a part or a whole object) goes to the masked Qwen edit, which changes only that.
  *     The holistic edit (Fibo 2.0 Edit) takes the backdrop, and an outlined drop only when Qwen is not installed; then
  *     only the outline of its answer is pasted back. */
-import {cropFor,maskBox,workSize,type Box} from "./crop-stitch";
+import {cropFor,workSize,type Box} from "./crop-stitch";
+import {partMaskAt} from "../../image/part-smooth";
 import {editsThroughCrop} from "../../image/crop-edit";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {defaultImageDraft,imageRunBodies} from "../../image/image-state";
@@ -19,10 +20,10 @@ import {uploadAsset} from "./boards-api";
 import {awaitRun} from "../run-poll";
 import {guideFromUrl,guideKeyOf,isBackdropPart,partBox,partPixels,type PartMap} from "../../image/part-map";
 import type {BakedPartMap} from "../../image/part-bake";
-import {splitByValue} from "../../image/part-split";
+import {preloadSplit,workSplitMap} from "../../image/part-work";
 import {readPointMap} from "../../image/part-read";
 import {readPhoto} from "../../image/part-photo-read";
-import {partMaskAt} from "../../image/part-smooth";
+import {maskBounds} from "../../image/seamless-composite";
 import {keepPictureEncoded} from "../../image/editor/part-select";
 import {waitForCanvasIdle} from "../../ds";
 import {pictureSrc} from "./viewport";
@@ -34,7 +35,7 @@ import {levelGrid} from "../../image/part-level";
 import {loadPartMap,savePartMap} from "../../image/part-cache";
 import {missedPiece,SPILL,spillShare} from "../../image/drop-spill";
 import {bestAnswer,keepRepeat} from "./drop-repeat";
-import {workAllowMask,workBakeBestWords,workMapFromBlob,workPartMask,workRecolorPartOklab,workSeamlessComposite,workSeamlessTile} from "../../image/part-work";
+import {mapIdentity,workExactMask,workAllowMask,workBakeBestWords,workMapFromBlob,workPartMask,workRecolorPartOklab,workSeamlessComposite,workSeamlessTile} from "../../image/part-work";
 /* The part map itself lives in src/image/part-map.ts (FotoField reads it too). */
 export {partMapFromPixels,partsAt,partPixels,partsInOrder,partBox,mapFromBlob,type PartMap} from "../../image/part-map";
 
@@ -163,29 +164,40 @@ export function keepEncoded(context:DropContext,assetId:string){
 /** Every part of a picture: one run of the part grid (keyed per picture, so reading it again reuses that run). */
 export async function readParts(
   context:DropContext,assetId:string,
-  deps:{fetcher?:typeof fetch;wait?:(ms:number)=>Promise<void>;retryDelayMs?:number}={},
+  deps:{fetcher?:typeof fetch;wait?:(ms:number)=>Promise<void>;retryDelayMs?:number;primePoint?:boolean}={},
 ):Promise<PartMap|undefined>{
   const route=dropRoute("parts",context.ready,context.workers);
-  if(!route)return undefined;
   const fetcher=deps.fetcher??fetch,wait=deps.wait??(ms=>new Promise(resolve=>setTimeout(resolve,ms))),retryDelayMs=deps.retryDelayMs??800;
   const url=assetUrl(context.workspaceId,assetId);
+  const cache=loadPartMap(assetId);
   const photo=await readPhoto(url);
   if(photo)return photo;
+  const cached=await cache;
   const guideUrl=pictureSrc(url,512);
+  if(!cached&&!route)return;
   const guide=guideFromUrl(guideUrl,512);
-  const cached=await loadPartMap(assetId);
+  const detailReady=detailOf(url);
   if(cached){
+    // A cache hit never contacts the model. Only then is a separate
+    // embedding warmup useful for the next fine point.
+    if(route&&deps.primePoint)keepEncoded(context,assetId);
     const guideSize=cached.size===512?512:cached.size;
     const resolvedGuide=cached.size===512?await guide:await guideFromUrl(guideUrl,cached.size);
-    const detail=await detailOf(url);
+    const detail=await detailReady;
     await waitForCanvasIdle();
-    return splitByValue({...cached,guide:resolvedGuide,guideKey:guideKeyOf(guideUrl,guideSize)},detail);
+    return workSplitMap({...cached,guide:resolvedGuide,guideKey:guideKeyOf(guideUrl,guideSize)},detail);
   }
+  if(!route)return;
   /* Fast way: the worker's direct route through the server (about 0.8 s warm). Retry once on transient 409/503 before
      falling back to the queued part grid workflow, which is much slower on the first load. */
   const askDirect=()=>fetcher(`/api/v1${workspacePath(context.workspaceId,"part-grid")}`,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({projectId:context.projectId,assetId,workerId:route.workerId})}).catch(()=>undefined);
+  let pending=true;
+  void Promise.all([guide,detailReady]).then(([pixels,detail])=>{
+    if(pending)preloadSplit(pixels,512,detail);
+  });
   let direct=await askDirect();
+  pending=false;
   if(direct&&(direct.status===409||direct.status===503)){await wait(retryDelayMs);direct=await askDirect();}
   let blob=direct?.ok?await direct.blob():undefined;
   if(!blob){
@@ -199,9 +211,9 @@ export async function readParts(
   void savePartMap(assetId,map);
   map.guide=map.size===512?await guide:await guideFromUrl(guideUrl,map.size);
   map.guideKey=guideKeyOf(guideUrl,map.size);
-  const detail=await detailOf(url);
+  const detail=await detailReady;
   await waitForCanvasIdle();
-  return splitByValue(map,detail);
+  return workSplitMap(map,detail);
 }
 /** The parts at one point, precisely (the pointer rests): SAM's levels there (detail, part, whole), 1024 x 1024,
  *  smallest first; undefined when the worker cannot answer now (busy), then the part map's parts stay. */
@@ -220,14 +232,14 @@ export function askAgainLater(asked:{current:PointerSpot|null},spot:PointerSpot)
 export const restingAt=(asked:PointerSpot|null,now:PointerSpot)=>!!asked&&asked.target===now.target&&Math.hypot(asked.u-now.u,asked.v-now.v)<=REST_RADIUS;
 
 /** The point read every workspace shares (image/part-read.ts), on the part finder this board's drop uses. */
-async function fetchPointResponse(context:DropContext,assetId:string,u:number,v:number,cacheOk:boolean,fetcher:typeof fetch=fetch):Promise<{map:PartMap;kind:"grid"|"point"}|undefined>{
+async function fetchPointResponse(context:DropContext,assetId:string,u:number,v:number,cacheOk:boolean,fetcher:typeof fetch=fetch,signal?:AbortSignal):Promise<{map:PartMap;kind:"grid"|"point"}|undefined>{
   const route=dropRoute("parts",context.ready,context.workers);
   if(!route)return undefined;
-  return readPointMap({workspaceId:context.workspaceId,projectId:context.projectId,workerId:route.workerId},assetId,u,v,{cacheOk,fetcher});
+  return readPointMap({workspaceId:context.workspaceId,projectId:context.projectId,workerId:route.workerId},assetId,u,v,{cacheOk,fetcher,signal});
 }
 
-export async function readPoint(context:DropContext,assetId:string,u:number,v:number,fetcher:typeof fetch=fetch):Promise<PartMap|undefined>{
-  return (await fetchPointResponse(context,assetId,u,v,false,fetcher))?.map;
+export async function readPoint(context:DropContext,assetId:string,u:number,v:number,fetcher:typeof fetch=fetch,signal?:AbortSignal):Promise<PartMap|undefined>{
+  return (await fetchPointResponse(context,assetId,u,v,false,fetcher,signal))?.map;
 }
 
 /** Cold-start point-first reader: returns an instant server-cached part map (`kind: "grid"`) or single-point mask (`kind: "point"`). */
@@ -240,15 +252,19 @@ export async function readPointFast(context:DropContext,assetId:string,u:number,
 export const PREVIEW_GROW=1;
 /** One part as a white-on-black PNG for the lit part (part-mask-draw.ts), made once per part in the part worker. */
 const hoverMasks=new Map<string,{url?:string;made:Promise<string>}>();
-const bakedMaps=new Map<string,{value?:BakedPartMap;made:Promise<BakedPartMap|undefined>}>();
+const bakedMaps=new Map<string,{identity:string;value?:BakedPartMap;made:Promise<BakedPartMap|undefined>}>();
 /** Returns the pre-baked lookup table for `assetId` if background baking already completed, else undefined. */
-export const bakedPartsOf=(assetId:string):BakedPartMap|undefined=>bakedMaps.get(assetId)?.value;
+export const bakedPartsOf=(assetId:string,map?:PartMap):BakedPartMap|undefined=>{
+  const entry=bakedMaps.get(assetId);
+  return !map||entry?.identity===mapIdentity(map)?entry?.value:undefined;
+};
 /** Pre-bakes every unique mask combination -> best part index once per picture off the main thread; SVG masks are
  *  generated lazily on first hover so prefetching a board never stalls the worker or UI thread. */
 export function bakeParts(workspaceId:string,assetId:string,map:PartMap):Promise<BakedPartMap|undefined>{
   const had=bakedMaps.get(assetId);
-  if(had){bakedMaps.delete(assetId);bakedMaps.set(assetId,had);return had.made;}
-  const entry:{value?:BakedPartMap;made:Promise<BakedPartMap|undefined>}={made:Promise.resolve(undefined)};
+  if(had?.identity===mapIdentity(map)){bakedMaps.delete(assetId);bakedMaps.set(assetId,had);return had.made;}
+  const entry:{identity:string;value?:BakedPartMap;made:Promise<BakedPartMap|undefined>}={identity:mapIdentity(map),made:Promise.resolve(undefined)};
+  const forget=()=>{if(bakedMaps.get(assetId)===entry)bakedMaps.delete(assetId);};
   entry.made=(async()=>{
     if(map.photo?.native){
       // Every measured hit is a branch + Whole or Whole alone, with no
@@ -262,13 +278,13 @@ export function bakeParts(workspaceId:string,assetId:string,map:PartMap):Promise
     const features=await pictureFeatures(thumb,grid).catch(()=>undefined);
     const picture=features?{key:`${grid}|${thumb}`,edges:features.edges,lab:features.lab}:undefined;
     const bestEntries=await workBakeBestWords(assetId,map,picture);
-    if(!bestEntries){bakedMaps.delete(assetId);return undefined;}
+    if(!bestEntries){forget();return undefined;}
     const baked:BakedPartMap={bestByWord:new Map(bestEntries),masks:new Array(map.count)};
     entry.value=baked;
     return baked;
   })();
   bakedMaps.set(assetId,entry);
-  void entry.made.catch(()=>bakedMaps.delete(assetId));
+  void entry.made.catch(forget);
   while(bakedMaps.size>24){
     const [old]=bakedMaps.entries().next().value!;
     bakedMaps.delete(old);
@@ -276,7 +292,7 @@ export function bakeParts(workspaceId:string,assetId:string,map:PartMap):Promise
   return entry.made;
 }
 export function partMaskReady(key:string,map:PartMap,part:number):Promise<string>{
-  const id=`${key}:${part}`,had=hoverMasks.get(id);
+  const id=`${mapIdentity(map)}:${part}`,had=hoverMasks.get(id);
   if(had){hoverMasks.delete(id);hoverMasks.set(id,had);return had.made;}
   const entry:{url?:string;made:Promise<string>}={made:workPartMask(map,part,PREVIEW_GROW,key).then(blob=>{
     const url=URL.createObjectURL(blob);
@@ -289,21 +305,65 @@ export function partMaskReady(key:string,map:PartMap,part:number):Promise<string
   while(hoverMasks.size>96){const [old,gone]=hoverMasks.entries().next().value!;hoverMasks.delete(old);void gone.made.then(url=>URL.revokeObjectURL(url),()=>{});}
   return entry.made;
 }
-/** The lit part's mask when it is made; otherwise undefined while it is made (`onReady` hears when). The page never
- *  waits for it: about half a second of work per part ran in the render before (user 2026-12-03: drags froze). */
-export function partMaskUrl(key:string,map:PartMap,part:number,onReady?:()=>void):string|undefined{
-  const id=`${key}:${part}`,entry=hoverMasks.get(id);
-  if(entry){
-    hoverMasks.delete(id);hoverMasks.set(id,entry);
-    if(entry.url)return entry.url;
-    void entry.made.then(()=>onReady?.(),()=>{});
-    return undefined;
-  }
-  void partMaskReady(key,map,part).then(()=>onReady?.(),()=>{});
-  return undefined;
+export function cachedMask(map:PartMap,part:number){
+  const id=`${mapIdentity(map)}:${part}`,entry=hoverMasks.get(id);
+  if(entry){hoverMasks.delete(id);hoverMasks.set(id,entry);}
+  return entry?.url;
 }
-
 const pixelsOf=(source:ImageBitmap)=>{const c=new OffscreenCanvas(source.width,source.height).getContext("2d",{willReadFrequently:true})!;c.drawImage(source,0,0);return c.getImageData(0,0,source.width,source.height).data;};
+/** Locally prepare the same partMaskAt result used by both Apply paths.
+ * Keep one promise per proposal. Changing level or chaining onto a new asset invalidates it. */
+export function maskPreparation(context:DropContext,sourceId:string,map:PartMap){
+  const url=assetUrl(context.workspaceId,sourceId);
+  let picture:Promise<{width:number;height:number;pixels:Uint8ClampedArray}>|undefined;
+  let latest:{part:number;made:Promise<Uint8ClampedArray|undefined>}|undefined;
+  let swatch:{part:number;color:string;made:Promise<File|undefined>}|undefined;
+  const prepare=(part:number)=>{
+    if(latest?.part===part)return latest.made;
+    // Only decode once while Tab or the picker changes the target size.
+    picture??=bitmapOf(context,sourceId).then(source=>{
+      try{return {width:source.width,height:source.height,pixels:pixelsOf(source)};}
+      finally{source.close();}
+    });
+    const made:Promise<Uint8ClampedArray|undefined>=picture.then(async({width,height,pixels})=>{
+      if(latest?.made!==made)return;
+      return (await workExactMask(map,part,url,width,height,pixels)).rgba;
+    }).catch(()=>undefined);
+    latest={part,made};
+    return made;
+  };
+  // Swatches are entirely local. Hide recolouring and encoding under the
+  // confirmation pause as well. Only Apply can upload the result.
+  const colorFile=(part:number,color:string)=>{
+    if(swatch?.part===part&&swatch.color===color)return swatch.made;
+    const mask=prepare(part);
+    const made:Promise<File|undefined>=mask.then(async rgba=>{
+      if(!rgba||!picture||swatch?.made!==made)return;
+      const {pixels,width,height}=await picture;
+      const output=await workRecolorPartOklab(pixels,rgba,width,height,color);
+      if(swatch?.made!==made)return;
+      return swatchPng(output,width,height,color);
+    }).catch(()=>undefined);
+    swatch={part,color,made};
+    return made;
+  };
+  return {
+    prepare,colorFile,
+    cancel:()=>{latest=undefined;swatch=undefined;picture=undefined;},
+    get:(source:string,part:number)=>source===sourceId&&latest?.part===part?latest.made:undefined,
+  };
+}
+type Preparation=ReturnType<typeof maskPreparation>;
+async function exactMask(context:DropContext,sourceId:string,map:PartMap,part:number,bitmap:ImageBitmap,prepared?:Preparation,pixels?:Uint8ClampedArray){
+  const ready=await prepared?.get(sourceId,part);
+  const {width,height}=bitmap;
+  if(ready?.length===width*height*4)return ready;
+  return (await workExactMask(map,part,assetUrl(context.workspaceId,sourceId),width,height,pixels??pixelsOf(bitmap))).rgba;
+}
+export function usesExactMask(context:DropContext){
+  const edit=dropRoute("edit",context.ready,context.workers);
+  return !edit||isMaskedMaterialEdit(edit.model)||edit.model.mask==="crop";
+}
 const pngFile=async(canvas:OffscreenCanvas,name:string)=>new File([await canvas.convertToBlob({type:"image/png"})],name,{type:"image/png"});
 const upload=(context:DropContext,file:File,kind:"image"|"mask")=>uploadAsset(context.call,context.workspaceId,context.projectId,file,{kind,intermediate:true}).then(asset=>asset.id);
 /* Each upload is made once per session: the source as a fresh PNG (the masked edit checks it is the exact picture the
@@ -331,7 +391,7 @@ export type PreparedDrop={mask:string;/** Crisp part mask at the patch size, use
   /** The edit model got no mask (manifest `mask: "crop"`), only the crop and the part's name: whatever it changed beside
    *  the part is not the part, so stitchDrop pastes back the part alone (user 2026-12-11: a vest named "backrest" got a
    *  wool chair back, and the guided blend kept the wool around the shoulders). */strict?:boolean};
-export async function prepareDrop(context:DropContext,sourceAssetId:string,map:PartMap,part:number,materialAssetId:string,options:{whole?:boolean}={}):Promise<PreparedDrop>{
+export async function prepareDrop(context:DropContext,sourceAssetId:string,map:PartMap,part:number,materialAssetId:string,options:{whole?:boolean;prepared?:Preparation}={}):Promise<PreparedDrop>{
   type Named={object?:string;part?:string;material?:string;light?:string;next_to?:string[]};
   const backdrop=isBackdropPart(map,part),edit=dropRoute("edit",context.ready,context.workers,!backdrop);
   const holistic=!!edit&&!isMaskedMaterialEdit(edit.model)&&edit.model.mask!=="crop";
@@ -342,7 +402,7 @@ export async function prepareDrop(context:DropContext,sourceAssetId:string,map:P
   const source=await bitmapOf(context,sourceAssetId);
   try{
     const maskUpload=(async()=>{
-      const pixels=holistic&&backdrop?undefined:pixelsOf(source);
+      const pixels=(holistic&&!backdrop)||(edit?.model.mask==="crop"&&options.whole&&!backdrop)?pixelsOf(source):undefined;
       // A crop-only model can already edit the full picture. Reuse the
       // full-frame route: no cropped source, no clipping mask on return.
       const fullFur=edit?.model.mask==="crop"&&pixels&&
@@ -371,18 +431,15 @@ export async function prepareDrop(context:DropContext,sourceAssetId:string,map:P
       }
       /* The part at the picture's size in FotoField quick select's shape (part-smooth.ts partMaskAt: smooth, laid onto
          the picture's own edges), so the material stops at the seam and both workspaces cut the same part alike. */
-      const fullPixels={data:partMaskAt(map,part,source.width,source.height,pixels).rgba},totalFull=source.width*source.height;
-      const binary=new Uint8Array(totalFull);
-      for(let i=0;i<totalFull;i++){const on=fullPixels.data[i*4+3]>127;binary[i]=on?1:0;fullPixels.data[i*4]=fullPixels.data[i*4+1]=fullPixels.data[i*4+2]=on?255:0;fullPixels.data[i*4+3]=255;}
-
-      const area=maskBox(fullPixels.data,source.width,source.height),box=area&&cropFor(area,source.width,source.height);
+      const rgba=await exactMask(context,sourceAssetId,map,part,source,options.prepared,pixels);
+      const area=maskBounds(rgba,source.width,source.height,4,3),box=area&&cropFor(area,source.width,source.height);
       const patchBox=box??{x:0,y:0,w:source.width,h:source.height};
       const patchTotal=patchBox.w*patchBox.h,patchBinary=new Uint8Array(patchTotal);
       const partCanvas=new OffscreenCanvas(patchBox.w,patchBox.h),pc=partCanvas.getContext("2d")!,partImg=pc.createImageData(patchBox.w,patchBox.h);
       for(let y=0;y<patchBox.h;y++){
         const srcRow=(patchBox.y+y)*source.width+patchBox.x,dstRow=y*patchBox.w;
         for(let x=0;x<patchBox.w;x++){
-          const on=binary[srcRow+x];patchBinary[dstRow+x]=on;
+          const on=rgba[(srcRow+x)*4+3]>127?1:0;patchBinary[dstRow+x]=on;
           const v=on?255:0,p=(dstRow+x)*4;partImg.data[p]=partImg.data[p+1]=partImg.data[p+2]=v;partImg.data[p+3]=255;
         }
       }
@@ -577,16 +634,19 @@ async function pastedAnswer(context:DropContext,sourceAssetId:string,prepared:Pr
 }
 
 /** Instant 60 fps zero-GPU CMF recolour: apply a Canvas colour swatch onto a SAM part preserving shading and speculars. */
-export async function applySwatchToPart(context:DropContext,sourceAssetId:string,map:PartMap,part:number,colorHex:string):Promise<string>{
+function swatchPng(output:Uint8ClampedArray,width:number,height:number,color:string){
+  const canvas=new OffscreenCanvas(width,height);
+  canvas.getContext("2d")!.putImageData(new ImageData(output,width,height),0,0);
+  return pngFile(canvas,`swatch-${color.replace("#","")}.png`);
+}
+export async function applySwatchToPart(context:DropContext,sourceAssetId:string,map:PartMap,part:number,colorHex:string,prepared?:Preparation):Promise<string>{
+  const file=await prepared?.colorFile(part,colorHex);
+  if(file)return upload(context,file,"image");
   const source=await bitmapOf(context,sourceAssetId);
   try{
-    const w=source.width,h=source.height;
-    const canvas=new OffscreenCanvas(w,h),ctx=canvas.getContext("2d",{willReadFrequently:true})!;
-    ctx.drawImage(source,0,0);
-    const img=ctx.getImageData(0,0,w,h);
-    const {rgba:maskRgba}=partMaskAt(map,part,w,h,img.data);
-    const recolored=await workRecolorPartOklab(img.data,maskRgba,w,h,colorHex);
-    ctx.putImageData(new ImageData(new Uint8ClampedArray(recolored),w,h),0,0);
-    return upload(context,await pngFile(canvas,`swatch-${colorHex.replace("#","")}.png`),"image");
+    const pixels=pixelsOf(source);
+    const mask=await exactMask(context,sourceAssetId,map,part,source,prepared,pixels);
+    const output=await workRecolorPartOklab(pixels,mask,source.width,source.height,colorHex);
+    return upload(context,await swatchPng(output,source.width,source.height,colorHex),"image");
   }finally{source.close();}
 }

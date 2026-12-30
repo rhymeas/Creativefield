@@ -11,9 +11,11 @@ import {assetThumbUrl,assetUrl,type Call,type Worker} from "../api";
 import {bakedPartIndexAt,hasSubPartAt} from "../../image/part-bake";
 import {firstLevelNow} from "../../image/part-edges";
 import {uploadAsset} from "../canvas/boards-api";
-import {askAgainLater,bakeParts,bakedPartsOf,dropRoute,partMaskReady,partMaskUrl,partsAt,readParts,readPoint,restingAt,type DropContext,type PartMap,type PointerSpot} from "../canvas/material-drop";
+import {askAgainLater,bakeParts,bakedPartsOf,dropRoute,partMaskReady,partsAt,readParts,readPoint,restingAt,type DropContext,type PartMap,type PointerSpot} from "../canvas/material-drop";
 import {dropMaterialAt,dropPartAt,NO_PART_THERE} from "../canvas/drop-at";
-import {hoverLevels} from "../canvas/useMaterialDrop";
+import {useInitialPreview,usePartPreview} from "../canvas/part-preview";
+import {dragPreview} from "../../image/drop-preview";
+import {hoverLevels,insideLarger,isWholeLevel} from "../canvas/useMaterialDrop";
 
 const reads=new BoundedCache<string,Promise<PartMap|undefined>>(8);
 const assetOf=(event:DragEvent)=>{try{const data=JSON.parse(event.dataTransfer.getData("application/json")||"null");return data?.type==="asset"&&typeof data.value==="string"?data.value as string:undefined;}catch{return undefined;}};
@@ -23,14 +25,14 @@ export function MaterialDropTarget({assetId,children,call,workspaceId,projectId,
   onSent:()=>void;/** The drop's run is being stitched (true) or done (false): its turn stays hidden until then, the raw frame never shows. */onStitching:(runId:string,stitching:boolean)=>void;onError:(message:string)=>void;
 }){
   const context:DropContext={call,workspaceId,projectId,threadId,ready,workers};
-  const can=!!dropRoute("parts",ready,workers)&&!!dropRoute("edit",ready,workers);
+  const partWorker=dropRoute("parts",ready,workers)?.workerId;
+  const canProbe=!!partWorker;
+  const can=(canProbe||typeof OffscreenCanvas!=="undefined")&&!!dropRoute("edit",ready,workers);
   const [hover,setHover]=useState<{u:number;v:number;map?:PartMap;point?:PartMap}|null>(null),[busy,setBusy]=useState<string|null>(null);
   /* A picture's edges arrive once (part-edges.ts): the lit part is worked out again then. */
   const [,setEdgesRead]=useState(0);
   const timer=useRef<ReturnType<typeof setTimeout>>(),box=useRef<HTMLDivElement>(null),asked=useRef<PointerSpot|null>(null);
-  const lit=useRef<string>();
-  useEffect(()=>()=>{clearTimeout(timer.current);asked.current=null;lit.current=undefined;},[assetId,workspaceId,can]);
-  if(!can)return <>{children}</>;
+  useEffect(()=>()=>{clearTimeout(timer.current);asked.current=null;},[assetId,workspaceId,can]);
   const read=()=>{
     const key=workspaceId+"/"+assetId;
     const existing=reads.get(key);
@@ -52,7 +54,7 @@ export function MaterialDropTarget({assetId,children,call,workspaceId,projectId,
     event.preventDefault();const {u,v}=at(event);
     setHover(h=>({...h,u,v,point:h?.point&&partsAt(h.point,u,v,0).includes(0)?h.point:undefined}));
     void read().then(map=>setHover(h=>h&&{...h,map}));
-    if(hover?.map&&hasSubPartAt(hover.map,u,v))return;
+    if(!canProbe||hover?.map&&hasSubPartAt(hover.map,u,v)||hover?.point&&partsAt(hover.point,u,v,0).includes(0)){clearTimeout(timer.current);asked.current=null;return;}
     /* Resting (dragover repeats about every 50 ms): keep the question already asked and its answer. */
     if(restingAt(asked.current,{target:assetId,u,v}))return;
     const spot={target:assetId,u,v};clearTimeout(timer.current);asked.current=spot;
@@ -67,29 +69,34 @@ export function MaterialDropTarget({assetId,children,call,workspaceId,projectId,
     const {u,v}=at(event),file=[...event.dataTransfer.files].find(f=>f.type.startsWith("image/")),given=assetOf(event),h=hover;setHover(null);
     if(!file&&!given)return;
     /* The same drop as FotoField's (canvas/drop-at.ts): the first real part under the point, its names, the edit, the paste. */
-    const picked=await dropPartAt(context,assetId,u,v,h?.point??(await read()));
+    const index=part===undefined?-1:list.indexOf(part);
+    const picked=map&&part!==undefined&&index>=0&&partsAt(map,u,v).includes(part)
+      ?{map,part,whole:isWholeLevel(partsAt(map,u,v).length,index,insideLarger(h?.map,map.areas[part],u,v))}
+      :await dropPartAt(context,assetId,u,v,h?.point??(await read()));
     if(!picked){onError(NO_PART_THERE);return;}
-    const {map,part}=picked;
+    const {map:chosen,part:selection}=picked;
     /* The part glitters while the drop is made (the canvas's placeholder). */
-    setBusy(await partMaskReady(`${assetId}@drop`,map,part));
+    setBusy(await partMaskReady(assetId,chosen,selection));
     let runId:string|undefined;
     try{
       /* A saved material is used where it is (a library picture of any project: server/library-assets.ts), never copied. */
-      await dropMaterialAt(context,{assetId,map,part,whole:picked.whole,material:async()=>given??(await uploadAsset(call,workspaceId,projectId,file!)).id,
+      await dropMaterialAt(context,{assetId,map:chosen,part:selection,whole:picked.whole,material:async()=>given??(await uploadAsset(call,workspaceId,projectId,file!)).id,
         onRun:run=>{runId=run.id;onStitching(run.id,true);onSent();}});
     }catch(error){onError((error as Error).message);}finally{setBusy(null);if(runId)onStitching(runId,false);onSent();}
   };
   const map=hover?.point&&partsAt(hover.point,hover.u,hover.v,0).includes(0)?hover.point:hover?.map,list=hover&&map?hoverLevels(partsAt(map,hover.u,hover.v)):[];
-  /* Lit masks are pre-baked once per picture for < 0.1 ms lookup; the last one stays lit until the next arrives. */
-  const baked=bakedPartsOf(assetId);
+  // Never borrow an adjacent part while the new mask loads.
+  const baked=bakedPartsOf(assetId,map);
   const bakedPart=hover&&hover.map&&!hover.point&&baked?bakedPartIndexAt(hover.map,baked,hover.u,hover.v):undefined;
   const part=bakedPart??(map&&list.length?list[firstLevelNow(assetThumbUrl(workspaceId,assetId),map,list,()=>setEdgesRead(n=>n+1))??0]:undefined);
-  const maskSrc=bakedPart!==undefined&&hover?.map
-    ?(lit.current=baked!.masks[bakedPart]??partMaskUrl(assetId,hover.map,bakedPart,()=>setEdgesRead(n=>n+1))??lit.current)
-    :(hover&&map&&part!==undefined?(lit.current=partMaskUrl(`${assetId}@${hover.point===map?`${hover.u.toFixed(3)},${hover.v.toFixed(3)}`:"grid"}`,map,part,()=>setEdgesRead(n=>n+1))??lit.current):undefined);
+  const maskSrc=usePartPreview(assetId,map,part);
+  const initialMask=useInitialPreview({workspaceId,projectId,workerId:partWorker??""},
+    can&&hover&&!map?assetId:undefined,hover);
+  if(!can)return <>{children}</>;
   return <div ref={box} className="cf-simple__drop" onDragOver={over} onDragLeave={event=>{if(!box.current?.contains(event.relatedTarget as Node)){clearTimeout(timer.current);setHover(null);asked.current=null;}}} onDrop={event=>void drop(event)}>
     {children}
-    {hover&&(map&&part!==undefined?<WorkbenchMaskOverlay mask={lit.current=maskSrc??lit.current} at={{x:hover.u,y:hover.v}} label="Drop on this part"/>
+    {hover&&(maskSrc?<WorkbenchMaskOverlay mask={maskSrc} preview={dragPreview()} at={dragPreview()?{x:.5,y:.92}:{x:hover.u,y:hover.v}} label={dragPreview()?"Preview · Drop on this part":"Drop on this part"}/>
+      :initialMask?<WorkbenchMaskOverlay mask={initialMask} preview={dragPreview()} at={{x:.5,y:.92}} label="Preview · Checking edges"/>
       :<WorkbenchMaskOverlay pending stage={{text:"Analyzing image"}}/>)}
     {busy&&<WorkbenchMaskOverlay mask={busy} photo={assetUrl(workspaceId,assetId)} pending/>}
   </div>;
