@@ -2,16 +2,17 @@
  *  in about half a second, instead of one SAM 3 run per named concept; and, where the pointer rests, SAM's precise levels
  *  at that point (detail, part, whole). A worker without the sidecar answers 404: then the named concepts run as before.
  *  Moved out of ImageEditor.tsx (its object analysis) so the editor stays the composer. */
-import {useEffect} from "react";
+import {useEffect,useRef} from "react";
 import {assetThumbUrl,assetUrl,workspacePath,type Run} from "../../team/api";
 import {guideFromSource,guideFromUrl,keepParts,partsAt,type PartMap} from "../part-map";
 import {partMaskAt} from "../part-smooth";
 import {hitObjectStack,loadPartMap,pickInStack,savePartMap} from "../part-cache";
-import {preloadSplit,mapIdentity,workExactMask,workMapFromBlob,workSplitMap} from "../part-work";
+import {preloadSplit,startMaskWorkers,workMapFromBlob} from "../part-work";
+import {refineParts,samePixels,type RefinedMask} from "./part-refinement";
 import {readPointMap,type PartScope} from "../part-read";
 import {initialPartPreview,previewHit,type InitialPreview} from "../initial-part-preview";
 import {readPhoto,rememberPhoto} from "../part-photo-read";
-import {labelAt} from "../part-photo-map";
+import {hasMeasuredPart} from "../part-photo-map";
 import {firstLevel} from "../part-edges";
 import {blankCanvas,loadBitmap} from "./bitmaps";
 import {renderDoc} from "./render";
@@ -31,9 +32,34 @@ async function readMap(scope:PartScope,path:"part-grid"|"part-grid/box",body:Rec
   if(!response.ok)return {status:response.status};
   return {map:await workMapFromBlob(await response.blob()).catch(()=>undefined),status:response.status};
 }
+// Opening a Canvas image in FotoField can start both readers on the same
+// double click. Share the request and packed PNG decode, never a photo guide.
+const grids=new Map<string,ReturnType<typeof readMap>>();
+export function directGrid(scope:PartScope,assetId:string,fetcher:typeof fetch=fetch){
+  const key=primeKey(scope,assetId);
+  const pending=grids.get(key);
+  if(pending)return pending;
+  const job=readMap(scope,"part-grid",{assetId},fetcher,AbortSignal.timeout(30000))
+    .finally(()=>grids.delete(key));
+  grids.set(key,job);
+  return job;
+}
+
 /* Asked to keep each picture's encoding at most once a minute: the worker keeps about 6 pictures, so asking again later
    brings back one that was dropped meanwhile. */
 const encodedAsked=new Map<string,number>();
+const staged=new Map<string,number>();
+/** Session-only warmup. No image, prompt or workflow is submitted. */
+export function warmSelector(workspaceId:string,workerId:string,fetcher:typeof fetch=fetch,now=Date.now()){
+  const key=workspaceId+"/"+workerId;
+  if(!workerId||now-(staged.get(key)??-Infinity)<20_000)return;
+  if(staged.size>=32)staged.delete(staged.keys().next().value!);
+  staged.set(key,now);
+  void fetcher(`/api/v1${workspacePath(workspaceId,"part-grid/warm")}`,{method:"POST",credentials:"same-origin",
+    headers:{"Content-Type":"application/json"},body:JSON.stringify({workerId}),signal:AbortSignal.timeout(20000)})
+    .then(r=>{if(!r.ok&&staged.get(key)===now)staged.delete(key);})
+    .catch(()=>{if(staged.get(key)===now)staged.delete(key);});
+}
 /** Has the worker read a picture before the pointer rests on it (server part-grid/warm with the asset). A part map from a
  *  cache never reached the worker, so the first resting point read the picture then: 2-2.8 s (2026-12-11). Nothing waits. */
 export function keepPictureEncoded(scope:PartScope,assetId:string,fetcher:typeof fetch=fetch,now=Date.now()){
@@ -51,11 +77,11 @@ export async function readPartGrid(
   deps:{fetcher?:typeof fetch;wait?:(ms:number)=>Promise<void>;retryDelayMs?:number}={},
 ):Promise<PartMap|undefined>{
   const fetcher=deps.fetcher??fetch,wait=deps.wait??(ms=>new Promise(resolve=>setTimeout(resolve,ms))),retryDelayMs=deps.retryDelayMs??1500;
-  const first=await readMap(scope,"part-grid",{assetId},fetcher);
+  const first=await directGrid(scope,assetId,fetcher);
   if(first.map?.count||!TRANSIENT_STATUS.has(first.status)||!current())return first.map;
   await wait(retryDelayMs);
   if(!current())return undefined;
-  return (await readMap(scope,"part-grid",{assetId},fetcher)).map;
+  return (await directGrid(scope,assetId,fetcher)).map;
 }
 /** Resolves which region a Quick Select click should apply: prefers the highlighted hover region if still under `(x, y)`, otherwise uses the requested level in the stack. */
 export function clickRegionIndex(regions:ReadonlyArray<{alpha:Uint8ClampedArray;area:number}>,x:number,y:number,width:number,height:number,hoveredIndex:number,level:number):number{
@@ -69,10 +95,19 @@ export type FullPicture={rgba:Uint8ClampedArray;width:number;height:number};
 /** One part of a map as a FotoField region at the picture's size (white, its alpha the part, a smooth anti-aliased
  *  edge without grid steps (part-smooth.ts) and, given the picture at that size, laid onto its edges). */
 const origins=new WeakMap<ObjectRegion,{map:PartMap;part:number}>();
-function asRegion(map:PartMap,part:number,width:number,height:number,mask:ReturnType<typeof partMaskAt>,label?:string){
-  const canvas=blankCanvas(width,height);
-  canvas.getContext("2d")!.putImageData(new ImageData(mask.rgba,width,height),0,0);
-  const region={canvas,alpha:mask.rgba,area:mask.area,...(label?{label}:{})};
+function asRegion(map:PartMap,part:number,width:number,height:number,mask:RefinedMask,label?:string){
+  let canvas:HTMLCanvasElement|undefined;
+  const region={
+    area:mask.area,...(label?{label}:{}),coverageAt:mask.coverageAt,
+    get alpha(){return mask.rgba;},
+    get canvas(){
+      if(!canvas){
+        canvas=blankCanvas(width,height);
+        canvas.getContext("2d")!.putImageData(new ImageData(mask.rgba,width,height),0,0);
+      }
+      return canvas;
+    },
+  };
   origins.set(region,{map,part});
   return region;
 }
@@ -120,17 +155,18 @@ export function nextRegion(map:PartMap,remaining:Set<number>,u:number,v:number,w
   return stack.find(k=>remaining.has(k))??remaining.values().next().value;
 }
 
-const regionsOf=async(map:PartMap,width:number,height:number,label?:string,picture?:FullPicture,current=()=>true,regions:ObjectRegion[]=[],focus?:Focus)=>{
+const regionsOf=async(map:PartMap,width:number,height:number,label?:string,picture?:FullPicture,current=()=>true,regions:ObjectRegion[]=[],focus?:Focus,prepared?:ReturnType<typeof refineParts>)=>{
   const pixels=picture?.width===width&&picture.height===height?picture.rgba:undefined;
   const remaining=new Set(Array.from({length:map.count},(_,k)=>k));
+  const masks=prepared??refineParts(map,width,height,pixels);
   // Recheck after each mask. An active pointer can jump the queue without
   // changing existing indices, and a stationary pointer gets feedback too.
   while(remaining.size&&current()){
     const at=waitingForRegion.get(regions)??focus?.at();
     const part=nextRegion(map,remaining,(at?.x??-1)/width,(at?.y??-1)/height,!!focus?.whole())!;
     remaining.delete(part);
-    const mask=await workExactMask(map,part,mapIdentity(map),width,height,pixels);
-    if(!current())return [];
+    const mask=await masks.take(part);
+    if(!current()){masks.stop();return [];}
     if(!mask.area)continue;
     regions.push(asRegion(map,part,width,height,mask,label));
     if(waitingForRegion.get(regions)?.take())waitingForRegion.delete(regions);
@@ -166,7 +202,7 @@ export async function pointRegions(scope:PartScope,assetId:string,u:number,v:num
   if(!isUuid(assetId))return undefined;
   const ask=++newestPoint;
   const measured=await readPhoto(assetUrl(scope.workspaceId,assetId));
-  if(ask!==newestPoint||measured?.photo&&labelAt(measured.photo.source,u,v)>1)return;
+  if(ask!==newestPoint||measured?.photo&&hasMeasuredPart(measured.photo.source,u,v))return;
   pending={u,v,since:performance.now(),ask};
   try{return await readPoint(scope,assetId,u,v,width,height,ask);}finally{if(pending?.ask===ask)pending=undefined;}
 }
@@ -243,24 +279,120 @@ export function originalForScan(doc:Doc,id?:string){
  * the direct grid endpoint, never a concept run or an upload. */
 const priming=new Map<string,Promise<PartMap|undefined>>();
 const primeKey=(scope:PartScope,id:string)=>[scope.workspaceId,scope.projectId,scope.workerId,id].join("/");
+
+/** Start on explicit open, before the editor mounts. The measured photo
+ * still wins even when the grid completes first. Never submit a workflow. */
+export function openPartGrid(scope:PartScope,id:string){
+  if(!isUuid(id)||!scope.workerId||document.hidden)return;
+  const key=primeKey(scope,id);
+  const pending=priming.get(key);
+  if(pending)return pending;
+  warmSelector(scope.workspaceId,scope.workerId);
+  const photo=readPhoto(assetUrl(scope.workspaceId,id));
+  const job=(async()=>{
+    const cached=await loadPartMap(id);
+    if(cached?.count)return cached;
+    const [map,measured]=await Promise.all([directGrid(scope,id).then(r=>r.map),photo]);
+    if(measured)return;
+    if(map?.count)void savePartMap(id,map);
+    return map;
+  })().catch(()=>undefined).finally(()=>priming.delete(key));
+  priming.set(key,job);
+  startMaskWorkers();
+  return job;
+}
+type Prepared={raw:PartMap;split:PartMap;masks:ReturnType<typeof refineParts>};
+type Preparation={owner:symbol;key:string;picture:FullPicture;job:Promise<Prepared|undefined>};
+let opened:Preparation|undefined;
+let opening: symbol|undefined;
+
+/** A double click commits to one original. Begin its expensive masks while
+ * the editor mounts. The flattened editor pixels still decide reuse. */
+export function openCanvasParts(scope:PartScope,id:string){
+  const grid=openPartGrid(scope,id);
+  if(!grid||typeof Worker==="undefined"||typeof OffscreenCanvas==="undefined")return;
+  const key=primeKey(scope,id),token=opening=Symbol();
+  const timeout=setTimeout(()=>{
+    if(opening===token)opening=undefined;
+    const entry=opened;
+    if(entry?.owner!==token)return;
+    opened=undefined;
+    void entry.job.then(p=>p?.masks.stop());
+  },15_000);
+  void loadBitmap(assetUrl(scope.workspaceId,id)).then(({bitmap,w,h})=>{
+    if(opening!==token||document.hidden||w*h>4_194_304||opened?.key===key)return;
+    const flat=blankCanvas(w,h);
+    flat.getContext("2d",{willReadFrequently:true})!.drawImage(bitmap,0,0);
+    prepareFlat(flat,key,grid,token);
+  }).catch(()=>clearTimeout(timeout));
+}
+
+// No thumbnails. If the original wasn't available in time, use both
+// guides from the editor's own renderer as before.
+function prepareOpened(doc:Doc,key:string,grid:Promise<PartMap|undefined>,owner:symbol){
+  const {width,height}=doc;
+  if(typeof Worker==="undefined"||typeof OffscreenCanvas==="undefined"||width*height>4_194_304)return;
+  const flat=blankCanvas(width,height);
+  renderDoc(flat.getContext("2d",{willReadFrequently:true})!,{...doc,selection:null},{background:false});
+  prepareFlat(flat,key,grid,owner);
+}
+
+function prepareFlat(flat:HTMLCanvasElement,key:string,grid:Promise<PartMap|undefined>,owner:symbol){
+  const {width,height}=flat;
+  const picture=pictureOf(flat);
+  for(let i=3;i<picture.rgba.length;i+=4)if(picture.rgba[i]!==255)return;
+  const small=guideFromSource(flat,512),detail={rgba:guideFromSource(flat,1024),size:1024};
+  preloadSplit(small,512,detail);
+  const job=grid.then(async raw=>{
+    if(!raw?.count||raw.size!==512||opened?.picture!==picture)return;
+    const masks=refineParts({...raw,guide:small},width,height,picture.rgba);
+    const split=await masks.split(detail);
+    if(opened?.picture!==picture){masks.stop();return;}
+    masks.prepare();
+    return {raw,split,masks};
+  }).catch(()=>undefined);
+  void opened?.job.then(p=>p?.masks.stop());
+  opened={key,picture,job,owner};
+}
+
+async function consumeOpened(key:string,map:PartMap,picture:FullPicture){
+  const entry=opened;
+  if(!entry||entry.key!==key)return;
+  const prepared=await entry.job;
+  if(opened!==entry)return;
+  opened=undefined;
+  if(!prepared)return;
+  const {raw}=prepared;
+  if(raw.bits===map.bits&&raw.count===map.count&&raw.size===map.size&&
+    picture.width===entry.picture.width&&picture.height===entry.picture.height&&samePixels(entry.picture.rgba,picture.rgba))return prepared;
+  prepared.masks.stop();
+}
+
 export function useScanSignature(doc:Doc|null,workspaceId:string,projectId:string,workerId?:string){
   const id=doc&&originalForScan(doc,doc.layers.length===1?canvasAsset(doc,doc.layers[0]):undefined);
+  // Activating Quick select deliberately disables speculative requests by
+  // removing workerId. The open image still owns its completed masks.
+  const owner=useRef(Symbol());
+  useEffect(()=>()=>{
+    const old=opened;
+    if(!old||old.owner!==owner.current)return;
+    opened=undefined;
+    void old.job.then(p=>p?.masks.stop());
+  },[workspaceId,projectId,id]);
   useEffect(()=>{
-    if(!id||!workerId)return;
-    let active=true;
+    if(!doc||!id||!workerId)return;
     const scope={workspaceId,projectId,workerId},key=primeKey(scope,id);
+    opening=undefined;
+    if(opened?.key===key){
+      opened.owner=owner.current;
+      return;
+    }
     const timer=setTimeout(()=>{
-      if(!active||priming.size||document.hidden)return;
-      const job=(async()=>{
-        const [photo,cached]=await Promise.all([readPhoto(assetUrl(workspaceId,id)),loadPartMap(id)]);
-        if(!active||photo||cached)return cached;
-        const {map}=await readMap(scope,"part-grid",{assetId:id},fetch,AbortSignal.timeout(30000));
-        if(map?.count)void savePartMap(id,map);
-        return map;
-      })().catch(()=>undefined).finally(()=>priming.delete(key));
-      priming.set(key,job);
-    },350);
-    return ()=>{active=false;clearTimeout(timer);};
+      if(opened?.key===key||document.hidden)return;
+      const grid=openPartGrid(scope,id);
+      if(grid)prepareOpened(doc,key,grid,owner.current);
+    },0); // Yield to the opening paint, then use the time before tool selection.
+    return ()=>clearTimeout(timer);
   },[id,workspaceId,projectId,workerId]);
   return doc?scanSignature(doc):"";
 }
@@ -337,10 +469,11 @@ async function scanRegions(o:ScanOptions,signal:AbortSignal):Promise<{regions:Ob
   if(cached)keepPictureEncoded(scope,source.id);
   const preloaded=priming.get(primeKey(scope,source.id));
   const grid=cached??preloaded??readPartGrid(scope,source.id,o.current);
-  const small=guideFromSource(flat,512);
-  // Prepare guides and full-resolution pixels while inference is running.
-  const detail={rgba:guideFromSource(flat,1024),size:1024};
-  if(!cached)preloadSplit(small,512,detail);
+  // Prepare guides while inference runs, unless the open picture already
+  // has a split in flight. Rebuild on any mismatch with the rendered pixels.
+  const guides=()=>({small:guideFromSource(flat,512),detail:{rgba:guideFromSource(flat,1024),size:1024}});
+  const early=opened?.key===primeKey(scope,source.id)?undefined:guides();
+  if(!cached&&early)preloadSplit(early.small,512,early.detail);
   picture??=pictureOf(flat);
   let map=await grid;
   const alreadySaved=(preloaded||cached)&&map?.count?source.id:undefined;
@@ -361,9 +494,16 @@ async function scanRegions(o:ScanOptions,signal:AbortSignal):Promise<{regions:Ob
       if(key===alreadySaved)continue;
       void savePartMap(key,map);
     }
-    const guide=map.size===1024?detail.rgba:map.size===512?small:guideFromSource(flat,map.size);
-    const split=await workSplitMap({...map,guide},detail);
-    await regionsOf(split,width,height,undefined,picture,o.current,o.regions,o.focus);
+    const prepared=existing?await consumeOpened(primeKey(scope,existing),map,picture):undefined;
+    if(!o.current()){prepared?.masks.stop();return;}
+    let split=prepared?.split,masks=prepared?.masks;
+    if(!split){
+      const {small,detail}=early??guides();
+      const guide=map.size===1024?detail.rgba:map.size===512?small:guideFromSource(flat,map.size);
+      masks=refineParts({...map,guide},width,height,picture.rgba);
+      split=await masks.split(detail);
+    }
+    await regionsOf(split,width,height,undefined,picture,o.current,o.regions,o.focus,masks);
     if(!o.current())return;
     return {regions:o.regions,sourceId:source.id};
   }

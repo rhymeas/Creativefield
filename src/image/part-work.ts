@@ -13,38 +13,64 @@ import {makeSeamlessTile} from "./seamless-tile";
 import type {PartWorkAnswer,PartWorkAsk} from "./part-work.worker";
 
 let worker:Worker|null|undefined,asked=0;
-const waiting=new Map<number,(answer:PartWorkAnswer)=>void>(),sentPictures=new Set<string>(),sentGuides=new Set<string>();
-let idle:ReturnType<typeof setTimeout>|undefined;
+const sentPictures=new Set<string>(),sentGuides=new Set<string>();
+// The primary worker also serves Canvas. Extra workers only see independent
+// full-size masks and keep their own buffers, timeouts and eviction state.
+const extras=new Map<number,Worker>();
+const lanes=new WeakMap<Worker,{
+  slot:number;waiting:Map<number,(answer:PartWorkAnswer)=>void>;
+  idle?:ReturnType<typeof setTimeout>;source?:string;map?:string;
+}>();
 export const PART_WORK_IDLE_MS=60_000;
 function retire(run:Worker,restartable:boolean){
-  if(worker!==run)return;
-  clearTimeout(idle);
-  worker=restartable?undefined:null;
+  const lane=lanes.get(run);
+  if(!lane)return;
+  lanes.delete(run);
+  clearTimeout(lane.idle);
   run.terminate();
-  sentPictures.clear();
-  sentMaps.clear();sourceKey=undefined;preparedKey=undefined;
-  sentGuides.clear();
-  for(const [id,done] of waiting)done({id,error:UNANSWERED});
-  waiting.clear();
+  if(lane.slot)extras.delete(lane.slot);
+  else{
+    worker=restartable?undefined:null;
+    sentPictures.clear();
+    sentMaps.clear();preparedKey=undefined;
+    sentGuides.clear();
+  }
+  for(const [id,done] of lane.waiting)done({id,error:UNANSWERED});
+  lane.waiting.clear();
 }
 
-function partWorker():Worker|null{
-  if(worker!==undefined)return worker;
+function partWorker(slot=0):Worker|null{
+  if(!slot&&worker!==undefined)return worker;
+  const existing=extras.get(slot);
+  if(existing)return existing;
+  if(typeof Worker==="undefined"||typeof OffscreenCanvas==="undefined")return null;
   try{
-    worker=typeof Worker==="undefined"||typeof OffscreenCanvas==="undefined"?null:new Worker(new URL("./part-work.worker.ts",import.meta.url),{type:"module"});
-    const run=worker;
-    if(!run)return null;
+    const run=new Worker(new URL("./part-work.worker.ts",import.meta.url),{type:"module"});
+    if(slot)extras.set(slot,run);else worker=run;
+    lanes.set(run,{slot,waiting:new Map()});
+    const lane=lanes.get(run)!;
+    const rest=()=>setTimeout(()=>retire(run,true),slot?15000:PART_WORK_IDLE_MS);
+    lane.idle=rest();
     run.addEventListener("message",(event:MessageEvent<PartWorkAnswer>)=>{
-      if(worker!==run||!waiting.has(event.data.id))return;
-      waiting.get(event.data.id)!(event.data);
-      waiting.delete(event.data.id);
-      if(!waiting.size)idle=setTimeout(()=>retire(run,true),PART_WORK_IDLE_MS);
+      const done=lane.waiting.get(event.data.id);
+      if(!done)return;
+      lane.waiting.delete(event.data.id);
+      done(event.data);
+      if(!lane.waiting.size)lane.idle=rest();
     });
     /* A worker that fails to load answers nothing: what waits is told, and later work runs on the page. */
     run.addEventListener("error",()=>retire(run,false));
     run.addEventListener("messageerror",()=>retire(run,true));
-  }catch{worker=null;}
-  return worker;
+    return run;
+  }catch{if(!slot)worker=null;return null;}
+}
+/** Load worker modules during the original read. No synthetic images,
+ * polling or extra lifetime for an unused worker. */
+export function startMaskWorkers(){
+  const cores=globalThis.navigator?.hardwareConcurrency??1;
+  if(cores<4||!partWorker())return;
+  const extra=cores>=12?4:1;
+  for(let slot=1;slot<=extra;slot++)partWorker(slot);
 }
 const plain=(map:PartMap):PartMap=>({size:map.size,bits:map.bits,count:map.count,areas:map.areas,guide:map.guide});
 const plainNoGuide=(map:PartMap):PartMap=>({size:map.size,bits:map.bits,count:map.count,areas:map.areas});
@@ -73,14 +99,15 @@ function sendGuide(run:Worker,map:PartMap){
   return key;
 }
 function ask(run:Worker,message:PartWorkAsk&{id:number}):Promise<PartWorkAnswer>{
-  if(worker!==run)return Promise.resolve({id:message.id,error:UNANSWERED});
-  clearTimeout(idle);
+  const lane=lanes.get(run);
+  if(!lane)return Promise.resolve({id:message.id,error:UNANSWERED});
+  clearTimeout(lane.idle);
   return new Promise(resolve=>{
     const limit=setTimeout(()=>{
       console.warn(`[part-work] no answer in ${PART_WORK_LIMIT_MS} ms; restarting on next use`);
       retire(run,true);
     },PART_WORK_LIMIT_MS);
-    waiting.set(message.id,answer=>{clearTimeout(limit);resolve(answer);});
+    lane.waiting.set(message.id,answer=>{clearTimeout(limit);resolve(answer);});
     try{run.postMessage(message,message.kind==="photo"?[message.image]:[]);}catch{retire(run,true);}
   });
 }
@@ -88,7 +115,8 @@ function ask(run:Worker,message:PartWorkAsk&{id:number}):Promise<PartWorkAnswer>
 /** This optional analysis never falls back to scanning millions of pixels on
  * the UI thread. On worker failure the existing SAM path remains available. */
 export async function workPhotoMap(image:ImageBitmap):Promise<PartMap|undefined>{
-  const run=partWorker();
+  // On explicit open, keep the primary lane free for guide preparation.
+  const run=extras.get(1)??partWorker();
   if(!run)return undefined;
   const answer=await ask(run,{kind:"photo",id:++asked,image});
   return answer.map;
@@ -137,7 +165,7 @@ export async function workSplitMap(map:PartMap,detail?:{rgba:Uint8ClampedArray;s
 
 /** A part map read from its packed PNG (part-map.ts mapFromBlob); fails as that does. */
 export async function workMapFromBlob(blob:Blob):Promise<PartMap>{
-  const run=partWorker();
+  const run=extras.get(2)??partWorker();
   if(run){
     const answer=await ask(run,{kind:"decode",id:++asked,blob});
     if(answer.map)return answer.map;
@@ -148,7 +176,6 @@ export async function workMapFromBlob(blob:Blob):Promise<PartMap>{
 // Asset ids alone are insufficient: successive point reads can reuse part numbers.
 const identities=new WeakMap<PartMap,number>();
 const sentMaps=new Set<string>();
-let sourceKey:string|undefined;
 export function mapIdentity(map:PartMap){
   if(!identities.has(map))identities.set(map,++asked);
   return "part:"+identities.get(map);
@@ -156,29 +183,33 @@ export function mapIdentity(map:PartMap){
 type MaskJob={kind:"mask";grow:number}|{kind:"exact";source:string;width:number;height:number;pixels?:Uint8ClampedArray};
 async function askMask(run:Worker,map:PartMap,part:number,job:MaskJob){
   const mapKey=mapIdentity(map);
+  const lane=lanes.get(run)!;
   const submit=(retry:boolean)=>{
-    const payload=retry||!sentMaps.has(mapKey)?{...plain(map),photo:map.photo}:undefined;
-    if(payload){
+    const resident=lane.slot?lane.map===mapKey:sentMaps.has(mapKey);
+    const payload=retry||!resident?{...plain(map),photo:map.photo}:undefined;
+    if(lane.slot)lane.map=mapKey;
+    else if(payload){
       sentMaps.add(mapKey);
       if(sentMaps.size>32)sentMaps.delete(sentMaps.values().next().value!);
     }
     const id=++asked;
     if(job.kind==="mask")return ask(run,{...job,id,mapKey,map:payload,part});
-    const pixels=retry||sourceKey!==job.source?job.pixels:undefined;
-    sourceKey=job.pixels?job.source:undefined;
-    return ask(run,{...job,id,mapKey,map:payload,part,pixels,hasPicture:!!job.pixels});
+    const pixels=retry||lane.source!==job.source?job.pixels:undefined;
+    lane.source=job.pixels?job.source:undefined;
+    return ask(run,{...job,id,mapKey,map:payload,part,pixels,hasPicture:!!job.pixels,singleMap:!!lane.slot});
   };
   const answer=await submit(false);
   return answer.missing?submit(true):answer;
 }
 
 /** Source is an immutable asset revision, or an identity for one editor snapshot. */
-export async function workExactMask(map:PartMap,part:number,source:string,width:number,height:number,pixels?:Uint8ClampedArray){
-  const run=partWorker();
+export async function workExactMask(map:PartMap,part:number,source:string,width:number,height:number,pixels?:Uint8ClampedArray,slot=0):Promise<ReturnType<typeof partMaskAt>>{
+  const run=partWorker(slot);
   if(run){
     const answer=await askMask(run,map,part,{kind:"exact",source,width,height,pixels});
     if(answer.bytes&&answer.area!==undefined)return {rgba:answer.bytes,area:answer.area};
   }
+  if(slot)return workExactMask(map,part,source,width,height,pixels,0);
   return partMaskAt(map,part,width,height,pixels);
 }
 

@@ -9,6 +9,8 @@ import {photoParts} from "./part-photo";
 import {photoMap} from "./part-photo-map";
 import {prepareSplit,splitByValue} from "./part-split";
 import {partMaskAt} from "./part-smooth";
+import {setPartGuideSolver} from "./part-clean";
+import {bloodKernels,type BorderRefiner} from "./border-blood/refine";
 import {mapFromBlob,type PartMap} from "./part-map";
 import {recolorPartOklab} from "./oklab";
 import {buildAllowMask,edt2d,maskBounds,seamlessCompositePixels,seamlessEdgeParams,type CropEdges} from "./seamless-composite";
@@ -20,7 +22,7 @@ export type PartWorkAsk=
   |{kind:"guide";key:string;guide:Uint8ClampedArray}
   |{kind:"level";id:number;key:string;map:PartMap;list:number[];grid:number}
   |{kind:"mask";id:number;mapKey:string;map?:PartMap;part:number;grow:number}
-  |{kind:"exact";id:number;mapKey:string;map?:PartMap;part:number;source:string;width:number;height:number;pixels?:Uint8ClampedArray;hasPicture:boolean}
+  |{kind:"exact";id:number;mapKey:string;map?:PartMap;part:number;source:string;width:number;height:number;pixels?:Uint8ClampedArray;hasPicture:boolean;singleMap?:boolean}
   |{kind:"bake";id:number;mapKey:string;map:PartMap;grow:number;pictureKey?:string;guideKey?:string;masks?:boolean}
   |{kind:"prepareSplit";id:number;key:string;size:number;guide:Uint8ClampedArray;detail?:{rgba:Uint8ClampedArray;size:number}}
   |{kind:"split";id:number;key:string;map:PartMap;detail?:{rgba:Uint8ClampedArray;size:number}}
@@ -36,6 +38,20 @@ const pictures=new Map<string,{edges:Float32Array;lab?:Float32Array}>();
 const guides=new Map<string,Uint8ClampedArray>();
 const maps=new Map<string,PartMap>();
 let source:{key:string;pixels:Uint8ClampedArray}|undefined;
+// Compile during photo decode and inference. A delayed or unsupported
+// module never stalls a mask. Each worker releases its arena on retirement.
+let border:BorderRefiner|undefined;
+async function prepareBorder(){
+  try{
+    const response=await fetch(new URL("./border-blood/border.wasm",import.meta.url),{signal:AbortSignal.timeout(5000)});
+    if(!response.ok)return;
+    const {instance}=await WebAssembly.instantiate(await response.arrayBuffer());
+    const kernels=bloodKernels(instance);
+    border=kernels.border;
+    setPartGuideSolver(kernels.guide);
+  }catch{/* Offline or blocked Wasm uses the same ordered TypeScript flood. */}
+}
+void prepareBorder();
 // Keep one pair. Another image can evict it at any time.
 let prepared:Extract<PartWorkAsk,{kind:"prepareSplit"}>|undefined;
 let photoKey:string|undefined;
@@ -175,6 +191,7 @@ scope.onmessage=event=>{
     return;
   }
   try{
+    if(ask.kind==="exact"&&ask.singleMap&&ask.map)maps.clear();
     const target=ask.map??maps.get(ask.mapKey);
     if(!target){scope.postMessage({id:ask.id,missing:true});return;}
     remember(ask.mapKey,target);
@@ -182,7 +199,7 @@ scope.onmessage=event=>{
       const {id,width,height,part}=ask;
       if(ask.pixels)source={key:ask.source,pixels:ask.pixels};
       if(ask.hasPicture&&source?.key!==ask.source){scope.postMessage({id,missing:true});return;}
-      const {rgba,area}=partMaskAt(target,part,width,height,ask.hasPicture?source?.pixels:undefined);
+      const {rgba,area}=partMaskAt(target,part,width,height,ask.hasPicture?source?.pixels:undefined,border);
       (scope.postMessage as (message:PartWorkAnswer,transfer:Transferable[])=>void)({id,bytes:rgba,area},[rgba.buffer]);
       return;
     }

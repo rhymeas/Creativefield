@@ -14,8 +14,11 @@ import {Button,SegmentedTabs,WorkbenchMaskOverlay} from "../../ds";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {assetThumbUrl,assetUrl,workspacePath,type Call,type Run,type Worker} from "../api";
 import {firstLevel,firstLevelNow} from "../../image/part-edges";
-import {bakedPartIndexAt,hasSubPartAt,wordAt} from "../../image/part-bake";
+import {bakedPartIndexAt,resolvedAt,wordAt} from "../../image/part-bake";
+import {PartReads,PART_READ_LIMIT} from "./part-reads";
 import {loadPartMap,savePartMap} from "../../image/part-cache";
+import {openCanvasParts} from "../../image/editor/part-select";
+import {startMaskWorkers} from "../../image/part-work";
 import {forgetRun,isMedia,itemById,placeResults,sideBySideSpot,updateItem,type Board,type DropRecord,type MediaItem} from "./board";
 import {uploadAsset} from "./boards-api";
 import {maskPreparation,usesExactMask,applySwatchToPart,askAgainLater,POINT_RETRY_MS,bakeParts,bakedPartsOf,dropRoute,partMaskReady,partsAt,prepareDrop,readParts,readPoint,readPointFast,restingAt,sendDrop,warmParts,type DropContext,type PartMap,type PointerSpot,type PreparedDrop} from "./material-drop";
@@ -27,7 +30,6 @@ import {dropStageText,stageOfRun,type DropStage} from "./drop-stage";
 
 import {useInitialPreview,usePartPreview} from "./part-preview";
 import {dragPreview,type DropPreview} from "../../image/drop-preview";
-type Read={state:"reading"|"ready";map?:PartMap};
 type Hover={target:string;u:number;v:number;level:number;/** The person stepped through the levels (wheel, Tab); until then the first real part is lit (part-level.ts). */stepped?:boolean};
 
 /** A drop on its way: its part pulses on the picture, and until its result lands (stitched) a "Generating" placeholder
@@ -96,17 +98,21 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
    *  smaller copy and blinked). */
   shownSrc?:(assetId:string,width:number)=>string;
   /** True while the board is a kept screen behind another one: its keys then mean nothing. */
-  hidden?:()=>boolean;
+  hidden:()=>boolean;
 }){
   const shown=(assetId:string,width:number)=>shownSrc?shownSrc(assetId,width):assetUrl(workspaceId,assetId);
   const context:DropContext=useMemo(()=>({call,workspaceId,projectId,threadId:boardId,ready,workers}),[call,workspaceId,projectId,boardId,ready,workers]);
   /** Rule 26: material drop needs part map + edit model; instant swatch recolour needs only the part map. */
   const partWorker=dropRoute("parts",ready,workers)?.workerId;
   const canProbe=!!partWorker;
+  function opening(assetId:string){
+    if(partWorker&&!hidden())openCanvasParts({workspaceId,projectId,workerId:partWorker},assetId);
+  }
   const canParts=canProbe||typeof OffscreenCanvas!=="undefined";
   const can=canParts&&!!dropRoute("edit",ready,workers);
   const canColor=canParts;
-  const [reads,setReads]=useState<Record<string,Read>>({}),[hover,setHover]=useState<Hover|null>(null),[pending,setPending]=useState<Pending[]>([]);
+  const [reads,refresh]=useState(0),[hover,setHover]=useState<Hover|null>(null),[pending,setPending]=useState<Pending[]>([]);
+  const changed=()=>refresh(n=>n+1);
   const boardRef=useRef(board);boardRef.current=board;
   const pendingRef=useRef(pending);pendingRef.current=pending;
   const hoverRef=useRef<Hover|null>(null),carry=useRef<DropPreview>();
@@ -128,7 +134,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     if(delay<=0){clear();return;}
     analyzeTimers.current.set(assetId,setTimeout(()=>{analyzeTimers.current.delete(assetId);clear();},delay));
   }
-  const reading=useRef(new Map<string,Promise<PartMap|undefined>>()),chains=useRef(new Map<string,Promise<string>>());
+  const reading=useRef(new PartReads()),chains=useRef(new Map<string,Promise<string>>());
   const coldProbing=useRef(new Set<string>()),coldProbed=useRef(new Set<string>());
   const [proposal,setProposal]=useState<Proposal|null>(null);
   /* Drops the person stopped (Cancel on the placeholder), and the run each sent drop became. */
@@ -158,41 +164,73 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
   useEffect(()=>()=>{generation.current++;clearHoverRaf();stopPoint();},[]);
   const line=useRef<Promise<unknown>>(Promise.resolve()),lined=useRef(new Set<string>()),seen=useRef<Set<string>|null>(null),foregroundRead=useRef<Promise<unknown>|null>(null);
 
-  // A local miss must not prevent a newly available model from supplying the grid.
-  useEffect(()=>{
-    if(!canProbe)return;
-    setReads(existing=>Object.fromEntries(Object.entries(existing).filter(([key,r])=>r.map||reading.current.has(key))));
-  },[canProbe]);
-
   /** A read that failed (the worker was down) is forgotten after 20 s, so the picture is read again later (every
    *  pointer move asks for it: not at once); the background line stops at the first failure instead of filing a failed
    *  run for every picture on the board (2026-12-02: nine in a row while ComfyUI restarted). */
   const lineStopped=useRef(false);
+  // A swatch under the pointer is the same intent as entering the shelf.
+  // Keep a single direct read. A real drop joins it or retries normally.
+  const anticipated=useRef<{assetId:string;job:Promise<PartMap|undefined>}>();
+  const session=useRef(0);
+  useEffect(()=>{if(canProbe)reading.current.forgetMisses();},[canProbe]);
+  useEffect(()=>{if(!hover)setPoint(null);},[hover]);
+  useEffect(()=>()=>{
+    session.current++;
+    anticipated.current=undefined;
+    reading.current.clear();
+  },[]);
+  const present=(assetId:string)=>boardRef.current?.items.some(item=>isMedia(item)&&item.assetId===assetId);
+  const activeAsset=()=>targetOf(hoverRef.current?.target)?.assetId;
+  function anticipate(target?:MediaItem){
+    if(!target||!canProbe||foregroundRead.current||lined.current.size||coldProbing.current.size)return;
+    const {assetId}=target;
+    if(reading.current.has(assetId)||anticipated.current)return;
+    const job=readParts(context,assetId,{directOnly:true,hidden}).catch(()=>undefined);
+    anticipated.current={assetId,job};
+    void job.then(map=>{
+      if(anticipated.current?.job!==job)return;
+      anticipated.current=undefined;
+      if(map?.count&&!reading.current.has(assetId)){
+        reading.current.set(assetId,job,activeAsset());
+        void job.then(changed);
+        void bakeParts(workspaceId,assetId,map).then(()=>setEdgesRead(n=>n+1));
+      }
+    });
+  }
   function read(assetId:string,quiet=false,primePoint=false){
     let made=reading.current.get(assetId);
     if(!made){
       /* Only the picture a material is carried over says "Analyzing image"; background reads stay silent (user 2026-12-04:
          every picture on the board showed it, again after each reload). */
       const startedAt=quiet?0:startHint(assetId);
-      setReads(r=>({...r,[assetId]:{state:"reading"}}));
-      made=readParts(context,assetId,{primePoint}).catch(e=>{
+      const fetchMap=()=>readParts(context,assetId,{primePoint,hidden:quiet?hidden:undefined});
+      const pending=anticipated.current;
+      made=(pending?.assetId===assetId?pending.job.then(map=>map?.count?map:fetchMap()):fetchMap()).catch(e=>{
+        if(reading.current.peek(assetId)?.job!==made)return;
         lineStopped.current=true;
         finishHint(assetId,startedAt,true);
-        const timer=setTimeout(()=>{retryTimers.current.delete(timer);reading.current.delete(assetId);lined.current.delete(assetId);setReads(r=>{const {[assetId]:_gone,...rest}=r;return rest;});},20_000);
+        const timer=setTimeout(()=>{retryTimers.current.delete(timer);reading.current.delete(assetId,made!);changed();},20_000);
         retryTimers.current.add(timer);
-        if(!quiet)onError((e as Error).message,"The picture could not be read",()=>{reading.current.delete(assetId);return read(assetId);});return undefined;});
+        if(!quiet)onError((e as Error).message,"The picture could not be read",()=>{reading.current.delete(assetId,made!);return read(assetId);});return undefined;});
+      reading.current.set(assetId,made,activeAsset());
+      changed();
       void made.then(map=>{
-        if(!map&&!canProbe)reading.current.delete(assetId);
-        setReads(r=>({...r,[assetId]:{state:"ready",map}}));
+        if(reading.current.peek(assetId)?.job!==made){finishHint(assetId,startedAt,true);return;}
+        if(!map&&quiet&&hidden()){
+          reading.current.delete(assetId,made!);
+          finishHint(assetId,startedAt,true);
+          changed();
+          return;
+        }
+        changed();
         if(map?.count)void bakeParts(workspaceId,assetId,map).then(()=>setEdgesRead(n=>n+1)).finally(()=>finishHint(assetId,startedAt));
         else finishHint(assetId,startedAt,true);
       });
-      reading.current.set(assetId,made);
       if(!quiet){
         const held:Promise<unknown>=made.finally(()=>{if(foregroundRead.current===held)foregroundRead.current=null;});
         foregroundRead.current=held;
       }
-    }else if(!quiet&&reads[assetId]?.state!=="ready"&&!analyzing[assetId]){
+    }else if(!quiet&&reading.current.peek(assetId)?.state!=="ready"&&!analyzing[assetId]){
       const startedAt=startHint(assetId);
       void made.then(map=>finishHint(assetId,startedAt,!map?.count),()=>finishHint(assetId,startedAt,true));
     }
@@ -204,21 +242,23 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     // A grid miss loads and encodes the picture itself. A second speculative
     // warm request competes for the same inference lock.
     lineStopped.current=false;
-    for(const item of items){
+    const owner=session.current;
+    for(const item of items.slice(0,PART_READ_LIMIT)){
       if(item.kind!=="image"||coldProbing.current.has(item.assetId)||reading.current.has(item.assetId)||lined.current.has(item.assetId))continue;
       lined.current.add(item.assetId);
       line.current=line.current.then(async()=>{
         if(foregroundRead.current)await foregroundRead.current;
-        if(lineStopped.current){lined.current.delete(item.assetId);return undefined;}
-        if(!coldProbing.current.has(item.assetId))return read(item.assetId,true,primePoint&&item===items[0]);
+        if(session.current!==owner||lineStopped.current||!present(item.assetId))return;
+        if(!coldProbing.current.has(item.assetId))await read(item.assetId,true,primePoint&&item===items[0]);
       }).catch(()=>undefined).finally(()=>lined.current.delete(item.assetId));
     }
   }
   /** A drop's result has the shapes of the picture it changed: it keeps that picture's part map (and persists it). */
   function inherit(result:string,from:string){
     const map=reading.current.get(from);if(!map||reading.current.has(result))return;
-    reading.current.set(result,map);void map.then(found=>{
-      setReads(r=>({...r,[result]:{state:"ready",map:found}}));
+    reading.current.set(result,map,activeAsset());void map.then(found=>{
+      if(reading.current.peek(result)?.job!==map)return;
+      changed();
       if(found){void savePartMap(result,found);void bakeParts(workspaceId,result,found).then(()=>setEdgesRead(n=>n+1));}
     });
   }
@@ -227,6 +267,12 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
   useEffect(()=>{
     if(!board)return;
     const images=board.items.filter((item):item is MediaItem=>isMedia(item)&&item.kind==="image");
+    const assets=new Set(images.map(item=>item.assetId)),items=new Set(images.map(item=>item.id));
+    reading.current.retain(assets);
+    if(anticipated.current&&!assets.has(anticipated.current.assetId))anticipated.current=undefined;
+    for(const id of coldProbed.current)if(!assets.has(id))coldProbed.current.delete(id);
+    for(const id of chains.current.keys())if(!items.has(id))chains.current.delete(id);
+    if(seen.current)for(const id of seen.current)if(!items.has(id))seen.current.delete(id);
     if(!seen.current){seen.current=new Set(images.map(item=>item.id));return;}
     const fresh=images.filter(item=>!seen.current!.has(item.id));if(!fresh.length)return;
     // A layout or upload update can replace the board before the debounce
@@ -246,7 +292,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     const target=targetOf(h?.target);if(!h||!target)return undefined;
     if(point&&point.target===h.target&&point.assetId===target.assetId&&preciseHolds(point.map,preciseLit(h,point),h.u,h.v))
       return {map:point.map,list:Array.from({length:point.map.count},(_,k)=>k),key:`${target.assetId}@${point.u.toFixed(4)},${point.v.toFixed(4)}`};
-    const map=reads[target.assetId]?.map;return map?{map,list:partsAt(map,h.u,h.v),key:target.assetId}:undefined;
+    const map=reading.current.peek(target.assetId)?.map;return map?{map,list:partsAt(map,h.u,h.v),key:target.assetId}:undefined;
   };
 
   /** The level a precise answer lights: the one stepped to, else its first real part (excluding Whole when parts exist). */
@@ -275,10 +321,21 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
   const hoverMask=usePartPreview(picked?.key,picked?.map,picked?.list[picked.level]);
   const hoveredAsset=targetOf(hover?.target)?.assetId;
   const initialMask=useInitialPreview({workspaceId,projectId,workerId:partWorker??""},
-    hoveredAsset&&!picked&&reads[hoveredAsset]?.state!=="ready"?hoveredAsset:undefined,hover);
+    hoveredAsset&&!picked&&reading.current.peek(hoveredAsset)?.state!=="ready"?hoveredAsset:undefined,hover);
   const displayed=useRef<typeof picked>();
   useLayoutEffect(()=>{displayed.current=picked;});
   const warm=()=>{if(canProbe&&!foregroundRead.current&&!coldProbing.current.size&&!lined.current.size)warmParts(context);};
+  // Re-entering a picture after a pause is an opportunity to restore the
+  // sessions before a double click. Never poll or read assets on board load.
+  const lastVisit=useRef(0);
+  function approach(){
+    const now=Date.now(),paused=now-lastVisit.current>90_000;
+    lastVisit.current=now;
+    if(paused&&!hidden()&&!document.hidden){
+      warm();
+      if(canProbe)startMaskWorkers();
+    }
+  }
   /** Selecting an image or reaching the shelf primes the nearest target.
    * Never analyse an entire board just because it opened. */
   const prime=(items:readonly MediaItem[])=>{
@@ -287,6 +344,8 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     else warm();
   };
   function coldProbe(target:MediaItem,pu:number,pv:number){
+    const owner=session.current;
+    const current=()=>owner===session.current&&present(target.assetId);
     coldProbing.current.add(target.assetId);
     const startedAt=startHint(target.assetId);
     /* The picture under the pointer goes first: background reads wait for it (the part finder is one lane; a read of
@@ -298,12 +357,14 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     void (async()=>{
       try{
         const cached=await loadPartMap(target.assetId);
+        if(!current())return;
         if(cached){await read(target.assetId,false);return;}
         const fast=await readPointFast(context,target.assetId,pu,pv);
+        if(!current())return;
         if(fast?.kind==="grid"&&fast.map.count){
           const resolved=Promise.resolve(fast.map);
-          reading.current.set(target.assetId,resolved);
-          setReads(r=>({...r,[target.assetId]:{state:"ready",map:fast.map}}));
+          reading.current.set(target.assetId,resolved,activeAsset());
+          void resolved.then(changed);
           void savePartMap(target.assetId,fast.map);
           void bakeParts(workspaceId,target.assetId,fast.map).then(()=>setEdgesRead(n=>n+1)).finally(()=>finishHint(target.assetId,startedAt));
           return;
@@ -318,11 +379,13 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
         finishHint(target.assetId,startedAt,true);
         await read(target.assetId,false);
       }catch{
+        if(!current())return;
         finishHint(target.assetId,startedAt,true);
         await read(target.assetId,false);
       }finally{
         coldProbing.current.delete(target.assetId);
-        coldProbed.current.add(target.assetId);
+        if(current())coldProbed.current.add(target.assetId);
+        else finishHint(target.assetId,startedAt,true);
         probeDone();
       }
     })();
@@ -336,11 +399,11 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     }
     const u=(world.x-target.x)/target.w,v=(world.y-target.y)/target.h;
     const pu=Math.min(0.9999,Math.max(0,u)),pv=Math.min(0.9999,Math.max(0,v));
-    if(reads[target.assetId]?.state!=="ready"&&!reading.current.has(target.assetId)&&!coldProbing.current.has(target.assetId)){
-      if(!canProbe||coldProbed.current.has(target.assetId))void read(target.assetId);
+    if(!reading.current.get(target.assetId)&&!coldProbing.current.has(target.assetId)){
+      if(!canProbe||anticipated.current?.assetId===target.assetId||coldProbed.current.has(target.assetId))void read(target.assetId);
       else coldProbe(target,pu,pv);
     }
-    const readyMap=reads[target.assetId]?.map;
+    const readyMap=reading.current.peek(target.assetId)?.map;
     const word=readyMap?wordAt(readyMap,u,v):-1;
     const prev=hoverSnap.current,prevHover=hoverRef.current;
     const inDetail=point?.target===target.id&&point.assetId===target.assetId?
@@ -370,7 +433,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     /* Fast pure-memory path: wait for the picture's part grid to arrive first, then once the grid covers a genuine
        sub-part at `(u, v)`, baked lookup answers in < 0.1 ms with zero network calls. Query `/part-grid/point` only
        when the ready grid has no part or only a coarse whole mask at `(u, v)`. */
-    if(!canProbe||(readyMap?hasSubPartAt(readyMap,u,v):!coldProbed.current.has(target.assetId))){
+    if(!canProbe||(readyMap?resolvedAt(readyMap,u,v):!coldProbed.current.has(target.assetId))){
       if(asked.current)stopPoint();
       return;
     }
@@ -546,7 +609,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     let map=precise?.map??await read(target.assetId),list=precise?.list??(map?partsAt(map,h.u,h.v):[]),key=precise?.key??target.assetId;
     /* A pointer that came to rest before the part map arrived asked for no precise read: the drop asks itself, or a
        piece (a mug without its handle) was all it could offer. */
-    const point=precise&&precise.key!==target.assetId?undefined:await preciseLevels(target.assetId,h.u,h.v);
+    const point=(precise&&precise.key!==target.assetId)||(map?.photo?.native&&resolvedAt(map,h.u,h.v))?undefined:await preciseLevels(target.assetId,h.u,h.v);
     if(!list.length&&point){map=point.map;list=point.levels.map(l=>l.part);key=point.levels[0]?.key??key;}
     const dragList=hoverLevels(list);
     /* During drag-drop only parts are picked (via pre-baked memory lookup if ready); the confirmation bar offers the wider levels. */
@@ -555,7 +618,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     const current=!map||!dragList.length?-1:h.stepped?Math.min(h.level,dragList.length-1):
       same?lit.level:precise?levelOf(h,precise):await firstLevel(assetThumbUrl(workspaceId,target.assetId),map,dragList);
     if(!map||current<0)return undefined;
-    const inside=list.length===1&&insideLarger(reads[target.assetId]?.map,map.areas[list[0]],h.u,h.v);
+    const inside=list.length===1&&insideLarger(reading.current.peek(target.assetId)?.map,map.areas[list[0]],h.u,h.v);
     const own=map,levels=list.map(part=>({map:own,part,key}));
     return {target,...dropLevels(levels,current,point&&point.map!==own?point.levels:[],h.stepped||!!same),inside};
   }
@@ -677,7 +740,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
       if(waiting.length)return waiting;
       return analyzing[item.assetId]?<WorkbenchMaskOverlay key="analyzing" pending stage={{text:"Analyzing image"}}/>:null;
     }
-    const at={x:hover.u,y:hover.v},read=reads[item.assetId],now=picked;
+    const at={x:hover.u,y:hover.v},read=reading.current.peek(item.assetId),now=picked;
     const part=now?.list[now.level];
     const readyMask=hoverMask;
     const lit=now&&part!==undefined&&readyMask?<WorkbenchMaskOverlay key="lit" mask={readyMask} preview={carry.current} at={carry.current?{x:.5,y:.92}:at} label={carry.current?"Preview · Drop on this part":"Drop on this part"}/>
@@ -686,5 +749,5 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
       :<WorkbenchMaskOverlay key="analyzing" pending stage={{text:"Analyzing image"}}/>;
     return <>{waiting}{lit}</>;
   }
-  return {can,canParts,canColor,hovering:!!hover,isHovering:()=>!!hoverRef.current,waiting:pending.filter(p=>p.ghost),stop,warm,prime,prefetch,over,release,releaseColor,cancel:()=>{clearHoverRaf();hoverRef.current=null;hoverSnap.current=null;setHover(null);stopPoint();},overlayFor,dropOf};
+  return {can,canParts,canColor,hovering:!!hover,isHovering:()=>!!hoverRef.current,waiting:pending.filter(p=>p.ghost),stop,warm,prime,opening,approach,anticipate,prefetch,over,release,releaseColor,cancel:()=>{clearHoverRaf();hoverRef.current=null;hoverSnap.current=null;setHover(null);stopPoint();},overlayFor,dropOf};
 }

@@ -41,6 +41,16 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
+# ComfyUI may pass its cudaMallocAsync setting to this separate process.
+# Captured selector buffers must also be safe to free outside capture on idle.
+# Leave the parent, other allocator options and non-CUDA machines alone.
+if sys.platform == "win32":
+    for setting in ("PYTORCH_ALLOC_CONF", "PYTORCH_CUDA_ALLOC_CONF"):
+        if setting in os.environ:
+            os.environ[setting] = re.sub(
+                r"\bbackend\s*:\s*cudaMallocAsync\b", "backend:native", os.environ[setting]
+            )
+
 import numpy as np  # noqa: E402
 from PIL import Image, UnidentifiedImageError  # noqa: E402
 from aiohttp import web  # noqa: E402
@@ -134,7 +144,7 @@ def png_of_rgb(raw):
     return out.getvalue()
 
 
-def _commit_free_share():
+def _commit_free_share(physical=False):
     if sys.platform != "win32":
         return None
 
@@ -148,32 +158,40 @@ def _commit_free_share():
     status.length = ctypes.sizeof(Status)
     if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)) or not status.total_commit:
         return None
+    if physical:
+        return status.avail_phys / status.total_phys if status.total_phys else None
     return status.avail_commit / status.total_commit
 
 
 if ONNX_SUB_DIR:
-    # ONNX SAM 2.1. The optional CUDA grid session is released before the CPU embeddings.
-    from preview_encoder import PreviewEncoder
+    # ONNX SAM 2.1. Only qualified graphs can survive short idle on roomy devices.
+    from preview_encoder import IdleRecovery, PreviewEncoder
 
     KEEP = 6
     KEEP_RAM = 3
     engine = onnx_engine.OnnxPartEngine(ONNX_SUB_DIR)
     preview = PreviewEncoder(engine)
+    recovery = IdleRecovery(cli.idle is None and cli.release is None)
     state = {"used": time.time()}
-    logging.info("using zero-PyTorch ONNX SAM 2.1 backend (%s)", ONNX_SUB_DIR)
+    engine.accelerator = preview
+    logging.info("using ONNX SAM 2.1 with optional full CUDA replay (%s)", ONNX_SUB_DIR)
 
     def read_parts(data, _side, _extra):
+        start = time.perf_counter()
+        preview.wake()
         try:
             rgb = np.asarray(Image.open(io.BytesIO(data)).convert("RGB"), dtype=np.uint8)
         except (UnidentifiedImageError, OSError, ValueError) as error:
             raise UnreadablePictureError("unreadable picture") from error
         key = hashlib.sha1(data).hexdigest()
+        decoded = time.perf_counter()
         with lock:
             state["used"] = time.time()
             engine.grid_decoder.stage(engine.dec_path)
             cached_enc = encodings.get(key)
             reused = cached_enc is not None
             feats_f32 = None
+            colour = engine.image_pool.submit(onnx_engine.colour_seeds, rgb) if preview.exact else None
             if cached_enc is None:
                 if engine.loaded:
                     preview.stage(engine.enc_path)
@@ -183,13 +201,23 @@ if ONNX_SUB_DIR:
             encodings.move_to_end(key)
             while len(encodings) > KEEP:
                 encodings.popitem(last=False)
-            packed, enc, evals = engine.part_grid_rgb(rgb, enc=cached_enc, feats_f32=feats_f32, should_yield=_yield_for_point)
+            encoded = time.perf_counter()
+            packed, enc, evals = engine.part_grid_rgb(
+                rgb, enc=cached_enc, feats_f32=feats_f32, should_yield=_yield_for_point,
+                colour=colour.result() if colour is not None else None,
+            )
             encodings[key] = enc
             encodings.move_to_end(key)
             while len(encodings) > KEEP:
                 encodings.popitem(last=False)
             logging.debug("onnx part-grid key=%s evals=%d kept=%d reused=%s", key[:8], evals, len(encodings), reused)
-            return png_of_rgb(packed), key
+            out = png_of_rgb(packed)
+            state["grid_ms"] = {
+                "image": round((decoded-start)*1000),
+                "features": round((encoded-decoded)*1000),
+                "masks": round((time.perf_counter()-encoded)*1000),
+            }
+            return out, key
 
     def read_point(key, x, y):
         _enter_point_wait()
@@ -208,6 +236,7 @@ if ONNX_SUB_DIR:
             lock.release()
 
     def read_point_image(data, x, y):
+        preview.wake()
         key = hashlib.sha1(data).hexdigest()
         _enter_point_wait()
         try:
@@ -223,7 +252,8 @@ if ONNX_SUB_DIR:
                     rgb = np.asarray(Image.open(io.BytesIO(data)).convert("RGB"), dtype=np.uint8)
                 except (UnidentifiedImageError, OSError, ValueError) as error:
                     raise UnreadablePictureError("unreadable picture") from error
-                preview.yield_to_pointer(data)
+                if not preview.exact:
+                    preview.yield_to_pointer(data)
                 enc, feats_f32 = engine.encode_with_f32(rgb)
                 encodings[key] = enc
             encodings.move_to_end(key)
@@ -234,6 +264,7 @@ if ONNX_SUB_DIR:
             lock.release()
 
     def read_box_image(data, box):
+        preview.wake()
         key = hashlib.sha1(data).hexdigest()
         _enter_point_wait()
         try:
@@ -259,11 +290,10 @@ if ONNX_SUB_DIR:
             lock.release()
 
     def warm():
+        preview.wake()
         with lock:
             state["used"] = time.time()
-            engine.grid_decoder.stage(engine.dec_path)
-            engine.ensure_loaded()
-            preview.stage(engine.enc_path)
+            preview.stage_selector()
             return True
 
     def preload_once():
@@ -282,10 +312,24 @@ if ONNX_SUB_DIR:
         while True:
             time.sleep(10)
             try:
-                unused = time.time() - state["used"]
+                used = state["used"]
+                unused = time.time() - used
                 commit = _commit_free_share()
                 tight_commit = commit is not None and commit < 0.10
-                if not engine.loaded and not encodings:
+                # Recheck demand after the GPU probe, which runs outside
+                # the request lock. Never reload an expired model.
+                if recovery.pending is not None and recovery.ready(
+                    used, RELEASE_S-unused, _commit_free_share(physical=True), commit
+                ):
+                    with lock:
+                        if (state["used"] == used and time.time()-used < RELEASE_S-30
+                                and not preview.failed and not engine.grid_decoder.failed
+                                and (_commit_free_share() or 0) >= 0.15
+                                and (_commit_free_share(physical=True) or 0) >= 0.35):
+                            logging.info("Selector pressure cleared. Restaging without an image.")
+                            preview.stage_selector()
+                            continue
+                if engine._dec_sess is None and not encodings:
                     continue
                 if unused < IDLE_S and not tight_commit:
                     continue
@@ -293,7 +337,19 @@ if ONNX_SUB_DIR:
                     unused = time.time() - state["used"]
                     commit = _commit_free_share()
                     tight_commit = commit is not None and commit < 0.10
-                    if unused >= IDLE_S or tight_commit:
+                    # An explicit --idle always means evict. The normal
+                    # release deadline and pressure rules also take priority.
+                    if unused < IDLE_S and not tight_commit:
+                        continue
+                    if (recovery.attempted == state["used"] and unused < RELEASE_S
+                            and not tight_commit and (preview.loading or engine.grid_decoder.loading)):
+                        # Both existing staging tickets expire after 30 seconds.
+                        continue
+                    parked = (cli.idle is None and unused < RELEASE_S and not tight_commit
+                              and preview.park(_commit_free_share(physical=True), commit, idle_seconds=unused))
+                    if not parked:
+                        if unused < RELEASE_S:
+                            recovery.evicted(state["used"], preview.exact)
                         preview.release()
                         engine.release_transient()
                     if unused >= RELEASE_S or tight_commit:
@@ -310,12 +366,21 @@ if ONNX_SUB_DIR:
     async def health(_request):
         return web.json_response({
             "ok": True,
-            "loaded": engine.loaded,
+            "loaded": engine.ready,
+            "cpu_encoder": engine._enc_sess is not None,
             "kept": len(encodings),
             "on_gpu": engine.grid_decoder.session is not None,
             "gpu_mb": None if engine.grid_decoder.session is not None else 0,
             "backend": "onnx-sam2.1",
             "preview_ready": preview.ready,
+            "exact_ready": preview.exact,
+            "exact_mode": ("graph" if getattr(preview.session, "capture", None) is not None
+                           else "direct" if preview.exact else None),
+            "recovery_pending": recovery.pending is not None,
+            "exact_runs": getattr(preview.session, "runs", 0),
+            "grid_ms": state.get("grid_ms"),
+            "encoder_reserved_mb": getattr(preview.session, "reserved_mb", 0),
+            "prompt_replay": getattr(type(engine.grid_decoder.session), "fixed_prompts", False),
             "preview_runs": preview.runs,
             "cuda_prompts": engine.grid_decoder.completed,
             "encoder_runs": engine.encoder_runs,

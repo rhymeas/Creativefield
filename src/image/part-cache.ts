@@ -144,7 +144,7 @@ export function assetIdFromUrl(src: string | undefined): string | undefined {
 
 /** All overlapping region indices at pixel `(x, y)` ordered from smallest area (detail) to largest area (whole object). */
 export function hitObjectStack(
-  regions: ReadonlyArray<{ alpha: Uint8ClampedArray; area: number }>,
+  regions: ReadonlyArray<{ alpha: Uint8ClampedArray; area: number; coverageAt?: (index: number) => number }>,
   x: number,
   y: number,
   width: number,
@@ -153,10 +153,11 @@ export function hitObjectStack(
   const px = Math.floor(x);
   const py = Math.floor(y);
   if (px < 0 || py < 0 || px >= width || py >= height) return [];
-  const off = (py * width + px) * 4 + 3;
+  const pixel = py * width + px;
   const hits: Array<{ index: number; area: number }> = [];
   for (let i = 0; i < regions.length; i++) {
-    if (regions[i].alpha[off] > 127) {
+    const region = regions[i];
+    if ((region.coverageAt ? region.coverageAt(pixel) : region.alpha[pixel * 4 + 3]) > 127) {
       hits.push({ index: i, area: regions[i].area });
     }
   }

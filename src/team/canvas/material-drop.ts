@@ -24,7 +24,7 @@ import {preloadSplit,workSplitMap} from "../../image/part-work";
 import {readPointMap} from "../../image/part-read";
 import {readPhoto} from "../../image/part-photo-read";
 import {maskBounds} from "../../image/seamless-composite";
-import {keepPictureEncoded} from "../../image/editor/part-select";
+import {directGrid,keepPictureEncoded,warmSelector} from "../../image/editor/part-select";
 import {waitForCanvasIdle} from "../../ds";
 import {pictureSrc} from "./viewport";
 /** The picture at 1024, where the value layer finds thin lines (seams) for a 512 part map (part-lines.ts). */
@@ -149,12 +149,9 @@ const bitmapOf=async(context:DropContext,assetId:string)=>createImageBitmap(awai
 
 /** Stage the part grid's model on its worker ahead of a read (a carry started, an edit finished); at most every 20 s,
  *  nothing waits on it, and the worker skips it while a render runs. */
-let warmedAt=0;
 export function warmParts(context:DropContext){
   const route=dropRoute("parts",context.ready,context.workers);
-  if(!route||Date.now()-warmedAt<20_000)return;
-  warmedAt=Date.now();
-  void fetch(`/api/v1${workspacePath(context.workspaceId,"part-grid/warm")}`,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({workerId:route.workerId})}).catch(()=>undefined);
+  if(route)warmSelector(context.workspaceId,route.workerId);
 }
 /** The picture the pointer will most likely reach first, read by the worker ahead of it (part-select.ts). */
 export function keepEncoded(context:DropContext,assetId:string){
@@ -164,8 +161,9 @@ export function keepEncoded(context:DropContext,assetId:string){
 /** Every part of a picture: one run of the part grid (keyed per picture, so reading it again reuses that run). */
 export async function readParts(
   context:DropContext,assetId:string,
-  deps:{fetcher?:typeof fetch;wait?:(ms:number)=>Promise<void>;retryDelayMs?:number;primePoint?:boolean}={},
+  deps:{fetcher?:typeof fetch;wait?:(ms:number)=>Promise<void>;retryDelayMs?:number;primePoint?:boolean;directOnly?:boolean;hidden?:()=>boolean}={},
 ):Promise<PartMap|undefined>{
+  if(deps.hidden?.())return;
   const route=dropRoute("parts",context.ready,context.workers);
   const fetcher=deps.fetcher??fetch,wait=deps.wait??(ms=>new Promise(resolve=>setTimeout(resolve,ms))),retryDelayMs=deps.retryDelayMs??800;
   const url=assetUrl(context.workspaceId,assetId);
@@ -173,6 +171,7 @@ export async function readParts(
   const photo=await readPhoto(url);
   if(photo)return photo;
   const cached=await cache;
+  if(deps.hidden?.())return;
   const guideUrl=pictureSrc(url,512);
   if(!cached&&!route)return;
   const guide=guideFromUrl(guideUrl,512);
@@ -185,35 +184,42 @@ export async function readParts(
     const resolvedGuide=cached.size===512?await guide:await guideFromUrl(guideUrl,cached.size);
     const detail=await detailReady;
     await waitForCanvasIdle();
+    if(deps.hidden?.())return;
     return workSplitMap({...cached,guide:resolvedGuide,guideKey:guideKeyOf(guideUrl,guideSize)},detail);
   }
   if(!route)return;
-  /* Fast way: the worker's direct route through the server (about 0.8 s warm). Retry once on transient 409/503 before
-     falling back to the queued part grid workflow, which is much slower on the first load. */
-  const askDirect=()=>fetcher(`/api/v1${workspacePath(context.workspaceId,"part-grid")}`,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({projectId:context.projectId,assetId,workerId:route.workerId})}).catch(()=>undefined);
+  const askDirect=()=>directGrid({workspaceId:context.workspaceId,projectId:context.projectId,workerId:route.workerId},assetId,fetcher);
   let pending=true;
   void Promise.all([guide,detailReady]).then(([pixels,detail])=>{
-    if(pending)preloadSplit(pixels,512,detail);
+    if(pending&&!deps.hidden?.())preloadSplit(pixels,512,detail);
   });
   let direct=await askDirect();
   pending=false;
-  if(direct&&(direct.status===409||direct.status===503)){await wait(retryDelayMs);direct=await askDirect();}
-  let blob=direct?.ok?await direct.blob():undefined;
-  if(!blob){
+  // A swatch hover is speculative. Never post a workflow or wait for a busy worker.
+  if(!direct.map&&(deps.directOnly||deps.hidden?.()))return;
+  if(direct.status===409||direct.status===503){
+    await wait(retryDelayMs);
+    if(deps.hidden?.())return;
+    direct=await askDirect();
+  }
+  let map=direct.map;
+  if(!map){
+    if(deps.hidden?.()||direct.status>=200&&direct.status<300)return;
     const posted=await postRun(context.call,context.workspaceId,runBody(context,route,`part-grid:${assetId}:${route.model.version}`,{source_image:assetId}));
     const run=await awaitRun(context.call,context.workspaceId,posted,500);
     const packed=run.state==="succeeded"?run.output_ids?.[0]:undefined;
     if(!packed)return undefined;
-    blob=await (await fetch(assetUrl(context.workspaceId,packed),{credentials:"same-origin"})).blob();
+    map=await workMapFromBlob(await (await fetch(assetUrl(context.workspaceId,packed),{credentials:"same-origin"})).blob());
   }
-  const map=await workMapFromBlob(blob);
   void savePartMap(assetId,map);
-  map.guide=map.size===512?await guide:await guideFromUrl(guideUrl,map.size);
-  map.guideKey=guideKeyOf(guideUrl,map.size);
+  // A double click opens FotoField with a different, full-resolution guide.
+  // Keep the shared raw map but leave the worker free for the visible editor.
+  if(deps.hidden?.())return;
+  const guided={...map,guide:map.size===512?await guide:await guideFromUrl(guideUrl,map.size),guideKey:guideKeyOf(guideUrl,map.size)};
   const detail=await detailReady;
   await waitForCanvasIdle();
-  return workSplitMap(map,detail);
+  if(deps.hidden?.())return;
+  return workSplitMap(guided,detail);
 }
 /** The parts at one point, precisely (the pointer rests): SAM's levels there (detail, part, whole), 1024 x 1024,
  *  smallest first; undefined when the worker cannot answer now (busy), then the part map's parts stay. */
@@ -265,13 +271,18 @@ export function bakeParts(workspaceId:string,assetId:string,map:PartMap):Promise
   if(had?.identity===mapIdentity(map)){bakedMaps.delete(assetId);bakedMaps.set(assetId,had);return had.made;}
   const entry:{identity:string;value?:BakedPartMap;made:Promise<BakedPartMap|undefined>}={identity:mapIdentity(map),made:Promise.resolve(undefined)};
   const forget=()=>{if(bakedMaps.get(assetId)===entry)bakedMaps.delete(assetId);};
+  bakedMaps.delete(assetId);
+  bakedMaps.set(assetId,entry);
   entry.made=(async()=>{
     if(map.photo?.native){
       // Every measured hit is a branch + Whole or Whole alone, with no
       // ambiguous levels to rank. Warm the shared URL cache before hovering.
       const baked:BakedPartMap={bestByWord:new Map(),masks:new Array(map.count)};
       entry.value=baked;
-      for(let k=map.count-1;k>=0;k--)await partMaskReady(assetId,map,k);
+      for(let k=map.count-1;k>=0;k--){
+        if(bakedMaps.get(assetId)!==entry)break;
+        await partMaskReady(assetId,map,k);
+      }
       return baked;
     }
     const grid=levelGrid(map.size),thumb=assetThumbUrl(workspaceId,assetId);
@@ -283,7 +294,6 @@ export function bakeParts(workspaceId:string,assetId:string,map:PartMap):Promise
     entry.value=baked;
     return baked;
   })();
-  bakedMaps.set(assetId,entry);
   void entry.made.catch(forget);
   while(bakedMaps.size>24){
     const [old]=bakedMaps.entries().next().value!;
@@ -300,7 +310,7 @@ export function partMaskReady(key:string,map:PartMap,part:number):Promise<string
     return url;
   })};
   hoverMasks.set(id,entry);
-  void entry.made.catch(()=>hoverMasks.delete(id));
+  void entry.made.catch(()=>{if(hoverMasks.get(id)===entry)hoverMasks.delete(id);});
   /* Single ownership in `hoverMasks`: the oldest go, and their blob URLs with them. */
   while(hoverMasks.size>96){const [old,gone]=hoverMasks.entries().next().value!;hoverMasks.delete(old);void gone.made.then(url=>URL.revokeObjectURL(url),()=>{});}
   return entry.made;
@@ -374,7 +384,7 @@ const once=(key:string,make:()=>Promise<string>)=>{
   const existing=uploads.get(key);
   if(existing){uploads.delete(key);uploads.set(key,existing);return existing;}
   const made=make();
-  made.catch(()=>uploads.delete(key));
+  made.catch(()=>{if(uploads.get(key)===made)uploads.delete(key);});
   uploads.set(key,made);
   while(uploads.size>MAX_SESSION_UPLOADS)uploads.delete(uploads.keys().next().value!);
   return made;

@@ -7,6 +7,7 @@ Transform (EDT) center (pole of inaccessibility), adds sharp CIELAB detail peaks
 greedy set-cover skipping already-covered regions (~20-42 decoder passes instead of 320).
 """
 import gc
+from concurrent.futures import Future, ThreadPoolExecutor
 import logging
 import subprocess
 import threading
@@ -97,14 +98,18 @@ def _smooth_and_tidy(masks_bin: np.ndarray, island: float = 0.05, lab: np.ndarra
         if n > 2:
             cc_areas = stats[1:, cv2.CC_STAT_AREA]
             keep = np.nonzero(cc_areas >= max(4, island * cc_areas.sum()))[0] + 1
-            m = np.isin(labels, keep).astype(np.uint8)
+            membership = np.zeros(n, dtype=np.uint8)
+            membership[keep] = 1
+            m = membership[labels]
         n, labels, stats, _ = cv2.connectedComponentsWithStats(1 - m, connectivity=4)
         if n > 1:
             hole_areas = stats[1:, cv2.CC_STAT_AREA]
             limit = max(min_hole, int(0.02 * m.sum()))
             fill = holes.holes_to_fill(m, labels, hole_areas, limit, min_hole, lab_hw)
             if fill.size:
-                m = np.maximum(m, np.isin(labels, fill).astype(np.uint8))
+                membership = np.zeros(n, dtype=np.uint8)
+                membership[fill] = 1
+                m = np.maximum(m, membership[labels])
         area = int(m.sum())
         if area > 0:
             out.append(m)
@@ -172,7 +177,66 @@ def _edt_peaks_from_binary(mask_u8: np.ndarray, min_dist: float = 1.5, ksize: in
     return [(int(xs[i]), int(ys[i]), float(vals[i])) for i in order]
 
 
-def discover_semantic_seeds(feat_64: np.ndarray, rgb_uint8: np.ndarray, *, anchor_preview=False) -> tuple[list[tuple[float, float, float, bool]], np.ndarray]:
+def colour_seeds(rgb_uint8):
+    """Image-only detail poles can be computed while the GPU sees the picture."""
+    raw_seeds = []
+    # 3. High-contrast CIELAB detail peaks on 128x128: rescues tiny pockets, trims, straps, buttons & stems.
+    small = cv2.resize(rgb_uint8, (128, 128), interpolation=cv2.INTER_AREA)
+    lab = cv2.cvtColor(small, cv2.COLOR_RGB2LAB).astype(np.float32)
+    gx_l = cv2.Sobel(lab[..., 0], cv2.CV_32F, 1, 0, ksize=3) * 0.25
+    gy_l = cv2.Sobel(lab[..., 0], cv2.CV_32F, 0, 1, ksize=3) * 0.25
+    gx_a = cv2.Sobel(lab[..., 1], cv2.CV_32F, 1, 0, ksize=3) * 0.25
+    gy_a = cv2.Sobel(lab[..., 1], cv2.CV_32F, 0, 1, ksize=3) * 0.25
+    gx_b = cv2.Sobel(lab[..., 2], cv2.CV_32F, 1, 0, ksize=3) * 0.25
+    gy_b = cv2.Sobel(lab[..., 2], cv2.CV_32F, 0, 1, ksize=3) * 0.25
+    lab_grad = np.sqrt(gx_l * gx_l + gy_l * gy_l + 0.5 * (gx_a * gx_a + gy_a * gy_a + gx_b * gx_b + gy_b * gy_b))
+    detail_mask = cv2.dilate((lab_grad > 10.0).astype(np.uint8), np.ones((5, 5), dtype=np.uint8)) > 0
+
+    smooth_lab = cv2.blur(lab, (3, 3))
+    q_id = (
+        (smooth_lab[..., 0].astype(np.int32) // 24) * 256
+        + (smooth_lab[..., 1].astype(np.int32) // 16) * 16
+        + (smooth_lab[..., 2].astype(np.int32) // 16)
+    )
+    vals, counts = np.unique(q_id, return_counts=True)
+    # Focus on medium/small distinct color regions rather than huge uniform backdrops
+    order = np.argsort(-counts)
+    picked_buckets = 0
+    for idx in order:
+        if counts[idx] < 14 or counts[idx] > 4200:
+            continue
+        bucket = (q_id == vals[idx]).astype(np.uint8)
+        n_cc, cc_labels, cc_stats, _ = cv2.connectedComponentsWithStats(bucket, connectivity=8)
+        for cc in range(1, n_cc):
+            area = int(cc_stats[cc, cv2.CC_STAT_AREA])
+            if area < 12 or area > 3500:
+                continue
+            bx, by, bw, bh = (int(cc_stats[cc, i]) for i in range(4))
+            sub = np.zeros((bh + 2, bw + 2), dtype=np.uint8)
+            sub[1:-1, 1:-1] = (cc_labels[by:by + bh, bx:bx + bw] == cc).astype(np.uint8)
+            sub_dt = cv2.distanceTransform(sub, cv2.DIST_L2, 5)
+            dmax = float(sub_dt.max())
+            if dmax < 1.5:
+                continue
+            iy, ix = np.unravel_index(np.argmax(sub_dt), sub_dt.shape)
+            ux = (bx + int(ix) - 1 + 0.5) / 128.0
+            vy = (by + int(iy) - 1 + 0.5) / 128.0
+            # Only tag genuine small/high-contrast components as detail seeds; smooth gradient bands stay regular seeds.
+            py_clamped = min(127, max(0, by + int(iy) - 1))
+            px_clamped = min(127, max(0, bx + int(ix) - 1))
+            has_contrast = bool(detail_mask[by:by + bh, bx:bx + bw].any())
+            if not has_contrast and area > 200:
+                continue
+            is_sharp_detail = has_contrast and (area < 280 or bool(detail_mask[py_clamped, px_clamped]))
+            raw_seeds.append((ux, vy, 1.0 + min(0.8, dmax / 10.0), is_sharp_detail))
+        picked_buckets += 1
+        if picked_buckets >= 28:
+            break
+
+    return raw_seeds, detail_mask
+
+
+def discover_semantic_seeds(feat_64: np.ndarray, rgb_uint8: np.ndarray, *, anchor_preview=False, colour=None) -> tuple[list[tuple[float, float, float, bool]], np.ndarray]:
     """Compute candidate `(u, v, priority, is_detail)` seeds and a 128x128 `detail_mask` from SAM 2.1's `64x64`
     semantic embedding map and perceptual CIELAB contrast. Returns deduplicated seeds ordered by priority."""
     _, c, h, w = feat_64.shape
@@ -229,59 +293,11 @@ def discover_semantic_seeds(feat_64: np.ndarray, rgb_uint8: np.ndarray, *, ancho
             vy = (by + int(iy) - 1 + 0.5) / h
             raw_seeds.append((ux, vy, 1.5 + min(1.0, float(sub_dt[iy, ix]) / 6.0), area < 480))
 
-    # 3. High-contrast CIELAB detail peaks on 128x128: rescues tiny pockets, trims, straps, buttons & stems.
-    small = cv2.resize(rgb_uint8, (128, 128), interpolation=cv2.INTER_AREA)
-    lab = cv2.cvtColor(small, cv2.COLOR_RGB2LAB).astype(np.float32)
-    gx_l = cv2.Sobel(lab[..., 0], cv2.CV_32F, 1, 0, ksize=3) * 0.25
-    gy_l = cv2.Sobel(lab[..., 0], cv2.CV_32F, 0, 1, ksize=3) * 0.25
-    gx_a = cv2.Sobel(lab[..., 1], cv2.CV_32F, 1, 0, ksize=3) * 0.25
-    gy_a = cv2.Sobel(lab[..., 1], cv2.CV_32F, 0, 1, ksize=3) * 0.25
-    gx_b = cv2.Sobel(lab[..., 2], cv2.CV_32F, 1, 0, ksize=3) * 0.25
-    gy_b = cv2.Sobel(lab[..., 2], cv2.CV_32F, 0, 1, ksize=3) * 0.25
-    lab_grad = np.sqrt(gx_l * gx_l + gy_l * gy_l + 0.5 * (gx_a * gx_a + gy_a * gy_a + gx_b * gx_b + gy_b * gy_b))
-    detail_mask = cv2.dilate((lab_grad > 10.0).astype(np.uint8), np.ones((5, 5), dtype=np.uint8)) > 0
-
-    smooth_lab = cv2.blur(lab, (3, 3))
-    q_id = (
-        (smooth_lab[..., 0].astype(np.int32) // 24) * 256
-        + (smooth_lab[..., 1].astype(np.int32) // 16) * 16
-        + (smooth_lab[..., 2].astype(np.int32) // 16)
-    )
-    vals, counts = np.unique(q_id, return_counts=True)
-    # Focus on medium/small distinct color regions rather than huge uniform backdrops
-    order = np.argsort(-counts)
+    # Preserve the original order for equal priorities, regardless of which
+    # side finishes first.
+    poles, detail_mask = colour if colour is not None else colour_seeds(rgb_uint8)
     colour_start = len(raw_seeds)
-    picked_buckets = 0
-    for idx in order:
-        if counts[idx] < 14 or counts[idx] > 4200:
-            continue
-        bucket = (q_id == vals[idx]).astype(np.uint8)
-        n_cc, cc_labels, cc_stats, _ = cv2.connectedComponentsWithStats(bucket, connectivity=8)
-        for cc in range(1, n_cc):
-            area = int(cc_stats[cc, cv2.CC_STAT_AREA])
-            if area < 12 or area > 3500:
-                continue
-            bx, by, bw, bh = (int(cc_stats[cc, i]) for i in range(4))
-            sub = np.zeros((bh + 2, bw + 2), dtype=np.uint8)
-            sub[1:-1, 1:-1] = (cc_labels[by:by + bh, bx:bx + bw] == cc).astype(np.uint8)
-            sub_dt = cv2.distanceTransform(sub, cv2.DIST_L2, 5)
-            dmax = float(sub_dt.max())
-            if dmax < 1.5:
-                continue
-            iy, ix = np.unravel_index(np.argmax(sub_dt), sub_dt.shape)
-            ux = (bx + int(ix) - 1 + 0.5) / 128.0
-            vy = (by + int(iy) - 1 + 0.5) / 128.0
-            # Only tag genuine small/high-contrast components as detail seeds; smooth gradient bands stay regular seeds.
-            py_clamped = min(127, max(0, by + int(iy) - 1))
-            px_clamped = min(127, max(0, bx + int(ix) - 1))
-            has_contrast = bool(detail_mask[by:by + bh, bx:bx + bw].any())
-            if not has_contrast and area > 200:
-                continue
-            is_sharp_detail = has_contrast and (area < 280 or bool(detail_mask[py_clamped, px_clamped]))
-            raw_seeds.append((ux, vy, 1.0 + min(0.8, dmax / 10.0), is_sharp_detail))
-        picked_buckets += 1
-        if picked_buckets >= 28:
-            break
+    raw_seeds.extend(poles)
 
     if anchor_preview:
         # Keep several image-derived poles ahead of noisy embedding peaks. Do
@@ -326,7 +342,7 @@ def interior_anchors(colour_seeds):
     return anchors
 
 
-def _cuda_headroom(min_free=2048):
+def _cuda_headroom(min_free=2048, max_busy=70):
     """Admit optional decoding only on an idle NVIDIA card with room to spare."""
     if os.environ.get("CUDA_VISIBLE_DEVICES", "0") not in ("0", "0,1"):
         return False
@@ -337,7 +353,7 @@ def _cuda_headroom(min_free=2048):
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         free, busy = map(int, result.stdout.strip().split(","))
-        return free >= min_free and busy < 70
+        return free >= min_free and busy < max_busy
     except (OSError, ValueError, subprocess.SubprocessError):
         return False
 
@@ -362,6 +378,12 @@ class GridDecoder:
         return _cuda_headroom()
 
     def create_session(self, path, options, providers):
+        try:
+            from grid_replay import PromptReplay, capture_lock
+            with capture_lock:
+                return PromptReplay(path, options, providers)
+        except Exception as exc:
+            logging.info("Using dynamic CUDA prompts: %s", exc)
         return ort.InferenceSession(path, sess_options=options, providers=providers)
 
     def stage(self, path):
@@ -375,7 +397,7 @@ class GridDecoder:
             if time.monotonic() < self._next_probe:
                 return
             self._next_probe = time.monotonic() + 10
-            ticket = self.loading = object()
+            ticket = self.loading = Future()
 
         def finish(session=None, error=None):
             with self._lock:
@@ -386,6 +408,7 @@ class GridDecoder:
                 if error is not None:
                     self.failed = True
                     logging.warning("Optional CUDA session unavailable: %s", error)
+                ticket.set_result(None)
 
         # Native session creation is not interruptible. Abandon late results
         # and prevent repeated attempts. Requests never wait on this thread.
@@ -396,8 +419,8 @@ class GridDecoder:
             try:
                 if not self.can_stage():
                     return
-                if hasattr(ort, "preload_dlls"):
-                    ort.preload_dlls()
+                from grid_replay import preload_runtime
+                preload_runtime(ort)
                 options = ort.SessionOptions()
                 options.intra_op_num_threads = 1
                 providers = [("CUDAExecutionProvider", {
@@ -419,6 +442,12 @@ class GridDecoder:
 
     def release(self, failed=False):
         with self._lock:
+            # A successfully staged session is no longer a failed headroom
+            # probe. Allow an immediate warm after an early pressure eviction.
+            if self.session is not None and not failed:
+                self._next_probe = 0.0
+            if self.loading is not None:
+                self.loading.set_result(None)
             self.loading = None
             self.session = None
             self.failed |= failed
@@ -430,6 +459,10 @@ class GridDecoder:
         if session is None:
             return None
         try:
+            if getattr(type(session), "fixed_prompts", False):
+                result = session.run(feed, outputs, resident)
+                self.completed += 1
+                return result
             binding = session.io_binding()
             for name, value in feed.items():
                 if name in ("input_points", "input_labels", "input_boxes"):
@@ -451,11 +484,20 @@ class GridDecoder:
             return None
 
 
+def encoder_options():
+    # Reuse attention slabs within a run, then release the CPU arena (>1 GiB).
+    options = ort.RunOptions()
+    options.add_run_config_entry("memory.enable_memory_arena_shrinkage", "cpu:0")
+    return options
+
+
 class OnnxPartEngine:
     """Lazy-loaded ONNX Runtime inference engine for SAM 2.1 Hiera Small / Tiny."""
 
     def __init__(self, model_sub_dir: str):
         self.grid_decoder = GridDecoder()
+        self.accelerator = None
+        self.image_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="part-image")
         self._last_rgb = None
         self._last_features = None
         self.encoder_runs = 0
@@ -483,33 +525,33 @@ class OnnxPartEngine:
     def loaded(self) -> bool:
         return self._enc_sess is not None and self._dec_sess is not None
 
-    def ensure_loaded(self) -> None:
+    @property
+    def ready(self) -> bool:
+        return self.loaded or (self._dec_sess is not None and self.accelerator is not None
+                               and self.accelerator.exact)
+
+    @staticmethod
+    def _cpu_session(path):
+        options = ort.SessionOptions()
+        options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        options.intra_op_num_threads = min(8, os.cpu_count() or 4)
+        options.inter_op_num_threads = 1
+        options.enable_mem_pattern = True
+        options.enable_cpu_mem_arena = True
+        return ort.InferenceSession(path, sess_options=options, providers=["CPUExecutionProvider"])
+
+    def ensure_loaded(self, *, decoder_only=False) -> None:
         if self.loaded:
             return
-        threads = min(8, os.cpu_count() or 4)
-        # Reuse the encoder's temporary attention slabs within one run.
-        # Shrink at the end: leaving the arena resident can retain over 1 GB.
-        self._enc_run = ort.RunOptions()
-        self._enc_run.add_run_config_entry("memory.enable_memory_arena_shrinkage", "cpu:0")
-        enc_so = ort.SessionOptions()
-        enc_so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-        enc_so.intra_op_num_threads = threads
-        enc_so.inter_op_num_threads = 1
-        enc_so.enable_mem_pattern = True
-        enc_so.enable_cpu_mem_arena = True
-        # Decoder: keep tiny arena enabled for ~40-60 ms instant hover responsiveness (~35 MB total).
-        dec_so = ort.SessionOptions()
-        dec_so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-        dec_so.intra_op_num_threads = threads
-        dec_so.inter_op_num_threads = 1
-        dec_so.enable_mem_pattern = True
-        dec_so.enable_cpu_mem_arena = True
-        self._enc_sess = ort.InferenceSession(self.enc_path, sess_options=enc_so, providers=["CPUExecutionProvider"])
-        self._dec_sess = ort.InferenceSession(self.dec_path, sess_options=dec_so, providers=["CPUExecutionProvider"])
-        self._enc_in = self._enc_sess.get_inputs()[0].name
-        self._enc_outs = [o.name for o in self._enc_sess.get_outputs()]
-        self._dec_in_names = {i.name for i in self._dec_sess.get_inputs()}
-        self._dec_out_names = [o.name for o in self._dec_sess.get_outputs()]
+        if not decoder_only and self._enc_sess is None:
+            self._enc_run = encoder_options()
+            self._enc_sess = self._cpu_session(self.enc_path)
+            self._enc_in = self._enc_sess.get_inputs()[0].name
+            self._enc_outs = [o.name for o in self._enc_sess.get_outputs()]
+        if self._dec_sess is None:
+            self._dec_sess = self._cpu_session(self.dec_path)
+            self._dec_in_names = {i.name for i in self._dec_sess.get_inputs()}
+            self._dec_out_names = [o.name for o in self._dec_sess.get_outputs()]
 
     def release_transient(self) -> None:
         self.grid_decoder.release()
@@ -524,8 +566,12 @@ class OnnxPartEngine:
 
     def encode_with_f32(self, rgb_uint8: np.ndarray) -> tuple[dict, dict[str, np.ndarray]]:
         """Encode one RGB uint8 image once and return `(fp16_cache_entry, float32_features)`."""
-        self.ensure_loaded()
+        accelerator = getattr(self, "accelerator", None)
+        fast = accelerator is not None and accelerator.exact
+        if not fast:
+            self.ensure_loaded()
         img = cv2.resize(rgb_uint8, (SIZE, SIZE), interpolation=cv2.INTER_LINEAR)
+        lab = self.image_pool.submit(holes.lab_of, rgb_uint8) if fast else None
         # File metadata, codecs and canvas export can change the file key
         # without changing any encoder input. Compare all bytes after resize,
         # never a thumbnail hash. The original still supplies its own Lab data.
@@ -533,12 +579,20 @@ class OnnxPartEngine:
             self.encoder_reuses += 1
             feats_f32 = self._last_features
         else:
-            feats_f32 = self._run_encoder(img)
+            feats_f32 = accelerator.image_features(img) if accelerator is not None else None
+            if feats_f32 is None:
+                self.ensure_loaded()
+                feats_f32 = self._run_encoder(img)
             self.encoder_runs += 1
             self._last_rgb = img
             self._last_features = feats_f32
-        feats_fp16 = {name: np.ascontiguousarray(val.astype(np.float16)) for name, val in feats_f32.items()}
-        return {"feats_fp16": feats_fp16, "out_names": self._enc_outs, "lab": holes.lab_of(rgb_uint8)}, feats_f32
+        if fast:
+            halves = {name: self.image_pool.submit(val.astype, np.float16) for name, val in feats_f32.items()}
+            feats_fp16 = {name: np.ascontiguousarray(job.result()) for name, job in halves.items()}
+        else:
+            feats_fp16 = {name: np.ascontiguousarray(val.astype(np.float16)) for name, val in feats_f32.items()}
+        return {"feats_fp16": feats_fp16, "out_names": self._enc_outs,
+                "lab": lab.result() if lab else holes.lab_of(rgb_uint8)}, feats_f32
 
     def _run_encoder(self, img: np.ndarray) -> dict[str, np.ndarray]:
         return self.encode_session(img, self._enc_sess, self._enc_run)
@@ -600,7 +654,8 @@ class OnnxPartEngine:
                       feats_f32: dict[str, np.ndarray] | None = None) -> np.ndarray:
         """The one object a rough box around it means (user 2026-12-11: the pole in front of the tram): the mask that best
         answers the box (box_mask_order), cleaned like a point's, packed as a one-part map at `size` x `size`."""
-        self.ensure_loaded()
+        if self._dec_sess is None:
+            self.ensure_loaded()
         if "input_boxes" not in self._dec_in_names:
             return np.zeros((size, size, 3), dtype=np.uint8)
         if feats_f32 is None:
@@ -618,7 +673,7 @@ class OnnxPartEngine:
     def part_grid_rgb(self, rgb_uint8: np.ndarray, max_evals: int = 24, pred_iou_thresh: float = 0.62,
                       stability_thresh: float = 0.78, enc: dict | None = None,
                       feats_f32: dict[str, np.ndarray] | None = None,
-                      should_yield=None, *, anchor_preview=False) -> tuple[np.ndarray, dict, int]:
+                      should_yield=None, *, anchor_preview=False, colour=None) -> tuple[np.ndarray, dict, int]:
         """Encode (unless `enc` is already cached) + semantic-seeded adaptive set-cover decode -> `(packed_512x512x3_uint8, enc, eval_count)`."""
         self.grid_decoder.stage(self.dec_path)
         if enc is None:
@@ -627,7 +682,7 @@ class OnnxPartEngine:
             feats_f32 = self._feats_f32(enc)
         # Lowest-resolution 64x64 semantic embedding (typically image_embeddings.2)
         feat_64 = next((v for v in feats_f32.values() if v.ndim == 4 and v.shape[-1] <= 72), feats_f32[enc["out_names"][-1]])
-        seeds, detail_mask = discover_semantic_seeds(feat_64, rgb_uint8, anchor_preview=anchor_preview)
+        seeds, detail_mask = discover_semantic_seeds(feat_64, rgb_uint8, anchor_preview=anchor_preview, colour=colour)
 
         part_covered = np.zeros((128, 128), dtype=bool)
         fine_covered = np.zeros((128, 128), dtype=bool)
@@ -707,7 +762,15 @@ class OnnxPartEngine:
             cv2.resize(logits_stack[i], (OUT, OUT), interpolation=cv2.INTER_LINEAR) > 0.0
             for i in chosen
         ], axis=0)
-        cleaned, areas = _smooth_and_tidy(picked_512, lab=enc.get("lab") if enc.get("lab") is not None else holes.lab_of(rgb_uint8))
+        lab = enc.get("lab") if enc.get("lab") is not None else holes.lab_of(rgb_uint8)
+        if len(picked_512) > 1 and resident is not None and hasattr(self, "image_pool"):
+            # Independent masks, identical Lab samples and stable input order for ties.
+            guide = holes.at_size(lab, OUT, OUT)
+            chunks = np.array_split(picked_512, min(4, len(picked_512)))
+            parts = self.image_pool.map(lambda batch: _smooth_and_tidy(batch, lab=guide), chunks)
+            cleaned, areas = (np.concatenate(group, axis=0) for group in zip(*parts))
+        else:
+            cleaned, areas = _smooth_and_tidy(picked_512, lab=lab)
         if cleaned.shape[0] == 0:
             return np.zeros((OUT, OUT, 3), dtype=np.uint8), enc, evals
         cleaned = cleaned[np.argsort(areas)]
@@ -716,7 +779,8 @@ class OnnxPartEngine:
     def point_parts_rgb(self, enc: dict, u: float, v: float, size: int = 1024,
                         feats_f32: dict[str, np.ndarray] | None = None, *, resident=None) -> np.ndarray:
         """Decode one precise single-point stack (detail, part, whole) at `size` x `size` in ~40 ms."""
-        self.ensure_loaded()
+        if self._dec_sess is None:
+            self.ensure_loaded()
         if feats_f32 is None:
             feats_f32 = self._feats_f32(enc)
         masks_256, ious, obj_logit = self._decode_one(feats_f32, u, v, resident)

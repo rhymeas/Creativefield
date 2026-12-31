@@ -117,7 +117,7 @@ export function CanvasBoard({workspace,project,call,canEdit,offline=false,boardI
   /* Material drop: carry a picture or a file onto a part of another picture (useMaterialDrop.tsx). */
   /* The board's zoom when a drop's result lands, so the result is decoded at the copy the board will draw. */
   const zoomRef=useRef(1);
-  const drop=useMaterialDrop({board,change,ready,workers,call,workspaceId:workspace.id,projectId:project.id,boardId,onError:say,hidden:()=>inHiddenScreen(stage.current),
+  const drop=useMaterialDrop({board,change,ready,workers,call,workspaceId:workspace.id,projectId:project.id,boardId,onError:say,hidden:()=>!stage.current||inHiddenScreen(stage.current),
     shownSrc:(assetId,width)=>pictureSrc(assetUrl(workspace.id,assetId),width*zoomRef.current,window.devicePixelRatio||1)});
   activeDropRunsRef.current=useMemo(()=>new Set(drop.waiting.map(w=>w.runId).filter((id):id is string=>!!id)),[drop.waiting]);
   /* Material part maps are primed strictly on user intent (selecting a picture, hovering the shelf, dragging a picture or file), never automatically on reload so initial pan/zoom stay free of /part-grid and full-res original fetches. */
@@ -190,7 +190,9 @@ export function CanvasBoard({workspace,project,call,canEdit,offline=false,boardI
   /** Enter FotoField editor mode for a Canvas image and remember this board item for the return trip. */
   function openInEditor(item:MediaItem){
     if(item.kind!=="image"||!canEdit)return;
-    beginCanvasEdit({workspaceId:workspace.id,boardId,itemId:item.id,itemName:item.name,sourceAssetId:item.assetId,returnHash:`canvas/${boardId}`,layers:board?iterationLayers(board,item.id):undefined});
+    const layers=board?iterationLayers(board,item.id):undefined;
+    if(!layers)drop.opening(item.assetId);
+    beginCanvasEdit({workspaceId:workspace.id,boardId,itemId:item.id,itemName:item.name,sourceAssetId:item.assetId,returnHash:`canvas/${boardId}`,layers});
     void flush();
     location.hash=`imageedit/layers/${encodeURIComponent(item.assetId)}`;
   }
@@ -880,7 +882,7 @@ export function CanvasBoard({workspace,project,call,canEdit,offline=false,boardI
         /* Seen from far: a block or 3D card under ~128 px on screen is its icon and title only; picked or edited items stay whole. */
         const far=seenFar(item,effectiveView.zoom)&&!isSel&&editing!==item.id&&renaming!==item.id;
         const common={key:item.id,arriving:arriving.has(item.id),onResizeStart:resize,x:item.x,y:item.y,w:item.w,h:item.h,selected:isSel,hovered:hover===item.id&&isBlock(item),accepting:dock===item.id,onPointerDown:(e:ReactPointerEvent<HTMLDivElement>)=>pressItem(e,item),
-          onPointerEnter:()=>{if(!isCanvasMoving())setPointerOn(item.id);},onPointerLeave:()=>{if(!isCanvasMoving())setPointerOn(on=>on===item.id?null:on);}};
+          onPointerEnter:()=>{if(isCanvasMoving())return;setPointerOn(item.id);if(canEdit&&!drag&&item.kind==="image")drop.approach();if(canEdit&&!drag&&item.kind==="swatch")drop.anticipate(picturesInView(centre())[0]);},onPointerLeave:()=>{if(!isCanvasMoving())setPointerOn(on=>on===item.id?null:on);}};
         if(isBlock(item)){
           const wired=inputsOf(b,item.id),inputs=styleInputs(item,pictureInputs(item,wired),styles),task=blockTask(item,inputs),models=!far&&task&&task!=="palette"?blockChoices(task,ready,inputs,item.block):[],model=modelFor(item,inputs);
           /* Only the request locks the arrow: pressing again while takes render adds another take; the takes hold their places. */

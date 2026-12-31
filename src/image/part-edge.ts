@@ -14,45 +14,60 @@ export function edgeBand(width:number,height:number):number{
   return Math.max(3,Math.min(8,Math.round(Math.max(width,height)/300)));
 }
 
+export type MaskExtent={x0:number;y0:number;x1:number;y1:number;area:number};
+
 /** Moves the edge of a mask (alpha channel of `rgba`, white where inside) onto the strongest edges of `picture` (RGBA at
  *  the same size) within `band` pixels. Changes `rgba` in place and returns the new area in pixels. */
-export function snapEdge(rgba:Uint8ClampedArray,picture:ArrayLike<number>,width:number,height:number,band=edgeBand(width,height),preserveSoft=false,measureCoverage=false):number{
+export function snapEdge(rgba:Uint8ClampedArray,picture:ArrayLike<number>,width:number,height:number,band=edgeBand(width,height),preserveSoft=false,measureCoverage=false,extent?:MaskExtent):number{
   const n=width*height;if(picture.length!==n*4||rgba.length!==n*4)return countInside(rgba);
   /* The mask's box, grown by the band: nothing outside it can change. */
-  let x0=width,y0=height,x1=-1,y1=-1;
-  for(let y=0;y<height;y++)for(let x=0;x<width;x++)if(rgba[(y*width+x)*4+3]>127){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}
+  let {x0,y0,x1,y1}=extent??{x0:width,y0:height,x1:-1,y1:-1};
+  if(!extent)for(let y=0;y<height;y++)for(let x=0;x<width;x++)if(rgba[(y*width+x)*4+3]>127){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}
   if(x1<0)return 0;
   x0=Math.max(0,x0-band-1);y0=Math.max(0,y0-band-1);x1=Math.min(width-1,x1+band+1);y1=Math.min(height-1,y1+band+1);
   const W=x1-x0+1,H=y1-y0+1,at=(x:number,y:number)=>((y+y0)*width+x+x0);
   const inside=new Uint8Array(W*H);for(let y=0;y<H;y++)for(let x=0;x<W;x++)inside[y*W+x]=rgba[at(x,y)*4+3]>127?1:0;
   /* Distance (in 4-steps) to the mask's edge, up to the band: 0 = sure. */
-  const dist=new Uint8Array(W*H);let ring:number[]=[];const inBand:number[]=[];
+  const dist=new Uint8Array(W*H),inBand:number[]=[];
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){
     const k=y*W+x,v=inside[k];
-    if((x>0&&inside[k-1]!==v)||(x<W-1&&inside[k+1]!==v)||(y>0&&inside[k-W]!==v)||(y<H-1&&inside[k+W]!==v)){dist[k]=1;ring.push(k);inBand.push(k);}
+    if((x>0&&inside[k-1]!==v)||(x<W-1&&inside[k+1]!==v)||(y>0&&inside[k-W]!==v)||(y<H-1&&inside[k+W]!==v)){dist[k]=1;inBand.push(k);}
   }
-  for(let d=2;d<=band&&ring.length;d++){
-    const next:number[]=[];
-    for(const k of ring){const x=k%W;for(const j of [x>0?k-1:-1,x<W-1?k+1:-1,k-W,k+W])if(j>=0&&j<W*H&&!dist[j]){dist[j]=d;next.push(j);inBand.push(j);}}
-    ring=next;
+  // Each wave is a contiguous slice of the band. Keep the same FIFO
+  // order (including ties), without a second frontier or neighbour arrays.
+  const boundary=inBand.length;
+  for(let start=0,d=2;d<=band&&start<inBand.length;d++){
+    const stop=inBand.length;
+    for(;start<stop;start++){
+      const k=inBand[start],x=k%W;
+      if(x>0&&!dist[k-1]){dist[k-1]=d;inBand.push(k-1);}
+      if(x<W-1&&!dist[k+1]){dist[k+1]=d;inBand.push(k+1);}
+      if(k>=W&&!dist[k-W]){dist[k-W]=d;inBand.push(k-W);}
+      if(k+W<W*H&&!dist[k+W]){dist[k+W]=d;inBand.push(k+W);}
+    }
   }
   /* Contrast of a pixel: the largest colour step to a 4-neighbour (sum of |dR|+|dG|+|dB|, 0..765), in steps of
      EDGE.noise: steps below it count as flat, so in a band without an edge both floods advance alike and meet about where
      the mask was, instead of following grain and noise. */
+  const difference=(p:number,q:number)=>Math.abs(picture[p]-picture[q])+
+    Math.abs(picture[p+1]-picture[q+1])+Math.abs(picture[p+2]-picture[q+2]);
   const contrast=(k:number)=>{
-    const x=k%W,y=(k-x)/W,p=at(x,y)*4;let most=0;
-    for(const [dx,dy] of NEIGHBOURS){
-      const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=W||ny>=H)continue;
-      const q=at(nx,ny)*4,step=Math.abs(picture[p]-picture[q])+Math.abs(picture[p+1]-picture[q+1])+Math.abs(picture[p+2]-picture[q+2]);
-      if(step>most)most=step;
-    }
+    const x=k%W,y=(k-x)/W,p=at(x,y)*4;
+    const most=Math.max(x>0?difference(p,p-4):0,x<W-1?difference(p,p+4):0,
+      y>0?difference(p,p-width*4):0,y<H-1?difference(p,p+width*4):0);
     return Math.floor(most/EDGE.noise);
   };
   /* Flood: label 1 inside, 2 outside; band pixels wait in buckets by contrast and take the label of the neighbour
      that floods them first (the lower-contrast side reaches every pixel before the edge does). */
   const label=new Uint8Array(W*H),queued=new Uint8Array(W*H),buckets:number[][]=Array.from({length:Math.floor(765/EDGE.noise)+1},()=>[]);
   /* Sure pixels keep their side; only the band (a list, not the whole box) is labelled and flooded. */
-  for(const k of inBand){const x=k%W;for(const j of [x>0?k-1:-1,x<W-1?k+1:-1,k-W,k+W])if(j>=0&&j<W*H&&!dist[j])label[j]=inside[j]?1:2;}
+  for(const k of inBand){
+    const x=k%W;
+    if(x>0&&!dist[k-1])label[k-1]=inside[k-1]?1:2;
+    if(x<W-1&&!dist[k+1])label[k+1]=inside[k+1]?1:2;
+    if(k>=W&&!dist[k-W])label[k-W]=inside[k-W]?1:2;
+    if(k+W<W*H&&!dist[k+W])label[k+W]=inside[k+W]?1:2;
+  }
   /* A pixel offered while flooding level L waits at L at least: a bucket already passed is never read again. */
   // Store contrast + 1 as the queue flag. Smoothing needs that same value.
   const offer=(k:number,from=0)=>{
@@ -71,14 +86,18 @@ export function snapEdge(rgba:Uint8ClampedArray,picture:ArrayLike<number>,width:
       const k=bucket[b],x=k%W;
       /* The neighbour of the closest colour decides, so a pixel on a thin seam joins the side it looks like. */
       let best=0,bestStep=Infinity;const p=at(x,(k-x)/W)*4,own=inside[k]?1:2;
-      for(const j of [x>0?k-1:-1,x<W-1?k+1:-1,k-W,k+W]){
-        if(j<0||j>=W*H||!label[j])continue;const jx=j%W,q=at(jx,(j-jx)/W)*4;
-        const step=Math.abs(picture[p]-picture[q])+Math.abs(picture[p+1]-picture[q+1])+Math.abs(picture[p+2]-picture[q+2]);
+      for(let dir=0;dir<4;dir++){
+        const j=dir===0?(x>0?k-1:-1):dir===1?(x<W-1?k+1:-1):dir===2?k-W:k+W;
+        if(j<0||j>=W*H||!label[j])continue;
+        const step=difference(p,p+(dir===0?-4:dir===1?4:dir===2?-width*4:width*4));
         /* On a tie the pixel keeps the side it was on: no drift in one direction on flat ground. */
         if(step<bestStep||(step===bestStep&&label[j]===own)){bestStep=step;best=label[j];}
       }
       label[k]=best||(inside[k]?1:2);
-      for(const j of [x>0?k-1:-1,x<W-1?k+1:-1,k-W,k+W])if(j>=0&&j<W*H&&dist[j])offer(j,level);
+      if(x>0&&dist[k-1])offer(k-1,level);
+      if(x<W-1&&dist[k+1])offer(k+1,level);
+      if(k>=W&&dist[k-W])offer(k-W,level);
+      if(k+W<W*H&&dist[k+W])offer(k+W,level);
     }
     bucket.length=0;
   }
@@ -98,8 +117,6 @@ export function snapEdge(rgba:Uint8ClampedArray,picture:ArrayLike<number>,width:
   // accepting a displacement. Reuse the finished flood's queue flags.
   const support=queued;
   const sharpStep=4,sideBits=3;
-  const difference=(p:number,q:number)=>Math.abs(picture[p]-picture[q])+
-    Math.abs(picture[p+1]-picture[q+1])+Math.abs(picture[p+2]-picture[q+2]);
   // Of three samples beyond the uncertain band take the closest pair.
   // One outlying pixel (a nearby line) cannot define a whole material.
   const reference=(p:number,d:number)=>{
@@ -140,8 +157,8 @@ export function snapEdge(rgba:Uint8ClampedArray,picture:ArrayLike<number>,width:
     }
   };
   const reach=band+2;
-  for(const k of inBand){
-    if(dist[k]!==1)continue;
+  for(let i=0;i<boundary;i++){
+    const k=inBand[i];
     const x=k%W,y=(k-x)/W,p=at(x,y)*4;
     if(x>=band&&x+band+1<W&&x+x0>=reach&&x+x0+reach+1<width)checkStep(k,1,p,4);
     if(y>=band&&y+band+1<H&&y+y0>=reach&&y+y0+reach+1<height)checkStep(k,W,p,width*4);
@@ -167,7 +184,8 @@ export function snapEdge(rgba:Uint8ClampedArray,picture:ArrayLike<number>,width:
     if((x>=margin&&x<W-margin&&bounded(k,1,1,p))||
        (y>=margin&&y<H-margin&&bounded(k,W,width,p)))settled[b]=inside[k]?1:2;
   });
-  let before=0;for(let k=0;k<W*H;k++)if(inside[k])before++;
+  let before=extent?.area??0;
+  if(!extent)for(let k=0;k<W*H;k++)if(inside[k])before++;
   let area=before;inBand.forEach((k,b)=>{if((settled[b]===1)!==(inside[k]===1))area+=settled[b]===1?1:-1;});
   /* A part thinner than the band (a chrome strip, a handle) has no sure inside to flood from and would vanish: a snap
      that changes the area by more than EDGE.maxChange is not an edge correction, and the part keeps the edge it had. */
@@ -212,14 +230,67 @@ export function snapEdge(rgba:Uint8ClampedArray,picture:ArrayLike<number>,width:
     const x=k%W;
     rgba[at(x,(k-x)/W)*4+3]=settled[b]===1?255:0;
   });
+  if(measureCoverage)resolveStairs(rgba,width,x0,y0,W,H,inBand,label);
   return area;
+}
+
+// A direct colour step can still be a staircase. Fit a local line to
+// five successive crossings and integrate its coverage over the two pixels
+// touching the edge. Never average the colours or the surrounding mask.
+function resolveStairs(rgba:Uint8ClampedArray,width:number,x0:number,y0:number,
+  w:number,h:number,band:number[],change:Uint8Array){
+  const row=width*4,origin=(y0*width+x0)*4+3;
+  // Reuse the finished flood's labels. Defer writes so rows and columns
+  // see exactly the same samples, including fractional photo evidence.
+  change.fill(0);
+  const crossing=(p:number,d:number,inside:boolean)=>{
+    // Follow this edge by at most one pixel per line. Neighbouring measured
+    // samples guide the fit but only a completely hard pair can be changed.
+    const shift=(rgba[p]>127)!==inside?-1:(rgba[p+d]>127)===inside?1:0;
+    const q=p+shift*d;
+    if((rgba[q-d]>127)!==inside||(rgba[q]>127)!==inside||
+      (rgba[q+d]>127)===inside||(rgba[q+2*d]>127)===inside)return NaN;
+    return shift;
+  };
+  // Integral of max(0,offset+slope*t) for -0.5 <= t <= 0.5.
+  const portion=(offset:number,slope:number)=>{
+    const high=offset+.5*slope;
+    if(high<=0)return 0;
+    const fraction=offset>=.5*slope?offset:high*high/(2*slope);
+    // The original side of the 50% line remains authoritative for hits.
+    return Math.min(127,Math.round(255*fraction));
+  };
+  const fit=(k:number,p:number,d:number,along:number,step:number)=>{
+    const left=rgba[p],inside=left>127;
+    if(rgba[p+d]!==255-left||(rgba[p-d]>127)!==inside||(rgba[p+2*d]>127)===inside)return;
+    const a=crossing(p-along,d,inside),b=crossing(p+along,d,inside);
+    if(!Number.isFinite(a+b))return;
+    const before=a+crossing(p-2*along+a*d,d,inside);
+    const after=b+crossing(p+2*along+b*d,d,inside);
+    if(!Number.isFinite(before+after))return;
+    const offset=(before+2*a+2*b+after)/8;
+    const slope=Math.abs(2*(after-before)+b-a)/10;
+    if(!offset&&!slope)return;
+    change[k]=Math.max(change[k],portion(-offset,slope));
+    change[k+step]=Math.max(change[k+step],portion(offset,slope));
+  };
+  for(const k of band){
+    const x=k%w,y=(k-x)/w,p=origin+y*row+x*4;
+    if(rgba[p]!==0&&rgba[p]!==255)continue;
+    if(x>=3&&x+4<w&&y>=2&&y+2<h&&rgba[p]!==rgba[p+4])fit(k,p,4,row,1);
+    if(y>=3&&y+4<h&&x>=2&&x+2<w&&rgba[p]!==rgba[p+row])fit(k,p,row,4,w);
+  }
+  for(const k of band){
+    if(!change[k])continue;
+    const x=k%w,p=origin+(k-x)/w*row+x*4;
+    rgba[p]=rgba[p]===0?change[k]:255-change[k];
+  }
 }
 
 /** Colour steps (sum of |dR|+|dG|+|dB|) below `noise` count as flat. A panel seam on the car steps 60 and more, a
  *  copper edge on black over 200; grain, JPEG noise and the texture of a black tyre stay under 32 (user 2026-12-10: "a little value leeway").
  *  `maxChange`: the largest share of a part's area a snap may add or remove (car: corrections stay within 10 %). */
 export const EDGE={noise:32,maxChange:0.2};
-const NEIGHBOURS:readonly [number,number][]=[[1,0],[-1,0],[0,1],[0,-1]];
 function countInside(rgba:Uint8ClampedArray):number{let area=0;for(let i=3;i<rgba.length;i+=4)if(rgba[i]>127)area++;return area;}
 
 /* One snapped shape per part and map, like partShape's own cache. */

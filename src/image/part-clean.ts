@@ -294,42 +294,17 @@ function smooth(on:Uint8Array,w:number,h:number,k:number){
 }
 
 /* Sparse boundary-band confidence-weighted RGB guided filter + changes-only piece pruning. */
-function guidedSnap(shape:Uint8Array,guide:Uint8ClampedArray,fullWidth:number,bx:number,by:number,bw:number,bh:number,radius:number,band:number){
-  const total=bw*bh,sub=radius>=10&&Math.max(bw,bh)>256?6:Math.max(bw,bh)>512?2:1;
-  const sw=Math.ceil(bw/sub),sh=Math.ceil(bh/sub),rs=Math.max(2,Math.round(radius/sub)),n=sw*sh;
-  const sp=getF32(0,n),sr=getF32(1,n),sg=getF32(2,n),sb=getF32(3,n),dist=getU8(10,n);
-  if(sub===1){for(let i=0;i<n;i++)sp[i]=shape[i];}
-  else{
-    const d1=sub>>>1;
-    for(let sy=0;sy<sh;sy++){
-      const y0=sy*sub,y1=y0+d1<bh?y0+d1:bh-1,r0=y0*bw,r1=y1*bw,dr=sy*sw;
-      for(let sx=0;sx<sw;sx++){const x0=sx*sub,x1=x0+d1<bw?x0+d1:bw-1;sp[dr+sx]=(shape[r0+x0]+shape[r0+x1]+shape[r1+x0]+shape[r1+x1])*0.25;}
-    }
-  }
-  for(let sy=0;sy<sh;sy++){
-    const r=sy*sw;
-    for(let sx=0;sx<sw;sx++){const i=r+sx,v=sp[i];dist[i]=((v>0&&v<1)||(sx>0&&sp[i-1]!==v)||(sx+1<sw&&sp[i+1]!==v)||(sy>0&&sp[i-sw]!==v)||(sy+1<sh&&sp[i+sw]!==v))?0:250;}
-  }
-  for(let sy=0;sy<sh;sy++){const r=sy*sw;for(let sx=0;sx<sw;sx++){const i=r+sx;let d=dist[i];if(!d)continue;if(sx>0&&dist[i-1]+1<d)d=dist[i-1]+1;if(sy>0&&dist[i-sw]+1<d)d=dist[i-sw]+1;dist[i]=d;}}
-  for(let sy=sh-1;sy>=0;sy--){const r=sy*sw;for(let sx=sw-1;sx>=0;sx--){const i=r+sx;let d=dist[i];if(sx+1<sw&&dist[i+1]+1<d)d=dist[i+1]+1;if(sy+1<sh&&dist[i+sw]+1<d)d=dist[i+sw]+1;dist[i]=d;}}
+export type GuideSolver=(sp:Float32Array,sr:Float32Array,sg:Float32Array,sb:Float32Array,dist:Uint8Array,
+  sw:number,sh:number,rs:number,bandS:number,eps:number,threshold:number)=>Float32Array|undefined;
 
-  const bandS=Math.ceil(band/sub),solveR=bandS+rs,hR=solveR+rs,gR=hR+rs,level=unitLevels;
-  if(sub===1){
-    for(let sy=0;sy<sh;sy++){const dr=sy*sw,gr=((by+sy)*fullWidth+bx)*4;for(let sx=0;sx<sw;sx++){if(dist[dr+sx]>gR)continue;const s=gr+(sx<<2);sr[dr+sx]=level[guide[s]];sg[dr+sx]=level[guide[s+1]];sb[dr+sx]=level[guide[s+2]];}}
-  }else{
-    const d1=sub>>>1;
-    for(let sy=0;sy<sh;sy++){
-      const dr=sy*sw,y0=sy*sub,y1=y0+d1<bh?y0+d1:bh-1,g0=((by+y0)*fullWidth+bx)*4,g1=((by+y1)*fullWidth+bx)*4;
-      for(let sx=0;sx<sw;sx++){
-        if(dist[dr+sx]>gR)continue;
-        const x0=sx*sub,x1=x0+d1<bw?x0+d1:bw-1,a=g0+(x0<<2),b=g0+(x1<<2),c=g1+(x0<<2),e=g1+(x1<<2);
-        sr[dr+sx]=(level[guide[a]]+level[guide[b]]+level[guide[c]]+level[guide[e]])*0.25;
-        sg[dr+sx]=(level[guide[a+1]]+level[guide[b+1]]+level[guide[c+1]]+level[guide[e+1]])*0.25;
-        sb[dr+sx]=(level[guide[a+2]]+level[guide[b+2]]+level[guide[c+2]]+level[guide[e+2]])*0.25;
-      }
-    }
-  }
+// Registered only inside the part worker. The main thread and unsupported
+// browsers retain the original filter, with the same floating-point order.
+let workerSolver:GuideSolver|undefined;
+export function setPartGuideSolver(solver:GuideSolver|undefined){workerSolver=solver;}
 
+function referenceWeights(sp:Float32Array,sr:Float32Array,sg:Float32Array,sb:Float32Array,dist:Uint8Array,
+  sw:number,sh:number,rs:number,bandS:number){
+  const n=sw*sh,solveR=bandS+rs,hR=solveR+rs;
   const gH=getF32(4,n*9),gM=getF32(5,n*9),pH=getF32(6,n*5),wBuf=getF32(7,n*5),wH=getF32(8,n*5),mW=getF32(9,n*5);
   for(let sy=0;sy<sh;sy++){
     const row=sy*sw;let sx=0;
@@ -426,7 +401,47 @@ function guidedSnap(shape:Uint8Array,guide:Uint8ClampedArray,fullWidth:number,bx
       }
     }
   }
+  return mW;
+}
 
+function guidedSnap(shape:Uint8Array,guide:Uint8ClampedArray,fullWidth:number,bx:number,by:number,bw:number,bh:number,radius:number,band:number){
+  const total=bw*bh,sub=radius>=10&&Math.max(bw,bh)>256?6:Math.max(bw,bh)>512?2:1;
+  const sw=Math.ceil(bw/sub),sh=Math.ceil(bh/sub),rs=Math.max(2,Math.round(radius/sub)),n=sw*sh;
+  const sp=getF32(0,n),sr=getF32(1,n),sg=getF32(2,n),sb=getF32(3,n),dist=getU8(10,n);
+  if(sub===1){for(let i=0;i<n;i++)sp[i]=shape[i];}
+  else{
+    const d1=sub>>>1;
+    for(let sy=0;sy<sh;sy++){
+      const y0=sy*sub,y1=y0+d1<bh?y0+d1:bh-1,r0=y0*bw,r1=y1*bw,dr=sy*sw;
+      for(let sx=0;sx<sw;sx++){const x0=sx*sub,x1=x0+d1<bw?x0+d1:bw-1;sp[dr+sx]=(shape[r0+x0]+shape[r0+x1]+shape[r1+x0]+shape[r1+x1])*0.25;}
+    }
+  }
+  for(let sy=0;sy<sh;sy++){
+    const r=sy*sw;
+    for(let sx=0;sx<sw;sx++){const i=r+sx,v=sp[i];dist[i]=((v>0&&v<1)||(sx>0&&sp[i-1]!==v)||(sx+1<sw&&sp[i+1]!==v)||(sy>0&&sp[i-sw]!==v)||(sy+1<sh&&sp[i+sw]!==v))?0:250;}
+  }
+  for(let sy=0;sy<sh;sy++){const r=sy*sw;for(let sx=0;sx<sw;sx++){const i=r+sx;let d=dist[i];if(!d)continue;if(sx>0&&dist[i-1]+1<d)d=dist[i-1]+1;if(sy>0&&dist[i-sw]+1<d)d=dist[i-sw]+1;dist[i]=d;}}
+  for(let sy=sh-1;sy>=0;sy--){const r=sy*sw;for(let sx=sw-1;sx>=0;sx--){const i=r+sx;let d=dist[i];if(sx+1<sw&&dist[i+1]+1<d)d=dist[i+1]+1;if(sy+1<sh&&dist[i+sw]+1<d)d=dist[i+sw]+1;dist[i]=d;}}
+
+  const bandS=Math.ceil(band/sub),solveR=bandS+rs,hR=solveR+rs,gR=hR+rs,level=unitLevels;
+  if(sub===1){
+    for(let sy=0;sy<sh;sy++){const dr=sy*sw,gr=((by+sy)*fullWidth+bx)*4;for(let sx=0;sx<sw;sx++){if(dist[dr+sx]>gR)continue;const s=gr+(sx<<2);sr[dr+sx]=level[guide[s]];sg[dr+sx]=level[guide[s+1]];sb[dr+sx]=level[guide[s+2]];}}
+  }else{
+    const d1=sub>>>1;
+    for(let sy=0;sy<sh;sy++){
+      const dr=sy*sw,y0=sy*sub,y1=y0+d1<bh?y0+d1:bh-1,g0=((by+y0)*fullWidth+bx)*4,g1=((by+y1)*fullWidth+bx)*4;
+      for(let sx=0;sx<sw;sx++){
+        if(dist[dr+sx]>gR)continue;
+        const x0=sx*sub,x1=x0+d1<bw?x0+d1:bw-1,a=g0+(x0<<2),b=g0+(x1<<2),c=g1+(x0<<2),e=g1+(x1<<2);
+        sr[dr+sx]=(level[guide[a]]+level[guide[b]]+level[guide[c]]+level[guide[e]])*0.25;
+        sg[dr+sx]=(level[guide[a+1]]+level[guide[b+1]]+level[guide[c+1]]+level[guide[e+1]])*0.25;
+        sb[dr+sx]=(level[guide[a+2]]+level[guide[b+2]]+level[guide[c+2]]+level[guide[e+2]])*0.25;
+      }
+    }
+  }
+
+  const mW=workerSolver?.(sp,sr,sg,sb,dist,sw,sh,rs,bandS,CLEAN.guideEps,CLEAN.guideMinR2)
+    ??referenceWeights(sp,sr,sg,sb,dist,sw,sh,rs,bandS);
   const out=getU8(1,total);out.set(shape.subarray(0,total));
   let chCap=Math.min(total,Math.max(4096,(bw+bh)*sub*(bandS+2)));
   let changes=getI32(6,chCap),nChanges=0;

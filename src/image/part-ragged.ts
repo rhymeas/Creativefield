@@ -27,10 +27,11 @@ export const RAGGED={
 };
 
 type Box={area:number;x0:number;y0:number;x1:number;y1:number};
-function boxesOf(map:PartMap):Box[]{
+export function boxesOf(map:PartMap):Box[]{
   const {size}=map,boxes=Array.from({length:map.count},()=>({area:0,x0:size,y0:size,x1:-1,y1:-1}));
-  for(let y=0;y<size;y++)for(let x=0;x<size;x++)for(let v=map.bits[y*size+x],k=0;v;k++,v>>>=1){
-    if(!(v&1))continue;const b=boxes[k];b.area++;if(x<b.x0)b.x0=x;if(x>b.x1)b.x1=x;if(y<b.y0)b.y0=y;if(y>b.y1)b.y1=y;
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++)for(let v=map.bits[y*size+x];v;v&=v-1){
+    const b=boxes[31-Math.clz32(v&-v)];
+    b.area++;if(x<b.x0)b.x0=x;if(x>b.x1)b.x1=x;if(y<b.y0)b.y0=y;if(y>b.y1)b.y1=y;
   }
   return boxes;
 }
@@ -52,9 +53,9 @@ export function outlineRatio(map:PartMap,part:number,box=boxesOf(map)[part],scal
   /* An outline pixel is inside with a neighbour outside; for a cut, that neighbour must lie in the holder too. */
   const held=(k:number)=>!wall||on[k]===1||rest[k]===1;
   const outline=(inside:(k:number)=>boolean)=>{let count=0;
+    const out=(j:number)=>!inside(j)&&held(j);
     for(let y=0;y<H;y++)for(let x=0;x<W;x++){const k=y*W+x;if(!inside(k))continue;
       if(!wall&&(x===0||x===W-1||y===0||y===H-1)){count++;continue;}
-      const out=(j:number)=>!inside(j)&&held(j);
       if((x>0&&out(k-1))||(x<W-1&&out(k+1))||(y>0&&out(k-W))||(y<H-1&&out(k+W)))count++;}
     return count;};
   const torn=outline(k=>on[k]===1),smooth=outline(k=>soft[k]>=0.5&&held(k));
@@ -70,9 +71,9 @@ function meanLab(lab:ArrayLike<number>,pixels:number,inside:(i:number)=>boolean)
  *  rules apply only to `pieces`, the parts the value split added (all parts when not given); SAM's own parts are judged
  *  by their whole outline (a copper door in a copper car cuts at 1.16 and stays). `lab` is the map's colours in CIELAB
  *  (part-split.ts labPixels): with it, a piece of its holder's colour must be cut nearly straight. */
-export function dropRagged(map:PartMap,lab?:ArrayLike<number>,pieces?:ReadonlySet<number>):PartMap{
+export function dropRagged(map:PartMap,lab?:ArrayLike<number>,pieces?:ReadonlySet<number>,knownBoxes?:Box[]):PartMap{
   if(map.count<2)return map;
-  const boxes=boxesOf(map),ratios=boxes.map((box,k)=>outlineRatio(map,k,box)),clean=ratios.map(v=>v<=RAGGED.ratio);
+  const boxes=knownBoxes??boxesOf(map),ratios=boxes.map((box,k)=>outlineRatio(map,k,box)),clean=ratios.map(v=>v<=RAGGED.ratio);
   const cells=map.size*map.size,drop=new Set<number>();
   for(let k=0;k<map.count;k++){
     const large=boxes[k].area>=cells*RAGGED.large&&(!pieces||pieces.has(k));

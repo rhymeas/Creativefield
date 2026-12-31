@@ -6,7 +6,7 @@
 import {firstRealLevel,levelGrid} from "./part-level";
 import {bitsList,type PartMap} from "./part-map";
 import {partMaskSvg} from "./part-mask-draw";
-import {photoWord} from "./part-photo-map";
+import {hasMeasuredPart,photoWord} from "./part-photo-map";
 
 export type BakedPartMap={bestByWord:Map<number,number>;masks:Array<string|undefined>};
 export type BakedPartData={bestEntries:Array<[number,number]>;svgs:string[]};
@@ -74,6 +74,12 @@ export function hasSubPartAt(map:PartMap,u:number,v:number,reach=0.015):boolean{
   const word=wordAt(map,u,v,reach);
   if(!word)return false;
   return bitsList(word).length>=2;
+}
+
+/** A single measured backdrop is already final, unlike a lone coarse SAM hit. */
+export function resolvedAt(map:PartMap,u:number,v:number){
+  return map.photo?.native&&u>=0&&u<1&&v>=0&&v<1
+    ?hasMeasuredPart(map.photo.source,u,v):hasSubPartAt(map,u,v);
 }
 
 /** Instant O(1) memory lookup for the pre-baked best part index at `(u, v)`. */

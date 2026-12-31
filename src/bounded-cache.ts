@@ -5,6 +5,9 @@ export class BoundedCache<K,V> {
     if(!Number.isSafeInteger(limit)||limit<1)throw new RangeError("Invalid cache limit");
   }
   get size(){return this.entries.size;}
+  keys(){return this.entries.keys();}
+  peek(key:K){return this.entries.get(key);}
+  has(key:K){return this.entries.has(key);}
   get(key:K){
     const value=this.entries.get(key);
     if(value!==undefined){

@@ -7,7 +7,7 @@ import {guideFromUrl,guideKeyOf,keepParts,partsAt,type PartMap} from "./part-map
 import {trimPhotoSpill} from "./part-split";
 import {preloadSplit,workMapFromBlob,workSplitMap} from "./part-work";
 import {readPhoto} from "./part-photo-read";
-import {constrainPoint,labelAt,openingAt} from "./part-photo-map";
+import {constrainPoint,hasMeasuredPart,openingAt} from "./part-photo-map";
 
 export type PartScope={workspaceId:string;projectId:string;workerId:string};
 
@@ -32,10 +32,10 @@ export async function readPointMap(
   if(o.signal?.aborted)return;
   if(measured?.photo){
     if(o.cacheOk)return {map:measured,kind:"grid"};
+    if(hasMeasuredPart(measured.photo.source,pu,pv))
+      return {map:keepParts(measured,partsAt(measured,pu,pv,0)),kind:"point"};
     const opening=openingAt(measured.photo.source,pu,pv);
     if(opening)return {map:opening,kind:"point"};
-    if(labelAt(measured.photo.source,pu,pv)>1)
-      return {map:keepParts(measured,partsAt(measured,pu,pv,0)),kind:"point"};
   }
   const guide=o.cacheOk?undefined:guideFromUrl(url,1024);
   if(guide)void guide.then(rgba=>{

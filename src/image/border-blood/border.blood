@@ -1,0 +1,635 @@
+namespace border;
+
+// The worker owns all slices. Positions are picture indices, even when
+// scanning a cropped box. Preserve the observable left/right/up/down order.
+@inline
+fn delta(a: i32, b: i32) -> i32 { if a < b { b-a } else { a-b } }
+@inline
+fn max2(a: i32, b: i32) -> i32 { if a > b { a } else { b } }
+@inline
+fn side(raw: [u8], k: i32) -> u8 { if raw[(4*k+3).to_u64()] > 127 { 1 } else { 2 } }
+@inline
+fn diff(img: [u8], a: i32, b: i32) -> i32 {
+    let p = 4*a
+    let q = 4*b
+    delta(img[p.to_u64()].to_i32(),img[q.to_u64()].to_i32()) +
+    delta(img[(p+1).to_u64()].to_i32(),img[(q+1).to_u64()].to_i32()) +
+    delta(img[(p+2).to_u64()].to_i32(),img[(q+2).to_u64()].to_i32())
+}
+@inline
+fn neighbour(k: i32, x: i32, dir: i32, w: i32, left: i32, right: i32, lo: i32, hi: i32) -> i32 {
+    if dir == 0 { if x > left { k-1 } else { -1 } }
+    else if dir == 1 { if x < right { k+1 } else { -1 } }
+    else if dir == 2 { if k >= lo+w { k-w } else { -1 } }
+    else { if k+w < hi { k+w } else { -1 } }
+}
+
+// Link pixels directly into 24 FIFO queues. The final 48 words are the
+// heads and tails. The saved contrast is also the "already offered" flag.
+fn offer(img: [u8], mut flags: [u8], mut links: [i32], k: i32, w: i32,
+         left: i32, right: i32, lo: i32, hi: i32, level: i32, n: i32) {
+    if flags[k.to_u64()] != 0 { return }
+    let x = k % w
+    let high: i32 = 0
+    if x > left { high = diff(img,k,k-1) }
+    if x < right { high = max2(high,diff(img,k,k+1)) }
+    if k >= lo+w { high = max2(high,diff(img,k,k-w)) }
+    if k+w < hi { high = max2(high,diff(img,k,k+w)) }
+    let contrast = high / 32
+    flags[k.to_u64()] = (contrast+1).to_u8()
+    let q = n+2*max2(contrast,level)
+    let tail = links[(q+1).to_u64()]
+    if tail < 0 { links[q.to_u64()] = k } else { links[tail.to_u64()] = k }
+    links[(q+1).to_u64()] = k
+    links[k.to_u64()] = -1
+}
+
+fn flood(img: [u8], raw: [u8], mut labels: [u8], mut flags: [u8], mut links: [i32],
+         order: [i32], count: i32, w: i32, left: i32, right: i32, lo: i32, hi: i32, n: i32) {
+    for i: i32 in n..(n+48) { links[i.to_u64()] = -1 }
+    for i: i32 in 0..count {
+        let k = order[i.to_u64()]
+        let x = k % w
+        for dir: i32 in 0..4 {
+            let j = neighbour(k,x,dir,w,left,right,lo,hi)
+            if j >= 0 && labels[j.to_u64()] != 0 {
+                offer(img,mut flags,mut links,k,w,left,right,lo,hi,0,n)
+                break
+            }
+        }
+    }
+    for level: i32 in 0..24 {
+        let k = links[(n+2*level).to_u64()]
+        while k >= 0 {
+            let x = k % w
+            let own = side(raw,k)
+            let best = own
+            let score: i32 = 766
+            for dir: i32 in 0..4 {
+                let j = neighbour(k,x,dir,w,left,right,lo,hi)
+                if j < 0 || labels[j.to_u64()] == 0 { continue }
+                let cost = diff(img,k,j)
+                if cost < score || (cost == score && labels[j.to_u64()] == own) {
+                    best = labels[j.to_u64()]
+                    score = cost
+                }
+            }
+            labels[k.to_u64()] = best
+            for dir: i32 in 0..4 {
+                let j = neighbour(k,x,dir,w,left,right,lo,hi)
+                if j >= 0 && labels[j.to_u64()] == 0 {
+                    offer(img,mut flags,mut links,j,w,left,right,lo,hi,level,n)
+                }
+            }
+            k = links[k.to_u64()]
+        }
+    }
+}
+
+fn reference(img: [u8], k: i32, d: i32) -> i32 {
+    let a = diff(img,k,k+d)
+    let b = diff(img,k+d,k+2*d)
+    let c = diff(img,k,k+2*d)
+    if a > 32 && b > 32 && c > 32 { return -1 }
+    if c < a && c < b { k } else { k+d }
+}
+
+// A single supported colour step may override the flood. Conflicting
+// directions at corners cancel. Bit 2 removes residual soft fringes.
+fn confirm(img: [u8], raw: [u8], mut flags: [u8], k: i32, d: i32, r: i32) {
+    let first = side(raw,k)
+    let last = side(raw,k+d)
+    if first == last { return }
+    for j: i32 in 1..(r+1) {
+        if side(raw,k-j*d) != first || side(raw,k+(j+1)*d) != last { return }
+    }
+    let a = reference(img,k-r*d,-d)
+    let b = reference(img,k+(r+1)*d,d)
+    if a < 0 || b < 0 { return }
+    let gap = diff(img,a,b)
+    if gap < 64 { return }
+    let limit = if gap < 128 { gap/4 } else { 32 }
+    let edge = r+2
+    let found = false
+    let prior = false
+    for j: i32 in (-r)..(r+2) {
+        let q = k+j*d
+        if diff(img,q,a) <= limit {
+            if found { return }
+            prior = true
+        } else {
+            if diff(img,q,b) <= limit {
+                if prior { edge = j }
+                found = true
+            }
+            prior = false
+        }
+    }
+    if edge > r+1 { return }
+    for j: i32 in (1-r)..(r+1) {
+        let i = k+j*d
+        let v = if j < edge { first } else { last }
+        let refpixel = if j < edge { a } else { b }
+        flags[i.to_u64()] = flags[i.to_u64()] | v
+        if diff(img,i,refpixel).to_f64() <= gap.to_f64()*0.035 { flags[i.to_u64()] = flags[i.to_u64()] | 4 }
+    }
+}
+
+fn narrow(img: [u8], raw: [u8], k: i32, stride: i32, margin: i32) -> bool {
+    for dir: i32 in 0..2 {
+        let d = if dir == 0 { -stride } else { stride }
+        let j: i32 = 1
+        while j <= margin && side(raw,k+d*j) == side(raw,k) { j = j+1 }
+        if j > margin || diff(img,k+j*d,k+(j-1)*d) < 90 { return false }
+    }
+    true
+}
+
+// Fractional coverage from the colour line across a stable boundary.
+fn coverage(img: [u8], labels: [u8], k: i32, w: i32) -> i32 {
+    let best: i32 = 0
+    let value: i32 = -1
+    for dir: i32 in 0..2 {
+        let step = if dir == 0 { 1 } else { w }
+        if labels[(k-step).to_u64()] == labels[(k+step).to_u64()] { continue }
+        let d = if labels[(k-step).to_u64()] == 1 { -step } else { step }
+        if labels[(k+2*d).to_u64()] != 1 || labels[(k-2*d).to_u64()] != 2 ||
+           labels[(k+3*d).to_u64()] != 1 || labels[(k-3*d).to_u64()] != 2 { continue }
+        let dot: i32 = 0
+        let norm: i32 = 0
+        let energy: i32 = 0
+        let noise: i32 = 0
+        for c: i32 in 0..3 {
+            let p = k*4+c
+            let fg = img[(p+8*d).to_u64()].to_i32()
+            let bg = img[(p-8*d).to_u64()].to_i32()
+            let a = fg-bg
+            let v = img[p.to_u64()].to_i32()-bg
+            dot = dot+a*v
+            norm = norm+a*a
+            energy = energy+v*v
+            noise = noise+delta(fg,img[(p+12*d).to_u64()].to_i32())+delta(bg,img[(p-12*d).to_u64()].to_i32())
+        }
+        let nf = norm.to_f64()
+        let df = dot.to_f64()
+        if norm < 1600 || norm <= best || noise.to_f64() > std.f64.sqrt(nf)*0.35 ||
+           energy.to_f64()-df*df/nf > nf*0.025 { continue }
+        best = norm
+        value = if dot <= 0 { 0 } else if dot >= norm { 255 } else { std.f64.floor(255.0*(df/nf)+0.5).to_i32() }
+    }
+    value
+}
+
+fn crossing(raw: [u8], k: i32, d: i32, v: u8) -> i32 {
+    let shift: i32 = if side(raw,k) != v { -1 } else if side(raw,k+d) == v { 1 } else { 0 }
+    let q = k+shift*d
+    if side(raw,q-d) != v || side(raw,q) != v || side(raw,q+d) == v || side(raw,q+2*d) == v { return 9 }
+    shift
+}
+
+fn portion(offset: f64, slope: f64) -> u8 {
+    let high = offset+0.5*slope
+    if high <= 0.0 { return 0 }
+    let f = if offset >= 0.5*slope { offset } else { high*high/(2.0*slope) }
+    if f >= 0.5 { 127 } else { std.f64.floor(255.0*f+0.5).to_u8() }
+}
+
+fn fit(raw: [u8], mut change: [u8], k: i32, d: i32, along: i32) {
+    let v = side(raw,k)
+    if raw[(4*(k+d)+3).to_u64()] != 255-raw[(4*k+3).to_u64()] || side(raw,k-d) != v || side(raw,k+2*d) == v { return }
+    let a = crossing(raw,k-along,d,v)
+    let b = crossing(raw,k+along,d,v)
+    if a == 9 || b == 9 { return }
+    let c = crossing(raw,k-2*along+a*d,d,v)
+    let e = crossing(raw,k+2*along+b*d,d,v)
+    if c == 9 || e == 9 { return }
+    let before = a+c
+    let after = b+e
+    let offset = (before+2*a+2*b+after).to_f64()/8.0
+    let slope = delta(2*(after-before)+b,a).to_f64()/10.0
+    let l = portion(-offset,slope)
+    let r = portion(offset,slope)
+    if change[k.to_u64()] < l { change[k.to_u64()] = l }
+    if change[(k+d).to_u64()] < r { change[(k+d).to_u64()] = r }
+}
+
+@export("cf_border")
+pub fn refine(img: [u8], mut raw: [u8], mut labels: [u8], mut flags: [u8],
+              mut order: [i32], mut links: [i32], mut settled: [u8],
+              w: i32, h: i32, left: i32, top: i32, right: i32, bottom: i32,
+              radius: i32, area: i32) -> i32 {
+    if w < 1 || h < 1 || w > 16384 || h > 16384 || radius < 1 || radius > 8 { return -1 }
+    let n = w*h
+    if left < 0 || top < 0 || right >= w || bottom >= h || right < left || bottom < top { return -1 }
+    if img.len != (4*n).to_u64() || raw.len != img.len || labels.len < n.to_u64() ||
+       flags.len < n.to_u64() || links.len < (n+48).to_u64() || settled.len < order.len { return -1 }
+    let lo = top*w
+    let hi = (bottom+1)*w
+    let count: i32 = 0
+    for y: i32 in top..(bottom+1) {
+        for x: i32 in left..(right+1) {
+            let k = y*w+x
+            let v = side(raw,k)
+            if (x > left && side(raw,k-1) != v) || (x < right && side(raw,k+1) != v) ||
+               (y > top && side(raw,k-w) != v) || (y < bottom && side(raw,k+w) != v) {
+                if count.to_u64() >= order.len { return -1 }
+                labels[k.to_u64()] = 0
+                flags[k.to_u64()] = 0
+                order[count.to_u64()] = k
+                count = count+1
+            } else { labels[k.to_u64()] = v }
+        }
+    }
+    let boundary = count
+    let start: i32 = 0
+    for wave: i32 in 1..radius {
+        let stop = count
+        while start < stop {
+            let k = order[start.to_u64()]
+            start = start+1
+            let x = k % w
+            for dir: i32 in 0..4 {
+                let j = neighbour(k,x,dir,w,left,right,lo,hi)
+                if j < 0 || labels[j.to_u64()] == 0 { continue }
+                if count.to_u64() >= order.len { return -1 }
+                labels[j.to_u64()] = 0
+                flags[j.to_u64()] = 0
+                order[count.to_u64()] = j
+                count = count+1
+            }
+        }
+    }
+    flood(img,raw,mut labels,mut flags,mut links,order,count,w,left,right,lo,hi,n)
+
+    // Never mix a solved and an unsolved component. The reference handles
+    // unusually thin masks with no seeds, and any oversized working set.
+    for i: i32 in 0..count {
+        let k = order[i.to_u64()]
+        if flags[k.to_u64()] == 0 { return -1 }
+        let x = k % w
+        let y = k / w
+        let r: i32 = if flags[k.to_u64()] == 1 { 3 } else { 1 }
+        flags[k.to_u64()] = 0
+        if x-left < r || y-top < r || right-x < r || bottom-y < r {
+            settled[i.to_u64()] = labels[k.to_u64()]
+            continue
+        }
+        let votes: i32 = 0
+        for dy: i32 in (-r)..(r+1) {
+            for dx: i32 in (-r)..(r+1) {
+                if labels[(k+dy*w+dx).to_u64()] == 1 { votes = votes+1 }
+            }
+        }
+        settled[i.to_u64()] = if 2*votes > (2*r+1)*(2*r+1) { 1 } else { 2 }
+    }
+    let reach = radius+2
+    for i: i32 in 0..boundary {
+        let k = order[i.to_u64()]
+        let x = k % w
+        let y = k / w
+        if x-left >= radius && right-x > radius && x >= reach && x+reach+1 < w {
+            confirm(img,raw,mut flags,k,1,radius)
+        }
+        if y-top >= radius && bottom-y > radius && y >= reach && y+reach+1 < h {
+            confirm(img,raw,mut flags,k,w,radius)
+        }
+    }
+    let total = area
+    let m = 2*radius
+    for i: i32 in 0..count {
+        let k = order[i.to_u64()]
+        let v = flags[k.to_u64()] & 3
+        if v == 1 || v == 2 { settled[i.to_u64()] = v }
+        let own = side(raw,k)
+        if settled[i.to_u64()] != own {
+            let x = k % w
+            let y = k / w
+            if (x-left >= m && right-x >= m && narrow(img,raw,k,1,m)) ||
+               (y-top >= m && bottom-y >= m && narrow(img,raw,k,w,m)) {
+                settled[i.to_u64()] = own
+            } else if settled[i.to_u64()] == 1 { total = total+1 } else { total = total-1 }
+        }
+        labels[k.to_u64()] = settled[i.to_u64()]
+    }
+    if area == 0 || delta(total,area)*5 > area { return area }
+    for i: i32 in 0..count {
+        let k = order[i.to_u64()]
+        let x = k % w
+        let y = k / w
+        let sharp = (flags[k.to_u64()] & 4) != 0 && (flags[k.to_u64()] & 3) == settled[i.to_u64()]
+        flags[k.to_u64()] = 0
+        if !sharp && x-left >= 3 && right-x >= 3 && y-top >= 3 && bottom-y >= 3 {
+            let alpha = coverage(img,labels,k,w)
+            if alpha >= 0 {
+                if alpha > 127 && settled[i.to_u64()] != 1 { total = total+1 }
+                if alpha <= 127 && settled[i.to_u64()] == 1 { total = total-1 }
+                raw[(4*k+3).to_u64()] = alpha.to_u8()
+                continue
+            }
+        }
+        if sharp || settled[i.to_u64()] != side(raw,k) {
+            raw[(4*k+3).to_u64()] = if settled[i.to_u64()] == 1 { 255 } else { 0 }
+        }
+    }
+    // Integrate hard stair steps only after both axes see the same mask.
+    for i: i32 in 0..count {
+        let k = order[i.to_u64()]
+        let value = raw[(4*k+3).to_u64()]
+        if value != 0 && value != 255 { continue }
+        let x = k % w
+        let y = k / w
+        if x-left >= 3 && right-x >= 4 && y-top >= 2 && bottom-y >= 2 {
+            fit(raw,mut flags,k,1,w)
+        }
+        if y-top >= 3 && bottom-y >= 4 && x-left >= 2 && right-x >= 2 {
+            fit(raw,mut flags,k,w,1)
+        }
+    }
+    for i: i32 in 0..count {
+        let k = order[i.to_u64()]
+        let value = flags[k.to_u64()]
+        if value == 0 { continue }
+        raw[(4*k+3).to_u64()] = if raw[(4*k+3).to_u64()] == 0 { value } else { 255-value }
+    }
+    total
+}
+
+
+// Local colour regression for the guide, before full resolution refinement.
+// Preserve the two-pass sliding sums: doubles for arithmetic, floats between
+// passes. The order of subtraction and addition matters at the half threshold.
+@inline
+fn min2(a: i32, b: i32) -> i32 { if a < b { a } else { b } }
+
+@overflow(wrap)
+fn colour_rows(red: [f32], green: [f32], blue: [f32], dist: [u8],
+    mut rows: [f32], w: i32, h: i32, radius: i32, limit: i32) {
+    for y: i32 in 0..h {
+        let row = y*w
+        let x: i32 = 0
+        while x < w {
+            if dist[(row+x).to_u64()].to_i32() > limit { x = x+1; continue }
+            let first = max2(0,x-radius)
+            let end = min2(w,x+radius+1)
+            let s0: f64 = 0.0
+            let s1: f64 = 0.0
+            let s2: f64 = 0.0
+            let s3: f64 = 0.0
+            let s4: f64 = 0.0
+            let s5: f64 = 0.0
+            let s6: f64 = 0.0
+            let s7: f64 = 0.0
+            let s8: f64 = 0.0
+            for j: i32 in first..end {
+                let r = red[(row+j).to_u64()].to_f64()
+                let g = green[(row+j).to_u64()].to_f64()
+                let b = blue[(row+j).to_u64()].to_f64()
+                s0 = s0+r
+                s1 = s1+g
+                s2 = s2+b
+                s3 = s3+r*r
+                s4 = s4+r*g
+                s5 = s5+r*b
+                s6 = s6+g*g
+                s7 = s7+g*b
+                s8 = s8+b*b
+            }
+            loop {
+                let o = (row+x)*9
+                rows[(o+0).to_u64()] = s0.to_f32()
+                rows[(o+1).to_u64()] = s1.to_f32()
+                rows[(o+2).to_u64()] = s2.to_f32()
+                rows[(o+3).to_u64()] = s3.to_f32()
+                rows[(o+4).to_u64()] = s4.to_f32()
+                rows[(o+5).to_u64()] = s5.to_f32()
+                rows[(o+6).to_u64()] = s6.to_f32()
+                rows[(o+7).to_u64()] = s7.to_f32()
+                rows[(o+8).to_u64()] = s8.to_f32()
+                x = x+1
+                if x >= w || dist[(row+x).to_u64()].to_i32() > limit { break }
+                if x > radius {
+                    let r = red[(row+x-radius-1).to_u64()].to_f64()
+                    let g = green[(row+x-radius-1).to_u64()].to_f64()
+                    let b = blue[(row+x-radius-1).to_u64()].to_f64()
+                    s0 = s0-r
+                    s1 = s1-g
+                    s2 = s2-b
+                    s3 = s3-r*r
+                    s4 = s4-r*g
+                    s5 = s5-r*b
+                    s6 = s6-g*g
+                    s7 = s7-g*b
+                    s8 = s8-b*b
+                }
+                if x+radius < w {
+                    let r = red[(row+x+radius).to_u64()].to_f64()
+                    let g = green[(row+x+radius).to_u64()].to_f64()
+                    let b = blue[(row+x+radius).to_u64()].to_f64()
+                    s0 = s0+r
+                    s1 = s1+g
+                    s2 = s2+b
+                    s3 = s3+r*r
+                    s4 = s4+r*g
+                    s5 = s5+r*b
+                    s6 = s6+g*g
+                    s7 = s7+g*b
+                    s8 = s8+b*b
+                }
+            }
+        }
+    }
+}
+
+@overflow(wrap)
+fn shape_rows(prior: [f32], red: [f32], green: [f32], blue: [f32], dist: [u8],
+    mut rows: [f32], w: i32, h: i32, radius: i32, limit: i32) {
+    for y: i32 in 0..h {
+        let row = y*w
+        let x: i32 = 0
+        while x < w {
+            if dist[(row+x).to_u64()].to_i32() > limit { x = x+1; continue }
+            let first = max2(0,x-radius)
+            let end = min2(w,x+radius+1)
+            let s0: f64 = 0.0
+            let s1: f64 = 0.0
+            let s2: f64 = 0.0
+            let s3: f64 = 0.0
+            let s4: f64 = 0.0
+            for j: i32 in first..end {
+                let r = red[(row+j).to_u64()].to_f64()
+                let g = green[(row+j).to_u64()].to_f64()
+                let b = blue[(row+j).to_u64()].to_f64()
+                let v = prior[(row+j).to_u64()].to_f64()
+                s0 = s0+v
+                s1 = s1+v*v
+                s2 = s2+r*v
+                s3 = s3+g*v
+                s4 = s4+b*v
+            }
+            loop {
+                let o = (row+x)*5
+                rows[(o+0).to_u64()] = s0.to_f32()
+                rows[(o+1).to_u64()] = s1.to_f32()
+                rows[(o+2).to_u64()] = s2.to_f32()
+                rows[(o+3).to_u64()] = s3.to_f32()
+                rows[(o+4).to_u64()] = s4.to_f32()
+                x = x+1
+                if x >= w || dist[(row+x).to_u64()].to_i32() > limit { break }
+                if x > radius {
+                    let r = red[(row+x-radius-1).to_u64()].to_f64()
+                    let g = green[(row+x-radius-1).to_u64()].to_f64()
+                    let b = blue[(row+x-radius-1).to_u64()].to_f64()
+                    let v = prior[(row+x-radius-1).to_u64()].to_f64()
+                    s0 = s0-v
+                    s1 = s1-v*v
+                    s2 = s2-r*v
+                    s3 = s3-g*v
+                    s4 = s4-b*v
+                }
+                if x+radius < w {
+                    let r = red[(row+x+radius).to_u64()].to_f64()
+                    let g = green[(row+x+radius).to_u64()].to_f64()
+                    let b = blue[(row+x+radius).to_u64()].to_f64()
+                    let v = prior[(row+x+radius).to_u64()].to_f64()
+                    s0 = s0+v
+                    s1 = s1+v*v
+                    s2 = s2+r*v
+                    s3 = s3+g*v
+                    s4 = s4+b*v
+                }
+            }
+        }
+    }
+}
+
+@inline
+@overflow(wrap)
+fn vertical(rows: [f32], offset: i32, stride: i32, start: i32, end: i32) -> f64 {
+    let total: f64 = 0.0
+    for j: i32 in start..end { total = total+rows[(j*stride+offset).to_u64()].to_f64() }
+    total
+}
+
+@overflow(wrap)
+fn solve(rows: [f32], means: [f32], mut weights: [f32], k: i32,
+         w: i32, start: i32, end: i32, inv: f64, eps: f64, threshold: f64) {
+    let col = (k%w)*5
+    let mp = vertical(rows,col,5*w,start,end)*inv
+    let vp = vertical(rows,col+1,5*w,start,end)*inv-mp*mp
+    if vp < 0.0001 { return }
+    let go = k*9
+    let mr = means[go.to_u64()].to_f64()
+    let mg = means[(go+1).to_u64()].to_f64()
+    let mb = means[(go+2).to_u64()].to_f64()
+    let c00 = means[(go+3).to_u64()].to_f64()-mr*mr+eps
+    let c01 = means[(go+4).to_u64()].to_f64()-mr*mg
+    let c02 = means[(go+5).to_u64()].to_f64()-mr*mb
+    let c11 = means[(go+6).to_u64()].to_f64()-mg*mg+eps
+    let c12 = means[(go+7).to_u64()].to_f64()-mg*mb
+    let c22 = means[(go+8).to_u64()].to_f64()-mb*mb+eps
+    let k00 = c11*c22-c12*c12
+    let k01 = c02*c12-c01*c22
+    let k02 = c01*c12-c02*c11
+    let k11 = c00*c22-c02*c02
+    let k12 = c01*c02-c00*c12
+    let k22 = c00*c11-c01*c01
+    let det = c00*k00+c01*k01+c02*k02
+    if det <= 0.000000000001 { return }
+    let scale = 1.0/det
+    let cr = vertical(rows,col+2,w*5,start,end)*inv-mr*mp
+    let cg = vertical(rows,col+3,w*5,start,end)*inv-mg*mp
+    let cb = vertical(rows,col+4,w*5,start,end)*inv-mb*mp
+    let ar = (k00*cr+k01*cg+k02*cb)*scale
+    let ag = (k01*cr+k11*cg+k12*cb)*scale
+    let ab = (k02*cr+k12*cg+k22*cb)*scale
+    let b = mp-(ar*mr+ag*mg+ab*mb)
+    let r2 = (ar*cr+ag*cg+ab*cb)/vp
+    if r2 <= threshold { return }
+    if r2 > 1.0 { r2 = 1.0 }
+    let wt = (r2-threshold)*vp
+    weights[(5*k).to_u64()] = (wt*ar).to_f32()
+    weights[(5*k+1).to_u64()] = (wt*ag).to_f32()
+    weights[(5*k+2).to_u64()] = (wt*ab).to_f32()
+    weights[(5*k+3).to_u64()] = (wt*b).to_f32()
+    weights[(5*k+4).to_u64()] = wt.to_f32()
+}
+
+// Checked dimensions bound all offsets below 9*512*512.
+@overflow(wrap)
+@export("cf_guide")
+pub fn guide(mut prior: [f32], red: [f32], green: [f32], blue: [f32],
+             dist: [u8], mut rows: [f32], mut means: [f32], mut weights: [f32],
+             w: i32, h: i32, radius: i32, band: i32, eps: f64, threshold: f64) -> i32 {
+    if w < 1 || h < 1 || w > 512 || h > 512 || radius < 1 || radius > 14 { return 0 }
+    let n = (w*h).to_u64()
+    if prior.len != n || red.len != n || green.len != n || blue.len != n || dist.len != n ||
+       rows.len != 9*n || means.len != 9*n || weights.len != 5*n { return 0 }
+    let reach = band+radius
+    colour_rows(red,green,blue,dist,mut rows,w,h,radius,reach+radius)
+    for y: i32 in 0..h {
+        let start = max2(0,y-radius)
+        let end = min2(h,y+radius+1)
+        for x: i32 in 0..w {
+            let k = y*w+x
+            if dist[k.to_u64()].to_i32() > reach { continue }
+            let inv = 1.0/((end-start)*(min2(w,x+radius+1)-max2(0,x-radius))).to_f64()
+            for c: i32 in 0..9 {
+                means[(9*k+c).to_u64()] = (vertical(rows,9*x+c,9*w,start,end)*inv).to_f32()
+            }
+        }
+    }
+    for pass: i32 in 0..2 {
+        let limit = if pass == 0 { radius } else { reach }
+        shape_rows(prior,red,green,blue,dist,mut rows,w,h,radius,limit+radius)
+        for y: i32 in 0..h {
+            let start = max2(0,y-radius)
+            let end = min2(h,y+radius+1)
+            for x: i32 in 0..w {
+                let k = y*w+x
+                if dist[k.to_u64()].to_i32() > limit { continue }
+                for c: i32 in 0..5 { weights[(5*k+c).to_u64()] = 0.0 }
+                let inv = 1.0/((end-start)*(min2(w,x+radius+1)-max2(0,x-radius))).to_f64()
+                solve(rows,means,mut weights,k,w,start,end,inv,eps,threshold)
+            }
+        }
+        // Recycle the horizontal scratch only after all local solves.
+        for y: i32 in 0..h {
+            for x: i32 in 0..w {
+                let k = y*w+x
+                if dist[k.to_u64()].to_i32() > reach { continue }
+                let first = y*w+max2(0,x-radius)
+                let end = y*w+min2(w,x+radius+1)
+                for c: i32 in 0..5 {
+                    let sum: f64 = 0.0
+                    for j: i32 in first..end {
+                        if dist[j.to_u64()].to_i32() <= limit { sum = sum+weights[(5*j+c).to_u64()].to_f64() }
+                    }
+                    rows[(5*k+c).to_u64()] = sum.to_f32()
+                }
+            }
+        }
+        for y: i32 in 0..h {
+            let start = max2(0,y-radius)
+            let end = min2(h,y+radius+1)
+            for x: i32 in 0..w {
+                let k = y*w+x
+                if dist[k.to_u64()].to_i32() > band { continue }
+                let inv = 1.0/((end-start)*(min2(w,x+radius+1)-max2(0,x-radius))).to_f64()
+                let o = 5*k
+                for c: i32 in 0..5 {
+                    weights[(o+c).to_u64()] = (vertical(rows,5*x+c,5*w,start,end)*inv).to_f32()
+                }
+                let wt = weights[(o+4).to_u64()].to_f64()
+                if pass == 0 && wt > 0.0001 {
+                    let v = (weights[o.to_u64()].to_f64()*red[k.to_u64()].to_f64() +
+                             weights[(o+1).to_u64()].to_f64()*green[k.to_u64()].to_f64() +
+                             weights[(o+2).to_u64()].to_f64()*blue[k.to_u64()].to_f64() + weights[(o+3).to_u64()].to_f64())/wt
+                    prior[k.to_u64()] = if v <= 0.0 { 0.0 } else if v >= 1.0 { 1.0 } else { v.to_f32() }
+                }
+            }
+        }
+    }
+    1
+}
+
+pub fn root() {}

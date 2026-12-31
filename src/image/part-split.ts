@@ -13,7 +13,7 @@
  *  at most 24 (the packed picture's three colour channels). */
 import type {PartMap} from "./part-map";
 import {linePixels,linesAt} from "./part-lines";
-import {dropRagged} from "./part-ragged";
+import {boxesOf,dropRagged} from "./part-ragged";
 import {dropTorn} from "./part-torn";
 
 export const SPLIT={
@@ -67,18 +67,6 @@ function blurLab(lab:Float32Array,size:number):Float32Array{
   return out;
 }
 
-type Box={area:number;x0:number;y0:number;x1:number;y1:number};
-/** Every part's size and box, in one pass over the map. */
-function boxesOf(map:PartMap):Box[]{
-  const {size}=map,boxes=Array.from({length:map.count},()=>({area:0,x0:size,y0:size,x1:-1,y1:-1}));
-  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
-    for(let v=map.bits[y*size+x],k=0;v;k++,v>>>=1){
-      if(!(v&1))continue;const b=boxes[k];b.area++;if(x<b.x0)b.x0=x;if(x>b.x1)b.x1=x;if(y<b.y0)b.y0=y;if(y>b.y1)b.y1=y;
-    }
-  }
-  return boxes;
-}
-
 /** The pieces one part splits into by value, colour and lines (pixel index lists), or none when it is one surface
  *  (shading included) or a pattern. `lab` is the guide's colours (labPixels, lightly blurred); `lines` the picture's line
  *  pixels on the map's grid (part-lines.ts); `zone` is scratch (size * size).
@@ -106,11 +94,17 @@ export function valuePieces(map:PartMap,part:number,lab:Float32Array,box=boxesOf
      most alike pair to the least, each time comparing the mean colours of the two groups grown so far, while they are
      closer than SPLIT.minGap. A thin zone between a window and its door (the frame's soft edge) joins one side and cannot
      bridge the two. Typed arrays, not maps: a hover point's part can hold 200 000 pixels. */
-  const W=x1-x0+1,H=y1-y0+1,id=new Int32Array(W*H).fill(-1),rootId=new Map<number,number>();
+  const W=x1-x0+1,H=y1-y0+1,id=new Int32Array(W*H).fill(-1),rootId=new Int32Array(W*H);
+  let zones=0;
   for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
-    const i=y*size+x;if(!inside(i))continue;const r=find(i);let k=rootId.get(r);if(k===undefined)rootId.set(r,k=rootId.size);id[(y-y0)*W+x-x0]=k;
+    const i=y*size+x;if(!inside(i))continue;
+    const r=find(i),slot=(Math.floor(r/size)-y0)*W+r%size-x0;
+    if(!rootId[slot])rootId[slot]=++zones;
+    id[(y-y0)*W+x-x0]=rootId[slot]-1;
   }
-  const zones=rootId.size,sums=new Float64Array(zones*4);
+  // Subsequent passes only merge zones or attach pixels to existing ones.
+  if(zones<2)return [];
+  const sums=new Float64Array(zones*4);
   for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
     const k=id[(y-y0)*W+x-x0];if(k<0)continue;const i=y*size+x;
     sums[k*4]++;sums[k*4+1]+=lab[i*3];sums[k*4+2]+=lab[i*3+1];sums[k*4+3]+=lab[i*3+2];
@@ -138,9 +132,9 @@ export function valuePieces(map:PartMap,part:number,lab:Float32Array,box=boxesOf
     if(x>0&&label[n-1]>=0)label[n]=label[n-1];else if(x<W-1&&label[n+1]>=0)label[n]=label[n+1];
     else if(y>0&&label[n-W]>=0)label[n]=label[n-W];else if(y<H-1&&label[n+W]>=0)label[n]=label[n+W];
   }
-  const count=new Map<number,number>();
-  for(let n=0;n<W*H;n++){const r=label[n];if(r>=0)count.set(r,(count.get(r)??0)+1);}
-  const big=[...count].filter(([,n])=>n>=area*SPLIT.minPiece);
+  const count=new Int32Array(zones),seen:number[]=[];
+  for(let n=0;n<W*H;n++){const r=label[n];if(r>=0&&count[r]++===0)seen.push(r);}
+  const big=seen.filter(r=>count[r]>=area*SPLIT.minPiece).map(r=>[r,count[r]]);
   if(big.length<2||big.reduce((n,[,c])=>n+c,0)<area*SPLIT.solid)return [];
   /* A line between two surfaces of one colour is a seam (a front and a rear door); lines that cut one colour into three
      or more pieces are decoration (a rim's spokes, a grille), and the pieces are one surface again. */
@@ -170,8 +164,8 @@ function onceFor<T extends Float32Array|Uint8Array>(owner:ArrayLike<number>,key:
  *  input is not changed), and without torn pieces that lie inside a clean part (part-ragged.ts). Needs the map's photo
  *  guide to split; `detail` is the same picture at more pixels (a 1024 guide for a 512 map), where thin lines are found. */
 export function splitByValue(map:PartMap,detail?:{rgba:ArrayLike<number>;size:number}):PartMap{
-  const {size,guide}=map,{split,pieces}=splitOnly(map,detail);
-  return dropTorn(dropRagged(split,guide&&guide.length===size*size*4?labOf(guide,size):undefined,pieces));
+  const {size,guide}=map,{split,pieces,boxes}=splitOnly(map,detail);
+  return dropTorn(dropRagged(split,guide&&guide.length===size*size*4?labOf(guide,size):undefined,pieces,boxes));
 }
 /** The guide's colours in CIELAB, lightly blurred: worked out once per guide. */
 const labOf=(guide:ArrayLike<number>,size:number)=>onceFor(guide,`lab${size}`,()=>blurLab(labPixels(guide,size*size),size));
@@ -188,7 +182,7 @@ export function prepareSplit(guide:Uint8ClampedArray,size:number,detail?:{rgba:U
 }
 
 /** The split map and which of its parts are the added pieces. */
-function splitOnly(map:PartMap,detail?:{rgba:ArrayLike<number>;size:number}):{split:PartMap;pieces:Set<number>}{
+function splitOnly(map:PartMap,detail?:{rgba:ArrayLike<number>;size:number}):{split:PartMap;pieces:Set<number>;boxes?:ReturnType<typeof boxesOf>}{
   const {size,guide}=map,none={split:map,pieces:new Set<number>()};if(!guide||guide.length!==size*size*4||!map.count)return none;
   const lab=labOf(guide,size),boxes=boxesOf(map),zone=new Int32Array(size*size);
   const lines=linesFor(guide,size,detail);
@@ -196,7 +190,10 @@ function splitOnly(map:PartMap,detail?:{rgba:ArrayLike<number>;size:number}):{sp
   /* A piece already there as another part, or as a piece of another part, is not added twice. */
   const known=(piece:Int32Array,own:number)=>{
     for(let j=0;j<map.count;j++){
-      if(j===own)continue;const bit=1<<j;let both=0;for(const i of piece)if(map.bits[i]&bit)both++;
+      if(j===own)continue;
+      // Even perfect containment cannot overcome a large difference in area.
+      if(Math.min(piece.length,boxes[j].area)/Math.max(piece.length,boxes[j].area)<SPLIT.same)continue;
+      const bit=1<<j;let both=0;for(const i of piece)if(map.bits[i]&bit)both++;
       if(both/(piece.length+boxes[j].area-both)>=SPLIT.same)return true;
     }
     return added.some(o=>{let both=0;for(const i of piece)both+=o.mask[i];return both/(piece.length+o.piece.length-both)>=SPLIT.same;});
@@ -208,7 +205,7 @@ function splitOnly(map:PartMap,detail?:{rgba:ArrayLike<number>;size:number}):{sp
       const mask=new Uint8Array(size*size);for(const i of piece)mask[i]=1;added.push({piece,mask});
     }
   }
-  if(!added.length)return none;
+  if(!added.length)return {...none,boxes};
   /* Old and new parts sorted smallest first; old bits move to their new places, new pieces set theirs. */
   const order=[...boxes.map((b,k)=>({area:b.area,old:k,piece:undefined as Int32Array|undefined})),...added.map(a=>({area:a.piece.length,old:-1,piece:a.piece}))].sort((p,q)=>p.area-q.area);
   const moved=new Int32Array(map.count);order.forEach((o,k)=>{if(o.old>=0)moved[o.old]=k;});

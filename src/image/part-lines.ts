@@ -31,28 +31,31 @@ function lightness(rgba:ArrayLike<number>,pixels:number):Float32Array{
 /** Line pixels (1) of a square RGBA picture `size` x `size`. */
 export function linePixels(rgba:ArrayLike<number>,size:number):Uint8Array{
   const l=lightness(rgba,size*size),on=new Uint8Array(size*size),r=LINES.reach,c=LINES.contrast;
-  const dirs=[[1,0],[0,1],[1,1],[1,-1]];
+  // Same four axes at every radius. A single flat scan avoids unpacking
+  // direction tuples twelve million times per 1024 guide.
+  const offsets=new Int32Array(4*r);
+  for(let d=1;d<=r;d++)offsets.set([d,size*d,(size+1)*d,(1-size)*d],4*(d-1));
   for(let y=r;y<size-r;y++)for(let x=r;x<size-r;x++){
     const i=y*size+x,v=l[i];
-    found:for(let d=1;d<=r;d++)for(const [dx,dy] of dirs){
-      const a=l[i-(dy*size+dx)*d],b=l[i+(dy*size+dx)*d];
-      if((a-v>=c&&b-v>=c)||(v-a>=c&&v-b>=c)){on[i]=1;break found;}
+    for(let k=0;k<offsets.length;k++){
+      const step=offsets[k],a=l[i-step]-v;
+      if((a>=c&&l[i+step]-v>=c)||(a<=-c&&v-l[i+step]>=c)){on[i]=1;break;}
     }
   }
   /* Keep only pieces long enough to be lines (8-connected). */
-  const seen=new Uint8Array(size*size),stack:number[]=[],min=LINES.minLength*size;
+  const seen=new Uint8Array(size*size),piece=new Int32Array(size*size),min=LINES.minLength*size;
   for(let start=0;start<on.length;start++){
     if(!on[start]||seen[start])continue;
-    const piece:number[]=[];let x0=size,x1=-1,y0=size,y1=-1;seen[start]=1;stack.push(start);
-    while(stack.length){
-      const i=stack.pop()!,x=i%size,y=(i-x)/size;piece.push(i);
+    let x0=size,x1=-1,y0=size,y1=-1,length=1;seen[start]=1;piece[0]=start;
+    for(let head=0;head<length;head++){
+      const i=piece[head],x=i%size,y=(i-x)/size;
       if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
       for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
         const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=size||ny>=size)continue;
-        const n=ny*size+nx;if(on[n]&&!seen[n]){seen[n]=1;stack.push(n);}
+        const n=ny*size+nx;if(on[n]&&!seen[n]){seen[n]=1;piece[length++]=n;}
       }
     }
-    if(Math.max(x1-x0,y1-y0)+1<min)for(const i of piece)on[i]=0;
+    if(Math.max(x1-x0,y1-y0)+1<min)for(let k=0;k<length;k++)on[piece[k]]=0;
   }
   return on;
 }
