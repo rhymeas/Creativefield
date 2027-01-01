@@ -27,7 +27,7 @@ catch (error) { await app.close(); await nodeEditor.close(); await pool.end(); t
 try { await app.listen({ host: config.host, port: config.port }); }
 catch (error) { await Promise.all([app.close(), nodeEditor.close()]); await pool.end(); throw error; }
 started();
-console.log(`ComfyField team API listening on ${config.host}:${config.port}`);
+console.log(`CreativeField listening on ${config.host}:${config.port}`);
 console.log(`ComfyUI editor isolated at ${config.nodeEditorOrigin}`);
 /* The desktop app keeps the compiled code (scripts/compile-cache.mjs). Node writes it at a normal exit only, and a
    close ends this process from outside: written now. */

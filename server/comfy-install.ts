@@ -11,6 +11,8 @@ import {findComfyInstalls, portableAt} from "../scripts/find-comfy.mjs";
 import {markWorkerStartedByApp, noteWorkerLaunch} from "./app-shutdown";
 import {ignoreForeignComfy} from "./config";
 import {engineRoot, homePath, logsDir} from "./paths";
+// @ts-expect-error plain ESM helper shared with the start scripts
+import {processAlive} from "../scripts/supervisor-lock.mjs";
 import {LAUNCH_OUTSIDE_SCRIPT} from "./worker-restart";
 
 /** args: extra start arguments, used by CreativeField's own engine (its data folders live outside the version folder). */
@@ -103,8 +105,7 @@ function launchHidden(command: string[], cwd: string, logFile: string, onPid: (p
     onPid(started.pid);
     out.destroy();
     const look = setInterval(() => {
-      try { process.kill(started.pid!, 0); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== "EPERM") { started.exitCode = 1; clearInterval(look); } }
+      if (!processAlive(started.pid!)) { started.exitCode = 1; clearInterval(look); }
     }, 1000);
     look.unref();
   });

@@ -187,6 +187,7 @@ export class WorkerMonitor {
     await this.tick();
   }
   get starting(){return this.warming.size>0;}
+  beingStarted(origin:string){return this.reviver.beingStarted(origin);}
   private pending:Promise<void>|null=null;private stopped=false;
   /* A local worker that died is started again (worker-revive.ts,). */
   constructor(private pool:Pool,private catalogue:CapabilityBundle[],private reviver=new WorkerReviver()){}

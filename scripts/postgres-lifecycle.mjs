@@ -21,15 +21,33 @@ function control(file,args,options){
 
 /** initdb on Windows: the library's own run cannot take a plain path, and its password file in the temp folder stays
  *  behind when the start is killed. This one is beside the database, removed before and after. */
-async function initialiseCluster(initdb,data,options){
+async function initialiseCluster(initdb,data,options,run=spawn){
   const secret=path.join(path.dirname(data),"database-password.tmp");
   await mkdir(data,{recursive:true});
   await rm(secret,{force:true});
   try{
     await writeFile(secret,`${options.password}\n`,{mode:0o600});
     await new Promise((resolve,reject)=>{
-      const child=spawn(initdb,[`--pgdata=${data}`,"--auth=password",`--username=${options.user}`,`--pwfile=${secret}`,"--lc-messages=C",...options.initdbFlags??[]],{windowsHide:true,stdio:"inherit",timeout:300000});
-      child.on("error",reject);child.on("exit",code=>code===0?resolve():reject(new Error(`Preparing the local database failed (initdb exited ${code}).`)));
+      // The database program's own report is kept back and shown only when it fails (COMFYFIELD_DEBUG: as it comes).
+      const said=[];
+      const child=run(initdb,[`--pgdata=${data}`,"--auth=password",`--username=${options.user}`,`--pwfile=${secret}`,"--lc-messages=C",...options.initdbFlags??[]],{windowsHide:true,stdio:process.env.COMFYFIELD_DEBUG?"inherit":["ignore","pipe","pipe"]});
+      let settled=false,grace;
+      const finish=error=>{
+        if(settled)return;
+        settled=true;clearTimeout(limit);clearTimeout(grace);
+        // A process left behind can hold the pipes open; they must not keep the start waiting.
+        child.stdout?.destroy?.();child.stderr?.destroy?.();
+        if(!error)return resolve();
+        if(said.length)process.stderr.write(said.join(""));
+        reject(error);
+      };
+      const ended=code=>finish(code===0?null:new Error(`Preparing the local database failed (initdb exited ${code}).`));
+      const limit=setTimeout(()=>{child.kill?.();finish(new Error("Preparing the local database took more than 5 minutes and was stopped."));},300000);
+      child.stdout?.on("data",chunk=>said.push(chunk));child.stderr?.on("data",chunk=>said.push(chunk));
+      child.on("error",finish);
+      // "close" waits for the last of the output; after "exit" it gets 2 seconds for that.
+      child.on("exit",code=>{grace=setTimeout(ended,2000,code);});
+      child.on("close",ended);
     });
   }finally{await rm(secret,{force:true,maxRetries:5,retryDelay:500});}
 }
@@ -54,9 +72,13 @@ export async function createPersistentPostgres(options,dependencies={}){
     if(!Number.isInteger(record.pid)||record.pid<=0||!/^\d+$/.test(record.startedAt)||record.port!==options.port||key(record.directory)!==key(directory))throw new Error("PostgreSQL cluster ownership does not match this launcher.");
     return record;
   };
-  const instance=new Base({...options,persistent:true});
+  // The library's own report (its initdb run outside Windows) is kept back the same way.
+  const said=[],quiet=process.env.COMFYFIELD_DEBUG?{}:{onLog:message=>{said.push(message);}};
+  const instance=new Base({...quiet,...options,persistent:true});
   let owned=null,borrowed=null,starting=false,stopping=null;
-  if(process.platform==="win32")instance.initialise=async()=>initialiseCluster((await binaries()).initdb,forPg(),options);
+  const prepare=instance.initialise?.bind(instance);
+  if(process.platform==="win32")instance.initialise=async()=>initialiseCluster((await binaries()).initdb,forPg(),options,dependencies.spawn);
+  else if(prepare)instance.initialise=async()=>{try{await prepare();}catch(error){for(const message of said)console.error(message);throw error;}};
   instance.start=async()=>{
     if(owned||borrowed||starting||stopping)throw new Error("This PostgreSQL launcher already has an active lifecycle.");
     if(options.postgresFlags?.length)throw new Error("Custom PostgreSQL launch flags are not supported by this persistent launcher.");

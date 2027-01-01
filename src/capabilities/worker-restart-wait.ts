@@ -10,6 +10,9 @@
 import type {WorkerInventory} from "./types";
 
 export const RESTART_WAIT_MS = 10 * 60_000;
+/** How long an install waits for the ComfyUI it restarted. Also how long a start without a process id counts as
+ *  under way (server/worker-restart.ts). */
+export const RELAUNCH_WAIT_MS = 3 * 60_000;
 
 type Waitable = {kind?: string | null; enabled?: boolean | null; inventory?: {online?: boolean; lastOnlineAt?: string} | null};
 

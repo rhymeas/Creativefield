@@ -69,7 +69,7 @@ export function blockAlert({block,inputs,model,catalogue,workers,runs,sendError,
   /* A press that stopped part way, read after a reload: the requests that were not sent went with the page. */
   if(block.notSent&&!sendError)return {fix,state:"needs",card:<ProblemCard tone="needs" text={`${block.notSent} of the last press ${block.notSent===1?"was":"were"} not sent. Generate starts a full new set.`} onDismiss={()=>onRemove([])} dismissLabel="Remove"/>};
   if(working)return {state:"needs",card:<ProblemCard tone="working" text={working}/>};
-  if(gap&&problem)return {fix,state:"needs",card:<ProblemCard tone={gap.kind==="setup"?"working":"needs"} text={note||(gap.kind==="start"?"ComfyUI is not running. Start it, then generate.":gap.kind==="check"?"ComfyUI is not answering. Start it on that computer, then check again."
+  if(gap&&problem)return {fix,state:"needs",card:<ProblemCard tone={gap.kind==="setup"||gap.kind==="restarting"?"working":"needs"} text={note||(gap.kind==="start"?"ComfyUI is not running. Start it, then generate.":gap.kind==="check"?"ComfyUI is not answering. Start it on that computer, then check again."
     :gap.kind==="ask"?ASK_ADMIN
     :gap.kind==="connect"?"No ComfyUI is connected yet.":gap.kind==="setup"?setupRunning()??problem.text:problem.text)} action={waiting}/>};
   return null;

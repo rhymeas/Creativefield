@@ -10,7 +10,7 @@ import {gapFix} from "../canvas/gap-fix";
 import {useStartComfy} from "../canvas/start-comfy";
 import {useInstallJob} from "../InstallProgress";
 import {plainProblem} from "../problems";
-import {installTarget} from "../tool-gap";
+import {installTarget,RESTARTING} from "../tool-gap";
 import {ToolInstallDialog} from "../ToolInstall";
 import {useInstallOffer} from "../useInstallOffer";
 import {useSetupLine} from "../use-setup-running";
@@ -44,6 +44,8 @@ export function UnsentTurn({unsent,tool,call,workspaceId,workers:given,canInstal
     card=<ProblemCard tone="needs" title="ComfyUI is not running" text="Your message is kept. Ask an admin to start ComfyUI, then send it." action={{label:"Send again",busy,onClick:()=>onSend(workers)}} onDismiss={onRemove} dismissLabel="Remove"/>;
   }else if(gap?.kind==="setup"){
     card=<ProblemCard tone="working" title="CreativeField is being set up" text={`Your message is kept. ${setup??""}`} action={{label:"See setup progress",onClick:showSetup}} onDismiss={onRemove} dismissLabel="Remove"/>;
+  }else if(gap?.kind==="restarting"){
+    card=<ProblemCard tone="working" title={RESTARTING.title} text={`Your message is kept. ${RESTARTING.text}`} onDismiss={onRemove} dismissLabel="Remove"/>;
   }else if(gap?.kind==="connect"){
     card=<ProblemCard tone="needs" title="Not connected to ComfyUI" text="Your message is kept. Set ComfyUI up in Models, then send it." action={{label:"Open Models",onClick:()=>{location.hash="catalogue";}}} onDismiss={onRemove} dismissLabel="Remove"/>;
   }else if(gap?.kind==="install"&&!install){

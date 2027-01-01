@@ -30,6 +30,8 @@ export function ToolSetDialog({call, workspaceId, workerId, quiet = false, onClo
   if (quiet && !offers) return null;
   const waiting = running(offers?.setup), choosing = !!offers?.offers.length && !waiting;
   const choice = choosing ? starterChoice(offers!, picked, drive) : undefined;
+  /* No pack fits a drive: the sentence says so (StarterChoice.tsx), and there is nothing to start. */
+  const startable = !!choice?.offers.length;
   const start = async () => {
     setBusy(true); setError("");
     try {
@@ -41,14 +43,14 @@ export function ToolSetDialog({call, workspaceId, workerId, quiet = false, onClo
       onClose();
     } catch (cause) { setError((cause as Error).message); setBusy(false); }
   };
-  return <Dialog open title="Get the main tools ready" onClose={onClose} footer={choosing
+  return <Dialog open title="Get the main tools ready" onClose={onClose} footer={startable
     ? <><Button variant="ghost" onClick={onClose}>Not now</Button><Button variant="primary" disabled={busy || !choice?.room} onClick={() => void start()}>{busy ? "Starting…" : "Download"}</Button></>
     : <Button variant="secondary" onClick={onClose}>Close</Button>}>
     {!offers && !readFailed && <StatusText tone="active">Checking what is missing…</StatusText>}
     {waiting && <StatusText tone="active">Already downloading. The Jobs menu shows how far it is.</StatusText>}
     {choosing && <>
       <StarterChoice starter={offers!} picked={picked} onPick={setPicked} drive={drive} onDrive={setDrive} later={false}/>
-      <Meta>The download continues when you close and open CreativeField again.</Meta>
+      {startable && <Meta>The download continues when you close and open CreativeField again.</Meta>}
     </>}
     {offers && !offers.offers.length && !waiting && !offers.outdated && <StatusText tone="ok">Everything the main tools need is on this computer.</StatusText>}
     {offers?.outdated && <Notice inline tone="info" priority={8} title="Your ComfyUI is too old for some tools">Update ComfyUI, then open this again to add them.</Notice>}

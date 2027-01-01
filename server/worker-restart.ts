@@ -14,8 +14,11 @@ import { existsSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import { managedLocalComfyFamily, startLocalComfy } from "./local-comfy-start";
+import { RELAUNCH_WAIT_MS, RESTART_WAIT_MS } from "../src/capabilities/worker-restart-wait";
 import { markWorkerStartedByApp, noteWorkerLaunch } from "./app-shutdown";
 import { identify, lookUp, ownedEngine, parentOf, type Look } from "../scripts/engine-owner.mjs";
+// @ts-expect-error plain ESM helper shared with the start scripts
+import {processAlive} from "../scripts/supervisor-lock.mjs";
 import { homeDir } from "./paths";
 
 const run = promisify(execFile);
@@ -58,7 +61,6 @@ export async function workerProcess(port: string, look: Look = lookUp): Promise<
   return one.command && one.exe ? { pid: one.pid, commandLine: one.command, exe: one.exe, started: one.started } : undefined;
 }
 
-const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 /** Stops a worker so the graphics driver gets its pinned memory back: a hard kill alone can leave CUDA's page-locked
  *  host memory held until a reboot. First the models are unloaded (/free), then a normal stop, and only a process that
  *  is still there after GRACE_MS is killed. */
@@ -66,7 +68,7 @@ export const GRACE_MS = 5_000;
 export async function stopGracefully(origin: string, pid: number, deps: { request?: typeof fetch; kill?: (args: string[]) => Promise<unknown>; isAlive?: (pid: number) => boolean; wait?: (ms: number) => Promise<unknown>; identify?: (pid: number) => Promise<string | undefined> } = {},
   /** Who this id was when it was looked up (start time and command line); asked now when not given. */
   expected?: string) {
-  const request = deps.request ?? fetch, isAlive = deps.isAlive ?? alive, wait = deps.wait ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
+  const request = deps.request ?? fetch, isAlive = deps.isAlive ?? processAlive as (pid: number) => boolean, wait = deps.wait ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
   const kill = deps.kill ?? (args => run("taskkill.exe", args, { windowsHide: true, timeout: 20_000 }));
   /* The id is killed only while it still belongs to the same process (start time and command line). */
   const who = () => (deps.identify ?? identify)(pid).catch(() => "unreadable");
@@ -122,18 +124,72 @@ export async function restartFrozenWorker(origin: string, env: NodeJS.ProcessEnv
   return (deps.relaunch ?? relaunchWorker)(url.origin, found, env);
 }
 
+/** What a start gave back to tell whether the started program is still there. `shell`: the id is the command shell
+ *  around a start script, which may end while the ComfyUI it started goes on. */
+export type Launched = { pid?: number; exitCode?: number | null; shell?: boolean };
+/** Whether a ComfyUI this app started still counts as being started: while its process lives, at most the time a run
+ *  waits for it; without a process id, or once a script's shell ended, the time an install waits. */
+export function stillStarting(at: number, launched: Launched | undefined, now: number) {
+  if (launched?.exitCode != null) return false;
+  const early = now - at < RELAUNCH_WAIT_MS;
+  if (launched?.pid === undefined) return early;
+  if (processAlive(launched.pid)) return now - at < RESTART_WAIT_MS;
+  return !!launched.shell && early;
+}
+
+/** When this app stopped a ComfyUI to start it again, by address. Start and the reviver (worker-revive.ts) read it, so
+ *  no second copy is launched while the new one is still opening its port. Ends when it answers, when its process is
+ *  gone, when the install gave up on it, or at the latest as stillStarting says. */
+const relaunches = new Map<string, { at: number } & Launched>();
+const address = (origin: string) => origin.replace(/\/$/, "").toLowerCase();
+export function relaunching(origin: string, now = Date.now()) {
+  const mark = relaunches.get(address(origin));
+  if (!mark) return false;
+  if (stillStarting(mark.at, mark, now)) return true;
+  relaunches.delete(address(origin));
+  return false;
+}
+export const relaunchAnswered = (origin: string) => { relaunches.delete(address(origin)); };
+
+/** The install's wait for the ComfyUI it restarted. False: it did not come back, and the person is told to start it
+ *  again, so the mark ends and their Start really launches. */
+export async function waitForRelaunch(origin: string, deps: { answers: () => Promise<boolean>; pause: (ms: number) => Promise<unknown> }) {
+  const step = 3_000;
+  for (let waited = 0; waited < RELAUNCH_WAIT_MS; waited += step) {
+    await deps.pause(step);
+    if (await deps.answers()) return true;
+  }
+  relaunchAnswered(origin);
+  return false;
+}
+
 /** Stops the worker found by workerProcess and starts it again: the managed HyperFlow worker through its start script,
  *  any other with the command line it ran with (for a venv, the venv's own python.exe, not the interpreter it spawned:
  *  started without the venv, ComfyUI could not import its packages). Used for a frozen worker and by a tool's Install. */
-export async function relaunchWorker(origin: string, found: { pid: number; commandLine: string; exe: string; started?: number }, env: NodeJS.ProcessEnv = process.env): Promise<string> {
+export async function relaunchWorker(origin: string, found: { pid: number; commandLine: string; exe: string; started?: number }, env: NodeJS.ProcessEnv = process.env,
+  deps: RelaunchDeps = {}): Promise<string> {
+  /* Said before the stop, so a Start pressed at any point of it launches nothing; dated again once launched. */
+  relaunches.set(address(origin), { at: Date.now() });
+  try {
+    const { said, ...launched } = await startAgain(origin, found, env, deps);
+    relaunches.set(address(origin), { at: Date.now(), ...launched });
+    return said;
+  } catch (error) { relaunches.delete(address(origin)); throw error; }
+}
+
+type RelaunchDeps = { stop?: typeof stopGracefully; launch?: typeof launchOutsideServer };
+async function startAgain(origin: string, found: { pid: number; commandLine: string; exe: string; started?: number }, env: NodeJS.ProcessEnv, deps: RelaunchDeps): Promise<{ said: string } & Launched> {
   /* Asked before the stop: the new process counts as ours only when the old one did. */
   const home = homeDir(env), ours = await ownedEngine(home, origin).catch(() => undefined);
-  await stopGracefully(origin, found.pid, {}, found.started === undefined ? undefined : `${found.started} ${found.commandLine}`);
-  if (managedLocalComfyFamily(origin, env) === "hyperflow") { await startLocalComfy(origin, !!ours); return "restarted with its start script"; }
+  await (deps.stop ?? stopGracefully)(origin, found.pid, {}, found.started === undefined ? undefined : `${found.started} ${found.commandLine}`);
+  if (managedLocalComfyFamily(origin, env) === "hyperflow") {
+    const { pid } = await startLocalComfy(origin, !!ours);
+    return { said: "restarted with its start script", pid, shell: true };
+  }
   const [exe, ...args] = splitCommandLine(found.commandLine);
   const rest = found.commandLine.slice(found.commandLine.indexOf(exe) + exe.length).replace(/^"/, "").trim();
   if (ours) noteWorkerLaunch(origin, [rest || found.exe], home);
-  const pid = await launchOutsideServer(exe || found.exe, rest, launchFolder(found.exe, args));
+  const pid = await (deps.launch ?? launchOutsideServer)(exe || found.exe, rest, launchFolder(found.exe, args));
   if (ours) markWorkerStartedByApp(origin, home, pid);
-  return "restarted with the command line it ran with";
+  return { said: "restarted with the command line it ran with", pid };
 }

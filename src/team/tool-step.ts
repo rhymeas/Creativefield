@@ -51,6 +51,7 @@ function blockerStep(blocker: WorkerBlocker, cloud?: boolean, onCloud?: StepInpu
     : {kind: "locked", title: "Not on Comfy Cloud", text: "Comfy Cloud does not have this tool."};
   if (cause === "setup") return doStep("setup", text.includes("could not") || text.includes("not running") ? "Try again" : "See setup progress", text);
   if (cause === "starting") return {kind: "wait", label: "Starting ComfyUI", text: "This tool is ready as soon as ComfyUI answers."};
+  if (cause === "restarting") return {kind: "wait", label: blocker.title, text};
   if (fix.kind === "cloud-sign-in") return doStep("sign-in", "Sign in", "Rendering on this website uses your own Comfy account, the free plan included.");
   if (fix.kind === "connect-comfy") return doStep("connect", "Set up CreativeField", text);
   if (fix.kind === "start-comfy") return doStep("start", "Start ComfyUI", "ComfyUI is offline, so start it to use this tool.");
@@ -67,7 +68,7 @@ export function toolStep({viewer, admin = true, signedOut, installing, line, wai
   if (viewer) return {kind: "locked", title: "Viewer access", text: "You can look, but not upload or queue runs."};
   if (signedOut) return {kind: "locked", title: "Sign in or reconnect to go on", text: "Your words and pictures are kept."};
   /* A download that stopped or failed cannot go on while no ComfyUI answers: connecting or starting comes first. */
-  const away = !!blocker && ["offline", "no-worker", "starting", "setup"].includes(blocker.cause);
+  const away = !!blocker && ["offline", "no-worker", "starting", "restarting", "setup"].includes(blocker.cause);
   /* A tool that can run here or on the Cloud keeps Generate while its files download. */
   if (installing && !ready && !(away && installing.state !== "installing" && installing.state !== "restarting")) {
     if (installing.state === "installing") return {kind: "wait", label: "Downloading", ...(line ? {line} : {text: "This tool is ready when the download is done."})};

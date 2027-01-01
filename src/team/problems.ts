@@ -1,4 +1,5 @@
 import {ownEngine, SETUP_FAILED, setupRunning} from "./setup-running";
+import {RESTARTING, restartingByApp} from "./tool-gap";
 import { causeOf } from "../ds/problems";
 import type { Readiness, Requirement } from "../capabilities/types";
 import type { Worker } from "./api";
@@ -247,7 +248,7 @@ function needsText(missing: Requirement[]): string {
 }
 
 /** Why this tool cannot run on the chosen worker, and the one action that gets it running. */
-export type BlockerCause = "setup" | "starting" | "offline" | "no-worker" | "missing-files" | "credentials" | "incompatible";
+export type BlockerCause = "setup" | "starting" | "restarting" | "offline" | "no-worker" | "missing-files" | "credentials" | "incompatible";
 export type WorkerBlocker = PlainProblem & { cause: BlockerCause };
 
 export function workerBlocker(input: {
@@ -280,7 +281,7 @@ export function workerBlocker(input: {
   }
   const state = readiness?.state;
   if (!readiness || state === "ready") return null;
-  if (state === "offline") return offlineBlocker(worker ?? workers[0]);
+  if (state === "offline") return offlineBlocker(worker ?? workers.find(restartingByApp) ?? workers[0]);
   const missing = readiness.missing ?? [];
   /* Missing files that CreativeField can fetch itself: the one action is Install, with the download size. */
   if (install?.files && missing.length && (state === "install_required" || state === "download_required" || state === "incompatible")) {
@@ -301,5 +302,6 @@ export function workerBlocker(input: {
 }
 
 function offlineBlocker(worker: Worker): WorkerBlocker {
+  if (restartingByApp(worker)) return { cause: "restarting", ...RESTARTING, fix: fixFor("check-again") };
   return { cause: "offline", title: "ComfyUI is offline", text: worker.can_start ? "Start it on this computer to run this model." : "ComfyUI isn't running. Start it on the computer that runs it, then check again.", fix: fixFor(worker.can_start ? "start-comfy" : "check-again") };
 }

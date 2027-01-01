@@ -42,7 +42,7 @@ import {installSidecarCuda} from "./engine/sidecar-cuda";
 import {ensureFilmStudio} from "./engine/film-studio-pack";
 import {copyCandidates, hasLocalCopy, linkLocalCopy} from "./local-copy";
 import {flushPending, forgetPending, keepDrives, pressedAgain, readDrives, readPending, writePending} from "./pending-install";
-import {othersWork, relaunchWorker, workerProcess} from "./worker-restart";
+import {othersWork, relaunchWorker, waitForRelaunch, workerProcess} from "./worker-restart";
 import {addSample, steadyRate, type RateSample} from "./download-rate";
 import {answerError, giveUp, pauseUnlessStopped, retryDelay, type DownloadError} from "./download-retry";
 import {roomProblem} from "./download-room";
@@ -840,13 +840,11 @@ async function startInstall(input: Parameters<typeof beginInstall>[0], turn: Tur
       emitInstallUpdate();
       try {
         await restartComfy(input.origin);
-        for (let tries = 0; tries < 60; tries++) {
-          await pause(3000);
-          if (await systemStats(input.origin, url => fetch(url, {signal: AbortSignal.timeout(2000)})).then(r => r.ok, () => false)) {
-            /* This restart also finished what an earlier job was waiting a restart for. */
-            current.earlier = current.earlier?.filter(old => old.state !== "restart");
-            current.state = "done"; emitInstallUpdate(); return;
-          }
+        const answers = () => systemStats(input.origin, url => fetch(url, {signal: AbortSignal.timeout(2000)})).then(r => r.ok, () => false);
+        if (await waitForRelaunch(input.origin, {answers, pause})) {
+          /* This restart also finished what an earlier job was waiting a restart for. */
+          current.earlier = current.earlier?.filter(old => old.state !== "restart");
+          current.state = "done"; emitInstallUpdate(); return;
         }
         current.state = "restart"; current.error = "ComfyUI did not come back after the restart. Start it again yourself.";
         emitInstallUpdate();

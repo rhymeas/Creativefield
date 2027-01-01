@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from "react";
 import {SetupProgress,Button,Dialog,LinkButton,Meta,Notice,StatusText,TextField,useToast} from "../ds";
 import {workspacePath, type Call} from "./api";
+import {comfyAddress} from "./comfy-address";
 import {computerLine, type Computer} from "./computer-line";
 import {useStillBehind} from "./use-still-behind";
 import {engineBusy, type EngineView, setupLine, setupTimes, stepNumbers, useEngineInstall} from "./engine-install";
@@ -44,6 +45,7 @@ const START_WAIT_MS = 120_000, POLL_MS = 3_000;
 const ADDS = "CreativeField can add its own add-ons there; your models and settings stay as they are.";
 export const connectedToast = (count: number) => count === 1 ? `Found your ComfyUI and connected it. ${ADDS}` : `Found ${count} ComfyUIs on this computer and connected them. ${ADDS}`;
 const label = (origin: string) => origin.endsWith(":8000") ? "ComfyUI Desktop" : "ComfyUI";
+export const notAnswered = (origin: string) => ({title: `${label(origin)} did not answer`, text: `Nothing answered at ${origin}. Check that ComfyUI is running there, then try again.`});
 
 export function OnboardingGate({open: wanted,workspaceId,call,onClose: closed}:{open: boolean; workspaceId: string; call: Call; onClose: () => void}) {
   /* "See setup progress" on any screen brings this window back without the app around it having to know. */
@@ -52,7 +54,8 @@ export function OnboardingGate({open: wanted,workspaceId,call,onClose: closed}:{
   const open = wanted || asked, onClose = () => { setAsked(false); closed(); };
   const [state, setState] = useState<OnboardingState | null>(null);
   const [phase, setPhase] = useState<Phase>("checking");
-  const [address, setAddress] = useState("http://127.0.0.1:8188");
+  /* Filled only with an address that answered (check, start): never a guess the person would have to correct. */
+  const [address, setAddress] = useState("");
   const [error, setError] = useState<{title: string; text: string; details?: string; again?: () => void}>();
   /* The connected ComfyUI whose missing tools are offered before this closes. */
   const [offering, setOffering] = useState<string>();
@@ -79,7 +82,10 @@ export function OnboardingGate({open: wanted,workspaceId,call,onClose: closed}:{
 
   /** Adds each ComfyUI as one of this computer's workers (or reuses the one already saved for that address) and reads
       its models and nodes once. Every ComfyUI found is connected: each tool then runs on the one that has its files. */
-  const connect = async (origins = [address.trim()]) => {
+  const connect = async (typed = [address]) => {
+    const origins = typed.map(comfyAddress);
+    /* What is tried is what the field shows. */
+    if (origins[0]) setAddress(origins[0]);
     if (!origins[0]) { setError({title: "Type the address first", text: "Enter your ComfyUI address, then press Connect."}); return; }
     setPhase("connecting"); setError(undefined);
     let origin = origins[0], first: string | undefined;
@@ -98,7 +104,7 @@ export function OnboardingGate({open: wanted,workspaceId,call,onClose: closed}:{
       toast(connectedToast(origins.length));
       setOffering(first);
     } catch (cause) {
-      setError({title: `${label(origin)} did not answer`, text: "Check that ComfyUI is running at this address, then try again.", details: (cause as Error).message});
+      setError({...notAnswered(origin), details: (cause as Error).message});
       setPhase(state?.detected?.length ? "found" : state?.installs?.length ? "installed" : "missing");
     }
   };

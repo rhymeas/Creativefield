@@ -27,6 +27,7 @@ export function ModifyNotReady({call,workspace,canEdit,fix,title,reason,tool,wor
         action={{label:start?(busy?"Starting…":"Start ComfyUI"):(busy?"Checking…":"Check again"),busy,onClick:()=>(start?starter.start:starter.check)(gap.worker.id)}}/>;
     }
     if(gap.kind==="setup")return <ProblemCard tone="working" text={gapText(tool,"offline")} action={{label:"See setup progress",onClick:showSetup}}/>;
+    if(gap.kind==="restarting")return <ProblemCard tone="working" text={gapText(tool,"restarting")}/>;
     if(gap.kind==="connect")return <ProblemCard tone="needs" text={gapText(tool,"none")} action={fix}/>;
     const text=gapText(tool,"files"),said=install.message({text,install:tool});
     if(!said)return <ProblemCard tone="needs" text={text} action={fix}/>;

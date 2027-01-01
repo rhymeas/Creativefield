@@ -18,8 +18,10 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { launchInstall, savedInstall } from "./comfy-install";
 import { managedLocalComfyFamily, startLocalComfy } from "./local-comfy-start";
-import { launchFolder, launchOutsideServer, splitCommandLine, workerProcess } from "./worker-restart";
+import { launchFolder, launchOutsideServer, relaunchAnswered, relaunching, splitCommandLine, stillStarting, workerProcess, type Launched } from "./worker-restart";
 import { clearWorkerStoppedOnPurpose, isWorkerStoppedOnPurpose, markWorkerStartedByApp, noteWorkerLaunch } from "./app-shutdown";
+// @ts-expect-error plain ESM helper shared with the start scripts
+import {processAlive} from "../scripts/supervisor-lock.mjs";
 import {homePath} from "./paths";
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
@@ -66,23 +68,49 @@ export function reviveRefusal({ worker, env, platform, now, lastStart, starts, s
   return undefined;
 }
 
+/** A start script runs through a command shell (local-comfy-start.ts): its id, marked as that. */
+const withScript = (origin: string) => ({ says: "with its start script", start: async (): Promise<Launched> => ({ pid: (await startLocalComfy(origin)).pid, shell: true }) });
+
 /** How this worker is started again: its start script, its last command line, or its remembered install. */
-export function startMethod(origin: string, env: NodeJS.ProcessEnv = process.env, boot=false): { says: string; start: () => Promise<unknown> } | undefined {
+export function startMethod(origin: string, env: NodeJS.ProcessEnv = process.env, boot=false): { says: string; start: () => Promise<Launched | void> } | undefined {
   const family = managedLocalComfyFamily(origin, env);
-  if (family === "hyperflow" || (boot && family==="default" && env.COMFYFIELD_COMFY_START_SCRIPT?.trim())) return { says: "with its start script", start: () => startLocalComfy(origin) };
+  if (family === "hyperflow" || (boot && family==="default" && env.COMFYFIELD_COMFY_START_SCRIPT?.trim())) return withScript(origin);
   const command = rememberedCommand(origin);
   if (command && existsSync(command.exe) && (!boot||comfyCommand(command,new URL(origin).port))) {
     const [exe, ...args] = splitCommandLine(command.commandLine);
     const rest = command.commandLine.slice(command.commandLine.indexOf(exe) + exe.length).replace(/^"/, "").trim();
     return { says: "with the command line it last ran with", start: async () => {
       noteWorkerLaunch(origin, [rest || command.exe], env.COMFYFIELD_HOME);
-      markWorkerStartedByApp(origin, env.COMFYFIELD_HOME, await launchOutsideServer(exe || command.exe, rest, launchFolder(command.exe, args)));
+      const pid = await launchOutsideServer(exe || command.exe, rest, launchFolder(command.exe, args));
+      markWorkerStartedByApp(origin, env.COMFYFIELD_HOME, pid);
+      return { pid };
     } };
   }
   const saved = savedInstall(origin);
-  if (saved) return { says: "from its remembered install", start: async () => launchInstall(saved.install, origin) };
-  if (family === "default" && (env.COMFY_HOME?.trim() || env.COMFYFIELD_COMFY_START_SCRIPT?.trim())) return { says: "with its start script", start: () => startLocalComfy(origin) };
+  if (saved) return { says: "from its remembered install", start: async () => launchInstall(saved.install, origin).child };
+  if (family === "default" && (env.COMFY_HOME?.trim() || env.COMFYFIELD_COMFY_START_SCRIPT?.trim())) return withScript(origin);
   return undefined;
+}
+
+type Start = { at: number; count: number; failed?: boolean; launched?: Launched };
+
+/* When Start (open) launches again after the last launch, while nothing listens on the port:
+
+   what the launch gave back    its process   "being started"     Start launches again
+   id of the program itself     lives         until 10 minutes    after 10 minutes
+   id of the program itself     gone          ends at once        at once
+   shell of a start script      lives         until 10 minutes    after 10 minutes
+   shell of a start script      gone          until 3 minutes     after 15 minutes
+   no process id                unknown       until 3 minutes     after 15 minutes
+   start failed                 -             ends at once        at once
+
+   A script may detach ComfyUI and end, so a gone shell proves nothing. Once the worker answered, the start is forgotten.
+   The monitor (afterProbe) keeps its own 15 minutes. */
+/** The two "after 15 minutes" rows: a copy may still come up although nothing is known to run. */
+function mayStillComeUp(last: Start | undefined, now: number) {
+  if (!last || last.failed || now - last.at >= REVIVE_GAP_MS || last.launched?.exitCode != null) return false;
+  const pid = last.launched?.pid;
+  return pid === undefined || (!!last.launched!.shell && !processAlive(pid));
 }
 
 /** The worker monitor's side: what it saw running is remembered, what died is started again. */
@@ -96,6 +124,8 @@ export class WorkerReviver {
        worker.kind!=="local"||!worker.enabled)return;
     const origin=key(worker.origin);
     if(!/^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):\d+$/.test(origin))return;
+    /* Being started by this app: its port is not open yet, and a second copy must not start. */
+    if(this.beingStarted(origin))return "already_starting";
     const method=(this.deps.method??startMethod)(origin,env,true);
     if(!method)return;
     const url=new URL(origin),port=url.port;
@@ -103,10 +133,12 @@ export class WorkerReviver {
     this.launching.add(port);
     try{
       if(supervisedOrigin(origin)||await (this.deps.listening??listens)(port,url.hostname==="[::1]"?"::1":"127.0.0.1"))return "already_online";
-      const now=(this.deps.now??Date.now)(),last=this.starts.get(origin);
-      if(last&&now-last.at<REVIVE_GAP_MS)return "already_starting";
-      this.starts.set(origin,{at:now,count:1});
-      await method.start();
+      /* Asked again: the monitor may have launched while the port was tested. */
+      const now=(this.deps.now??Date.now)();
+      if(this.beingStarted(origin)||mayStillComeUp(this.starts.get(origin),now))return "already_starting";
+      const start={at:now,count:1} as Start;
+      this.starts.set(origin,start);
+      start.launched=await method.start()||undefined;
       (this.deps.markStarted??(target=>markWorkerStartedByApp(target,env.COMFYFIELD_HOME)))(origin);
       (this.deps.log??console.log)(`[workers] Started ${origin} ${method.says}`);
       return "launch_requested";
@@ -115,7 +147,13 @@ export class WorkerReviver {
       throw error;
     }finally{this.launching.delete(port);}
   }
-  private starts = new Map<string, { at: number; count: number }>();
+  private starts = new Map<string, Start>();
+  /** For Start and the screens: this app is starting it again, so nothing is asked of the person until it answers, its
+   *  process is gone or the wait for it is over (worker-restart.ts). */
+  beingStarted(origin: string) {
+    const now = (this.deps.now ?? Date.now)(), last = this.starts.get(key(origin));
+    return relaunching(origin, now) || (!!last && !last.failed && stillStarting(last.at, last.launched, now));
+  }
   private noted = new Set<string>();
   constructor(private deps: { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform; now?: () => number; listening?: (port: string) => Promise<boolean>; method?: typeof startMethod; note?: (origin: string) => Promise<void>; log?: (line: string) => void; isStopped?: (origin: string) => boolean; clearStopped?: (origin: string) => void; markStarted?: (origin: string) => void } = {}) {}
 
@@ -126,7 +164,8 @@ export class WorkerReviver {
     const clearStopped = this.deps.clearStopped ?? (target => clearWorkerStoppedOnPurpose(target, env.COMFYFIELD_HOME));
     const markStarted = this.deps.markStarted ?? (target => markWorkerStartedByApp(target, env.COMFYFIELD_HOME));
     if (worker.inventory?.online) {
-      this.starts.delete(origin);
+      /* A first failed probe still reads online (workers.ts): only a real answer ends a start. */
+      if (!worker.inventory.probeFailures) { this.starts.delete(origin); relaunchAnswered(origin); }
       clearStopped(worker.origin);
       if (!this.noted.has(origin) && env.LOCAL_SINGLE_USER === "1" && worker.kind === "local" && managedLocalComfyFamily(worker.origin, env) !== "hyperflow") {
         this.noted.add(origin);
@@ -138,18 +177,22 @@ export class WorkerReviver {
     if (supervisedOrigin(worker.origin)) return undefined;
     const method = (this.deps.method ?? startMethod)(worker.origin, env), now = (this.deps.now ?? Date.now)(), last = this.starts.get(origin);
     const refusal = reviveRefusal({ worker, env, platform: this.deps.platform ?? process.platform, now, lastStart: last?.at, starts: last?.count ?? 0, startable: !!method, stoppedOnPurpose: isStopped(worker.origin) });
-    if (refusal) return undefined;
+    if (refusal || relaunching(origin, now)) return undefined;
     const port = new URL(worker.origin).port || "80";
     /* Something still listens: a frozen worker, which run-watch's restart handles; two copies would fight over the GPU. */
     if (await (this.deps.listening ?? listens)(port).catch(() => true)) return undefined;
-    this.starts.set(origin, { at: now, count: (last?.count ?? 0) + 1 });
+    /* Start may have launched while the port was tested. */
+    if (this.starts.get(origin) !== last) return undefined;
+    const start: Start = { at: now, count: (last?.count ?? 0) + 1 };
+    this.starts.set(origin, start);
     const log = this.deps.log ?? console.warn;
     try {
-      await method!.start();
+      start.launched = await method!.start() || undefined;
       markStarted(worker.origin);
       const line = `Unblocker: ${worker.origin} stopped answering and nothing listened on its port; started it again ${method!.says}.`;
       log(line);return line;
     } catch (error) {
+      this.starts.get(origin)!.failed = true;
       const line = `Unblocker: ${worker.origin} stopped answering; starting it again ${method!.says} failed: ${(error as Error).message}`;
       log(line);return line;
     }

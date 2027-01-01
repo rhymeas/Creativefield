@@ -292,7 +292,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
       const configured=managedFamily==="hyperflow"||(managedFamily==="default"&&!!(process.env.COMFY_HOME?.trim()||process.env.COMFYFIELD_COMFY_START_SCRIPT?.trim()));
       /* A worker the breaker stopped (worker-breaker.ts) reads offline with its reason, so the composer picks another. */
       const {state,reason}=await workerBreaker.status(pool,{...worker,workspace_id});
-      return {...worker,can_start:configured||remembered,...(managedFamily?{managed_family:managedFamily}:{}),breaker:{state,...(reason?{reason}:{})},...(supervisorView(heartbeat,heartbeat_at)?{supervisor:supervisorView(heartbeat,heartbeat_at)}:{})};
+      return {...worker,can_start:configured||remembered,...(managedFamily?{managed_family:managedFamily}:{}),breaker:{state,...(reason?{reason}:{})},...(worker.kind==="local"&&workerMonitor.beingStarted(worker.origin)?{being_started:true}:{}),...(supervisorView(heartbeat,heartbeat_at)?{supervisor:supervisorView(heartbeat,heartbeat_at)}:{})};
     }));
   });
   app.post(`${base}/workers`, async request => {
@@ -358,7 +358,8 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
     if (!worker.enabled || worker.kind !== "local" || !managedLocalComfyOrigin(worker.origin)) throw new HttpError(409, "This worker is not the managed local ComfyUI worker. Open worker settings to fix its address.");
     if (worker.inventory?.online === true) return { state: "already_online" };
     try {
-      return await (dependencies.localComfyStarter ?? startLocalComfy)(worker.origin);
+      const { state } = await (dependencies.localComfyStarter ?? startLocalComfy)(worker.origin);
+      return { state };
     } catch (error) {
       throw new HttpError(503, error instanceof Error ? error.message : "ComfyUI could not be started on this computer.");
     }

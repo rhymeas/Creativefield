@@ -103,6 +103,7 @@ async function ensurePostgres() {
     console.log("[setup] Preparing the local PostgreSQL (first run only)...");
     await writeFile(unfinished, "");
     await pg.initialise();
+    console.log("[setup] The database files are prepared.");
     await rm(unfinished, { force: true });
   }
   await pg.start();

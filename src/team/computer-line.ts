@@ -48,6 +48,16 @@ export function sizeText(bytes: number) {
   return bytes > 0 ? `about ${Math.max(1, Math.round(bytes / GB))} GB` : "Already on this computer";
 }
 
+/** The packs no drive takes, in one sentence with the numbers: what each needs and what the roomiest place has free.
+ *  Empty when every pack fits. */
+export function shortLine(packs: Array<{title: string; bytes: number}>, drive: Drive | undefined) {
+  if (!packs.length || !drive) return "";
+  const needs = packs.map((pack, index) => `${pack.title}${index ? "" : " needs"} ${Math.max(1, Math.round(pack.bytes / GB))} GB`);
+  const list = needs.length > 1 ? `${needs.slice(0, -1).join(", ")} and ${needs[needs.length - 1]}` : needs[0];
+  const where = /^[A-Za-z]:/.test(drive.path) ? driveName(drive.path) : "this computer";
+  return `${list}, plus some room to spare; ${Math.floor(drive.freeGb)} GB are free on ${where}.`;
+}
+
 /** Said when a download is larger than what stays: a file is made smaller here and the original goes. */
 export const staysLine = (bytes: number, stays?: number) => stays && bytes - stays > GB ? `Afterwards ${sizeText(stays)} stay on this computer.` : "";
 
