@@ -333,7 +333,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
        does, and on its key's plan: an account that may not submit leaves every cloud pack
        unrunnable, so that list says the plan in one sentence instead of a node list. */
     const cloud=worker.kind==="cloud";
-    return { inventory, capabilities: catalogue.map(b => {
+    return { ...(worker.kind==="local"&&workerMonitor.beingStarted(worker.origin)?{being_started:true}:{}), inventory, capabilities: catalogue.map(b => {
       const route=cloud?b.manifest.routes.find(r => r.execution==="comfy_cloud"):undefined;
       return { id: b.manifest.id, readiness: route?cloudReadiness(b.manifest,route.id,inventory):capabilityReadiness(b.manifest,"local",inventory) };
     }) };
@@ -347,7 +347,8 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
     if(!dependencies.localComfyStarter){
       try{
         const state=await workerMonitor.open(worker);
-        if(state)return {state};
+        /* `being_started`: the reviver tracks this launch, so the screen can tell when it stops counting. */
+        if(state)return {state,...(state==="launch_requested"||workerMonitor.beingStarted(worker.origin)?{being_started:true}:{})};
       }catch(error){throw new HttpError(503,error instanceof LaunchRefused?error.message:"Could not start the local ComfyUI installation.");}
     }
     const remembered = managedLocalComfyFamily(worker.origin) !== "hyperflow" && !process.env.COMFYFIELD_COMFY_START_SCRIPT?.trim() && !process.env.COMFY_HOME?.trim() && !dependencies.localComfyStarter ? savedInstall(worker.origin) : undefined;

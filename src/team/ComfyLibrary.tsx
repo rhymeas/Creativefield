@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { AudioLines, Box, Image as ImageIcon, Layers, RefreshCw, SlidersHorizontal, Sparkles, Video } from "lucide-react";
 import { Dialog, DropTarget, EmptyState, IconButton, InfoButton, Meta, ModelTile, ModelOption, Notice, Row, SectionHeader, SegmentedTabs, SparkleLoader, StatusText, TileGrid, Toolbar, Button } from "../ds";
@@ -9,7 +9,7 @@ import { workspacePath, type Call, type Worker, type Workspace } from "./api";
 import { workerHealth } from "./state";
 import { groupModels, groupNodes, libraryFilters, modelRole as modelRoleFor, nodeRole as nodeRoleFor, type LibraryFilter, type LibraryRole } from "./comfy-library-roles";
 import { libraryProblem, plainProblem } from "./problems";
-import { askStart, COMING_UP } from "./canvas/start-comfy";
+import { startView, useStartComfy } from "./canvas/start-comfy";
 import { ProblemCard } from "../ds/problem-card";
 import { ModelTrialsPanel } from "./ModelTrials";
 import { isSetupFile, useSetupFile } from "./SetupFile";
@@ -21,7 +21,7 @@ import "./comfy-library.css";
 
 type Props = { workspace: Workspace; workers: Worker[]; call: Call; controls?: CatalogueControls; /** The place that registers workers, so a missing one can be added from here. */ onWorkerSettings?: () => void };
 type Inspect = { title: string; parts: string[] };
-type LibraryFailure = { of: "read" | "start" | "check"; raw: string };
+type LibraryFailure = { of: "read" | "check"; raw: string };
 
 const countLabel = (count: number, singular: string) => `${count} ${count === 1 ? singular : `${singular}s`}`;
 
@@ -59,15 +59,14 @@ export function ComfyLibraryPanel(props: Props) {
 }
 
 /** Live read-only view of the models and node classes a ComfyUI server already provides. */
-function ComfyLibraryView({ workspace, workers, call, controls, onWorkerSettings }: Props) {
+function ComfyLibraryView({ workspace, workers: givenWorkers, call, controls, onWorkerSettings }: Props) {
+  const starter = useStartComfy(call, workspace.id, givenWorkers), workers = starter.workers;
   const enabled = useMemo(() => workers.filter(worker => worker.enabled), [workers]);
   const [workerId, setWorkerId] = useState(()=>libraryWorkerId(enabled));
   const beingSetUp = useSetupLine();
   const [library, setLibrary] = useState<ComfyLibrary | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState<LibraryFailure | null>(null);
-  const [task, setTask] = useState<"" | "start" | "probe">("");
-  /* What to say once Start was pressed; empty before. */
-  const [startingText, setStartingText] = useState("");
+  const [task, setTask] = useState<"" | "probe">("");
   const view = controls?.view === "nodes" ? "nodes" : "models";
   const query = controls?.query ?? "";
   const [filter, setFilter] = useState<LibraryFilter>("all");
@@ -86,7 +85,19 @@ function ComfyLibraryView({ workspace, workers, call, controls, onWorkerSettings
     finally { setBusy(false); }
   }, [call, workerId, workspace.id]);
 
+  const answers = enabled.find(candidate => candidate.id === workerId)?.inventory?.online === true;
   useEffect(() => { void load(); }, [load]);
+  /* The read for the ComfyUI chosen now, for a start that ends later. */
+  const latestLoad = useRef(load);
+  latestLoad.current = load;
+  /* Read again the moment the chosen ComfyUI comes back, so nobody has to ask for it. Not when it stops answering: the
+     list that was read stays. */
+  const before = useRef({ workerId, answers });
+  useEffect(() => {
+    const cameBack = before.current.workerId === workerId && answers && !before.current.answers;
+    before.current = { workerId, answers };
+    if (cameBack) void latestLoad.current();
+  }, [workerId, answers]);
 
   const needle = query.trim().toLowerCase();
   const folders = useMemo(() => (library?.folders ?? []).map(folder => ({
@@ -166,19 +177,17 @@ function ComfyLibraryView({ workspace, workers, call, controls, onWorkerSettings
     />)}
   </div>;
 
-  async function startWorker() {
+  function startWorker() {
     if (!worker) return;
-    setTask("start"); setError(null);
-    try { setStartingText(await askStart(call, workspace.id, worker.id) ? COMING_UP : "Check again when ComfyUI has finished loading; this list then fills on its own."); }
-    catch (cause) { setError({of: "start", raw: (cause as Error).message}); }
-    finally { setTask(""); }
+    setError(null);
+    void starter.start(worker.id).then(() => latestLoad.current());
   }
   async function checkWorker() {
     if (!worker) return;
     setTask("probe"); setError(null);
     try {
       const result = await call<{ inventory: { online?: boolean } }>(workspacePath(workspace.id, `workers/${worker.id}/probe`), "POST");
-      if (result.inventory.online) { setStartingText(""); await load(); }
+      if (result.inventory.online) await load();
       else setError({of: "check", raw: "ComfyUI is still starting. Wait a moment, then check again."});
     }
     catch (cause) { setError({of: "check", raw: (cause as Error).message}); }
@@ -188,12 +197,13 @@ function ComfyLibraryView({ workspace, workers, call, controls, onWorkerSettings
   /** Why the models are not here yet, and the one action that gets them (rule 36). */
   function notReadyState(): { title: string; text: string; action?: ReactNode; reading?: boolean } {
     if (beingSetUp) return { title: "CreativeField is being set up", text: "Your models appear here once setup is done.", action: <Button variant="secondary" onClick={showSetup}>See setup progress</Button> };
+    const starting = startView(worker, starter, "This list fills by itself as soon as ComfyUI has finished loading.");
+    if (starting) return { title: starting.title, text: starting.text, action: starting.button ? <Button variant="secondary" disabled={starting.button === "Starting…"} onClick={startWorker}>{starting.button}</Button> : undefined };
     if (!library) return { title: "Reading the ComfyUI library", text: "The selected worker is answering. Models and nodes appear as they arrive.", reading: true };
-    if (startingText) return { title: "ComfyUI is starting", text: startingText, action: <Button variant="secondary" disabled={!!task} onClick={() => void checkWorker()}>{task === "probe" ? "Checking…" : "Check again"}</Button> };
     // Its supervisor restarts it, or gave up: say that instead of asking the person to check the connection.
     if (health?.label === "Restarting") return { title: "ComfyUI is restarting", text: "Its supervisor starts it again by itself; models and nodes load as soon as it answers.", reading: true };
     if (health?.label === "Needs a restart") return { title: "ComfyUI is stopped", text: "Its supervisor stopped restarting it. Restart that computer or check its graphics driver, then start the supervisor again." };
-    if (worker?.can_start) return { title: "ComfyUI is offline", text: "Start ComfyUI here; its models and nodes load as soon as it answers.", action: <Button variant="secondary" disabled={!!task} onClick={() => void startWorker()}>{task === "start" ? "Starting…" : "Start ComfyUI"}</Button> };
+    if (worker?.can_start) return { title: "ComfyUI is offline", text: "Start ComfyUI here; its models and nodes load as soon as it answers.", action: <Button variant="secondary" disabled={!!task} onClick={startWorker}>{"Start ComfyUI"}</Button> };
     return { title: "ComfyUI is not answering", text: "Check the connection; its models and nodes load as soon as the worker answers.", action: <Button variant="secondary" disabled={!!task} onClick={() => void checkWorker()}>{task === "probe" ? "Checking…" : "Check connection"}</Button> };
   }
 
@@ -221,7 +231,6 @@ function ComfyLibraryView({ workspace, workers, call, controls, onWorkerSettings
     /* What was pressed or read failed: named, with the action that repeats exactly that. */
     const failure = error && {
       read: { title: "The ComfyUI library did not load", again: load },
-      start: { title: "ComfyUI did not start", again: startWorker },
       check: { title: "ComfyUI is not ready yet", again: checkWorker },
     }[error.of];
     return <div className="cf-library">

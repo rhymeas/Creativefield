@@ -10,13 +10,16 @@
      held     -- the worker answers /system_stats again          -->  released; the run starts again
      held     -- RESTART_WAIT_MS without an answer, or no restart -->  released anyway (never stuck); a broken worker
                                                                       then fails the run a second time
+     held     -- the restart's start script failed              -->  still held: nothing listens there, and a run sent
+                                                                      now is lost (submission_unknown)
+     held     -- still no answer after RESTART_WAIT_MS          -->  failed with the script's reason, released
      running  -- broken-worker failure, second time for this run -->  failed, with what was tried
    Held means no pending run of that worker is sent to it. The restart itself is worker-restart.ts (this computer only,
    once per worker in 15 minutes), and never while another job runs or waits on that worker: it would end that job. Stall rule (CONVE-2997): sign of life = the worker's /system_stats; limit =
    RESTART_WAIT_MS; then the hold ends and the run goes on, so nothing waits forever. */
 import type {Pool} from "pg";
 import {commitBook} from "./commit-need";
-import {restartFrozenWorker} from "./worker-restart";
+import {restartFrozenWorker,SCRIPT_FAILED,watchScript} from "./worker-restart";
 import {requestRestart, restartedSince, supervised} from "./worker-supervised";
 import {systemStats} from "../scripts/comfy-system-stats.mjs";
 
@@ -75,11 +78,11 @@ export class BrokenWorkers {
     await pool.query("INSERT INTO run_events(workspace_id,run_id,state,detail) VALUES($1,$2,'retry_scheduled',$3)",
       [run.workspace_id, run.id, JSON.stringify({reason: "broken_worker", error: failure})]);
     commitBook.unloaded(worker.id);
-    if (!this.held.has(worker.id)) this.held.set(worker.id, this.restart(worker, run));
+    if (!this.held.has(worker.id)) this.held.set(worker.id, this.restart(pool, worker, run).catch(error => console.error(`[worker] the restart wait for ${worker.origin} ended with an error: ${error instanceof Error ? error.message : String(error)}`)));
     return {retried: true};
   }
 
-  private async restart(worker: Worker, run: Run) {
+  private async restart(pool: Pool, worker: Worker, run: Run) {
     const restart = this.deps.restart ?? restartFrozenWorker, answers = this.deps.answers ?? answersAt, busy = this.deps.busy ?? busyAt;
     const wait = this.deps.wait ?? (ms => new Promise(resolve => setTimeout(resolve, ms))), now = this.deps.now ?? Date.now;
     const supervisor = this.deps.supervisor ?? {supervised, ask: requestRestart, restarted: restartedSince};
@@ -97,14 +100,25 @@ export class BrokenWorkers {
       const outcome = await busy(worker.origin) ? "not restarted: another job runs or waits on it"
         : await restart(worker.origin).catch(error => `not restarted: ${error instanceof Error ? error.message : String(error)}`);
       console.log(`[worker] run ${run.id} (${run.capability_id}) hit a broken worker at ${worker.origin}: ${outcome}`);
-      if (!outcome.startsWith("restarted")) return;
-      const until = now() + RESTART_WAIT_MS;
+      /* A script that failed at once comes back as the restart's error: ComfyUI was stopped, so it is held too. */
+      const failedAtOnce = outcome.includes(SCRIPT_FAILED);
+      if (!outcome.startsWith("restarted") && !failedAtOnce) return;
+      const until = now() + RESTART_WAIT_MS, failedLater = watchScript(worker.origin);
       await wait(POLL_MS);   // the old process may still answer for a moment while it stops
-      while (now() < until && !(await answers(worker.origin))) await wait(POLL_MS);
-      console.log(`[worker] ${worker.origin} ${now() < until ? "answers again" : `gave no answer in ${RESTART_WAIT_MS / 60_000} min`}; its runs go on`);
+      let back = false;
+      while (now() < until && !(back = await answers(worker.origin))) await wait(POLL_MS);
+      if (!back && (failedAtOnce || failedLater())) await this.failWaiting(pool, run);
+      console.log(`[worker] ${worker.origin} ${back ? "answers again" : `gave no answer in ${RESTART_WAIT_MS / 60_000} min`}; its runs go on`);
     } finally {
       this.held.delete(worker.id);
     }
+  }
+
+  /** The held run is not sent to a ComfyUI whose start script failed and that never came back. */
+  private async failWaiting(pool: Pool, run: Run) {
+    const reason = `${SCRIPT_FAILED} Then try again.`;
+    const moved = await pool.query("UPDATE runs SET state='failed',error=$3,updated_at=now() WHERE workspace_id=$1 AND id=$2 AND state='pending' RETURNING id", [run.workspace_id, run.id, reason]);
+    if (moved.rowCount) await pool.query("INSERT INTO run_events(workspace_id,run_id,state,detail) VALUES($1,$2,'failed',$3)", [run.workspace_id, run.id, JSON.stringify({reason: "broken_worker", error: reason})]);
   }
 }
 export const brokenWorkers = new BrokenWorkers();

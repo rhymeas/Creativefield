@@ -5,33 +5,24 @@
   ],
   "area": "Canvas",
   "order": 16,
-  "title": "Canvas · Carry a picture into 3D",
-  "date": "13 December 2026",
-  "lead": "Use a model card to inspect a design from more than the starting camera angle.",
-  "action": "Connect an isolated subject picture to Make 3D with a compatible local workflow ready. Open the resulting model card and turn it away from the starting view.",
-  "example": "Choose a chair against a plain wall. Turn it until the back legs separate, then inspect the underside.",
-  "check": "Look for joined legs or a filled opening. If the silhouette was ambiguous, start again with a clearer three-quarter picture.",
-  "alt": "Canvas · Turn the design in space. Connect a clear picture to Make 3D. Rotate beyond the original view. Look for gaps between the legs.",
-  "shots": [
+  "title": "Turn a picture into a 3D model",
+  "date": "26 December 2026",
+  "lead": "Make a 3D model from one clear picture of an object. You can turn it on screen and look at sides the picture never showed.",
+  "steps": [
     {
-      "src": "public/examples/nav/model3d-shaded.mp4",
-      "at": 0,
-      "line": "Turn the design in space"
+      "title": "Add a Make 3D block",
+      "text": "Click the picture, press the plus beside it and choose Make 3D. The picture is already connected."
     },
     {
-      "src": "public/examples/nav/canvas.mp4",
-      "at": 0,
-      "line": "Connect a clear picture to Make 3D"
+      "title": "Press Make 3D",
+      "text": "The run happens on your computer. A card with the finished model lands beside the block."
     },
     {
-      "src": "public/examples/nav/model3d.mp4",
-      "at": 0,
-      "line": "Rotate beyond the original view"
-    },
-    {
-      "src": "public/examples/nav/model3d-edges.mp4",
-      "at": 0,
-      "line": "Look for gaps between the legs"
+      "title": "Open it and turn it",
+      "text": "Double-click the card. Drag to look around, or press Spin turntable to let it turn on its own."
     }
-  ]
+  ],
+  "check": "Turn it to the back and the underside. The app has to guess what the picture did not show, so look for closed holes and joined parts.",
+  "example": "Take a teapot on a plain background. Make the model, then turn it until you can look past the handle and into the spout.",
+  "alt": "A red teapot picture on a canvas board gets a Make 3D block, a model card lands beside it, and the model is opened and slowly turned."
 }

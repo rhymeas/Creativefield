@@ -4,7 +4,7 @@ import {SourceCredit,WorkflowDescription} from "./workflow-info";
 import {InstallNotice,type InstallJob} from "./InstallNotice";
 import {checkAgain,jobFor,useInstallJob,useShownAtTool} from "./InstallProgress";
 import {press} from "./install-words";
-import {inputNeed,mayResend,screenSnapshot,sendConfirmed,toolStep,type StepAction} from "./tool-step";
+import {inputNeed,mayResend,screenSnapshot,sendConfirmed,toolStep,saidStep,type StepAction} from "./tool-step";
 import {Described} from "./Described";
 import {isCloudWorker} from "./workspace-drafts";
 import {showField,ToolStepSlot} from "./ToolStepSlot";
@@ -575,7 +575,7 @@ const advanced=advancedControls(manifest,motionRoute).filter(c=>c.id!==meshDetai
     {/* An unconfirmed request is a state, not a failure: it was asked again by itself, and Send again asks once more. */}
     {pending&&busy!=="queue"&&<Notice here tone="info" title="Not confirmed yet" details={unconfirmed||undefined} actions={<Button variant="ghost" onClick={()=>{saveIntent(null);setUnconfirmed("");}}>Discard</Button>}>{`We could not see whether it started. Send again starts ${pendingWords?`“${pendingWords.length>60?`${pendingWords.slice(0,57)}…`:pendingWords}”`:"it"}${pendingCloud?" on Comfy Cloud":""} if it is not running yet.${paid?" That can use credits.":""} It never starts twice.`}</Notice>}
     <Described className="cf-form">{note("")}
-    <ToolStepSlot progress={installing?.state==="installing"?installStatus(installing)?.progress:undefined} step={starter.said&&(shownStep.kind==="wait"||shownStep.kind==="do"&&shownStep.action==="start")?{...shownStep,text:starter.said}:checkingWorker&&shownStep.kind==="do"?{...shownStep,label:"Checking…"}:shownStep} onAction={runStep} busy={starting||checkingWorker||sendingInstall} failure={installFailure||(justChecked&&shownStep.kind==="do"&&shownStep.action==="check"?"Checked just now.":"")||(starter.failed?plainProblem(starter.failed).text:"")}
+    <ToolStepSlot progress={installing?.state==="installing"?installStatus(installing)?.progress:undefined} step={saidStep(checkingWorker&&shownStep.kind==="do"?{...shownStep,label:"Checking…"}:shownStep,starter.said)} onAction={runStep} busy={starting||checkingWorker||sendingInstall} failure={installFailure||(justChecked&&shownStep.kind==="do"&&shownStep.action==="check"?"Checked just now.":"")||(starter.failed?plainProblem(starter.failed).text:"")}
       extra={step.kind==="do"&&step.action==="install"?<ModelTermsLine terms={install.terms}/>:undefined}
       notice={installing&&<InstallNotice inline brand call={call} workspaceId={workspace.id} job={installing} failure={installFailure} onStop={stopInstall} onRetry={startInstall} onCheck={()=>press(async()=>setInstallJob(await checkAgain(call,workspace.id,installing.workerId))).then(failure=>{setInstallFailure(failure);onQueued();})}/>}
       generate={<GenerateButton busy={!!busy} disabled={!!busy} onClick={generate} label={busy==="queue"?sending:pending?"Send again":make3d?"Generate Mesh":"Generate"} estimate={pending?undefined:usual}/>}/></Described>

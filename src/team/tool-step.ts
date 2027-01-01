@@ -40,6 +40,11 @@ export type StepInput = {
   onCloud?: {local: boolean};
 };
 
+const STARTING_STEP = "Starting ComfyUI";
+/** An earlier start that is still coming up is said on the step about starting ComfyUI, and on no other wait. */
+export const saidStep = (step: ToolStep, said: string): ToolStep =>
+  said && (step.kind === "wait" && step.label === STARTING_STEP || step.kind === "do" && step.action === "start") ? {...step, text: said} : step;
+
 const doStep = (action: StepAction, label: string, text: string, details?: string): ToolStep => ({kind: "do", action, label, text, ...(details ? {details} : {})});
 const ADMIN_ONLY: readonly StepAction[] = ["connect", "start", "check", "settings"];
 
@@ -50,7 +55,7 @@ function blockerStep(blocker: WorkerBlocker, cloud?: boolean, onCloud?: StepInpu
     ? doStep("local", "Run on this computer", "Comfy Cloud does not have this tool. This computer can run it.", details)
     : {kind: "locked", title: "Not on Comfy Cloud", text: "Comfy Cloud does not have this tool."};
   if (cause === "setup") return doStep("setup", text.includes("could not") || text.includes("not running") ? "Try again" : "See setup progress", text);
-  if (cause === "starting") return {kind: "wait", label: "Starting ComfyUI", text: "This tool is ready as soon as ComfyUI answers."};
+  if (cause === "starting") return {kind: "wait", label: STARTING_STEP, text: "This tool is ready as soon as ComfyUI answers."};
   if (cause === "restarting") return {kind: "wait", label: blocker.title, text};
   if (fix.kind === "cloud-sign-in") return doStep("sign-in", "Sign in", "Rendering on this website uses your own Comfy account, the free plan included.");
   if (fix.kind === "connect-comfy") return doStep("connect", "Set up CreativeField", text);

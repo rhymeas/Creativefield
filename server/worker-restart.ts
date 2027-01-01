@@ -183,13 +183,23 @@ export function relaunching(origin: string, now = Date.now()) {
 }
 export const relaunchAnswered = (origin: string) => { relaunches.delete(address(origin)); };
 
+/** Said when the start script of a restart ended with an error (local-comfy-start.ts keeps its exit code). */
+export const SCRIPT_FAILED = "The ComfyUI start script failed, so ComfyUI did not come back. Start it again.";
+/** Asked right after a restart: whether its start script has ended with an error by now. Holds on to that launch, so it
+ *  still answers once a screen's look at relaunching() has dropped the mark. */
+export function watchScript(origin: string) {
+  const mark = relaunches.get(address(origin));
+  return () => mark?.exitCode != null;
+}
+
 /** The install's wait for the ComfyUI it restarted. False: it did not come back, and the person is told to start it
- *  again, so the mark ends and their Start really launches. */
+ *  again, so the mark ends and their Start really launches. A failed start script ends the wait at once, with its reason. */
 export async function waitForRelaunch(origin: string, deps: { answers: () => Promise<boolean>; pause: (ms: number) => Promise<unknown> }) {
-  const step = 3_000;
+  const step = 3_000, failed = watchScript(origin);
   for (let waited = 0; waited < RELAUNCH_WAIT_MS; waited += step) {
     await deps.pause(step);
     if (await deps.answers()) return true;
+    if (failed()) { relaunchAnswered(origin); throw new LaunchRefused(SCRIPT_FAILED); }
   }
   relaunchAnswered(origin);
   return false;
@@ -203,14 +213,17 @@ export async function relaunchWorker(origin: string, found: Found, env: NodeJS.P
   /* Said before the stop, so a Start pressed at any point of it launches nothing; dated again once launched. */
   relaunches.set(address(origin), { at: Date.now() });
   try {
-    const { said, ...launched } = await startAgain(origin, found, env, deps);
-    relaunches.set(address(origin), { at: Date.now(), ...launched });
+    const { said, launched } = await startAgain(origin, found, env, deps);
+    /* The same object, not a copy: a start script's exit code is filled in on it later. */
+    relaunches.set(address(origin), Object.assign(launched, { at: Date.now() }));
     return said;
   } catch (error) { relaunches.delete(address(origin)); throw error; }
 }
 
 type RelaunchDeps = { stop?: typeof stopGracefully; launch?: typeof launchOutsideServer; logged?: typeof launchLogged };
-async function startAgain(origin: string, found: Found, env: NodeJS.ProcessEnv, deps: RelaunchDeps): Promise<{ said: string } & Launched> {
+/** How long a restart looks for a start script that fails straight away, before it counts as started. */
+const SCRIPT_LOOK_MS = 2_000;
+async function startAgain(origin: string, found: Found, env: NodeJS.ProcessEnv, deps: RelaunchDeps): Promise<{ said: string; launched: Launched }> {
   const scripted = managedLocalComfyFamily(origin, env) === "hyperflow";
   /* Before the stop: what cannot be run again, or a list that cannot be written, leaves ComfyUI running, and the caller
      hears why. The HyperFlow worker is started by its own script, not by this line. */
@@ -224,13 +237,15 @@ async function startAgain(origin: string, found: Found, env: NodeJS.ProcessEnv, 
   const home = homeDir(env), ours = await ownedEngine(home, origin).catch(() => undefined);
   await (deps.stop ?? stopGracefully)(origin, found.pid, {}, found.started === undefined ? undefined : `${found.started} ${found.commandLine}`);
   if (scripted) {
-    const { pid } = await startLocalComfy(origin, !!ours);
-    return { said: "restarted with its start script", pid, shell: true };
+    const launched = Object.assign(await startLocalComfy(origin, !!ours), { shell: true });
+    for (let waited = 0; launched.pid !== undefined && launched.exitCode === undefined && waited < SCRIPT_LOOK_MS; waited += 100) await new Promise(resolve => setTimeout(resolve, 100));
+    if (launched.exitCode !== undefined) throw new LaunchRefused(SCRIPT_FAILED);
+    return { said: "restarted with its start script", launched };
   }
   const rest = argumentLine(args);
   if (ours) noteWorkerLaunch(origin, [rest || found.exe], home);
   const pid = found.wrapped ? await (deps.logged ?? launchLogged)([exe || found.exe, ...args], cwd, origin)
     : await (deps.launch ?? launchOutsideServer)(exe || found.exe, rest, cwd);
   if (ours) markWorkerStartedByApp(origin, home, pid);
-  return { said: "restarted with the command line it ran with", pid };
+  return { said: "restarted with the command line it ran with", launched: { pid } };
 }

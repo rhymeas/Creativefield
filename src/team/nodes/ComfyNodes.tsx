@@ -5,7 +5,7 @@ import type { Worker, Workspace } from "../api";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {request,workspacePath} from "../api";
 import {plainProblem} from "../problems";
-import {askStart,COMING_UP} from "../canvas/start-comfy";
+import {startView,useStartComfy} from "../canvas/start-comfy";
 import {SetupEmpty} from "../ImageSetupStep";
 import "./comfy-nodes.css";
 import type {NodesScreen} from "../navigation";
@@ -48,23 +48,18 @@ export function nodeStarters(catalogue:CapabilityManifestV2[],query:string){
 }
 
 /** The official editor uses a separate origin so extension scripts cannot read app APIs. */
-export function ComfyNodes({ workspace, workers, catalogue=[], tool, screen, canEdit = false, serverOffline = false, canStartLocal = false, onChanged, onWorkerSettings }: { workspace: Workspace; workers: Worker[]; catalogue?:CapabilityManifestV2[]; tool?: ThreeDTool; screen?: NodesScreen; canEdit?: boolean; serverOffline?: boolean; canStartLocal?: boolean; onChanged?: () => void | Promise<void>; /** Where a person registers or checks a worker. Every offline state leads here, so it is required. */ onWorkerSettings: () => void }) {
+export function ComfyNodes({ workspace, workers: givenWorkers, catalogue=[], tool, screen, canEdit = false, serverOffline = false, canStartLocal = false, onChanged, onWorkerSettings }: { workspace: Workspace; workers: Worker[]; catalogue?:CapabilityManifestV2[]; tool?: ThreeDTool; screen?: NodesScreen; canEdit?: boolean; serverOffline?: boolean; canStartLocal?: boolean; onChanged?: () => void | Promise<void>; /** Where a person registers or checks a worker. Every offline state leads here, so it is required. */ onWorkerSettings: () => void }) {
   const importOnly=screen?.target==="cloud";
   const entry=screen?.target==="local"?screen.entry:undefined;
   const feature=entry?.kind==="feature"?entry.id:undefined;
   const run=entry?.kind==="run"?entry.id:undefined;
+  const starter=useStartComfy(request,workspace.id,givenWorkers),workers=starter.workers;
   // The editor proxy prefers an online local worker; don't let an earlier offline
   // entry hide the editor when another enabled worker is available.
   const worker = workers.find(candidate => candidate.enabled && candidate.inventory?.online === true)
     ?? workers.find(candidate => candidate.enabled);
   const [version, setVersion] = useState(0);
   const [starterQuery,setStarterQuery]=useState("");
-  const [workerAction,setWorkerAction]=useState<"start"|"probe"|"">("");
-  /* What to say once Start was pressed; empty before. */
-  const [startingText,setStartingText]=useState("");
-  const [workerError,setWorkerError]=useState("");
-  /* Which worker action failed: the problem bar's "Try again" repeats that one. */
-  const [workerRetry,setWorkerRetry]=useState<"start"|"probe"|"">("");
   const [workerConfirmedOnline,setWorkerConfirmedOnline]=useState(false);
   /* The editor takes a moment to start; the loader covers the frame until it has loaded. */
   const [loaded, setLoaded] = useState(false);
@@ -253,7 +248,7 @@ export function ComfyNodes({ workspace, workers, catalogue=[], tool, screen, can
       try{
         const result=await request<{inventory:{online?:boolean}}>(workspacePath(workspace.id,`workers/${encodeURIComponent(workerId)}/probe`),"POST");
         if(!alive)return;
-        if(result.inventory.online){setWorkerConfirmedOnline(true);setWorkerError("");setWorkerRetry("");setVersion(value=>value+1);}
+        if(result.inventory.online){setWorkerConfirmedOnline(true);setVersion(value=>value+1);}
         await changedRef.current?.();
       }catch{/* A probe this person may not run keeps the state and simply backs off. */}
       delay=Math.min(Math.round(delay*1.6),30000);
@@ -263,49 +258,35 @@ export function ComfyNodes({ workspace, workers, catalogue=[], tool, screen, can
     return()=>{alive=false;if(timer)clearTimeout(timer);};
   },[waitingForWorker,workerId,workspace.id]);
 
+  /* A failed start is said by startView; once it answered, the editor's address is asked again. */
   async function startWorker(){
     if(!worker)return;
-    setWorkerAction("start");setWorkerError("");setWorkerRetry("");
-    try{setStartingText(await askStart(request,workspace.id,worker.id)?COMING_UP:"The local launcher is running. The editor opens here by itself as soon as ComfyUI has finished loading.");await changedRef.current?.();}
-    catch(cause){setWorkerRetry("start");setWorkerError((cause as Error).message);}
-    finally{setWorkerAction("");}
+    await starter.start(worker.id);
+    setVersion(value=>value+1);
+    await changedRef.current?.();
   }
-  async function checkWorker(){
-    if(!worker)return;
-    setWorkerAction("probe");setWorkerError("");setWorkerRetry("");
-    try{
-      const result=await request<{inventory:{online?:boolean}}>(workspacePath(workspace.id,`workers/${worker.id}/probe`),"POST");
-      if(result.inventory.online){setWorkerConfirmedOnline(true);setVersion(value=>value+1);}
-      await changedRef.current?.();
-    }
-    catch(cause){setWorkerRetry("probe");setWorkerError((cause as Error).message);}
-    finally{setWorkerAction("");}
-  }
-
   /* Every not-ready state carries the one action that fixes it, in the order the person can act
      on it: start here, then the worker's own settings, then registering a worker (rule 36, 26). */
   const workerStartable=!!(canStartLocal||worker?.can_start);
-  const retryWorker=()=>void(workerRetry==="probe"||!workerStartable?checkWorker():startWorker());
   const retryConnection=()=>{if(onChanged)void onChanged();else location.reload();};
 
   /* Online without a Comfy Cloud sign-in there is nowhere to check or run an import, so nothing to offer but the sign-in. */
   if(importOnly&&!worker)return <EmptyState stage title="Sign in to Comfy Cloud" text="Your Comfy Cloud account checks and runs the workflows you import. Sign in with your Comfy key." action={onWorkerSettings?<Button variant="secondary" onClick={onWorkerSettings}>Sign in</Button>:undefined}/>;
   if(!importOnly&&serverOffline)return <EmptyState stage title="CreativeField is offline" text="Reconnect to the team server to keep working on the node editor." action={<Button variant="secondary" onClick={retryConnection}>Retry connection</Button>}/>;
   if (!importOnly&&(!worker || (worker.inventory?.online === false&&!workerConfirmedOnline))) {
-    /* A failed start or check is the same cause as the offline state, so it is said once, with the
-       same action that clears it (rule 36, rule 42). */
+    /* A failed start is the same cause as the offline state, so it is said once, with the same action that clears it
+       (rule 36, rule 42). */
     if(!worker)return <SetupEmpty stage viewer={workspace.role==="viewer"} admin={workspace.role==="admin"} onConnect={onWorkerSettings} then="The node editor opens here afterwards."/>;
-    const fallback=startingText
-        ? <Button variant="secondary" disabled={!!workerAction} onClick={()=>void checkWorker()}>{workerAction==="probe"?"Checking…":"Check again"}</Button>
-        : workerStartable
-          ? <Button variant="secondary" disabled={!!workerAction} onClick={()=>void startWorker()}>{workerAction==="start"?"Starting…":"Start ComfyUI"}</Button>
-          : <Button variant="secondary" onClick={onWorkerSettings}>Open worker settings</Button>;
-    const action=workerError?<Button variant="secondary" disabled={!!workerAction} onClick={retryWorker}>Try again</Button>:fallback;
-    const title=startingText?"ComfyUI is starting":"ComfyUI is offline";
-    const text=startingText||(workerStartable
+    const starting=startView(worker,starter,"The local launcher is running. The editor opens here by itself as soon as ComfyUI has finished loading.");
+    const startButton=(label:string)=><Button variant="secondary" disabled={label==="Starting…"} onClick={()=>void startWorker()}>{label}</Button>;
+    const action=starting
+        ? starting.button?startButton(starting.button):undefined
+        : workerStartable?startButton("Start ComfyUI"):<Button variant="secondary" onClick={onWorkerSettings}>Open worker settings</Button>;
+    const title=starting?.title??"ComfyUI is offline";
+    const text=starting?.text??(workerStartable
           ? "ComfyUI is not answering. Start it on this computer to open its node editor here."
           : "ComfyUI is not answering. Open worker settings to check its address.");
-    return <EmptyState stage title={title} text={workerError?`${plainProblem(workerError).text} ${text}`:text} action={action}/>;
+    return <EmptyState stage title={title} text={text} action={action}/>;
   }
   if(!importOnly&&error)return <EmptyState stage title="Node editor unavailable" text={`${plainProblem(error).text} Trying again reloads the editor.`} action={<Button variant="secondary" onClick={()=>setVersion(value=>value+1)}>Try again</Button>}/>;
 

@@ -5,33 +5,24 @@
   ],
   "area": "Canvas",
   "order": 19,
-  "title": "Canvas · Keep rolling past the last frame",
-  "date": "13 December 2026",
-  "lead": "Extend video starts from the end of your clip. A clean final frame makes a useful starting point.",
-  "action": "Connect the clip to Extend video. Review the last second before writing the next action. Trim away a fade or an accidental cut first.",
-  "example": "A train enters the bridge. Continue with the same speed and direction until the first carriage has crossed the support.",
-  "check": "Loop the join and listen separately. A smooth picture transition can still leave an abrupt change in the soundtrack.",
-  "alt": "Canvas · Keep the train moving. Connect the clip to Extend video. Describe what follows the last frame. Loop the join and listen.",
-  "shots": [
+  "title": "Let a clip run on past its end",
+  "date": "26 December 2026",
+  "lead": "Extend video adds the next few seconds to a clip you like. It starts from the last frame, so the camera and the picture carry on.",
+  "steps": [
     {
-      "src": "public/examples/promo/video-studio.mp4",
-      "at": 0,
-      "line": "Keep the train moving"
+      "title": "Add an Extend video block",
+      "text": "Click the clip, then Insert at the top, and choose Extend video. The clip is already connected."
     },
     {
-      "src": "public/examples/nav/canvas.mp4",
-      "at": 0,
-      "line": "Connect the clip to Extend video"
+      "title": "Say what happens next",
+      "text": "Type one short sentence about the next moment, then pick how many seconds to add."
     },
     {
-      "src": "public/examples/nav/video.mp4",
-      "at": 0,
-      "line": "Describe what follows the last frame"
-    },
-    {
-      "src": "public/examples/promo/video-studio.mp4",
-      "at": 1,
-      "line": "Loop the join and listen"
+      "title": "Press Generate",
+      "text": "The longer clip lands beside the block. Your first clip stays as it was, so you can compare them."
     }
-  ]
+  ],
+  "check": "Play it across the join a few times. The camera should not stop or jump, and the light should stay the same.",
+  "example": "Take a clip of a coast. Type: The next wave breaks over the rocks. Pick 3 s and press Generate.",
+  "alt": "A clip of a lighthouse gets an Extend video block and one sentence, and the longer clip that lands carries on from the last frame."
 }
