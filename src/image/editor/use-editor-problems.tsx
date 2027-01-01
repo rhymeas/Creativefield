@@ -36,7 +36,8 @@ export function useEditorProblems(picture?:unknown){
     need:(title:string,text:string,options:{place?:EditorPlace;action?:Action;keep?:boolean}={})=>setProblem({title,text,tone:"needs",place:options.place??"stage",action:options.action,keep:options.keep,at:now.current}),
     /** Why Modify did not start; with `openModels`, the way out is the Models page. */
     notStarted:(text:string,openModels?:()=>void)=>setProblem({title:"The edit did not start",text,tone:"needs",place:"ai",action:openModels&&{label:"Open Models",run:openModels}}),
-    unchanged:(retry:()=>unknown)=>setProblem({title:"The selection looks unchanged",text:"The edit finished, but the selected area still looks the same. Nothing was added; the result is in Library.",tone:"needs",place:"ai",action:{label:"Try again",run:retry}}),
+    /** `still`: the word the word search still finds in the selection (still-there.ts). */
+    unchanged:(retry:()=>unknown,still?:string)=>setProblem({title:still?"It seems to be still there":"The selection looks unchanged",text:`${still?`The edit finished, but the selected area still seems to show “${still}”.`:"The edit finished, but the selected area still looks the same."} Nothing was added; the result is in Library.`,tone:"needs",place:"ai",action:{label:"Try again",run:retry}}),
     unreadable:()=>setProblem({title:"The material was not applied",text:"That picture could not be read. Try another picture.",tone:"needs",place:"stage"}),
     /** A run of several steps stopped after some landed: says so, and offers no repeat of the applied ones. */
     part:(done:string)=>setProblem(current=>current&&{...current,text:`${done} ${current.text}`,action:undefined}),

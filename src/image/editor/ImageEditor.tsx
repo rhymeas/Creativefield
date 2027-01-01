@@ -49,7 +49,7 @@ import {recolorLayer,seamlessTileLayer} from "./layer-pixel-ops";import {useLaye
 import {hitObjectStack,pickInStack} from "../part-cache";
 import {createBrushStroke,compositeBrushStroke,brushEdgeBlur,paintSuperSoftRound,type BrushStroke} from "./brush-stroke";
 import {useDocuments} from "./use-documents";
-import {RecentDocuments} from "./RecentDocuments";import {openLinked} from "./open-linked";import {layerLooksUnchanged,UnchangedSelection} from "./result-change";
+import {RecentDocuments} from "./RecentDocuments";import {openLinked} from "./open-linked";import {UnchangedSelection} from "./result-change";import {editDidNothing} from "./still-there";
 import {mergeLayerIds,smartObjectIds,createSmartObject,applySmartContents,type MergeMode} from "./layer-actions";
 import {drawSelectionShimmer,OUTLINE_PHASES} from "./mask-outline";import {drawQuickOverlay} from "./hover-feedback";
 import {cropViewport,exposedBorder,hasExposedBorder,normalizeViewport,scaleViewport} from "./crop-extend";
@@ -710,11 +710,11 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       // KleinEditComposite may warp its final image with optical flow. The stitch
       // candidate is already aligned to the input crop; blend it here instead.
       const {bitmap}=await loadBitmap(assetUrl(workspace.id,candidate));
-      if(!liveDoc.current||imageSignature(liveDoc.current)!==signature)throw new Error("The image changed. The result remains in Library; this canvas was kept unchanged.");
       const result=blankCanvas(snapshot.width,snapshot.height),ctx=result.getContext("2d")!;ctx.drawImage(bitmap,region.x,region.y,region.w,region.h);
       const soft=featheredMaskOutside(snapshot,selection,Math.max(3,Math.round(Math.min(region.w,region.h)*.035)));
       if(!soft)throw new Error("The selected mask is unavailable.");
-      ctx.globalCompositeOperation="destination-in";ctx.drawImage(soft,0,0);if(layerLooksUnchanged(flat,result,bounds)){unchanged("modify");return;}
+      ctx.globalCompositeOperation="destination-in";ctx.drawImage(soft,0,0);const idle=await editDidNothing({instruction:aiPrompt,flat,result,bounds,selection,workspaceId:workspace.id,workerId:partGridWorkerId??segment?.workerId,upload:uploadPng});if(idle){unchanged("modify",idle.still);return;}
+      if(!liveDoc.current||imageSignature(liveDoc.current)!==signature)throw new Error("The image changed. The result remains in Library; this canvas was kept unchanged.");
       const key=`bmp:remove:${crypto.randomUUID()}`;setBitmap(key,result);
       setHist(old=>old&&imageSignature(old.present)===signature?commit(old,addAiResultLayer(old.present,key,"Remove")):old);
       thumbs.current.clear();refreshBitmaps();toast("Removed selection added as a new layer");
@@ -722,7 +722,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
   }
 
   const openModels=()=>{if(onOpenModels)onOpenModels();else location.hash="catalogue";};
-  const unchanged=(mode:AiMode)=>problems.unchanged(()=>latest.current.requestAi(mode));
+  const unchanged=(mode:AiMode,still?:string)=>problems.unchanged(()=>latest.current.requestAi(mode),still);
   const notStarted=(text:string,models=false)=>problems.notStarted(text,models?openModels:undefined);
 
   async function requestAi(mode:AiMode){
@@ -905,7 +905,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
       }
       // The layer says what was asked and by which model; annotation runs list their box instructions.
       const layerName=aiLayerName(modelName(edit.manifest.title),aiPrompt.trim()||(annotated?boxes.map(box=>box.instruction).join("; "):""),AI_LABELS[mode]);
-      if(sel&&mode!=="harmonize"&&layerLooksUnchanged(flat,result,layerBounds??bounds!)){unchanged(mode);return false;}
+      const idle=sel&&mode!=="harmonize"&&await editDidNothing({instruction:aiPrompt,flat,result,bounds:layerBounds??bounds!,selection:sel,workspaceId:workspace.id,workerId:partGridWorkerId??segment?.workerId,upload:uploadPng});if(idle){unchanged(mode,idle.still);return false;}
       const key = `bmp:ai${Date.now().toString(36)}`;setBitmap(key, result);
       if(!liveDoc.current||imageSignature(liveDoc.current)!==imageSignature(snapshot))throw new Error("The image changed. The generated result remains in Library; this canvas was kept unchanged.");
       setHist((h0) => {
