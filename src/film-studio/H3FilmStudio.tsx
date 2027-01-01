@@ -381,7 +381,7 @@ export function H3FilmStudio({workspace,project,call,canCreate,onOpenShotGenerat
     <WorkflowDescription title="Film Studio">{info}</WorkflowDescription>
     <Dialog open={about} title="Film Studio" onClose={()=>setAbout(false)}>{info}</Dialog>
     {ready&&<FilmDemos call={call} workspaceId={workspace.id} empty={empty} frame={editorFrame} onAddProject={onAddProject}/>}
-    {ready&&filmTools&&<FilmModels call={call} workspace={workspace} workerId={worker?.id} project={name} tools={filmTools} onModels={()=>editorFrame.current?.contentWindow?.postMessage({type:"creativefield:models"},location.origin)}/>}
+    {ready&&filmTools&&<FilmModels call={call} workspace={workspace} workerId={worker?.id} project={name} tools={filmTools} cardNote={studio.status?.cardNote} onModels={()=>editorFrame.current?.contentWindow?.postMessage({type:"creativefield:models"},location.origin)}/>}
     {ready
       ?<iframe ref={editorFrame} key={studio.opened} className="cf-h3studio__frame" title="H3 Editor" src={`/h3-editor/${workspace.id}/h3take/editor?project=${encodeURIComponent(name)}&cf_project=${encodeURIComponent(project.id)}&cf_name=${encodeURIComponent(project.name)}`} allow="clipboard-write; fullscreen"
         // The page can also answer with an error (ComfyUI closed meanwhile): ask where it stands instead of showing it.

@@ -10,7 +10,7 @@ import path from "node:path";
 import {findComfyInstalls, portableAt} from "../scripts/find-comfy.mjs";
 import {markWorkerStartedByApp, noteWorkerLaunch} from "./app-shutdown";
 import {ignoreForeignComfy} from "./config";
-import {engineRoot, homePath, logsDir} from "./paths";
+import {engineRoot, homePath, localFolder, logsDir} from "./paths";
 // @ts-expect-error plain ESM helper shared with the start scripts
 import {processAlive} from "../scripts/supervisor-lock.mjs";
 import {LAUNCH_OUTSIDE_SCRIPT} from "./worker-restart";
@@ -59,7 +59,8 @@ export async function rememberRunning(origin: string) {
     const folders = await response.json() as Record<string, unknown>;
     const entry = folders.custom_nodes as string[] | [string[]] | undefined;
     const customNodes = Array.isArray(entry?.[0]) ? (entry![0] as string[])[0] : (entry as string[] | undefined)?.[0];
-    if (!customNodes) return;
+    /* Reported by ComfyUI and looked at on this disk: never a network path. */
+    if (!localFolder(customNodes)) return;
     const base = path.dirname(customNodes);
     const install = (portableAt(path.dirname(base)) ?? portableAt(base) ?? comfyInstalls(true).find(found => found.kind === "desktop")) as ComfyInstall | undefined;
     if (install) await rememberInstall(origin, install);

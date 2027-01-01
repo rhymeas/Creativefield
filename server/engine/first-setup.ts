@@ -13,8 +13,8 @@
 //   downloading  that tool's install job ended (done)    downloading {next workflow, left - 1} | done {tool?}
 //   downloading  the install job was stopped             done {tool?} (the person stopped it; the rest waits)
 //   downloading  the install job failed                  failed (its plain reason; Try again resumes the files)
-//   downloading  the last tool is there, a pack brings the  downloading {Film Studio, left 0} -> done (also when it
-//                Film Studio and it is missing              fails: setup-film-studio.ts)
+//   downloading  the last tool is there, the card can run   downloading {Film Studio, left 0} -> done (also when it
+//                a film model and Film Studio is missing    fails: setup-film-studio.ts)
 //   any step     an error                                failed
 //   (app closed) app start with a queue on disk          starting (resumeFirstSetup; at most 3 starts, then given up)
 //
@@ -35,7 +35,7 @@ import {pickTier, scanHardware} from "./hardware";
 import type {EngineState, EngineStep} from "./install";
 import {loadModelCatalog} from "./manifest";
 import {forgetQueue, readQueue, writeQueue} from "./setup-queue";
-import {includesFilmStudio, leadCandidates, packQueue, pickSlot, PICTURES_PACK, planQueue} from "./starter-packs";
+import {filmFits, leadCandidates, packQueue, pickSlot, PICTURES_PACK, planQueue} from "./starter-packs";
 import {addFilmStudio, findEditor, jobEnded} from "./setup-film-studio";
 import {FILM_STUDIO} from "../film-studio-install";
 import {noteSetupFiles} from "../install-coming";
@@ -333,8 +333,12 @@ export async function continueFirstSetup(input: {pool: Pool; catalogue: Capabili
       .map(row => String(row.origin)).filter(other => other !== origin && LOOPBACK_HOSTS.has(new URL(other).hostname)) : [];
     noteInstall("connect"); at = "download";
     const tier = await parts.tier(), slots = packQueue(tier, packs, loadModelCatalog());
-    /* The Film Studio counts as one more to come. */
-    const film = includesFilmStudio(tier, packs, loadModelCatalog()), more = Number(film);
+    /* Every pack brings the Film Studio on a card that can run its film model; it counts as one more to come only while
+       it is missing. A ComfyUI that cannot be looked at is left to the step itself, which says why and never fails the
+       setup. */
+    const editor = slots.length && filmFits(tier, loadModelCatalog()) ? await parts.editor(origin).catch(() => undefined) : "there", film = editor !== "there";
+    const more = Number(film);
+    if (mine !== run) return;
     const taken = new Set<string>();
     let tool: string | undefined, stopped = false;
     /* A finished tool's job may have something to tell (slim-build.ts): said in the steps that follow. */

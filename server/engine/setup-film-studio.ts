@@ -1,36 +1,53 @@
-// The setup's Film Studio step (first-setup.ts): a chosen starter pack marked `filmStudio` (engine/model-catalog.json)
-// also brings the editor, through the one install job Film Studio's own Install uses (film-studio-install.ts). It runs
+// The setup's Film Studio step (first-setup.ts): on a card that can run its film model (model-catalog.json `film`),
+// every chosen starter pack this card is offered also brings the editor
+// (its models stay with the Everything pack; Film Studio offers them when they are missing), through the one install
+// job Film Studio's own Install uses (film-studio-install.ts). It runs
 // after the downloads and never fails them. Interrupted by closing the app, only the setup's own queue takes it up
 // again (setup-queue.ts), which looks for the person's own editor first; the pending-install resume does not.
 //
 //   state        when                                                  shows
-//   not needed   no such pack, downloads stopped, or the editor is     nothing
-//                there and current
+//   not needed   no pack (Later), a card that cannot run the film     nothing
+//                model, downloads stopped, or an editor of
+//                any kind is there (ours, current or older,
+//                or the person's own): setup replaces none.
+//                Film Studio offers Update or Install
 //   waiting      another install runs first                            the setup's step; Film Studio waits in Jobs
-//   installing   the install job runs, then ComfyUI restarts           the setup's step and the job's progress
+//   installing   the install job runs, then ComfyUI restarts           the setup's step and the job's progress; the
+//                                                                      restart waits for this app's running job, at
+//                                                                      most RESTART_WAIT_MS, then is left out
 //   done         the editor is in                                      nothing
 //   failed       the job failed, could not start or ComfyUI did not    the setup ends done; Jobs has the reason with
 //                restart                                               Try again, Film Studio the reason with Install
-//   refused      the person's own H3 Editor is there                   the same, and their copy is left as it is
 //
-// Stall rules are the editor install's own: a silent download resumes (model-install.ts download), Python packages and
-// checks have time limits (own-packs.ts installRequirements, film-studio-pack.ts), a restart waits at most 3 minutes.
+// Stall rules: the wait before the restart has the limit above. The rest are the editor install's own: a silent
+// download resumes (model-install.ts download), Python packages and checks have time limits (own-packs.ts installRequirements, film-studio-pack.ts), a restart waits at most 3 minutes.
 import type {Pool} from "pg";
+import {RESTART_WAIT_MS} from "../../src/capabilities/worker-restart-wait";
 import {beginFilmStudio, FILM_STUDIO, filmStudioAsked, filmStudioItems, LIVE_PROBES} from "../film-studio-install";
 import {inTurn, REMOVED_WORKER} from "../install-queue";
 import {comfyFolders, type beginInstall, type InstallJob, type installJob, type noteFailedInstall} from "../model-install";
 import {forgetPending} from "../pending-install";
-import {filmStudioByHand} from "./film-studio-pack";
+import {ownWork} from "../worker-restart";
+import {hasFilmStudio} from "./film-studio-pack";
 
-export const OWN_EDITOR = "Your ComfyUI has its own H3 Editor, so the setup left it as it is. Press Install to use CreativeField's; yours is kept, and a linked comfyui-h3-editor folder stays in use.";
-
-/** there: nothing to do. byHand: the person's own editor, which only their own Install press replaces. */
-export type EditorFound = "there" | "byHand" | "missing";
+/** there: an editor of any kind sits in one of ComfyUI's folders, or ours answers. Only the person's own press
+    ("Install" or "Update Film Studio") replaces it: it may have been made or changed by hand. */
+export type EditorFound = "there" | "missing";
 
 export async function findEditor(origin: string): Promise<EditorFound> {
-  if (await LIVE_PROBES.adapted(origin) && await LIVE_PROBES.current(origin)) return "there";
-  const {customNodes} = await comfyFolders(origin);
-  return customNodes && filmStudioByHand(customNodes) ? "byHand" : "missing";
+  if (await LIVE_PROBES.adapted(origin)) return "there";
+  return (await comfyFolders(origin)).all("custom_nodes").some(folder => hasFilmStudio(folder)) ? "there" : "missing";
+}
+
+export const STILL_BUSY = "A picture or video is still being made in ComfyUI, so it was not restarted. Restart ComfyUI when it is done.";
+
+/** Before the editor step restarts ComfyUI: a render of this app there would be lost, so it is waited for. */
+export async function beforeSetupRestart(origin: string, signal: AbortSignal) {
+  const until = Date.now() + RESTART_WAIT_MS;
+  while (await ownWork(origin)) {
+    if (signal.aborted || Date.now() >= until) throw new Error(STILL_BUSY);
+    await new Promise(resolve => setTimeout(resolve, 3000));
+  }
 }
 
 /** The parts of the setup chain (first-setup.ts) this step uses. */
@@ -60,8 +77,7 @@ export async function addFilmStudio(input: {pool: Pool; workerId: string; origin
       /* Looked at again: the person's own Install may have run while this one waited. */
       const found = await parts.editor(origin);
       if (replaced() || found === "there") return undefined;
-      if (found === "byHand") throw new Error(OWN_EDITOR);
-      const started = await beginFilmStudio(pool, workerId, origin, turn, parts.begin);
+      const started = await beginFilmStudio(pool, workerId, origin, turn, parts.begin, signal => beforeSetupRestart(origin, signal));
       /* The job noted itself for the pending-install resume, which would replace an editor without a press. */
       forgetPending(FILM_STUDIO, workerId);
       return started;

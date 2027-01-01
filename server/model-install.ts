@@ -36,10 +36,10 @@ import {termsOf} from "../src/capabilities/model-terms";
 import {buildSlimCopies, SLIM_GAVE_UP, slimFiles, slimFor, slimJobs, slimName, SOURCE_MARKER} from "./slim-build";
 import {loadEngineManifest} from "./engine/manifest";
 import {fetchRepoAt, runtimeOf, runtimePython} from "./engine/install";
-import {engineRoot, modelRoot} from "./paths";
+import {engineRoot, modelRoot, localFolder} from "./paths";
 import {installRequirements, inPackFolder, isLink, noteRequirementsInstalled, ownPackFolder, ownPackProviding, ownPacks, placeOwnPack, rememberPackFolder} from "./engine/own-packs";
 import {installSidecarCuda} from "./engine/sidecar-cuda";
-import {ensureFilmStudio} from "./engine/film-studio-pack";
+import {ensureFilmStudio, filmStudioFolder} from "./engine/film-studio-pack";
 import {copyCandidates, hasLocalCopy, linkLocalCopy} from "./local-copy";
 import {flushPending, forgetPending, keepDrives, pressedAgain, readDrives, readPending, writePending} from "./pending-install";
 import {othersWork, relaunchWorker, waitForRelaunch, workerProcess} from "./worker-restart";
@@ -190,13 +190,16 @@ export function installPlan(bundle: CapabilityBundle, inventory: WorkerInventory
 /** What of a plan stays on the computer once its temporary files are gone. */
 export const keptBytes = (items: Pick<InstallItem, "bytes" | "keeps">[]) => items.reduce((sum, item) => sum + (item.keeps ?? item.bytes), 0);
 
-/** ComfyUI's own folder list, and the ComfyUI folder that holds custom_nodes. */
+/** ComfyUI's own folder list, and the ComfyUI folder that holds custom_nodes. What it names goes to this computer's
+    disk, so only a ComfyUI on this computer is asked and only a path on a drive counts (paths.ts localFolder): looking
+    at \\host\share would make this computer contact that host and sign in to it. */
 export async function comfyFolders(origin: string) {
+  if (!onThisComputer(origin)) return {first: () => undefined, all: () => [] as string[], customNodes: undefined, base: undefined};
   /* No redirect: a ComfyUI on this computer must not be able to hand the question to another one. */
   const response = await fetch(`${origin}/internal/folder_paths`, {signal: AbortSignal.timeout(5000), redirect: "error"}).catch(() => { throw new Error(OFFLINE); });
   if (!response.ok) throw new Error("ComfyUI did not list its folders. Update ComfyUI, then try again.");
   const folders = await response.json() as Record<string, string[] | [string[], unknown]>;
-  const all = (key: string): string[] => { const value = folders[key]; const list = Array.isArray(value?.[0]) ? value[0] as string[] : value as string[] | undefined; return Array.isArray(list) ? list.filter(item => typeof item === "string") : []; };
+  const all = (key: string): string[] => { const value = folders[key]; const list = Array.isArray(value?.[0]) ? value[0] as string[] : value as string[] | undefined; return Array.isArray(list) ? list.filter(localFolder) : []; };
   const first = (key: string) => all(key)[0];
   const customNodes = first("custom_nodes");
   return {first, all, customNodes, base: customNodes ? path.dirname(customNodes) : undefined};
@@ -368,7 +371,7 @@ export async function installNodePack(item: InstallItem, customNodes: string, py
   if (item.film) {
     const tool = requirementsPython(path.dirname(customNodes), python);
     if (!tool) throw new Error("Could not find ComfyUI's Python to install what the Film Studio needs.");
-    await ensureFilmStudio(customNodes, {python: tool, replaceUnstamped: true, signal});
+    await ensureFilmStudio(customNodes, {python: tool, replaceUnstamped: true, signal, log: line => console.log(line)});
     await rememberPackFolder(customNodes, tool.python);
     return;
   }
@@ -716,6 +719,8 @@ export async function beginInstall(input: {capabilityId: string; workerId: strin
   /** The node classes the tool uses: they say which smaller copies to make (slim-build.ts). */ nodes?: string[];
   /** The turn a waiting install was given (install-queue.ts); without one it is taken here, if free. */ turn?: Turn;
   /** Where a `demo` item is saved, by its name. */ targets?: Record<string, string>;
+  /** Waits until ComfyUI may be restarted; its error leaves the job at "restart ComfyUI" with that reason. */
+  beforeRestart?: (signal: AbortSignal) => Promise<void>;
   /** Room needed beyond the downloads. */ room?: {bytes: number; dest: string}[];
   /** Runs after the downloads, while `preparing`; its error fails the job (one with `noResume` is not continued at
       the next app start). True: done for good, a late Stop changes nothing. */ finish?: (signal: AbortSignal) => Promise<void | boolean>}): Promise<InstallJob> {
@@ -801,7 +806,7 @@ async function startInstall(input: Parameters<typeof beginInstall>[0], turn: Tur
       item.state = "working";
       emitInstallUpdate();
       try {
-        if (item.kind === "node") { await installNodePack(item, folders.customNodes!, python, signal); nodesAdded = true; }
+        if (item.kind === "node") { await installNodePack(item, item.film ? filmStudioFolder(folders.all("custom_nodes"))! : folders.customNodes!, python, signal); nodesAdded = true; }
         else if (await markTemporary(item, targets.get(item)!), await linkLocalCopy(item, targets.get(item)!, copyCandidates(siblingFolders, item.location, item.name), signal)) item.done = item.bytes;
         else await download(item, targets.get(item)!, signal);
         item.state = "done";
@@ -839,6 +844,7 @@ async function startInstall(input: Parameters<typeof beginInstall>[0], turn: Tur
       current.state = "restarting";
       emitInstallUpdate();
       try {
+        await input.beforeRestart?.(signal);
         await restartComfy(input.origin);
         const answers = () => systemStats(input.origin, url => fetch(url, {signal: AbortSignal.timeout(2000)})).then(r => r.ok, () => false);
         if (await waitForRelaunch(input.origin, {answers, pause})) {

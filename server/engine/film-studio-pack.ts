@@ -10,13 +10,14 @@
 //   What is there      -> what happens
 //   absent             -> placed
 //   stamped, same      -> current (nothing fetched)
-//   stamped, older     -> placed again (an app update changed the additions or the pin)
+//   stamped, older     -> placed again (an app update changed the additions or the pin). The editor it replaces may have
+//                         been changed by hand: it stays as <name>.previous.disabled, one copy, the newest
 //   unstamped          -> replaced by an Install or Update, and the old folder stays beside it as
 //                         <name>.before-creativefield.disabled
 //   link or junction   -> kept: a developer linked it on purpose
 // Who calls it: the engine install (install.ts), every app start for the app's own engine (engine/routes.ts), and
 // Film Studio's Install or Update (server/film-studio-install.ts through model-install.ts). Another ComfyUI is
-// changed by that press, or by a setup pack that includes the Film Studio (engine/setup-film-studio.ts).
+// changed by that press, or by a setup that finds no editor there (engine/setup-film-studio.ts).
 import {execFile} from "node:child_process";
 import {createHash} from "node:crypto";
 import {existsSync, readdirSync, readFileSync, statSync} from "node:fs";
@@ -94,11 +95,13 @@ function copiesOf(repo: Repo, customNodes: string, editor: boolean) {
 }
 
 const foreignOf = (copies: string[], customNodes: string) => copies.filter(name => !readStamp(path.join(customNodes, name)));
-/** Whether an editor the app did not place sits here. A link counts too: one under another name would be renamed. */
-export function filmStudioByHand(customNodes: string, parts = filmStudioParts()) {
-  if (!parts || !existsSync(customNodes)) return false;
-  return foreignOf(copiesOf(parts.editor, customNodes, true), customNodes).length > 0;
+/** Whether an editor of any kind sits here: ours, the person's own or a linked one. */
+export function hasFilmStudio(customNodes: string, parts = filmStudioParts()) {
+  return !!parts && existsSync(customNodes) && copiesOf(parts.editor, customNodes, true).length > 0;
 }
+/** The custom_nodes folder of a ComfyUI's list that the Film Studio belongs in: the one that holds an editor, else the
+    first. A second editor beside one in a later folder would fight with it over one address. */
+export const filmStudioFolder = (folders: string[], parts = filmStudioParts()): string | undefined => folders.find(folder => hasFilmStudio(folder, parts)) ?? folders[0];
 /** A node pack a person brought works as it is: placeRepo leaves it, also on an Install. */
 const ownPackCopy = (foreign: string[], customNodes: string) => foreign.some(name => existsSync(path.join(customNodes, name, "__init__.py")));
 
@@ -148,7 +151,11 @@ async function placeRepo(repo: Repo, customNodes: string, sha256: string, option
       aside.push([own, to]);
     }
     const keep = existsSync(target) && !stamp;
-    await swapFolder(fresh, target, keep ? asideFor(target) : `${target}.old.disabled`, log, keep);
+    /* The stamp records no hashes of the placed files, so a change made by hand cannot be told: the editor always stays. */
+    const previous = prepare && stamp && existsSync(target) ? `${target}.previous.disabled` : undefined;
+    if (previous) await removeFolder(previous);
+    await swapFolder(fresh, target, keep ? asideFor(target) : previous ?? `${target}.old.disabled`, log, keep || !!previous);
+    if (previous) log(`${repo.name}: the earlier copy is kept in ${previous}`);
   } catch (error) {
     /* Nothing new took their place: they go back, so an editor still loads at the next ComfyUI start. */
     for (const [from, to] of aside) await rename(to, from).catch(() => log(`${repo.name}: your copy stays in ${to}`));

@@ -10,6 +10,8 @@ export default defineConfig({
   plugins: [react(), workflowIndex(), siteEntry(), buildStampPlugin()],
   test: {
     globalSetup: ["./test/global-setup.ts"],
+    // A fixed reading of this computer's memory, so results do not depend on what else is running.
+    setupFiles: ["./test/memory-reading.setup.ts"],
     // Agent worktrees under .claude/worktrees hold older copies of the tests; they test their own branch, not this one.
     exclude: [...configDefaults.exclude, ".claude/**"],
     // Integration suites boot the real server and run migrations against

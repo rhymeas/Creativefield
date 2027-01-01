@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "tiers": [
-    { "id": "S", "minVramGb": 24, "minRamGb": 64, "minUnifiedGb": 96, "hint": "Everything runs on this computer, video included." },
-    { "id": "A", "minVramGb": 16, "minRamGb": 32, "minUnifiedGb": 48, "hint": "Pictures, 3D and sound run here; video runs here in the faster version." },
+    { "id": "S", "film": true, "minVramGb": 24, "minRamGb": 64, "minUnifiedGb": 96, "hint": "Everything runs on this computer, video included." },
+    { "id": "A", "film": true, "minVramGb": 16, "minRamGb": 32, "minUnifiedGb": 48, "hint": "Pictures, 3D and sound run here; video runs here in the faster version." },
     { "id": "B", "minVramGb": 8, "minRamGb": 16, "minUnifiedGb": 24, "hint": "Pictures and sound run here; video and 3D use the cloud." },
     { "id": "C", "minVramGb": 0, "minRamGb": 0, "minUnifiedGb": 0, "hint": "This computer has no graphics card for AI, so CreativeField uses the cloud." }
   ],
@@ -33,10 +33,9 @@
     {
       "id": "everything",
       "title": "Everything",
-      "summary": "All the main tools, the Film Studio's models, and its editor in ComfyUI.",
+      "summary": "All the main tools and the Film Studio's models.",
       "starter": true,
       "with": ["video"],
-      "filmStudio": true,
       "workflows": {
         "S": ["previs-to-video-hyperflow", "minimax-h3-image-edit"]
       }

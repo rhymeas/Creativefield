@@ -12,6 +12,7 @@ import {engineRoot} from "../paths";
 import {runtimeOf} from "./install";
 import {comfyFolders, installPlan, onThisComputer, type InstallItem} from "../model-install";
 import {continueFirstSetup, firstSetup} from "./first-setup";
+import {findEditor} from "./setup-film-studio";
 import {byRoom, fitsOn, pickTier, scanHardwareCached, type Drive, type Gpu} from "./hardware";
 import {ENGINE_BYTES, emitEngineUpdate, engineInstall} from "./routes";
 import {torchTarget} from "./install";
@@ -35,12 +36,12 @@ export function ownEngineDrive(offers: {bytes: number}[], read: Drive[], all: Dr
 }
 
 /** What each starter pack still brings to this ComfyUI. Packs with nothing left to fetch are left out. */
-export function toolOffers(input: {tier: string; gpus: Gpu[]; catalog: ModelCatalog; bundles: CapabilityBundle[]; inventory: WorkerInventory; place: InstallPlace; drives?: Drive[]; /** The person's own ComfyUI, not CreativeField's engine. */ own?: boolean}): ToolOffers {
+export function toolOffers(input: {tier: string; gpus: Gpu[]; catalog: ModelCatalog; bundles: CapabilityBundle[]; inventory: WorkerInventory; place: InstallPlace; drives?: Drive[]; /** The person's own ComfyUI, not CreativeField's engine. */ own?: boolean; /** No Film Studio editor there yet. */ addsFilm?: boolean}): ToolOffers {
   const {tier, gpus, catalog, bundles, inventory, place} = input;
   const plans = new Map(bundles.map(bundle => [bundle.manifest.id, () => installPlan(bundle, inventory)]));
   const needs = (id: string) => { const plan = plans.get(id)?.(); return plan && !plan.manual.length ? plan.items : undefined; };
   const best = [...gpus].sort((a, b) => b.vramGb - a.vramGb)[0];
-  const offers = packOffers(tier, catalog, packs => planQueue(tier, packs, catalog, needs)).filter(offer => offer.files > 0);
+  const offers = packOffers(tier, catalog, packs => planQueue(tier, packs, catalog, needs), input.addsFilm).filter(offer => offer.files > 0);
   const starters = tier === "C" ? [] : catalog.packs.filter(pack => pack.starter).map(pack => pack.id);
   const outdated = packQueue(tier, starters, catalog).some(slot => slot.candidates.every(id => { const plan = plans.get(id)?.(); return !!plan?.manual.length; }));
   return {gpu: best ? {vendor: best.vendor, name: best.name, vramGb: best.vramGb} : null, offers, drives: place.drives, drive: place.drive, choosable: place.drives.length > 1, outdated, ...(input.own && inventory.models.length ? {found: "comfy" as const} : {})};
@@ -68,7 +69,9 @@ export async function toolOfferRoutes(app: FastifyInstance, pool: Pool, config: 
     const folders = await comfyFolders(worker.origin).catch(() => undefined);
     const place = folders ? await installPlace(ownFolders(folders), items, async () => hardware.drives) : {drive: null, drives: []};
     const own = !!folders?.base && !runtimeOf(engineRoot(), folders.base);
-    const view = toolOffers({tier, gpus: hardware.gpus, catalog, bundles: catalogue, inventory, place, own});
+    /* A ComfyUI that cannot be looked at gets no promise. */
+    const addsFilm = await findEditor(worker.origin).then(found => found === "missing", () => false);
+    const view = toolOffers({tier, gpus: hardware.gpus, catalog, bundles: catalogue, inventory, place, own, addsFilm});
     const beside = own && !engineInstall() && torchTarget(hardware.platform, hardware.arch, hardware.gpus) ? ownEngineDrive(view.offers, view.drives, hardware.drives) : undefined;
     return {...view, ...(beside ? {own: beside} : {}), setup: firstSetup()};
   });

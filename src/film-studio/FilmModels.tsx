@@ -3,6 +3,7 @@
 // itself can render with, as its refusal is (scripts/h3-editor-cf/cf_models.py); the picture model for first frames by
 // its tool's files. Both are asked about, and installed on, the one ComfyUI that runs the editor.
 import {useEffect,useRef,useState} from "react";
+import {Notice} from "../ds";
 import type {FilmTools} from "../capabilities/film-tools";
 import type {CapabilityManifestV2,Readiness} from "../capabilities/types";
 import {workspacePath,type Call,type Worker,type Workspace} from "../team/api";
@@ -111,7 +112,13 @@ export function watchFilmModels({call,workspaceId,workerId,project,tools,hidden,
 const CLOSED_KEY="creativefield.film.picture-offer";
 const wasClosed=()=>{try{return localStorage.getItem(CLOSED_KEY)==="closed";}catch{return false;}};
 
-export function FilmModels({call,workspace,workerId,project,tools,onModels}:{call:Call;workspace:Workspace;workerId?:string;project:string;tools:FilmTools;/** Files arrived: the editor reads its models again. */onModels:()=>void}){
+/** The install offer; on a card that cannot run the film model (`cardNote`) no download, only why. */
+export function FilmOfferSlot({call,workspace,offer,worker,cardNote,onDismiss,onDone}:{call:Call;workspace:Workspace;offer:FilmOffer;worker:Worker;cardNote?:string;onDismiss?:()=>void;onDone:()=>void}){
+  if(cardNote)return offer.what==="film model"?<Notice inline tone="info" title="Film Studio cannot make clips on this computer">{cardNote}</Notice>:null;
+  return <ToolInstallSlot call={call} workspace={workspace} tool={offer.tool} what={offer.what} why={filmNotice(offer)} readiness={offer.readiness} workers={[worker]} onDismiss={onDismiss} onDone={onDone} onLine={()=>{}}/>;
+}
+
+export function FilmModels({call,workspace,workerId,project,tools,cardNote,onModels}:{call:Call;workspace:Workspace;workerId?:string;project:string;tools:FilmTools;cardNote?:string;/** Files arrived: the editor reads its models again. */onModels:()=>void}){
   const [found,setFound]=useState<{offer?:FilmOffer;worker?:Worker}>({});
   const [round,setRound]=useState(0);
   const [closed,setClosed]=useState(wasClosed);
@@ -131,6 +138,6 @@ export function FilmModels({call,workspace,workerId,project,tools,onModels}:{cal
   const close=()=>{try{localStorage.setItem(CLOSED_KEY,"closed");}catch{/* closed for this visit only */}setClosed(true);};
   return <>
     <span ref={marker} hidden/>
-    {offer&&worker&&!(picture&&closed)&&<ToolInstallSlot key={offer.tool.id} call={call} workspace={workspace} tool={offer.tool} what={offer.what} why={filmNotice(offer)} readiness={offer.readiness} workers={[worker]} onDismiss={picture?close:undefined} onDone={()=>{onModels();setRound(value=>value+1);}} onLine={()=>{}}/>}
+    {offer&&worker&&!(picture&&closed)&&<FilmOfferSlot key={offer.tool.id} call={call} workspace={workspace} offer={offer} worker={worker} cardNote={cardNote} onDismiss={picture?close:undefined} onDone={()=>{onModels();setRound(value=>value+1);}}/>}
   </>;
 }

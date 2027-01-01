@@ -100,12 +100,20 @@ const ourJob = (item: unknown[], jobs: ReadonlySet<string>) => {
   const extra = item?.[3] as { comfyfield?: unknown; client_id?: unknown } | undefined;
   return jobs.has(String(item?.[1])) || !!extra?.comfyfield || String(extra?.client_id ?? "").startsWith("comfyfield-");
 };
+/** What runs or waits there. */
+async function queued(origin: string, request: typeof fetch) {
+  const queue = await (await request(`${origin}/queue`, { signal: AbortSignal.timeout(5_000) })).json() as { queue_running: unknown[][]; queue_pending: unknown[][] };
+  return [...queue.queue_running, ...queue.queue_pending];
+}
 /** Another program's job runs or waits there (a queue that cannot be read counts as one). */
 export async function othersWork(origin: string, jobs: ReadonlySet<string>, request: typeof fetch) {
-  try {
-    const queue = await (await request(`${origin}/queue`, { signal: AbortSignal.timeout(5_000) })).json() as { queue_running: unknown[][]; queue_pending: unknown[][] };
-    return [...queue.queue_running, ...queue.queue_pending].some((item) => !ourJob(item, jobs));
-  } catch { return true; }
+  try { return (await queued(origin, request)).some((item) => !ourJob(item, jobs)); }
+  catch { return true; }
+}
+/** A job of this app runs or waits there. A queue that cannot be read says nothing here: othersWork refuses on it. */
+export async function ownWork(origin: string, request: typeof fetch = fetch) {
+  try { return (await queued(origin, request)).some((item) => ourJob(item, new Set())); }
+  catch { return false; }
 }
 
 /** Restarts the frozen ComfyUI at `origin`; says what happened in one sentence. `jobs`: ids of this app's own jobs. */

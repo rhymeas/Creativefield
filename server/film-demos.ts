@@ -24,7 +24,7 @@ import {FILM_STUDIO} from "./film-studio-install";
 import {findH3Worker} from "./h3-editor";
 import {OFFLINE, REMOVED_WORKER, waitingInstalls, type Turn} from "./install-queue";
 import {beginInstall, comfyFolders, installJob, installOrWait, onThisComputer, ownStart, settleInstalls, type InstallItem} from "./model-install";
-import {downloadsDir} from "./paths";
+import {downloadsDir, localFolder} from "./paths";
 import {forgetPending, pressedAgain} from "./pending-install";
 import {insertProject} from "./resources";
 import {systemStats} from "../scripts/comfy-system-stats.mjs";
@@ -138,9 +138,9 @@ export async function importDemo(input: Import) {
 }
 
 /** ComfyUI's output folder, where the editor unpacks: from its command line, else the one inside ComfyUI. */
-async function outputFolder(origin: string) {
+export async function outputFolder(origin: string) {
   const stats = await systemStats(origin, url => fetch(url, {signal: AbortSignal.timeout(3000)})).then(response => response.json()).catch(() => undefined) as {system?: {argv?: string[]}} | undefined;
-  const argv = stats?.system?.argv ?? [], value = (name: string) => { const at = argv.indexOf(name), found = at >= 0 ? argv[at + 1] : undefined; return found && path.isAbsolute(found) ? found : undefined; };
+  const argv = stats?.system?.argv ?? [], value = (name: string) => { const at = argv.indexOf(name), found = at >= 0 ? argv[at + 1] : undefined; return localFolder(found) ? found : undefined; };
   const base = value("--base-directory") ?? (await comfyFolders(origin).catch(() => undefined))?.base;
   return value("--output-directory") ?? (base ? path.join(base, "output") : undefined);
 }

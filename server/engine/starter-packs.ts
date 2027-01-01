@@ -55,10 +55,8 @@ export function packQueue(tier: string, packIds: string[], catalog: ModelCatalog
   return slots;
 }
 
-/** Whether a chosen pack, offered on this tier, also brings the Film Studio editor. */
-export function includesFilmStudio(tier: string, packIds: string[], catalog: ModelCatalog): boolean {
-  return expandPacks(packIds, catalog).some(id => { const pack = catalog.packs.find(found => found.id === id)!; return !!pack.filmStudio && !!(pack.workflows as Record<string, unknown>)[tier]; });
-}
+/** Whether the Film Studio's film model renders on a card of this tier (engine/model-catalog.json `film`). */
+export const filmFits = (tier: string, catalog: ModelCatalog) => !!catalog.tiers.find(found => found.id === tier)?.film;
 
 /** The tool a slot gets: none when an earlier slot already took one of its candidates, otherwise the first usable. */
 export function pickSlot(slot: QueueSlot, taken: Set<string>, usable: (id: string) => boolean): string | undefined {
@@ -168,7 +166,7 @@ export type StarterOffer = {id: string; title: string; summary: string; with: st
   /** What stays once files needed only to make a smaller copy are gone. */ stays: number; /** Where a maker does not license what it brings. */ terms: ModelTerms[]};
 /** The starter packs of this tier with what each still downloads, the recommended (smallest) one first. A pack is offered only
  *  when at least one of its own tools can be fetched: Video that brings only Pictures is not Video. */
-export function packOffers(tier: string, catalog: ModelCatalog, plan: (packs: string[]) => {tools: string[]; items: Needed[]; bytes: number; first: number}): (StarterOffer & {files: number})[] {
+export function packOffers(tier: string, catalog: ModelCatalog, plan: (packs: string[]) => {tools: string[]; items: Needed[]; bytes: number; first: number}, /** The setup would add the editor: none is there yet. */ addsFilm = true): (StarterOffer & {files: number})[] {
   if (tier === "C") return [];
   return [...catalog.packs].sort((a, b) => Number(!!b.recommended) - Number(!!a.recommended)).flatMap(pack => {
     const own = (pack.workflows as Record<string, string[] | undefined>)[tier];
@@ -177,7 +175,8 @@ export function packOffers(tier: string, catalog: ModelCatalog, plan: (packs: st
     const mine = new Set([...own, ...leadCandidates(pack.id, tier, catalog)]);
     if (!tools.some(id => mine.has(id))) return [];
     const brings = expandPacks([pack.id], catalog).filter(id => id !== pack.id).map(id => catalog.packs.find(found => found.id === id)!.title);
-    return [{id: pack.id, title: pack.title, summary: pack.summary, with: brings, bytes, first, stays: keptBytes(items), terms: termsOf(items.map(item => item.name)), files: items.length}];
+    const summary = addsFilm && filmFits(tier, catalog) ? `${pack.summary} Film Studio is added too.` : pack.summary;
+    return [{id: pack.id, title: pack.title, summary, with: brings, bytes, first, stays: keptBytes(items), terms: termsOf(items.map(item => item.name)), files: items.length}];
   });
 }
 export type StarterView = {

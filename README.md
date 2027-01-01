@@ -90,7 +90,7 @@ Click any preview to watch the full clip.
 
 </details>
 
-Use **Film Studio** for longer scenes, keyframes and talking pictures.
+Use **Film Studio** for longer scenes, keyframes and talking pictures. With 16 GB of graphics memory and 32 GB of RAM or more, setup adds the Film Studio editor to ComfyUI by itself, unless you already have one. If CreativeField's editor is not there yet, press **Install** once; it takes a few minutes. Its film model is a separate download that Film Studio offers on such a computer.
 
 ## Coming in 0.6
 
@@ -132,7 +132,8 @@ Use **Film Studio** for longer scenes, keyframes and talking pictures.
 ## What your computer needs
 
 - **Windows** with an **NVIDIA graphics card**, driver 580 or newer. A stronger card is faster. It is developed on an RTX 4090 with 64 GB of memory.
-- **Disk space.** A first set of models starts around 12 GB. Some video models need more than 50 GB.
+- **Disk space.** Setup offers sets of about 12 GB (first pictures), 64 GB (Pictures) and 94 GB (Video or Everything). It only offers a set that fits your drive.
+- **Sign-in for some models.** Ideogram 4.6 and FLUX 3 Klein may ask once for a free Hugging Face permission. The app shows the step when it is needed, and otherwise uses public copies.
 - **No NVIDIA card?** FotoField's layers and masks still work, and the website can generate with your own Comfy account.
 
 ## Honest limits
