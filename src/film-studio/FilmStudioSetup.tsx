@@ -5,7 +5,7 @@ import {Button,EmptyState,ShimmerText} from "../ds";
 import {workspacePath,type Call,type Worker} from "../team/api";
 import {removeWaiting} from "../team/InstallProgress";
 import {press} from "../team/install-words";
-import {startComfy} from "../team/canvas/start-comfy";
+import {COMING_UP,ComingUp,startComfy} from "../team/canvas/start-comfy";
 import {plainProblem} from "../team/problems";
 import {showSetup} from "../team/setup-running";
 import {useSetupLine} from "../team/use-setup-running";
@@ -61,9 +61,11 @@ export function FilmStudioSetup({call,workspaceId,status,onStatus,onClassic,onCo
   const [busy,setBusy]=useState(false);
   /* The last press that did not work, with its reason. */
   const [failed,setFailed]=useState<{title:string;raw:string}>();
+  /* Start launched nothing: an earlier start is still coming up. */
+  const [comingUp,setComingUp]=useState(false);
   const alive=useRef(true);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
-  useEffect(()=>setFailed(undefined),[status?.state]);
+  useEffect(()=>{setFailed(undefined);setComingUp(false);},[status?.state]);
   const offline=status?.state==="offline"?status.worker?.id:undefined;
   useEffect(()=>{
     if(!offline)return;
@@ -90,17 +92,17 @@ export function FilmStudioSetup({call,workspaceId,status,onStatus,onClassic,onCo
   const words=setupWords(status,canStart);
   const act=async()=>{
     if(status.state==="no-comfy"){if(onConnect)onConnect();else location.hash="catalogue";return;}
-    setBusy(true);setFailed(undefined);
+    setBusy(true);setFailed(undefined);setComingUp(false);
     try{
       if(status.state==="unread")await read();
-      else if(status.state==="offline"){await startComfy(call,workspaceId,status.worker!.id);await read();}
+      else if(status.state==="offline"){await startComfy(call,workspaceId,status.worker!.id,undefined,undefined,()=>{if(alive.current)setComingUp(true);});await read();}
       else onStatus(await call<FilmStudioStatus>(workspacePath(workspaceId,"film-studio/install"),"POST"));
-    }catch(cause){if(alive.current)setFailed({title:status.state==="offline"?"ComfyUI did not start":status.state==="unread"?"Film Studio did not open":status.state==="update"||status.state==="restart"?"Film Studio was not updated":"Film Studio was not installed",raw:(cause as Error).message});}
+    }catch(cause){if(alive.current&&!(cause instanceof ComingUp))setFailed({title:status.state==="offline"?"ComfyUI did not start":status.state==="unread"?"Film Studio did not open":status.state==="update"||status.state==="restart"?"Film Studio was not updated":"Film Studio was not installed",raw:(cause as Error).message});}
     finally{if(alive.current)setBusy(false);}
   };
   const broken=failed??(status.state==="unread"||(status.state==="missing"||status.state==="update"||status.state==="restart")&&status.reason?{title:words.title,raw:status.reason??""}:undefined);
   if(broken&&words.action)return <ProblemCard size="page" tone={status.state==="restart"&&!failed?"needs":"failed"} title={broken.title} text={plainProblem(broken.raw).text} details={broken.raw}
     action={{label:words.action==="Install"?"Try again":words.action,onClick:act,busy}} actions={classic}/>;
-  return <EmptyState stage plain title={words.title} text={words.text}
+  return <EmptyState stage plain title={comingUp?"ComfyUI is starting":words.title} text={comingUp?COMING_UP:words.text}
     action={busy?<ShimmerText>{status.state==="offline"?"Starting ComfyUI":"Starting the install"}</ShimmerText>:<>{words.action&&<Button variant="primary" onClick={()=>void act()}>{words.action}</Button>}{classic}</>}/>;
 }

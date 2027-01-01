@@ -16,7 +16,7 @@ export type BlockAlert={card:ReactNode;fix?:{label:string;onClick:()=>unknown;bu
 
 const MANY:Record<string,string>={image:"pictures",video:"videos",model3d:"3D models"};
 type Install={message:(problem:BlockProblem|null)=>{tone:"info"|"error";text:string;action?:{label:string;onClick:()=>void}}|null};
-type Starter={starting:string;failed:string;start:(workerId:string)=>unknown;check:(workerId:string)=>unknown};
+type Starter={starting:string;failed:string;said?:string;start:(workerId:string)=>unknown;check:(workerId:string)=>unknown};
 
 type Action={label:string;onClick:()=>unknown};
 /** The failure on a block, with its Try again; a paid repeat is confirmed first. */
@@ -54,6 +54,8 @@ export function blockAlert({block,inputs,model,catalogue,workers,runs,sendError,
     else if(said?.action){waiting=said.action;note=said.text;}
     else if(said)working=said.text;
   }
+  /* An earlier start is still coming up: that is what the person needs to know, before an older failed run. */
+  if(gap?.kind==="start"&&starter.said)return {fix,state:"needs",card:<ProblemCard tone="working" text={starter.said}/>};
   /* Everything the last press sent counts, not only its last run. */
   const lastId=block.runs.at(-1),pressed=lastId?block.press?.includes(lastId)?block.press.filter(id=>block.runs.includes(id)):[lastId]:[];
   const failed=pressed.filter(id=>{const run=runs.get(id);return run?.state==="failed"&&!plainProblem(run.error??"").calm;});

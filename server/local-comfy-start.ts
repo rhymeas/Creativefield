@@ -3,8 +3,9 @@ import { access } from "node:fs/promises";
 import path from "node:path";
 import { markWorkerStartedByApp, noteWorkerLaunch } from "./app-shutdown";
 
-/** `pid`: the command shell that runs the start script, when this call launched one. */
-export type LocalComfyStartResult = { state: "launch_requested" | "already_starting"; pid?: number };
+/** `pid`: the command shell that runs the start script, when this call launched one. `exitCode`: filled in on the same
+ *  object once that shell ends with an error; a script that detaches ComfyUI ends with 0, which says nothing. */
+export type LocalComfyStartResult = { state: "launch_requested" | "already_starting"; pid?: number; exitCode?: number };
 /** `own`: false when the person's own ComfyUI is started again; it does not become this app's. */
 export type LocalComfyStarter = (origin: string, own?: boolean) => Promise<LocalComfyStartResult>;
 
@@ -66,7 +67,7 @@ export function createLocalComfyStarter(options: {
       await access(script);
       const command = process.env.ComSpec ?? "cmd.exe";
       if (own) onLaunch?.(origin, [script]);
-      let pid: number | undefined;
+      const result: LocalComfyStartResult = { state: "launch_requested" };
       await new Promise<void>((resolve, reject) => {
         const child = launch(command, ["/d", "/s", "/c", script.includes(" ")?`"${script}"`:script], {
           cwd: root,
@@ -75,9 +76,15 @@ export function createLocalComfyStarter(options: {
           windowsHide: true,
         });
         child.once("error", reject);
-        child.once("spawn", () => { child.unref(); pid = child.pid; if (own) onStarted?.(origin, pid); resolve(); });
+        child.once("spawn", () => { child.unref(); if (child.pid) result.pid = child.pid; if (own) onStarted?.(origin, child.pid); resolve(); });
+        /* A shell that ended with an error started nothing: the next press launches at once. */
+        child.once("exit", code => {
+          if (code === 0) return;
+          result.exitCode = code ?? 1;
+          if (lastLaunch.get(family) === current) lastLaunch.delete(family);
+        });
       });
-      return { state: "launch_requested", ...(pid ? { pid } : {}) };
+      return result;
     } catch (error) {
       lastLaunch.delete(family);
       throw error;

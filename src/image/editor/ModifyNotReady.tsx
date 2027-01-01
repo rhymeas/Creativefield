@@ -23,7 +23,7 @@ export function ModifyNotReady({call,workspace,canEdit,fix,title,reason,tool,wor
     if("worker" in gap){
       if(gap.kind==="ask")return <ProblemCard tone="needs" text={ASK_ADMIN}/>;
       const busy=starter.starting===gap.worker.id,start=gap.kind==="start";
-      return <ProblemCard tone="needs" text={starter.failed?plainProblem(starter.failed).text:gapText(tool,"offline")}
+      return <ProblemCard tone={starter.said?"working":"needs"} text={starter.failed?plainProblem(starter.failed).text:starter.said||gapText(tool,"offline")}
         action={{label:start?(busy?"Starting…":"Start ComfyUI"):(busy?"Checking…":"Check again"),busy,onClick:()=>(start?starter.start:starter.check)(gap.worker.id)}}/>;
     }
     if(gap.kind==="setup")return <ProblemCard tone="working" text={gapText(tool,"offline")} action={{label:"See setup progress",onClick:showSetup}}/>;

@@ -37,7 +37,7 @@ export function UnsentTurn({unsent,tool,call,workspaceId,workers:given,canInstal
     card=<ProblemCard tone="working" title="CreativeField is not answering" text="Your message is kept. It reconnects by itself." onDismiss={onRemove} dismissLabel="Remove"/>;
   }else if(gap?.kind==="start"||gap?.kind==="check"){
     const starting=starter.starting===gap.worker.id,why=starter.failed?plainProblem(starter.failed):undefined;
-    card=<ProblemCard tone={why?"failed":"needs"} title={why?"ComfyUI did not start":"ComfyUI is not running"} text={why?.text??"Your message is kept. Send it once ComfyUI answers."} details={why?.details}
+    card=<ProblemCard tone={why?"failed":starter.said?"working":"needs"} title={why?"ComfyUI did not start":starter.said?"ComfyUI is starting":"ComfyUI is not running"} text={why?.text??(starter.said||"Your message is kept. Send it once ComfyUI answers.")} details={why?.details}
       action={gap.kind==="start"?{label:starting?"Starting…":"Start ComfyUI",busy:starting,brand:true,onClick:()=>starter.start(gap.worker.id)}
         :{label:"Check again",busy:starting,onClick:()=>starter.check(gap.worker.id)}} onDismiss={onRemove} dismissLabel="Remove"/>;
   }else if(gap?.kind==="ask"){

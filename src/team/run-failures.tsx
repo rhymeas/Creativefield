@@ -5,7 +5,7 @@ import {ConfirmDialog} from "../ds";
 import {ProblemCard} from "../ds/problem-card";
 import {ApiError,workspacePath,type Call,type Catalogue,type Run,type Worker} from "./api";
 import {COMFY_OFF} from "../capabilities/readiness";
-import {startComfy} from "./canvas/start-comfy";
+import {COMING_UP,ComingUp,startComfy} from "./canvas/start-comfy";
 import {holdsDrop,moveDrop} from "./canvas/drop-resume";
 import {plainProblem,shortPaths} from "./problems";
 import "./run-failures.css";
@@ -54,7 +54,7 @@ export async function retryRun(call:Call,workspaceId:string,runId:string,consent
       /* The way on goes with the refusal: a ComfyUI this computer can start, as a tool's own button would (gap-fix.ts). */
       const workers=await call<Worker[]>(workspacePath(workspaceId,"workers")).catch(()=>[]);
       const off=Array.isArray(workers)?workers.find(worker=>worker.enabled&&worker.can_start&&!worker.inventory?.online):undefined;
-      throw off?Object.assign(error,{startComfy:()=>startComfy(call,workspaceId,off.id)}):error;
+      throw off?Object.assign(error,{startComfy:(onComingUp?:()=>void)=>startComfy(call,workspaceId,off.id,undefined,undefined,onComingUp)}):error;
     });
   if(stitch)moveDrop(call,workspaceId,runId,made.id);
   return made;
@@ -62,13 +62,14 @@ export async function retryRun(call:Call,workspaceId:string,runId:string,consent
 
 /** What a press of Try again came to: nothing (it started), a sentence to confirm, a run that cannot be repeated, or a
  *  refusal to read now and press again later. Anything else is thrown to the button that was pressed. */
-export async function pressRetry(onRetry:(consent?:RetryConsent)=>unknown,consent?:RetryConsent):Promise<{ask?:string;refused?:string;said?:string;start?:()=>Promise<void>}>{
+type Start=(onComingUp?:()=>void)=>Promise<void>;
+export async function pressRetry(onRetry:(consent?:RetryConsent)=>unknown,consent?:RetryConsent):Promise<{ask?:string;refused?:string;said?:string;start?:Start}>{
   try{await (consent?onRetry(consent):onRetry());return{};}
   catch(error){
     if(error instanceof ApiError){
       /* A screen that does not pass the consent on would be asked again for ever: then it is a failure. */
       if(error.status===428&&!consent)return{ask:error.message};
-      if(error.status===422){const start=(error as ApiError&{startComfy?:()=>Promise<void>}).startComfy;return{refused:error.message,...(start?{start}:{})};}
+      if(error.status===422){const start=(error as ApiError&{startComfy?:Start}).startComfy;return{refused:error.message,...(start?{start}:{})};}
       /* A free render used up, or the last try still stopping: said as it is, pressed again later. */
       if(error.status===429||error.status===409)return{said:error.message};
     }
@@ -79,7 +80,7 @@ export async function pressRetry(onRetry:(consent?:RetryConsent)=>unknown,consen
 /** The one action under a failure: Try again; after a refusal the reason, and the tool where the screen can open it. A
  *  paid run is confirmed first, in `dialog`, which the caller draws. */
 export function useRetry(onRetry?:(consent?:RetryConsent)=>unknown,onOpen?:()=>void,/** Which run, where one place shows a changing run: a reason never carries over to the next. */of=""){
-  const [answer,setAnswer]=useState<{of:string;ask?:string;refused?:string;said?:string;start?:()=>Promise<void>}>(),mine=answer?.of===of?answer:undefined;
+  const [answer,setAnswer]=useState<{of:string;ask?:string;refused?:string;said?:string;start?:Start}>(),mine=answer?.of===of?answer:undefined;
   const [sending,setSending]=useState(false),[failure,setFailure]=useState(""),gate=useRef(false);
   const again=async()=>{setAnswer(undefined);setFailure("");setAnswer({of,...await pressRetry(onRetry!)});};
   const confirm=async()=>{
@@ -90,7 +91,10 @@ export function useRetry(onRetry?:(consent?:RetryConsent)=>unknown,onOpen?:()=>v
   };
   const blocked=mine?.refused,start=mine?.start;
   /* ComfyUI off: starting it is the way on, then the run is tried again. Its tool could not run it either. */
-  const startAndRetry=start&&{label:"Start ComfyUI",onClick:async()=>{await start();await again();},failed:"ComfyUI did not start."};
+  const startAndRetry=start&&{label:"Start ComfyUI",failed:"ComfyUI did not start.",onClick:async()=>{
+    try{await start(()=>setAnswer({of,said:COMING_UP,start}));}catch(error){if(error instanceof ComingUp)return;throw error;}
+    await again();
+  }};
   return {blocked,said:mine?.said,action:startAndRetry??(blocked&&blocked!==COMFY_OFF&&onOpen?{label:"Open the tool",onClick:onOpen}:onRetry?{label:"Try again",onClick:again,failed:"It could not be started again."}:undefined),
     dialog:mine?.ask?<ConfirmDialog open title="Render again with your credits?" text={mine.ask} confirmLabel="Use credits and render" failedTitle="The render was not started" error={failure||undefined} busy={sending} onCancel={()=>{setAnswer(undefined);setFailure("");}} onConfirm={()=>void confirm()}/>:null};
 }

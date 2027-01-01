@@ -5,6 +5,7 @@ import type { Worker, Workspace } from "../api";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {request,workspacePath} from "../api";
 import {plainProblem} from "../problems";
+import {askStart,COMING_UP} from "../canvas/start-comfy";
 import {SetupEmpty} from "../ImageSetupStep";
 import "./comfy-nodes.css";
 import type {NodesScreen} from "../navigation";
@@ -59,7 +60,8 @@ export function ComfyNodes({ workspace, workers, catalogue=[], tool, screen, can
   const [version, setVersion] = useState(0);
   const [starterQuery,setStarterQuery]=useState("");
   const [workerAction,setWorkerAction]=useState<"start"|"probe"|"">("");
-  const [launchRequested,setLaunchRequested]=useState(false);
+  /* What to say once Start was pressed; empty before. */
+  const [startingText,setStartingText]=useState("");
   const [workerError,setWorkerError]=useState("");
   /* Which worker action failed: the problem bar's "Try again" repeats that one. */
   const [workerRetry,setWorkerRetry]=useState<"start"|"probe"|"">("");
@@ -264,7 +266,7 @@ export function ComfyNodes({ workspace, workers, catalogue=[], tool, screen, can
   async function startWorker(){
     if(!worker)return;
     setWorkerAction("start");setWorkerError("");setWorkerRetry("");
-    try{await request(workspacePath(workspace.id,`workers/${worker.id}/start`),"POST");setLaunchRequested(true);await changedRef.current?.();}
+    try{setStartingText(await askStart(request,workspace.id,worker.id)?COMING_UP:"The local launcher is running. The editor opens here by itself as soon as ComfyUI has finished loading.");await changedRef.current?.();}
     catch(cause){setWorkerRetry("start");setWorkerError((cause as Error).message);}
     finally{setWorkerAction("");}
   }
@@ -293,18 +295,16 @@ export function ComfyNodes({ workspace, workers, catalogue=[], tool, screen, can
     /* A failed start or check is the same cause as the offline state, so it is said once, with the
        same action that clears it (rule 36, rule 42). */
     if(!worker)return <SetupEmpty stage viewer={workspace.role==="viewer"} admin={workspace.role==="admin"} onConnect={onWorkerSettings} then="The node editor opens here afterwards."/>;
-    const fallback=launchRequested
+    const fallback=startingText
         ? <Button variant="secondary" disabled={!!workerAction} onClick={()=>void checkWorker()}>{workerAction==="probe"?"Checking…":"Check again"}</Button>
         : workerStartable
           ? <Button variant="secondary" disabled={!!workerAction} onClick={()=>void startWorker()}>{workerAction==="start"?"Starting…":"Start ComfyUI"}</Button>
           : <Button variant="secondary" onClick={onWorkerSettings}>Open worker settings</Button>;
     const action=workerError?<Button variant="secondary" disabled={!!workerAction} onClick={retryWorker}>Try again</Button>:fallback;
-    const title=launchRequested?"ComfyUI is starting":"ComfyUI is offline";
-    const text=launchRequested
-        ? "The local launcher is running. The editor opens here by itself as soon as ComfyUI has finished loading."
-        : workerStartable
+    const title=startingText?"ComfyUI is starting":"ComfyUI is offline";
+    const text=startingText||(workerStartable
           ? "ComfyUI is not answering. Start it on this computer to open its node editor here."
-          : "ComfyUI is not answering. Open worker settings to check its address.";
+          : "ComfyUI is not answering. Open worker settings to check its address.");
     return <EmptyState stage title={title} text={workerError?`${plainProblem(workerError).text} ${text}`:text} action={action}/>;
   }
   if(!importOnly&&error)return <EmptyState stage title="Node editor unavailable" text={`${plainProblem(error).text} Trying again reloads the editor.`} action={<Button variant="secondary" onClick={()=>setVersion(value=>value+1)}>Try again</Button>}/>;

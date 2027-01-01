@@ -9,6 +9,7 @@ import { workspacePath, type Call, type Worker, type Workspace } from "./api";
 import { workerHealth } from "./state";
 import { groupModels, groupNodes, libraryFilters, modelRole as modelRoleFor, nodeRole as nodeRoleFor, type LibraryFilter, type LibraryRole } from "./comfy-library-roles";
 import { libraryProblem, plainProblem } from "./problems";
+import { askStart, COMING_UP } from "./canvas/start-comfy";
 import { ProblemCard } from "../ds/problem-card";
 import { ModelTrialsPanel } from "./ModelTrials";
 import { isSetupFile, useSetupFile } from "./SetupFile";
@@ -65,7 +66,8 @@ function ComfyLibraryView({ workspace, workers, call, controls, onWorkerSettings
   const [library, setLibrary] = useState<ComfyLibrary | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState<LibraryFailure | null>(null);
   const [task, setTask] = useState<"" | "start" | "probe">("");
-  const [launchRequested, setLaunchRequested] = useState(false);
+  /* What to say once Start was pressed; empty before. */
+  const [startingText, setStartingText] = useState("");
   const view = controls?.view === "nodes" ? "nodes" : "models";
   const query = controls?.query ?? "";
   const [filter, setFilter] = useState<LibraryFilter>("all");
@@ -167,7 +169,7 @@ function ComfyLibraryView({ workspace, workers, call, controls, onWorkerSettings
   async function startWorker() {
     if (!worker) return;
     setTask("start"); setError(null);
-    try { await call(workspacePath(workspace.id, `workers/${worker.id}/start`), "POST"); setLaunchRequested(true); }
+    try { setStartingText(await askStart(call, workspace.id, worker.id) ? COMING_UP : "Check again when ComfyUI has finished loading; this list then fills on its own."); }
     catch (cause) { setError({of: "start", raw: (cause as Error).message}); }
     finally { setTask(""); }
   }
@@ -176,7 +178,7 @@ function ComfyLibraryView({ workspace, workers, call, controls, onWorkerSettings
     setTask("probe"); setError(null);
     try {
       const result = await call<{ inventory: { online?: boolean } }>(workspacePath(workspace.id, `workers/${worker.id}/probe`), "POST");
-      if (result.inventory.online) { setLaunchRequested(false); await load(); }
+      if (result.inventory.online) { setStartingText(""); await load(); }
       else setError({of: "check", raw: "ComfyUI is still starting. Wait a moment, then check again."});
     }
     catch (cause) { setError({of: "check", raw: (cause as Error).message}); }
@@ -187,7 +189,7 @@ function ComfyLibraryView({ workspace, workers, call, controls, onWorkerSettings
   function notReadyState(): { title: string; text: string; action?: ReactNode; reading?: boolean } {
     if (beingSetUp) return { title: "CreativeField is being set up", text: "Your models appear here once setup is done.", action: <Button variant="secondary" onClick={showSetup}>See setup progress</Button> };
     if (!library) return { title: "Reading the ComfyUI library", text: "The selected worker is answering. Models and nodes appear as they arrive.", reading: true };
-    if (launchRequested) return { title: "ComfyUI is starting", text: "Check again when ComfyUI has finished loading; this list then fills on its own.", action: <Button variant="secondary" disabled={!!task} onClick={() => void checkWorker()}>{task === "probe" ? "Checking…" : "Check again"}</Button> };
+    if (startingText) return { title: "ComfyUI is starting", text: startingText, action: <Button variant="secondary" disabled={!!task} onClick={() => void checkWorker()}>{task === "probe" ? "Checking…" : "Check again"}</Button> };
     // Its supervisor restarts it, or gave up: say that instead of asking the person to check the connection.
     if (health?.label === "Restarting") return { title: "ComfyUI is restarting", text: "Its supervisor starts it again by itself; models and nodes load as soon as it answers.", reading: true };
     if (health?.label === "Needs a restart") return { title: "ComfyUI is stopped", text: "Its supervisor stopped restarting it. Restart that computer or check its graphics driver, then start the supervisor again." };
