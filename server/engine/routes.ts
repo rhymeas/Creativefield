@@ -24,6 +24,7 @@ import {rememberedPackFolders, syncOwnPacks, type SyncTarget} from "./own-packs"
 import {updateOffer} from "./pointer";
 import {canGoBack, engineRestartNeeded, rollbackEngine, rollbackRunning, rollbackState, switchAfterUpdate} from "./rollback";
 import {buildSetupTimeline, chooseStarterPacks, chosenStarterPacks, continueFirstSetup, firstSetup, setupPercent, setupSecondsLeft, writtenShare, type SetupStep, type SetupTimelineView} from "./first-setup";
+import {driveField} from "../install-place";
 import {chooseDrive, hasModelFilesAsync, starterView} from "./starter-packs";
 import {toolOfferRoutes} from "./tool-routes";
 import type {CapabilityBundle} from "../../src/capabilities/types";
@@ -261,7 +262,7 @@ const installBody = z.object({
   /** A ComfyUI of the person's whose models the new engine reads, set up because its drive is too full. */
   reuse: z.uuid().optional(),
   packs: z.array(z.string().regex(/^[a-z][a-z0-9-]*$/)).max(10).optional(),
-  drive: z.string().min(1).max(260).optional(),
+  drive: driveField,
 });
 
 /** The parts that touch the computer, swappable in tests. */
@@ -503,6 +504,8 @@ export async function engineRoutes(app: FastifyInstance, pool: Pool, config: Ser
     const {workspaceId} = params.parse(request.params);
     await member(pool, request, workspaceId, "admin");
     local(request.ip);
+    /* A drive off this computer is refused, not dropped with the rest of a body that cannot be read. */
+    z.object({drive: driveField}).parse({drive: (request.body as {drive?: unknown} | null)?.drive});
     return startEngineSetup({pool, catalogue}, workspaceId, installBody.catch({}).parse(request.body ?? {}));
   });
 

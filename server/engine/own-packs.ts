@@ -22,7 +22,7 @@ import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {promisify} from "node:util";
 import {loadEngineManifest, type EngineManifest} from "./manifest";
-import {engineRoot, homePath} from "../paths";
+import {localFolder, localWord, engineRoot, homePath} from "../paths";
 import {removeTree} from "../../scripts/remove-folder.mjs";
 
 export type OwnPack = EngineManifest["ownNodes"][number];
@@ -218,7 +218,9 @@ const packFoldersFile = () => homePath("own-pack-folders.json");
 export function rememberedPackFolders(file = packFoldersFile()): PackFolder[] {
   try {
     const list = JSON.parse(readFileSync(file, "utf8")) as unknown;
-    return Array.isArray(list) ? list.filter((entry): entry is PackFolder => typeof entry?.customNodes === "string") : [];
+    /* Only this computer's disks: an older list may name a network share, for the folder or for its Python. */
+    return Array.isArray(list) ? list.filter((entry): entry is PackFolder => localFolder(entry?.customNodes))
+      .map(entry => !entry.python || localWord(entry.python) ? entry : {customNodes: entry.customNodes}) : [];
   } catch { return []; }
 }
 

@@ -136,6 +136,18 @@ export function carryFailure(earlier, error, to) {
   };
 }
 
+/** A folder a settings file names (`key`): a plain one on this computer, never a network or device path. A file
+ *  written before that was checked may hold one, and looking at it would sign in to that host. The rule is a copy of
+ *  server/paths.ts localPath (the shell cannot import it); test/fixtures/stored-paths.json runs against both. */
+export function storedFolder(file, key) {
+  try {
+    const folder = JSON.parse(readFileSync(file, "utf8"))[key];
+    return typeof folder === "string" && !/["\x00-\x1f\x7f\u0085\u2028\u2029]/.test(folder)
+      && (process.platform === "win32" ? /^[a-z]:[\\/]/i : /^\/(?!\/)/).test(folder)
+      && !folder.split(/[\\/]/).some(part => /^\.\.[. ]*$/.test(part)) ? folder : undefined;
+  } catch { return undefined; }
+}
+
 const versionsFile = (base) => path.join(base, "versions.json");
 function readVersions(base) {
   try { const list = JSON.parse(readFileSync(versionsFile(base), "utf8")); return Array.isArray(list) ? list.filter((entry) => typeof entry?.version === "string") : []; }

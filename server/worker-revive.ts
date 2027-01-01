@@ -16,13 +16,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { launchInstall, savedInstall } from "./comfy-install";
+import { launchInstall, ownRuntime, savedInstall } from "./comfy-install";
 import { managedLocalComfyFamily, startLocalComfy } from "./local-comfy-start";
-import { launchFolder, launchOutsideServer, relaunchAnswered, relaunching, splitCommandLine, stillStarting, workerProcess, type Launched } from "./worker-restart";
+import { argumentLine, checkedCommand, isOwnWrapper, launchFolder, launchOutsideServer, relaunchAnswered, relaunching, splitCommandLine, stillStarting, workerProcess, type Launched } from "./worker-restart";
 import { clearWorkerStoppedOnPurpose, isWorkerStoppedOnPurpose, markWorkerStartedByApp, noteWorkerLaunch } from "./app-shutdown";
 // @ts-expect-error plain ESM helper shared with the start scripts
 import {processAlive} from "../scripts/supervisor-lock.mjs";
 import {homePath} from "./paths";
+import {checkedLaunch, LaunchRefused} from "./engine/extra-models";
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 export const REVIVE_GAP_MS = 15 * 60_000;
@@ -33,7 +34,11 @@ type Remembered = { exe: string; commandLine: string };
 const commandsFile = () => homePath("worker-commands.json");
 const key = (origin: string) => origin.replace(/\/$/, "").toLowerCase();
 function commands(): Record<string, Remembered> { try { return JSON.parse(readFileSync(commandsFile(), "utf8")) as Record<string, Remembered>; } catch { return {}; } }
-export const rememberedCommand = (origin: string): Remembered | undefined => commands()[key(origin)];
+/** Only one that passes the check (worker-restart.ts; it may be older than the check); another stays in the file. */
+export function rememberedCommand(origin: string): Remembered | undefined {
+  const command = commands()[key(origin)];
+  return command && checkedCommand(command.exe, command.commandLine) ? command : undefined;
+}
 
 /** Only a previously observed Python ComfyUI on this exact port may be replayed at login.
  * Other local tools (including test servers) also appear in the worker inventory. */
@@ -75,22 +80,33 @@ const withScript = (origin: string) => ({ says: "with its start script", start: 
   return started.state === "already_starting" ? started.state : Object.assign(started, { shell: true });
 } });
 
+export const REFUSED_COMMAND = "CreativeField did not start ComfyUI: its last start command uses a folder or option CreativeField cannot check. Start ComfyUI yourself.";
+
 /** How this worker is started again: its start script, its last command line, or its remembered install. */
 export function startMethod(origin: string, env: NodeJS.ProcessEnv = process.env, boot=false): { says: string; start: () => Promise<Launched | "already_starting" | void> } | undefined {
   const family = managedLocalComfyFamily(origin, env);
   if (family === "hyperflow" || (boot && family==="default" && env.COMFYFIELD_COMFY_START_SCRIPT?.trim())) return withScript(origin);
-  const command = rememberedCommand(origin);
+  const saved = savedInstall(origin);
+  /* The own engine is started from its install, with arguments made now: its last command line is not replayed. */
+  const own = !!saved && ownRuntime(saved.install.home), stored = commands()[key(origin)];
+  /* The app's own command shell, recorded by an earlier look: the remembered install starts the same ComfyUI. */
+  const wrapper = !!saved && !!stored && isOwnWrapper(stored.commandLine);
+  const command = own || wrapper ? undefined : rememberedCommand(origin);
+  /* Said, and nothing else is started in its place. */
+  if (!own && !wrapper && !command && stored) return { says: "not by itself", start: async () => { throw new LaunchRefused(REFUSED_COMMAND); } };
   if (command && existsSync(command.exe) && (!boot||comfyCommand(command,new URL(origin).port))) {
     const [exe, ...args] = splitCommandLine(command.commandLine);
-    const rest = command.commandLine.slice(command.commandLine.indexOf(exe) + exe.length).replace(/^"/, "").trim();
+    /* Never the stored line itself: the program gets exactly the words that were checked. */
+    const rest = argumentLine(args);
     return { says: "with the command line it last ran with", start: async () => {
+      const script = args.find(arg => /\.py$/i.test(arg)), cwd = launchFolder(command.exe, args);
+      checkedLaunch({words: [command.exe, exe, ...args], refusal: REFUSED_COMMAND, list: {args, cwd, script}});
       noteWorkerLaunch(origin, [rest || command.exe], env.COMFYFIELD_HOME);
-      const pid = await launchOutsideServer(exe || command.exe, rest, launchFolder(command.exe, args));
+      const pid = await launchOutsideServer(exe || command.exe, rest, cwd);
       markWorkerStartedByApp(origin, env.COMFYFIELD_HOME, pid);
       return { pid };
     } };
   }
-  const saved = savedInstall(origin);
   if (saved) return { says: "from its remembered install", start: async () => launchInstall(saved.install, origin).child };
   if (family === "default" && (env.COMFY_HOME?.trim() || env.COMFYFIELD_COMFY_START_SCRIPT?.trim())) return withScript(origin);
   return undefined;
@@ -228,11 +244,19 @@ export function listens(port: string, host = "127.0.0.1"): Promise<boolean> {
 }
 
 /** Remembers the command line a local ComfyUI runs with, so it can be started the same way if it dies. */
-export async function noteRunning(origin: string) {
+export async function noteRunning(origin: string, find: typeof workerProcess = workerProcess) {
   if (process.platform !== "win32") return;
-  const port = new URL(origin).port || "80", found = await workerProcess(port);
+  const port = new URL(origin).port || "80", found = await find(port);
   if (!found) return;
-  const all = commands(), next = { exe: found.exe, commandLine: found.commandLine };
+  const all = commands();
+  /* Started by this app with its log: the remembered install starts it the same way, so no command line is kept. */
+  if (found.wrapped && savedInstall(origin)) {
+    if (!all[key(origin)]) return;
+    delete all[key(origin)];
+    await writeFile(commandsFile(), JSON.stringify(all, null, 2));
+    return;
+  }
+  const next = { exe: found.exe, commandLine: found.commandLine };
   if (all[key(origin)]?.commandLine === next.commandLine) return;
   await mkdir(path.dirname(commandsFile()), { recursive: true });
   await writeFile(commandsFile(), JSON.stringify({ ...all, [key(origin)]: next }, null, 2));

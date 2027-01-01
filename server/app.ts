@@ -1,4 +1,5 @@
 import type { FastifyRequest } from "fastify";
+import {LaunchRefused} from "./engine/extra-models";
 import {markByHand} from "./by-hand";
 import { allowedWorkerOrigins, assertPublicHost, publicTryout } from "./public-host";
 import Fastify from "fastify";
@@ -347,7 +348,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
       try{
         const state=await workerMonitor.open(worker);
         if(state)return {state};
-      }catch{throw new HttpError(503,"Could not start the local ComfyUI installation.");}
+      }catch(error){throw new HttpError(503,error instanceof LaunchRefused?error.message:"Could not start the local ComfyUI installation.");}
     }
     const remembered = managedLocalComfyFamily(worker.origin) !== "hyperflow" && !process.env.COMFYFIELD_COMFY_START_SCRIPT?.trim() && !process.env.COMFY_HOME?.trim() && !dependencies.localComfyStarter ? savedInstall(worker.origin) : undefined;
     if (remembered && worker.enabled && worker.kind === "local") {

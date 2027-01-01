@@ -1,7 +1,7 @@
 import {spawn} from "node:child_process";
 import {mkdir,readFile,realpath,rm,writeFile} from "node:fs/promises";
 import path from "node:path";
-import {closeToOthers,pgBinaries,plainData} from "./plain-path.mjs";
+import {addOurs,pgBinaries,plainData} from "./plain-path.mjs";
 
 /** How PostgreSQL's control program is started. On Windows `detached` cancels `windowsHide`: the program then has no
  *  console, so the command window it opens for the database gets a visible one of its own (black window at every start,
@@ -24,11 +24,19 @@ function control(file,args,options){
 async function initialiseCluster(initdb,data,options,run=spawn){
   const secret=path.join(path.dirname(data),"database-password.tmp");
   // initdb drops the Administrators group on Windows. A folder created by an
-  // elevated launcher may otherwise be writable only through that group.
+  // elevated launcher may otherwise be writable only through that group, so this
+  // account gets its own right. Inherited rights stay on purpose, as in earlier
+  // releases: it is the price of the portable app opening its data from another
+  // account or PC. Accepted risk: on a drive whose root grants other Windows
+  // accounts modify rights (typical for a second internal or external drive),
+  // those accounts can read and change the database folder, including its
+  // configuration files, through which PostgreSQL can be made to run commands as
+  // the person who starts CreativeField. Under the user profile only this
+  // account, SYSTEM and Administrators have access.
   // Do not change access to a pre-existing cluster, even on a repeated start.
   const created = await mkdir(data,{recursive:true});
   if (created) {
-    try { closeToOthers(data); }
+    try { addOurs(data); }
     catch {
       // A drive without Windows ACLs can still be writable. Let initdb check it.
     }

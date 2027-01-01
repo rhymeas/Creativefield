@@ -3,7 +3,7 @@
 // is said at the field after a press (inputNeed). Canvas blocks and the chat ask the same question (canvas/gap-fix.ts).
 //   Priority: viewer / signed out > the tool's own install > connect / start / starting / sign in >
 //   download on its way > files missing > computer not enough > a part still to check > Generate.
-import type {InstallJob} from "./install-job";
+import {HELD_RESTART, type InstallJob} from "./install-job";
 import type {WorkerBlocker} from "./problems";
 
 export type StepAction = "connect" | "sign-in" | "start" | "check" | "install" | "models" | "settings" | "local" | "setup";
@@ -72,7 +72,8 @@ export function toolStep({viewer, admin = true, signedOut, installing, line, wai
   /* A tool that can run here or on the Cloud keeps Generate while its files download. */
   if (installing && !ready && !(away && installing.state !== "installing" && installing.state !== "restarting")) {
     if (installing.state === "installing") return {kind: "wait", label: "Downloading", ...(line ? {line} : {text: "This tool is ready when the download is done."})};
-    if (installing.state === "restarting") return {kind: "wait", label: "Restarting ComfyUI", text: "This takes about a minute."};
+    if (installing.state === "restarting") return installing.held ? {kind: "wait", label: HELD_RESTART.title, text: HELD_RESTART.text}
+      : {kind: "wait", label: "Restarting ComfyUI", text: "This takes about a minute."};
     return {kind: "install-notice", job: installing};
   }
   const blocked = (found: WorkerBlocker): ToolStep => {

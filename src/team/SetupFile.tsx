@@ -19,7 +19,8 @@ type Plan = {name: string; present: number; install: Line[]; yours: Line[]; refu
 const gb = (bytes: number) => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(0.1, bytes / 1e6).toFixed(1)} MB`;
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const fileName = (name: string) => `${name.replace(/[^\w -]+/g, "").trim().replace(/\s+/g, "-").toLowerCase() || "creativefield"}.cfsetup`;
-const listOf = (lines: Line[]) => lines.map(line => `${line.name}${line.bytes ? ` (${gb(line.bytes)})` : ""}${line.reason ? `: ${line.reason}` : ""}`).join("\n");
+/** A model without a size came from a network drive (server/setup-file.ts); add-ons never have one. */
+export const listOf = (lines: Line[]) => lines.map(line => `${line.name}${line.bytes ? ` (${gb(line.bytes)})` : line.kind === "model" ? " (size unknown)" : ""}${line.reason ? `: ${line.reason}` : ""}`).join("\n");
 
 function listsAll(file: unknown, entry: InstallJob) {
   const {models = [], nodes = []} = (file ?? {}) as {models?: {name: string}[]; nodes?: {name: string}[]};

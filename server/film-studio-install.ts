@@ -35,6 +35,7 @@ export type FilmStudioStatus = {state: "no-comfy" | "offline" | "missing" | "ins
   /** The ComfyUI the editor runs in, or would be installed into. */ worker?: {id: string; name: string; origin: string};
   /** Install works from here: the app on this computer, asked from this computer. */ canInstall: boolean;
   /** ComfyUI restarts after the install. */ restarting?: boolean;
+  /** That restart waits for the person's running picture or video. */ held?: boolean;
   /** Another download runs first; this one starts by itself. */ waiting?: boolean;
   /** Why the last install did not finish. */ reason?: string;
   /** This computer's card cannot run the film model: the catalogue's sentence for its tier. */ cardNote?: string};
@@ -101,7 +102,7 @@ export async function filmStudioStatus(pool: Pool, workspaceId: string, canInsta
   /* Only this computer's card is known. */
   const card = async (row: Row | undefined) => { const note = row && onThisComputer(row.origin) ? await probes.card?.() : undefined; return note ? {cardNote: note} : {}; };
   if (mine && (mine.state === "installing" || mine.state === "restarting"))
-    return {state: "installing", worker: view(rows.find(row => row.id === mine.workerId)), canInstall, ...(mine.state === "restarting" ? {restarting: true} : {})};
+    return {state: "installing", worker: view(rows.find(row => row.id === mine.workerId)), canInstall, ...(mine.state === "restarting" ? {restarting: true} : {}), ...(mine.held ? {held: true} : {})};
   const queued = waitingInstalls().find(found => found.capabilityId === FILM_STUDIO && rows.some(row => row.id === found.workerId));
   if (queued) return {state: "installing", waiting: true, worker: view(rows.find(row => row.id === queued.workerId)), canInstall};
   const origin = await probes.find(pool, workspaceId, true);

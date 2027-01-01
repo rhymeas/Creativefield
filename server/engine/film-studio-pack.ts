@@ -11,7 +11,9 @@
 //   absent             -> placed
 //   stamped, same      -> current (nothing fetched)
 //   stamped, older     -> placed again (an app update changed the additions or the pin). The editor it replaces may have
-//                         been changed by hand: it stays as <name>.previous.disabled, one copy, the newest
+//                         been changed by hand: it stays as <name>.previous.disabled, one copy, the newest. While a
+//                         program holds a file of the copy there, the new one takes <name>.previous-2.disabled; the
+//                         next update that can, removes the older. Both held: the update stops with a reason
 //   unstamped          -> replaced by an Install or Update, and the old folder stays beside it as
 //                         <name>.before-creativefield.disabled
 //   link or junction   -> kept: a developer linked it on purpose
@@ -152,10 +154,11 @@ async function placeRepo(repo: Repo, customNodes: string, sha256: string, option
     }
     const keep = existsSync(target) && !stamp;
     /* The stamp records no hashes of the placed files, so a change made by hand cannot be told: the editor always stays. */
-    const previous = prepare && stamp && existsSync(target) ? `${target}.previous.disabled` : undefined;
-    if (previous) await removeFolder(previous);
+    const slots = [`${target}.previous.disabled`, `${target}.previous-2.disabled`];
+    const previous = prepare && stamp && existsSync(target) ? await freeSlot(slots) : undefined;
     await swapFolder(fresh, target, keep ? asideFor(target) : previous ?? `${target}.old.disabled`, log, keep || !!previous);
     if (previous) log(`${repo.name}: the earlier copy is kept in ${previous}`);
+    if (previous === slots[0] && !await removedSoon(slots[1])) log(`${repo.name}: an older copy stays in ${slots[1]} for now`);
   } catch (error) {
     /* Nothing new took their place: they go back, so an editor still loads at the next ComfyUI start. */
     for (const [from, to] of aside) await rename(to, from).catch(() => log(`${repo.name}: your copy stays in ${to}`));
@@ -164,6 +167,22 @@ async function placeRepo(repo: Repo, customNodes: string, sha256: string, option
   } finally { await removeTree(downloads).catch(() => undefined); }
   log(`${repo.name}: ${stamp ? "updated" : "placed"}`);
   return {result: "placed", requirements: requirements && !install ? path.join(target, "requirements.txt") : undefined};
+}
+
+/** Removes an old copy with a few short tries; false while a program holds a file in it. removeFolder's long retries
+    held the update, and with it the one install, for minutes. Links in it are removed, never followed. */
+async function removedSoon(folder: string) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try { await removeTree(folder); return true; }
+    catch { await new Promise(resolve => setTimeout(resolve, 300)); }
+  }
+  return false;
+}
+
+/** The first of these names that is free or can be freed. */
+async function freeSlot(slots: string[]) {
+  for (const slot of slots) if (await removedSoon(slot)) return slot;
+  throw new Error("An earlier copy of the Film Studio is still in use, so it was not updated. Restart the computer, then try again.");
 }
 
 function asideFor(folder: string) {

@@ -2,13 +2,17 @@
    models from several drives, the person may pick one of them; files never go where ComfyUI would not find them. */
 import {createWriteStream, existsSync, realpathSync} from "node:fs";
 import path from "node:path";
+import {z} from "zod";
 import {driveOf, scanHardware, type Drive} from "./engine/hardware";
 import {runtimeOf} from "./engine/install";
-import {enginePlace, engineRoot, extraModelRoot, modelRoot} from "./paths";
+import {enginePlace, engineRoot, extraModelRoot, localPath, modelRoot} from "./paths";
 import {FOLDER_FALLBACK, type InstallItem} from "./model-install";
 
 type Folders = {first: (key: string) => string | undefined; all: (key: string) => string[]};
 export type InstallPlace = {drive: string | null; drives: Drive[]};
+
+/** `drive` in a request body: only a drive of this computer, because looking at a network share signs in to it. */
+export const driveField = z.string().min(1).max(260).refine(localPath).optional();
 
 const foldersFor = (folders: Folders, location: string) => {
   const own = folders.all(location);

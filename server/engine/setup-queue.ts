@@ -3,7 +3,7 @@
    removed when the last one is there or the person presses Stop; after a failure it stays for the next start. */
 import {mkdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import path from "node:path";
-import {homePath} from "../paths";
+import {homePath, localFolder} from "../paths";
 
 /** `engine`: the engine itself is still being set up (no worker yet); `reason`: why it failed last. */
 export type SetupQueue = {workerId: string; packs: string[]; drive?: string; starts: number; engine?: {workspaceId: string; reason?: string}};
@@ -14,7 +14,7 @@ export function readQueue(): SetupQueue | undefined {
     const value = JSON.parse(readFileSync(file(), "utf8")) as Partial<SetupQueue>;
     const engine = typeof value.engine?.workspaceId === "string" ? value.engine : undefined;
     if (!Array.isArray(value.packs) || !value.packs.every(id => typeof id === "string") || !engine && (typeof value.workerId !== "string" || !value.packs.length)) return undefined;
-    return {...(engine ? {engine} : {}), workerId: value.workerId ?? "", packs: value.packs, ...(typeof value.drive === "string" ? {drive: value.drive} : {}), starts: Number.isInteger(value.starts) ? value.starts! : 0};
+    return {...(engine ? {engine} : {}), workerId: value.workerId ?? "", packs: value.packs, ...(localFolder(value.drive) ? {drive: value.drive} : {}), starts: Number.isInteger(value.starts) ? value.starts! : 0};
   } catch { return undefined; }
 }
 export function writeQueue(value: SetupQueue) {

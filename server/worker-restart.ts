@@ -19,7 +19,9 @@ import { markWorkerStartedByApp, noteWorkerLaunch } from "./app-shutdown";
 import { identify, lookUp, ownedEngine, parentOf, type Look } from "../scripts/engine-owner.mjs";
 // @ts-expect-error plain ESM helper shared with the start scripts
 import {processAlive} from "../scripts/supervisor-lock.mjs";
-import { homeDir } from "./paths";
+import { homeDir, localCommand } from "./paths";
+import { launchLogged } from "./comfy-install";
+import { checkedLaunch, LaunchRefused, refreshModelList } from "./engine/extra-models";
 
 const run = promisify(execFile);
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
@@ -39,6 +41,19 @@ export function splitCommandLine(line: string): string[] {
   return args;
 }
 
+/** The arguments as a command line that Windows splits into exactly these words again (none of them holds a quote). */
+export const argumentLine = (args: readonly string[]) => args.map(arg => arg && !/\s/.test(arg) ? arg : `"${arg.replace(/\\+$/, "$&$&")}"`).join(" ");
+
+/** The words of a command line this app may run again: every path a plain one on this computer. Not one with \"
+ *  (Windows splits it differently than we do) or a batch file (it runs through the command shell). */
+export function checkedCommand(exe: string, commandLine: string): string[] | undefined {
+  if (commandLine.includes('\\"')) return undefined;
+  const words = splitCommandLine(commandLine);
+  return localCommand([exe, ...words]) && !/\.(bat|cmd)$/i.test(words[0] ?? "") ? words : undefined;
+}
+export const REFUSED_RESTART = "CreativeField did not restart ComfyUI: its start command uses a folder or option CreativeField cannot check, so it left ComfyUI running.";
+export const REFUSED_RESTART_LIST = "CreativeField did not restart ComfyUI: its model folder list uses a folder CreativeField cannot check, or is written in a way it cannot read, so it left ComfyUI running.";
+
 /** Where to start it: the nearest folder above the program in which its relative script exists
  *  (`python_embeded\python.exe -s ComfyUI\main.py` starts in the portable folder). */
 export function launchFolder(exe: string, args: readonly string[], exists: (path: string) => boolean = existsSync): string {
@@ -49,16 +64,25 @@ export function launchFolder(exe: string, args: readonly string[], exists: (path
   return dirname(exe);
 }
 
+/** `wrapped`: this app started it inside the command shell that writes its log. */
+export type Found = { pid: number; commandLine: string; exe: string; started?: number; wrapped?: boolean };
+const SHELL = /(^|[\\/])(cmd|powershell|pwsh)\.exe$/i;
+/** The command line of the shell this app starts a ComfyUI with (comfy-install.ts launchHidden), also as earlier
+ *  versions wrote it. */
+export const isOwnWrapper = (commandLine: string) => /\s\/d \/s (\/v:off )?\/c ".* 2>&1"\s*$/.test(commandLine);
+
 /** The process to stop and to start again: the one listening, or the outermost parent that runs the same script. A venv's
  *  python.exe starts the real interpreter as a child with the same command line; stopping only the child left the
  *  parent, and the HyperFlow start script then refused to start another worker. */
-export async function workerProcess(port: string, look: Look = lookUp): Promise<{ pid: number; commandLine: string; exe: string; started?: number } | undefined> {
+export async function workerProcess(port: string, look: Look = lookUp): Promise<Found | undefined> {
   const { listener, processes } = await look(port);
   let one = listener === undefined ? undefined : processes.get(listener);
   if (!one) return undefined;
   const py = /[^\\/\s"]+\.py/.exec(one.command)?.[0];
-  for (let parent; py && (parent = parentOf(processes, one))?.command.includes(py);) one = parent;
-  return one.command && one.exe ? { pid: one.pid, commandLine: one.command, exe: one.exe, started: one.started } : undefined;
+  /* Never into a command shell: its line is read by other rules than a program's. */
+  for (let parent; py && (parent = parentOf(processes, one))?.command.includes(py) && !SHELL.test(parent.exe ?? "");) one = parent;
+  const wrapped = isOwnWrapper(parentOf(processes, one)?.command ?? "");
+  return one.command && one.exe ? { pid: one.pid, commandLine: one.command, exe: one.exe, started: one.started, ...(wrapped ? { wrapped } : {}) } : undefined;
 }
 
 /** Stops a worker so the graphics driver gets its pinned memory back: a hard kill alone can leave CUDA's page-locked
@@ -174,7 +198,7 @@ export async function waitForRelaunch(origin: string, deps: { answers: () => Pro
 /** Stops the worker found by workerProcess and starts it again: the managed HyperFlow worker through its start script,
  *  any other with the command line it ran with (for a venv, the venv's own python.exe, not the interpreter it spawned:
  *  started without the venv, ComfyUI could not import its packages). Used for a frozen worker and by a tool's Install. */
-export async function relaunchWorker(origin: string, found: { pid: number; commandLine: string; exe: string; started?: number }, env: NodeJS.ProcessEnv = process.env,
+export async function relaunchWorker(origin: string, found: Found, env: NodeJS.ProcessEnv = process.env,
   deps: RelaunchDeps = {}): Promise<string> {
   /* Said before the stop, so a Start pressed at any point of it launches nothing; dated again once launched. */
   relaunches.set(address(origin), { at: Date.now() });
@@ -185,19 +209,28 @@ export async function relaunchWorker(origin: string, found: { pid: number; comma
   } catch (error) { relaunches.delete(address(origin)); throw error; }
 }
 
-type RelaunchDeps = { stop?: typeof stopGracefully; launch?: typeof launchOutsideServer };
-async function startAgain(origin: string, found: { pid: number; commandLine: string; exe: string; started?: number }, env: NodeJS.ProcessEnv, deps: RelaunchDeps): Promise<{ said: string } & Launched> {
+type RelaunchDeps = { stop?: typeof stopGracefully; launch?: typeof launchOutsideServer; logged?: typeof launchLogged };
+async function startAgain(origin: string, found: Found, env: NodeJS.ProcessEnv, deps: RelaunchDeps): Promise<{ said: string } & Launched> {
+  const scripted = managedLocalComfyFamily(origin, env) === "hyperflow";
+  /* Before the stop: what cannot be run again, or a list that cannot be written, leaves ComfyUI running, and the caller
+     hears why. The HyperFlow worker is started by its own script, not by this line. */
+  const words = scripted ? splitCommandLine(found.commandLine) : checkedCommand(found.exe, found.commandLine);
+  if (!words) throw new LaunchRefused(REFUSED_RESTART);
+  const [exe, ...args] = words;
+  const cwd = launchFolder(found.exe, args);
+  if (scripted) refreshModelList(args, cwd);
+  else checkedLaunch({words: [found.exe, ...words], refusal: REFUSED_RESTART, listRefusal: REFUSED_RESTART_LIST, list: {args, cwd, script: args.find(arg => /\.py$/i.test(arg))}});
   /* Asked before the stop: the new process counts as ours only when the old one did. */
   const home = homeDir(env), ours = await ownedEngine(home, origin).catch(() => undefined);
   await (deps.stop ?? stopGracefully)(origin, found.pid, {}, found.started === undefined ? undefined : `${found.started} ${found.commandLine}`);
-  if (managedLocalComfyFamily(origin, env) === "hyperflow") {
+  if (scripted) {
     const { pid } = await startLocalComfy(origin, !!ours);
     return { said: "restarted with its start script", pid, shell: true };
   }
-  const [exe, ...args] = splitCommandLine(found.commandLine);
-  const rest = found.commandLine.slice(found.commandLine.indexOf(exe) + exe.length).replace(/^"/, "").trim();
+  const rest = argumentLine(args);
   if (ours) noteWorkerLaunch(origin, [rest || found.exe], home);
-  const pid = await (deps.launch ?? launchOutsideServer)(exe || found.exe, rest, launchFolder(found.exe, args));
+  const pid = found.wrapped ? await (deps.logged ?? launchLogged)([exe || found.exe, ...args], cwd, origin)
+    : await (deps.launch ?? launchOutsideServer)(exe || found.exe, rest, cwd);
   if (ours) markWorkerStartedByApp(origin, home, pid);
   return { said: "restarted with the command line it ran with", pid };
 }

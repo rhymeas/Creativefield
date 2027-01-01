@@ -44,7 +44,8 @@ type Storage = {modelRoot?: string; extraModelRoot?: string};
 function readStorage(env: NodeJS.ProcessEnv): Storage {
   try {
     const stored = JSON.parse(readFileSync(storageFile(env), "utf8")) as Record<string, unknown>;
-    const folder = (value: unknown) => typeof value === "string" && path.isAbsolute(value.trim()) ? path.resolve(value.trim()) : undefined;
+    /* Never a network share: a file written before that was checked may hold one. */
+    const folder = (value: unknown) => typeof value === "string" && localPath(value.trim()) ? path.resolve(value.trim()) : undefined;
     return {modelRoot: folder(stored.modelRoot), extraModelRoot: folder(stored.extraModelRoot)};
   } catch { return {}; }
 }
@@ -107,10 +108,36 @@ const defaultEngineRoot = (env: NodeJS.ProcessEnv) => path.resolve(env.COMFYFIEL
  *  versions); desktop/main.mjs reads engineRoot from it. */
 export type EnginePlace = {engineRoot?: string; port?: number; reads?: Record<string, string[]>};
 
-/** A folder on this computer's own drives by its form: an absolute path, never a network or device path, one line.
- *  Folders another program names (a ComfyUI, place.json) count only when they pass. */
-export const localFolder = (value: unknown): value is string => typeof value === "string" && !/[\x00-\x1f\x7f\u0085\u2028\u2029]/.test(value)
-  && (process.platform === "win32" ? /^[a-z]:[\\/]/i : /^\/(?!\/)/).test(value);
+/* Windows also reads ".. " and "..." as going up. */
+const goesUp = (value: string) => value.split(/[\\/]/).some(part => /^\.\.[. ]*$/.test(part));
+
+/** The one gate for a path this app did not make itself (a stored record, a folder another program names): a plain path
+ *  on this computer's own drives, by its form. A drive letter, colon and separator (elsewhere one leading slash), one
+ *  line, never "..". Network and device paths (\\\\host, \\\\?\\, \\\\.\\, \\??\\) are refused: looking at them can sign in to another computer.
+ *  Accepted residual risks, both needing someone with write access to this computer: a mapped drive letter, or a link
+ *  on a local drive that leads to a share, counts as local; a model list can change between its check and the start. */
+export const localPath = (value: unknown): value is string => typeof value === "string" && !/["\x00-\x1f\x7f\u0085\u2028\u2029]/.test(value)
+  && (process.platform === "win32" ? /^[a-z]:[\\/]/i : /^\/(?!\/)/).test(value) && !goesUp(value);
+export const localFolder = localPath;
+
+/** A word of a command line or a model list, checked exactly as it is handed over. A path must be a plain one on this computer, or a relative one that
+ *  stays below the folder it is read from: no drive or scheme (":"), variable ("%"), quote or double separator (cmd,
+ *  Windows and ComfyUI each read those as another place). Of the addresses only http(s) and a SQLite database on this
+ *  computer or in memory. */
+export const localWord = (word: unknown): boolean => {
+  if (typeof word !== "string") return false;
+  const text: string = word;
+  if (localPath(text as unknown)) return true;
+  if (/[%"\x00-\x1f\x7f\u0085\u2028\u2029]/.test(text)) return false;
+  if (!/[\\/]|^[a-z]:/i.test(text)) return true;
+  if (/^https?:\/\/[^\\/]/i.test(text)) return !text.includes("\\");
+  const database = /^sqlite:\/\/\/(.*)$/i.exec(text)?.[1];
+  if (database !== undefined) return database === ":memory:" || localPath(database);
+  return !/^[\\/]|:|[\\/]{2}/.test(text) && !goesUp(text);
+};
+
+/** Every word; of a `--flag=value` the value. */
+export const localCommand = (words: readonly unknown[]) => words.every(word => typeof word === "string" && localWord(/^--?[a-z][\w-]*=(.*)$/i.exec(word)?.[1] ?? word));
 
 const localReads = (reads: unknown) => Object.fromEntries(Object.entries(reads && typeof reads === "object" ? reads : {})
   .map(([key, list]) => [key, Array.isArray(list) ? list.filter(localFolder) : []] as const).filter(([, list]) => list.length));

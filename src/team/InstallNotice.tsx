@@ -3,7 +3,7 @@ import {Button,Notice,StatusText} from "../ds";
 import {PermissionNotice} from "./ModelPermission";
 import {workspacePath,type Call} from "./api";
 import {diskFull,diskShort} from "./install-words";
-import {FILM_DEMO} from "./install-job";
+import {FILM_DEMO,HELD_RESTART} from "./install-job";
 import {plainProblem} from "./problems";
 import {toolName} from "./tool-gap";
 import type {InstallJob} from "./install-job";
@@ -38,6 +38,7 @@ export function InstallNotice({inline,quiet,brand,job,onRetry,onCheck,call,works
   /* Calm states stay in place beside a tool; elsewhere they are listed with the app's other problems without amber. */
   const calm=inline?"info":"working";
   if(job.state==="installing")return null;
+  if(job.state==="restarting"&&job.held)return <Notice inline={inline} tone="working" consequence priority={35} title={HELD_RESTART.title}>{HELD_RESTART.text}</Notice>;
   if(job.state==="restarting")return <Notice inline={inline} tone="working" consequence priority={35} title="Restarting ComfyUI">The new add-ons load when ComfyUI is back. This takes about a minute.</Notice>;
   if(job.state==="restart")return <Notice inline={inline} tone={calm} consequence priority={35} title="Restart ComfyUI to finish" actions={way("Check again","Checking…",onCheck)}>{job.error?plainProblem(job.error).text:"Close the ComfyUI window and start it again so it loads the new add-ons."}</Notice>;
   /* The person pressed Stop: no problem card, one quiet word at the tool. */

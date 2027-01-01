@@ -2,7 +2,7 @@ import type {FastifyInstance} from "fastify";
 import type {Pool} from "pg";
 import {z} from "zod";
 import path from "node:path";
-import {access, mkdir, stat} from "node:fs/promises";
+import {access, stat} from "node:fs/promises";
 import {constants} from "node:fs";
 import {HttpError, member} from "./auth";
 import {comfyInstalls, launchInstall, rememberInstall, rememberRunning} from "./comfy-install";
@@ -29,8 +29,9 @@ async function computer(modelsDirectory: string, catalogue: CapabilityBundle[]) 
 }
 
 const params = z.object({workspaceId: z.uuid()});
+/* No folder from a request: looking at a network path would sign in to that host. A models_directory saved by an
+   earlier version is not read either. */
 const body = z.object({
-  modelsDirectory: z.string().trim().max(2000).nullable().optional(),
   completed: z.boolean().optional(),
   dismissed: z.boolean().optional(),
 }).strict();
@@ -51,12 +52,8 @@ export function ensureOnboardingTable(pool: Pool): Promise<void> {
 }
 const ensureTable = ensureOnboardingTable;
 
-/** Where models live when the person has not chosen a folder here: server/paths.ts decides (env, the first
- *  setup's drive choice, the default). */
-const defaultModelsDirectory = () => modelRoot();
-
-async function folderState(directory: string | null, fallback: string) {
-  const effective = directory ?? fallback;
+/** The models folder (server/paths.ts decides: env, the first setup's drive choice, the default) and its state. */
+async function folderState(effective: string) {
   let exists = false, writable = false;
   try {
     const info = await stat(effective);
@@ -92,12 +89,11 @@ async function detectLocalComfy(known: string[], ownPort: number) {
 
 export async function onboardingRoutes(app: FastifyInstance, pool: Pool, config: ServerConfig, catalogue: CapabilityBundle[] = []) {
   const base = "/api/v1/workspaces/:workspaceId";
+  const saved = async (workspaceId: string) => (await pool.query("SELECT completed,dismissed FROM onboarding_settings WHERE workspace_id=$1", [workspaceId])).rows[0] as {completed: boolean; dismissed: boolean} | undefined;
   async function read(workspaceId: string) {
     await ensureTable(pool);
-    const row = (await pool.query("SELECT models_directory,completed,dismissed FROM onboarding_settings WHERE workspace_id=$1", [workspaceId])).rows[0] as {models_directory: string | null; completed: boolean; dismissed: boolean} | undefined;
-    const fallback = defaultModelsDirectory();
-    const directory = row?.models_directory ?? null;
-    const folder = await folderState(directory, fallback);
+    const row = await saved(workspaceId);
+    const folder = await folderState(modelRoot());
     const workers = (await pool.query("SELECT name,origin,enabled,inventory FROM workers WHERE workspace_id=$1 ORDER BY name,id", [workspaceId])).rows as Array<{name: string; origin: string; enabled: boolean; inventory?: {online?: boolean}}>;
     const online = workers.filter(worker => worker.enabled && worker.inventory?.online === true);
     const detected = config.localSingleUser && !ignoreForeignComfy() ? await detectLocalComfy([...workers.map(worker => worker.origin), ...(engineInstall() ? [engineOrigin()] : [])], config.port) : [];
@@ -114,7 +110,6 @@ export async function onboardingRoutes(app: FastifyInstance, pool: Pool, config:
       completed: row?.completed ?? false,
       dismissed: row?.dismissed ?? false,
       modelsDirectory: folder.paths.effective,
-      modelsDirectoryChosen: directory,
       folder: folder.paths,
       system: {
         platform: process.platform,
@@ -136,7 +131,7 @@ export async function onboardingRoutes(app: FastifyInstance, pool: Pool, config:
      a team server's hardware says nothing about a visitor's, and a phone on the network has no use for it. */
   app.get("/api/v1/computer", async (request, reply) => {
     if (!config.localSingleUser || !LOOPBACK.has(request.ip)) return reply.code(404).send({error: "not_here"});
-    return computer(defaultModelsDirectory(), catalogue);
+    return computer(modelRoot(), catalogue);
   });
   app.post(`${base}/onboarding/start-comfy`, async request => {
     const {workspaceId} = params.parse(request.params);
@@ -161,31 +156,14 @@ export async function onboardingRoutes(app: FastifyInstance, pool: Pool, config:
     const user = await member(pool, request, workspaceId, "creator");
     const input = body.parse(request.body ?? {});
     await ensureTable(pool);
-    const row = (await pool.query("SELECT models_directory,completed,dismissed FROM onboarding_settings WHERE workspace_id=$1", [workspaceId])).rows[0] as {models_directory: string | null; completed: boolean; dismissed: boolean} | undefined;
-    let modelsDirectory = row?.models_directory ?? null;
-    if (input.modelsDirectory !== undefined) {
-      if (input.modelsDirectory === null || input.modelsDirectory === "") modelsDirectory = null;
-      else {
-        const chosen = path.resolve(input.modelsDirectory);
-        if (!path.isAbsolute(input.modelsDirectory)) throw new HttpError(400, "Choose an absolute folder path.");
-        try {
-          await mkdir(chosen, {recursive: true});
-          const info = await stat(chosen);
-          if (!info.isDirectory()) throw new Error("not a directory");
-          await access(chosen, constants.W_OK);
-        } catch {
-          throw new HttpError(400, "That folder cannot be created or written to. Choose another folder.");
-        }
-        modelsDirectory = chosen;
-      }
-    }
+    const row = await saved(workspaceId);
     const completed = input.completed ?? row?.completed ?? false;
     const dismissed = input.dismissed ?? row?.dismissed ?? false;
     await pool.query(
-      `INSERT INTO onboarding_settings(workspace_id,models_directory,completed,dismissed,updated_at)
-       VALUES($1,$2,$3,$4,now())
-       ON CONFLICT(workspace_id) DO UPDATE SET models_directory=EXCLUDED.models_directory,completed=EXCLUDED.completed,dismissed=EXCLUDED.dismissed,updated_at=now()`,
-      [workspaceId, modelsDirectory, completed, dismissed],
+      `INSERT INTO onboarding_settings(workspace_id,completed,dismissed,updated_at)
+       VALUES($1,$2,$3,now())
+       ON CONFLICT(workspace_id) DO UPDATE SET completed=EXCLUDED.completed,dismissed=EXCLUDED.dismissed,updated_at=now()`,
+      [workspaceId, completed, dismissed],
     );
     /* A connected ComfyUI on this computer tells where it lives, so "Start ComfyUI" works on the next day. */
     if (completed && config.localSingleUser) {

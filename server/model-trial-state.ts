@@ -17,6 +17,7 @@
 import {existsSync, readFileSync} from "node:fs";
 import {mkdir, rename, writeFile} from "node:fs/promises";
 import path from "node:path";
+import {localFolder} from "./paths";
 
 export type TrialState = "downloading" | "setting_up" | "testing" | "trying" | "failed" | "removing";
 export type TrialEvent = "try" | "downloaded" | "ready" | "passed" | "fail" | "stop" | "remove" | "removed";
@@ -71,6 +72,13 @@ export function afterRestart(record: TrialRecord): TrialRecord {
   return record;
 }
 
+/** A file path kept before folders were checked may lie on a network share: it is forgotten, so nothing there is looked
+ *  at or deleted. */
+function onThisDisk(record: TrialRecord): TrialRecord {
+  for (const file of record.files ?? []) if (file.path !== undefined && !localFolder(file.path)) { delete file.path; delete file.ours; delete file.written; }
+  return record;
+}
+
 export class TrialStore {
   private records = new Map<string, TrialRecord>();
   private writing: Promise<void> = Promise.resolve();
@@ -78,7 +86,7 @@ export class TrialStore {
     if (!file || !existsSync(file)) return;
     try {
       const list = JSON.parse(readFileSync(file, "utf8")) as TrialRecord[];
-      for (const record of Array.isArray(list) ? list : []) if (record?.workspaceId && record.name) this.records.set(this.key(record.workspaceId, record.name), afterRestart(record));
+      for (const record of Array.isArray(list) ? list : []) if (record?.workspaceId && record.name) this.records.set(this.key(record.workspaceId, record.name), afterRestart(onThisDisk(record)));
     } catch { /* A damaged file starts empty; downloaded files stay on disk and are found again as installed. */ }
   }
   private key(workspaceId: string, name: string) { return `${workspaceId}/${name}`; }

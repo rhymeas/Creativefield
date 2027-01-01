@@ -7,7 +7,7 @@ import type {CapabilityBundle, WorkerInventory} from "../../src/capabilities/typ
 import {HttpError, member} from "../auth";
 import {savedInstall} from "../comfy-install";
 import type {ServerConfig} from "../config";
-import {installPlace, ownFolders, type InstallPlace} from "../install-place";
+import {driveField, installPlace, ownFolders, type InstallPlace} from "../install-place";
 import {engineRoot} from "../paths";
 import {runtimeOf} from "./install";
 import {comfyFolders, installPlan, onThisComputer, type InstallItem} from "../model-install";
@@ -77,7 +77,7 @@ export async function toolOfferRoutes(app: FastifyInstance, pool: Pool, config: 
   });
 
   app.post(base, async request => {
-    const body = z.object({workerId: z.uuid(), packs: z.array(z.string().regex(/^[a-z][a-z0-9-]*$/)).min(1).max(10), drive: z.string().min(1).max(260).optional()}).strict().parse(request.body ?? {});
+    const body = z.object({workerId: z.uuid(), packs: z.array(z.string().regex(/^[a-z][a-z0-9-]*$/)).min(1).max(10), drive: driveField}).strict().parse(request.body ?? {});
     const {workspaceId, worker} = await workerOf(request, body.workerId);
     const running = firstSetup();
     if (running && running.step !== "done" && running.step !== "failed") throw new HttpError(409, "CreativeField is already downloading. The rest follows by itself.");

@@ -12,6 +12,7 @@
 import type {Pool} from "pg";
 import type {CapabilityBundle} from "../src/capabilities/types";
 import {launchInstall, savedInstall} from "./comfy-install";
+import {LaunchRefused} from "./engine/extra-models";
 import {FILM_STUDIO, filmStudioStatus, startFilmStudioInstall} from "./film-studio-install";
 import {resumeFirstSetup} from "./engine/first-setup";
 import {FILM_DEMO, loadFilmDemos, startFilmDemo} from "./film-demos";
@@ -101,7 +102,18 @@ async function prepare(listed: PendingInstall, {pool, catalogue, log}: Input, pa
   }
   if (!silent.has(worker.origin) && !await parts.answers(worker.origin)) {
     const saved = parts.saved(worker.origin);
-    if (saved) parts.launch(saved.install, worker.origin);
+    try {
+      if (saved) parts.launch(saved.install, worker.origin);
+    } catch (error) {
+      /* This app may not start it by itself: the person reads why, and the download waits for the next start. */
+      if (!(error instanceof LaunchRefused)) throw error;
+      const skip = taken();
+      if (skip) return skip;
+      count();
+      couldNot(title, error);
+      log(`== download of ${capabilityId} waits: ${error.message}`);
+      return "waiting";
+    }
     const until = Date.now() + START_WAIT_MS;
     while (!await parts.answers(worker.origin)) {
       if (Date.now() > until) { silent.add(worker.origin); break; }

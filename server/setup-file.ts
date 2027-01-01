@@ -9,6 +9,9 @@
    - add-ons (Python code that runs inside ComfyUI) install by themselves only from repositories CreativeField
      already knows (model-sources.json, the engine manifest), at the commit in the file. Others are listed.
 
+   A model in a folder on a network drive is never looked at; ComfyUI's own list says it is there (listed-models.ts).
+   Its size is then 0 in the file, which means unknown.
+
    Plan states (Current state: models-workers): present | download | add-on | yours (no public download) | refused
    (format or add-on source not allowed). Installing reuses the one install job (server/model-install.ts). */
 import {existsSync, readdirSync, readFileSync, statSync} from "node:fs";
@@ -23,6 +26,7 @@ import {termsOf} from "../src/capabilities/model-terms";
 import {GITHUB_REPO} from "./engine/install";
 import {loadEngineManifest} from "./engine/manifest";
 import {REMOVED_WORKER} from "./install-queue";
+import {listedModels} from "./listed-models";
 import {beginInstall, comfyFolders, FOLDER_FALLBACK, installOrWait, settleInstalls, sources, type InstallItem} from "./model-install";
 import {templateModelLinks} from "./model-trial-sources";
 import {isHuggingFaceUrl} from "./template-models";
@@ -109,13 +113,14 @@ export async function exportSetup(worker: LocalWorker, name: string, appVersion?
   const files = library.folders.filter(folder => !SKIP_FOLDERS.has(folder.name)).flatMap(folder => folder.files.map(file => ({folder: folder.name, name: file.replace(/\\/g, "/")})));
   const models = await mapLimit(files, 6, async file => {
     const onDisk = [...folders.all(file.folder), ...folders.all(FOLDER_FALLBACK[file.folder] ?? "")].map(dir => path.join(dir, file.name)).find(candidate => existsSync(candidate));
+    /* 0: not readable from here (a network drive). An empty file that is read stays out, as before. */
     const bytes = onDisk ? statSync(onDisk).size : 0;
     const base = path.posix.basename(file.name);
     const known = sources.models[file.name] ?? sources.models[base];
     const url = known?.url ?? links.get(file.name)?.url ?? links.get(base)?.url;
     let sha256 = known?.sha256;
     if (url && !sha256 && isHuggingFaceUrl(url)) sha256 = (await hubFacts(url)).sha256;
-    return {folder: file.folder, name: file.name, bytes, ...(url && isHuggingFaceUrl(url) ? {url} : {}), ...(sha256 ? {sha256} : {})};
+    return {unread: !onDisk, model: {folder: file.folder, name: file.name, bytes, ...(url && isHuggingFaceUrl(url) ? {url} : {}), ...(sha256 ? {sha256} : {})}};
   });
   const nodes: SetupFile["nodes"] = [];
   if (folders.customNodes && existsSync(folders.customNodes)) {
@@ -126,7 +131,7 @@ export async function exportSetup(worker: LocalWorker, name: string, appVersion?
     }
   }
   return setupFileSchema.parse({format: SETUP_FORMAT, version: 1, name, createdAt: new Date().toISOString(), ...(appVersion ? {app: appVersion} : {}),
-    nodes: nodes.sort((a, b) => a.name.localeCompare(b.name)), models: models.filter(file => file.bytes > 0 || file.url)});
+    nodes: nodes.sort((a, b) => a.name.localeCompare(b.name)), models: models.filter(file => file.unread || file.model.bytes > 0 || file.model.url).map(file => file.model)});
 }
 
 export type SetupPlanLine = {kind: "model" | "node"; name: string; bytes: number; reason?: string};
@@ -134,7 +139,7 @@ export type SetupPlan = {name: string; present: number; install: SetupPlanLine[]
 
 /** What a setup file still needs on this ComfyUI, split into what installs by itself and what stays with the person. */
 export async function planSetup(setup: SetupFile, origin: string, known = knownRepos()): Promise<SetupPlan> {
-  const folders = await comfyFolders(origin);
+  const folders = await comfyFolders(origin), listed = listedModels(origin);
   const plan: SetupPlan = {name: setup.name, present: 0, install: [], yours: [], refused: [], bytes: 0, items: []};
   for (const pack of setup.nodes) {
     if (folders.customNodes && existsSync(path.join(folders.customNodes, pack.name))) { plan.present++; continue; }
@@ -145,7 +150,7 @@ export async function planSetup(setup: SetupFile, origin: string, known = knownR
   }
   for (const file of setup.models) {
     const where = [...folders.all(file.folder), ...folders.all(FOLDER_FALLBACK[file.folder] ?? "")];
-    if (where.some(dir => existsSync(path.join(dir, file.name)))) { plan.present++; continue; }
+    if (where.some(dir => existsSync(path.join(dir, file.name))) || await listed.has(file.folder, file.name)) { plan.present++; continue; }
     const line = {kind: "model" as const, name: file.name, bytes: file.bytes};
     if (!file.url) plan.yours.push({...line, reason: "Has no public download; copy it from the computer that made the setup"});
     else if (!SAFE_FORMAT.test(file.name)) plan.refused.push({...line, reason: "This file format can run code, so it is not downloaded by itself"});
@@ -155,20 +160,24 @@ export async function planSetup(setup: SetupFile, origin: string, known = knownR
      size must not get past the disk check (and download() stops at the size it was given). */
   /* A checksum in the file is what the setup means: when the hub now publishes another, the file there changed since
      the setup was made, and it is not swapped in silently. */
-  const changed = new Set<InstallItem>();
+  const changed = new Set<InstallItem>(), unsized = new Set<InstallItem>();
   await mapLimit(plan.items.filter(item => item.kind === "model"), 6, async item => {
     const facts = await hubFacts(item.url!);
     if (facts.bytes) item.bytes = Math.max(item.bytes, facts.bytes);
+    if (!item.bytes) unsized.add(item);
     if (facts.sha256 && item.sha256 && facts.sha256 !== item.sha256) changed.add(item);
     else if (facts.sha256) item.sha256 = facts.sha256;
     const line = plan.install.find(entry => entry.kind === "model" && entry.name === item.name);
     if (line) line.bytes = item.bytes;
   });
-  for (const item of changed) {
+  const leave = (item: InstallItem, reason: string) => {
     plan.items.splice(plan.items.indexOf(item), 1);
     plan.install = plan.install.filter(line => !(line.kind === "model" && line.name === item.name));
-    plan.refused.push({kind: "model", name: item.name, bytes: item.bytes, reason: "Changed on Hugging Face since this setup was made, so it is not downloaded by itself"});
-  }
+    plan.refused.push({kind: "model", name: item.name, bytes: item.bytes, reason});
+  };
+  for (const item of changed) leave(item, "Changed on Hugging Face since this setup was made, so it is not downloaded by itself");
+  /* Without a size there is no disk check and no way to tell a whole file: none is made up. */
+  for (const item of unsized) if (!changed.has(item)) leave(item, "Its size could not be read, so it is not downloaded by itself. Try again later.");
   plan.bytes = plan.items.reduce((sum, item) => sum + item.bytes, 0);
   return plan;
 }

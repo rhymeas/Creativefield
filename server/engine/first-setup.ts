@@ -12,6 +12,8 @@
 //   connecting   nothing to fetch (all there / no tool)  done {tool?}
 //   downloading  that tool's install job ended (done)    downloading {next workflow, left - 1} | done {tool?}
 //   downloading  the install job was stopped             done {tool?} (the person stopped it; the rest waits)
+//   downloading  a restart waits for a running job       the same step; its limit is setup-film-studio.ts's
+//   downloading  still running at that limit             the next tool; at the end one entry says to restart
 //   downloading  the install job failed                  failed (its plain reason; Try again resumes the files)
 //   downloading  the last tool is there, the card can run   downloading {Film Studio, left 0} -> done (also when it
 //                a film model and Film Studio is missing    fails: setup-film-studio.ts)
@@ -29,14 +31,14 @@ import type {Pool} from "pg";
 import type {CapabilityBundle} from "../../src/capabilities/types";
 import {launchInstall, rememberInstall, savedInstall, type ComfyInstall} from "../comfy-install";
 import {newId} from "../crypto";
-import {beginInstall, installJob, installPlan, LOOPBACK_HOSTS, noteFailedInstall, toolNodes} from "../model-install";
+import {beginInstall, installJob, installPlan, LOOPBACK_HOSTS, noteFailedInstall, settleInstalls, toolNodes, type InstallJob} from "../model-install";
 import {probeWorker} from "../workers";
 import {pickTier, scanHardware} from "./hardware";
 import type {EngineState, EngineStep} from "./install";
 import {loadModelCatalog} from "./manifest";
 import {forgetQueue, readQueue, writeQueue} from "./setup-queue";
 import {filmFits, leadCandidates, packQueue, pickSlot, PICTURES_PACK, planQueue} from "./starter-packs";
-import {addFilmStudio, findEditor, jobEnded} from "./setup-film-studio";
+import {addFilmStudio, beforeSetupRestart, findEditor, jobEnded, STILL_BUSY, STOPPED_BEFORE_RESTART} from "./setup-film-studio";
 import {FILM_STUDIO} from "../film-studio-install";
 import {noteSetupFiles} from "../install-coming";
 import {inTurn, REMOVED_WORKER} from "../install-queue";
@@ -267,7 +269,7 @@ const LIVE = {
     try { return (await systemStats(origin, url => fetch(url, {signal: AbortSignal.timeout(2000)}))).ok; } catch { return false; }
   },
   launch: launchInstall, remember: rememberInstall, probe: probeWorker, begin: beginInstall, job: installJob,
-  save: writeQueue, forget: forgetQueue, editor: findEditor, failed: noteFailedInstall,
+  save: writeQueue, forget: forgetQueue, editor: findEditor, failed: noteFailedInstall, settle: settleInstalls,
   /** The ComfyUI was removed in the app since the chain read it. */
   removed: async (pool: Pool, workerId: string) => !(await pool.query("SELECT id FROM workers WHERE id=$1", [workerId])).rows.length,
   tier: async () => pickTier(await scanHardware(), loadModelCatalog()) as string,
@@ -343,6 +345,14 @@ export async function continueFirstSetup(input: {pool: Pool; catalogue: Capabili
     let tool: string | undefined, stopped = false;
     /* A finished tool's job may have something to tell (slim-build.ts): said in the steps that follow. */
     let note: string | undefined;
+    /* Installs that could not restart ComfyUI because a picture or video was still being made: the tools go on, and a
+       later restart that goes through loads them all. */
+    let unloaded: string[] = [];
+    const afterRestart = (capabilityId: string, job: InstallJob) => {
+      if (job.state === "restart" && job.error === STILL_BUSY) unloaded.push(capabilityId);
+      else if (job.state === "done" && job.items?.some(item => item.kind === "node")) unloaded = [];
+    };
+    const said = () => [unloaded.length ? STILL_BUSY : undefined, note].filter(Boolean);
     for (const [index, slot] of slots.entries()) {
       /* Read again before each tool: the previous job may have added files or node packs this one shares. */
       const inventory = await parts.probe(pool, catalogue, worker);
@@ -359,26 +369,35 @@ export async function continueFirstSetup(input: {pool: Pool; catalogue: Capabili
       const {bundle, plan: needs} = plan(id)!;
       if (!needs.items.length) continue;
       stage = "downloading";
-      setStep({step: "downloading", ...(tool ? {tool} : {}), workflow: id, left: slots.length - index - 1 + more, ...(note ? {label: note} : {})});
+      setStep({step: "downloading", ...(tool ? {tool} : {}), workflow: id, left: slots.length - index - 1 + more, ...(said().length ? {label: said().join(" ")} : {})});
       log(`== first setup: ${id}, ${(needs.bytes / 1e9).toFixed(1)} GB`);
       /* A tool's own Install may be running: this one waits its turn, then fetches what is still missing. */
       const job = await inTurn({capabilityId: id, workerId: worker.id, title: bundle.manifest.title, items: needs.items}, async turn => {
         if (await parts.removed?.(pool, worker.id)) throw new Error(REMOVED_WORKER);
         const fresh = installPlan(bundle, await parts.probe(pool, catalogue, worker));
         if (mine !== run || !fresh.items.length) return undefined;
-        return parts.begin({capabilityId: id, workerId: worker.id, title: bundle.manifest.title, origin, items: fresh.items, siblings, drive: input.drive, after: slots.length - index - 1 + more, nodes: toolNodes(bundle), turn});
+        return parts.begin({capabilityId: id, workerId: worker.id, title: bundle.manifest.title, origin, items: fresh.items, siblings, drive: input.drive, after: slots.length - index - 1 + more, nodes: toolNodes(bundle), turn,
+          beforeRestart: (signal, held) => beforeSetupRestart(origin, signal, held)});
       });
       if (mine !== run) return;
       if (!job) continue;
       if (!await jobEnded(job, parts, () => mine !== run)) return;
       if (job.notice) { note = job.notice; log(`== first setup: ${id}: ${note}`); }
-      if (job.state === "failed" || job.state === "restart") throw new Error(job.error ?? "A download did not finish. Try again.");
-      if (job.state === "stopped") { log("== first setup: the download was stopped; the rest waits"); stopped = true; break; }
+      /* Stop during the wait before a restart leaves the job at "restart ComfyUI": it is a stop, not a failure. */
+      if (job.state === "stopped" || job.error === STOPPED_BEFORE_RESTART) { log("== first setup: the download was stopped; the rest waits"); stopped = true; break; }
+      afterRestart(id, job);
+      if (job.state === "failed" || job.state === "restart" && job.error !== STILL_BUSY) throw new Error(job.error ?? "A download did not finish. Try again.");
     }
     if (film && !stopped) {
-      await addFilmStudio({pool, workerId: worker.id, origin, parts, replaced: () => mine !== run, log,
-        starting: () => { stage = "downloading"; setStep({step: "downloading", ...(tool ? {tool} : {}), workflow: FILM_STUDIO, left: 0, label: ["Adding the Film Studio.", note].filter(Boolean).join(" ")}); }});
+      const added = await addFilmStudio({pool, workerId: worker.id, origin, parts, replaced: () => mine !== run, log,
+        starting: () => { stage = "downloading"; setStep({step: "downloading", ...(tool ? {tool} : {}), workflow: FILM_STUDIO, left: 0, label: ["Adding the Film Studio.", ...said()].join(" ")}); }});
       if (mine !== run) return;
+      if (added) afterRestart(FILM_STUDIO, added);
+    }
+    /* Said once: of the installs that wait for the restart, only the last stays listed in Jobs. */
+    if (unloaded.length) {
+      parts.settle(entry => entry.state === "restart" && entry.error === STILL_BUSY && entry.workerId === worker.id && entry.capabilityId !== unloaded.at(-1));
+      log(`== first setup: ${STILL_BUSY}`);
     }
     parts.forget();
     noteInstall("download");

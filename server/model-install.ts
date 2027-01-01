@@ -29,7 +29,7 @@ import {comingFiles} from "./install-coming";
 import {alreadyAsked, carryOver, claimTurn, dropEntries, forgetRunning, holding, joinLine, leaveLine, OFFLINE, onQueueChange, openEntries, REMOVED_WORKER, sameInstall, waitingInstalls, type Asked, type Turn} from "./install-queue";
 import {finishedEntries, type SettleRow} from "./install-settle";
 import {probeWorker} from "./workers";
-import {driveChoice, driveUsed, fileDrives, folderGone, folderGoneSentence, folderOfFile, installPlace, onPresentDrives, partWriter, ownFolders} from "./install-place";
+import {driveChoice, driveField, driveUsed, fileDrives, folderGone, folderGoneSentence, folderOfFile, installPlace, onPresentDrives, partWriter, ownFolders} from "./install-place";
 import {clearBroken, fileState} from "./model-files";
 import {capabilityReadiness} from "../src/capabilities/readiness";
 import {termsOf} from "../src/capabilities/model-terms";
@@ -37,12 +37,14 @@ import {buildSlimCopies, SLIM_GAVE_UP, slimFiles, slimFor, slimJobs, slimName, S
 import {loadEngineManifest} from "./engine/manifest";
 import {fetchRepoAt, runtimeOf, runtimePython} from "./engine/install";
 import {engineRoot, modelRoot, localFolder} from "./paths";
+import {NETWORK_COMFY, networkPath, noFolder} from "./network-folders";
 import {installRequirements, inPackFolder, isLink, noteRequirementsInstalled, ownPackFolder, ownPackProviding, ownPacks, placeOwnPack, rememberPackFolder} from "./engine/own-packs";
 import {installSidecarCuda} from "./engine/sidecar-cuda";
 import {ensureFilmStudio, filmStudioFolder} from "./engine/film-studio-pack";
 import {copyCandidates, hasLocalCopy, linkLocalCopy} from "./local-copy";
 import {flushPending, forgetPending, keepDrives, pressedAgain, readDrives, readPending, writePending} from "./pending-install";
 import {othersWork, relaunchWorker, waitForRelaunch, workerProcess} from "./worker-restart";
+import {LaunchRefused} from "./engine/extra-models";
 import {addSample, steadyRate, type RateSample} from "./download-rate";
 import {answerError, giveUp, pauseUnlessStopped, retryDelay, type DownloadError} from "./download-retry";
 import {roomProblem} from "./download-room";
@@ -115,6 +117,8 @@ export type InstallJob = {capabilityId: string; workerId: string; title: string;
   gone?: boolean;
   /** Every file is there; smaller copies are being made for this computer (slim-build.ts). */
   preparing?: boolean;
+  /** "restarting" waits for the person's running picture or video to finish. */
+  held?: boolean;
   /** The job goes on, but something to tell: a smaller copy could not be made (SLIM_GAVE_UP). */
   notice?: string;
   /** Bytes per second over the last 10 s while downloading; absent while unknown. */
@@ -194,15 +198,18 @@ export const keptBytes = (items: Pick<InstallItem, "bytes" | "keeps">[]) => item
     disk, so only a ComfyUI on this computer is asked and only a path on a drive counts (paths.ts localFolder): looking
     at \\host\share would make this computer contact that host and sign in to it. */
 export async function comfyFolders(origin: string) {
-  if (!onThisComputer(origin)) return {first: () => undefined, all: () => [] as string[], customNodes: undefined, base: undefined};
+  if (!onThisComputer(origin)) return {first: () => undefined, all: () => [] as string[], network: () => false, customNodes: undefined, base: undefined};
   /* No redirect: a ComfyUI on this computer must not be able to hand the question to another one. */
   const response = await fetch(`${origin}/internal/folder_paths`, {signal: AbortSignal.timeout(5000), redirect: "error"}).catch(() => { throw new Error(OFFLINE); });
   if (!response.ok) throw new Error("ComfyUI did not list its folders. Update ComfyUI, then try again.");
   const folders = await response.json() as Record<string, string[] | [string[], unknown]>;
-  const all = (key: string): string[] => { const value = folders[key]; const list = Array.isArray(value?.[0]) ? value[0] as string[] : value as string[] | undefined; return Array.isArray(list) ? list.filter(localFolder) : []; };
+  const named = (key: string): string[] => { const value = folders[key]; const list = Array.isArray(value?.[0]) ? value[0] as string[] : value as string[] | undefined; return Array.isArray(list) ? list : []; };
+  const all = (key: string) => named(key).filter(localFolder);
+  /** Every folder of this kind that counts is gone because they are on a network drive (network-folders.ts). */
+  const network = (key: string) => [key, FOLDER_FALLBACK[key] ?? ""].some(kind => !all(kind).length && named(kind).some(networkPath));
   const first = (key: string) => all(key)[0];
   const customNodes = first("custom_nodes");
-  return {first, all, customNodes, base: customNodes ? path.dirname(customNodes) : undefined};
+  return {first, all, network, customNodes, base: customNodes ? path.dirname(customNodes) : undefined};
 }
 
 /** The Python that runs this ComfyUI: portable (python_embeded beside it), Desktop or manual (.venv / venv). */
@@ -422,7 +429,7 @@ export async function restartComfy(origin: string, deps: {find?: typeof workerPr
   const url = new URL(origin), found = await (deps.find ?? workerProcess)(url.port || "80").catch(() => undefined);
   if (!found || !/main\.py/i.test(found.commandLine)) throw new Error("CreativeField could not restart ComfyUI. Close its window and start it again to load the new nodes.");
   if (await othersWork(url.origin, new Set(), deps.request ?? fetch)) throw new Error("A job of another program runs on ComfyUI. Restart ComfyUI when it is done to load the new nodes.");
-  await (deps.relaunch ?? relaunchWorker)(url.origin, found).catch(() => { throw new Error("CreativeField could not restart ComfyUI. Close its window and start it again to load the new nodes."); });
+  await (deps.relaunch ?? relaunchWorker)(url.origin, found).catch(error => { throw error instanceof LaunchRefused ? error : new Error("CreativeField could not restart ComfyUI. Close its window and start it again to load the new nodes."); });
 }
 
 /** Downloads that start their own way (server/film-demos.ts): Try again reaches them through POST /install. */
@@ -656,7 +663,7 @@ export async function installRoutes(app: FastifyInstance, pool: Pool, config: Se
 
   app.post(`${base}/install`, async request => {
     const workspaceId = await guard(request);
-    const {capabilityId, workerId, drive} = target.extend({drive: z.string().min(1).max(260).optional()}).parse(request.body ?? {});
+    const {capabilityId, workerId, drive} = target.extend({drive: driveField}).parse(request.body ?? {});
     const own = [...ownStarts].find(([prefix]) => capabilityId.startsWith(prefix))?.[1];
     if (own) { await own({workspaceId, capabilityId, userId: (await member(pool, request, workspaceId, "admin")).id}); return installView(); }
     const {worker, bundle} = await workerAndBundle(workspaceId, capabilityId, workerId);
@@ -720,7 +727,7 @@ export async function beginInstall(input: {capabilityId: string; workerId: strin
   /** The turn a waiting install was given (install-queue.ts); without one it is taken here, if free. */ turn?: Turn;
   /** Where a `demo` item is saved, by its name. */ targets?: Record<string, string>;
   /** Waits until ComfyUI may be restarted; its error leaves the job at "restart ComfyUI" with that reason. */
-  beforeRestart?: (signal: AbortSignal) => Promise<void>;
+  beforeRestart?: (signal: AbortSignal, held?: (held: boolean) => void) => Promise<void>;
   /** Room needed beyond the downloads. */ room?: {bytes: number; dest: string}[];
   /** Runs after the downloads, while `preparing`; its error fails the job (one with `noResume` is not continued at
       the next app start). True: done for good, a late Stop changes nothing. */ finish?: (signal: AbortSignal) => Promise<void | boolean>}): Promise<InstallJob> {
@@ -732,7 +739,7 @@ export async function beginInstall(input: {capabilityId: string; workerId: strin
 
 async function startInstall(input: Parameters<typeof beginInstall>[0], turn: Turn): Promise<InstallJob> {
   const folders = ownFolders(await comfyFolders(input.origin).catch(error => { throw new HttpError(409, (error as Error).message); }));
-  if (!folders.base || !folders.customNodes) throw new HttpError(409, "ComfyUI did not say where its folders are. Update ComfyUI, then try again.");
+  if (!folders.base || !folders.customNodes) throw new HttpError(409, folders.network?.("custom_nodes") ? NETWORK_COMFY : "ComfyUI did not say where its folders are. Update ComfyUI, then try again.");
   const own = {capabilityId: input.capabilityId, workerId: input.workerId};
   const before = input.drive ? {} : readDrives(own.capabilityId, own.workerId);
   const place = driveChoice(folders, input.items, input.drive, input.told, before), present = onPresentDrives(folders);
@@ -743,7 +750,7 @@ async function startInstall(input: Parameters<typeof beginInstall>[0], turn: Tur
        <ComfyUI>/models/<folder>, where the pack looks. */
     const folder = folderOfFile(present, item.location ?? "", item.name, place.drive, before[item.name])
       ?? (item.location && ownPackFolder(item.location) ? path.join(isLink(path.join(folders.base, "models")) || !runtimeOf(engineRoot(), folders.base) ? path.join(folders.base, "models") : modelRoot(), item.location) : undefined);
-    if (!folder || item.name.split(/[\\/]/).includes("..")) throw new HttpError(409, `ComfyUI has no folder for ${item.name}.`);
+    if (!folder || item.name.split(/[\\/]/).includes("..")) throw new HttpError(409, noFolder(folders, item.location ?? "", item.name));
     targets.set(item, path.join(folder, item.name));
   }
   for (const item of input.items.filter(entry => entry.kind === "demo")) targets.set(item, input.targets![item.name]);
@@ -844,7 +851,7 @@ async function startInstall(input: Parameters<typeof beginInstall>[0], turn: Tur
       current.state = "restarting";
       emitInstallUpdate();
       try {
-        await input.beforeRestart?.(signal);
+        await input.beforeRestart?.(signal, held => { current.held = held; emitInstallUpdate(); });
         await restartComfy(input.origin);
         const answers = () => systemStats(input.origin, url => fetch(url, {signal: AbortSignal.timeout(2000)})).then(r => r.ok, () => false);
         if (await waitForRelaunch(input.origin, {answers, pause})) {

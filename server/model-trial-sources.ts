@@ -9,6 +9,7 @@ import type {ObjectInfo, UiWorkflow} from "../src/workflow/ui-to-api";
 import {TEMPLATE_ROOT} from "./comfy-templates";
 import {answerError} from "./download-retry";
 import {hubHeaders} from "./hf-access";
+import {listedModels} from "./listed-models";
 import {FOLDER_FALLBACK} from "./model-install";
 import {checkCandidate, indexEntries, isHuggingFaceUrl, templateModels, type TemplateIndexEntry, type TemplateModel} from "./template-models";
 import {previewWorkflowImport, type WorkflowImportPreview} from "./workflow-import";
@@ -18,7 +19,7 @@ const TEMPLATE_TTL_MS = 60 * 60_000;
 const OBJECT_INFO_TTL_MS = 5 * 60_000;
 
 export type Candidate = {name: string; title: string; description: string; bytes: number; models: string[]; thumbnail: string; installed: boolean};
-export type Folders = {first: (key: string) => string | undefined; all: (key: string) => string[]};
+export type Folders = {first: (key: string) => string | undefined; all: (key: string) => string[]; network?: (key: string) => boolean};
 export type CandidateEntry = Candidate & {files: TemplateModel[]};
 
 async function getJson<T>(url: string, ms = 30_000): Promise<T> {
@@ -86,7 +87,8 @@ export function folderList(folders: Folders, directory: string): string[] {
   return own.length ? own : folders.all(FOLDER_FALLBACK[directory] ?? "");
 }
 
-/** The file on disk when it is already in one of the folder's places. */
+/** The file on disk when it is already in one of the folder's places. One on a network drive is not seen here:
+    ComfyUI's list says it is there (listed-models.ts). */
 export function existingFile(folders: Folders, file: {name: string; directory: string}): string | undefined {
   return folderList(folders, file.directory).map(dir => path.join(dir, file.name)).find(candidate => existsSync(candidate));
 }
@@ -134,12 +136,15 @@ export async function trialCandidates(origin: string, folders: Folders, thumbnai
   if (!list) {
     list = (async () => {
       const [from, info] = await Promise.all([source(origin), objectInfo(origin)]);
-      const hasFolder = (directory: string) => folderList(folders, directory).length > 0;
+      /* A folder ComfyUI keeps on a network drive is still one of its folders: the download then says why it cannot. */
+      const listed = listedModels(origin), known = new Set<string>();
+      const hasFolder = (directory: string) => known.has(directory) || folderList(folders, directory).length > 0;
       const entries = from.index.filter(entry => entry.openSource === true && entry.mediaType === "image" && !(entry.tags ?? []).includes("API"));
       const out: CandidateEntry[] = [];
       for (let at = 0; at < entries.length; at += 16) {
         await Promise.all(entries.slice(at, at + 16).map(async entry => {
           const ui = await templateFile(origin, entry.name!).catch(() => undefined);
+          for (const model of ui ? templateModels(ui).models : []) if (await listed.knows(model.directory)) known.add(model.directory);
           const check = checkCandidate(entry, ui, {hasFolder, objectInfo: info as Record<string, unknown>});
           if (!check.ok || !previewTemplate(entry.name!, entry.title ?? entry.name!, ui!, info)) return;
           out.push({name: entry.name!, title: entry.title ?? entry.name!, description: entry.description ?? "", bytes: Number(entry.size) > 0 ? Number(entry.size) : 0,
@@ -151,8 +156,10 @@ export async function trialCandidates(origin: string, folders: Folders, thumbnai
     lists.set(origin, {at: Date.now(), list});
     list.catch(() => lists.delete(origin));
   }
-  /* Installed is read from disk on every call: files come and go with trials and installs. */
-  return (await list).map(entry => ({...entry, thumbnail: thumbnail(entry.name), installed: entry.files.every(file => !!existingFile(folders, file))}));
+  /* Installed is read on every call: files come and go with trials and installs. */
+  const listed = listedModels(origin);
+  return Promise.all((await list).map(async entry => ({...entry, thumbnail: thumbnail(entry.name),
+    installed: (await Promise.all(entry.files.map(async file => !!existingFile(folders, file) || await listed.has(file.directory, file.name)))).every(Boolean)})));
 }
 
 const links = new Map<string, {at: number; map: Promise<Map<string, TemplateModel>>}>();

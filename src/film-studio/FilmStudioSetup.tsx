@@ -11,7 +11,7 @@ import {showSetup} from "../team/setup-running";
 import {useSetupLine} from "../team/use-setup-running";
 import {ProblemCard} from "../ds/problem-card";
 
-export type FilmStudioStatus={/** `unread`: the app could not say where the studio stands (this screen's own state, never the server's). */state:"unread"|"no-comfy"|"offline"|"missing"|"installing"|"update"|"restart"|"ready";worker?:{id:string;name:string;origin:string};canInstall:boolean;restarting?:boolean;waiting?:boolean;reason?:string;/** This computer's card cannot run the film model, and why. */cardNote?:string};
+export type FilmStudioStatus={/** `unread`: the app could not say where the studio stands (this screen's own state, never the server's). */state:"unread"|"no-comfy"|"offline"|"missing"|"installing"|"update"|"restart"|"ready";worker?:{id:string;name:string;origin:string};canInstall:boolean;restarting?:boolean;/** The restart waits for the person's running picture or video. */held?:boolean;waiting?:boolean;reason?:string;/** This computer's card cannot run the film model, and why. */cardNote?:string};
 const ASK_AGAIN_MS=3000;
 /** "Opening" is not endless: after this long without an answer the screen says so and offers Try again. */
 export const OPEN_LIMIT_MS=12_000;
@@ -48,7 +48,7 @@ export function setupWords(status:FilmStudioStatus,canStart:boolean):{title:stri
   if(status.state==="unread")return {title:"Film Studio did not open",text:plainProblem(status.reason??"").text,action:"Try again"};
   if(status.state==="no-comfy")return {title:"Set up CreativeField",text:"Set up CreativeField once, then it makes pictures and videos on this computer. Film Studio opens here afterwards.",action:"Set up CreativeField"};
   if(status.state==="offline")return {title:"ComfyUI is not running",text:canStart?"Film Studio works inside ComfyUI. Start it to go on.":"Film Studio works inside ComfyUI. Start ComfyUI; this page goes on by itself.",...(canStart?{action:"Start ComfyUI" as const}:{})};
-  if(status.state==="update")return {title:status.reason?"Film Studio was not updated":"Film Studio has an update",text:status.reason??"Your Film Studio is older than this app. The update takes a few minutes, ComfyUI restarts once at the end, and your projects stay. A copy of the one you have now is kept in ComfyUI's add-on folder (comfyui-h3-editor.previous.disabled).",action:"Update Film Studio"};
+  if(status.state==="update")return {title:status.reason?"Film Studio was not updated":"Film Studio has an update",text:status.reason??"Your Film Studio is older than this app. The update takes a few minutes, ComfyUI restarts once at the end, and your projects stay. A copy of the one you have now is kept beside it in ComfyUI's add-on folder.",action:"Update Film Studio"};
   if(status.state==="restart")return {title:"Restart ComfyUI to finish the update",text:status.reason??"Close ComfyUI's window and start it again to load the new nodes.",action:"Try again"};
   if(!status.canInstall)return {title:"Film Studio is not installed yet",text:"Open CreativeField on the computer that runs ComfyUI and press Install in Film Studio."};
   if(status.reason)return {title:"Film Studio was not installed",text:status.reason,action:"Try again"};
@@ -87,7 +87,7 @@ export function FilmStudioSetup({call,workspaceId,status,onStatus,onClassic,onCo
   if(status.state==="installing"){
     if(failed)return <ProblemCard size="page" title={failed.title} text={plainProblem(failed.raw).text} details={failed.raw} action={{label:"Try again",onClick:remove}} actions={classic}/>;
     return <EmptyState stage plain title="Installing Film Studio" text="It opens here by itself when it is done. You can go on working elsewhere."
-      action={<><ShimmerText>{status.waiting?"Waiting its turn, then installs by itself":status.restarting?"Restarting ComfyUI":"Adding the timeline editor"}</ShimmerText>{status.waiting&&<><Button variant="ghost" onClick={()=>void remove()}>Remove</Button>{classic}</>}</>}/>;
+      action={<><ShimmerText>{status.waiting?"Waiting its turn, then installs by itself":status.held?"Waiting for your running picture or video to finish":status.restarting?"Restarting ComfyUI":"Adding the timeline editor"}</ShimmerText>{status.waiting&&<><Button variant="ghost" onClick={()=>void remove()}>Remove</Button>{classic}</>}</>}/>;
   }
   const words=setupWords(status,canStart);
   const act=async()=>{

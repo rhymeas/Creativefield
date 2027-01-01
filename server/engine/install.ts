@@ -29,7 +29,7 @@ import {ensureFilmStudio} from "./film-studio-pack";
 import {isLink, placeOwnPacks} from "./own-packs";
 import {modelRoot as sharedModels} from "../paths";
 import {onlyOurs} from "../../scripts/plain-path.mjs";
-import {extraModelArgs, writeExtraModels} from "./extra-models";
+import {checkedLaunch, extraModelArgs, writeExtraModels} from "./extra-models";
 import {afterInstall, staleRuntimes, type Pointer} from "./pointer";
 import {removeTree} from "../../scripts/remove-folder.mjs";
 
@@ -635,6 +635,8 @@ export async function removeStaleRuntimes(root: string, pointer: Pointer, log: (
 /** Starts the new ComfyUI once on a free port: ready when it lists its nodes, failed when a pack did not load. */
 async function checkRuntime(python: string, comfy: string, args: string[], signal: AbortSignal, log: (line: string) => void) {
   const port = await freePort(), failed: string[] = [];
+  /* The arguments are made now; the model lists they lead to are checked like any other start's. */
+  checkedLaunch({words: [python], refusal: "The new ComfyUI is not in a folder of this computer, so it was not started.", list: {args, cwd: comfy, script: "main.py"}});
   const child = spawn(python, ["-s", "main.py", "--listen", "127.0.0.1", "--port", String(port), ...args], {cwd: comfy, windowsHide: true, env: {...process.env, ...UTF8_PYTHON}});
   const read = (chunk: Buffer | string) => { for (const line of String(chunk).split(/\r?\n/).filter(Boolean)) { log(line); const match = /\(IMPORT FAILED\):\s*(.+)$/.exec(line); if (match) failed.push(path.basename(match[1].trim())); } };
   (child.stdout as NodeJS.ReadableStream | null)?.on("data", read); (child.stderr as NodeJS.ReadableStream | null)?.on("data", read);

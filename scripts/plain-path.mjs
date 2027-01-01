@@ -24,6 +24,12 @@ export function closeToOthers(folder) {
   icacls(folder, "/inheritance:r", "/grant:r", `*${mySid()}:(OI)(CI)F`, "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F");
 }
 
+/** Adds this account's own right and takes nothing away: the inherited rights stay, so another account or PC that a
+ *  data folder moves to reads it as before. */
+export function addOurs(folder, run = icacls) {
+  run(folder, "/grant", `*${mySid()}:(OI)(CI)F`);
+}
+
 /** Owner and rights of real folders (no links), one "owner <sid>" or "rule <sid>" line each; undefined when they cannot
  *  be read, or one is a link or no folder. */
 function access(folders) {

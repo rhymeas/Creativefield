@@ -1,6 +1,8 @@
 /* One install as the server reports it. Its own file: the server reads it too, and must not load any screen. */
 /** The capability id of an example film's download, before its own id (server/film-demos.ts says the same). */
 export const FILM_DEMO="film-demo:";
+/** Said while a restart of ComfyUI waits for the person's own render. */
+export const HELD_RESTART={title:"Waiting to restart ComfyUI",text:"ComfyUI restarts when your running picture or video is finished."};
 export type ModelPermissionNeed={page:string;model:string};
 
 /** The server's install job (server/model-install.ts). */
@@ -18,5 +20,7 @@ export type InstallJob={capabilityId:string;workerId:string;title:string;state:"
   gone?:boolean;
   /** The files are there; smaller copies are being made for this computer. */
   preparing?:boolean;
+  /** The restart waits for the person's running picture or video to finish. */
+  held?:boolean;
   /** The model's maker asks for a free sign-in first (ModelPermission.tsx). */
   permission?:ModelPermissionNeed};

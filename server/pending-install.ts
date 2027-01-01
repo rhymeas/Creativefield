@@ -5,7 +5,7 @@
    list, never read back from this file. A setup file is not kept (its list would be needed). */
 import {mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} from "node:fs";
 import path from "node:path";
-import {homePath} from "./paths";
+import {homePath, localFolder} from "./paths";
 
 export type PendingInstall = {capabilityId: string; workerId: string; starts: number; /** The drive the files go to. */ drive?: string};
 
@@ -44,7 +44,7 @@ function load(): PendingInstall[] {
   const entries = (Array.isArray(value?.entries) ? value.entries : [value]) as Partial<PendingInstall>[];
   return entries.filter(entry => typeof entry?.capabilityId === "string" && typeof entry.workerId === "string")
     .map(entry => ({capabilityId: entry.capabilityId!, workerId: entry.workerId!, starts: Number.isInteger(entry.starts) ? entry.starts! : 0,
-      ...(typeof entry.drive === "string" ? {drive: entry.drive} : {})}));
+      ...(localFolder(entry.drive) ? {drive: entry.drive} : {})}));
 }
 
 /* Removals the file would not take (another program held it): never read back, and written again shortly and when the
@@ -134,7 +134,12 @@ export function pressedAgain(capabilityId: string, workerId?: string) {
 const drivesFile = () => homePath("install-drives.json");
 type Drives = Record<string, Record<string, string>>;
 function allDrives(): Drives {
-  try { const value = JSON.parse(readFileSync(drivesFile(), "utf8")) as Drives | null; return value && typeof value === "object" ? value : {}; } catch { return {}; }
+  try {
+    const value = JSON.parse(readFileSync(drivesFile(), "utf8")) as Drives | null;
+    if (!value || typeof value !== "object") return {};
+    /* Only drives of this computer: an older file may name a network share. */
+    return Object.fromEntries(Object.entries(value).map(([id, each]) => [id, Object.fromEntries(Object.entries(each ?? {}).filter(([, drive]) => localFolder(drive)))]));
+  } catch { return {}; }
 }
 export const readDrives = (capabilityId: string, workerId: string) => allDrives()[idOf(capabilityId, workerId)] ?? {};
 

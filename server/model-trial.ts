@@ -20,6 +20,8 @@ import {HttpError, member} from "./auth";
 import type {ServerConfig} from "./config";
 import {hashToken, newId} from "./crypto";
 import {transaction} from "./db";
+import {listedModels} from "./listed-models";
+import {noFolder} from "./network-folders";
 import {comfyFolders, download, type InstallItem} from "./model-install";
 import {roomProblem} from "./download-room";
 import {existingFile, folderList, objectInfo, previewTemplate, remoteSize, templateEntry, templateFile, trialCandidates, trialManifest, type Folders} from "./model-trial-sources";
@@ -75,8 +77,8 @@ export async function modelTrialRoutes(app: FastifyInstance, pool: Pool, config:
   const fail = (record: TrialRecord, error: string) => { if (store.get(record.workspaceId, record.name) === record && record.state !== "failed") store.step(record, "fail", {error, file: undefined}); };
 
   /* ---- the job: download -> set up -> test ---- */
-  async function downloadFiles(record: TrialRecord, folders: Folders & {first: (key: string) => string | undefined}, signal: AbortSignal) {
-    const lent = lentFolders();
+  async function downloadFiles(record: TrialRecord, origin: string, folders: Folders & {first: (key: string) => string | undefined}, signal: AbortSignal) {
+    const lent = lentFolders(), listed = listedModels(origin);
     for (const file of record.files) {
       /* Still ours only where our download finished; a .part beside it says the file there was put by someone else. */
       const begun = file.ours && file.path && !lent(path.dirname(file.path)) ? file.path : undefined;
@@ -86,8 +88,13 @@ export async function modelTrialRoutes(app: FastifyInstance, pool: Pool, config:
         if (!kept) { file.ours = file.written = false; if (begun) await unlink(`${begun}.part`).catch(() => undefined); }
         file.path = found; file.bytes = (await stat(found)).size; file.done = file.bytes; continue;
       }
+      /* On a network drive: ComfyUI has it, so nothing is fetched; it has no path or size here and is never removed. */
+      if (await listed.has(file.directory, file.name)) {
+        if (begun) await unlink(`${begun}.part`).catch(() => undefined);
+        file.ours = file.written = false; file.path = undefined; file.bytes = file.done = 0; continue;
+      }
       const folder = folderList(ownFolders(folders), file.directory)[0];
-      if (!folder) throw new Error(`ComfyUI has no ${file.directory} folder for ${file.name}.`);
+      if (!folder) throw new Error(noFolder(folders, file.directory, file.name));
       file.path = path.join(folder, file.name);
       file.ours = true;
       file.written = false;
@@ -189,7 +196,7 @@ export async function modelTrialRoutes(app: FastifyInstance, pool: Pool, config:
       if (Date.now() - lastAt > STALL_MS) { job.reason = "stall"; job.abort.abort(); }
     }, 5000);
     try {
-      try { await downloadFiles(record, folders, job.abort.signal); }
+      try { await downloadFiles(record, worker.origin, folders, job.abort.signal); }
       catch (error) {
         if (job.reason === "stop") return void store.step(record, "stop", {error: "Stopped", file: undefined});
         if (job.reason === "stall") return fail(record, "The download got no data for 2 minutes, so it was stopped. Try again continues where it stopped.");

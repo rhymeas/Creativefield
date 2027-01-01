@@ -14,7 +14,9 @@
 //   waiting      another install runs first                            the setup's step; Film Studio waits in Jobs
 //   installing   the install job runs, then ComfyUI restarts           the setup's step and the job's progress; the
 //                                                                      restart waits for this app's running job, at
-//                                                                      most RESTART_WAIT_MS, then is left out
+//                                                                      most RESTART_WAIT_MS, then is left out; also
+//                                                                      left out when Stop came during the wait. The
+//                                                                      setup's tool installs wait the same way
 //   done         the editor is in                                      nothing
 //   failed       the job failed, could not start or ComfyUI did not    the setup ends done; Jobs has the reason with
 //                restart                                               Try again, Film Studio the reason with Install
@@ -41,13 +43,22 @@ export async function findEditor(origin: string): Promise<EditorFound> {
 
 export const STILL_BUSY = "A picture or video is still being made in ComfyUI, so it was not restarted. Restart ComfyUI when it is done.";
 
-/** Before the editor step restarts ComfyUI: a render of this app there would be lost, so it is waited for. */
-export async function beforeSetupRestart(origin: string, signal: AbortSignal) {
+export const STOPPED_BEFORE_RESTART = "Stopped, so ComfyUI was not restarted. Restart ComfyUI to use what was installed.";
+
+/** Before one of the setup's installs restarts ComfyUI: a render of this app there would be lost, so it is waited for. */
+/** `held`: told while it waits, so the screens say what the restart waits for. */
+export async function beforeSetupRestart(origin: string, signal: AbortSignal, held?: (held: boolean) => void) {
   const until = Date.now() + RESTART_WAIT_MS;
-  while (await ownWork(origin)) {
-    if (signal.aborted || Date.now() >= until) throw new Error(STILL_BUSY);
-    await new Promise(resolve => setTimeout(resolve, 3000));
-  }
+  let waiting = false;
+  try {
+    while (await ownWork(origin)) {
+      if (signal.aborted) break;
+      if (Date.now() >= until) throw new Error(STILL_BUSY);
+      if (!waiting) held?.(waiting = true);
+      await new Promise(resolve => setTimeout(resolve, 3000));
+    }
+  } finally { if (waiting) held?.(false); }
+  if (signal.aborted) throw new Error(STOPPED_BEFORE_RESTART);
 }
 
 /** The parts of the setup chain (first-setup.ts) this step uses. */
@@ -65,7 +76,7 @@ export async function jobEnded(job: InstallJob, parts: Pick<Parts, "job" | "paus
   return true;
 }
 
-/** `starting`: called when there is something to do, so the setup shows its step. */
+/** `starting`: called when there is something to do, so the setup shows its step. The ended job, if one ran. */
 export async function addFilmStudio(input: {pool: Pool; workerId: string; origin: string; parts: Parts; replaced: () => boolean; starting: () => void; log: (line: string) => void}) {
   const {pool, workerId, origin, parts, replaced, starting, log} = input, asked = filmStudioAsked(workerId);
   const leave = (reason: string) => { parts.failed(asked, reason); log(`== first setup: ${FILM_STUDIO} not added: ${reason}`); };
@@ -77,7 +88,7 @@ export async function addFilmStudio(input: {pool: Pool; workerId: string; origin
       /* Looked at again: the person's own Install may have run while this one waited. */
       const found = await parts.editor(origin);
       if (replaced() || found === "there") return undefined;
-      const started = await beginFilmStudio(pool, workerId, origin, turn, parts.begin, signal => beforeSetupRestart(origin, signal));
+      const started = await beginFilmStudio(pool, workerId, origin, turn, parts.begin, (signal, held) => beforeSetupRestart(origin, signal, held));
       /* The job noted itself for the pending-install resume, which would replace an editor without a press. */
       forgetPending(FILM_STUDIO, workerId);
       return started;
@@ -85,6 +96,7 @@ export async function addFilmStudio(input: {pool: Pool; workerId: string; origin
     if (!job || replaced() || !await jobEnded(job, parts, replaced)) return;
     /* A failed job stays listed with its reason (install-queue.ts carryOver): nothing more to note. */
     if (job.state !== "done") log(`== first setup: ${FILM_STUDIO} not added: ${job.error ?? job.state}`);
+    return job;
   } catch (error) {
     if (!replaced()) leave((error as Error).message);
   }

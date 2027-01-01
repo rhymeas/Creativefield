@@ -32,7 +32,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolveAppPaths, previousVersion, settingsBase } from "../scripts/app-paths.mjs";
-import { carryOver, finishCarryOver, carryFailure, openLog, noteVersion, lastOtherVersion, readShellSettings, writeShellSettings, afterServerExit, returnAddress, closeQuestion, unsavedQuestion, QUIT_LIMIT_MS } from "./shell-lib.mjs";
+import { carryOver, finishCarryOver, carryFailure, openLog, noteVersion, lastOtherVersion, readShellSettings, writeShellSettings, afterServerExit, returnAddress, closeQuestion, unsavedQuestion, storedFolder, QUIT_LIMIT_MS } from "./shell-lib.mjs";
 import { createUpdates } from "./updates.mjs";
 import { startProgress } from "./start-progress.mjs";
 import { compileCacheRoot } from "../scripts/compile-cache.mjs";
@@ -105,11 +105,10 @@ function trusted(event) {
 const handle = (channel, listener) => ipcMain.handle(channel, (event, ...args) => (trusted(event) ? listener(event, ...args) : undefined));
 /** The models folder picked at the first setup (server/paths.ts storageFile), when there is one. */
 function engineFolder() {
-  try { const moved = JSON.parse(readFileSync(path.join(paths.engineRoot, "place.json"), "utf8")).engineRoot; if (typeof moved === "string" && path.isAbsolute(moved)) return moved; } catch { /* the usual place */ }
-  return paths.engineRoot;
+  return storedFolder(path.join(paths.engineRoot, "place.json"), "engineRoot") ?? paths.engineRoot;
 }
 function chosenModelRoot() {
-  try { const chosen = JSON.parse(readFileSync(path.join(engineFolder(), "storage.json"), "utf8")).modelRoot; return typeof chosen === "string" && path.isAbsolute(chosen) ? chosen : undefined; } catch { return undefined; }
+  return storedFolder(path.join(engineFolder(), "storage.json"), "modelRoot");
 }
 /** Only folders the app itself owns can be shown; network and device paths are refused. */
 function insideOwnFolders(target) {
