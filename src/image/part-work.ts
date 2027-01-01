@@ -11,6 +11,7 @@ import {recolorPartOklab} from "./oklab";
 import {buildAllowMask,edt2d,maskBounds,seamlessCompositePixels,seamlessEdgeParams,type CropEdges} from "./seamless-composite";
 import {makeSeamlessTile} from "./seamless-tile";
 import type {PartWorkAnswer,PartWorkAsk} from "./part-work.worker";
+import {onMaskPressure} from "./part-memory";
 
 let worker:Worker|null|undefined,asked=0;
 const sentPictures=new Set<string>(),sentGuides=new Set<string>();
@@ -22,6 +23,11 @@ const lanes=new WeakMap<Worker,{
   idle?:ReturnType<typeof setTimeout>;source?:string;map?:string;
 }>();
 export const PART_WORK_IDLE_MS=60_000;
+onMaskPressure(()=>{
+  for(const run of [worker,...extras.values()]){
+    if(run&&!lanes.get(run)?.waiting.size)retire(run,true);
+  }
+});
 function retire(run:Worker,restartable:boolean){
   const lane=lanes.get(run);
   if(!lane)return;
@@ -110,6 +116,11 @@ function ask(run:Worker,message:PartWorkAsk&{id:number}):Promise<PartWorkAnswer>
     lane.waiting.set(message.id,answer=>{clearTimeout(limit);resolve(answer);});
     try{run.postMessage(message,message.kind==="photo"?[message.image]:[]);}catch{retire(run,true);}
   });
+}
+
+/** Overlap the single photo lane's module load with image fetch/decode. */
+export function preparePhotoWorker(){
+  if(!extras.has(1))partWorker();
 }
 
 /** This optional analysis never falls back to scanning millions of pixels on

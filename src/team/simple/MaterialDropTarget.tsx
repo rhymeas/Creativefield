@@ -13,8 +13,10 @@ import {firstLevelNow} from "../../image/part-edges";
 import {uploadAsset} from "../canvas/boards-api";
 import {askAgainLater,bakeParts,bakedPartsOf,dropRoute,partMaskReady,partsAt,readParts,readPoint,restingAt,type DropContext,type PartMap,type PointerSpot} from "../canvas/material-drop";
 import {dropMaterialAt,dropPartAt,NO_PART_THERE} from "../canvas/drop-at";
-import {useInitialPreview,usePartPreview} from "../canvas/part-preview";
+import {useInitialPreview,useHoverPreview} from "../canvas/part-preview";
 import {dragPreview} from "../../image/drop-preview";
+import {predictPhoto} from "../../image/part-photo-read";
+import {openPartGrid} from "../../image/editor/part-select";
 import {hoverLevels,insideLarger,isWholeLevel} from "../canvas/useMaterialDrop";
 
 const reads=new PartReads();
@@ -37,7 +39,9 @@ export function MaterialDropTarget({assetId,children,call,workspaceId,projectId,
     clearTimeout(timer.current);asked.current=null;
     request.current?.abort();request.current=undefined;
   };
-  useEffect(()=>{setHover(null);return stopPoint;},[assetId,workspaceId,can]);
+  const prediction=useRef<()=>void>();
+  const leave=()=>{prediction.current?.();prediction.current=undefined;};
+  useEffect(()=>{setHover(null);return ()=>{stopPoint();leave();};},[assetId,workspaceId,can]);
   const read=()=>{
     const key=workspaceId+"/"+assetId;
     const existing=reads.get(key);
@@ -103,11 +107,18 @@ export function MaterialDropTarget({assetId,children,call,workspaceId,projectId,
   const baked=bakedPartsOf(assetId,map);
   const bakedPart=hover&&hover.map&&!hover.point&&baked?bakedPartIndexAt(hover.map,baked,hover.u,hover.v):undefined;
   const part=bakedPart??(map&&list.length?list[firstLevelNow(assetThumbUrl(workspaceId,assetId),map,list,()=>setEdgesRead(n=>n+1))??0]:undefined);
-  const maskSrc=usePartPreview(assetId,map,part);
+  const maskSrc=useHoverPreview(assetId,map,part);
   const initialMask=useInitialPreview({workspaceId,projectId,workerId:partWorker??""},
     can&&hover&&!map?assetId:undefined,hover);
   if(!can)return <>{children}</>;
-  return <div ref={box} className="cf-simple__drop" onDragOver={over} onDragLeave={event=>{if(!box.current?.contains(event.relatedTarget as Node)){stopPoint();setHover(null);}}} onDrop={event=>void drop(event)}>
+  const approach=()=>{
+    leave();
+    prediction.current=predictPhoto(assetUrl(workspaceId,assetId),undefined,()=>{
+      if(partWorker)void openPartGrid({workspaceId,projectId,workerId:partWorker},assetId);
+    });
+  };
+  return <div ref={box} className="cf-simple__drop" onPointerEnter={approach} onPointerLeave={leave}
+    onDragOver={over} onDragLeave={event=>{if(!box.current?.contains(event.relatedTarget as Node)){stopPoint();setHover(null);}}} onDrop={event=>void drop(event)}>
     {children}
     {hover&&(maskSrc?<WorkbenchMaskOverlay mask={maskSrc} preview={dragPreview()} at={dragPreview()?{x:.5,y:.92}:{x:hover.u,y:hover.v}} label={dragPreview()?"Preview · Drop on this part":"Drop on this part"}/>
       :initialMask?<WorkbenchMaskOverlay mask={initialMask} preview={dragPreview()} at={{x:.5,y:.92}} label="Preview · Checking edges"/>

@@ -11,7 +11,8 @@ import {preloadSplit,startMaskWorkers,workMapFromBlob} from "../part-work";
 import {refineParts,samePixels,type RefinedMask} from "./part-refinement";
 import {readPointMap,type PartScope} from "../part-read";
 import {initialPartPreview,previewHit,type InitialPreview} from "../initial-part-preview";
-import {readPhoto,rememberPhoto} from "../part-photo-read";
+import {pendingPhoto,readPhoto,rememberPhoto} from "../part-photo-read";
+import {nativePreview,paintPhotoMask} from "../part-photo-preview";
 import {hasMeasuredPart} from "../part-photo-map";
 import {firstLevel} from "../part-edges";
 import {blankCanvas,loadBitmap} from "./bitmaps";
@@ -103,7 +104,9 @@ function asRegion(map:PartMap,part:number,width:number,height:number,mask:Refine
     get canvas(){
       if(!canvas){
         canvas=blankCanvas(width,height);
-        canvas.getContext("2d")!.putImageData(new ImageData(mask.rgba,width,height),0,0);
+        if(nativePreview(map)&&width===map.photo!.source.width&&height===map.photo!.source.height)
+          paintPhotoMask(canvas,map,part);
+        else canvas.getContext("2d")!.putImageData(new ImageData(mask.rgba,width,height),0,0);
       }
       return canvas;
     },
@@ -280,35 +283,36 @@ export function originalForScan(doc:Doc,id?:string){
 const priming=new Map<string,Promise<PartMap|undefined>>();
 const primeKey=(scope:PartScope,id:string)=>[scope.workspaceId,scope.projectId,scope.workerId,id].join("/");
 
-/** Start on explicit open, before the editor mounts. The measured photo
- * still wins even when the grid completes first. Never submit a workflow. */
+/** Start on explicit open, before the editor mounts. Measured images need
+ * neither a SAM grid nor speculative point encoding. */
 export function openPartGrid(scope:PartScope,id:string){
   if(!isUuid(id)||!scope.workerId||document.hidden)return;
   const key=primeKey(scope,id);
   const pending=priming.get(key);
   if(pending)return pending;
-  warmSelector(scope.workspaceId,scope.workerId);
   const photo=readPhoto(assetUrl(scope.workspaceId,id));
   const job=(async()=>{
-    const cached=await loadPartMap(id);
+    const [measured,cached]=await Promise.all([photo,loadPartMap(id)]);
+    if(measured||document.hidden)return;
+    startMaskWorkers();
+    warmSelector(scope.workspaceId,scope.workerId);
     if(cached?.count)return cached;
-    const [map,measured]=await Promise.all([directGrid(scope,id).then(r=>r.map),photo]);
-    if(measured)return;
+    const {map}=await directGrid(scope,id);
     if(map?.count)void savePartMap(id,map);
     return map;
   })().catch(()=>undefined).finally(()=>priming.delete(key));
   priming.set(key,job);
-  startMaskWorkers();
   return job;
 }
 type Prepared={raw:PartMap;split:PartMap;masks:ReturnType<typeof refineParts>};
-type Preparation={owner:symbol;key:string;picture:FullPicture;job:Promise<Prepared|undefined>};
+type Preparation={owner:symbol;key:string;picture:FullPicture;grid:Promise<PartMap|undefined>;job:Promise<Prepared|undefined>};
 let opened:Preparation|undefined;
 let opening: symbol|undefined;
 
-/** A double click commits to one original. Begin its expensive masks while
- * the editor mounts. The flattened editor pixels still decide reuse. */
-export function openCanvasParts(scope:PartScope,id:string){
+/** Prepare one settled or opened original. Hover-only bitmap decodes stay
+ * out of the editor registry. Flattened editor pixels still decide reuse. */
+export function openCanvasParts(scope:PartScope,id:string,speculative=false){
+  if(opened?.key===primeKey(scope,id))return;
   const grid=openPartGrid(scope,id);
   if(!grid||typeof Worker==="undefined"||typeof OffscreenCanvas==="undefined")return;
   const key=primeKey(scope,id),token=opening=Symbol();
@@ -319,12 +323,20 @@ export function openCanvasParts(scope:PartScope,id:string){
     opened=undefined;
     void entry.job.then(p=>p?.masks.stop());
   },15_000);
-  void loadBitmap(assetUrl(scope.workspaceId,id)).then(({bitmap,w,h})=>{
+  const url=assetUrl(scope.workspaceId,id);
+  const begin=()=>loadBitmap(url,!speculative).then(({bitmap,w,h})=>{
     if(opening!==token||document.hidden||w*h>4_194_304||opened?.key===key)return;
     const flat=blankCanvas(w,h);
     flat.getContext("2d",{willReadFrequently:true})!.drawImage(bitmap,0,0);
     prepareFlat(flat,key,grid,token);
   }).catch(()=>clearTimeout(timeout));
+  const photo=pendingPhoto(url);
+  if(!photo)void begin();
+  else void photo.then(measured=>{
+    if(!measured&&opening===token&&!document.hidden)return begin();
+    clearTimeout(timeout);
+    if(opening===token)opening=undefined;
+  });
 }
 
 // No thumbnails. If the original wasn't available in time, use both
@@ -352,7 +364,7 @@ function prepareFlat(flat:HTMLCanvasElement,key:string,grid:Promise<PartMap|unde
     return {raw,split,masks};
   }).catch(()=>undefined);
   void opened?.job.then(p=>p?.masks.stop());
-  opened={key,picture,job,owner};
+  opened={key,picture,grid,job,owner};
 }
 
 async function consumeOpened(key:string,map:PartMap,picture:FullPicture){
@@ -387,12 +399,15 @@ export function useScanSignature(doc:Doc|null,workspaceId:string,projectId:strin
       opened.owner=owner.current;
       return;
     }
-    const timer=setTimeout(()=>{
+    let cancelled=false;
+    const timer=setTimeout(async()=>{
       if(opened?.key===key||document.hidden)return;
       const grid=openPartGrid(scope,id);
-      if(grid)prepareOpened(doc,key,grid,owner.current);
+      const photo=pendingPhoto(assetUrl(workspaceId,id));
+      if(photo&&await photo)return;
+      if(grid&&!cancelled&&!document.hidden)prepareOpened(doc,key,grid,owner.current);
     },0); // Yield to the opening paint, then use the time before tool selection.
-    return ()=>clearTimeout(timer);
+    return ()=>{cancelled=true;clearTimeout(timer);};
   },[id,workspaceId,projectId,workerId]);
   return doc?scanSignature(doc):"";
 }
@@ -415,8 +430,21 @@ export async function analyseRegions(o:ScanOptions){
 
 async function scanRegions(o:ScanOptions,signal:AbortSignal):Promise<{regions:ObjectRegion[];sourceId:string}|undefined>{
   const {doc:snapshot}=o;
-  const {width,height}=snapshot,flat=blankCanvas(width,height);
+  const {width,height}=snapshot;
   let existing=originalForScan(snapshot,o.sourceAssetId);
+  // The native reader already verified opacity on this exact original.
+  // Avoid flattening and reading back another full RGBA image on tool entry.
+  if(existing){
+    const prior=pendingPhoto(assetUrl(o.workspaceId,existing));
+    const ready=prior&&await prior;
+    if(!o.current())return;
+    if(ready?.photo?.native&&ready.photo.source.width===width&&ready.photo.source.height===height){
+      await regionsOf(ready,width,height,undefined,undefined,o.current,o.regions,o.focus);
+      if(o.current())return {regions:o.regions,sourceId:existing};
+      return;
+    }
+  }
+  const flat=blankCanvas(width,height);
   const ctx=flat.getContext("2d",{willReadFrequently:true})!;
   renderDoc(ctx,{...snapshot,selection:null},{background:!existing});
   let picture:FullPicture|undefined;
@@ -447,8 +475,6 @@ async function scanRegions(o:ScanOptions,signal:AbortSignal):Promise<{regions:Ob
         p=>previews.set(o.regions,p),signal);
     });
   };
-  if(existing)void cache.then(hit=>{if(!hit&&existing&&o.current()&&!o.regions.length)preview(existing);}).catch(()=>undefined);
-
   const measured=await readPhoto(existing?assetUrl(o.workspaceId,existing):undefined,flat);
   if(!o.current())return;
   const upload=()=>o.uploadPng(flat,"image",`objects-source-${Date.now()}.png`);
@@ -458,17 +484,19 @@ async function scanRegions(o:ScanOptions,signal:AbortSignal):Promise<{regions:Ob
     const sourceId=existing??(await upload()).id;
     if(!o.current())return;
     rememberPhoto(assetUrl(o.workspaceId,sourceId),Promise.resolve(measured));
-    keepPictureEncoded(scope,sourceId);
     return {regions:o.regions,sourceId};
   }
   const cached=await cache;
   if(!o.current())return;
   let source=existing?{id:existing}:cached?{id:""}:await upload();
   if(!o.current())return;
-  if(!existing&&!cached)preview(source.id);
+  const key=primeKey(scope,source.id);
+  // A decode can finish between the initial cache lookup and tool activation.
+  // Keep its promise with the prepared image until it is actually consumed.
+  const preloaded=opened?.key===key?opened.grid:priming.get(key);
+  if(!cached&&opened?.key!==key)preview(source.id);
   if(cached)keepPictureEncoded(scope,source.id);
-  const preloaded=priming.get(primeKey(scope,source.id));
-  const grid=cached??preloaded??readPartGrid(scope,source.id,o.current);
+  const grid=preloaded??cached??readPartGrid(scope,source.id,o.current);
   // Prepare guides while inference runs, unless the open picture already
   // has a split in flight. Rebuild on any mismatch with the rendered pixels.
   const guides=()=>({small:guideFromSource(flat,512),detail:{rgba:guideFromSource(flat,1024),size:1024}});
@@ -476,6 +504,7 @@ async function scanRegions(o:ScanOptions,signal:AbortSignal):Promise<{regions:Ob
   if(!cached&&early)preloadSplit(early.small,512,early.detail);
   picture??=pictureOf(flat);
   let map=await grid;
+  if(!map?.count&&cached)map=cached;
   const alreadySaved=(preloaded||cached)&&map?.count?source.id:undefined;
   if(!o.current())return;
   if(!map?.count&&preloaded&&!cached){

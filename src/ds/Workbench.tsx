@@ -613,7 +613,31 @@ export function WorkbenchMarquee({x,y,w,h}:{x:number;y:number;w:number;h:number}
 /** Material drop (rule 81): one part of a picture lit in the accent, from its mask picture (white on black), with its
  *  name in a chip at the pointer. `pending` pulses a part waiting for its drop; without a mask the whole picture
  *  pulses (it is being read). Sits inside a picture's frame and never takes the pointer. */
-export function WorkbenchMaskOverlay({mask,preview,label,at,pending,fill=true,actions,dim,photo,stage,viewport}:{preview?:import("../image/drop-preview").DropPreview;mask?:string;label?:string;/** Where the chip sits, 0..1 of the frame. */at?:{x:number;y:number};
+type MaskPainter=(canvas:HTMLCanvasElement)=>void;
+function PaintedMask({paint,preview}:{paint:MaskPainter;preview?:import("../image/drop-preview").DropPreview}){
+  const ref=useRef<HTMLCanvasElement>(null);
+  const color=preview?.color,texture=preview?.texture;
+  useLayoutEffect(()=>{
+    const canvas=ref.current!;
+    paint(canvas);
+    const ctx=canvas.getContext("2d")!;
+    const {width:w,height:h}=canvas;
+    ctx.globalCompositeOperation="source-in";
+    ctx.fillStyle=color||getComputedStyle(canvas).getPropertyValue("--accent").trim();
+    ctx.fillRect(0,0,w,h);
+    if(!texture)return;
+    const image=new Image();
+    image.onload=()=>{
+      const scale=Math.max(w/image.naturalWidth,h/image.naturalHeight);
+      const tw=image.naturalWidth*scale,th=image.naturalHeight*scale;
+      ctx.drawImage(image,(w-tw)/2,(h-th)/2,tw,th);
+    };
+    image.src=texture;
+    return ()=>{image.onload=null;};
+  },[paint,color,texture]);
+  return <canvas ref={ref} aria-hidden className={cx("ds-wb-maskhi__fill","ds-wb-maskhi__paint",!!preview&&"ds-wb-maskhi__sample",!!texture&&"ds-wb-maskhi__sample--texture")}/>;
+}
+export function WorkbenchMaskOverlay({mask,preview,label,at,pending,fill=true,actions,dim,photo,stage,viewport}:{preview?:import("../image/drop-preview").DropPreview;mask?:string|MaskPainter;label?:string;/** Where the chip sits, 0..1 of the frame. */at?:{x:number;y:number};
   /** Working on the part: a dot glitter wrapped around the part (WrapDots) and a light rise over it, bottom to top. */pending?:boolean;
   /** The picture under the part: its shading bends the wrapped glitter over rims and creases. */photo?:string;/** False: only the chip (nothing to light here). */fill?:boolean;
   /** The rest of the picture darkens (a part waiting for Apply; a drop's placeholder, so it never reads as a copy of the picture). */dim?:boolean;
@@ -623,15 +647,16 @@ export function WorkbenchMaskOverlay({mask,preview,label,at,pending,fill=true,ac
   const proxy=mask&&!pending?preview:undefined;
   const className=`ds-wb-maskhi${mask?"":" ds-wb-maskhi--whole"}${pending?" ds-wb-maskhi--pending":""}${proxy?" ds-wb-maskhi--preview":""}`;
   const overlayStyle={
-    ...(mask?{["--ds-mask" as string]:`url("${mask}")`}:{}),
+    ...(typeof mask==="string"?{["--ds-mask" as string]:`url("${mask}")`}:{}),
     ...(viewport?{left:viewport.x,top:viewport.y,width:viewport.w,height:viewport.h,right:"auto",bottom:"auto",zIndex:4}:{}),
   };
   /* With actions the label names the button group instead of a second chip beside it (they overlapped). */
   return <div className={className} aria-hidden={actions||stage?undefined:true} style={Object.keys(overlayStyle).length?overlayStyle:undefined}>
     {dim&&mask&&!proxy&&<div className="ds-wb-maskhi__dim" aria-hidden/>}
-    {proxy&&<div aria-hidden className={cx("ds-wb-maskhi__fill","ds-wb-maskhi__sample",proxy.texture&&"ds-wb-maskhi__sample--texture")} style={proxy.texture?
+    {typeof mask==="function"&&fill&&<PaintedMask paint={mask} preview={proxy}/>}
+    {typeof mask!=="function"&&proxy&&<div aria-hidden className={cx("ds-wb-maskhi__fill","ds-wb-maskhi__sample",proxy.texture&&"ds-wb-maskhi__sample--texture")} style={proxy.texture?
       {backgroundImage:`url("${proxy.texture}")`}:{backgroundColor:proxy.color}}/>}
-    {fill&&!proxy&&<div className="ds-wb-maskhi__fill" aria-hidden>{pending&&<>{mask?<WrapDots mask={mask} photo={photo}/>:<span className="ds-wb-maskhi__glitter"/>}<span className="ds-wb-maskhi__rise"/></>}</div>}
+    {typeof mask!=="function"&&fill&&!proxy&&<div className="ds-wb-maskhi__fill" aria-hidden>{pending&&<>{mask?<WrapDots mask={mask} photo={photo}/>:<span className="ds-wb-maskhi__glitter"/>}<span className="ds-wb-maskhi__rise"/></>}</div>}
     {label&&!actions&&<span className="ds-wb-maskhi__label" style={{left:`${(at?.x??0.5)*100}%`,top:`${(at?.y??0.5)*100}%`}}>{label}</span>}
     {actions&&<div className="ds-wb-maskhi__actions" data-placement={at?(at.y>.45?"top":"bottom"):undefined} role="group" aria-label={label} onPointerDown={event=>event.stopPropagation()} onDoubleClick={event=>event.stopPropagation()}>{actions}</div>}
     {stage&&<div className="ds-wb-maskhi__stage" role="status" title={stage.text} onPointerDown={event=>event.stopPropagation()} onDoubleClick={event=>event.stopPropagation()}>

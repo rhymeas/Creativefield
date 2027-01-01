@@ -34,7 +34,8 @@ export function photoWord(map:PartMap,u:number,v:number):number{
  * Retain the original alpha and label images for all hits and rendered masks. */
 export function photoMap(source:PhotoParts):PartMap{
   const counts=Array<number>(source.count+2).fill(0);
-  for(const label of source.labels)counts[label]++;
+  const labels=source.labels;
+  for(let i=0;i<labels.length;i++)counts[labels[i]]++;
   counts[1]=source.labels.length-counts[0];
   const channels=Array.from({length:source.count},(_,i)=>i+2).sort((a,b)=>counts[a]-counts[b]);
   channels.push(1);

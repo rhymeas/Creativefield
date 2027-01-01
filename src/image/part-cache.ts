@@ -1,5 +1,7 @@
 /** Two-tier PartMap cache (in-memory LRU + persistent IndexedDB) + part stack lookup for Canvas <-> FotoField handoff. */
 import type { PartMap } from "./part-map";
+import {clearContours} from "./part-photo-store";
+import {partMemory} from "./part-memory";
 
 const MEM_CAP = 16;
 const IDB_CAP = 32;
@@ -19,11 +21,14 @@ type StoredPartMap = {
 };
 
 function touchMemory(key: string, map: PartMap): void {
-  if (memory.has(key)) memory.delete(key);
+  const prior=memory.get(key);
+  if (prior) {partMemory.forget(prior);memory.delete(key);}
   memory.set(key, map);
+  partMemory.keep(map,map,()=>memory.delete(key));
   while (memory.size > MEM_CAP) {
     const oldest = memory.keys().next().value;
     if (oldest === undefined) break;
+    partMemory.forget(memory.get(oldest)!);
     memory.delete(oldest);
   }
 }
@@ -118,7 +123,9 @@ export async function savePartMap(key: string, map: PartMap): Promise<void> {
 }
 
 export async function clearPartMapCache(): Promise<void> {
+  for(const map of memory.values())partMemory.forget(map);
   memory.clear();
+  await clearContours();
   const db = await openDb();
   if (!db) return;
   try {

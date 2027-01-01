@@ -1,5 +1,6 @@
 import type {PartMap} from "../part-map";
 import {nativePhotoMask} from "../part-photo-map";
+import {conservingMasks} from "../part-memory";
 import {mapIdentity,workExactMask,workSplitMap} from "../part-work";
 
 // Each extra worker owns pixels, the packed map and scratch space. Avoid
@@ -57,7 +58,7 @@ export function refineParts(map:PartMap,width:number,height:number,pixels?:Uint8
   let jobs=new Map<number,Promise<Answer>>();
   const pending=Array.from({length:map.count},(_,k)=>k);
   const free=Array.from({length:lanes},(_,k)=>k);
-  const budget=80*1024*1024;
+  const budget=(conservingMasks()?24:80)*1024*1024;
   let stopped=false,limit=lanes,compact=false;
   let next:number|undefined;
   let resume:(()=>void)|undefined;

@@ -6,6 +6,7 @@ import {bakeBestWords,bakePartMap} from "./part-bake";
 import {firstRealLevel} from "./part-level";
 import {partMaskSvg} from "./part-mask-draw";
 import {photoParts} from "./part-photo";
+import {storedContour,storedExact} from "./part-photo-store";
 import {photoMap} from "./part-photo-map";
 import {prepareSplit,splitByValue} from "./part-split";
 import {partMaskAt} from "./part-smooth";
@@ -71,7 +72,7 @@ function touchGuide(key:string|undefined){
   return guide;
 }
 const scope=self as unknown as {onmessage:((event:MessageEvent<PartWorkAsk>)=>void)|null;postMessage:(message:PartWorkAnswer)=>void};
-scope.onmessage=event=>{
+scope.onmessage=async event=>{
   const ask=event.data;
   if(ask.kind==="photo"){
     const {image,id}=ask;
@@ -79,7 +80,8 @@ scope.onmessage=event=>{
       const {width,height}=image;
       const ctx=new OffscreenCanvas(width,height).getContext("2d",{willReadFrequently:true})!;
       ctx.drawImage(image,0,0);
-      const source=photoParts(ctx.getImageData(0,0,width,height).data,width,height);
+      const pixels=ctx.getImageData(0,0,width,height).data;
+      const source=await storedContour(pixels,width,height,()=>photoParts(pixels,width,height));
       if(!source){scope.postMessage({id});return;}
       const map=photoMap(source);
       (scope.postMessage as (message:PartWorkAnswer,transfer:Transferable[])=>void)(
@@ -199,7 +201,9 @@ scope.onmessage=event=>{
       const {id,width,height,part}=ask;
       if(ask.pixels)source={key:ask.source,pixels:ask.pixels};
       if(ask.hasPicture&&source?.key!==ask.source){scope.postMessage({id,missing:true});return;}
-      const {rgba,area}=partMaskAt(target,part,width,height,ask.hasPicture?source?.pixels:undefined,border);
+      // Another request may replace the worker's source during an IDB read.
+      const pixels=ask.hasPicture?source?.pixels:undefined;
+      const {rgba,area}=await storedExact(target,part,width,height,pixels,()=>partMaskAt(target,part,width,height,pixels,border));
       (scope.postMessage as (message:PartWorkAnswer,transfer:Transferable[])=>void)({id,bytes:rgba,area},[rgba.buffer]);
       return;
     }

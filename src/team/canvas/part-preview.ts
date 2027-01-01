@@ -1,4 +1,7 @@
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
+import {nativePreview,paintPhotoMask} from "../../image/part-photo-preview";
+import {pendingPhoto} from "../../image/part-photo-read";
+import {assetUrl} from "../api";
 import {initialPartPreview,previewHit,type InitialPreview} from "../../image/initial-part-preview";
 import type {PartScope} from "../../image/part-read";
 import {applyPhotoAlpha} from "../../image/part-photo-map";
@@ -74,6 +77,15 @@ export function usePartPreview(key:string|undefined,map:PartMap|undefined,part:n
   return precise??(map&&part!==undefined?draft(map,part):undefined);
 }
 
+/** Native photos already have exact coverage for every part. Only a
+ * confirmed proposal needs a URL for the persistent overlay and effects. */
+export function useHoverPreview(key:string|undefined,map:PartMap|undefined,part:number|undefined){
+  const draw=useMemo(()=>map&&part!==undefined&&nativePreview(map)
+    ?(canvas:HTMLCanvasElement)=>paintPhotoMask(canvas,map,part):undefined,[map,part]);
+  const url=usePartPreview(key,draw?undefined:map,part);
+  return draw??url;
+}
+
 /** A cold hover can paint, but cannot create a drop proposal. Only draft()
  * receives these maps. Never register a part with partMaskReady here. */
 export function useInitialPreview(scope:PartScope,assetId:string|undefined,spot:{u:number;v:number}|null){
@@ -86,8 +98,12 @@ export function useInitialPreview(scope:PartScope,assetId:string|undefined,spot:
     setShown(undefined);
     if(!assetId||!workerId||!start.current)return;
     const controller=new AbortController();
-    void initialPartPreview({workspaceId,projectId,workerId},assetId,start.current,
-      ()=>!controller.signal.aborted,preview=>setShown({key,preview}),controller.signal,()=>start.current);
+    void (async()=>{
+      const photo=pendingPhoto(assetUrl(workspaceId,assetId));
+      if(photo&&await photo)return;
+      if(!controller.signal.aborted&&start.current)await initialPartPreview({workspaceId,projectId,workerId},assetId,start.current,
+        ()=>!controller.signal.aborted,preview=>setShown({key,preview}),controller.signal,()=>start.current);
+    })();
     return ()=>controller.abort();
   },[workspaceId,projectId,workerId,assetId,key]);
   const hit=spot&&assetId&&shown?.key===key&&previewHit(shown.preview,spot);

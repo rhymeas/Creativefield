@@ -18,7 +18,7 @@ import {bakedPartIndexAt,resolvedAt,wordAt} from "../../image/part-bake";
 import {PartReads,PART_READ_LIMIT} from "./part-reads";
 import {loadPartMap,savePartMap} from "../../image/part-cache";
 import {openCanvasParts} from "../../image/editor/part-select";
-import {startMaskWorkers} from "../../image/part-work";
+
 import {forgetRun,isMedia,itemById,placeResults,sideBySideSpot,updateItem,type Board,type DropRecord,type MediaItem} from "./board";
 import {uploadAsset} from "./boards-api";
 import {maskPreparation,usesExactMask,applySwatchToPart,askAgainLater,POINT_RETRY_MS,bakeParts,bakedPartsOf,dropRoute,partMaskReady,partsAt,prepareDrop,readParts,readPoint,readPointFast,restingAt,sendDrop,warmParts,type DropContext,type PartMap,type PointerSpot,type PreparedDrop} from "./material-drop";
@@ -28,7 +28,8 @@ import {dropLevels,type Level} from "./drop-levels";
 import {awaitRun} from "../run-poll";
 import {dropStageText,stageOfRun,type DropStage} from "./drop-stage";
 
-import {useInitialPreview,usePartPreview} from "./part-preview";
+import {useInitialPreview,usePartPreview,useHoverPreview} from "./part-preview";
+import {predictPhoto} from "../../image/part-photo-read";
 import {dragPreview,type DropPreview} from "../../image/drop-preview";
 type Hover={target:string;u:number;v:number;level:number;/** The person stepped through the levels (wheel, Tab); until then the first real part is lit (part-level.ts). */stepped?:boolean};
 
@@ -318,7 +319,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
   // A release uses the last committed choice, even if an edge read finishes in the same event.
   const current=active(hover);
   const picked=hover&&current?.list.length?{...current,level:levelOf(hover,current),hover}:undefined;
-  const hoverMask=usePartPreview(picked?.key,picked?.map,picked?.list[picked.level]);
+  const hoverMask=useHoverPreview(picked?.key,picked?.map,picked?.list[picked.level]);
   const hoveredAsset=targetOf(hover?.target)?.assetId;
   const initialMask=useInitialPreview({workspaceId,projectId,workerId:partWorker??""},
     hoveredAsset&&!picked&&reading.current.peek(hoveredAsset)?.state!=="ready"?hoveredAsset:undefined,hover);
@@ -328,12 +329,22 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
   // Re-entering a picture after a pause is an opportunity to restore the
   // sessions before a double click. Never poll or read assets on board load.
   const lastVisit=useRef(0);
-  function approach(){
+  const prediction=useRef<()=>void>();
+  const leavePicture=()=>{prediction.current?.();prediction.current=undefined;};
+  useEffect(()=>leavePicture,[workspaceId,projectId]);
+  function approach(assetId:string,preloadEditor:()=>void){
+    leavePicture();
+    if(canParts&&!hidden()&&!document.hidden)prediction.current=predictPhoto(assetUrl(workspaceId,assetId),()=>{
+      if(!hidden())preloadEditor();
+    },()=>{
+      if(partWorker&&!hidden()&&!foregroundRead.current&&!coldProbing.current.size&&!lined.current.size)
+        openCanvasParts({workspaceId,projectId,workerId:partWorker},assetId,true);
+    });
     const now=Date.now(),paused=now-lastVisit.current>90_000;
     lastVisit.current=now;
     if(paused&&!hidden()&&!document.hidden){
       warm();
-      if(canProbe)startMaskWorkers();
+
     }
   }
   /** Selecting an image or reaching the shelf primes the nearest target.
@@ -749,5 +760,5 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
       :<WorkbenchMaskOverlay key="analyzing" pending stage={{text:"Analyzing image"}}/>;
     return <>{waiting}{lit}</>;
   }
-  return {can,canParts,canColor,hovering:!!hover,isHovering:()=>!!hoverRef.current,waiting:pending.filter(p=>p.ghost),stop,warm,prime,opening,approach,anticipate,prefetch,over,release,releaseColor,cancel:()=>{clearHoverRaf();hoverRef.current=null;hoverSnap.current=null;setHover(null);stopPoint();},overlayFor,dropOf};
+  return {can,canParts,canColor,hovering:!!hover,isHovering:()=>!!hoverRef.current,waiting:pending.filter(p=>p.ghost),stop,warm,prime,opening,approach,leavePicture,anticipate,prefetch,over,release,releaseColor,cancel:()=>{clearHoverRaf();hoverRef.current=null;hoverSnap.current=null;setHover(null);stopPoint();},overlayFor,dropOf};
 }

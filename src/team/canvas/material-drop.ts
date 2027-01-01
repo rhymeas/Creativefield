@@ -23,6 +23,7 @@ import type {BakedPartMap} from "../../image/part-bake";
 import {preloadSplit,workSplitMap} from "../../image/part-work";
 import {readPointMap} from "../../image/part-read";
 import {readPhoto} from "../../image/part-photo-read";
+import {nativePreview} from "../../image/part-photo-preview";
 import {maskBounds} from "../../image/seamless-composite";
 import {directGrid,keepPictureEncoded,warmSelector} from "../../image/editor/part-select";
 import {waitForCanvasIdle} from "../../ds";
@@ -279,6 +280,7 @@ export function bakeParts(workspaceId:string,assetId:string,map:PartMap):Promise
       // ambiguous levels to rank. Warm the shared URL cache before hovering.
       const baked:BakedPartMap={bestByWord:new Map(),masks:new Array(map.count)};
       entry.value=baked;
+      if(nativePreview(map))return baked;
       for(let k=map.count-1;k>=0;k--){
         if(bakedMaps.get(assetId)!==entry)break;
         await partMaskReady(assetId,map,k);

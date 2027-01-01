@@ -55,7 +55,7 @@ import {dockAt,dockTarget} from "./drag-dock";
 import {subjectForMesh} from "./subject";import {awaitRun} from "../run-poll";
 import {CanvasBlockCard,blockIcons,extraIcons} from "./CanvasBlockCard";
 import {readPalette} from "./palette";
-import {useMaterialDrop} from "./useMaterialDrop";
+import {ImageEditor} from "../lazy-screens";import {useMaterialDrop} from "./useMaterialDrop";
 import {useBoard} from "./useBoard";
 import {usePixelSize} from "./usePixelSize";
 import {useRunModel} from "./useRunModel";
@@ -882,7 +882,7 @@ export function CanvasBoard({workspace,project,call,canEdit,offline=false,boardI
         /* Seen from far: a block or 3D card under ~128 px on screen is its icon and title only; picked or edited items stay whole. */
         const far=seenFar(item,effectiveView.zoom)&&!isSel&&editing!==item.id&&renaming!==item.id;
         const common={key:item.id,arriving:arriving.has(item.id),onResizeStart:resize,x:item.x,y:item.y,w:item.w,h:item.h,selected:isSel,hovered:hover===item.id&&isBlock(item),accepting:dock===item.id,onPointerDown:(e:ReactPointerEvent<HTMLDivElement>)=>pressItem(e,item),
-          onPointerEnter:()=>{if(isCanvasMoving())return;setPointerOn(item.id);if(canEdit&&!drag&&item.kind==="image")drop.approach();if(canEdit&&!drag&&item.kind==="swatch")drop.anticipate(picturesInView(centre())[0]);},onPointerLeave:()=>{if(!isCanvasMoving())setPointerOn(on=>on===item.id?null:on);}};
+          onPointerEnter:()=>{if(isCanvasMoving())return;setPointerOn(item.id);if(canEdit&&!drag&&item.kind==="image")drop.approach(item.assetId,()=>void ImageEditor.preload().catch(()=>undefined));if(canEdit&&!drag&&item.kind==="swatch")drop.anticipate(picturesInView(centre())[0]);},onPointerLeave:()=>{drop.leavePicture();if(!isCanvasMoving())setPointerOn(on=>on===item.id?null:on);}};
         if(isBlock(item)){
           const wired=inputsOf(b,item.id),inputs=styleInputs(item,pictureInputs(item,wired),styles),task=blockTask(item,inputs),models=!far&&task&&task!=="palette"?blockChoices(task,ready,inputs,item.block):[],model=modelFor(item,inputs);
           /* Only the request locks the arrow: pressing again while takes render adds another take; the takes hold their places. */

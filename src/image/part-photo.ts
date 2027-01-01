@@ -20,19 +20,24 @@ type Track = {rows: Span[]; mean: number; tip: Span};
 /** Infer a chroma axis from the photograph. Similar luminance alone is a poor
  *  cue on a polished surface, which can have both deep shadows and white glare. */
 function colourModel(rgba: Uint8ClampedArray, width: number, height: number) {
-  const rim: Sample[] = [], inner: Sample[] = [];
+  const rim: Sample[] = [];
   let meanU = 0, meanV = 0;
   const step = Math.min(6, Math.max(1, Math.floor(Math.min(width, height) / 100)));
+  const capacity=Math.ceil(width/step)*Math.ceil(height/step);
+  const us=new Int16Array(capacity),vs=new Int16Array(capacity);
+  let inside=0;
   for (let y = 0; y < height; y += step) {
     for (let x = 0; x < width; x += step) {
       const i = 4 * (y * width + x);
       const r = rgba[i], g = rgba[i+1], b = rgba[i+2];
-      const sample: Sample = [r-g, b-g, (r+2*g+b)/4];
       if (x < width*.04 || x > width*.96 || y < height*.04 || y > height*.96) {
-        rim.push(sample);
-        meanU += sample[0];
-        meanV += sample[1];
-      } else inner.push(sample);
+        rim.push([r-g,b-g,(r+2*g+b)/4]);
+        meanU += r-g;
+        meanV += b-g;
+      } else {
+        us[inside]=r-g;
+        vs[inside++]=b-g;
+      }
     }
   }
   meanU /= rim.length;
@@ -47,14 +52,15 @@ function colourModel(rgba: Uint8ClampedArray, width: number, height: number) {
     Float64Array.from(rim, ([u,v]) => Math.max(Math.abs(u), Math.abs(v), Math.abs(u-v))).sort()[high] <= 14;
   // The most distinct eight percent should agree on a direction away from
   // the surround. Conflicting colours cancel and leave the normal SAM path.
-  const distances = inner.map(([u,v]) => (u-meanU)**2 + (v-meanV)**2);
-  const sorted = Float64Array.from(distances).sort();
+  const distances = new Float64Array(inside);
+  for(let i=0;i<inside;i++)distances[i]=(us[i]-meanU)**2+(vs[i]-meanV)**2;
+  const sorted = distances.slice().sort();
   const cut = sorted[Math.floor(sorted.length*.92)];
   let du = 0, dv = 0, samples = 0;
-  for (let i = 0; i < inner.length; i++) {
+  for (let i = 0; i < inside; i++) {
     if (distances[i] < cut) continue;
-    du += inner[i][0] - meanU;
-    dv += inner[i][1] - meanV;
+    du += us[i] - meanU;
+    dv += vs[i] - meanV;
     samples++;
   }
   const norm = Math.hypot(du,dv);
@@ -102,28 +108,41 @@ function silhouette(rgba: Uint8ClampedArray, width: number, height: number) {
   let left = width, top = height, right = 0, bottom = 0, kept = 0;
   for (let y = 0; y < height; y++) {
     const offset = y*width;
-    for (let x = 0; x < width; x++) {
-      if (!labels[offset+x]) continue;
+    const row=labels.subarray(offset,offset+width);
+    const first=row.indexOf(1);
+    if(first<0)continue;
+    const last=row.lastIndexOf(1);
+    left=Math.min(left,first);
+    right=Math.max(right,last);
+    top=Math.min(top,y);
+    bottom=y;
+    for (let x = first; x <= last; x++) {
+      if (!row[x]) continue;
       kept++;
-      left = Math.min(left,x);
-      right = Math.max(right,x);
-      top = Math.min(top,y);
-      bottom = Math.max(bottom,y);
     }
   }
   if (kept < area*.94 || kept < (right-left+1)*(bottom-top+1)*(dark ? .08 : .2)) return;
   if (left < .04*width || top < .04*height || right > .96*width || bottom > .96*height) return;
-  return {labels, backdrop:dark || model.neutral};
+  // Coverage examines neighbours at most two pixels away. Outside that
+  // halo all labels are zero, so every pixel would take the uniform exit.
+  const bounds={x0:Math.max(0,left-2),x1:Math.min(width,right+3),
+    y0:Math.max(0,top-2),y1:Math.min(height,bottom+3)};
+  return {labels, backdrop:dark || model.neutral,bounds};
 }
+
+type Bounds={x0:number;x1:number;y0:number;y1:number};
 
 /** Estimate fractional coverage in a two-pixel boundary strip. Sample the
  *  two sides along the local normal and project onto their RGB colour line.
  *  Weak or inconsistent samples keep the binary classification. */
-function coverage(labels: Uint8Array, rgba: Uint8ClampedArray, w: number, h: number, backdrop: boolean) {
+function coverage(labels: Uint8Array, rgba: Uint8ClampedArray, w: number, h: number, backdrop: boolean, bounds:Bounds) {
   const alpha = new Uint8ClampedArray(labels.length);
-  for (let p = 0; p < labels.length; p++) alpha[p] = 255*labels[p];
-  for (let y = 6; y < h-6; y++) {
-    for (let x = 6; x < w-6; x++) {
+  const {x0,x1,y0,y1}=bounds;
+  for(let y=y0;y<y1;y++){
+    for(let p=y*w+x0;p<y*w+x1;p++)alpha[p]=255*labels[p];
+  }
+  for (let y = Math.max(6,y0); y < Math.min(h-6,y1); y++) {
+    for (let x = Math.max(6,x0); x < Math.min(w-6,x1); x++) {
       const p = y*w+x, own = labels[p];
       if (own === labels[p-2] && own === labels[p+2] &&
           own === labels[p-2*w] && own === labels[p+2*w] &&
@@ -157,17 +176,19 @@ function coverage(labels: Uint8Array, rgba: Uint8ClampedArray, w: number, h: num
   // A bright bevel just inside a dark outline can project onto the
   // background side of the colour line. Preserve the measured run through
   // that dip, without bridging a single pixel of actual background.
-  if (backdrop) {
-    for (let p = 1; p < labels.length-1; p++) {
-      if (labels[p] && alpha[p] < 128 && alpha[p-1] >= 128 && alpha[p+1] >= 128)
+  for(let y=y0;y<y1;y++){
+    for(let p=y*w+x0;p<y*w+x1;p++){
+      if (backdrop && labels[p] && alpha[p] < 128 && alpha[p-1] >= 128 && alpha[p+1] >= 128)
         alpha[p] = Math.min(alpha[p-1],alpha[p+1]);
+      labels[p]=alpha[p]>=128?1:0;
     }
   }
-  for (let p = 0; p < labels.length; p++) labels[p] = alpha[p] >= 128 ? 1 : 0;
   filterComponents(labels, w, h, 0, 8);
   filterComponents(labels, w, h, 1, .002);
-  for (let p = 0; p < labels.length; p++) {
-    if ((alpha[p] >= 128) !== Boolean(labels[p])) alpha[p] = labels[p]*255;
+  for(let y=y0;y<y1;y++){
+    for(let p=y*w+x0;p<y*w+x1;p++){
+      if ((alpha[p] >= 128) !== Boolean(labels[p])) alpha[p] = labels[p]*255;
+    }
   }
   return alpha;
 }
@@ -230,12 +251,13 @@ function finish(track: Track, labels: Uint8Array, w: number, h: number, allowBen
 
 /** Follow free ends upward until they join the body. A crowded row is not
  *  the isolated subject this fast path needs. Bound work even on stripes. */
-function branches(labels: Uint8Array, w: number, h: number, allowBend: boolean) {
+function branches(labels: Uint8Array, w: number, h: number, allowBend: boolean, bounds:Bounds) {
   let active: Track[] = [];
   const finished: Span[][] = [];
-  for (let y = h-1; y >= 0; y--) {
+  // Include one empty row to finish the last active tracks.
+  for (let y = bounds.y1-1; y >= Math.max(0,bounds.y0-1); y--) {
     const next: Track[] = [];
-    for (let x = 0; x < w;) {
+    for (let x = bounds.x0; x < bounds.x1;) {
       if (!labels[y*w+x]) { x++; continue; }
       const start = x;
       while (x < w && labels[y*w+x]) x++;
@@ -271,9 +293,9 @@ export function photoParts(rgba: Uint8ClampedArray, width: number, height: numbe
       width*height > 4_194_304 || rgba.length !== width*height*4) return;
   const measured = silhouette(rgba, width, height);
   if (!measured) return;
-  const {labels, backdrop} = measured;
-  const alpha = coverage(labels, rgba, width, height, backdrop);
-  const limbs = branches(labels, width, height, backdrop);
+  const {labels, backdrop,bounds} = measured;
+  const alpha = coverage(labels, rgba, width, height, backdrop,bounds);
+  const limbs = branches(labels, width, height, backdrop,bounds);
   if (!limbs) return;
   // Measure openings after coverage corrects edge labels, so a point can never hit both sides.
   const ids=new Map<number,number>();

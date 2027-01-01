@@ -7,14 +7,14 @@ const registry = new Map<string, Bitmap>();
 export const getBitmap = (key: string) => registry.get(key);
 export const setBitmap = (key: string, bitmap: Bitmap) => void registry.set(key, bitmap);
 
-export function loadBitmap(src: string): Promise<{ bitmap: Bitmap; w: number; h: number }> {
+export function loadBitmap(src: string, register=true): Promise<{ bitmap: Bitmap; w: number; h: number }> {
   const existing = registry.get(src);
   if (existing) return Promise.resolve({ bitmap: existing, w: sizeOf(existing).w, h: sizeOf(existing).h });
   return new Promise((resolve, reject) => {
     const image = new Image();
     image.crossOrigin = "anonymous";
     image.onload = () => {
-      registry.set(src, image);
+      if(register)registry.set(src, image);
       resolve({ bitmap: image, w: image.naturalWidth, h: image.naturalHeight });
     };
     image.onerror = () => reject(new Error("The image could not be loaded."));

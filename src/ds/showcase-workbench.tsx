@@ -11,6 +11,12 @@ const PART_MASK="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' wi
    swatches, a note, the tool bar and the + handle menu. In its own file so Showcase.tsx does not grow. */
 type SectionFrame=(props:{title:string;children:ReactNode})=>ReactNode;
 const STILL="/examples/landing/jump.webp";
+function paintPart(canvas:HTMLCanvasElement){
+  canvas.width=320;canvas.height=220;
+  const ctx=canvas.getContext("2d")!;
+  ctx.beginPath();ctx.roundRect(96,40,112,150,14);ctx.fill();
+  ctx.beginPath();ctx.arc(212,112,34,0,Math.PI*2);ctx.lineWidth=14;ctx.stroke();
+}
 
 export function WorkbenchDemos({Section}:{Section:SectionFrame}){
   return <Section title="Workbench canvas (rule 81): WorkbenchStage, WorkbenchBar, WorkbenchFrame, WorkbenchFar, WorkbenchBlock, WorkbenchWires, WorkbenchMenu, WorkbenchNote, WorkbenchText, WorkbenchSketch, WorkbenchSketchPad, WorkbenchNoteColors, WorkbenchMaskOverlay, WorkbenchTip, WorkbenchAspectGrid, WorkbenchSwatch, WorkbenchFloat, WorkbenchEdgeHints, QrCode (Upload from phone), MaterialTray (the material library), TrayShelf (folded trays and the person's own boxes)"><div className="ds-wb-demo"><Demo/></div></Section>;
@@ -55,7 +61,7 @@ function Demo(){
         prompt={<PromptField compact label="Modify" placeholder="Describe your changes" value="Render in brushed aluminium" onChange={()=>undefined}/>}
         send={{label:"Generate",onSend:()=>undefined,missing:"Fibo 2.0 cannot run because ComfyUI is not answering. Start it, then try again",missingTone:"error"}}/>
     </WorkbenchFrame>
-    <WorkbenchFrame x={820} y={0} w={320} h={220} name="Result" label="Result" selected={selected==="r1"} onPointerDown={()=>setSelected("r1")}><WorkbenchMedia kind="image" src={STILL} label="Result"/><WorkbenchMaskOverlay mask={PART_MASK} preview={{texture:"/examples/journal/canvas-mode/thumb.webp"}} at={{x:.5,y:.45}} label="Preview · Drop on this part"/></WorkbenchFrame>
+    <WorkbenchFrame x={820} y={0} w={320} h={220} name="Result" label="Result" selected={selected==="r1"} onPointerDown={()=>setSelected("r1")}><WorkbenchMedia kind="image" src={STILL} label="Result"/><WorkbenchMaskOverlay mask={paintPart} preview={{texture:"/examples/journal/canvas-mode/thumb.webp"}} at={{x:.5,y:.45}} label="Preview · Drop on this part"/></WorkbenchFrame>
     {/* A part being worked on: the dot glitter wraps around the part (crowded and flatter where it turns away), the light rises. */}
     <WorkbenchFrame x={0} y={410} w={320} h={220} name="Working on a part" label="Generating"><WorkbenchMedia kind="image" src={STILL} label="Generating"/><WorkbenchMaskOverlay mask={PART_MASK} photo={STILL} pending stage={{text:"Applying leather · ~15 s",onCancel:()=>undefined}}/></WorkbenchFrame>
     {["#d9d4c7","#3b3f44","#c46a2b"].map((color,index)=><WorkbenchFrame key={color} x={820+index*90} y={250} w={72} h={96} kind="swatch" label={color}><WorkbenchSwatch color={color}/></WorkbenchFrame>)}
