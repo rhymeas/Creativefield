@@ -12,9 +12,11 @@ import {hoverLevels,insideLarger,isWholeLevel} from "./useMaterialDrop";
 
 export const NO_PART_THERE="No part of the picture was found there. Drop the material on the part itself.";
 
-/** The part a drop at (u, v) lands on: `known` (a map already read for this point) when it covers the point, else the
- *  point read, else the picture's part map. Undefined when the picture has no part there. */
-export async function dropPartAt(context:DropContext,assetId:string,u:number,v:number,known?:PartMap,whole=false):Promise<{map:PartMap;part:number;whole:boolean}|undefined>{
+/** The part a drop at (u, v) lands on: the part `shown` lit under the pointer, else `known` (a map already read for this
+ *  point) when it covers the point, else the point read, else the picture's part map. A lit part gets the same level
+ *  choice as an unlit one. Undefined when the picture has no part there. */
+export async function dropPartAt(context:DropContext,assetId:string,u:number,v:number,known?:PartMap,whole=false,shown?:{map:PartMap;part:number}):Promise<{map:PartMap;part:number;whole:boolean}|undefined>{
+  if(shown&&whole)return {map:shown.map,part:shown.part,whole:true};
   // Quick Select already showed the largest object in the grid. Do not
   // replace it with a newly requested seat or leg when the swatch lands.
   if(whole){
@@ -22,10 +24,14 @@ export async function dropPartAt(context:DropContext,assetId:string,u:number,v:n
     const part=grid&&partsAt(grid,u,v,0).at(-1);
     if(grid&&part!==undefined)return {map:grid,part,whole:true};
   }
-  const map=known&&partsAt(known,u,v,0).length?known:await readPoint(context,assetId,u,v)??await readParts(context,assetId);
-  const list=hoverLevels(map?partsAt(map,u,v):[]);
+  const map=shown?.map??(known&&partsAt(known,u,v,0).length?known:await readPoint(context,assetId,u,v)??await readParts(context,assetId));
+  const all=map?partsAt(map,u,v):[];
+  /* A lit top level is the whole object itself: it stays, the levels below the top do not replace it. */
+  const list=shown&&all.at(-1)===shown.part?all:hoverLevels(all);
+  /* The lit mask's soft edge reaches past the part map: what was lit is what changes. */
+  if(shown&&!list.includes(shown.part))return {map:shown.map,part:shown.part,whole:false};
   if(!map||!list.length)return undefined;
-  let level=whole?list.length-1:await firstLevel(assetThumbUrl(context.workspaceId,assetId),map,list),part=list[level];
+  let level=shown?list.indexOf(shown.part):whole?list.length-1:await firstLevel(assetThumbUrl(context.workspaceId,assetId),map,list),part=list[level];
   /* A piece of one small thing in one colour means the thing, as on the canvas (drop-levels.ts). */
   if(!whole){
     const point=await readPoint(context,assetId,u,v).catch(()=>undefined);

@@ -620,7 +620,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     let map=now?.map??await read(target.assetId),list=now?.list??(map?partsAt(map,h.u,h.v):[]),key=now?.key??target.assetId;
     /* A pointer that came to rest before the part map arrived asked for no precise read: the drop asks itself, or a
        piece (a mug without its handle) was all it could offer. */
-    const point=sharp?undefined:await preciseLevels(target.assetId,h.u,h.v);
+    const point=sharp||!canProbe?undefined:await preciseLevels(target.assetId,h.u,h.v);
     if(!list.length&&point){map=point.map;list=point.levels.map(l=>l.part);key=point.levels[0]?.key??key;}
     const dragList=hoverLevels(list);
     const same=lit&&lit.hover.target===h.target&&lit.map===map&&lit.key===now?.key&&

@@ -31,9 +31,10 @@ export async function dropOnPicture(context:DropContext,o:{
 }):Promise<HTMLCanvasElement>{
   const source=await o.source();
   const selected=pickedRegion(o.lit,o.u,o.v,o.flat.width,o.flat.height);
-  const picked=selected?{...selected,whole:!!o.whole}:await dropPartAt(context,source,o.u,o.v,undefined,o.whole);
+  const picked=await dropPartAt(context,source,o.u,o.v,undefined,o.whole,selected);
   if(!picked)throw new Error(NO_PART_THERE);
-  o.onPart?.(picked.map,picked.part,selected?.region);
+  /* The lit region is shown again only while the drop stays on it: a wider level has its own mask. */
+  o.onPart?.(picked.map,picked.part,picked.map===selected?.map&&picked.part===selected.part?selected.region:undefined);
   const made=await dropMaterialAt(context,{assetId:source,map:picked.map,part:picked.part,whole:picked.whole,material:o.material});
   const {width,height}=o.flat,{bitmap}=await loadBitmap(assetUrl(context.workspaceId,made));
   const layer=blankCanvas(width,height),c=layer.getContext("2d",{willReadFrequently:true})!;

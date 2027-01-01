@@ -17,7 +17,7 @@ import {useInitialPreview,useHoverPreview} from "../canvas/part-preview";
 import {dragPreview} from "../../image/drop-preview";
 import {predictPhoto} from "../../image/part-photo-read";
 import {openPartGrid} from "../../image/editor/part-select";
-import {hoverLevels,insideLarger,isWholeLevel} from "../canvas/useMaterialDrop";
+import {hoverLevels} from "../canvas/useMaterialDrop";
 
 const reads=new PartReads();
 const assetOf=(event:DragEvent)=>{try{const data=JSON.parse(event.dataTransfer.getData("application/json")||"null");return data?.type==="asset"&&typeof data.value==="string"?data.value as string:undefined;}catch{return undefined;}};
@@ -87,10 +87,8 @@ export function MaterialDropTarget({assetId,children,call,workspaceId,projectId,
     const {u,v}=at(event),file=[...event.dataTransfer.files].find(f=>f.type.startsWith("image/")),given=assetOf(event),h=hover;setHover(null);
     if(!file&&!given)return;
     /* The same drop as FotoField's (canvas/drop-at.ts): the first real part under the point, its names, the edit, the paste. */
-    const index=part===undefined?-1:list.indexOf(part);
-    const picked=map&&part!==undefined&&index>=0&&partsAt(map,u,v).includes(part)
-      ?{map,part,whole:isWholeLevel(partsAt(map,u,v).length,index,insideLarger(h?.map,map.areas[part],u,v))}
-      :await dropPartAt(context,assetId,u,v,h?.point??(await read()));
+    const lit=map&&part!==undefined&&list.includes(part)&&partsAt(map,u,v).includes(part)?{map,part}:undefined;
+    const picked=await dropPartAt(context,assetId,u,v,lit?undefined:h?.point??(await read()),false,lit);
     if(!picked){onError(NO_PART_THERE);return;}
     const {map:chosen,part:selection}=picked;
     /* The part glitters while the drop is made (the canvas's placeholder). */
