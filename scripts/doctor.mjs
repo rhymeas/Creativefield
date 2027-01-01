@@ -112,7 +112,7 @@ if(modelRoot&&existsSync(modelRoot)){
 if(storageRoot&&existsSync(storageRoot))pass("Asset storage",storageRoot);
 else warn("Asset storage",storageRoot?"configured path does not exist":"STORAGE_ROOT is not configured");
 
-if(await reachable(`${comfyUrl}/system_stats`))pass("ComfyUI",comfyUrl);
+if(await reachable(`${comfyUrl}/api/system_stats`)||await reachable(`${comfyUrl}/system_stats`))pass("ComfyUI",comfyUrl);
 else warn("ComfyUI",`not reachable at ${comfyUrl}; start ComfyUI and set COMFY_URL if needed`);
 
 if(await reachable(appUrl))pass("App server",appUrl);

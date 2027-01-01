@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import {systemStats} from "./comfy-system-stats.mjs";
 
 // Opt-in end-to-end suite. Every child script uses the real ComfyField API and
 // the configured live ComfyUI worker; nothing here is a fixture.
@@ -23,7 +24,7 @@ async function waitForWorker(limitMs) {
   const deadline = Date.now() + limitMs;
   while (Date.now() < deadline) {
     try {
-      const response = await fetch(`${worker}/system_stats`, { signal: AbortSignal.timeout(5000) });
+      const response = await systemStats(worker, url => fetch(url, { signal: AbortSignal.timeout(5000) }));
       if (response.ok) return;
     } catch {
       // worker is restarting or busy

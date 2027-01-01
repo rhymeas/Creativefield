@@ -12,6 +12,7 @@ import {pace,paceBaselineLoader,type PaceBook} from "./run-pace";
 import {commitState} from "./commit-charge";
 import {commitBook,type CommitBook} from "./commit-need";
 import {onThisComputer} from "./gpu-lane";
+import {systemStats} from "../scripts/comfy-system-stats.mjs";
 
 export type Stats={gpu:string;vramTotal:number|null;vramUsed:number|null;processVram:number|null;ramTotal:number|null;ramUsed:number|null};
 const num=(v:unknown)=>typeof v==="number"&&Number.isFinite(v)&&v>=0?v:null;
@@ -34,7 +35,7 @@ export function addSample(peak:Peak|undefined,base:{workspaceId:string;workerId:
 
 type WorkerRow={id:string;workspace_id:string;origin:string;api_prefix:string};
 const statsOf=async(worker:WorkerRow,timeoutMs=1500)=>{
-  const response=await fetch(`${worker.origin}${worker.api_prefix}/system_stats`,{redirect:"error",signal:AbortSignal.timeout(timeoutMs)});
+  const response=await systemStats(`${worker.origin}${worker.api_prefix}`,url=>fetch(url,{redirect:"error",signal:AbortSignal.timeout(timeoutMs)}));
   if(!response.ok)throw new Error(`system_stats ${response.status}`);
   return readStats(await response.json());
 };

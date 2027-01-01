@@ -18,6 +18,7 @@ import type {Pool} from "pg";
 import {commitBook} from "./commit-need";
 import {restartFrozenWorker} from "./worker-restart";
 import {requestRestart, restartedSince, supervised} from "./worker-supervised";
+import {systemStats} from "../scripts/comfy-system-stats.mjs";
 
 /** The worker's words for a process that stays broken until it is restarted: the hardware video encoder no longer
  *  opens (the CUDA context behind it is gone), or CUDA reports a sticky error that ends every later kernel. */
@@ -39,7 +40,7 @@ type Deps = {restart?: (origin: string) => Promise<string>; answers?: (origin: s
   wait?: (ms: number) => Promise<unknown>; now?: () => number};
 
 const answersAt = async (origin: string) => {
-  try { return (await fetch(`${origin}/system_stats`, {signal: AbortSignal.timeout(3_000)})).ok; } catch { return false; }
+  try { return (await systemStats(origin, url => fetch(url, {signal: AbortSignal.timeout(3_000)}))).ok; } catch { return false; }
 };
 /** Another job runs or waits on the worker: a restart would end it, so this run is not worth that (an unreadable queue
  *  counts as busy). The failed job itself has already left the queue. */

@@ -3,7 +3,7 @@
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import type {Worker} from "../api";
 import {workerReadiness} from "../state";
-import {hadIt,toolGap} from "../tool-gap";
+import {hadIt,notAnswering,toolGap} from "../tool-gap";
 import {setupRunning} from "../setup-running";
 
 /** `setup`: CreativeField is being set up, so nothing else is asked of the person. `ask`: ComfyUI is off and this person may not start or check it (only an admin may). */
@@ -20,6 +20,6 @@ export function gapFix(tool:CapabilityManifestV2,workers:readonly Worker[],admin
   if(gap==="files")return {kind:"install"};
   /* Only one that is off can be started: first the one that had this tool when it last answered. */
   const rank=(worker:Worker)=>(hadIt(tool,worker)?2:0)+(worker.can_start?1:0);
-  const worker=enabled.filter(item=>workerReadiness(tool,item).state==="offline").sort((a,b)=>rank(b)-rank(a))[0];
+  const worker=enabled.filter(item=>notAnswering(tool,item)).sort((a,b)=>rank(b)-rank(a))[0];
   return {kind:!admin?"ask":worker.can_start?"start":"check",worker};
 }

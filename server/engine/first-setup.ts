@@ -40,6 +40,7 @@ import {addFilmStudio, findEditor, jobEnded} from "./setup-film-studio";
 import {FILM_STUDIO} from "../film-studio-install";
 import {noteSetupFiles} from "../install-coming";
 import {inTurn, REMOVED_WORKER} from "../install-queue";
+import {systemStats} from "../../scripts/comfy-system-stats.mjs";
 
 export type SetupTimelineStep = {
   id: string;
@@ -263,7 +264,7 @@ export const chosenStarterPacks = () => chosen;
 /** The parts that touch the computer, swappable in tests. */
 const LIVE = {
   answers: async (origin: string) => {
-    try { return (await fetch(`${origin}/system_stats`, {signal: AbortSignal.timeout(2000)})).ok; } catch { return false; }
+    try { return (await systemStats(origin, url => fetch(url, {signal: AbortSignal.timeout(2000)}))).ok; } catch { return false; }
   },
   launch: launchInstall, remember: rememberInstall, probe: probeWorker, begin: beginInstall, job: installJob,
   save: writeQueue, forget: forgetQueue, editor: findEditor, failed: noteFailedInstall,

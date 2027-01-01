@@ -21,6 +21,7 @@ import {fileURLToPath} from "node:url";
 import {JOB_HUNG_MS, initial, step} from "./supervisor-machine.mjs";
 import {HOLD_DAYS, HOLD_PRUNE_MS, outputFolder, pruneHolds} from "./hold-prune.mjs";
 import {lockFile, takeLock} from "./supervisor-lock.mjs";
+import {systemStats} from "./comfy-system-stats.mjs";
 
 const HEARTBEAT_MS = Number(process.env.SUPERVISOR_HEARTBEAT_MS ?? 30_000);
 const PROBE_MS = Number(process.env.SUPERVISOR_PROBE_MS ?? 5_000);
@@ -95,7 +96,7 @@ export function runSupervisor(options, deps = {}) {
 
   async function probe() {
     let answering = false;
-    try { answering = (await fetch(`${options.comfy}/system_stats`, {signal: AbortSignal.timeout(3_000)})).ok; } catch {}
+    try { answering = (await systemStats(options.comfy, url => fetch(url, {signal: AbortSignal.timeout(3_000)}))).ok; } catch {}
     apply({type: "probe", answering, now: now()});
     apply({type: "tick", now: now()});
   }

@@ -20,6 +20,7 @@ import {beginInstall, installPlan, LOOPBACK_HOSTS, noteFailedInstall, toolNodes}
 import {topUpOptionalFiles} from "./optional-topup";
 import {forgetPending, listPending, readPending, writePending, type PendingInstall} from "./pending-install";
 import {probeWorker} from "./workers";
+import {systemStats} from "../scripts/comfy-system-stats.mjs";
 
 /** Starts a resume may take before the download is given up (a source or disk that fails every time). */
 export const MAX_RESUME_STARTS = 3;
@@ -28,7 +29,7 @@ export const GAVE_UP = "The download did not finish after three tries, so it no 
 
 const LIVE = {
   answers: async (origin: string) => {
-    try { return (await fetch(`${origin}/system_stats`, {signal: AbortSignal.timeout(2000)})).ok; } catch { return false; }
+    try { return (await systemStats(origin, url => fetch(url, {signal: AbortSignal.timeout(2000)}))).ok; } catch { return false; }
   },
   saved: savedInstall, launch: launchInstall, probe: probeWorker, begin: beginInstall,
   /* The Film Studio installs its own way; false when its editor is there already. */

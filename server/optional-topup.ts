@@ -17,10 +17,11 @@ import {fileState} from "./model-files";
 import {inTurn} from "./install-queue";
 import {beginInstall, comfyFolders, installJob, installPlan, LOOPBACK_HOSTS, type InstallItem, type InstallJob} from "./model-install";
 import {probeWorker} from "./workers";
+import {systemStats} from "../scripts/comfy-system-stats.mjs";
 
 const LIVE = {
   answers: async (origin: string) => {
-    try { return (await fetch(`${origin}/system_stats`, {signal: AbortSignal.timeout(2000)})).ok; } catch { return false; }
+    try { return (await systemStats(origin, url => fetch(url, {signal: AbortSignal.timeout(2000)}))).ok; } catch { return false; }
   },
   probe: probeWorker, begin: beginInstall, job: installJob,
   /* A file already in the ComfyUI folder that a ComfyUI started before its pack listed that kind does not show yet

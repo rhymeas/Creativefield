@@ -1,6 +1,7 @@
 import type {ComfyLibrary, ComfyModelFolder, ComfyNodeInfo} from "../src/capabilities/types";
 import {parseWorkerHardware} from "../src/capabilities/hardware";
 import {MIN_FREE_RAM_SHARE} from "./memory-guard";
+import {systemStats} from "../scripts/comfy-system-stats.mjs";
 
 type WorkerRef = { id: string; name: string; origin: string; api_prefix: string };
 type JsonFetcher = (url: string, init?: RequestInit) => Promise<Response>;
@@ -31,7 +32,7 @@ export async function loadComfyLibrary(worker: WorkerRef, fetcher: JsonFetcher =
 
   try {
     const [stats, info] = await Promise.all([
-      json(`${base}/system_stats`, fetcher).catch(() => null),
+      json(`${base}/system_stats`, (_, init) => systemStats(base, url => fetcher(url, init))).catch(() => null),
       json(`${base}/object_info`, fetcher),
     ]);
     library.nodes = parseNodes(info);

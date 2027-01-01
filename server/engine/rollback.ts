@@ -27,6 +27,7 @@ import {engineFromFolder, hasRecord, lookUp, ownedEngine, type Look} from "../..
 import {stopGracefully} from "../worker-restart";
 import {engineArgs, enginePaths, readPointer, removeQuietly} from "./install";
 import {dropBroken, swapped, type Pointer} from "./pointer";
+import {systemStats} from "../../scripts/comfy-system-stats.mjs";
 
 export type RollbackState =
   | {state: "working"; step: "stopping" | "switching" | "starting" | "checking" | "restoring"}
@@ -187,7 +188,7 @@ export async function engineProcess(origin: string, home = homeDir(), folder = e
   return (hasRecord(home, origin) ? ownedEngine(home, origin, look) : engineFromFolder(origin, folder, look)).catch(() => undefined);
 }
 
-const answers = async (origin: string) => { try { return (await fetch(`${origin}/system_stats`, {signal: AbortSignal.timeout(2000)})).ok; } catch { return false; } };
+const answers = async (origin: string) => { try { return (await systemStats(origin, url => fetch(url, {signal: AbortSignal.timeout(2000)}))).ok; } catch { return false; } };
 
 /** Stops only a proven engine; one that answers and is not proven stays, and the switch says so. */
 export async function stopEngine(origin: string, deps: {find?: (origin: string) => Promise<number | undefined>; stop?: typeof stopGracefully; answers?: (origin: string) => Promise<boolean>} = {}) {

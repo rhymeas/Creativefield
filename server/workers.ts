@@ -9,6 +9,7 @@ import {hashToken} from "./crypto";
 import {honestModels} from "./honest-inventory";
 import type {CloudSubmitAccess} from "./cloud-readiness";
 import {listens,WorkerReviver,type ReviveWorker} from "./worker-revive";
+import {systemStats} from "../scripts/comfy-system-stats.mjs";
 
 /** A probed inventory plus what the probe learned about the key's own account. */
 export type ProbedCloudInventory = ProbedInventory & CloudSubmitAccess;
@@ -126,7 +127,7 @@ export async function probeWorker(pool:Pool,catalogue:CapabilityBundle[],worker:
        so the probe asks for the node list only. /free is never called on Cloud. */
     if(!cloud){
       try{
-        const stats=await fetch(`${worker.origin}${worker.api_prefix}/system_stats`,{signal:AbortSignal.timeout(10000),redirect:"error"});
+        const stats=await systemStats(`${worker.origin}${worker.api_prefix}`,url=>fetch(url,{signal:AbortSignal.timeout(10000),redirect:"error"}));
         if(stats.ok){const body=await stats.text();if(body.length<=128*1024)inventory.hardware=parseWorkerHardware(JSON.parse(body),MIN_FREE_RAM_SHARE);}
       }catch{/* Missing hardware telemetry does not fabricate an incompatibility. */}
       const folders=[...new Set(catalogue.flatMap(b=>b.manifest.routes.flatMap(r=>r.requirements.filter(q=>q.kind==="model"&&q.location).map(q=>q.location!))))].sort();

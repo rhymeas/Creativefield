@@ -7,6 +7,7 @@ import type {Pool} from "pg";
 import {workerRequestHeaders} from "./execution";
 import {onThisComputer} from "./gpu-lane";
 import {freeIdleWorkerForMemory} from "./memory-guard";
+import {systemStats} from "../scripts/comfy-system-stats.mjs";
 
 export type Relief = {freed: number; busy: number};
 
@@ -20,7 +21,8 @@ export async function relieveLocalWorkers(pool: Pool, free: typeof freeIdleWorke
     seen.add(key);
     const call = (path: string, init: RequestInit = {}) => {
       const headers = workerRequestHeaders(worker, init.headers);
-      return fetch(`${worker.origin}${worker.api_prefix ?? ""}${path}`, {...init, ...(headers ? {headers} : {}), redirect: "error", signal: AbortSignal.timeout(20_000)});
+      const ask = (url: string) => fetch(url, {...init, ...(headers ? {headers} : {}), redirect: "error", signal: AbortSignal.timeout(20_000)});
+      return path === "/system_stats" ? systemStats(`${worker.origin}${worker.api_prefix ?? ""}`, ask) : ask(`${worker.origin}${worker.api_prefix ?? ""}${path}`);
     };
     const result = await free(call, "local");
     if (result === "freed") relief.freed++;

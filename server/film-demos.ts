@@ -27,6 +27,7 @@ import {beginInstall, comfyFolders, installJob, installOrWait, onThisComputer, o
 import {downloadsDir} from "./paths";
 import {forgetPending, pressedAgain} from "./pending-install";
 import {insertProject} from "./resources";
+import {systemStats} from "../scripts/comfy-system-stats.mjs";
 
 export {FILM_DEMO, demoSchema, loadFilmDemos, type FilmDemo};
 
@@ -35,7 +36,7 @@ export const LOCAL_ONLY = "This example is a local test pack and cannot be opene
 
 const LIVE = {
   demos: () => loadFilmDemos(), find: findH3Worker, begin: beginInstall, job: installJob, timing: TIMING,
-  answers: (origin: string) => fetch(`${origin}/system_stats`, {signal: AbortSignal.timeout(3000)}).then(response => response.ok, () => false),
+  answers: (origin: string) => systemStats(origin, url => fetch(url, {signal: AbortSignal.timeout(3000)})).then(response => response.ok, () => false),
 };
 export type FilmDemoParts = Omit<typeof LIVE, "timing"> & {timing?: Timing};
 type Row = {id: string; origin: string};
@@ -138,7 +139,7 @@ export async function importDemo(input: Import) {
 
 /** ComfyUI's output folder, where the editor unpacks: from its command line, else the one inside ComfyUI. */
 async function outputFolder(origin: string) {
-  const stats = await fetch(`${origin}/system_stats`, {signal: AbortSignal.timeout(3000)}).then(response => response.json()).catch(() => undefined) as {system?: {argv?: string[]}} | undefined;
+  const stats = await systemStats(origin, url => fetch(url, {signal: AbortSignal.timeout(3000)})).then(response => response.json()).catch(() => undefined) as {system?: {argv?: string[]}} | undefined;
   const argv = stats?.system?.argv ?? [], value = (name: string) => { const at = argv.indexOf(name), found = at >= 0 ? argv[at + 1] : undefined; return found && path.isAbsolute(found) ? found : undefined; };
   const base = value("--base-directory") ?? (await comfyFolders(origin).catch(() => undefined))?.base;
   return value("--output-directory") ?? (base ? path.join(base, "output") : undefined);

@@ -49,6 +49,7 @@ import {roomProblem} from "./download-room";
 import {forgetRanges, RangesUnsupported, SEGMENT_MIN_BYTES, segmentedDownload} from "./segmented-download";
 import type {CapabilityBundle, WorkerInventory} from "../src/capabilities/types";
 import {removeTree} from "../scripts/remove-folder.mjs";
+import {systemStats} from "../scripts/comfy-system-stats.mjs";
 
 const run = promisify(execFile);
 /** A model file's source. `platform` ("win32-x64", "darwin-arm64") marks a program built for one system (the word
@@ -841,7 +842,7 @@ async function startInstall(input: Parameters<typeof beginInstall>[0], turn: Tur
         await restartComfy(input.origin);
         for (let tries = 0; tries < 60; tries++) {
           await pause(3000);
-          if (await fetch(`${input.origin}/system_stats`, {signal: AbortSignal.timeout(2000)}).then(r => r.ok, () => false)) {
+          if (await systemStats(input.origin, url => fetch(url, {signal: AbortSignal.timeout(2000)})).then(r => r.ok, () => false)) {
             /* This restart also finished what an earlier job was waiting a restart for. */
             current.earlier = current.earlier?.filter(old => old.state !== "restart");
             current.state = "done"; emitInstallUpdate(); return;

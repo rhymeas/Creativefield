@@ -15,6 +15,7 @@ import {loadModelCatalog} from "./engine/manifest";
 import {sources} from "./model-install";
 import {engineOrigin, ownEngineOrigin, engineInstall} from "./engine/routes";
 import type {CapabilityBundle} from "../src/capabilities/types";
+import {systemStats} from "../scripts/comfy-system-stats.mjs";
 
 async function computer(modelsDirectory: string, catalogue: CapabilityBundle[]) {
   const hardware = await scanHardwareCached();
@@ -74,13 +75,13 @@ const LOCAL_COMFY = ["http://127.0.0.1:8188", "http://127.0.0.1:8000", "http://1
 /** Every ComfyUI answering on this computer: the usual addresses plus the ports where this person's own Python or
     ComfyUI listens (local-ports.ts; a second ComfyUI on 8309 held the models while 8188 had none: 2026-12-10, fresh
     install). Another user's program or anything that is not Python is never asked, so nothing can pose as ComfyUI.
-    The app's own ports are skipped; at most 64 ports are asked, each once, for ComfyUI's own /system_stats. */
+    The app's own ports are skipped; at most 64 ports are asked for ComfyUI's own /system_stats. */
 async function detectLocalComfy(known: string[], ownPort: number) {
   const listening = (await listeningPorts().catch(() => [])).filter(port => port !== ownPort && port !== ownPort + 1);
   const candidates = [...new Set([...LOCAL_COMFY, ...listening.slice(0, 64).map(port => `http://127.0.0.1:${port}`)])];
   const found = await Promise.all(candidates.filter(origin => !known.includes(origin)).map(async origin => {
     try {
-      const response = await fetch(`${origin}/system_stats`, {signal: AbortSignal.timeout(1500)});
+      const response = await systemStats(origin, url => fetch(url, {signal: AbortSignal.timeout(1500)}));
       if (!response.ok) return undefined;
       const stats = await response.json() as {system?: unknown; devices?: unknown};
       return typeof stats.system === "object" && Array.isArray(stats.devices) ? origin : undefined;

@@ -27,6 +27,7 @@ import {buildSetupTimeline, chooseStarterPacks, chosenStarterPacks, continueFirs
 import {chooseDrive, hasModelFilesAsync, starterView} from "./starter-packs";
 import {toolOfferRoutes} from "./tool-routes";
 import type {CapabilityBundle} from "../../src/capabilities/types";
+import {systemStats} from "../../scripts/comfy-system-stats.mjs";
 
 /** Where the engine answers once started: ComfyUI's usual address. It is only offered when no ComfyUI runs there. */
 /** ComfyUI's usual port. CREATIVEFIELD_ENGINE_PORT moves it, for a computer where 8188 is taken (tests on a
@@ -265,7 +266,7 @@ const installBody = z.object({
 
 /** The parts that touch the computer, swappable in tests. */
 export const engineParts = {install: installEngine, hardware: scanHardwareCached, folder: engineFolderOn,
-  answers: async (origin: string) => { try { return (await fetch(`${origin}/system_stats`, {signal: AbortSignal.timeout(2000)})).ok; } catch { return false; } },
+  answers: async (origin: string) => { try { return (await systemStats(origin, url => fetch(url, {signal: AbortSignal.timeout(2000)}))).ok; } catch { return false; } },
   /* Swappable in tests; unset, ours() below. */
   ours: undefined as ((origin: string) => Promise<boolean>) | undefined};
 
@@ -275,7 +276,7 @@ type Choice = z.infer<typeof installBody>;
 /** Whether the ComfyUI answering there is CreativeField's own: it was started with its data folders. */
 async function ours(origin: string) {
   try {
-    const stats = await (await fetch(`${origin}/system_stats`, {signal: AbortSignal.timeout(2000)})).json() as {system?: {argv?: string[]}};
+    const stats = await (await systemStats(origin, url => fetch(url, {signal: AbortSignal.timeout(2000)}))).json() as {system?: {argv?: string[]}};
     return !!stats.system?.argv?.some(arg => arg.toLowerCase().startsWith(engineRoot().toLowerCase()));
   } catch { return false; }
 }

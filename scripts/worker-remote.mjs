@@ -5,6 +5,7 @@
 //   node scripts/worker-remote.mjs probe <workerId>
 //   node scripts/worker-remote.mjs point <origin> [--api-prefix=/api]   repoints the enabled worker
 // Reads the workspace from COMFYFIELD_WORKSPACE or the first workspace of the local studio.
+import {systemStats} from "./comfy-system-stats.mjs";
 const API = (process.env.COMFYFIELD_API ?? "http://127.0.0.1:8787/api/v1").replace(/\/$/, "");
 const ORIGIN_HEADER = {origin: new URL(API).origin};
 const jar = new Map();
@@ -76,7 +77,7 @@ if (command === "list" || !command) {
     const response = await fetch(`${base}/free`, {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({unload_models: true, free_memory: true})});
     console.log(`free requested on ${worker.name}: HTTP ${response.status}`);
   }
-  const stats = await (await fetch(`${base}/system_stats`)).json().catch(() => null);
+  const stats = await (await systemStats(base, url => fetch(url))).json().catch(() => null);
   const system = stats?.system;
   if (system?.ram_total) console.log(`free RAM now ${Math.round(system.ram_free / 1e9)} of ${Math.round(system.ram_total / 1e9)} GB (${Math.round((system.ram_free / system.ram_total) * 100)} %)`);
   await call("POST", `/workspaces/${workspaceId}/workers/${worker.id}/probe`);

@@ -24,6 +24,7 @@ import {clearH3ProxyAuthCache} from "./h3-proxy";
 import {OFFLINE, REMOVED_WORKER, waitingInstalls, type Turn} from "./install-queue";
 import {beginInstall, comfyFolders, installJob, installOrWait, onThisComputer, settleInstalls, type InstallItem, type InstallJob} from "./model-install";
 import {pressedAgain} from "./pending-install";
+import {systemStats} from "../scripts/comfy-system-stats.mjs";
 
 export const FILM_STUDIO = "film-studio";
 export type FilmStudioStatus = {state: "no-comfy" | "offline" | "missing" | "installing" | "update" | "restart" | "ready";
@@ -56,7 +57,7 @@ export async function loadedSince(origin: string, customNodes: string, look: Loo
 
 export const LIVE_PROBES = {
   find: findH3Worker, job: installJob as () => InstallJob | undefined, begin: beginInstall,
-  answers: (origin: string) => fetch(`${origin}/system_stats`, {signal: AbortSignal.timeout(3000)}).then(response => response.ok, () => false),
+  answers: (origin: string) => systemStats(origin, url => fetch(url, {signal: AbortSignal.timeout(3000)})).then(response => response.ok, () => false),
   /* A plain H3 Editor calls ComfyUI at the wrong address inside the app, so only one with our additions counts. */
   adapted: (origin: string) => fetch(`${origin}/h3take/editor`, {signal: AbortSignal.timeout(10_000)}).then(async response => response.ok && (await response.text()).includes("CreativeField embed"), () => false),
   /* The marker says the additions are there, not which ones: the stamp beside the files does. Unreadable folders offer nothing. */

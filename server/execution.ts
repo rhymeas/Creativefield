@@ -1,4 +1,4 @@
-import type { Pool,PoolClient } from "pg";
+import type { Pool,PoolClient } from "pg";import {systemStats} from "../scripts/comfy-system-stats.mjs";
 import {nativeProvenance,nativeRunFacts,tryExactRecolour} from './exact-recolour';
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -463,8 +463,8 @@ export class ExecutionService {
     }
   }
   private async fetch(worker:any,path:string,init:RequestInit={}) {
-    const headers=workerRequestHeaders(worker,init.headers);
-    return fetch(`${worker.origin}${worker.api_prefix}${path}`,{...init,...(headers?{headers}:{}),redirect:"error",signal:AbortSignal.timeout(20000)});
+    const headers=workerRequestHeaders(worker,init.headers),ask=(url:string)=>fetch(url,{...init,...(headers?{headers}:{}),redirect:"error",signal:AbortSignal.timeout(20000)});
+    return path==="/system_stats"?systemStats(`${worker.origin}${worker.api_prefix}`,ask):ask(`${worker.origin}${worker.api_prefix}${path}`);
   }
   private async compileWorkerGraph(worker:any,bundle:CapabilityBundle,invocation:Invocation,inputs:Record<string,string>,sourceFrames?:number,runId=""){
     const graph=worker.kind==="cloud"?compileRunGraph(bundle,invocation,inputs,sourceFrames):preferInstalledEncoder(compileRunGraph(bundle,invocation,inputs,sourceFrames),await this.fetch(worker,"/object_info/CLIPLoader").then(r=>r.ok?r.json():null).then((i:any)=>i?.CLIPLoader?.input?.required?.clip_name?.[0]).catch(()=>null));  // the preferred installed H3 encoder

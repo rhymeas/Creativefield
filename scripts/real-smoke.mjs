@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import {removeTree} from "./remove-folder.mjs";
+import {systemStats} from "./comfy-system-stats.mjs";
 
 const base = (process.env.COMFYUI_URL ?? "http://127.0.0.1:8188").replace(/\/$/, "");
 const timeoutMs = Number(process.env.SMOKE_TIMEOUT_MS ?? 300000);
@@ -53,7 +54,7 @@ async function download(file) {
   return new Uint8Array(await response.arrayBuffer());
 }
 
-const stats = await json("/system_stats").catch(() => fail("ComfyUI unreachable"));
+const stats = await systemStats(base, url => fetch(url)).then(res => res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))).catch(() => fail("ComfyUI unreachable"));
 console.log(`comfyui ${stats.system?.comfyui_version ?? "?"} devices=${stats.devices?.length ?? 0}`);
 
 // 1. Text to image, shipped Flux 2 Klein 4B pack.

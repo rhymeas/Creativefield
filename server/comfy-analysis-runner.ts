@@ -14,6 +14,7 @@
 import {ownPrompt, removeOwnPrompt} from "./comfy-prompt";
 import type {ApiGraph} from "../src/workflow/build";
 import type {ShotGeometry} from "../src/film-studio/analysis-contract";
+import {systemStats} from "../scripts/comfy-system-stats.mjs";
 
 export const DEFAULT_COMFY_ORIGIN = "http://127.0.0.1:8188";
 /** How long a batch may wait for all of its prompts. */
@@ -218,8 +219,8 @@ export class ComfyAnalysisClient {
     this.clientId = options.clientId ?? "comfyfield-analysis";
   }
 
-  private async json(path: string, init?: RequestInit): Promise<unknown> {
-    const response = await this.fetchImpl(`${this.origin}${path}`, init);
+  private async json(path: string, init?: RequestInit, response?: Response): Promise<unknown> {
+    response ??= await this.fetchImpl(`${this.origin}${path}`, init);
     if (!response.ok) {
       const text = await response.text().catch(() => "");
       throw new Error(`ComfyUI ${path} returned ${response.status}${text ? `: ${text.slice(0, 300)}` : ""}`);
@@ -228,7 +229,7 @@ export class ComfyAnalysisClient {
   }
 
   async systemStats(): Promise<SystemStats> {
-    return parseSystemStats(await this.json("/system_stats"));
+    return parseSystemStats(await this.json("/system_stats", undefined, await systemStats(this.origin, url => this.fetchImpl(url))));
   }
 
   /** Node availability from /object_info; returns the missing classes ([] = ready). */
