@@ -1,7 +1,7 @@
 import {spawn} from "node:child_process";
 import {mkdir,readFile,realpath,rm,writeFile} from "node:fs/promises";
 import path from "node:path";
-import {pgBinaries,plainData} from "./plain-path.mjs";
+import {closeToOthers,pgBinaries,plainData} from "./plain-path.mjs";
 
 /** How PostgreSQL's control program is started. On Windows `detached` cancels `windowsHide`: the program then has no
  *  console, so the command window it opens for the database gets a visible one of its own (black window at every start,
@@ -23,7 +23,16 @@ function control(file,args,options){
  *  behind when the start is killed. This one is beside the database, removed before and after. */
 async function initialiseCluster(initdb,data,options,run=spawn){
   const secret=path.join(path.dirname(data),"database-password.tmp");
-  await mkdir(data,{recursive:true});
+  // initdb drops the Administrators group on Windows. A folder created by an
+  // elevated launcher may otherwise be writable only through that group.
+  // Do not change access to a pre-existing cluster, even on a repeated start.
+  const created = await mkdir(data,{recursive:true});
+  if (created) {
+    try { closeToOthers(data); }
+    catch {
+      // A drive without Windows ACLs can still be writable. Let initdb check it.
+    }
+  }
   await rm(secret,{force:true});
   try{
     await writeFile(secret,`${options.password}\n`,{mode:0o600});
