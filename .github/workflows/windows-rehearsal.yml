@@ -1,0 +1,66 @@
+# Exercise a source revision without creating a release or touching a user's machine.
+name: Windows rehearsal
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    outputs:
+      digest: ${{ steps.hash.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: node scripts/desktop-build.mjs
+      - id: hash
+        run: |
+          $files = @(Get-ChildItem release/desktop/CreativeField-Setup-*.exe)
+          if ($files.Count -ne 1) { throw 'Expected one installer' }
+          $digest = (Get-FileHash -LiteralPath $files[0].FullName).Hash
+          Write-Host "SHA256 $digest"
+          "digest=$digest" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rehearsal-installer
+          path: release/desktop/CreativeField-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  install:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: { name: rehearsal-installer, path: "${{ runner.temp }}/installer" }
+      - name: Install in a fresh Windows profile and check the shipped node packs
+        shell: powershell
+        env:
+          EXPECTED: ${{ needs.build.outputs.digest }}
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP installer
+          $file = Get-ChildItem "$folder/CreativeField-Setup-*.exe"
+          if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne $env:EXPECTED) { throw 'Installer hash mismatch' }
+          ./scripts/test-clean-install.ps1 -InstallerFolder $folder -ResultFolder "$env:RUNNER_TEMP/result"
+
+  source:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: 22 }
+      - name: First start from source and Film Studio on port 8188
+        shell: powershell
+        run: ./scripts/test-windows-source.ps1
