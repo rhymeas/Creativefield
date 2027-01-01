@@ -22,8 +22,11 @@ const today = "(now() AT TIME ZONE 'UTC')::date";
 const MAX_DETAILS = 60;
 const MAX_COUNT = 1000;
 
+/** CREATIVEFIELD_TELEMETRY=off: this server adds up nothing at all, whoever reports (docs/RAILWAY.md). */
+export const countingOn = () => process.env.CREATIVEFIELD_TELEMETRY !== "off";
+
 export async function count(db: Db, source: Source, event: CountedEvent, detail = "", amount = 1): Promise<void> {
-  if (!isCounted(event, detail) || amount < 1) return;
+  if (!countingOn() || !isCounted(event, detail) || amount < 1) return;
   await db.query(`INSERT INTO usage_daily(source,event,detail,count)
     SELECT $1,$2,CASE WHEN EXISTS(SELECT 1 FROM usage_daily WHERE day=${today} AND source=$1 AND event=$2 AND detail=$3)
       OR (SELECT count(*) FROM usage_daily WHERE day=${today} AND source=$1 AND event=$2)<${MAX_DETAILS} THEN $3 ELSE 'other' END,$4
@@ -130,7 +133,7 @@ export function telemetryRoutes(app: FastifyInstance, pool: Pool, config: Server
   const purge = () => purgeTotals(pool);
   app.addHook("onReady", async () => { await purge().catch(() => {}); });
   every(24 * 3600_000, purge);
-  if (local && process.env.CREATIVEFIELD_TELEMETRY !== "off") every(3600_000, () => sendTotals(pool));
+  if (local && countingOn()) every(3600_000, () => sendTotals(pool));
   app.addHook("onClose", async () => { timers.forEach(clearInterval); if (notes === pool) notes = undefined; });
 }
 
@@ -144,6 +147,11 @@ export async function setHelpImprove(pool: Pool, userId: string, on: boolean): P
     await client.query("UPDATE users SET help_improve=$2 WHERE id=$1", [userId, on]);
     if (!on) await client.query("DELETE FROM usage_daily WHERE source='desktop'");
   });
+}
+
+/** The same 30 days, one row per day and counter, for the Overview's daily table and CSV. */
+export async function dailyTotals(pool: Pool): Promise<{day: string; source: Source; event: string; detail: string; count: number}[]> {
+  return (await pool.query(`SELECT to_char(day,'YYYY-MM-DD') AS day,source,event,detail,count::float8 AS count FROM usage_daily WHERE day>=${today}-29 ORDER BY 1,2,3,4`)).rows;
 }
 
 /** The last 30 days for the private Overview. */

@@ -10,7 +10,6 @@
  *     The holistic edit (Fibo 2.0 Edit) takes the backdrop, and an outlined drop only when Qwen is not installed; then
  *     only the outline of its answer is pasted back. */
 import {cropFor,workSize,type Box} from "./crop-stitch";
-import {partMaskAt} from "../../image/part-smooth";
 import {editsThroughCrop} from "../../image/crop-edit";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {defaultImageDraft,imageRunBodies} from "../../image/image-state";
@@ -324,14 +323,15 @@ export function cachedMask(map:PartMap,part:number){
 }
 const pixelsOf=(source:ImageBitmap)=>{const c=new OffscreenCanvas(source.width,source.height).getContext("2d",{willReadFrequently:true})!;c.drawImage(source,0,0);return c.getImageData(0,0,source.width,source.height).data;};
 /** Locally prepare the same partMaskAt result used by both Apply paths.
- * Keep one promise per proposal. Changing level or chaining onto a new asset invalidates it. */
+ * Keep one promise per proposal. Changing level or chaining onto a new asset invalidates it. A level may come from
+ * another read of the picture (drop-levels.ts), and part numbers repeat across reads: `of` says which map. */
 export function maskPreparation(context:DropContext,sourceId:string,map:PartMap){
   const url=assetUrl(context.workspaceId,sourceId);
   let picture:Promise<{width:number;height:number;pixels:Uint8ClampedArray}>|undefined;
-  let latest:{part:number;made:Promise<Uint8ClampedArray|undefined>}|undefined;
-  let swatch:{part:number;color:string;made:Promise<File|undefined>}|undefined;
-  const prepare=(part:number)=>{
-    if(latest?.part===part)return latest.made;
+  let latest:{of:PartMap;part:number;made:Promise<Uint8ClampedArray|undefined>}|undefined;
+  let swatch:{of:PartMap;part:number;color:string;made:Promise<File|undefined>}|undefined;
+  const prepare=(part:number,of=map)=>{
+    if(latest?.part===part&&latest.of===of)return latest.made;
     // Only decode once while Tab or the picker changes the target size.
     picture??=bitmapOf(context,sourceId).then(source=>{
       try{return {width:source.width,height:source.height,pixels:pixelsOf(source)};}
@@ -339,16 +339,16 @@ export function maskPreparation(context:DropContext,sourceId:string,map:PartMap)
     });
     const made:Promise<Uint8ClampedArray|undefined>=picture.then(async({width,height,pixels})=>{
       if(latest?.made!==made)return;
-      return (await workExactMask(map,part,url,width,height,pixels)).rgba;
+      return (await workExactMask(of,part,url,width,height,pixels)).rgba;
     }).catch(()=>undefined);
-    latest={part,made};
+    latest={of,part,made};
     return made;
   };
   // Swatches are entirely local. Hide recolouring and encoding under the
   // confirmation pause as well. Only Apply can upload the result.
-  const colorFile=(part:number,color:string)=>{
-    if(swatch?.part===part&&swatch.color===color)return swatch.made;
-    const mask=prepare(part);
+  const colorFile=(part:number,color:string,of=map)=>{
+    if(swatch?.part===part&&swatch.of===of&&swatch.color===color)return swatch.made;
+    const mask=prepare(part,of);
     const made:Promise<File|undefined>=mask.then(async rgba=>{
       if(!rgba||!picture||swatch?.made!==made)return;
       const {pixels,width,height}=await picture;
@@ -356,25 +356,27 @@ export function maskPreparation(context:DropContext,sourceId:string,map:PartMap)
       if(swatch?.made!==made)return;
       return swatchPng(output,width,height,color);
     }).catch(()=>undefined);
-    swatch={part,color,made};
+    swatch={of,part,color,made};
     return made;
   };
   return {
     prepare,colorFile,
     cancel:()=>{latest=undefined;swatch=undefined;picture=undefined;},
-    get:(source:string,part:number)=>source===sourceId&&latest?.part===part?latest.made:undefined,
+    get:(source:string,part:number,of=map)=>source===sourceId&&latest?.part===part&&latest.of===of?latest.made:undefined,
   };
 }
 type Preparation=ReturnType<typeof maskPreparation>;
 async function exactMask(context:DropContext,sourceId:string,map:PartMap,part:number,bitmap:ImageBitmap,prepared?:Preparation,pixels?:Uint8ClampedArray){
-  const ready=await prepared?.get(sourceId,part);
+  const ready=await prepared?.get(sourceId,part,map);
   const {width,height}=bitmap;
   if(ready?.length===width*height*4)return ready;
   return (await workExactMask(map,part,assetUrl(context.workspaceId,sourceId),width,height,pixels??pixelsOf(bitmap))).rgba;
 }
-export function usesExactMask(context:DropContext){
-  const edit=dropRoute("edit",context.ready,context.workers);
-  return !edit||isMaskedMaterialEdit(edit.model)||edit.model.mask==="crop";
+/** Whether a drop needs the part's exact mask: every outlined part or object does (cut, or pasted back through it); the
+ *  backdrop only when its route is a masked or crop edit. Same route as prepareDrop. */
+export function usesExactMask(context:DropContext,backdrop=false){
+  const edit=dropRoute("edit",context.ready,context.workers,!backdrop);
+  return !backdrop||!edit||isMaskedMaterialEdit(edit.model)||edit.model.mask==="crop";
 }
 const pngFile=async(canvas:OffscreenCanvas,name:string)=>new File([await canvas.convertToBlob({type:"image/png"})],name,{type:"image/png"});
 const upload=(context:DropContext,file:File,kind:"image"|"mask")=>uploadAsset(context.call,context.workspaceId,context.projectId,file,{kind,intermediate:true}).then(asset=>asset.id);
@@ -414,7 +416,7 @@ export async function prepareDrop(context:DropContext,sourceAssetId:string,map:P
   const source=await bitmapOf(context,sourceAssetId);
   try{
     const maskUpload=(async()=>{
-      const pixels=(holistic&&!backdrop)||(edit?.model.mask==="crop"&&options.whole&&!backdrop)?pixelsOf(source):undefined;
+      const pixels=edit?.model.mask==="crop"&&options.whole&&!backdrop?pixelsOf(source):undefined;
       // A crop-only model can already edit the full picture. Reuse the
       // full-frame route: no cropped source, no clipping mask on return.
       const fullFur=edit?.model.mask==="crop"&&pixels&&
@@ -436,7 +438,7 @@ export async function prepareDrop(context:DropContext,sourceAssetId:string,map:P
         if(!holistic||backdrop)return {mask:await mask};
         /* A model without a mask redraws the whole picture: only the outlined part or object is pasted back. */
         const outline=new OffscreenCanvas(source.width,source.height),oc=outline.getContext("2d")!;
-        const cut=partMaskAt(map,part,source.width,source.height,pixels).rgba,on=oc.createImageData(source.width,source.height);
+        const cut=await exactMask(context,sourceAssetId,map,part,source,options.prepared,pixels),on=oc.createImageData(source.width,source.height);
         for(let i=0;i<cut.length;i+=4){on.data[i]=on.data[i+1]=on.data[i+2]=cut[i+3]>127?255:0;on.data[i+3]=255;}
         oc.putImageData(on,0,0);
         return {mask:await mask,partMask:await upload(context,await pngFile(outline,"drop-part-mask.png"),"mask"),strict:true};
@@ -652,7 +654,7 @@ function swatchPng(output:Uint8ClampedArray,width:number,height:number,color:str
   return pngFile(canvas,`swatch-${color.replace("#","")}.png`);
 }
 export async function applySwatchToPart(context:DropContext,sourceAssetId:string,map:PartMap,part:number,colorHex:string,prepared?:Preparation):Promise<string>{
-  const file=await prepared?.colorFile(part,colorHex);
+  const file=await prepared?.colorFile(part,colorHex,map);
   if(file)return upload(context,file,"image");
   const source=await bitmapOf(context,sourceAssetId);
   try{

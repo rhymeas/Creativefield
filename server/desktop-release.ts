@@ -40,27 +40,49 @@ const feed = z.object({
   files: z.array(z.object({url: z.string(), size: z.number()})),
 });
 
+/** A newer release that exists but is not complete or does not agree with itself. Visitors keep the download they had;
+ *  the sentence goes to the log and to the operator's Overview. */
+export class RefusedRelease extends Error {
+  constructor(tag: string, why: "missing" | "does not match", files: string[]) {
+    super(`Release ${tag} is not shown: ${why} ${files.join(", ")}`);
+  }
+}
+let refused: string | undefined;
+export const refusedRelease = () => refused;
+
 /** Read only the small metadata files. The release job checks the actual binaries.
  * Never forward request headers or follow a download URL supplied by the visitor. */
 export async function readDesktopRelease(): Promise<DesktopRelease> {
   const signal = AbortSignal.timeout(8000);
   const response = await latestRelease(signal);
   if (!response.ok) throw new Error("Release unavailable");
-  return verifyDesktopRelease(await response.json(), signal);
+  try {
+    const release = await verifyDesktopRelease(await response.json(), signal);
+    refused = undefined;
+    return release;
+  } catch (error) {
+    if (error instanceof RefusedRelease) {
+      if (refused !== error.message) console.warn(`[desktop-release] ${error.message}`);
+      refused = error.message;
+    }
+    throw error;
+  }
 }
 
 export async function verifyDesktopRelease(record: unknown, signal: AbortSignal): Promise<DesktopRelease> {
   const {tag_name: tag, assets} = published.parse(record);
   if (tag === "v0.0.0") throw new Error("Reserved helper version");
   const names = desktopFiles(tag);
-  function asset(name: string) {
+  function uploaded(name: string) {
     const found = assets.filter(a => a.name === name);
     const file = found[0];
-    if (found.length !== 1 || file.state !== "uploaded" || !file.digest?.match(/^sha256:[a-f0-9]{64}$/)) {
-      throw new Error("Incomplete release");
-    }
-    return {size: file.size, hash: file.digest.slice(7)};
+    return found.length === 1 && file.state === "uploaded" && file.digest?.match(/^sha256:[a-f0-9]{64}$/)
+      ? {size: file.size, hash: file.digest.slice(7)} : undefined;
   }
+  const missing = [...Object.values(names), CHECKSUMS, "latest.yml", "latest-mac.yml"].filter(name => !uploaded(name));
+  if (missing.length) throw new RefusedRelease(tag, "missing", missing);
+  const asset = (name: string) => uploaded(name)!;
+  const differs = (...files: string[]) => new RefusedRelease(tag, "does not match", files);
 
   async function metadata(name: string) {
     const {size, hash} = asset(name);
@@ -69,7 +91,7 @@ export async function verifyDesktopRelease(record: unknown, signal: AbortSignal)
     if (!result.ok) throw new Error("Missing release metadata");
     const data = Buffer.from(await result.arrayBuffer());
     if (data.length !== size || createHash("sha256").update(data).digest("hex") !== hash) {
-      throw new Error("Release metadata changed");
+      throw differs(name);
     }
     return data.toString("utf8");
   }
@@ -80,24 +102,22 @@ export async function verifyDesktopRelease(record: unknown, signal: AbortSignal)
   const checksums = new Map<string, string>();
   for (const line of sums.trimEnd().split(/\r?\n/)) {
     const match = /^([a-f0-9]{64}) [ *](.+)$/.exec(line);
-    if (!match || checksums.has(match[2])) throw new Error("Invalid checksum list");
+    if (!match || checksums.has(match[2])) throw differs(CHECKSUMS);
     checksums.set(match[2], match[1]);
   }
-  function checkedSize(name: string) {
-    const {size, hash} = asset(name);
-    if (checksums.get(name) !== hash) throw new Error("Checksum disagreement");
-    return size;
-  }
-  function checkFeed(text: string, expected: string[]) {
+  const unlisted = Object.values(names).filter(name => checksums.get(name) !== asset(name).hash);
+  if (unlisted.length) throw differs(...unlisted);
+  const checkedSize = (name: string) => asset(name).size;
+  function checkFeed(feedName: string, text: string, expected: string[]) {
     const info = feed.parse(parse(text));
     if (info.version !== tag.slice(1) || info.path !== expected[0] ||
         info.files.length !== expected.length ||
         !expected.every(name => info.files.some(f => f.url === name && f.size === checkedSize(name)))) {
-      throw new Error("Update feed disagrees with the release");
+      throw differs(feedName);
     }
   }
-  checkFeed(windows, [names.windows]);
-  checkFeed(mac, [names.macUpdate, names.mac]);
+  checkFeed("latest.yml", windows, [names.windows]);
+  checkFeed("latest-mac.yml", mac, [names.macUpdate, names.mac]);
   return {tag, sizes: {
     windows: checkedSize(names.windows), windowsPortable: checkedSize(names.windowsPortable),
     mac: checkedSize(names.mac), macPortable: checkedSize(names.macPortable),

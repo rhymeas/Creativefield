@@ -9,7 +9,8 @@ import path from "node:path";
 // @ts-expect-error plain ESM helper shared with the start scripts
 import {findComfyInstalls, portableAt} from "../scripts/find-comfy.mjs";
 import {markWorkerStartedByApp, noteWorkerLaunch} from "./app-shutdown";
-import {homePath, logsDir} from "./paths";
+import {ignoreForeignComfy} from "./config";
+import {engineRoot, homePath, logsDir} from "./paths";
 import {LAUNCH_OUTSIDE_SCRIPT} from "./worker-restart";
 
 /** args: extra start arguments, used by CreativeField's own engine (its data folders live outside the version folder). */
@@ -24,18 +25,24 @@ const file = () => homePath("comfy-install.json");
 /** Searches the disk now; pass through a one-minute cache only for display. */
 let cache: {at: number; installs: ComfyInstall[]} | undefined;
 export function comfyInstalls(fresh = false): ComfyInstall[] {
+  if (ignoreForeignComfy()) return [];
   if (fresh || !cache || Date.now() - cache.at > 60_000) cache = {at: Date.now(), installs: findComfyInstalls({root: process.cwd()}) as ComfyInstall[]};
   return cache.installs;
 }
 
+/** A remembered install that counts: every one, or only CreativeField's own engine while the testing switch is on.
+ *  The others stay in the file. */
+const counts = (install: ComfyInstall | undefined): install is ComfyInstall => !!install?.home
+  && (!ignoreForeignComfy() || path.resolve(install.home).toLowerCase().startsWith(path.join(engineRoot(), "runtimes", path.sep).toLowerCase()));
+
 /** The install remembered for the ComfyUI at this address. */
 export function savedInstall(origin: string): Saved | undefined {
   const install = store()[key(origin)];
-  return install?.home ? {origin, install} : undefined;
+  return counts(install) ? {origin, install} : undefined;
 }
 
-/** Every remembered install (one per address). */
-export const rememberedInstalls = (): ComfyInstall[] => Object.values(store()).filter(install => install?.home);
+/** Every remembered install that counts (one per address). */
+export const rememberedInstalls = (): ComfyInstall[] => Object.values(store()).filter(counts);
 
 export async function rememberInstall(origin: string, install: ComfyInstall) {
   await mkdir(path.dirname(file()), {recursive: true});
@@ -44,7 +51,7 @@ export async function rememberInstall(origin: string, install: ComfyInstall) {
 
 /** Learns the install from a running local ComfyUI the person connected: it reports its own folders. */
 export async function rememberRunning(origin: string) {
-  if (savedInstall(origin)) return;
+  if (ignoreForeignComfy() || savedInstall(origin)) return;
   try {
     const response = await fetch(`${origin}/internal/folder_paths`, {signal: AbortSignal.timeout(3000)});
     const folders = await response.json() as Record<string, unknown>;

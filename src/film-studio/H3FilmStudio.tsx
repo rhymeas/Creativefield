@@ -4,6 +4,7 @@ import {Block,Button,Dialog,EmptyState,Meta,PromptField,StatusText,Thumb,ThumbGr
 import {workspacePath,type Call,type Project,type Workspace} from "../team/api";
 import {FilmStudioSetup,useFilmStudio} from "./FilmStudioSetup";
 import {FilmModels} from "./FilmModels";
+import {FilmDemos} from "./FilmDemos";
 import type {FilmTools} from "../capabilities/film-tools";
 import {compileShotDirection,type VideoHandoff} from "../capabilities/shot-direction";
 import {scanReferenceClip} from "./analysis-client";
@@ -41,6 +42,8 @@ export type H3FilmStudioProps={
   onWorkerSettings?:()=>void;
   /** The tools whose models the studio films with, for the install offer when they are not here yet. */
   filmTools?:FilmTools;
+  /** A downloaded example film becomes the open project. */
+  onAddProject?:(project:Project)=>void;
 };
 
 type H3Take={id:string;file:string;subfolder:string;frames?:number;poster?:string};
@@ -131,13 +134,14 @@ type BriefEntry={label:string;shotNumber:number;brief:ReturnType<typeof shotBrie
 /** Film Studio, hosted on the H3 Editor inside a connected ComfyUI (server/engine/film-studio-pack.ts installs it).
  *  CreativeField maps the open project to cf-<projectId>, and this host adds the video-analysis
  *  bridge: it reads H3 clips through the workspace API and writes the analysis back as a note. */
-export function H3FilmStudio({workspace,project,call,canCreate,onOpenShotGenerator,onSendToVideo,filmTools,onWorkerSettings}:H3FilmStudioProps){
+export function H3FilmStudio({workspace,project,call,canCreate,onOpenShotGenerator,onSendToVideo,filmTools,onWorkerSettings,onAddProject}:H3FilmStudioProps){
   const studio=useFilmStudio(call,workspace.id);
   const worker=studio.status?.state==="ready"?studio.status.worker:undefined;
   const ready=studio.status?.state==="ready";
   const [legacy,setLegacy]=useState(false);
   const [about,setAbout]=useState(false);   // the studio's own info, asked for from the editor's ... menu
   const [clips,setClips]=useState<H3Clip[]>([]);
+  const [empty,setEmpty]=useState<boolean>();   // no clips yet; unknown until the project is read
   const [analysisOpen,setAnalysisOpen]=useState(false);
   const [scanning,setScanning]=useState(false);
   const [measuring,setMeasuring]=useState(false);
@@ -190,7 +194,9 @@ export function H3FilmStudio({workspace,project,call,canCreate,onOpenShotGenerat
         if(response.status===404){if(live)retry.current=window.setTimeout(load,1500);return;}
         if(!response.ok)throw new Error("The H3 project could not be read.");
         const data=await response.json() as H3Project;
-        if(live)setClips((data.clips??[]).filter(clip=>takeOf(clip)));
+        if(!live)return;
+        const found=(data.clips??[]).filter(clip=>takeOf(clip));
+        setClips(found);setEmpty(!found.length);
       }catch{/* the editor may still be creating the project; the analysis dialog retries on open */}
     };
     void load();
@@ -374,12 +380,13 @@ export function H3FilmStudio({workspace,project,call,canCreate,onOpenShotGenerat
   return <div className="cf-h3studio">
     <WorkflowDescription title="Film Studio">{info}</WorkflowDescription>
     <Dialog open={about} title="Film Studio" onClose={()=>setAbout(false)}>{info}</Dialog>
+    {ready&&<FilmDemos call={call} workspaceId={workspace.id} empty={empty} frame={editorFrame} onAddProject={onAddProject}/>}
     {ready&&filmTools&&<FilmModels call={call} workspace={workspace} workerId={worker?.id} project={name} tools={filmTools} onModels={()=>editorFrame.current?.contentWindow?.postMessage({type:"creativefield:models"},location.origin)}/>}
     {ready
       ?<iframe ref={editorFrame} key={studio.opened} className="cf-h3studio__frame" title="H3 Editor" src={`/h3-editor/${workspace.id}/h3take/editor?project=${encodeURIComponent(name)}&cf_project=${encodeURIComponent(project.id)}&cf_name=${encodeURIComponent(project.name)}`} allow="clipboard-write; fullscreen"
         // The page can also answer with an error (ComfyUI closed meanwhile): ask where it stands instead of showing it.
         onLoad={event=>{const type=event.currentTarget.contentDocument?.contentType;if(type&&type!=="text/html")studio.recheck();}}/>
-      :<FilmStudioSetup call={call} workspaceId={workspace.id} status={studio.status} onStatus={studio.setStatus} onClassic={()=>setLegacy(true)} onConnect={onWorkerSettings}/>}
+      :<FilmStudioSetup call={call} workspaceId={workspace.id} status={studio.status} onStatus={studio.setStatus} onClassic={()=>setLegacy(true)} onConnect={onWorkerSettings} onNotNow={studio.notNow}/>}
     <Dialog wide={!!scan} open={analysisOpen} title={scan&&(scanClip||youtube)?`Analyze ${scanClip?(scanClip.name||"clip"):youtube?.name}`:"Analyze a clip"} onClose={()=>setAnalysisOpen(false)}
       footer={!scan&&!scanning?(youtubeRunOf(link)?<Button variant="primary" onClick={analyseYoutube}>Analyze</Button>:undefined):scan&&!scanning?<>
         {previsBusy(previs)?<StatusText tone="active">{previs.step==="rendering"?previs.text:previs.step==="encoding"?"Encoding the clip":"Adding it to the timeline"}</StatusText>

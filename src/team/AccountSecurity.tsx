@@ -1,5 +1,5 @@
 import {useState} from "react";
-import {Button,ConfirmDialog,DataRow,Dialog,FormSection,Meta,Notice,TextField,Toolbar} from "../ds";
+import {Button,ConfirmDialog,DataRow,Dialog,Meta,Notice,SettingsGroup,TextField,Toolbar} from "../ds";
 import {PASSWORD_HINT,PASSWORD_MIN,RecoveryCodeDialog} from "./AccountDialog";
 import type {Profile} from "./hosted-profile";
 import {request} from "./api";
@@ -15,17 +15,16 @@ export function AccountSecurity({profile,labels,busy,onOthers,refresh}:{profile:
   const {sessions,history}=profile;
   const done=(text:string)=>{setOpen(undefined);setNote(text);void refresh().catch(()=>{});};
   return <>
-    {profile.hasPassword&&<FormSection title="Password">
+    {profile.hasPassword&&<SettingsGroup label="Password" note={note||undefined}>
       <Toolbar><Button disabled={busy} onClick={()=>setOpen({kind:"password"})}>Change password</Button>
         <Button disabled={busy} onClick={()=>setOpen({kind:"code"})}>New recovery code</Button></Toolbar>
-      {note&&<Meta>{note}</Meta>}
-    </FormSection>}
-    <FormSection title="Signed in">
+    </SettingsGroup>}
+    <SettingsGroup label="Signed in">
       <DataRow title={sessions===1?"Only here":"On "+sessions+" devices or browsers"} actions={<>
         {sessions>1&&<Button disabled={busy} onClick={onOthers}>Sign out others</Button>}
         <Button disabled={busy} onClick={()=>setOpen({kind:"everywhere"})}>Sign out everywhere</Button></>}/>
       {history.slice(0,3).map((event,index)=><DataRow key={index} title={labels[event.action]??"Account activity"} meta={<Meta>{dates(event.at)}</Meta>}/>)}
-    </FormSection>
+    </SettingsGroup>
     {(open?.kind==="password"||open?.kind==="code")&&<ConfirmWithPassword change={open.kind==="password"} onClose={()=>setOpen(undefined)}
       onDone={code=>code?setOpen({kind:"shown",code}):done("Password changed. Other devices are signed out.")}/>}
     {open?.kind==="shown"&&<RecoveryCodeDialog code={open.code} onDone={()=>done("The new recovery code works now. The old one does not.")}/>}

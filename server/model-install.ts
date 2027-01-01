@@ -37,7 +37,7 @@ import {buildSlimCopies, slimFiles, slimFor, slimJobs, slimName, SOURCE_MARKER} 
 import {loadEngineManifest} from "./engine/manifest";
 import {fetchRepoAt, runtimeOf, runtimePython} from "./engine/install";
 import {engineRoot, modelRoot} from "./paths";
-import {installRequirements, isLink, noteRequirementsInstalled, ownPackFolder, ownPackProviding, ownPacks, placeOwnPack, rememberPackFolder} from "./engine/own-packs";
+import {installRequirements, inPackFolder, isLink, noteRequirementsInstalled, ownPackFolder, ownPackProviding, ownPacks, placeOwnPack, rememberPackFolder} from "./engine/own-packs";
 import {installSidecarCuda} from "./engine/sidecar-cuda";
 import {ensureFilmStudio} from "./engine/film-studio-pack";
 import {copyCandidates, hasLocalCopy, linkLocalCopy} from "./local-copy";
@@ -84,7 +84,7 @@ export const sources: Sources = (() => {
 /** Folders a node pack registers only once it is installed; until then the files go where that pack looks too. */
 export const FOLDER_FALLBACK: Record<string, string> = {unet_gguf: "diffusion_models", unet: "diffusion_models", clip_gguf: "text_encoders", clip: "text_encoders"};
 
-export type InstallItem = {kind: "model" | "node"; name: string; bytes: number; done: number; state: "queued" | "working" | "done" | "failed"; error?: string;
+export type InstallItem = {kind: "model" | "node" | "demo"; name: string; bytes: number; done: number; state: "queued" | "working" | "done" | "failed"; error?: string;
   url?: string; mirrors?: string[]; gated?: boolean; sha256?: string; repo?: string; commit?: string; location?: string;
   /** One of CreativeField's own packs (engine/own-packs.ts): copied from the app, not downloaded. */
   own?: boolean;
@@ -260,6 +260,12 @@ export async function download(item: InstallItem, dest: string, signal: AbortSig
 async function alreadyHere(item: InstallItem, dest: string, signal: AbortSignal) {
   const state = fileState(dest, item.bytes);
   if (state === "missing") return false;
+  /* An example film is one exact published file: any other is fetched again. */
+  if (item.kind === "demo") {
+    if ((await stat(dest)).size === item.bytes && await sha256Of(dest, signal) === item.sha256) return true;
+    await rm(dest, {force: true});
+    return false;
+  }
   if (state === "usable" && (!item.sha256 || (await stat(dest)).size !== item.bytes || await sha256Of(dest, signal) === item.sha256)) return true;
   await clearBroken(dest);
   return false;
@@ -368,7 +374,7 @@ export async function installNodePack(item: InstallItem, customNodes: string, py
   const pack = item.own ? ownPacks().find(entry => entry.name === item.name) : undefined;
   if (item.own) {
     if (!pack) throw new Error(`This app version does not ship ${item.name}.`);
-    const {requirements} = await placeOwnPack(pack, customNodes, {replaceUnstamped: true});
+    const {requirements} = await inPackFolder(customNodes, () => placeOwnPack(pack, customNodes, {replaceUnstamped: true}));
     const tool = requirementsPython(path.dirname(customNodes), python);
     if (requirements) {
       if (!tool) throw new Error(`Could not find ComfyUI's Python to install what ${item.name} needs.`);
@@ -412,6 +418,11 @@ export async function restartComfy(origin: string, deps: {find?: typeof workerPr
   if (await othersWork(url.origin, new Set(), deps.request ?? fetch)) throw new Error("A job of another program runs on ComfyUI. Restart ComfyUI when it is done to load the new nodes.");
   await (deps.relaunch ?? relaunchWorker)(url.origin, found).catch(() => { throw new Error("CreativeField could not restart ComfyUI. Close its window and start it again to load the new nodes."); });
 }
+
+/** Downloads that start their own way (server/film-demos.ts): Try again reaches them through POST /install. */
+type OwnStart = (asked: {workspaceId: string; capabilityId: string; userId: string}) => Promise<void>;
+const ownStarts = new Map<string, OwnStart>();
+export const ownStart = (prefix: string, start: OwnStart) => { ownStarts.set(prefix, start); };
 
 let job: InstallJob | undefined;
 let abort: AbortController | undefined;
@@ -640,6 +651,8 @@ export async function installRoutes(app: FastifyInstance, pool: Pool, config: Se
   app.post(`${base}/install`, async request => {
     const workspaceId = await guard(request);
     const {capabilityId, workerId, drive} = target.extend({drive: z.string().min(1).max(260).optional()}).parse(request.body ?? {});
+    const own = [...ownStarts].find(([prefix]) => capabilityId.startsWith(prefix))?.[1];
+    if (own) { await own({workspaceId, capabilityId, userId: (await member(pool, request, workspaceId, "admin")).id}); return installView(); }
     const {worker, bundle} = await workerAndBundle(workspaceId, capabilityId, workerId);
     pressedAgain(capabilityId, workerId);
     /* Continue and Try again name no drive: the one chosen before stays. */
@@ -698,7 +711,11 @@ export async function beginInstall(input: {capabilityId: string; workerId: strin
   /** The reason the person last read for this install: only after "drive is gone" do files go to another one. */ told?: string;
   /** Tools that follow in the same setup. */ after?: number;
   /** The node classes the tool uses: they say which smaller copies to make (slim-build.ts). */ nodes?: string[];
-  /** The turn a waiting install was given (install-queue.ts); without one it is taken here, if free. */ turn?: Turn}): Promise<InstallJob> {
+  /** The turn a waiting install was given (install-queue.ts); without one it is taken here, if free. */ turn?: Turn;
+  /** Where a `demo` item is saved, by its name. */ targets?: Record<string, string>;
+  /** Room needed beyond the downloads. */ room?: {bytes: number; dest: string}[];
+  /** Runs after the downloads, while `preparing`; its error fails the job (one with `noResume` is not continued at
+      the next app start). True: done for good, a late Stop changes nothing. */ finish?: (signal: AbortSignal) => Promise<void | boolean>}): Promise<InstallJob> {
   const turn = input.turn ?? claimTurn(input);
   if (!turn) throw new HttpError(409, "An install is already running.");
   try { return await startInstall(input, turn); }
@@ -721,6 +738,7 @@ async function startInstall(input: Parameters<typeof beginInstall>[0], turn: Tur
     if (!folder || item.name.split(/[\\/]/).includes("..")) throw new HttpError(409, `ComfyUI has no folder for ${item.name}.`);
     targets.set(item, path.join(folder, item.name));
   }
+  for (const item of input.items.filter(entry => entry.kind === "demo")) targets.set(item, input.targets![item.name]);
   const siblingFolders = (await Promise.all((input.siblings ?? []).map(origin => comfyFolders(origin).catch(() => undefined))))
     .filter((found): found is Awaited<ReturnType<typeof comfyFolders>> => Boolean(found));
   /* Room for what is still to download on each drive, plus 5 GB to spare; a file another ComfyUI here has on the same
@@ -730,6 +748,7 @@ async function startInstall(input: Parameters<typeof beginInstall>[0], turn: Tur
     if (!hasLocalCopy(item, dest, copyCandidates(siblingFolders, item.location, item.name))) roomTargets.set(item, dest);
     else if (item.temporary) roomTargets.set({bytes: 0, temporary: true, keeps: Math.max(item.keeps ?? 0, Math.ceil(item.bytes * 0.65))}, dest);
   }
+  for (const extra of input.room ?? []) roomTargets.set({bytes: extra.bytes}, extra.dest);
   const room = await roomProblem(roomTargets).catch(error => {
     if (!folderGone(error)) throw error;
     const refused = folderGoneSentence((error as NodeJS.ErrnoException).path ?? path.dirname([...roomTargets.values()][0]));
@@ -758,11 +777,12 @@ async function startInstall(input: Parameters<typeof beginInstall>[0], turn: Tur
     emitInstallUpdate();
   }, 1000);
   meter.unref?.();
+  let noResume = false, finished = false;
   void (async () => {
-    await run().catch(error => { current.state = "failed"; current.error = (error as Error).message; });
+    await run().catch(error => { current.state = "failed"; current.error = (error as Error).message; noResume = !!(error as {noResume?: boolean}).noResume; });
     clearInterval(meter); current.rate = undefined;
     /* Stop and Continue in quick succession: the new press is in the line already and keeps its entry. */
-    if (current.state !== "failed" && !waitingInstalls().some(found => sameInstall(found, own))) forgetPending(own.capabilityId, own.workerId);
+    if ((current.state !== "failed" || noResume) && !waitingInstalls().some(found => sameInstall(found, own))) forgetPending(own.capabilityId, own.workerId);
     if (current.state === "done" || current.state === "restart") keepDrives(own.capabilityId, own.workerId, null);
     emitInstallUpdate();
     turn.release();
@@ -804,7 +824,14 @@ async function startInstall(input: Parameters<typeof beginInstall>[0], turn: Tur
         emitInstallUpdate();
       }
     }
-    if (signal.aborted) { current.state = "stopped"; emitInstallUpdate(); return; }
+    if (input.finish && !signal.aborted) {
+      current.preparing = true;
+      emitInstallUpdate();
+      try { finished = await input.finish(signal) === true; }
+      catch (error) { if (!signal.aborted) throw error; }
+      finally { current.preparing = undefined; }
+    }
+    if (signal.aborted && !finished) { current.state = "stopped"; emitInstallUpdate(); return; }
     if (nodesAdded) {
       current.state = "restarting";
       emitInstallUpdate();

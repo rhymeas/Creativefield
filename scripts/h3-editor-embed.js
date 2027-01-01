@@ -31,12 +31,20 @@
     };
     const click = id => () => document.getElementById(id)?.click();
     const first = menu.firstElementChild;
+    const about = item("About this studio", "What it does, where it runs, and whose editor it is", () => tell("creativefield:about"));
+    // Only while CreativeField has example films to offer: it says so by message (src/film-studio/FilmDemos.tsx).
+    const films = item("Example films", "Finished films to watch and open", () => tell("creativefield:demos-open"));
+    films.title = "Finished films to watch and open";
+    addEventListener("message", event => {
+      if (event.origin !== location.origin || event.source !== parent || event.data?.type !== "creativefield:demos") return;
+      if (event.data.offered) about.after(films); else films.remove();
+    });
     for (const button of [
       item("Render all drafts", "Render every clip that is still a draft", click("renderAll")),
       item("Analyze clip", "Measure a clip's camera and add a grey-block previs of it", () => tell("creativefield:analyze")),
       item("Shortcuts", "Every key this editor knows", click("shortcuts")),
       item("Open in new tab", "This editor on a page of its own", () => tell("creativefield:newtab")),
-      item("About this studio", "What it does, where it runs, and whose editor it is", () => tell("creativefield:about")),
+      about,
     ]) menu.insertBefore(button, first);
     const line = document.createElement("hr"); line.dataset.cfItem = "1"; menu.insertBefore(line, first);
     // The release label with its credit moves from the bar to the end of this menu (user 2026-11-30: the bar's elements

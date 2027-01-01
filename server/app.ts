@@ -9,6 +9,7 @@ import { z, ZodError } from "zod";
 import type { ServerConfig } from "./config";
 import { HttpError, member, principal, ensureLocalUser, createGuest } from "./auth";
 import { sessionCookieName, sessionToken, useSessionCookieFor } from "./session-cookie";
+import { localHostGuard } from "./local-host-guard";
 import { accountRoutes } from "./account-routes";
 import { accountMode } from "./native-accounts";
 import { setHelpImprove, telemetryRoutes } from "./telemetry";
@@ -39,7 +40,10 @@ import { executionRoutes } from "./execution";
 import { threadRoutes } from "./threads";
 import { boardRoutes } from "./boards";
 import { phoneUploadRoutes } from "./phone-upload";
+import {phoneDoorRoutes, type PhoneDoorOptions} from "./phone-door";
 import {serveTeamUi} from "./ui";
+import {siteIndexRoutes} from "./site-index";
+import {servedBuild} from "./build-stamp";
 import {unknownAddress} from "./static-page";
 import {videoFrameInspectionRoutes} from "./video-frame-inspection";
 import {storyboardExecutionRoutes} from "./storyboard-execution";
@@ -93,6 +97,7 @@ import {launchInstall, rememberRunning, savedInstall} from "./comfy-install";
 import {h3EditorRoutes} from "./h3-editor";
 import {h3EditorProxyRoutes} from "./h3-proxy";
 import {filmStudioInstallRoutes} from "./film-studio-install";
+import {filmDemoRoutes} from "./film-demos";
 import {CLOUD_KEY_REFUSED_REASON,cloudAccountFor} from "./cloud-account";
 import {ROUTER_MODELS} from '../src/capabilities/router-models';
 import {cloudReadiness, missingCloudKeyReason} from "./cloud-readiness";
@@ -116,9 +121,10 @@ const name = z.string().trim().min(1).max(120);
 const role = z.enum(["admin", "creator", "viewer"]);
 const base = "/api/v1/workspaces/:workspaceId";
 
-export async function buildServer(config: ServerConfig, pool: Pool, dependencies:ProviderDependencies&{catalogue?:CapabilityBundle[];/** Tests of server mechanics that predate the HyperFlow-only decision keep the retired video workflows; the product never sets this. */keepRetiredVideoModels?:boolean;systemVoice?:SystemVoiceEngine;chatgptNative?:ChatgptNative;dreaminaNative?:DreaminaNative;localComfyStarter?:LocalComfyStarter;onQuit?:()=>Promise<void>|void}={}) {
+export async function buildServer(config: ServerConfig, pool: Pool, dependencies:ProviderDependencies&{catalogue?:CapabilityBundle[];/** Tests of server mechanics that predate the HyperFlow-only decision keep the retired video workflows; the product never sets this. */keepRetiredVideoModels?:boolean;systemVoice?:SystemVoiceEngine;chatgptNative?:ChatgptNative;dreaminaNative?:DreaminaNative;localComfyStarter?:LocalComfyStarter;onQuit?:()=>Promise<void>|void;/** The home network address and clock of Use on my phone, for its tests. */phoneDoor?:PhoneDoorOptions}={}) {
   guardPool(pool);
   const app = Fastify({ logger: false, bodyLimit: 1024 * 1024 });
+  localHostGuard(app, config); // first: a foreign Host is refused before anything else runs
   useSessionCookieFor(config);
   const store = new DiskStore(config.storageRoot, config.maxUploadBytes);
   const retire=(bundles:CapabilityBundle[])=>dependencies.keepRetiredVideoModels?bundles:retireVideoPacksWithoutEngine(bundles);
@@ -165,7 +171,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
     const since = signOutsOf(owner);
     try { const user = await member(pool, request, workspaceId, "admin"); if (user.id === owner && signOutsOf(owner) === since && awaitsCloudKey(workspaceId, key, owner)) handBackCloudKey(workspaceId, key, owner); } catch { /* The route answers for itself. */ }
   });
-  app.get("/api/v1/health", async () => { await queryWithRetry(pool, "SELECT 1"); return { status: "ready", mode: "team", storage: "disk", database: "postgresql" }; });
+  app.get("/api/v1/health", async () => { await queryWithRetry(pool, "SELECT 1"); return { status: "ready", mode: "team", storage: "disk", database: "postgresql", ...await servedBuild(config.uiRoot) }; });
 
   /* Limits for sign-in and guests, and the hosted account routes (account-routes.ts). */
   const limits = new RateLimiter();
@@ -510,6 +516,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   await heartbeatRoutes(app,pool);if(config.localSingleUser&&!process.env.VITEST)void writeLocalTokens(pool).catch(error=>console.error("[worker] token files not written:",error instanceof Error?error.message:error));
   await boardRoutes(app,pool);
   await phoneUploadRoutes(app,pool,config);
+  await phoneDoorRoutes(app,pool,store,config,dependencies.phoneDoor);
   await videoFrameInspectionRoutes(app,pool,store);
   const storyboards=await storyboardExecutionRoutes(app,pool,store,catalogue,registry);
   await storyboardPlanRoutes(app,pool);
@@ -551,6 +558,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   await h3EditorRoutes(app,pool,store);
   await h3EditorProxyRoutes(app,pool,config.publicOrigin);
   await filmStudioInstallRoutes(app,pool,config);
+  await filmDemoRoutes(app,pool,config);
   app.post(`${base}/quit`, async request => {
     const { workspaceId } = workspaceParam.parse(request.params);
     await member(pool, request, workspaceId, "admin");
@@ -574,6 +582,7 @@ export async function buildServer(config: ServerConfig, pool: Pool, dependencies
   app.get("/comfy/:workspaceId",editorRedirect);
   app.get("/comfy/:workspaceId/*",editorRedirect);
   if(config.serveUi)await serveTeamUi(app,config.uiRoot!,config.nodeEditorOrigin,config.frameOrigins,!!config.guestPerBrowser);
+  if(config.serveUi&&config.guestPerBrowser)siteIndexRoutes(app,config.uiRoot!,config.publicOrigin);
   return { app, store, catalogue, execution,directExecution,chatgptImages,dreaminaImages,storyboards,videoExtensions,posePreviews,audioProcessing,marketing,workerMonitor };
 }
 

@@ -2,7 +2,7 @@ import {lazy,Suspense,useEffect,useMemo} from "react";
 import {Download,Github} from "lucide-react";
 import {BrandLogo,CodeLine,IconLink,SiteImage,SiteLoop,LinkButton,Meta,SiteBand,SiteCard,SiteCards,SiteFooter,SiteHero,SiteHistory,SiteNav,SitePage,SitePoints,SitePost,SitePosts,SiteSection,SiteText,ShimmerText,type SiteLink} from "../ds";
 import {GITHUB_URL,type DownloadStatus} from "../desktop-release";
-import {countDownload,DESKTOP_ONLY,GRAPHICS_NEED,heroDownload,MAC_UNTESTED,thisSystem} from "./download-choice";
+import {countDownload,countReleasesPage,DESKTOP_ONLY,GRAPHICS_NEED,heroDownload,MAC_UNTESTED,thisSystem} from "./download-choice";
 import {countEvent} from "./telemetry";
 import {useReleaseData} from "./ReleaseHistory";
 import {LANDING_HASH,markLandingSeen,studioPlace} from "./route-state";
@@ -13,6 +13,7 @@ import {topicById} from "./journal/topics";
 import ENTRIES from "virtual:journal-index";
 import {homePoster} from "../web-loading";
 import {useStudioIntent} from "./studio-intent";
+import {BuildStamp} from "./BuildStamp";
 
 /* The public landing page: what CreativeField is, that it is open source, the workflows we publish and what to
    download. The website's plain address always opens it, and the studio's top bar leads back to it (#home; entry rules: route-state.ts). Every picture and loop
@@ -97,7 +98,7 @@ export default function Landing() {
   const app = get.lead === "app";
   const browserLabel = place ? "Continue in the browser" : "Look around in the browser";
   const heroActions = [
-    <LinkButton key="app" variant={app ? "accent" : "surface"} href={get.href} onClick={() => { if (app && !get.page) countDownload(system === "mac" ? "mac" : "windows", release?.release?.tag); }} {...(get.page ? {target: "_blank", rel: "noreferrer"} : {})}><Download size={14}/>{get.label}</LinkButton>,
+    <LinkButton key="app" variant={app ? "accent" : "surface"} href={get.href} onClick={() => { if (!app) return; const os = system === "mac" ? "mac" : "windows"; if (get.page) countReleasesPage(os); else countDownload(os, release?.release?.tag); }} {...(get.page ? {target: "_blank", rel: "noreferrer"} : {})}><Download size={14}/>{get.label}</LinkButton>,
     <LinkButton key="browser" variant={app ? "surface" : "accent"} href={studio}>{browserLabel}</LinkButton>,
   ];
   const logo = <BrandLogo/>;
@@ -162,6 +163,6 @@ export default function Landing() {
       {title: "Studio", links: [{label: "Download", href: DOWNLOAD_HASH}, {label: "All tools", href: "#make"}, {label: "Make a picture", href: "#image"}, {label: "Make a video", href: "#video/create"}, {label: "Short film", href: "#video/storyboard"}, {label: "Library", href: "#library"}]},
       {title: "Open source", links: [{label: "Source code", href: GITHUB_URL, external: true}, {label: "Releases", href: `${GITHUB_URL}/releases`, external: true}, {label: "Workflows", href: WORKFLOWS, external: true}, {label: "License", href: `${GITHUB_URL}/blob/main/LICENSE`, external: true}]},
       {title: "Read", links: [{label: "Blog", href: BLOG_HASH}, {label: "What is new", href: topicHref("releases")}, {label: "Older versions", href: DOWNLOAD_HASH}]}]}
-      legal={<Meta parts={["GPL-3.0", "Runs on ComfyUI", "Films and pictures here were made in CreativeField"]}/>}/>
+      legal={<><Meta parts={["GPL-3.0", "Runs on ComfyUI", "Films and pictures here were made in CreativeField"]}/><BuildStamp/></>}/>
   </SitePage>;
 }

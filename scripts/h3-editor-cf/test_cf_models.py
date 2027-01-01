@@ -28,6 +28,29 @@ def test_a_render_that_can_run_is_left_alone():
     assert check(["other"], profile=True) is None                  # film models there, a chosen file is not: ComfyUI says
 
 
+def row(name, text=None, lora=None, missing=("ref2va",), available=False):
+    return {"id": name, "unet_text": text, "lora": lora, "missing": list(missing), "available": available}
+
+
+def test_a_prompt_alone_takes_the_family_whose_fl2va_is_there():
+    rows = [row("hyperflow"), row("turbo", "fl2va", "turbo_lora", ("ref2va", "turbo_lora")), row("h3", "fl2va")]
+    assert cf_models.prompt_only_profile(["fl2va"], lambda _: rows) == "h3"
+    assert cf_models.prompt_only_profile(None, lambda _: rows) is None
+    assert cf_models.prompt_only_profile(["x"], lambda _: rows + [row("eros", available=True, missing=())]) is None
+    assert cf_models.prompt_only_profile(["x"], lambda _: [row("hyperflow")]) is None
+
+
+def test_with_only_fl2va_a_clip_with_references_is_told_which_model_it_needs():
+    def refusal(encoders):
+        try:
+            cf_models.require_film_models(FILES, list(FILES[1:]), lambda _: [row("h3", "fl2va")], lambda _: {"missing": encoders})
+        except ValueError as error:
+            return str(error)
+    assert refusal([]) == cf_models.NO_REFERENCE_MODEL
+    assert "ref2va" in cf_models.NO_REFERENCE_MODEL and "start picture" in cf_models.NO_REFERENCE_MODEL
+    assert refusal(["no video vae"]) == cf_models.NOT_THERE
+
+
 def test_a_refusal_is_one_sentence_without_file_names():
     raw = "Prompt outputs failed validation. VAELoader: Value not in list vae_name: 'x.safetensors' not in ['y']"
     assert cf_models.plain_refusal(raw) == cf_models.FILE_GONE

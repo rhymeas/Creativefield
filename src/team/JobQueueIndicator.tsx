@@ -1,13 +1,14 @@
 import {useEffect,useRef,useState} from "react";
 import {JobQueueMenu} from "../ds";
-import {assetUrl,SESSION_RENEWED,workspacePath,type Call,type Worker,type Workspace} from "./api";
+import {assetUrl,SESSION_RENEWED,workspacePath,type Call,type Workspace} from "./api";
 import {modelName} from "../capabilities/model-names";
 import {runLabel,runWaitLabel} from "./state";
 import {InstallNotice,type InstallJob} from "./InstallNotice";
 import {SignInWait} from "./SignInWait";
-import {removeWaiting,shownAtTool,stopBody,subscribeInstallJob,useToolScreens} from "./InstallProgress";
+import {removeWaiting,retryInstall,shownAtTool,stopBody,subscribeInstallJob,useToolScreens} from "./InstallProgress";
 import {installStatus,press,WAITING_WORDS} from "./install-words";
 import {useSetupTimeline} from "./use-setup-running";
+import {jobsSentence,sayRunningWork} from "./running-work";
 import {platform} from "../platform/bridge";
 import {emptyJobQueue,monitorJobQueue,jobQueueTitle,type JobQueueSnapshot,type JobQueueRun} from "./job-queue";
 
@@ -68,17 +69,15 @@ export function JobQueueIndicator({workspace,call,authorized,titles,onOpenRun,ve
   /* Said at the install it belongs to. */
   const [failures,setFailures]=useState<Record<string,string>>({});
   useToolScreens();
-  const retry=(entry:InstallJob)=>press(async()=>{
-    if(entry.capabilityId==="film-studio")return call(workspacePath(workspace.id,"film-studio/install"),"POST");
-    /* Its ComfyUI was removed: the one on this computer takes it. */
-    const workerId=entry.gone?(await call<Worker[]>(workspacePath(workspace.id,"workers"),"GET")).find(worker=>worker.enabled&&/^http:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(worker.origin))?.id??entry.workerId:entry.workerId;
-    return call(workspacePath(workspace.id,"install"),"POST",{capabilityId:entry.capabilityId,workerId});
-  }).then(failure=>setFailures(said=>({...said,[installRow(entry)]:failure})));
+  const retry=(entry:InstallJob)=>press(()=>retryInstall(call,workspace.id,entry)).then(failure=>setFailures(said=>({...said,[installRow(entry)]:failure})));
   const downloading=installStatus(download);
   useEffect(()=>{void platform.busy?.("download",!!download);},[!!download]);
   /* A setup of CreativeField itself shows here too, so it is visible from every screen. */
   const setup=useSetupTimeline();
   const state=authorized&&snapshot?.workspace===workspace.id?snapshot.data:emptyJobQueue;
+  /* For "Restart to update": it asks before it stops any of this. */
+  const running=jobsSentence({jobs:state.total,download:!!download||install?.state==="restarting"});
+  useEffect(()=>{sayRunningWork(running);return()=>sayRunningWork();},[running]);
   const newest=[...state.runs].sort((a,b)=>b.created_at.localeCompare(a.created_at)).slice(0,8);
   const preparations=[...state.preparations].sort((a,b)=>b.created_at.localeCompare(a.created_at)).slice(0,4);
   const items=[

@@ -3,6 +3,7 @@ import cookie from "@fastify/cookie";
 import type {Pool} from "pg";
 import {HttpError} from "./auth";
 import type {ServerConfig} from "./config";
+import {localHostGuard} from "./local-host-guard";
 import {comfyProxyRoutes} from "./comfy-proxy";
 import {sendEditorProblem,wantsPage} from "./static-page";
 
@@ -10,6 +11,7 @@ import {sendEditorProblem,wantsPage} from "./static-page";
 export async function buildNodeEditorServer(config:ServerConfig,pool:Pool){
   if(!config.nodeEditorOrigin||!config.nodeEditorPort)throw new Error("Isolated node-editor origin is required");
   const app=Fastify({logger:false,bodyLimit:config.maxUploadBytes});
+  localHostGuard(app,config,config.nodeEditorOrigin,config.nodeEditorPort);
   await app.register(cookie);
   app.setErrorHandler((error,request,reply)=>{
     const status=error instanceof HttpError?error.statusCode:502;

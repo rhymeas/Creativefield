@@ -6,6 +6,7 @@
 import type {Run} from "./api";
 import {runLocation} from "./job-queue";
 import {renderTime} from "./RunDevelop";
+import {EXACT_COLOUR_CAPABILITY} from "../workflow/exact-colour";
 
 export type RunFact = {label: string; value: string};
 
@@ -43,6 +44,6 @@ export function runFacts(latest: Run, options: {model: string; detail?: Run; /**
     // What the prompt interpreter added after the user's words (; server/prompt-interpreter.ts).
     ...(saidOf(options.detail ?? latest) ? [{label: "For the model", value: saidOf(options.detail ?? latest)!}] : []),
     ...(took ? [{label: "Render time", value: took}] : []),
-    ...(options.cloud !== undefined ? [{label: "Ran on", value: runLocation(latest.transport, options.cloud)}] : []),
+    ...(options.cloud !== undefined ? [{label: "Ran on", value: latest.capability_id === EXACT_COLOUR_CAPABILITY ? "CreativeField" : runLocation(latest.transport, options.cloud)}] : []),
   ];
 }

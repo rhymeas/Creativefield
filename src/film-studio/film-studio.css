@@ -89,3 +89,4 @@
 .cf-h3analysis__facts { display: flex; flex-direction: column; gap: var(--gap-block); min-width: 0; max-height: 62vh; overflow: auto; }
 @media (max-width: 760px), (max-height: 499px) and (pointer: coarse) { .cf-h3analysis__layout { grid-template-columns: minmax(0, 1fr); } }
 
+.cf-filmdemos { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: var(--gap-block); align-items: start; }

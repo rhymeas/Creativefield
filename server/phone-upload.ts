@@ -8,12 +8,12 @@
 import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { networkInterfaces } from "node:os";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { member, HttpError } from "./auth";
 import { generateOpaqueToken, hashToken } from "./crypto";
 import type { ServerConfig } from "./config";
+import { lanAddress, lanNetwork } from "./lan-address";
 import { sessionCookieName } from "./session-cookie";
 import { PAGE_COLORS, pagePolicy, staticPage, wantsPage } from "./static-page";
 
@@ -21,11 +21,7 @@ const TTL_MS = 15 * 60_000, MAX_FILES = 30, SWEEP_MS = 30_000;
 /** `session` is the link's own short-lived server session (made for the link, deleted when it ends), never the person's login. */
 type Link = { token: string; workspaceId: string; projectId: string; userId: string; session: string; expires: number; received: Array<{ id: string; mediaType: string }>; uploads: number };
 
-/** The computer's private IPv4 address on the local network (192.168/16, 10/8, 172.16/12), if it has one. */
-export function lanAddress(interfaces: ReturnType<typeof networkInterfaces> = networkInterfaces()): string | undefined {
-  const all = Object.values(interfaces).flat().filter((entry): entry is NonNullable<typeof entry> => !!entry && entry.family === "IPv4" && !entry.internal);
-  return all.map(entry => entry.address).find(address => /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address));
-}
+export { lanAddress };
 export const newLinkToken = () => randomBytes(24).toString("base64url");
 /** A path on the phone listener names one link: /u/<32 url-safe characters>; anything else is not served. */
 export function linkFromPath(path: string): string | undefined { return /^\/u\/([A-Za-z0-9_-]{32})$/.exec(path)?.[1]; }
@@ -44,7 +40,7 @@ const page = (msLeft: number, maxBytes: number) => `<!doctype html><html lang="e
 <title>CreativeField upload</title><style>
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;display:flex;flex-direction:column;gap:20px;padding:28px 20px calc(28px + env(safe-area-inset-bottom));background:#0f1113;color:#f7f7f8;font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
-.brand{font-weight:800;font-size:15px;letter-spacing:-.01em;color:#fdd100}
+.brand{font-weight:800;font-size:15px;letter-spacing:-.01em;color:${PAGE_COLORS["--brand"]}}
 h1{font-size:24px;line-height:1.2;margin:0;font-weight:700}p{margin:0;color:#9a9b9d;font-size:15px}
 .pick{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:168px;padding:24px;border-radius:22px;background:#1a1d21;box-shadow:inset 0 0 0 1px #2a2e33;text-align:center;cursor:pointer}
 .pick:active{transform:scale(.99)}.pick .icon{display:grid;place-items:center;width:52px;height:52px;border-radius:999px;background:#2fa8ff;color:#0f1113;font-size:28px;font-weight:700}
@@ -84,7 +80,7 @@ for(const file of files){const row=document.createElement("div");row.className="
 const thumb=document.createElement(file.type.startsWith("image/")?"img":"div");thumb.className="thumb";if(thumb.tagName==="IMG")thumb.src=URL.createObjectURL(file);
 row.append(thumb);add(row,"span","name",file.name);const chip=add(row,"span","chip","");log.prepend(row);await send(file,row,chip);}});</script></body></html>`;
 
-export async function phoneUploadRoutes(app: FastifyInstance, pool: Pool, config: ServerConfig, findAddress: () => string | undefined = lanAddress) {
+export async function phoneUploadRoutes(app: FastifyInstance, pool: Pool, config: ServerConfig, findAddress: () => string | undefined | Promise<string | undefined> = async () => (await lanNetwork())?.address) {
   const links = new Map<string, Link>();
   let listener: Server | undefined, port = 0;
   const alive = (link: Link | undefined) => !!link && link.expires > Date.now();
@@ -140,7 +136,7 @@ export async function phoneUploadRoutes(app: FastifyInstance, pool: Pool, config
     const { workspaceId } = scope.parse(request.params), user = await member(pool, request, workspaceId, "creator");
     const body = z.object({ projectId: z.uuid() }).strict().parse(request.body);
     if (!(await pool.query("SELECT id FROM projects WHERE workspace_id=$1 AND id=$2", [workspaceId, body.projectId])).rowCount) throw new HttpError(404, "Project not found");
-    const address = findAddress();
+    const address = await findAddress();
     if (!address) throw new HttpError(409, "This computer is not on a local network, so a phone cannot reach it.");
     try { await listen(address); } catch { throw new HttpError(409, `The phone link could not open port ${(config.phoneUploadPort ?? 8790)}. Close the program using it or set PHONE_UPLOAD_PORT.`); }
     const token = newLinkToken(), expires = Date.now() + TTL_MS, session = generateOpaqueToken();

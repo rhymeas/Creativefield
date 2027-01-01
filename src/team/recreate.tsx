@@ -26,6 +26,10 @@ export function producerRunId(asset:Pick<Asset,"id"|"metadata">,runs:Pick<Run,"i
   const recorded=generated?.producerRunId??generated?.runId;
   return typeof recorded==="string"?recorded:runs.find(run=>run.output_ids.includes(asset.id))?.id;
 }
+/** The run a file can be recreated from. An exact-colour picture has no tool to reopen, so it offers none. */
+export function recreatableRunId(asset:Parameters<typeof producerRunId>[0],runs:Parameters<typeof producerRunId>[1]):string|undefined{
+  return asset.metadata?.exactRecolour?undefined:producerRunId(asset,runs);
+}
 /** Recreate for a file or tile that holds only a run id: reads the run's inputs and settings, then opens its tool. */
 export function useRecreateById(call:Call,workspaceId:string,onError:(message:string)=>void){
   const recreate=useRecreate();

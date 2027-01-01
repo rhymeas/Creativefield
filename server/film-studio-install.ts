@@ -4,24 +4,29 @@
      no-comfy    no ComfyUI on this computer is connected
      offline     one is connected, none answers
      missing     one answers, without CreativeField's editor (none, or a plain H3 Editor that cannot run in the app)
-     installing  the install job runs (or ComfyUI restarts after it)
-     ready       the editor answers
+     installing  the install job runs (or ComfyUI restarts after it), or app start is placing new files
+     update      the editor answers, but on this computer its stamp is missing or older than this app version
+     restart     the new files are in place, but the ComfyUI that answers was started before them
+     ready       the editor answers and is current (or cannot be updated from here)
    missing --Install--> installing (at once, or waiting its turn) --> ready | missing + `reason` (failed, stopped or a restart the person must do)
+   update --Update Film Studio--> installing --> ready | update + `reason`; nothing is replaced without that press
+   installing --ComfyUI could not restart--> restart --ComfyUI restarted (by hand, or Try again)--> ready
    Every state is read again on each request; a remembered "not there" never hides a finished install. */
 import type {FastifyInstance} from "fastify";
 import type {Pool} from "pg";
 import {z} from "zod";
 import {HttpError, member} from "./auth";
 import type {ServerConfig} from "./config";
-import {filmStudioParts} from "./engine/film-studio-pack";
+import {lookUp, type Look} from "../scripts/engine-owner.mjs";
+import {filmStudioCurrent, filmStudioParts, filmStudioPlacedAt, filmStudioPlacing} from "./engine/film-studio-pack";
 import {findH3Worker, forgetH3Worker} from "./h3-editor";
 import {clearH3ProxyAuthCache} from "./h3-proxy";
 import {OFFLINE, REMOVED_WORKER, waitingInstalls, type Turn} from "./install-queue";
-import {beginInstall, installJob, installOrWait, onThisComputer, settleInstalls, type InstallItem, type InstallJob} from "./model-install";
+import {beginInstall, comfyFolders, installJob, installOrWait, onThisComputer, settleInstalls, type InstallItem, type InstallJob} from "./model-install";
 import {pressedAgain} from "./pending-install";
 
 export const FILM_STUDIO = "film-studio";
-export type FilmStudioStatus = {state: "no-comfy" | "offline" | "missing" | "installing" | "ready";
+export type FilmStudioStatus = {state: "no-comfy" | "offline" | "missing" | "installing" | "update" | "restart" | "ready";
   /** The ComfyUI the editor runs in, or would be installed into. */ worker?: {id: string; name: string; origin: string};
   /** Install works from here: the app on this computer, asked from this computer. */ canInstall: boolean;
   /** ComfyUI restarts after the install. */ restarting?: boolean;
@@ -31,14 +36,36 @@ export type FilmStudioStatus = {state: "no-comfy" | "offline" | "missing" | "ins
 type Row = {id: string; name: string; origin: string; inventory?: {models?: string[]} | null};
 const LOOPBACK_IPS = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const clean = (origin: string) => origin.replace(/\/+$/, "");
+/* The wording restartComfy uses (model-install.ts). */
+const RESTART_BY_HAND = "Close ComfyUI's window and start it again to load the new nodes.";
 
-const LIVE = {
+/** Whether the ComfyUI at `origin` was started after the Film Studio files were placed; undefined when the system does
+    not say when it started. Once true for these files it stays true, so the system is asked no more. */
+const seenLoaded = new Set<string>();
+export async function loadedSince(origin: string, customNodes: string, look: Look = lookUp) {
+  const placed = filmStudioPlacedAt(customNodes), key = `${origin}|${placed}`;
+  if (placed === undefined || seenLoaded.has(key)) return true;
+  const {listener, processes} = await look(new URL(origin).port || "80");
+  const started = listener === undefined ? undefined : processes.get(listener)?.started;
+  if (!started) return undefined;
+  /* Start times come in whole seconds on some systems. */
+  if (started + 1000 < placed) return false;
+  seenLoaded.add(key);
+  return true;
+}
+
+export const LIVE_PROBES = {
   find: findH3Worker, job: installJob as () => InstallJob | undefined, begin: beginInstall,
   answers: (origin: string) => fetch(`${origin}/system_stats`, {signal: AbortSignal.timeout(3000)}).then(response => response.ok, () => false),
   /* A plain H3 Editor calls ComfyUI at the wrong address inside the app, so only one with our additions counts. */
   adapted: (origin: string) => fetch(`${origin}/h3take/editor`, {signal: AbortSignal.timeout(10_000)}).then(async response => response.ok && (await response.text()).includes("CreativeField embed"), () => false),
+  /* The marker says the additions are there, not which ones: the stamp beside the files does. Unreadable folders offer nothing. */
+  current: (origin: string) => comfyFolders(origin).then(({customNodes}) => !customNodes || filmStudioCurrent(customNodes)).catch(() => true),
+  /* App start may be placing new files without an install job (engine/routes.ts). */
+  placing: async (origin?: string) => filmStudioPlacing() && (!origin || comfyFolders(origin).then(({customNodes}) => !customNodes || filmStudioPlacing(customNodes)).catch(() => true)),
+  loaded: (origin: string): Promise<boolean | undefined> => comfyFolders(origin).then(({customNodes}) => !customNodes || loadedSince(origin, customNodes)).catch(() => undefined),
 };
-export type FilmStudioProbes = typeof LIVE;
+export type FilmStudioProbes = typeof LIVE_PROBES;
 
 async function localWorkers(pool: Pool, workspaceId: string) {
   return (await pool.query("SELECT id,name,origin,inventory FROM workers WHERE workspace_id=$1 AND enabled=true AND kind='local' ORDER BY name,id", [workspaceId])).rows as Row[];
@@ -51,7 +78,7 @@ async function installTarget(rows: Row[], answers: FilmStudioProbes["answers"]) 
   return undefined;
 }
 
-export async function filmStudioStatus(pool: Pool, workspaceId: string, canInstall: boolean, probes: FilmStudioProbes = LIVE): Promise<FilmStudioStatus> {
+export async function filmStudioStatus(pool: Pool, workspaceId: string, canInstall: boolean, probes: FilmStudioProbes = LIVE_PROBES): Promise<FilmStudioStatus> {
   const rows = await localWorkers(pool, workspaceId), job = probes.job();
   const mine = [job, ...(job?.earlier ?? [])].find(found => found?.capabilityId === FILM_STUDIO && rows.some(row => row.id === found.workerId));
   const view = (row: Row | undefined) => row && {id: row.id, name: row.name, origin: clean(row.origin)};
@@ -60,14 +87,23 @@ export async function filmStudioStatus(pool: Pool, workspaceId: string, canInsta
   const queued = waitingInstalls().find(found => found.capabilityId === FILM_STUDIO && rows.some(row => row.id === found.workerId));
   if (queued) return {state: "installing", waiting: true, worker: view(rows.find(row => row.id === queued.workerId)), canInstall};
   const origin = await probes.find(pool, workspaceId, true);
+  if (rows.length && await probes.placing(origin)) return {state: "installing", worker: view(rows.find(row => clean(row.origin) === origin) ?? rows[0]), canInstall};
+  const reason = mine && mine.state !== "done" ? mine.state === "stopped" ? "The install was stopped." : mine.error : undefined;
   if (origin && await probes.adapted(origin)) {
-    /* The editor answers: an install that failed, was stopped or waited for a restart has nothing left to say. */
     const found = rows.find(row => clean(row.origin) === origin);
+    /* Only where a press can do it: a phone or another computer goes on with the editor that answers. */
+    if (canInstall && found && onThisComputer(found.origin)) {
+      if (!await probes.current(origin)) return {state: "update", worker: view(found), canInstall, ...(reason ? {reason} : {})};
+      /* New files, old ComfyUI: not ready until it has really restarted. */
+      const loaded = await probes.loaded(origin);
+      if (loaded === false || loaded === undefined && mine?.state === "restart")
+        return {state: "restart", worker: view(found), canInstall, reason: mine?.state === "restart" && mine.error || RESTART_BY_HAND};
+    }
+    /* The editor answers: an install that failed, was stopped or waited for a restart has nothing left to say. */
     settleInstalls(entry => entry.capabilityId === FILM_STUDIO && entry.workerId === found?.id);
     return {state: "ready", worker: view(found), canInstall};
   }
   if (!rows.length) return {state: "no-comfy", canInstall};
-  const reason = mine && mine.state !== "done" ? mine.state === "stopped" ? "The install was stopped." : mine.error : undefined;
   const target = await installTarget(rows, probes.answers);
   if (target) return {state: "missing", worker: view(target), canInstall, ...(reason ? {reason} : {})};
   /* A ComfyUI on another computer answers without the editor: Install cannot reach its files. */
@@ -75,8 +111,11 @@ export async function filmStudioStatus(pool: Pool, workspaceId: string, canInsta
   return {state: "offline", worker: view(rows[0]), canInstall, ...(reason ? {reason} : {})};
 }
 
-export async function startFilmStudioInstall(pool: Pool, workspaceId: string, probes: FilmStudioProbes = LIVE) {
-  const rows = await localWorkers(pool, workspaceId), target = await installTarget(rows, probes.answers);
+export async function startFilmStudioInstall(pool: Pool, workspaceId: string, probes: FilmStudioProbes = LIVE_PROBES) {
+  const rows = await localWorkers(pool, workspaceId), origin = await probes.find(pool, workspaceId, true);
+  /* An update goes to the ComfyUI whose editor answers, not to another one that happens to have the video models. */
+  const has = origin && await probes.adapted(origin) ? rows.find(row => clean(row.origin) === origin && onThisComputer(row.origin)) : undefined;
+  const target = has ?? await installTarget(rows, probes.answers);
   if (!target) throw new HttpError(409, rows.length ? "ComfyUI is not running. Start it, then press Install again." : "Set up CreativeField first, then press Install again.");
   if (!filmStudioParts()) throw new HttpError(409, "This app version does not say what the Film Studio needs. Reinstall CreativeField.");
   const asked = {capabilityId: FILM_STUDIO, workerId: target.id, title: "Film Studio"};

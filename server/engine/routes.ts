@@ -9,7 +9,7 @@ import type {Pool} from "pg";
 import {z} from "zod";
 import {HttpError, member} from "../auth";
 import {rememberedInstalls, rememberInstall, type ComfyInstall} from "../comfy-install";
-import type {ServerConfig} from "../config";
+import {ignoreForeignComfy, type ServerConfig} from "../config";
 import {carryStorage, enginePlace, engineRoot, extraModelRoot, localFolder, logsDir, modelRoot, modelRootForced, storeEnginePlace, type EnginePlace} from "../paths";
 import {forgetQueue, readQueue, writeQueue} from "./setup-queue";
 import {comfyFolders, comfyPython, installJob, onThisComputer, sources} from "../model-install";
@@ -59,6 +59,7 @@ export function ownPackTargets(root = engineRoot()): SyncTarget[] {
   for (const engine of [pointer.active, pointer.previous].filter((id): id is string => !!id)) {
     targets.push({customNodes: path.join(enginePaths(root, engine).runtime, "ComfyUI", "custom_nodes"), engine: true, python: runtimePython(root, engine)});
   }
+  if (ignoreForeignComfy()) return targets; // the engine only: nothing is written into any other ComfyUI
   const engineHomes = new Set(targets.map(target => path.dirname(target.customNodes).toLowerCase()));
   for (const install of rememberedInstalls()) {
     if (engineHomes.has(path.resolve(install.home).toLowerCase())) continue;

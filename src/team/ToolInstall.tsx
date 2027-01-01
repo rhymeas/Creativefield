@@ -78,7 +78,7 @@ export const downloadsOnce = (bytes?: number, drive?: string | null) => `It down
 /** The picture screen's place for its tool's files: missing (says so, with Install) -> dialog -> downloading (a line at
  *  Generate) -> stopped or failed (InstallNotice) -> ready (nothing). Without it a new computer showed a grey Generate
  *  and a file name (2026-12-22). It stays at Generate: the problem bar sits closed in the Jobs menu. `onLine` gets the sentence for the footer. */
-export function ToolInstallSlot({call, workspace, tool, what, readiness, workers, onDone, onLine, onDismiss}: {call: Call; workspace: Workspace; tool: CapabilityManifestV2; /** What the tool brings, in plain words, where its own name says nothing (the Film Studio). */ what?: string; readiness?: Readiness | null; workers: readonly Worker[]; onDone: () => void; onLine: (line?: string) => void; /** The notice can be closed; the caller remembers that. */ onDismiss?: () => void}) {
+export function ToolInstallSlot({call, workspace, tool, what, readiness, workers, onDone, onLine, onDismiss, why}: {call: Call; workspace: Workspace; tool: CapabilityManifestV2; /** What the tool brings, in plain words, where its own name says nothing (the Film Studio). */ what?: string; readiness?: Readiness | null; workers: readonly Worker[]; onDone: () => void; onLine: (line?: string) => void; /** The notice can be closed; the caller remembers that. */ onDismiss?: () => void; /** What the caller knows about the gap: its own words, and the file names behind Details. */ why?: {title?: string; text?: string; details?: string}}) {
   const [asked, setAsked] = useState(false), [round, setRound] = useState(0), [line, setLine] = useState<string>();
   const worker = workspace.role === "admin" ? installTarget(workers) : undefined;
   const [stopped, setStopped] = useState(false), [job, setJob] = useState<InstallJob>();
@@ -92,7 +92,7 @@ export function ToolInstallSlot({call, workspace, tool, what, readiness, workers
   return <>
     <InstallProgress key={round} call={call} workspaceId={workspace.id} capabilityId={tool.id} workerId={worker?.id} onDone={onDone} onLine={setLine} onStopped={setStopped} onJob={setJob}/>
     {shown && <InstallLine line={shown} progress={line ? installStatus(jobFor(job, tool.id, worker?.id))?.progress : undefined}/>}
-    {missing && <Notice inline tone="info" title={`${what ? `The ${what}` : toolName(tool)} is not on this computer yet`} actions={<><Button variant="secondary" onClick={() => setAsked(true)}>Install</Button>{onDismiss && <Button variant="ghost" onClick={onDismiss}>Not now</Button>}</>}>{downloadsOnce(coming.offer?.bytes, coming.drive)} After that it runs here, as often as you like.</Notice>}
+    {missing && <Notice inline tone="info" title={why?.title ?? `${what ? `The ${what}` : toolName(tool)} is not on this computer yet`} details={why?.details} actions={<><Button variant="secondary" onClick={() => setAsked(true)}>Install</Button>{onDismiss && <Button variant="ghost" onClick={onDismiss}>Not now</Button>}</>}>{why?.text ? `${why.text} ` : ""}{downloadsOnce(coming.offer?.bytes, coming.drive)} After that it runs here, as often as you like.</Notice>}
     {asked && worker && <ToolInstallDialog tool={tool} what={what} worker={worker} call={call} workspaceId={workspace.id} onClose={() => setAsked(false)} onStarted={() => { setAsked(false); setRound(value => value + 1); }}/>}
   </>;
 }

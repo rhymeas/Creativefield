@@ -5,6 +5,7 @@ import {SiteBand,SiteCard,SiteCards,SiteHistory,SiteFooter,SiteHero,SiteNav,Site
 import {SiteArticle} from "./SiteArticle";
 import {SiteEntries,SiteEntry,SiteTopic,SiteTopics} from "./SiteBlog";
 import {WelcomeDialogDemo} from "./showcase-dialog-demos";
+import {SettingsDemo} from "./showcase-settings";
 import {RunHere} from "../team/RunHere";
 
 /* What a newcomer sees first, for the #ds showcase: the welcome dialog inside the studio and the landing page
@@ -23,6 +24,7 @@ export function FirstVisitDemos({Section}: {Section: SectionFrame}) {
     </Section>
     <Section title="Opening the studio"><EntryLoading/></Section>
     <Section title="Welcome dialog (first visit, the app on a computer)"><WelcomeDialogDemo/></Section>
+    <Section title="Settings dialog (sections, grouped rows, switch)"><SettingsDemo/></Section>
     <Section title="Website with nothing connected (rule 26): RunHere stands where Create would">
       <RunHere/>
       <RunHere connection="pc"/>

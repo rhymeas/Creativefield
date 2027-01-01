@@ -3,6 +3,7 @@
    style and no request to another site (it works under every CSP the server sets), phone width first. The React app is not running here, so the
    colours repeat src/ds/tokens.css (test/static-page.test.ts keeps them equal). */
 import type { FastifyReply, FastifyRequest } from "fastify";
+import brand from "../src/ds/brand.json";
 
 export const PAGE_COLORS = {
   "--surface-page": "#0f1113",
@@ -14,6 +15,8 @@ export const PAGE_COLORS = {
   "--line-hairline": "rgba(255, 255, 255, 0.06)",
   "--accent": "#2fa8ff",
   "--status-danger": "#e8b46a",
+  "--brand": brand.color,
+  "--text-on-brand": brand.ink,
 } as const;
 
 export type StaticPage = {
@@ -24,6 +27,8 @@ export type StaticPage = {
   /** An empty href opens the same address again. `top` leaves an embedding frame. */
   action?: { label: string; href: string; top?: boolean };
   details?: string;
+  /** A button the page's script reveals and answers (the phone's Connect page): that page's main action. */
+  button?: string;
   /** A script of this server, for a page that opens itself again. (A meta refresh does not reload an address with a #.) */
   script?: string;
 };
@@ -32,7 +37,7 @@ const ENTITIES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;
 export const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => ENTITIES[char]);
 const BADGE = { failed: "!", needs: "i", working: "&#10022;" };
 
-export function staticPage({ tone, title, text, action, details, script }: StaticPage): string {
+export function staticPage({ tone, title, text, action, details, script, button }: StaticPage): string {
   const colors = Object.entries(PAGE_COLORS).map(([name, value]) => `${name}:${value}`).join(";");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">${script ? `<script defer src="${escapeHtml(script)}"></script>` : ""}
 <title>${escapeHtml(title)}</title><style>
@@ -46,9 +51,11 @@ main{width:100%;max-width:420px;display:flex;flex-direction:column;align-items:c
 .badge.failed{color:var(--status-danger)}
 h1{margin:0;font-size:17px;font-weight:500}
 p{margin:0;color:var(--text-secondary)}
-a{margin-top:6px;padding:9px 18px;border-radius:999px;background:var(--surface-hover);color:var(--text-primary);font-weight:600;text-decoration:none}
-a:hover{filter:brightness(1.25)}
-a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+a,button{margin-top:6px;border:0;font:inherit;cursor:pointer;min-height:44px;display:inline-flex;align-items:center;padding:9px 18px;border-radius:999px;background:var(--surface-hover);color:var(--text-primary);font-weight:600;text-decoration:none}
+a:hover,button:hover{filter:brightness(1.25)}
+button{background:var(--brand);color:var(--text-on-brand)}
+button[hidden]{display:none}
+a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 details{max-width:100%;font-size:12px;color:var(--text-secondary)}
 summary{cursor:pointer}
 details p{margin-top:8px;font-size:12px}
@@ -57,7 +64,7 @@ details p{margin-top:8px;font-size:12px}
 <h1>${escapeHtml(title)}</h1>
 <p>${escapeHtml(text)}</p>
 ${action ? `<a href="${escapeHtml(action.href)}"${action.top ? ' target="_top"' : ""}>${escapeHtml(action.label)}</a>` : ""}
-${details ? `<details><summary>Details</summary><p>${escapeHtml(details)}</p></details>` : ""}
+${button ? `<button type="button" id="page-action" hidden>${escapeHtml(button)}</button>\n` : ""}${details ? `<details><summary>Details</summary><p>${escapeHtml(details)}</p></details>` : ""}
 </main></body></html>`;
 }
 

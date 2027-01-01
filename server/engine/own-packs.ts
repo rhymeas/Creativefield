@@ -184,13 +184,24 @@ export type SyncTarget = {customNodes: string; python?: {python: string; uv?: st
   /** The engine's own runtimes get every pack; a person's own ComfyUI only gets updates of packs the app placed. */
   engine: boolean};
 
+const folderQueues = new Map<string, Promise<unknown>>();
+export const folderKey = (customNodes: string) => path.resolve(customNodes).toLowerCase();
+/** One placement at a time per custom_nodes folder: two would meet in `<name>.new.disabled`. Not to be nested. */
+export function inPackFolder<T>(customNodes: string, work: () => Promise<T>): Promise<T> {
+  const key = folderKey(customNodes), result = (folderQueues.get(key) ?? Promise.resolve()).then(work);
+  const settled: Promise<void> = result.then(() => undefined, () => undefined)
+    .then(() => { if (folderQueues.get(key) === settled) folderQueues.delete(key); });
+  folderQueues.set(key, settled);
+  return result;
+}
+
 /** At app start: brings the shipped own packs to every target. Never throws; says what it did in the log. */
 export async function syncOwnPacks(targets: SyncTarget[], {packs = ownPacks(), root = appRoot(), log = () => undefined}: {packs?: OwnPack[]; root?: string; log?: (line: string) => void} = {}) {
   for (const target of targets) {
     if (!existsSync(target.customNodes)) continue;
     try {
       const chosen = target.engine ? packs : packs.filter(pack => pack.everywhere || readStamp(path.join(target.customNodes, pack.name)));
-      const {placed, requirements} = await placeOwnPacks(chosen, target.customNodes, {root, log, replaceUnstamped: target.engine});
+      const {placed, requirements} = await inPackFolder(target.customNodes, () => placeOwnPacks(chosen, target.customNodes, {root, log, replaceUnstamped: target.engine}));
       if (placed.length) log(`own packs in ${target.customNodes}: ${placed.join(", ")}; they load at the next ComfyUI start`);
       if (requirements.length && target.python) {
         await installRequirements(requirements, target.python);

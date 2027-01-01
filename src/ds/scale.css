@@ -12,9 +12,6 @@
 :root .ds-usermenu__panel .ds-seg { min-height: var(--control-h); align-items: stretch; }
 
 :root .ds-seg { gap: var(--edge-floor); padding: var(--edge-floor); }
-:root .ds-switch { width: 40px; height: 24px; }
-:root .ds-switch__knob { top: var(--edge-floor); left: var(--edge-floor); width: 16px; height: 16px; }
-:root .ds-switch[aria-checked="true"] .ds-switch__knob { transform: translateX(16px); }
 :root :is(.ds-upload__paste, .ds-media__mode, .ds-preset__side, .ds-step__num, .ds-campose__start b, .ds-campose__end b, .ds-campose-inline .ds-campose__start b, .ds-campose-inline .ds-campose__end b) { padding: var(--pad-min) calc(var(--pad-min) * 1.5); }
 :root .ds-modelmark { height: auto; min-height: 24px; }
 :root .ds-modelmark > i { height: auto; line-height: 1.6; padding: var(--edge-floor); }
@@ -69,6 +66,8 @@
     & :is(.ds-upload--filled .ds-upload__paste, .ds-media-input__paste)::after { inset-block: auto calc(-1 * var(--space-2)); height: var(--touch); }
     /* 8 px between separate targets. */
     & :is(.ds-wsbar__tabs, .ds-wsbar__end, .ds-params, .ds-bottomnav, .ds-fnmenu__tiles, .ds-dialog__head) { gap: 8px; }
+    /* Two icons side by side in a toolbar are 48 px themselves: their unseen areas would lie over each other. */
+    & .ds-toolbar :is(.ds-iconbtn:has(+ .ds-iconbtn), .ds-iconbtn + .ds-iconbtn) { width: var(--touch); height: var(--touch); }
     & .ds-prompt__tools { margin-top: var(--space-3); }
     & :is(.ds-fnmenu__tiles, .ds-params) { gap: var(--space-3); }
   }

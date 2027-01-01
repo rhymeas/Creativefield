@@ -35,7 +35,8 @@ export function StartScreen({tools,onOpen,hosted=false,connection,onComfyKey}:{t
   const examples = useExampleIndex();
   const pool = useExamplePool();
   const still = useStillPreviews();
-  const shown=matchTasks(tools,query);
+  /* Screen order first, then the search: it keeps that order among name matches and puts model matches after them. */
+  const shown=matchTasks(leadFeatured(START_GROUPS.flatMap(g=>tools.filter(t=>t.group===g))),query);
   return <div className="cf-start">
     <Hero spotlight title="What do you want to make?" text={connection==="pc-or-comfy"?"Edit a photo, plan a film or look at 3D right here. For new pictures and videos, connect your PC or Comfy.":hosted?"Editing photos and planning a film is free here. New pictures and videos need the free app or your own Comfy key.":"Turn a few words, a photo or a clip into pictures, video and 3D."} media={<img className="ds-rotvid" src="/examples/landing/hero-reel.webp" alt=""/>}>
       {connection&&<RunHere connection={connection} note="" onComfyKey={onComfyKey}/>}
@@ -47,7 +48,7 @@ export function StartScreen({tools,onOpen,hosted=false,connection,onComfyKey}:{t
     </Toolbar>
     {shown.length===0?<EmptyState title="No tool matches." action={<Button variant="ghost" onClick={()=>setQuery("")}>Show all tools</Button>}/>:
     <div className="cf-start__tools"><Block label={group}><PresetGrid label={group}>
-      {leadFeatured(START_GROUPS.flatMap(g=>shown.filter(t=>t.group===g&&(group==="All"||MEDIUM[t.id]===group)))).map(t=>{const at=shown.indexOf(t),turn=pool.length?pool.slice((at*3+LOAD_TURN)%pool.length).concat(pool.slice(0,(at*3+LOAD_TURN)%pool.length)):[],entry=examples[t.id],before=typeof entry==="object"&&entry?.before?`/examples/${entry.before}`:undefined,own=examplePicture(entry)??t.thumb;return <PresetCard key={t.id} size="tool" promo={t.promo} video={still ? undefined : t.video} before={before} thumb={own??turn[0]} thumbs={turn} label={t.label} hint={t.text} icon={ICONS[t.id]} onSelect={()=>{if(onOpen)onOpen(t);else location.hash=t.href.slice(1);}}/>;})}
+      {shown.filter(t=>group==="All"||MEDIUM[t.id]===group).map(t=>{const at=shown.indexOf(t),turn=pool.length?pool.slice((at*3+LOAD_TURN)%pool.length).concat(pool.slice(0,(at*3+LOAD_TURN)%pool.length)):[],entry=examples[t.id],before=typeof entry==="object"&&entry?.before?`/examples/${entry.before}`:undefined,own=examplePicture(entry)??t.thumb;return <PresetCard key={t.id} size="tool" promo={t.promo} video={still ? undefined : t.video} before={before} thumb={own??turn[0]} thumbs={turn} label={t.label} hint={t.text} icon={ICONS[t.id]} onSelect={()=>{if(onOpen)onOpen(t);else location.hash=t.href.slice(1);}}/>;})}
     </PresetGrid></Block></div>}
   </div>;
 }

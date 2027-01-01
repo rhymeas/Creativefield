@@ -18,6 +18,7 @@ for (const key of ["CSC_LINK", "CSC_KEY_PASSWORD", "APPLE_ID", "APPLE_APP_SPECIF
 const run = (cmd, args) => spawnSync(cmd, args, { stdio: "inherit", shell: process.platform === "win32" }).status ?? 1;
 const pages = path.join("release", "app-dist");
 
+if (run("node", ["scripts/brand-assets.mjs"]) !== 0) process.exit(1);
 if (run("npx", ["tsc", "--noEmit"]) !== 0) process.exit(1);
 if (run("npx", ["vite", "build", "--outDir", pages, "--emptyOutDir"]) !== 0) process.exit(1);
 await trimPages(pages);

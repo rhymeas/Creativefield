@@ -1,12 +1,13 @@
 import {z} from "zod";
 import type {Run} from "./api";
 import {activeRun} from "./state";
+import {EXACT_COLOUR_CAPABILITY,EXACT_COLOUR_TITLE} from "../workflow/exact-colour";
 
 export type JobQueueRun=Pick<Run,"id"|"project_id"|"capability_id"|"state"|"created_at"|"updated_at">&{take?:number|null;subject?:string|null;/** The picture the job starts from (asset id). */picture?:string|null;/** Its worker is being started again (worker-breaker.ts), or it waits for its owner's Comfy key (cloud-key-wait.ts), or its result waits for a missing part of the app (tools-wait.ts), or for free memory (commit-need.ts). */waiting?:"memory"|"worker"|"signin"|"tools"};
 export type JobQueuePreparation={id:string;project_id:string;state:string;created_at:string;updated_at:string;source_name?:string|null};
 export type JobQueueSnapshot={runs:JobQueueRun[];preparations:JobQueuePreparation[];total:number;progress:Record<string,number>;loading:boolean;error:boolean};
 export const emptyJobQueue:JobQueueSnapshot={runs:[],preparations:[],total:0,progress:{},loading:false,error:false};
-export function jobQueueTitle(capabilityId:string,titles:Record<string,string>){return titles[capabilityId]??(capabilityId==="chatgpt-image-edit"?"ChatGPT image edit":capabilityId==="dreamina-image"?"Dreamina image":undefined)??(/^sdpose-preview-[1-6]$/.test(capabilityId)?"Detect driving pose":"Creative job");}
+export function jobQueueTitle(capabilityId:string,titles:Record<string,string>){return titles[capabilityId]??(capabilityId==="chatgpt-image-edit"?"ChatGPT image edit":capabilityId==="dreamina-image"?"Dreamina image":capabilityId===EXACT_COLOUR_CAPABILITY?EXACT_COLOUR_TITLE:undefined)??(/^sdpose-preview-[1-6]$/.test(capabilityId)?"Detect driving pose":"Creative job");}
 /** Where a run really went, in plain words, for run details. */
 export function runLocation(transport:string|undefined|null,cloud:boolean){return transport==="chatgpt"?"ChatGPT":transport==="dreamina"?"Dreamina":cloud?"Comfy Cloud":transport==="sdk"?"SDK proxy":"Local ComfyUI";}
 const snapshotSchema=z.object({

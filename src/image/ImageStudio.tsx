@@ -3,7 +3,8 @@ import {inferLightGuide,relightPrompt} from "./relight-prompt";
 import {resolveImageReference} from "./image-reference";
 import {ExampleTiles} from "../team/ExampleTiles";
 import {promoStillForImage,SQUAREHEAD_EXAMPLE_IMAGES} from "../team/reels";
-import {routeTask} from "../capabilities/tasks";
+import {defaultModel,taskPacks} from "../capabilities/tasks";
+import {rememberImageModel} from "../team/model-choice";
 import {capabilityFunction} from "../capabilities/surfaces";
 import {TeamChoice,type TeamChoiceOption} from "../team/TeamChoice";
 import {ToolHero} from "../team/heroes";
@@ -44,7 +45,7 @@ import {
 } from "./image-state";
 import "./image.css";
 import "../ds/reference-tag.css";
-import {modelName} from "../capabilities/model-names";
+import {modelName,splitModelTitle} from "../capabilities/model-names";
 
 export type ImageStudioProps = {
   sharedFeed?: ReactNode;
@@ -75,7 +76,9 @@ export type ImageStudioProps = {
   onUseInVideo?: (assetId:string)=>void;
   onUseInStoryboard?: (assetId:string)=>void;
   /** The image models to choose from; a click on the model card opens them. */
-  modelOptions?: TeamChoiceOption[];
+  modelOptions?: ImageModelOption[];
+  /** Workflows ready on this computer: an added picture goes to a ready editor first. */
+  readyModels?: ReadonlySet<string>;
   onModel?: (id:string,inputs?:Record<string,string>)=>void;
   batchContext?: {userId:string;workerId:string;call:Call;onChanged:()=>void;photosetAllowed?:boolean};
 };
@@ -92,18 +95,22 @@ export function mergeImageRuns(listed:Run[],known:Run[],capabilityId:string):Run
   return [...result.values()];
 }
 
-export function createStartTarget(fileCount:number,models:TeamChoiceOption[],currentModel?:string):string|null{
+/** A model in the menu, with the manifest that says what it is. */
+export type ImageModelOption=TeamChoiceOption&{manifest?:CapabilityManifestV2};
+
+/** The editor an added picture opens: one that takes that many pictures, first the one of the open model itself. */
+export function createStartTarget(fileCount:number,models:ImageModelOption[],current?:{title:string},ready?:ReadonlySet<string>):string|null{
   if(fileCount<1||fileCount>MAX_PICTURES)return null;
-  // Edit workflows with a source and reference ports: how many pictures each takes in all.
-  const capacity:Record<string,number>={"flux2-klein-edit":4,"qwen-image-21-edit":4,"fibo2-edit":4,"minimax-h3-image-edit":MAX_PICTURES};
-  const referenceEditors=Object.keys(capacity).filter(id=>capacity[id]>=fileCount);
-  const selectedEditor=currentModel?.startsWith("flux2-klein-")?"flux2-klein-edit"
-    :currentModel?.startsWith("qwen-image-21-")?"qwen-image-21-edit"
-    :currentModel?.startsWith("minimax-h3-image-")?"minimax-h3-image-edit"
-    :currentModel==="fibo2-edit"?currentModel:undefined;
-  if(selectedEditor&&referenceEditors.includes(selectedEditor)&&models.some(option=>option.value===selectedEditor))return selectedEditor;
-  if(fileCount>1)return models.find(option=>referenceEditors.includes(option.value))?.value??null;
-  return routeTask("image.edit",models.map(option=>({id:option.value})))?.pack.id??null;
+  const manifests=models.flatMap(option=>option.manifest??[]),edits=taskPacks("image.edit",manifests);
+  /* Edit workflows with a source port; their picture ports say how many pictures each takes in all. */
+  const fitting=manifests.filter(m=>edits.includes(m.id)&&m.inputs.some(port=>port.id===PICTURE_PORTS[0])
+    &&PICTURE_PORTS.filter(id=>m.inputs.some(port=>port.id===id&&port.type==="image")).length>=fileCount);
+  const readyEditors=fitting.filter(m=>ready?.has(m.id)),editors=readyEditors.length?readyEditors:fitting;
+  const family=current&&splitModelTitle(current.title).model;
+  const own=family?editors.find(m=>splitModelTitle(m.title).model===family):undefined;
+  if(own)return own.id;
+  if(fileCount>1)return editors[0]?.id??null;
+  return defaultModel("image.edit",editors,{ready})?.id??null;
 }
 
 export function createStartInputs(assetIds:string[]):Record<string,string>{
@@ -225,6 +232,7 @@ export function ImageStudio({
   createModelIds = [],
   sharedFeed,
   modelOptions,
+  readyModels,
   onModel,
 }: ImageStudioProps) {
   const toast=useToast();
@@ -253,7 +261,7 @@ export function ImageStudio({
   async function startFromAssets(assetIds:string[],additional:Asset[]=[]){
     if(!onModel||!assetIds.length)return;
     setSlotProblem(undefined);
-    const target=createStartTarget(assetIds.length,modelOptions??[],manifest.id);
+    const target=createStartTarget(assetIds.length,modelOptions??[],manifest,readyModels);
     if(!target){slotFailed("create",assetIds.length>1?"The available image models cannot use multiple references.":"Image editing is unavailable right now.");return;}
     const request=beginRequest('create'),originalScope=scope.current;
     try{
@@ -268,7 +276,7 @@ export function ImageStudio({
     if(!batchContext||!onModel)return;
     const files=chosen.slice(0,MAX_PICTURES);
     if(!files.length)return;
-    const target=createStartTarget(files.length,modelOptions??[],manifest.id);
+    const target=createStartTarget(files.length,modelOptions??[],manifest,readyModels);
     setSlotProblem(undefined);
     if(!target){slotFailed("create",files.length>1?"The available image models cannot use multiple references.":"Image editing is unavailable right now.");return;}
     setBatchBusy(true);
@@ -496,7 +504,7 @@ export function ImageStudio({
             }
           >
             <Block label="Image workflow">
-              {modelOptions&&modelOptions.length>1&&onModel?<TeamChoice variant="model" label="Model" display={capabilityFunction(manifest)} subtitle={`${manifest.title.split(" (")[0]}${workerName?` · ${workerName}`:""}`} image={promoStillForImage(manifest.id,adStudio,remixStudio)} value={manifest.id} options={modelOptions.map(o=>o.note?{...o,note:modelName(o.note),icon:<ModelMark name={modelName(o.note)} size="sm"/>}:o)} onChange={onModel}/>:<ModelCard title={capabilityFunction(manifest)} subtitle={`${modelName(manifest.title)}${workerName?` · ${workerName}`:""}`} image={promoStillForImage(manifest.id,adStudio,remixStudio)} />}
+              {modelOptions&&modelOptions.length>1&&onModel?<TeamChoice variant="model" label="Model" display={capabilityFunction(manifest)} subtitle={`${manifest.title.split(" (")[0]}${workerName?` · ${workerName}`:""}`} image={promoStillForImage(manifest.id,adStudio,remixStudio)} value={manifest.id} options={modelOptions.map(({manifest:_,...o})=>o.note?{...o,note:modelName(o.note),icon:<ModelMark name={modelName(o.note)} size="sm"/>}:o)} onChange={id=>{if(!adStudio&&!remixStudio)rememberImageModel(manifest.id,id);onModel(id);}}/>:<ModelCard title={capabilityFunction(manifest)} subtitle={`${modelName(manifest.title)}${workerName?` · ${workerName}`:""}`} image={promoStillForImage(manifest.id,adStudio,remixStudio)} />}
               {workspace.role !== "viewer" && <LinkButton variant="ghost" href={`#nodes/feature/${manifest.id}`}>Edit in nodes</LinkButton>}
               {sharedCreate&&controls.filter(control=>control.id==="prompt").map((control) => (
                 <ControlField key={control.id} control={control} textareaRef={promptArea} disabled={busy} value={draft.controls[control.id]} onChange={(value) => changeControl(control.id, value)} expand={control.id==="prompt"?{busy:promptEnhancer.busy,run:promptEnhancer.run}:undefined} />
@@ -548,7 +556,7 @@ export function ImageStudio({
                 <Flashlight compact src={lightSource ? assetUrl(workspace.id, lightSource.id) : undefined} alt={lightSource?.name ?? "Selected source image"} direction={lightDirection} temperature={lightTemperature} temperatures={lightTemperatures} onDirectionChange={setGuideDirection} onTemperatureChange={setGuideTemperature}/>
                 <Meta>Guide is approximate; the written prompt defines the scene and light.</Meta>
               </PanelSection>}
-              {imageInputs.length===0&&onModel&&batchContext&&!!createStartTarget(1,modelOptions??[],manifest.id)&&<><UploadSlot label="Add a reference" hint={manifest.id.startsWith("qwen-image-21-")?"Add an image and a reference to edit with Qwen (up to 4 images).":"Up to 4: one picture, or one plus 3 references"} accept="image/png,image/jpeg,image/webp" kinds={["image"]} disabled={busy} multiple onAsset={assetId=>startFromAssets([assetId])} onFiles={files=>void startFromPictures(files)} onFile={file=>{if(file)void startFromPictures([file]);}}/><LibraryButton disabled={busy} onClick={()=>setCreatePickerOpen(true)}/>{slotNote("create")}</>}
+              {imageInputs.length===0&&onModel&&batchContext&&!!createStartTarget(1,modelOptions??[],manifest,readyModels)&&<><UploadSlot label="Add a reference" hint={manifest.id.startsWith("qwen-image-21-")?"Add an image and a reference to edit with Qwen (up to 4 images).":"Up to 4: one picture, or one plus 3 references"} accept="image/png,image/jpeg,image/webp" kinds={["image"]} disabled={busy} multiple onAsset={assetId=>startFromAssets([assetId])} onFiles={files=>void startFromPictures(files)} onFile={file=>{if(file)void startFromPictures([file]);}}/><LibraryButton disabled={busy} onClick={()=>setCreatePickerOpen(true)}/>{slotNote("create")}</>}
               {!anglesRoute&&!relight&&(sharedCreate||shownSize||aspectControl||countControl)&&<Params>{sharedCreate&&!aspectControl&&<ParamButton<string> title="Aspect ratio (not available for this model)" icon={<RectangleHorizontal size={16}/>} disabled label="Source ratio" value="Source ratio" options={[]} onChange={()=>{}}/>}{aspectControl&&<ParamButton<string|number> title={aspectControl.label} icon={<RectangleHorizontal size={16}/>} disabled={busy} label={String(valueOf(aspectControl))} value={valueOf(aspectControl)} options={(aspectControl.options??[]).map(value=>({value,label:String(value)}))} onChange={value=>changeControl(aspectControl.id,value)}/>}{shownSize&&<ParamButton<string|number> title="Size" icon={<Maximize2 size={16}/>} disabled={busy} label={sizeText(shownSize.id,draft.controls[shownSize.id]??shownSize.default??"Choose size")} value={(draft.controls[shownSize.id]??shownSize.default??"") as string|number} options={(shownSize.options??[]).map(value=>({value,label:sizeText(shownSize.id,value)}))} onChange={value=>changeControl(shownSize.id,value)}/>}{sharedCreate&&!countControl&&<ParamButton<number> title="Image count (not available for this model)" icon={<Images size={16}/>} disabled label="1 image" value={1} options={[]} onChange={()=>{}}/>}{countControl&&<ParamButton<number> title={countControl.label} icon={<Images size={16}/>} disabled={busy} label={`${Number(valueOf(countControl))} ${Number(valueOf(countControl))===1?"image":"images"}`} value={Number(valueOf(countControl))} options={countOptions(countControl).map(value=>({value,label:String(value)}))} onChange={value=>changeControl(countControl.id,Number(value))}/>}</Params>}
               {!anglesRoute&&!relight&&controls.some(control=>control.id!=="prompt"&&!frame.ids.includes(control.id)&&(!sharedCreate||control.id==="seed"))&&<Row subtle label="Advanced settings" display="Optional controls" disabled={busy} onClick={()=>setAdvanced(true)}/>}
               <Dialog className="ds-advanced-dialog" open={advanced} title="Advanced" onClose={()=>setAdvanced(false)} footer={<Button variant="primary" onClick={()=>setAdvanced(false)}>Done</Button>}>

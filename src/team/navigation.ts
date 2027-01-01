@@ -3,14 +3,15 @@ import {filmTools,type FilmTools} from "../capabilities/film-tools";
 import {createsImages,isSelectedImageModel} from "../capabilities/image-model-selection";
 import {cloudFeature,routerModelsFor,type CloudFeature} from "../capabilities/router-models";
 import {capabilitySurface,isCreateVideoWorkflow,isImageWorkflow,isVideoWorkflow} from "../capabilities/surfaces";
-import {FLASH_EFFECT_CLIPS_ID,isEffectClips,isFlashVideoCreate,isSupersededLocalVideoWorkflow,routeTask,taskPacks} from "../capabilities/tasks";
+import {FLASH_EFFECT_CLIPS_ID,isEffectClips,isFlashVideoCreate,isSupersededLocalVideoWorkflow,defaultModel,routeTask,taskPacks,type ModelPrefs,type TaskId} from "../capabilities/tasks";
 import type {CapabilityManifestV2} from "../capabilities/types";
 import {finishRoleOf,roleCandidates} from "../capabilities/roles";
 import {VIDEO_REFRAME_ID} from "../capabilities/video-reframe";
 import {isMaskedEdit} from "./masked-state";
 import {resolveOpenJutsu} from "./openjutsu-navigation";
 import {LANDING_HASH,rootViewFromHash,routeState,sectionFromHash,type RouteState} from "./route-state";
-import {changeChoiceFromHash,startTasks} from "./start-tasks";
+import {changeChoiceFromHash,startTasks,type StartTaskId} from "./start-tasks";
+import {modelName} from "../capabilities/model-names";
 import {transformCandidates} from "./transform-video-state";
 import {unrunnableTools} from "./unrunnable-tools";
 import type {Worker} from "./api";
@@ -66,18 +67,19 @@ export type AccountAction="profile"|"history"|"models"|"nodes"|"guide"|"source"|
 export type AccountNavigation=
   | {kind:"sign-in"}
   | {kind:"menu";items:AccountAction[];showKeyPrivacy:boolean};
-export type SettingsTabId="account"|"chatgpt"|"members"|"workers"|"aitext"|"providers";
+export type SettingsTabId="account"|"phone"|"aitext"|"chatgpt"|"providers"|"members"|"workers"|"about";
 type SettingsTab={id:SettingsTabId;label:string};
 /** The switches of the first Settings tab, in order; "report" is the support report's link. */
 export type SettingsSwitch="performance"|"fast-next"|"help-improve"|"developer"|"report";
 export type SettingsNavigation={tabs:SettingsTab[];switches:SettingsSwitch[];canSignOut:boolean;workerSetup:boolean;
   /** How it works, the source code and the version stand on the Settings screen wherever the menu has one; a menu without it keeps its two help rows. */about:boolean;
+  /** Use on my phone: offered to the admin of this computer's studio, sitting at the computer. */phoneDoor:boolean;
   /** Developer Mode on this computer: the engine's Update and Go back buttons in the Workers tab. */engineControls:boolean;
   /** Developer Mode on this computer: the live app and engine logs in the Workers tab. */logs:boolean;
   /** Developer Mode on this computer: the Stable / Beta update choice in the Workers tab; drawn only where the
    *  desktop shell can update itself (platform.update.channel()). */updateChannel:boolean;
   /** Developer Mode on this computer: the model of each layer split block and its comparison. */layerModels:boolean};
-const accountTab={id:"account",label:"Account"} as const;
+const accountTab={id:"account",label:"General"} as const;
 const workersTab={id:"workers",label:"Workers"} as const;
 const routerImageTools=[
   ["angles","camera angles","Turn the subject to a new angle"],
@@ -105,6 +107,8 @@ export type NavigationInput={
   catalogue:CapabilityManifestV2[]|null;
   ready:ReadonlySet<string>;
   localReady?:ReadonlySet<string>;
+  /** The model picked per task on this device (model-choice.ts); `defaultModel` reads it. */
+  choices?:ModelPrefs["choices"];
   /** This computer's ComfyUIs: a tool they cannot run and the app cannot complete is left out (unrunnable-tools.ts). */
   localWorkers?:readonly Worker[];
   routerFeatures?:ReadonlySet<CloudFeature>;
@@ -200,18 +204,18 @@ export function imageTabFor(manifestId:string|undefined,route:string):ImageTab{
   return taskPacks("image.angles").includes(manifestId)?"angles":"create";
 }
 
-export function imageTabTarget<T extends {id:string}>(tab:ImageTab,models:T[]):T|undefined{
+export function imageTabTarget<T extends {id:string}>(tab:ImageTab,models:T[],prefs?:ModelPrefs):T|undefined{
   if(tab==="edit")return undefined;
-  return routeTask(tab==="angles"?"image.angles":tab==="relight"?"image.relight":"image.create",models)?.pack;
+  return defaultModel(tab==="angles"?"image.angles":tab==="relight"?"image.relight":"image.create",models,prefs);
 }
 
 const IMAGE_TAB_LABELS:Record<ImageTab,string>={create:"Create",angles:"Angles",relight:"Relight",edit:"Edit",upscale:"Upscale",cutout:"Cut out"};
 const IMAGE_TAB_ICONS:Record<ImageTab,LucideIcon>={create:ImagePlus,angles:Rotate3d,relight:Lightbulb,edit:Pencil,upscale:Gauge,cutout:Scissors};
 const NATIVE_IMAGE_TABS=["create","angles","relight"] as const;
 
-function nativeImageTabs<T extends {id:string}>(models:T[]){
+function nativeImageTabs<T extends {id:string}>(models:T[],prefs?:ModelPrefs){
   return NATIVE_IMAGE_TABS.flatMap(id=>{
-    const manifest=imageTabTarget(id,models);
+    const manifest=imageTabTarget(id,models,prefs);
     return manifest?[{id,label:IMAGE_TAB_LABELS[id],manifest}]:[];
   });
 }
@@ -223,12 +227,12 @@ export function imageTabs(models:Array<{id:string}>):Array<{id:ImageTab;label:st
 type ImageTabAction={kind:"provider";href:string}|{kind:"workflow";manifest:CapabilityManifestV2;href:string};
 type ImageWorkspaceTab={id:ImageTab;label:string;icon:LucideIcon;action?:ImageTabAction};
 
-function resolveImageWorkspaceTabs(target:RunTarget,tab:ImageTab,models:CapabilityManifestV2[],router:RouterAvailability){
+function resolveImageWorkspaceTabs(target:RunTarget,tab:ImageTab,models:CapabilityManifestV2[],router:RouterAvailability,prefs?:ModelPrefs){
   const remoteTabs:ImageTab[]|undefined=target==="chatgpt"?["angles","relight"]:target==="router"?
     [...NATIVE_IMAGE_TABS,...(router("image-upscale")?["upscale" as const]:[]),...(router("image-cutout")?["cutout" as const]:[])]:undefined;
   const items:ImageWorkspaceTab[]=remoteTabs
     ?remoteTabs.map(id=>({id,label:IMAGE_TAB_LABELS[id],icon:IMAGE_TAB_ICONS[id],action:{kind:"provider",href:"#image"}}))
-    :nativeImageTabs(models).map(({id,label,manifest})=>({id,label,icon:IMAGE_TAB_ICONS[id],
+    :nativeImageTabs(models,prefs).map(({id,label,manifest})=>({id,label,icon:IMAGE_TAB_ICONS[id],
       action:id===tab?undefined:{kind:"workflow",manifest,href:nativeWorkflowHash(manifest)},
     }));
   const active=items.some(item=>item.id===tab)||tab==="edit"?tab:items[0]?.id;
@@ -283,7 +287,7 @@ function runTargetOption(value:RunTarget,input:NavigationInput){
 
 function modelAvailability(input:NavigationInput){
   const catalogue=input.catalogue??[];
-  const unrunnable=input.audience==="local"?unrunnableTools(catalogue,input.localWorkers??[]):new Set<string>();
+  const unrunnable=input.audience==="local"?unrunnableTools(catalogue,input.localWorkers??[],input.developerMode===true):new Set<string>();
   const offered=catalogue.filter(manifest=>!unrunnable.has(manifest.id));
   const implemented=offered.filter(manifest=>manifest.coverage.local==="implemented");
   /* Which parts of Change are gone as a whole: each had a workflow and none of them can run or be completed here. */
@@ -299,7 +303,7 @@ function modelAvailability(input:NavigationInput){
   const defaultEffects=implemented.find(manifest=>isEffectClips(manifest.id)&&!isSupersededLocalVideoWorkflow(manifest.id));
   const imageStudios={remix:implemented.filter(remixImageModel),marketing:implemented.filter(adImageModel)};
   const motionChoices=implemented.filter(isMotionTransfer);
-  return {catalogue,offered,gone,implemented,ready,image,previs,defaultEffects,imageStudios,motionChoices,threeDImages:imageTo3DWorkflows(catalogue),
+  return {catalogue,offered,unrunnable,gone,implemented,ready,image,previs,defaultEffects,imageStudios,motionChoices,threeDImages:imageTo3DWorkflows(catalogue),
     effects:!!defaultEffects&&input.ready.has(defaultEffects.id)};
 }
 type Models=ReturnType<typeof modelAvailability>;
@@ -307,9 +311,43 @@ type Models=ReturnType<typeof modelAvailability>;
 /** Swap a thing is one tool on this computer (DOC-2191): it routes a person, a thing or the whole look by itself, so
  *  Replace character and New look are no separate doors there. Guests keep the Router tools. */
 const oneSwapTool=(hosted:boolean,models:Models)=>!hosted&&!!routeTask("video.swap-thing",models.implemented);
-function resolveImageMenu(hosted:boolean,models:Models,router:RouterAvailability):ImageMenuEntry[]{
+/** The models each tool can run with, by the names the model menus show: Home "Find a tool" searches them too. */
+function toolModels(id:StartTaskId,models:Models,unifiedSwap:boolean):string[]{
+  const {implemented}=models;
+  const of=(task:TaskId)=>{const ids=taskPacks(task,implemented);return implemented.filter(manifest=>ids.includes(manifest.id));};
+  const video=()=>implemented.filter(manifest=>isCreateVideoWorkflow(manifest)&&selectableVideo(manifest));
+  const person=()=>roleCandidates("change","replace-person",implemented),look=()=>transformCandidates(implemented).restyle;
+  const lists:Partial<Record<StartTaskId,()=>readonly CapabilityManifestV2[]>>={
+    picture:()=>models.image.filter(manifest=>imageTabFor(manifest.id,"image")==="create"),
+    "fix-picture":()=>of("image.modify"),
+    angles:()=>of("image.angles"),
+    ad:()=>models.imageStudios.marketing,
+    video,film:video,filmstudio:video,
+    keyframes:()=>of("video.first-last"),
+    "effect-clips":()=>models.defaultEffects?[models.defaultEffects]:[],
+    talk:()=>implemented.filter(manifest=>manifest.category==="audio"),
+    "swap-person":person,
+    "swap-thing":()=>[...of("video.swap-thing"),...implemented.filter(isMaskedEdit),...(unifiedSwap?[...person(),...look()]:[])],
+    "new-look":look,
+    "copy-moves":()=>models.motionChoices,
+    block:()=>implemented.filter(manifest=>capabilitySurface(manifest)==="video-effect"),
+    sharpen:()=>implemented.filter(manifest=>!!finishRoleOf(manifest)),
+    model3d:()=>models.threeDImages,
+  };
+  return [...new Set((lists[id]?.()??[]).map(manifest=>modelName(manifest.title)))];
+}
+/** The website runs its tools on the Comfy Router: the same search by model name, for the contracts each tool offers. */
+const ROUTER_TOOL_FEATURES:Partial<Record<StartTaskId,readonly CloudFeature[]>>={
+  picture:["image-create"],"fix-picture":["image-edit"],angles:["image-angles"],
+  video:["video-create"],film:["video-create"],keyframes:["keyframes"],"effect-clips":["effects"],talk:["talk"],
+  "swap-person":["replace-character","openjutsu"],"swap-thing":["object-swap"],"new-look":["restyle"],block:["restyle"],
+  "copy-moves":["motion-transfer"],sharpen:["video-upscale"],model3d:["image-to-3d"],
+};
+const routerToolModels=(id:StartTaskId,router:RouterAvailability):string[]=>
+  [...new Set((ROUTER_TOOL_FEATURES[id]??[]).filter(router).flatMap(routerModelsFor).map(model=>modelName(model.title)))];
+function resolveImageMenu(hosted:boolean,models:Models,router:RouterAvailability,prefs:ModelPrefs):ImageMenuEntry[]{
   const entries:ImageMenuEntry[]=[];
-  const create=imageTabTarget("create",models.image);
+  const create=imageTabTarget("create",models.image,prefs);
   const createAction:ImageMenuAction|undefined=hosted?{kind:"open",href:"#image"}:create&&{kind:"create",workflowId:create.id};
   if(createAction)entries.push({id:"create-image",title:"Create Image",
     text:hosted?"Make a picture with FLUX 2 Pro on your Comfy credits":"Generate a durable image with local ComfyUI",
@@ -324,7 +362,7 @@ function resolveImageMenu(hosted:boolean,models:Models,router:RouterAvailability
     }
     return entries;
   }
-  const installed=(task:"image.angles"|"image.relight")=>taskPacks(task).find(id=>models.image.some(model=>model.id===id));
+  const installed=(task:"image.angles"|"image.relight")=>defaultModel(task,models.image,prefs)?.id;
   const angles=installed("image.angles"),relight=installed("image.relight");
   for(const {id} of models.image){
     if(id!==angles&&id!==relight)continue;
@@ -358,7 +396,7 @@ function resolveMenu(input:NavigationInput,models:Models,router:RouterAvailabili
     ...(finishing?[videoEntry("enhance","Enhance video","Sharper, bigger or smoother, in one run","#video/enhance")]
       :enhance?[videoEntry("enhance","Video Upscale","Enhance video quality",nativeWorkflowHash(enhance))]:[]),
   ];
-  const image=resolveImageMenu(hosted,models,router);
+  const image=resolveImageMenu(hosted,models,router,input);
   const hostedImageTo3D=router("image-to-3d")||cloudJobs&&input.cloud.worker&&models.threeDImages.some(supportsCloud);
   const threeDTools=NATIVE_THREE_D_TOOLS.filter(tool=>!hosted||tool.id==="viewer"||tool.id==="image"&&hostedImageTo3D)
     .map(tool=>({...tool,href:`#3d/${tool.id}`}));
@@ -372,6 +410,8 @@ function resolveMenu(input:NavigationInput,models:Models,router:RouterAvailabili
   const localReady=input.localReady??input.ready;
   // Installed tools can still open their setup when a local worker is offline.
   const unifiedSwap=oneSwapTool(hosted,models);
+  /* "Turn it around" opens whichever camera angles tool is offered here, and is left out without one. */
+  const angles=imageTabTarget("angles",models.image,input);
   const tools=startTasks(hosted?{
     block:router("restyle"),h3effects:router("effects"),audio:router("talk"),
     replace:router("replace-character")||router("openjutsu"),motion:router("motion-transfer"),edit:router("object-swap"),
@@ -388,6 +428,9 @@ function resolveMenu(input:NavigationInput,models:Models,router:RouterAvailabili
   }).filter(task=>(!hosted&&input.filmStudioInstalled)||task.href!=="#block/film")
     .filter(task=>!(hosted&&task.id==="keyframes"&&!router("keyframes")))
     .filter(task=>!(unifiedSwap&&(task.id==="swap-person"||task.id==="new-look")))
+    .filter(task=>hosted||task.id!=="angles"||!!angles)
+    .map(task=>task.id==="angles"&&angles?{...task,href:nativeWorkflowHash(angles)}:task)
+    .map(task=>({...task,models:hosted?routerToolModels(task.id,router):toolModels(task.id,models,unifiedSwap)}))
     .map(task=>unifiedSwap&&task.id==="swap-thing"?{...task,text:"Say what should change: a person, a thing or the whole look."}:task)
     /* Upscale opens the Upscale tool on this computer; a guest has no local chain, so it takes the Router tool,
        or with Comfy Cloud jobs the cloud upscale workflow in the composer. */
@@ -411,21 +454,24 @@ function resolveMenu(input:NavigationInput,models:Models,router:RouterAvailabili
     showKeyPrivacy:signedIn,
   };
   const workerSetup=!hosted&&!!input.workspaceAdmin;
+  /* The sections of Settings, in the list's order; only those that work for this person (rule 26). */
+  const inMenu=account.kind==="menu"&&account.items.includes("settings"),phoneDoor=workerSetup&&input.localSingleUser===true&&!input.remoteDevice;
   const settingsTabs:SettingsTab[]=[accountTab];
-  if(hosted)settingsTabs.push(workersTab);
-  else {
+  if(phoneDoor)settingsTabs.push({id:"phone",label:"Phone"});
+  if(!hosted){
+    if(workerSetup)settingsTabs.push({id:"aitext",label:"AI text"});
     settingsTabs.push({id:"chatgpt",label:"ChatGPT"});
-    if(workerSetup)settingsTabs.push(
-      {id:"members",label:"Members"},...(developer?[workersTab]:[]),
-      {id:"aitext",label:"AI text"},...(developer?[{id:"providers",label:"Providers / keys"} as const]:[]),
-    );
+    if(workerSetup&&developer)settingsTabs.push({id:"providers",label:"Keys"});
+    if(workerSetup)settingsTabs.push({id:"members",label:"Members"});
   }
+  if(hosted||workerSetup&&developer)settingsTabs.push(workersTab);
+  if(inMenu)settingsTabs.push({id:"about",label:"About"});
   const ownComputerDeveloper=workerSetup&&developer&&input.localSingleUser===true;
   /* The meter reads this computer's card; the others belong to the one person on their own computer. */
   const switches:SettingsSwitch[]=[...(hosted?[]:["performance"] as const),...(input.localSingleUser?["fast-next","help-improve","developer"] as const:[]),
     ...(input.localSingleUser&&input.developerMode===true?["report"] as const:[])];
   const settings:SettingsNavigation={
-    switches,tabs:settingsTabs,about:account.kind==="menu"&&account.items.includes("settings"),workerSetup,engineControls:ownComputerDeveloper,logs:ownComputerDeveloper,updateChannel:ownComputerDeveloper,layerModels:ownComputerDeveloper,canSignOut:account.kind==="menu"&&account.items.includes("sign-out"),
+    switches,tabs:settingsTabs,about:inMenu,workerSetup,phoneDoor,engineControls:ownComputerDeveloper,logs:ownComputerDeveloper,updateChannel:ownComputerDeveloper,layerModels:ownComputerDeveloper,canSignOut:account.kind==="menu"&&account.items.includes("sign-out"),
   };
   /* The website's named way out of the studio, beside Library (a phone keeps it in More); the logo leads home. */
   const site=hosted?[{label:"Download",href:`${LANDING_HASH}/download`}]:[];
@@ -475,7 +521,10 @@ export function resolveScreen(input:NavigationInput){
     `#${section==="openjutsu"?"video":section==="imageedit"?"image":section}`;
   const catalogueManifests=overlay.open?models.catalogue.filter(manifest=>
     !manifest.mediaContract?.additionalMaskInputs?.length&&(hosted||!isSupersededLocalVideoWorkflow(manifest.id))):[];
-  const openJutsu=section==="openjutsu"?resolveOpenJutsu({hash,catalogue:models.offered,
+  /* A link or an old run that names a hidden tool still opens it: its own screen says what is missing. Menus stay as they are. */
+  const linked=models.catalogue.filter(manifest=>models.unrunnable.has(manifest.id)&&requestedHash.replace(/^#/,"").split("/").includes(manifest.id));
+  const openable=linked.length?[...models.offered,...linked]:models.offered;
+  const openJutsu=section==="openjutsu"?resolveOpenJutsu({hash,catalogue:openable,
     localReady:input.localReady??input.ready,
     ready:models.ready,hosted,experiment:input.openJutsuExperiment}):undefined;
   const modeFromHash=videoModeFromHash(hash);
@@ -510,7 +559,7 @@ export function resolveScreen(input:NavigationInput){
   /* Change › Replace character: the person tool, on this computer only (guests keep the Router screen). A link
      `#video/transform/person/<id>` pins one workflow, as `#openjutsu/<id>` does; `#video/replace` opens it too. */
   const personPin=transform&&change==="person"?hash.replace(/^#/,"").split("/")[3]:undefined;
-  const personScreen=transform&&!hosted?resolveOpenJutsu({hash:personPin?`#openjutsu/${personPin}`:"#openjutsu",catalogue:models.offered,
+  const personScreen=transform&&!hosted?resolveOpenJutsu({hash:personPin?`#openjutsu/${personPin}`:"#openjutsu",catalogue:openable,
     localReady:input.localReady??input.ready,ready:models.ready,hosted,experiment:input.openJutsuExperiment}).screen:undefined;
   const person=personScreen?.kind==="composer"?personScreen:undefined;
   const reframe=transform&&!hosted?models.catalogue.find(manifest=>manifest.id===VIDEO_REFRAME_ID&&localReady.has(manifest.id)):undefined;
@@ -554,16 +603,16 @@ export function resolveScreen(input:NavigationInput){
     options:runTargets.choices.map(choice=>runTargetOption(choice.target,input)),
   }:null;
   const createWorkflow=createVideo
-    ? selectedVideo&&selectableVideo(selectedVideo)?selectedVideo:routeTask("video.create",models.implemented)?.pack
+    ? selectedVideo&&selectableVideo(selectedVideo)?selectedVideo:defaultModel("video.create",models.implemented.filter(selectableVideo),input)
     : undefined;
-  const images=section==="image"?models.catalogue.filter(selectableImage):[];
+  const images=section==="image"?openable.filter(selectableImage):[];
   const namedImage=images.find(manifest=>manifest.id===part);
-  const imageWorkflow=namedImage??images.find(manifest=>manifest.id===input.selection?.workflowId)??imageTabTarget("create",models.image);
+  const imageWorkflow=namedImage??images.find(manifest=>manifest.id===input.selection?.workflowId)??imageTabTarget("create",models.image,input);
   const imageTab:ImageTab=section==="imageedit"?"edit":runTargets.selected==="router"||runTargets.selected==="chatgpt"?input.selection?.imageTab??"create":
     imageTabFor(imageWorkflow?.id,section);
   const editingImage=section==="imageedit";
   const imageWorkspace=input.hasProject&&root==="app"&&(section==="image"||editingImage)
-    ?resolveImageWorkspaceTabs(runTargets.selected,imageTab,models.image,router):null;
+    ?resolveImageWorkspaceTabs(runTargets.selected,imageTab,models.image,router,input):null;
   const layers=editingImage&&part==="layers";
   const editAssetId=editingImage?(layers?detail:part):undefined;
   const remoteEditAssetId=/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(editAssetId??"")?editAssetId:undefined;
@@ -615,6 +664,8 @@ export function resolveScreen(input:NavigationInput){
       // The studio hands a shot to the same Grey-block-to-video delivery the generator uses,
       // so the two screens never pick different Make-it-real targets.
       {kind:"film-studio",delivery:input.canCreate&&models.previs?{kind:"previs",manifest:models.previs}:undefined,filmTools:filmTools(models.implemented)}:
+      /* The website says its own words, not the general "is in the app" card (ownWords). */
+      hosted?{kind:"missing",title:"Film Studio runs on your computer",text:"Making films needs your own computer. Here you can watch one that was made in it.",next:{href:"#home/journal/the-last-crossing",label:"Watch The Last Crossing"},ownWords:true}:
       missing("Film Studio is unavailable here","You can draw a layout and make a shot in Block.","#block","Open Block");
     if(block){
       if(blockTarget==="router")return {kind:"block",delivery:{kind:"router"}};
@@ -629,7 +680,7 @@ export function resolveScreen(input:NavigationInput){
     }
     /* A tool this computer cannot complete, opened by its address: why, and what works instead. */
     const cannot=(tool:string)=>missing(`${tool} cannot run on this computer`,"It needs add-ons that CreativeField cannot install, so make a new clip in Create Video instead.","#video/create","Create Video");
-    if(openJutsu&&models.gone.person&&input.runTarget!=="router"&&part!=="cloud")return cannot("OpenJutsu");
+    if(openJutsu&&models.gone.person&&!linked.length&&input.runTarget!=="router"&&part!=="cloud")return cannot("OpenJutsu");
     if(openJutsu)return {kind:"openjutsu",selection:openJutsu.screen};
     if(studio&&hosted)return missing(studio==="remix"?"Remix Studio runs on this computer":"Ad Studio runs on this computer","Open the local app to use its image editing workflows.");
     if(layers||hosted&&remoteEditAssetId)return {kind:"fotofield",assetId:editAssetId,...editEntry};
@@ -654,7 +705,7 @@ export function resolveScreen(input:NavigationInput){
     const dedicated=section==="video"&&(["storyboard","keyframes","trim","workflow","enhance"].includes(videoMode)||change==="reframe");
     const routerScreen=target==="router"&&!dedicated&&(!namedVideo||createVideo||editArea||transform||effects);
     const hasRouter=feature!=="unsupported"&&routerScreen&&router(feature);
-    const workflowIds=section==="workflow"?(explicitWorkflow?[explicitWorkflow.id]:[]):section==="image"?images.map(manifest=>manifest.id):models.catalogue.filter(manifest=>section!=="video"||isVideoWorkflow(manifest)).map(manifest=>manifest.id);
+    const workflowIds=section==="workflow"?(explicitWorkflow?[explicitWorkflow.id]:[]):section==="image"?images.map(manifest=>manifest.id):openable.filter(manifest=>section!=="video"||isVideoWorkflow(manifest)).map(manifest=>manifest.id);
     const availability=routeState({section,hash,mode:videoMode,workflowIds,canCreate:input.canCreate,
       catalogueKnown:catalogueReady(input),video:hasRouter||!!createWorkflow,
       effects:hasRouter||effectAvailable,
@@ -735,7 +786,7 @@ export function resolveScreen(input:NavigationInput){
   return {requestedHash,redirect,brandHref,section,layout,places,activePlace,connection,screen:resolvedScreen,tabs:tabs(),menu,topBarHref,runTargets,runPicker,overlay,catalogueManifests,makeRealEntry,imageWorkflow,videoTabs,projectTabs,finishPacks,
     imageTabs:section==="image"&&imageWorkspace?.active?{...imageWorkspace,active:imageWorkspace.active}:null,
     /** The workflows a screen may offer: without those this computer cannot complete. */
-    manifests:models.offered,
+    manifests:openable,
      access:input.access??"ready",
     /** Node names, file names and checksums in the workflow list: Developer Mode only. */
     plainCatalogue:input.developerMode!==true};

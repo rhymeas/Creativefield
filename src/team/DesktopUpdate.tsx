@@ -8,8 +8,9 @@ import {GITHUB_URL} from "../desktop-release";
 import {platform,type Platform,type UpdateState} from "../platform/bridge";
 import {storedOwner} from "./api";
 import {onlyHere,saveAll} from "./unsaved-work";
+import {runningWork} from "./running-work";
 
-type View={label:string;title:string;/** restart: ask first; retry: look again. Absent while something is under way. */action?:"restart"|"retry"};
+type View={label:string;title:string;/** restart: at once, asked only when work would be lost or stopped; retry: look again. Absent while something is under way. */action?:"restart"|"retry"};
 
 /** Pure: what the pill says for a state, or nothing. */
 export function desktopUpdateView(state:UpdateState):View|null{
@@ -22,17 +23,18 @@ export function desktopUpdateView(state:UpdateState):View|null{
     case "failed":return retry(`CreativeField ${state.version} could not be downloaded`,"retry");
     case "ready":return state.error||notApplied===state.version
       ?retry(`CreativeField ${state.version} is downloaded`,"restart")
-      :{label:"Restart to update",title:`CreativeField ${state.version} is downloaded`,action:"restart"};
+      :{label:"Restart to update",title:`CreativeField ${state.version} is downloaded. CreativeField opens again by itself.`,action:"restart"};
     default:return notApplied?retry(`Update ${notApplied} did not apply`,"retry"):null;
   }
 }
 
 export const releaseNotesUrl=(version:string)=>`${GITHUB_URL}/releases/tag/v${encodeURIComponent(version)}`;
 
-/** Saves what can be saved, then installs. False: something exists only in this window, so the person is asked first. */
+/** Saves what can be saved, then installs. False: a restart would stop running work, or lose something that exists
+ *  only in this window, so the person is asked first. */
 export async function restartToUpdate(install:()=>Promise<unknown>,userId=storedOwner()?.id??""){
   await saveAll(userId);
-  if(onlyHere())return false;
+  if(runningWork()||onlyHere())return false;
   await install();
   return true;
 }
@@ -45,7 +47,8 @@ export async function retryCheck(check:Platform["update"]["check"]){
 
 export function DesktopUpdate({updates=platform.update}:{updates?:Pick<Platform["update"],"state"|"subscribe"|"check"|"install">}){
   const [state,setState]=useState<UpdateState>({kind:"idle"});
-  const [asking,setAsking]=useState(false),[unsaved,setUnsaved]=useState(false),[answer,setAnswer]=useState<string>();
+  /* The question before a restart: what would stop, or nothing running and only unsaved work. */
+  const [asked,setAsked]=useState<{running?:string}>(),[answer,setAnswer]=useState<string>(),[refused,setRefused]=useState<string>();
   useEffect(()=>{
     let live=true,heard=false;
     const stop=updates.subscribe(next=>{heard=true;setState(next);});
@@ -55,26 +58,25 @@ export function DesktopUpdate({updates=platform.update}:{updates?:Pick<Platform[
   const view=desktopUpdateView(state);
   if(!view)return null;
   const version=state.kind==="ready"?state.version:undefined;
-  const press=(action:View["action"])=>{
-    if(action==="restart"){setUnsaved(false);setAsking(true);return;}
-    setAnswer("Looking for the update.");void retryCheck(updates.check).then(setAnswer);
-  };
   const install=()=>updates.install();
-  const restart=()=>{
-    if(unsaved){setAsking(false);void install().catch(()=>undefined);return;}
-    void restartToUpdate(install).then(done=>{if(done)setAsking(false);else setUnsaved(true);}).catch(()=>setAsking(false));
+  /* The shell says a failed install in its state; this is for a restart it could not even be asked for. */
+  const notInstalled=(error:unknown)=>setRefused(String((error as Error)?.message??error));
+  /* One click restarts, unless that would stop or lose something. */
+  const press=(action:View["action"])=>{
+    if(action==="restart"){setRefused(undefined);void restartToUpdate(install).then(done=>{if(!done)setAsked({running:runningWork()});}).catch(notInstalled);return;}
+    setAnswer("Looking for the update.");void retryCheck(updates.check).then(setAnswer);
   };
   const again=view.action&&<Button onClick={()=>press(view.action)}>Try again</Button>;
   return <>
     <Pill quiet title={view.title} disabled={!view.action} onClick={()=>press(view.action)}><Sparkles size={14}/>{view.label}</Pill>
-    {state.kind==="ready"&&state.error
-      ?<Notice priority={20} title="The update was not installed" details={state.error} actions={again}>CreativeField keeps working on the version you have.</Notice>
+    {state.kind==="ready"&&(state.error??refused)
+      ?<Notice priority={20} title="The update was not installed" details={state.error??refused} actions={again}>CreativeField keeps working on the version you have.</Notice>
       :state.notApplied&&view.action&&<Notice priority={20} title={`Update ${state.notApplied} did not apply`} actions={again}>{answer??"CreativeField still runs the earlier version."}</Notice>}
-    {version&&<Dialog open={asking} title={unsaved?"Some work is not saved yet":`Restart to update to ${version}`} onClose={()=>setAsking(false)} className="ds-dialog--confirm"
-      footer={<>{unsaved?<Button onClick={()=>setAsking(false)}>Stay</Button>
-          :<LinkButton href={releaseNotesUrl(version)} target="_blank" rel="noreferrer">What's new</LinkButton>}
-        <Button variant="primary" onClick={restart}>{unsaved?"Restart anyway":"Restart to update"}</Button></>}>
-      <Meta>{unsaved?"Restarting removes it. Stay to save or send it first.":"Work that is still running is stopped. CreativeField opens again by itself."}</Meta>
+    {version&&<Dialog open={!!asked} title={asked?.running?"Work is still running":"Some work is not saved yet"} onClose={()=>setAsked(undefined)} className="ds-dialog--confirm"
+      footer={<><LinkButton href={releaseNotesUrl(version)} target="_blank" rel="noreferrer">What's new</LinkButton>
+        <Button onClick={()=>setAsked(undefined)}>{asked?.running?"Wait":"Stay"}</Button>
+        <Button variant="primary" onClick={()=>{setAsked(undefined);void install().catch(notInstalled);}}>Restart anyway</Button></>}>
+      <Meta>{asked?.running??"Restarting removes it. Stay to save or send it first."}</Meta>
     </Dialog>}
   </>;
 }

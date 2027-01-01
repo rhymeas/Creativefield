@@ -1228,11 +1228,11 @@ export function LinkButton({ variant = "secondary", ...rest }: AnchorHTMLAttribu
 }
 
 /* MediaCard: one stored file in a grid (shared assets). Preview, name, facts, actions. */
-export function MediaCard({ media, title, meta, actions, tag, info, details, detailsTitle, quiet, onView, viewLabel = "View media", dragAsset, onRemove, removeLabel = "Remove", onRecreate, onRename, whole }: { /** Double-click the title to rename it in place (rule 84). */ onRename?: (title: string) => void; /** The whole card opens onView: the title bar too, not just the media (board cards). A click on a renamable name waits out the double-click (rule 84). */ whole?: boolean; /** Opens the tool this was made in with the same inputs and settings: the hover button bottom right. */ onRecreate?: () => void; /** A small round X on the card's top-right corner (rule 65). */ onRemove?: () => void; removeLabel?: string; /** Makes the card draggable onto any upload slot or reference tray. */ dragAsset?: { id: string; url: string; contentType?: string }; media: ReactNode; title?: ReactNode; meta?: ReactNode; actions?: ReactNode; /** Small quiet tag top left, the same as a result tile's mode label. */ tag?: ReactNode; info?: ReactNode; /** What the (i) opens: the full details (default: info), titled `detailsTitle`. */ details?: ReactNode; detailsTitle?: string; quiet?: boolean; onView?: () => void; viewLabel?: string }) {
+export function MediaCard({ media, title, meta, actions, tag, info, details, detailsTitle, quiet, onView, viewLabel = "View media", dragAsset, onRemove, removeLabel = "Remove", onRecreate, onRename, whole, fill }: { /** The picture or clip fills the card, cropped, whatever its shape (a gallery of mixed shapes). */ fill?: boolean; /** Double-click the title to rename it in place (rule 84). */ onRename?: (title: string) => void; /** The whole card opens onView: the title bar too, not just the media (board cards). A click on a renamable name waits out the double-click (rule 84). */ whole?: boolean; /** Opens the tool this was made in with the same inputs and settings: the hover button bottom right. */ onRecreate?: () => void; /** A small round X on the card's top-right corner (rule 65). */ onRemove?: () => void; removeLabel?: string; /** Makes the card draggable onto any upload slot or reference tray. */ dragAsset?: { id: string; url: string; contentType?: string }; media: ReactNode; title?: ReactNode; meta?: ReactNode; actions?: ReactNode; /** Small quiet tag top left, the same as a result tile's mode label. */ tag?: ReactNode; info?: ReactNode; /** What the (i) opens: the full details (default: info), titled `detailsTitle`. */ details?: ReactNode; detailsTitle?: string; quiet?: boolean; onView?: () => void; viewLabel?: string }) {
   const preview=useSurfacePreview({onRecreate}),[barClick]=useState(barClicker); const openFromBar=whole&&onView?(event:{target:EventTarget;detail:number})=>barClick(event,onView):undefined;
   const mediaKind=isValidElement(media)&&typeof media.type==="string"?(media.type==="img"?"image":media.type):undefined;
   return (
-    <article className={cx("ds-mediacard", quiet && "ds-mediacard--quiet", whole && onView && "ds-mediacard--whole")} draggable={!!dragAsset} onDragStart={dragAsset ? (e) => setAssetDrag(e, dragAsset.id, dragAsset.url, dragAsset.contentType??(mediaKind?`${mediaKind}/*`:undefined)) : undefined}>
+    <article className={cx("ds-mediacard", quiet && "ds-mediacard--quiet", fill && "ds-mediacard--fill", whole && onView && "ds-mediacard--whole")} draggable={!!dragAsset} onDragStart={dragAsset ? (e) => setAssetDrag(e, dragAsset.id, dragAsset.url, dragAsset.contentType??(mediaKind?`${mediaKind}/*`:undefined)) : undefined}>
       <div className="ds-mediacard__media" ref={preview.ref}>
         {isValidElement(media)&&media.type==="audio"?media:<button type="button" className="ds-mediacard__view" aria-label={viewLabel} onClick={onView??preview.open}>{media}</button>}
         {tag&&<span className="ds-media__mode">{tag}</span>}
@@ -3237,9 +3237,9 @@ export type MediaToolChoice={id:string;label:string;note?:string;icon?:ReactNode
 export type MediaGenerationInfo={/** Absent for a file no run made: its origin is the mode. */model?:string;prompt?:string;facts?:Array<{label:string;value:string}>;inputs?:Array<{src:string;label:string;video?:boolean}>;date?:string;mode?:string;recreate?:()=>Promise<void>|void};
 export type MediaToolSet={animate?:()=>Promise<void>|void;openIn?:MediaToolChoice[];reference?:MediaToolChoice[];upscale?:()=>Promise<void>|void;upscaleChoices?:()=>Promise<MediaToolChoice[]>;downloadHref?:string;generation?:()=>Promise<MediaGenerationInfo|undefined>;/** Where the piece sits (its board or chat), to jump there. */place?:()=>Promise<{kind:"board"|"chat";label:string;run:()=>void}|undefined>};
 type MediaToolMedia={src:string;name:string;mediaType:"image"|"video";/** The chat the media sits in: runs started from it are filed there. */threadId?:string};
-const mediaEditContext=createContext<{onEdit?:(source:MediaEditSource)=>Promise<void>|void;saveCrop?:SaveCrop;canAnnotate?:boolean;tools?:(media:MediaToolMedia)=>MediaToolSet|undefined}>({});
-export function MediaEditProvider({children,onEdit,saveCrop,canAnnotate=false,tools}:{children:ReactNode;onEdit?:(source:MediaEditSource)=>Promise<void>|void;saveCrop?:SaveCrop;canAnnotate?:boolean;tools?:(media:MediaToolMedia)=>MediaToolSet|undefined}){
-  return <mediaEditContext.Provider value={{onEdit,saveCrop,canAnnotate,tools}}>{children}</mediaEditContext.Provider>;
+const mediaEditContext=createContext<{lookOnly?:boolean;onEdit?:(source:MediaEditSource)=>Promise<void>|void;saveCrop?:SaveCrop;canAnnotate?:boolean;tools?:(media:MediaToolMedia)=>MediaToolSet|undefined}>({});
+export function MediaEditProvider({children,onEdit,saveCrop,canAnnotate=false,tools,lookOnly}:{children:ReactNode;/** A screen that only looks: no full view below it offers an edit, Quick crop included. */lookOnly?:boolean;onEdit?:(source:MediaEditSource)=>Promise<void>|void;saveCrop?:SaveCrop;canAnnotate?:boolean;tools?:(media:MediaToolMedia)=>MediaToolSet|undefined}){
+  return <mediaEditContext.Provider value={{onEdit,saveCrop,canAnnotate,tools,lookOnly}}>{children}</mediaEditContext.Provider>;
 }
 export function useMediaEditor(){return useContext(mediaEditContext);}
 /** The same full-view information used by result cards and individual media; examples pass it as MediaViewer `info`. */
@@ -3440,7 +3440,7 @@ export function MediaViewer({ open, src, name, onClose, actions, onActivate, med
         </div>}
         <div className="ds-viewer__actions">
           {crop?<><SegmentedTabs quiet label="Crop shape" value={ratio} items={CROP_RATIOS.map(id=>({id,label:id}))} onChange={shapeCrop}/><Button variant="primary" disabled={busy||!crop.w||!crop.h} onClick={()=>void applyCrop()}>Apply crop</Button><Button disabled={busy} onClick={()=>setCrop(null)}>Cancel crop</Button></>:<>
-          {mediaType==="image"&&<MediaQuickTools busy={busy||deleting} onOpenIn={tools?.openIn?.length?()=>setChooser("openIn"):undefined} canAnnotate={!!editor.onEdit&&!!editor.canAnnotate} onStart={quick} onModify={editor.onEdit?()=>void edit("modify"):undefined}/>}
+          {mediaType==="image"&&!editor.lookOnly&&<MediaQuickTools busy={busy||deleting} onOpenIn={tools?.openIn?.length?()=>setChooser("openIn"):undefined} canAnnotate={!!editor.onEdit&&!!editor.canAnnotate} onStart={quick} onModify={editor.onEdit?()=>void edit("modify"):undefined}/>}
           {/* Where the piece sits ("Open in Canvas · Board"), up here beside Close (user 2026-12-07; it replaced the safe-zone Guides). */}
           <MediaPlaceButton tools={tools} src={current.src} onRun={run=>void go(run)}/>
           {compare&&<Button aria-pressed={showCompare} onClick={()=>setShowCompare(value=>!value)}><ArrowLeftRight size={14}/>Compare</Button>}
@@ -3738,20 +3738,6 @@ export function FormSection({ title, meta, children }: { title: string; meta?: R
       <SectionHeader title={title} meta={meta} />
       {children}
     </section>
-  );
-}
-
-/* DataRow: one record in a settings list (worker, key, member, invitation). Not a link; actions on the right. */
-export function DataRow({ title, meta, status, actions }: { title: ReactNode; meta?: ReactNode; status?: ReactNode; actions?: ReactNode }) {
-  return (
-    <div className="ds-datarow">
-      <span className="ds-datarow__copy">
-        <span className="ds-datarow__title">{title}</span>
-        {meta}
-      </span>
-      {status}
-      {actions && <span className="ds-datarow__actions">{actions}</span>}
-    </div>
   );
 }
 
@@ -4257,9 +4243,12 @@ export function Dialog({
   wide = false,
   className,
   icon,
+  onBack,
 }: {
   open: boolean;
   title: string;
+  /** A page inside the dialog: the back arrow before the title returns from it. */
+  onBack?: () => void;
   /** A small status icon before the title (a problem's Details). */
   icon?: ReactNode;
   /** Without it the dialog stays: no X, no Escape, no backdrop, no pull-down. */ onClose?: () => void;
@@ -4279,6 +4268,9 @@ export function Dialog({
       <div className={cx("ds-dialog", wide && "ds-dialog--wide", className)} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={panel} data-sheet>
         <span className="ds-sheet__grab" data-sheet-grab aria-hidden />
         <header className="ds-dialog__head" data-sheet-grab>
+          {onBack && <IconButton label="Back" onClick={onBack}>
+            <ChevronLeft size={16} />
+          </IconButton>}
           <h2 id={titleId} className="ds-dialog__title">{icon}{title}</h2>
           {onClose && <IconButton label="Close" onClick={onClose}>
             <X size={16} />

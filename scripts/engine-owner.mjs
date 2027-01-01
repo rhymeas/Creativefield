@@ -66,21 +66,28 @@ export function lookOnce(options) {
 
 /** How long quitting waits for the system's answers: a hanging WMI leaves the engine written down for the next start. */
 export const QUIT_LOOK_MS = 8_000;
-export const QUIT_STOP_MS = 5_000;
+export const QUIT_STOP_MS = 7_000;
 
-/** Stops a process just proven (`{pid, started, command}`): asked again right before each kill, then asked to end and,
- *  a second later, ended. True when it is gone; false when that could not be shown. */
+/** Stops a process just proven (`{pid, started, command}`): checked again right before the kill, then asked to end and,
+ *  when it has not a second later, ended. True when it is gone; false when that could not be shown. On Windows an ended
+ *  process is waited for up to 3 s (one holding many GB takes seconds to exit), returning as soon as it is gone.
+ *  On a loaded computer every question to the system takes seconds, so Windows asks only one. */
 export async function stopProven(proven, { platform = process.platform, timeout = QUIT_STOP_MS, exec = run } = {}) {
   if (platform === "win32") {
-    const script = "function Same{$p=Get-CimInstance Win32_Process -Filter \"ProcessId=$env:CF_PID\" -ErrorAction Stop;"
-      + "$p -and ([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds() -eq [long]$env:CF_STARTED -and [string]$p.CommandLine -ceq $env:CF_COMMAND};"
-      + "function Wait-End{for($i=0;$i -lt 10 -and (Get-Process -Id $env:CF_PID -ErrorAction SilentlyContinue);$i++){Start-Sleep -Milliseconds 100}};"
+    const script = "function Get-All{@(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate,CommandLine -ErrorAction Stop)};"
       /* Not taskkill: it takes two seconds a call. The tree: children that started after their parent. */
-      + "function End-Tree{$all=@(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate);$tree=@($all|Where-Object{$_.ProcessId -eq [int]$env:CF_PID});"
+      + "function End-Tree($all){$tree=@($all|Where-Object{$_.ProcessId -eq [int]$env:CF_PID});"
       + "for($i=0;$i -lt $tree.Count;$i++){$up=$tree[$i];$tree+=@($all|Where-Object{$_.ParentProcessId -eq $up.ProcessId -and $_.ProcessId -ne $up.ProcessId -and $_.CreationDate -ge $up.CreationDate})};"
       + "$tree|ForEach-Object{Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue}};"
+      /* The open handle is taken before the question: while it is held, Windows gives the id to no other process. */
+      + "try{$h=Get-Process -Id $env:CF_PID -ErrorAction SilentlyContinue;$held=$h -and $h.Handle;$all=Get-All;"
+      + "$p=$all|Where-Object{$_.ProcessId -eq [int]$env:CF_PID};"
+      + "if(-not($p -and ([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds() -eq [long]$env:CF_STARTED -and [string]$p.CommandLine -ceq $env:CF_COMMAND)){'gone'}"
+      + "elseif(-not $held){'unknown'}else{"
       /* A program with a window is asked to close first; a console one has none and can only be ended. */
-      + "try{if(Same){if((Get-Process -Id $env:CF_PID -ErrorAction SilentlyContinue).CloseMainWindow()){Wait-End};if(Same){End-Tree;Wait-End}};if(Same){'alive'}else{'gone'}}catch{'unknown'}";
+      + "if($h.CloseMainWindow()){if(-not $h.WaitForExit(1000)){$all=Get-All}};"
+      + "if(-not $h.HasExited){End-Tree $all;$null=$h.WaitForExit(3000)};"
+      + "if($h.HasExited){'gone'}else{'alive'}}}catch{'unknown'}";
     const env = { ...process.env, CF_PID: String(proven.pid), CF_STARTED: String(proven.started), CF_COMMAND: proven.command };
     return powershell(exec, script, { timeout, env }).then((done) => done.stdout.trim().endsWith("gone"), () => false);
   }

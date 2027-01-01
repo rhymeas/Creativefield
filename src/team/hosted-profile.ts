@@ -4,6 +4,8 @@ import {request} from "./api";
 export type Profile={
   id:string; email:string; displayName:string; photo:string|null; sessions:number; sharing:boolean;
   operator:boolean; hasPassword?:boolean; emailVerified?:boolean; linkedAt:string; deletionRequestedAt:string|null; history:{action:string;at:string}[];
+  /** False while the site counts nothing (CREATIVEFIELD_TELEMETRY=off). */
+  counting?:boolean;
 };
 export type Overview={
   accounts:number;joined:number;participating:number;daily:number;weekly:number;monthly:number;
@@ -11,6 +13,10 @@ export type Overview={
   runs:{total:number;failed:number;creators:number};requests:number;
   pending:{id:string;email:string;requestedAt:string}[];
   totals:{source:"web"|"desktop";event:string;detail:string;count:number}[];
+  days:{day:string;source:"web"|"desktop";event:string;detail:string;count:number}[];
+  counting:boolean;
+  /** Why the newest release is not offered for download, when it is not. */
+  releaseProblem?:string;
 };
 
 export function activityArea(hash:string){

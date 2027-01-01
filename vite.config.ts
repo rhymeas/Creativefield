@@ -2,6 +2,7 @@ import { defineConfig,loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import {workflowIndex} from "./scripts/workflow-index-plugin";
 import {siteEntry} from "./scripts/site-entry-plugin";
+import {buildStampPlugin} from "./scripts/build-stamp-plugin";
 
 // The UI talks to ComfyUI through this proxy, so the browser never makes a
 // cross-origin request. COMFY_URL can point at another machine on the LAN.
@@ -18,6 +19,7 @@ return {
     react(),
     workflowIndex(),
     siteEntry(),
+    buildStampPlugin(),
     {
       // Something in this AppData folder briefly locks files (EBUSY) while they
       // are saved. Without a listener, the watcher error kills the dev server.

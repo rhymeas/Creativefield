@@ -1,0 +1,68 @@
+/* Settings dialog, its grouped rows and section list (settings.tsx, README rule 28). Tokens only. */
+.ds-dialog.ds-dialog--settings { width: min(640px, 100%); height: min(600px, calc(100dvh - 2 * var(--pad-page))); }
+.ds-dialog.ds-dialog--settings .ds-dialog__body { display: flex; flex-direction: row; gap: 0; padding: 0; overflow: hidden; -webkit-mask-image: none; mask-image: none; }
+
+.ds-setpanes { flex: 1; min-width: 0; min-height: 0; display: flex; }
+.ds-setpanes__nav { flex: none; width: 156px; display: flex; flex-direction: column; gap: var(--edge-floor); padding: var(--space-2) var(--space-2) var(--space-4); border-right: 1px solid var(--line-hairline); overflow-y: auto; }
+.ds-setpanes__item { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: var(--control-h); padding: var(--pad-min) var(--space-3); border-radius: var(--radius-sm); font-size: var(--text-caption); line-height: var(--lh-caption); font-weight: var(--weight-medium); color: var(--text-secondary); text-align: left; }
+.ds-setpanes__item:hover { background: var(--surface-subtle); color: var(--text-primary); }
+.ds-setpanes__item[aria-current="page"] { background: var(--surface-hover); color: var(--text-primary); }
+.ds-setpanes__chevron { display: none; }
+.ds-setpanes__foot { margin-top: auto; padding: var(--space-3) var(--edge-floor) 0; white-space: nowrap; }
+.ds-setpanes .ds-setpanes__foot .ds-meta { font-size: var(--text-2xs); line-height: var(--lh-2xs); color: var(--text-meta); }
+.ds-setpanes__content { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--gap-block); padding: var(--space-2) var(--space-5) var(--space-5) var(--space-4); overflow-y: auto; }
+.ds-setpanes__content > * { flex: none; }
+
+.ds-setgroup { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.ds-setgroup__head { display: flex; padding-inline: var(--space-4); }
+.ds-setgroup .ds-setgroup__head .ds-meta { font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--text-meta); }
+.ds-setgroup__note { margin: 0; padding-inline: var(--space-4); font-size: var(--text-caption); line-height: var(--lh-caption); color: var(--text-secondary); }
+.ds-setgroup__card { display: flex; flex-direction: column; min-width: 0; border-radius: var(--radius-md); background: var(--surface-control); }
+.ds-setgroup__card:empty { display: none; }
+.ds-setgroup__card > * + * { border-top: 1px solid var(--line-hairline); }
+.ds-setgroup__card > :not(.ds-datarow) { padding: var(--space-4); }
+.ds-setgroup__card > .ds-datarow { flex-wrap: wrap; gap: var(--space-3); min-height: 48px; padding: var(--space-3) var(--space-4); border-radius: 0; background: transparent; }
+.ds-setgroup__card > .ds-datarow:first-child { border-top-left-radius: inherit; border-top-right-radius: inherit; }
+.ds-setgroup__card > .ds-datarow:last-child { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
+.ds-setgroup__card .ds-datarow__copy { flex: 1 1 160px; }
+.ds-setgroup__card .ds-datarow__actions { margin-left: auto; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.ds-setgroup__card .ds-row { background: var(--surface-control-hover); }
+
+.ds-datarow__end { display: contents; }
+.ds-setgroup__card .ds-datarow__end { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-3); margin-left: auto; min-width: 0; }
+
+.ds-datarow__text { font-size: var(--text-caption); line-height: var(--lh-caption); color: var(--text-secondary); overflow-wrap: anywhere; }
+.ds-datarow__icon { flex: none; display: grid; place-items: center; color: var(--text-secondary); }
+.ds-datarow__chevron { flex: none; color: var(--text-secondary); }
+.ds-datarow--open { width: 100%; border: 0; text-align: left; color: inherit; text-decoration: none; }
+.ds-setgroup__card > .ds-datarow--open:hover { background: var(--surface-hover); }
+.ds-datarow--open:focus-visible { outline-offset: -2px; }
+
+/* Phone (rule 27): the list is one page, the chosen section another, with the back arrow in the dialog's head. */
+@media (max-width: 760px), (max-height: 499px) and (pointer: coarse) {
+  .ds-dialog.ds-dialog--settings { height: 92dvh; }
+  .ds-dialog.ds-dialog--settings .ds-dialog__body { flex-direction: column; overflow-y: auto; }
+  .ds-setpanes { flex: 1 0 auto; flex-direction: column; }
+  .ds-setpanes__nav { flex: 1 0 auto; gap: var(--space-2); padding: var(--space-2) var(--space-3) var(--space-4); border-right: 0; overflow: visible; }
+  .ds-setpanes__item { min-height: 56px; font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--text-primary); }
+  .ds-setpanes__item[aria-current="page"] { background: transparent; }
+  .ds-setpanes__chevron { display: block; color: var(--text-secondary); }
+  /* A wide phone (sideways) keeps a reading column, so a switch never ends up far from its words. */
+  .ds-setpanes__nav, .ds-setpanes__content { width: 100%; max-width: 560px; margin-inline: auto; box-sizing: border-box; }
+  .ds-setpanes__content { flex: 1 0 auto; padding: var(--space-2) var(--space-4) var(--space-5); overflow: visible; }
+  .ds-setpanes[data-page] .ds-setpanes__nav, .ds-setpanes:not([data-page]) .ds-setpanes__content { display: none; }
+  .ds-setgroup__card > .ds-datarow { min-height: 64px; }
+  .ds-setgroup__card .ds-datarow__end { flex-direction: column; align-items: flex-end; gap: var(--space-2); }
+  /* An info button and a switch in one row: their unseen 48 px areas keep 8 px between them. */
+  .ds-setgroup__card .ds-datarow__actions { gap: var(--space-6); }
+  /* A field's own words are the finger's target: as tall as a touch control. */
+  .ds-dialog--settings .ds-field__box input { min-height: var(--touch); }
+  /* Two pressable rows keep 8 px between their areas. */
+  .ds-setgroup__card > .ds-datarow--open + .ds-datarow--open { margin-top: var(--space-2); }
+}
+
+/* A phone held sideways has little height: rows stand closer, still 56 px for a finger. */
+@media (max-height: 499px) and (pointer: coarse) {
+  .ds-setgroup__card > .ds-datarow { min-height: 56px; padding-block: var(--space-2); }
+  .ds-setgroup { gap: var(--space-3); }
+}

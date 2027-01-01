@@ -77,6 +77,17 @@ export function routeTask<T extends { id: string; inputs?: readonly { id: string
   return undefined;
 }
 
+/** What a screen knows when it opens: the packs ready on this computer and the models a person picked (per task). */
+export type ModelPrefs = { ready?: ReadonlySet<string>; choices?: Partial<Record<TaskId, string>> };
+
+/** The model a screen opens with, the one rule for every tool that picks a default: the person's own pick while it is
+ *  still offered, else the first ready pack in the task's order, else the first offered one (with its Install notice). */
+export function defaultModel<T extends { id: string; inputs?: readonly { id: string }[] }>(task: TaskId, offered: readonly T[], { ready, choices }: ModelPrefs = {}): T | undefined {
+  return offered.find(pack => pack.id === choices?.[task])
+    ?? routeTask(task, offered.filter(pack => ready?.has(pack.id)))?.pack
+    ?? routeTask(task, offered)?.pack;
+}
+
 /** What the trial switch reads from a pack: the server's mark and what the pack's own manifest says it does. */
 export type TrialPack = { id: string; trial?: boolean; trialOrder?: number; tasks?: readonly string[]; role?: { task: string } };
 /** Does this pack qualify for a task: it is already a candidate, its manifest role names the task, or its `tasks` list does. */

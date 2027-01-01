@@ -14,6 +14,7 @@ import type {CapabilityBundle} from "../src/capabilities/types";
 import {launchInstall, savedInstall} from "./comfy-install";
 import {FILM_STUDIO, filmStudioStatus, startFilmStudioInstall} from "./film-studio-install";
 import {resumeFirstSetup} from "./engine/first-setup";
+import {FILM_DEMO, loadFilmDemos, startFilmDemo} from "./film-demos";
 import {alreadyAsked, inTurn, OFFLINE, REMOVED_WORKER} from "./install-queue";
 import {beginInstall, installPlan, LOOPBACK_HOSTS, noteFailedInstall, toolNodes} from "./model-install";
 import {topUpOptionalFiles} from "./optional-topup";
@@ -36,6 +37,9 @@ const LIVE = {
     await startFilmStudioInstall(pool, workspaceId);
     return true;
   },
+  /* An example film project; false when it is there already. */
+  demos: () => loadFilmDemos(),
+  demo: async (pool: Pool, workspaceId: string, demoId: string, workerId: string) => await startFilmDemo({pool, workspaceId, demoId, workerId}) !== "ready",
   pause: (ms: number) => new Promise(resolve => setTimeout(resolve, ms)),
 };
 export type ResumeParts = typeof LIVE;
@@ -79,12 +83,13 @@ async function prepare(listed: PendingInstall, {pool, catalogue, log}: Input, pa
   };
   const worker = await find();
   const bundle = catalogue.find(found => found.manifest.id === capabilityId);
-  if (!worker || (!bundle && capabilityId !== FILM_STUDIO)) {
+  const demo = capabilityId.startsWith(FILM_DEMO) ? parts.demos().find(found => FILM_DEMO + found.id === capabilityId) : undefined;
+  if (!worker || (!bundle && !demo && capabilityId !== FILM_STUDIO)) {
     forget();
     log(`== download of ${capabilityId} not resumed: its ComfyUI or tool no longer exists`);
     return "gone";
   }
-  const title = bundle?.manifest.title ?? "Film Studio";
+  const title = bundle?.manifest.title ?? demo?.title ?? "Film Studio";
   if (pending.starts >= MAX_RESUME_STARTS) {
     const skip = taken();
     if (skip) return skip;
@@ -114,9 +119,10 @@ async function prepare(listed: PendingInstall, {pool, catalogue, log}: Input, pa
     const skip = taken();
     if (skip) return skip;
     count();
-    const started = await parts.film(pool, worker.workspace_id).catch(error => { couldNot(title, error as Error); throw error; });
+    const start = demo ? parts.demo(pool, worker.workspace_id, demo.id, workerId) : parts.film(pool, worker.workspace_id);
+    const started = await start.catch(error => { couldNot(title, error as Error); throw error; });
     if (!started) { forget(); return "complete"; }
-    log("== install of the Film Studio resumed");
+    log(demo ? `== download of ${capabilityId} resumed` : "== install of the Film Studio resumed");
     return "resumed";
   };
   const read = async (at: typeof worker) => installPlan(bundle, await parts.probe(pool, catalogue, at));

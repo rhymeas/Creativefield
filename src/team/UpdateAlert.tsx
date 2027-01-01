@@ -3,6 +3,8 @@ import {Download,Sparkles} from "lucide-react";
 import {Button,Dialog,LinkButton,Meta,Notice,Pill,StatusText} from "../ds";
 import {GITHUB_URL,GITHUB_ZIP} from "../desktop-release";
 import {DesktopUpdate,useShellUpdates} from "./DesktopUpdate";
+import {BuildStamp} from "./BuildStamp";
+import {hostedSite} from "./route-state";
 
 /** The app's own update check (server/update-check.ts). States: Pad. */
 type Info={current:string;latest?:string;available:boolean;notesUrl?:string;title?:string;canSelfUpdate:boolean;reason?:string};
@@ -21,9 +23,11 @@ function useAppInfo(hosted:boolean){
   return info;
 }
 
-/** The running version, on the Settings screen: a screenshot of it says which build it is, and it lies over no picture. */
+/** The running version, on the Settings screen: a screenshot of it says which build it is, and it lies over no picture.
+    The website shows its build stamp instead, without asking the server. */
 export function AppVersion({hosted}:{hosted:boolean}){
-  const info=useAppInfo(hosted);
+  const site=hosted||hostedSite(),info=useAppInfo(site);
+  if(site)return <BuildStamp/>;
   return info?<Meta>CreativeField {info.current}</Meta>:null;
 }
 

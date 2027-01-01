@@ -2,6 +2,8 @@
    or on a padded crop around the selection, runs a ComfyUI workflow and comes back as a new layer on top.
    Pure helpers live here so they can be tested without a canvas. */
 
+import {MODIFY_APP_SENTENCES} from "../../workflow/exact-colour";
+
 export type AiMode = "modify" | "harmonize" | "fill";
 export type EditIntent=AiMode|"auto";
 export type EditScope="auto"|"layer"|"image";
@@ -68,7 +70,7 @@ export function aiInstruction(mode: AiMode, prompt: string): string {
   if (mode === "fill") return `${p}. Blend it naturally into the surrounding image with matching light, perspective and texture.`;
   /* A request to swap a subject must not be answered with the same subject, so say that the original look goes. */
   const swap = /\b(?:different|another|new|other)\s+(?:character|person|face|man|woman)\b|\b(?:replace|swap)\s+(?:the\s+)?(?:character|person|face|man|woman)\b/i.test(p) ? " Do not keep the original face, hairstyle, identity or appearance of the changed subject; the result must look clearly like someone or something else." : "";
-  return `${p}. Apply the requested change fully. If the request replaces or transforms a subject or object, show the intended result rather than a blend with traits that contradict the request. Keep unrelated parts unchanged.${season}${swap}`;
+  return `${p}. ${MODIFY_APP_SENTENCES}${season}${swap}`;
 }
 
 /** Grow a rectangle by a share of its longer side (context for the model), clamped to the picture, in whole pixels. */

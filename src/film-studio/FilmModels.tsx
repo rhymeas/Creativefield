@@ -14,7 +14,7 @@ import {ToolInstallSlot} from "../team/ToolInstall";
 /** What the open project films with: its own checkpoints, the chosen one (`profile`) and a chosen text encoder. */
 export type FilmProject={profile?:string;checkpoints?:readonly {id?:string;unet?:string}[];models?:{clip?:string|null}};
 /** The part of the editor's /h3take/api/projects answer that says whether it can film. */
-export type EditorModels={profiles?:readonly {available:boolean}[];/** The model files ComfyUI lists. */checkpoints?:readonly string[];
+export type EditorModels={profiles?:readonly {id?:string;available:boolean;/** Its prompt-only (fl2va) model, when installed. */unet_text?:string|null;lora?:string|null;missing?:readonly string[]}[];/** The model files ComfyUI lists. */checkpoints?:readonly string[];
   encoders?:{missing?:readonly string[];auto?:{text_encoder?:string|null};/** Small text encoders with an installed projection. */projections?:Record<string,readonly string[]>}};
 
 const slashed=(file:string)=>file.replace(/\\/g,"/");
@@ -30,13 +30,30 @@ export function filmModelMissing(editor:EditorModels,project:FilmProject={}){
   return !usable||missing.length>(standIn?1:0);
 }
 
-export type FilmOffer={tool:CapabilityManifestV2;what:string;readiness:Readiness};
+/** A clip with only a prompt renders although the studio misses files: its profile has its fl2va, as the editor's
+ *  own render picks it (cf_models.prompt_only_profile). */
+export function promptOnlyRenders(editor:EditorModels,project:FilmProject={}){
+  const takes=(editor.profiles??[]).filter(profile=>!!profile.unet_text&&!(profile.lora&&profile.missing?.includes(profile.lora)));
+  const chosen=editor.profiles?.some(profile=>profile.id===project.profile);
+  return (chosen?takes.some(profile=>profile.id===project.profile):takes.length>0)&&!filmModelMissing({...editor,profiles:[{available:true}]},project);
+}
+
+export type FilmOffer={tool:CapabilityManifestV2;what:string;readiness:Readiness;/** Only clips with a start picture or references wait for these files. */promptOnly?:boolean};
 /** What to offer Install for: the film model first, then the picture model. Undefined when nothing is missing. */
-export function filmModelOffer(tools:FilmTools,editorMissing:boolean,worker:Worker|undefined):FilmOffer|undefined{
+export function filmModelOffer(tools:FilmTools,editorMissing:boolean,worker:Worker|undefined,promptOnly=false):FilmOffer|undefined{
   const tool=editorMissing?tools.film:tools.picture;
   if(!worker||!tool)return undefined;
   const readiness=workerReadiness(tool,worker);
-  return missingFiles(readiness)?{tool,what:editorMissing?"film model":"picture model for first frames",readiness}:undefined;
+  return missingFiles(readiness)?{tool,what:editorMissing?"film model":"picture model for first frames",readiness,...(editorMissing&&promptOnly?{promptOnly}:{})}:undefined;
+}
+
+/** What the film model notice adds: what still renders, and the missing files by name behind Details. */
+export function filmNotice({what,readiness,promptOnly}:FilmOffer){
+  if(what!=="film model")return undefined;
+  const files=readiness.missing.filter(need=>need.kind==="model").map(need=>need.name);
+  if(!files.length)return undefined;
+  return {details:files.join("\n"),...(promptOnly?{title:`Clips with a start picture or references need ${files.length>1?"more files":"one more file"}`,
+    text:`Clips with only a prompt render now. The others need the reference model (ref2va).`}:{})};
 }
 
 export const ASK_AGAIN_MS=5000,ASK_SLOWLY_MS=60_000;
@@ -52,11 +69,16 @@ export function watchFilmModels({call,workspaceId,workerId,project,tools,hidden,
     const response=await fetch(`/h3-editor/${workspaceId}/h3take/api/${path}`,{credentials:"same-origin"});
     return response.ok?await response.json() as T:undefined;
   };
+  let promptOnly=false;
   const askEditor=async()=>{
+    promptOnly=false;
     const models=await editor<EditorModels>("projects");
     if(!models)throw new Error("The editor does not answer.");
     if(!filmModelMissing(models))return false;
-    return filmModelMissing(models,await editor<FilmProject>(`project/${encodeURIComponent(project)}`));
+    const open=await editor<FilmProject>(`project/${encodeURIComponent(project)}`);
+    if(!filmModelMissing(models,open))return false;
+    promptOnly=promptOnlyRenders(models,open);
+    return true;
   };
   const later=(wait:number)=>{if(live)timer=setTimeout(()=>void ask(),wait);};
   const ask=async()=>{
@@ -73,7 +95,7 @@ export function watchFilmModels({call,workspaceId,workerId,project,tools,hidden,
       // The editor's project list is costly: once it can film it is not asked again.
       const missing=filmMissing===false?false:await askEditor();
       if(!live)return;
-      const offer=filmModelOffer(pictureClosed()?{film:tools.film}:tools,missing,worker);
+      const offer=filmModelOffer(pictureClosed()?{film:tools.film}:tools,missing,worker,promptOnly);
       onFound(offer,worker);
       if((filmMissing&&!missing)||(offered&&offered!==offer?.tool.id))onArrived();
       filmMissing=missing;offered=offer?.tool.id;
@@ -109,6 +131,6 @@ export function FilmModels({call,workspace,workerId,project,tools,onModels}:{cal
   const close=()=>{try{localStorage.setItem(CLOSED_KEY,"closed");}catch{/* closed for this visit only */}setClosed(true);};
   return <>
     <span ref={marker} hidden/>
-    {offer&&worker&&!(picture&&closed)&&<ToolInstallSlot key={offer.tool.id} call={call} workspace={workspace} tool={offer.tool} what={offer.what} readiness={offer.readiness} workers={[worker]} onDismiss={picture?close:undefined} onDone={()=>{onModels();setRound(value=>value+1);}} onLine={()=>{}}/>}
+    {offer&&worker&&!(picture&&closed)&&<ToolInstallSlot key={offer.tool.id} call={call} workspace={workspace} tool={offer.tool} what={offer.what} why={filmNotice(offer)} readiness={offer.readiness} workers={[worker]} onDismiss={picture?close:undefined} onDone={()=>{onModels();setRound(value=>value+1);}} onLine={()=>{}}/>}
   </>;
 }

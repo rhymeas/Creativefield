@@ -43,7 +43,7 @@ import {capabilityFunction,capabilityPurpose,capabilitySurface,isCreateVideoWork
 import {identityPhotosetWorkerAllowed} from "../image/identity-photoset";
 import {fotoFieldRoutes} from "../image/editor/edit-routes";
 import {addCharacterReferences,defaultImageDraft,imageDraftWithReferences,imageRunBodies,restoreImageRetakeDraft,type ImageDraft} from "../image/image-state";
-import {isEffectClips,isFlashVideoCreate,isOpenJutsuSingleSwap,routeImageToVideo,routeImageToVideoDraft,routeTask} from "../capabilities/tasks";
+import {isEffectClips,isFlashVideoCreate,isOpenJutsuSingleSwap,routeImageToVideo,routeImageToVideoDraft,routeTask,defaultModel} from "../capabilities/tasks";import {rememberedModels} from "./model-choice";
 import {roleCandidates,roleOf} from "../capabilities/roles";
 import type {AudioRequirements} from "./audio/state";
 import {videoModeFromHash,type VideoEditRequirements} from "./video-edit/state";
@@ -130,7 +130,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
       const selected=catalogue.find(m=>m.id===id);
       if(selected&&(isCreateVideoWorkflow(selected)&&isFlashVideoCreate(selected.id)||capabilitySurface(selected)==="video-enhance"))return id;
       const flash=catalogue.filter(m=>m.coverage.local==="implemented"&&isFlashVideoCreate(m.id));
-      return routeTask("video.create",flash)?.pack.id??flash.find(m=>m.category==="t2v")?.id??"";
+      return defaultModel("video.create",flash,navigationInput)?.id??flash.find(m=>m.category==="t2v")?.id??"";
     });
   },[route,catalogue,videoMode]);
   /* Remember a valid named video for the next visit to the bare video address. */
@@ -198,7 +198,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
     },
     openJutsuExperiment:replaceRoute?.manifest.id,filmStudioInstalled,workspaceMode,developerMode,desktopApp:platform.kind==="desktop",localWorkers,
     models:{open:modelsRequested,returnHash:modelsReturnHash.current},
-    selection:{videoMode,workflowId:capabilityId,imageTab:routerImageTab},
+    selection:{videoMode,workflowId:capabilityId,imageTab:routerImageTab},choices:rememberedModels(),
   };
   const navigation=resolveScreen(navigationInput);
   const workspaceMenu=navigation.menu;
@@ -219,7 +219,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   const threeD=resolved?.kind==="3d"?resolved:undefined;
   const studioRoute=route==="remix"||route==="marketing";
   const manifest=studioRoute?studio?.manifest:route==="image"?navigation?.imageWorkflow:route==="motion"?motion?.manifest:catalogue.find(m=>m.id===capabilityId);
-  useEffect(()=>{if((route==="image"||studioRoute||route==="motion")&&manifest)setCapabilityId(manifest.id);},[route,manifest?.id]);
+  useEffect(()=>{if((route==="image"||studioRoute||route==="motion")&&manifest&&(route!=="image"||readyIds.has(manifest.id)||routeHash.includes(manifest.id)))setCapabilityId(manifest.id);},[route,manifest?.id]);
   /* The draft is set from the tab that is opening: its own earlier draft, or the picture already chosen on
      the tab being left. `imageDraft` is read once here on purpose, so it is not a dependency. */
   useEffect(()=>{if((route==="image"||studioRoute)&&manifest&&isImageCapability(manifest)){setImageDraft(imageDraftForTab(manifest,imageDraftMemory.current,imageDraft));setImageIntentKey("");}},[route,manifest?.id,manifest?.version]);
@@ -363,7 +363,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   // FotoField's models come from the task router and manifest `provides` (src/image/editor/edit-routes.ts).
   const fotoField=fotoFieldRoutes(catalogue,id=>routeFor(id)),editRoute=fotoField.edit;
   const editScreen=resolved?.kind==="imageedit"||resolved?.kind==="fotofield"?resolved:undefined;
-  const readyManifests=catalogue.filter(m=>statuses[m.id]?.state==="ready"),readyImages=(studio?catalogue.filter(m=>localReady.has(m.id)):readyManifests).filter(isImageCapability),shownImages=catalogue.filter(m=>m.coverage.local==="implemented"&&isImageCapability(m)),readyEdit=readyManifests.some(isMaskedEdit);
+  const readyManifests=catalogue.filter(m=>statuses[m.id]?.state==="ready"),readyImages=(studio?catalogue.filter(m=>localReady.has(m.id)):readyManifests).filter(isImageCapability),shownImages=(navigation?.manifests??catalogue).filter(m=>m.coverage.local==="implemented"&&isImageCapability(m)),readyEdit=readyManifests.some(isMaskedEdit);
   const chatgpt=resolved?.kind==="chatgpt"?resolved:undefined;
   const routerScreen=resolved.kind==="router"?resolved:undefined;
   const linkedImage=chatgpt?.assetId??routerScreen?.assetId;
@@ -710,7 +710,7 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
       presetTool(target,inputs,controls);setCapabilityId(target.id);if(place!.mode)setVideoMode(place!.mode);location.hash=place!.hash;
     };
   };
-  const composerProps={catalogue,user,workspace,call,canQueue:canCreate,authorized,onQueued:refresh,
+  const composerProps={catalogue:navigation?.manifests??catalogue,user,workspace,call,canQueue:canCreate,authorized,onQueued:refresh,
     onWorkerSettings:openWorkerSettings,onModels:openModels,onRunLocal:hosted?undefined:()=>setRunOn("local")};
   /** OpenJutsu, and Change › Replace character (`top` = the Change switcher, choices stay under `#video/transform/person`). */
   function renderOpenJutsu(project:Project,screen:Extract<ResolvedScreen,{kind:"openjutsu"}>["selection"],top?:ReactNode){
@@ -762,10 +762,10 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
   const bare=catalogueLoaded&&!localWorkers.some(w=>w.enabled),me={viewer:workspace.role==="viewer",admin:workspace.role==="admin",canQueue:canCreate,guest:hosted,onConnect:openWorkerSettings};
   const setupStep=bare?<ImageSetupStep {...me}/>:undefined;
   const renderRecovery=inProject(()=><div className="cf-team__body">
-    <section className="cf-team__content"><Page narrow>{workspaceAudience!=="local"&&appOnlyTool(routeHash)?<AppOnly tool={appOnlyTool(routeHash)!}/>:<RecoveryScreen {...me} noEngine={bare} title={fallbackTitle} text={fallbackText} next={fallbackNext}/>}</Page></section>
+    <section className="cf-team__content"><Page narrow>{workspaceAudience!=="local"&&appOnlyTool(routeHash)&&!(resolved.kind==="missing"&&resolved.ownWords)?<AppOnly tool={appOnlyTool(routeHash)!}/>:<RecoveryScreen {...me} noEngine={bare} title={fallbackTitle} text={fallbackText} next={fallbackNext}/>}</Page></section>
   </div>);
   const renderBlock=inProject(project=>block&&page(<BlockWorkspace screen={block} key={project.id} workspace={workspace} project={project} call={call}
-    canCreate={canCreate} onQueued={refresh} onWorkerSettings={openWorkerSettings} depthRoute={id=>routeFor(id,localWorkers)}
+    canCreate={canCreate} onQueued={refresh} onWorkerSettings={openWorkerSettings} onAddProject={addProject} depthRoute={id=>routeFor(id,localWorkers)}
     presetTool={presetTool} onTarget={setRunOn}
     onRouter={(id,prompt)=>setRouterIncoming({workspaceId:workspace.id,projectId:project.id,inputs:{source_video:id},prompt})}/>,"fill"));
   const renderEdit=inProject(project=>editScreen&&page(<ImageEditor key={`${user.id}:${workspace.id}:${project.id}:${editScreen.assetId??""}`}
@@ -782,8 +782,8 @@ export function TeamWorkspace({user,workspace,workspaces,onWorkspace,call,author
         {canCreate&&studio?.kind==="marketing"&&<Button variant="secondary" onClick={()=>useImageInStoryboard(project,run.output_ids[0])}>Add to storyboard</Button>}
       </>:null} hero={()=> <ToolHero kind={studio?.kind==="remix"?"remix":"picture"}/>}/>}
     adStudio={studio?.kind==="marketing"} remixStudio={studio?.kind==="remix"}
-    modelOptions={(studio?.choices??imageModelsForTab(shownImages,imageTab)).map(m=>({value:m.id,label:capabilityFunction(m),note:m.title.split(" (")[0]}))}
-    onModel={(id,inputs)=>{
+    modelOptions={(studio?.choices??imageModelsForTab(shownImages,imageTab)).map(m=>({value:m.id,label:capabilityFunction(m),note:m.title.split(" (")[0],manifest:m}))}
+    readyModels={readyIds} onModel={(id,inputs)=>{
       const selected=(studio?.choices??catalogue).find(m=>m.id===id);
       if(!selected)return;
       const nextDraft=inputs?imageDraftWithReferences(selected,imageDraft,inputs)

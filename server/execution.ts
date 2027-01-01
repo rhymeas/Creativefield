@@ -1,5 +1,5 @@
 import type { Pool,PoolClient } from "pg";
-import {DREAMINA_IMAGE_MODELS} from './dreamina-native';
+import {nativeProvenance,nativeRunFacts,tryExactRecolour} from './exact-recolour';
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { createHash } from "node:crypto";
@@ -1388,6 +1388,8 @@ export async function executionRoutes(app:FastifyInstance,pool:Pool,store:DiskSt
     /* A guest with no Comfy credits left gets one plain sentence here instead of a run Comfy refuses. */
     const guestKey=openRouterKey(workspaceId,user.id),checked=guestKey?takeKeyOwner(workspaceId,user.id):undefined,direct=scopedCatalogue.find(b=>b.manifest.id===body.capabilityId)?.manifest.routes.find(r=>r.id===body.routeId)?.execution==="direct_provider";
     if(guestKey&&direct){const account=await cloudAccountFor(pool,workspaceId,guestKey).catch(()=>undefined);if(typeof account?.credits==="number"&&account.credits<=0)throw new HttpError(402,"Your Comfy credits are used up. Add credits in your Comfy account, then try again.");}
+    const exact=await tryExactRecolour({pool,store,catalogue:scopedCatalogue,workspaceId,userId:user.id,body,threadId,requestHash,log:error=>request.log.warn(error,"Exact colour fell back to the AI edit")});
+    if(exact)return exact;
     return startSoon(service.ticks,await transaction(pool,async client=>{
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[`${workspaceId}/${body.idempotencyKey}`]);
       const old=(await client.query(`SELECT ${publicColumns},request_hash FROM runs WHERE workspace_id=$1 AND idempotency_key=$2`,[workspaceId,body.idempotencyKey])).rows[0];
@@ -1422,8 +1424,7 @@ export async function executionRoutes(app:FastifyInstance,pool:Pool,store:DiskSt
     const outputIds=(Array.isArray(row.output_ids)?row.output_ids:[]).filter((value:unknown):value is string=>typeof value==="string");
     row.outputs=outputIds.length?(await pool.query(`SELECT id,content_type,bytes,created_at,COALESCE(metadata->>'width',metadata->'imageValidation'->>'width') AS width,COALESCE(metadata->>'height',metadata->'imageValidation'->>'height') AS height,metadata->>'durationSeconds' AS duration_seconds,metadata FROM assets WHERE workspace_id=$1 AND id=ANY($2::uuid[])`,[workspaceId,outputIds])).rows.map((asset:any)=>({id:asset.id,content_type:asset.content_type,bytes:asset.bytes,created_at:asset.created_at,width:Number(asset.width)||undefined,height:Number(asset.height)||undefined,durationSeconds:Number(asset.duration_seconds)||undefined,metadata:asset.metadata})).sort((left:any,right:any)=>outputIds.indexOf(left.id)-outputIds.indexOf(right.id)):[];
     if(row.outputs.length)await attachGenerationFacts(pool,workspaceId,row.outputs);
-    // Native Dreamina runs have no catalogue entry: name the model they ran on.
-    if(row.route_id==='dreamina-native'){const model=row.invocation?.native?.model;Object.assign(row,{provider:'dreamina',model,modelTitle:DREAMINA_IMAGE_MODELS[model as keyof typeof DREAMINA_IMAGE_MODELS]?.title});}
+    Object.assign(row,nativeRunFacts(row)); // runs without a catalogue entry name what they ran on
     return row;});
   app.get(`${base}/runs/:id/provenance`,async request=>{
     const {workspaceId,id}=item.parse(request.params);await member(pool,request,workspaceId);
@@ -1436,8 +1437,7 @@ export async function executionRoutes(app:FastifyInstance,pool:Pool,store:DiskSt
     const outputRows=outputIds.length?(await pool.query("SELECT id,project_id,parent_id,name,media_type,content_type,sha256,bytes,created_at,metadata FROM assets WHERE workspace_id=$1 AND id=ANY($2::uuid[])",[workspaceId,outputIds])).rows:[];
     const outputs=outputIds.map((outputId:string)=>outputRows.find((asset:any)=>asset.id===outputId)).filter(Boolean).map(publicOutputLineage);
     delete run.workflow_revision_id;
-    if(run.route_id==='chatgpt-native')return {...run,outputs,execution:'native_codex',provider:'chatgpt',model:run.invocation.native.model,inputs};
-    if(run.route_id==='dreamina-native')return {...run,outputs,execution:'native_cli',provider:'dreamina',model:run.invocation.native.model,modelTitle:DREAMINA_IMAGE_MODELS[run.invocation.native.model as keyof typeof DREAMINA_IMAGE_MODELS]?.title,inputs};
+    const native=nativeProvenance(run);if(native)return {...run,outputs,...native,inputs};
     return {...run,outputs,execution:pinned?"direct_provider":"local_comfy",...(pinned?{provider:pinned.binding.provider,model:pinned.binding.model,adapterId:pinned.binding.adapterId,adapterVersion:pinned.binding.adapterVersion,bindingHash:pinned.binding_hash}:{workflowHash:revision?.sha256,modelRequirements:revision?.manifest.routes.find((r:any)=>r.id===run.invocation.routeId)?.requirements.filter((r:any)=>r.kind==="model"),inputs})};
   });
   app.get(`${base}/runs/:id/preservation/drift`,async(request,reply)=>{

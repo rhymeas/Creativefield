@@ -45,6 +45,9 @@ Object.assign(EXACT, Object.fromEntries([
   at("wertz6969/MOSSFET", "30755bde023fbbbe19dc7dd960628d15643a2df5", "mossfet_v2.safetensors"),
   at("Kijai/sam2-safetensors", "f885607d88bb3f9145efa49c3e3c50a9e5bf13eb", "sam2.1_hiera_tiny-fp16.safetensors"),
 ]));
+/* The camera angles adapter (Apache-2.0): the publisher's step 1500 checkpoint, saved under the name the workflow loads. */
+EXACT["qwen21_multiple_angles_v2.safetensors"] = { repo: "akhaliq/Qwen-Image-2.1-Multiple-Angles-LoRA", revision: "175b29b6eb41307473eebc363fca8fc198216b60",
+  path: "checkpoints_v2/angles_v2_full_qwen21_multiple_angles_v2_qwen21_multiple_angles_v2_000001500.safetensors" };
 /* Repositories whose publisher asks for a free Hugging Face sign-in. */
 const GATED_REPOS = ["ideogram-ai/Ideogram-4.6-dev-Comfy", "black-forest-labs/flux-3-image-klein-comfy"];
 /* Open copies of the very same bytes (SHA-256 compared 2026-12-21), tried in order when the publisher asks for a sign-in.

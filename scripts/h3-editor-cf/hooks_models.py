@@ -6,6 +6,12 @@ HOOKS = [
      '    length = linked_length(link, clip.get("seconds", 5)) if link else snap_frames(clip.get("seconds", 5))\n'
      '    from . import cf_models  # CreativeField: a computer without the film models says so plainly\n'
      '    cf_models.require_film_models((unet, models["clip"], models["vae"], models["audio_vae"]), available, profile_status, encoder_status)\n'),
+    ("project.py", "a prompt alone needs no ref2va",
+     '        name = installed_profile(available)\n    return name, profiles[name]\n',
+     '        from . import cf_models  # CreativeField: a clip with only a prompt takes a family that has its fl2va\n'
+     '        alone = clip is not None and not has_references(project, clip)\n'
+     '        name = (alone and cf_models.prompt_only_profile(available, profile_status)) or installed_profile(available)\n'
+     '    return name, profiles[name]\n'),
     ("editor_api.py", "a refusal in plain words",
      '        raise Refused(message.strip())\n',
      '        from . import cf_models  # CreativeField: one plain sentence, ComfyUI\'s own words go to its log\n'

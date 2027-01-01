@@ -11,14 +11,15 @@
 //   absent             -> placed
 //   stamped, same      -> current (nothing fetched)
 //   stamped, older     -> placed again (an app update changed the additions or the pin)
-//   unstamped          -> kept at app start; replaced by an Install, and the old folder stays beside it as
+//   unstamped          -> replaced by an Install or Update, and the old folder stays beside it as
 //                         <name>.before-creativefield.disabled
 //   link or junction   -> kept: a developer linked it on purpose
-// Who calls it: the engine install (install.ts), every app start (engine/routes.ts), Film Studio's Install
-// (server/film-studio-install.ts through model-install.ts).
+// Who calls it: the engine install (install.ts), every app start for the app's own engine (engine/routes.ts), and
+// Film Studio's Install or Update (server/film-studio-install.ts through model-install.ts). Another ComfyUI is only
+// changed by that press.
 import {execFile} from "node:child_process";
 import {createHash} from "node:crypto";
-import {existsSync, readdirSync, readFileSync} from "node:fs";
+import {existsSync, readdirSync, readFileSync, statSync} from "node:fs";
 import {mkdtemp, rename, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import path from "node:path";
@@ -26,7 +27,7 @@ import {promisify} from "node:util";
 import {UTF8_PYTHON} from "../comfy-install";
 import {fetchRepoAt} from "./install";
 import {loadEngineManifest, type EngineManifest} from "./manifest";
-import {appRoot, installRequirements, isLink, noteRequirementsInstalled, placeOwnPack, readStamp, removeFolder, requirementsText, SKIP, STAMP_FILE, swapFolder, textHash, type PlaceResult, type Stamp, type SyncTarget} from "./own-packs";
+import {appRoot, folderKey, inPackFolder, installRequirements, isLink, noteRequirementsInstalled, placeOwnPack, readStamp, removeFolder, requirementsText, SKIP, STAMP_FILE, swapFolder, textHash, type PlaceResult, type Stamp, type SyncTarget} from "./own-packs";
 import {removeTree} from "../../scripts/remove-folder.mjs";
 
 const run = promisify(execFile);
@@ -40,7 +41,7 @@ export function filmStudioParts(): FilmStudioParts | undefined {
 }
 
 /** Everything apply.py reads. native-workflows counts as a whole: apply.py picks its workflows by their role. */
-const INPUTS = ["scripts/h3-editor-cf", "scripts/h3-editor-theme.css", "scripts/h3-editor-embed.js", "scripts/h3-editor-grade.js", "scripts/prompt-interpreter/interpreter.json", "native-workflows"];
+const INPUTS = ["scripts/h3-editor-cf", "scripts/h3-editor-theme.css", "src/ds/brand.json", "scripts/h3-editor-embed.js", "scripts/h3-editor-grade.js", "scripts/prompt-interpreter/interpreter.json", "native-workflows"];
 
 /** The editor's stamp: the pinned commit and the additions of this app version, line endings normalised. */
 export function editorHash(commit: string, root = appRoot()) {
@@ -57,6 +58,15 @@ export function editorHash(commit: string, root = appRoot()) {
   };
   for (const input of INPUTS) add(input);
   return hash.digest("hex");
+}
+
+/* Reading native-workflows takes a third of a second and the page asks every few seconds: kept until an install runs.
+   An app update restarts the server. */
+const editorHashes = new Map<string, string>();
+function keptEditorHash(commit: string, root: string) {
+  const key = `${root}|${commit}`, hash = editorHashes.get(key) ?? editorHash(commit, root);
+  editorHashes.set(key, hash);
+  return hash;
 }
 
 export type EnsureOptions = {
@@ -83,6 +93,10 @@ function copiesOf(repo: Repo, customNodes: string, editor: boolean) {
     || editor && existsSync(path.join(customNodes, name, "editor_api.py")) && existsSync(path.join(customNodes, name, "editor", "editor.js"))));
 }
 
+const foreignOf = (copies: string[], customNodes: string) => copies.filter(name => !readStamp(path.join(customNodes, name)));
+/** A node pack a person brought works as it is: placeRepo leaves it, also on an Install. */
+const ownPackCopy = (foreign: string[], customNodes: string) => foreign.some(name => existsSync(path.join(customNodes, name, "__init__.py")));
+
 async function placeRepo(repo: Repo, customNodes: string, sha256: string, options: EnsureOptions, prepare?: (folder: string) => Promise<void>): Promise<{result: PlaceResult; requirements?: string}> {
   const {log = () => undefined, install = installRequirements, fetchRepo = fetchRepoAt} = options;
   const signal = options.signal ?? new AbortController().signal;
@@ -97,14 +111,15 @@ async function placeRepo(repo: Repo, customNodes: string, sha256: string, option
     return {result: "current", requirements};
   }
   /* Another copy, or one the app did not place. The node packs work as they are; the editor needs our additions. */
-  const foreign = copies.filter(name => !readStamp(path.join(customNodes, name)));
-  if (foreign.length && (!options.replaceUnstamped || !prepare && foreign.some(name => existsSync(path.join(customNodes, name, "__init__.py"))))) {
+  const foreign = foreignOf(copies, customNodes);
+  if (foreign.length && (!options.replaceUnstamped || !prepare && ownPackCopy(foreign, customNodes))) {
     log(`${repo.name}: a copy not placed by the app, left as it is`);
     return {result: "kept"};
   }
   const fresh = `${path.join(customNodes, repo.name)}.new.disabled`;
   const downloads = await mkdtemp(path.join(tmpdir(), "creativefield-pack-"));
   let requirements: string | undefined;
+  const aside: [from: string, to: string][] = [];
   try {
     await removeFolder(fresh);
     try { await fetchRepo(repo.repo, repo.commit, fresh, downloads, signal, log); }
@@ -122,11 +137,16 @@ async function placeRepo(repo: Repo, customNodes: string, sha256: string, option
     /* Somebody's own copies are moved aside, not deleted. */
     for (const name of foreign) {
       const own = path.join(customNodes, name);
-      if (own !== target) await rename(own, asideFor(own));
+      if (own === target) continue;
+      const to = asideFor(own);
+      await rename(own, to);
+      aside.push([own, to]);
     }
     const keep = existsSync(target) && !stamp;
     await swapFolder(fresh, target, keep ? asideFor(target) : `${target}.old.disabled`, log, keep);
   } catch (error) {
+    /* Nothing new took their place: they go back, so an editor still loads at the next ComfyUI start. */
+    for (const [from, to] of aside) await rename(to, from).catch(() => log(`${repo.name}: your copy stays in ${to}`));
     await removeFolder(fresh).catch(() => undefined);
     throw error;
   } finally { await removeTree(downloads).catch(() => undefined); }
@@ -141,8 +161,24 @@ function asideFor(folder: string) {
   }
 }
 
+/* The folders the Film Studio is being placed into right now, or waits to be. */
+const placing = new Map<string, number>();
+/** Whether the Film Studio is being placed into this folder; without one, into any. */
+export const filmStudioPlacing = (customNodes?: string) => customNodes === undefined ? placing.size > 0 : placing.has(folderKey(customNodes));
+
 /** Brings the whole Film Studio into one custom_nodes folder. Throws with a plain reason; what was there still works. */
 export async function ensureFilmStudio(customNodes: string, options: EnsureOptions) {
+  const key = folderKey(customNodes);
+  editorHashes.clear();
+  placing.set(key, (placing.get(key) ?? 0) + 1);
+  try { return await inPackFolder(customNodes, () => placeFilmStudio(customNodes, options)); }
+  finally {
+    const left = placing.get(key)! - 1;
+    if (left) placing.set(key, left); else placing.delete(key);
+  }
+}
+
+async function placeFilmStudio(customNodes: string, options: EnsureOptions) {
   const parts = options.parts ?? filmStudioParts(), root = options.root ?? appRoot(), install = options.install ?? installRequirements;
   if (!parts) throw new Error("This app version does not say what the Film Studio needs. Reinstall CreativeField.");
   const placed: string[] = [], requirements: string[] = [];
@@ -168,14 +204,42 @@ export async function ensureFilmStudio(customNodes: string, options: EnsureOptio
   return {placed, requirements};
 }
 
-/** At app start: the engine always gets the Film Studio; another ComfyUI only when the app placed its editor. Never
-    throws: offline or in use, the copy there keeps working and the next start tries again. */
+/** Whether the Film Studio in this custom_nodes folder is what this app version places: the editor's stamp, and the
+    stamps of the node packs the app placed. A linked editor is the developer's own; with no editor in this folder
+    there is nothing an update could replace. */
+export function filmStudioCurrent(customNodes: string, parts = filmStudioParts(), root = appRoot()) {
+  if (!parts || !existsSync(customNodes)) return true;
+  const stampOf = (name: string) => readStamp(path.join(customNodes, name))?.sha256;
+  const editors = copiesOf(parts.editor, customNodes, true), wanted = keptEditorHash(parts.editor.commit, root);
+  if (!editors.length || editors.some(name => isLink(path.join(customNodes, name)))) return true;
+  return editors.some(name => stampOf(name) === wanted)
+    && parts.packs.every(pack => {
+      const copies = copiesOf(pack, customNodes, false);
+      /* What placeRepo would keep, an update cannot change: it must not stay on offer. */
+      return isLink(path.join(customNodes, copies.find(name => name.toLowerCase() === pack.name.toLowerCase()) ?? pack.name))
+        || ownPackCopy(foreignOf(copies, customNodes), customNodes)
+        || copies.every(name => (stampOf(name) ?? textHash(pack.commit)) === textHash(pack.commit));
+    });
+}
+
+/** When the newest Film Studio files here were placed (their stamps): a ComfyUI started before that still runs the old
+    ones. Undefined when the app placed none. */
+export function filmStudioPlacedAt(customNodes: string, parts = filmStudioParts()) {
+  if (!parts || !existsSync(customNodes)) return undefined;
+  const names = [...copiesOf(parts.editor, customNodes, true), ...parts.packs.flatMap(pack => copiesOf(pack, customNodes, false))];
+  const times = names.map(name => path.join(customNodes, name)).filter(folder => !isLink(folder))
+    .flatMap(folder => statSync(path.join(folder, STAMP_FILE), {throwIfNoEntry: false})?.mtimeMs ?? []);
+  return times.length ? Math.max(...times) : undefined;
+}
+
+/** At app start: the app's own engine gets this version's Film Studio; another ComfyUI waits for the person's press.
+    Never throws: offline or in use, the copy there keeps working and the next start tries again. */
 export async function syncFilmStudio(targets: SyncTarget[], options: Omit<EnsureOptions, "python"> = {}) {
   const {log = () => undefined} = options, parts = options.parts ?? filmStudioParts();
   if (!parts) return;
   for (const target of targets) {
     if (!target.python || !existsSync(target.python.python) || !existsSync(target.customNodes)) continue;
-    if (!target.engine && !readStamp(path.join(target.customNodes, parts.editor.name))) continue;
+    if (!target.engine) continue;
     try {
       const {placed} = await ensureFilmStudio(target.customNodes, {...options, parts, python: target.python});
       if (placed.length) log(`Film Studio in ${target.customNodes}: ${placed.join(", ")}; loads at the next ComfyUI start`);

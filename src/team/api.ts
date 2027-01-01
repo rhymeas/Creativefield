@@ -49,12 +49,15 @@ function renewLocalSession(){
   })();
   return renewing;
 }
+/** Starting a run may first read the prompt or find an object by name on the server. Giving up earlier here would leave
+    a run that starts unseen. */
+const RUN_SUBMIT_MS=60_000;
 async function send<T>(path:string,method:string,body:unknown,options:AbortSignal|RequestOptions):Promise<T>{
   if(!path.startsWith("/")||path.startsWith("//"))throw new Error("Use a same-origin API path");
   const local=await answerLocally(path,method,body);if(local!==undefined)return local as T;
   ({path,body}=await restoreFor(path,method,body,request));
   const config:RequestOptions=options instanceof AbortSignal?{signal:options}:options;
-  const signal=config.signal??AbortSignal.timeout(config.timeoutMs??30000);
+  const signal=config.signal??AbortSignal.timeout(config.timeoutMs??(method==="POST"&&path.endsWith("/runs")?RUN_SUBMIT_MS:30000));
   const go=async()=>{
     try {return await fetch(`/api/v1${path}`,{method,credentials:"same-origin",headers:requestHeaders(body),body:body instanceof FormData?body:body===undefined?undefined:JSON.stringify(body),signal,keepalive:config.keepalive});}
     catch(e){if(config.signal?.aborted)throw e;throw new ApiError(0,"Team server unavailable. No job is submitted to another service.");}

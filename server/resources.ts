@@ -1,4 +1,4 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { graphSavesStyle, styleKeyBelongs } from "../src/capabilities/style-lora";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
@@ -204,6 +204,63 @@ async function ownedAssets(client: PoolClient, workspaceId: string, ids: string[
   if (result.rows.length !== new Set(ids).size) throw new HttpError(404, "Reference asset not found in this workspace");
 }
 
+/** The one way a project row is made from a name. */
+export async function insertProject(db: Pick<PoolClient, "query">, project: {id: string; workspaceId: string; name: string; description: string; userId: string}) {
+  return (await db.query("INSERT INTO projects(id,workspace_id,name,description,created_by) VALUES($1,$2,$3,$4,$5) RETURNING id,name,description,created_at", [project.id,project.workspaceId,project.name,project.description,project.userId])).rows[0];
+}
+
+/** The library's own list, newest first: what the Library screen shows, and what a paired phone may look at. */
+export async function listLibraryAssets(pool: Pool, workspaceId: string, query: {projectId?: string; kind?: string; includeDocumentBitmaps: boolean; cursor?: string; limit: number}) {
+  let cursor:[string,string]|undefined;
+  if(query.cursor)try {cursor=z.tuple([z.iso.datetime(),z.uuid()]).parse(JSON.parse(Buffer.from(query.cursor,"base64url").toString("utf8")));}catch{throw new HttpError(400,"Invalid asset cursor");}
+  const rows=(await pool.query(`SELECT ${assetColumns},to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time FROM assets WHERE workspace_id=$1 AND metadata->>'libraryHidden' IS DISTINCT FROM 'true' AND ($2::uuid IS NULL OR project_id=$2) AND ($3::timestamptz IS NULL OR (created_at,id)<($3::timestamptz,$4::uuid)) AND ($6::text IS NULL OR media_type=$6) AND ($6='mask' OR NOT (media_type='mask' AND metadata ? 'sourceLinkedMask')) AND ($7::boolean OR metadata->>'editorDocumentBitmap' IS DISTINCT FROM 'true') AND NOT (metadata ? 'posePreviewFrame' OR metadata ? 'posePreview') AND NOT (metadata ? 'fpsPrepare' OR metadata ? 'videoPrepare' OR (metadata ? 'sourceLinkedMask' AND $6 IS DISTINCT FROM 'mask') OR metadata ? 'maskNormalization' OR metadata ? 'cleanSource' OR metadata ? 'replaceAnchorFrame' OR metadata ? 'videoProbeSource' OR metadata ? 'blockout' OR metadata ? 'intermediate') ORDER BY created_at DESC,id DESC LIMIT $5`, [workspaceId,query.projectId ?? null,cursor?.[0]??null,cursor?.[1]??null,query.limit+1,query.kind??null,query.includeDocumentBitmaps])).rows;
+  const more=rows.length>query.limit,items=rows.slice(0,query.limit),last=items.at(-1);
+  const nextCursor=more&&last?Buffer.from(JSON.stringify([last.cursor_time,last.id])).toString("base64url"):null;
+  for(const row of items)delete row.cursor_time;
+  await attachGenerationFacts(pool,workspaceId,items);
+  return {items,nextCursor};
+}
+
+export const assetContentQuery = z.object({download:z.enum(["1"]).optional(),w:z.enum(COPY_WIDTHS).optional(),t:z.coerce.number().min(0).max(36000).optional()}).strict();
+
+/** One asset's file, a small copy or a video poster. The caller has already decided who may see this workspace. */
+export async function sendAssetContent(pool: Pool, store: DiskStore, workspaceId: string, id: string, query: z.infer<typeof assetContentQuery>, request: FastifyRequest, reply: FastifyReply) {
+  /* Small copies (?w=) skip the name lookup (board loads ask for hundreds); the full file, inline or downloaded, is named
+     after its project, workflow and minute. */
+  const asset = query.download==="1"||!query.w
+    ? (await pool.query(`SELECT a.storage_key,a.name,a.content_type,a.bytes,a.created_at,p.name AS project_name,
+      (SELECT COALESCE(v.manifest->>'title',r.capability_id) FROM runs r LEFT JOIN workflow_revisions v ON v.workspace_id=r.workspace_id AND v.id=r.workflow_revision_id
+        WHERE r.workspace_id=a.workspace_id AND r.output_ids @> jsonb_build_array(a.id::text) ORDER BY r.created_at DESC LIMIT 1) AS made_by
+      FROM assets a LEFT JOIN projects p ON p.workspace_id=a.workspace_id AND p.id=a.project_id WHERE a.workspace_id=$1 AND a.id=$2`,[workspaceId,id])).rows[0]
+    : (await pool.query("SELECT storage_key,name,content_type,bytes,created_at FROM assets WHERE workspace_id=$1 AND id=$2",[workspaceId,id])).rows[0];
+  if (!asset) throw new HttpError(404,"Asset not found");
+  /* A released file lives in the guest's browser only; its row stays until the workspace goes. */
+  const file=await store.file(workspaceId,asset.storage_key).catch(()=>null);
+  if(!file)throw new HttpError(404,"This file is kept in your browser.");
+  /* Tiles ask for a small copy (?w=640; the board any of COPY_WIDTHS) or video poster frame. */
+  if(query.w&&!query.download){
+    if(/^image\/(png|jpeg|webp)$/.test(asset.content_type)){
+      const small=await smallCopy(file,workspaceId,asset.storage_key,Number(query.w)).catch(()=>undefined);
+      if(small){markUsed(small.path);return reply.header("Content-Type","image/webp").header("Cache-Control","private, max-age=31536000, immutable").header("Content-Length",small.size).send(createReadStream(small.path));}
+    }else if(asset.content_type.startsWith("video/")){
+      const poster=await videoPoster(file,workspaceId,asset.storage_key,Number(query.w),query.t).catch(()=>undefined);
+      if(!poster)return reply.code(404).send();
+      markUsed(poster.path);
+      return reply.header("Content-Type","image/webp").header("Cache-Control","private, max-age=31536000, immutable").header("Content-Length",poster.size).send(createReadStream(poster.path));
+    }
+  }
+  const size=(await stat(file)).size;
+  const range=byteRange(request.headers.range,size);
+  const download=query.download;
+  reply.header("Content-Type",asset.content_type).header("Accept-Ranges","bytes").header("Content-Disposition",dispositionHeader(download?"attachment":"inline",downloadName(asset,asset.project_name,asset.made_by)));
+  if(range==="invalid")return reply.code(416).header("Content-Range",`bytes */${size}`).send();
+  if(range){reply.code(206).header("Content-Range",`bytes ${range.start}-${range.end}/${size}`).header("Content-Length",range.end-range.start+1);}
+  else reply.header("Content-Length",size);
+  /* The file never changes under its id, so the browser keeps the original too (a reload refetched 40+ MB). */
+  if(!download)reply.header("Cache-Control","private, max-age=31536000, immutable");
+  return reply.send(createReadStream(file,range??undefined));
+}
+
 export async function resourceRoutes(app: FastifyInstance, pool: Pool, store: DiskStore) {
   startThumbSweeps();
   app.get(`${base}/projects`, async request => {
@@ -213,7 +270,7 @@ export async function resourceRoutes(app: FastifyInstance, pool: Pool, store: Di
   app.post(`${base}/projects`, async request => {
     const { workspaceId } = ws.parse(request.params), user = await member(pool,request,workspaceId,"creator");
     const body = z.object({ name, description: text.default("") }).strict().parse(request.body);
-    return (await pool.query("INSERT INTO projects(id,workspace_id,name,description,created_by) VALUES($1,$2,$3,$4,$5) RETURNING id,name,description,created_at", [newId(),workspaceId,body.name,body.description,user.id])).rows[0];
+    return insertProject(pool, {id: newId(), workspaceId, name: body.name, description: body.description, userId: user.id});
   });
   app.patch(`${base}/projects/:id`, async request => {
     const { workspaceId,id } = item.parse(request.params); await member(pool,request,workspaceId,"creator");
@@ -234,13 +291,7 @@ export async function resourceRoutes(app: FastifyInstance, pool: Pool, store: Di
   app.get(`${base}/assets`, async request => {
     const { workspaceId } = ws.parse(request.params); const user=await member(pool,request,workspaceId);
     const query = z.object({ projectId: z.uuid().optional(),kind:z.enum(["image","video","audio","mask","layer","reference","model3d"]).optional(),includeDocumentBitmaps:z.enum(["true","false"]).default("false").transform(v=>v==="true"), cursor:z.string().max(512).optional(), limit: z.coerce.number().int().min(1).max(200).default(100) }).strict().parse(request.query);
-    let cursor:[string,string]|undefined;
-    if(query.cursor)try {cursor=z.tuple([z.iso.datetime(),z.uuid()]).parse(JSON.parse(Buffer.from(query.cursor,"base64url").toString("utf8")));}catch{throw new HttpError(400,"Invalid asset cursor");}
-    const rows=(await pool.query(`SELECT ${assetColumns},to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time FROM assets WHERE workspace_id=$1 AND metadata->>'libraryHidden' IS DISTINCT FROM 'true' AND ($2::uuid IS NULL OR project_id=$2) AND ($3::timestamptz IS NULL OR (created_at,id)<($3::timestamptz,$4::uuid)) AND ($6::text IS NULL OR media_type=$6) AND ($6='mask' OR NOT (media_type='mask' AND metadata ? 'sourceLinkedMask')) AND ($7::boolean OR metadata->>'editorDocumentBitmap' IS DISTINCT FROM 'true') AND NOT (metadata ? 'posePreviewFrame' OR metadata ? 'posePreview') AND NOT (metadata ? 'fpsPrepare' OR metadata ? 'videoPrepare' OR (metadata ? 'sourceLinkedMask' AND $6 IS DISTINCT FROM 'mask') OR metadata ? 'maskNormalization' OR metadata ? 'cleanSource' OR metadata ? 'replaceAnchorFrame' OR metadata ? 'videoProbeSource' OR metadata ? 'blockout' OR metadata ? 'intermediate') ORDER BY created_at DESC,id DESC LIMIT $5`, [workspaceId,query.projectId ?? null,cursor?.[0]??null,cursor?.[1]??null,query.limit+1,query.kind??null,query.includeDocumentBitmaps])).rows;
-    const more=rows.length>query.limit,items=rows.slice(0,query.limit),last=items.at(-1);
-    const nextCursor=more&&last?Buffer.from(JSON.stringify([last.cursor_time,last.id])).toString("base64url"):null;
-    for(const row of items)delete row.cursor_time;
-    await attachGenerationFacts(pool,workspaceId,items);
+    const {items,nextCursor}=await listLibraryAssets(pool,workspaceId,query);
     const pendingDeletion=user.role!=="viewer"?(await pool.query("SELECT asset_id AS id,name FROM asset_deletions WHERE workspace_id=$1 AND ($2::uuid IS NULL OR project_id=$2) AND completed_at IS NULL ORDER BY created_at,asset_id LIMIT 1",[workspaceId,query.projectId??null])).rows[0]:undefined;
     return {items,nextCursor,...(pendingDeletion?{pendingDeletion}:{})};
   });
@@ -341,41 +392,7 @@ export async function resourceRoutes(app: FastifyInstance, pool: Pool, store: Di
   });
   app.get(`${base}/assets/:id/content`, async (request,reply) => {
     const { workspaceId,id } = item.parse(request.params); await member(pool,request,workspaceId);
-    const query=z.object({download:z.enum(["1"]).optional(),w:z.enum(COPY_WIDTHS).optional(),t:z.coerce.number().min(0).max(36000).optional()}).strict().parse(request.query);
-    /* Small copies (?w=) skip the name lookup (board loads ask for hundreds); the full file, inline or downloaded, is named
-       after its project, workflow and minute. */
-    const asset = query.download==="1"||!query.w
-      ? (await pool.query(`SELECT a.storage_key,a.name,a.content_type,a.bytes,a.created_at,p.name AS project_name,
-        (SELECT COALESCE(v.manifest->>'title',r.capability_id) FROM runs r LEFT JOIN workflow_revisions v ON v.workspace_id=r.workspace_id AND v.id=r.workflow_revision_id
-          WHERE r.workspace_id=a.workspace_id AND r.output_ids @> jsonb_build_array(a.id::text) ORDER BY r.created_at DESC LIMIT 1) AS made_by
-        FROM assets a LEFT JOIN projects p ON p.workspace_id=a.workspace_id AND p.id=a.project_id WHERE a.workspace_id=$1 AND a.id=$2`,[workspaceId,id])).rows[0]
-      : (await pool.query("SELECT storage_key,name,content_type,bytes,created_at FROM assets WHERE workspace_id=$1 AND id=$2",[workspaceId,id])).rows[0];
-    if (!asset) throw new HttpError(404,"Asset not found");
-    /* A released file lives in the guest's browser only; its row stays until the workspace goes. */
-    const file=await store.file(workspaceId,asset.storage_key).catch(()=>null);
-    if(!file)throw new HttpError(404,"This file is kept in your browser.");
-    /* Tiles ask for a small copy (?w=640; the board any of COPY_WIDTHS) or video poster frame. */
-    if(query.w&&!query.download){
-      if(/^image\/(png|jpeg|webp)$/.test(asset.content_type)){
-        const small=await smallCopy(file,workspaceId,asset.storage_key,Number(query.w)).catch(()=>undefined);
-        if(small){markUsed(small.path);return reply.header("Content-Type","image/webp").header("Cache-Control","private, max-age=31536000, immutable").header("Content-Length",small.size).send(createReadStream(small.path));}
-      }else if(asset.content_type.startsWith("video/")){
-        const poster=await videoPoster(file,workspaceId,asset.storage_key,Number(query.w),query.t).catch(()=>undefined);
-        if(!poster)return reply.code(404).send();
-        markUsed(poster.path);
-        return reply.header("Content-Type","image/webp").header("Cache-Control","private, max-age=31536000, immutable").header("Content-Length",poster.size).send(createReadStream(poster.path));
-      }
-    }
-    const size=(await stat(file)).size;
-    const range=byteRange(request.headers.range,size);
-    const download=query.download;
-    reply.header("Content-Type",asset.content_type).header("Accept-Ranges","bytes").header("Content-Disposition",dispositionHeader(download?"attachment":"inline",downloadName(asset,asset.project_name,asset.made_by)));
-    if(range==="invalid")return reply.code(416).header("Content-Range",`bytes */${size}`).send();
-    if(range){reply.code(206).header("Content-Range",`bytes ${range.start}-${range.end}/${size}`).header("Content-Length",range.end-range.start+1);}
-    else reply.header("Content-Length",size);
-    /* The file never changes under its id, so the browser keeps the original too (a reload refetched 40+ MB). */
-    if(!download)reply.header("Cache-Control","private, max-age=31536000, immutable");
-    return reply.send(createReadStream(file,range??undefined));
+    return sendAssetContent(pool,store,workspaceId,id,assetContentQuery.parse(request.query),request,reply);
   });
   /* A hosted guest's browser holds a checked copy, so the server gives up the bytes. The row stays: runs
      and relations name it, and a render sends the same bytes back. Nothing is released while a run works. */

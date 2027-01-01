@@ -4,7 +4,8 @@
 // files is checked again, so the tool becomes ready without a reload.
 import {useContext, useEffect, useRef, useState} from "react";
 import {ProblemContext, Progress, StatusText} from "../ds";
-import {workspacePath, type Call} from "./api";
+import {workspacePath, type Call, type Worker} from "./api";
+import {FILM_DEMO} from "./install-job";
 import {InstallNotice, type InstallJob} from "./InstallNotice";
 import {press, toolLine} from "./install-words";
 
@@ -126,6 +127,18 @@ export const jobFor = (job: InstallJob | undefined, capabilityId: string, worker
 
 const found = (update: InstallJob | {state: "idle"} | undefined) => !update || update.state === "idle" ? undefined : update as InstallJob;
 
+/** Try again and Continue, the same from the tool and from Jobs. Film Studio and the example films start their own way.
+    A removed ComfyUI's install goes to the screen's one (`workerId`), else the one on this computer. Answers the new
+    job where the server gives one. */
+export async function retryInstall(call: Call, workspaceId: string, entry: Pick<InstallJob, "capabilityId" | "workerId" | "gone">, workerId?: string): Promise<InstallJob | undefined> {
+  const own = entry.capabilityId === "film-studio" ? "film-studio/install"
+    : entry.capabilityId.startsWith(FILM_DEMO) ? `film-studio/demos/${entry.capabilityId.slice(FILM_DEMO.length)}` : undefined;
+  if (own) { await call(workspacePath(workspaceId, own), "POST"); return undefined; }
+  const target = !entry.gone ? entry.workerId : workerId ?? (await call<Worker[]>(workspacePath(workspaceId, "workers"), "GET"))
+    .find(worker => worker.enabled && /^http:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(worker.origin))?.id ?? entry.workerId;
+  return call<InstallJob>(workspacePath(workspaceId, "install"), "POST", {capabilityId: entry.capabilityId, workerId: target});
+}
+
 /** Check again: the ComfyUI is read again, then the install says what is still open. */
 export async function checkAgain(call: Call, workspaceId: string, workerId: string) {
   await call(workspacePath(workspaceId, `workers/${workerId}/probe`), "POST");
@@ -195,7 +208,7 @@ export function InstallProgress({call, workspaceId, capabilityId, workerId, onDo
   useEffect(() => { onJob?.(job); }, [job]);
   const [failure, setFailure] = useState("");
   if (!mine) return null;
-  const retry = () => press(async () => setJob(await call<InstallJob>(workspacePath(workspaceId, "install"), "POST", {capabilityId: mine.capabilityId, workerId: mine.gone && workerId || mine.workerId}))).then(setFailure);
+  const retry = () => press(async () => { const next = await retryInstall(call, workspaceId, mine, workerId); if (next) setJob(next); }).then(setFailure);
   const check = () => press(async () => { setJob(await checkAgain(call, workspaceId, mine.workerId)); onDone(); }).then(setFailure);
   return <><ShownAtTool job={mine}/><InstallNotice inline call={call} workspaceId={workspaceId} job={mine} failure={failure} onStop={stop} onRetry={retry} onCheck={check}/></>;
 }

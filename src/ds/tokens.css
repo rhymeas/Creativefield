@@ -52,19 +52,21 @@
   /* Used as light, not paint: text, rings, and glows on dark surfaces.
      No gradients anywhere. */
   --accent: #2fa8ff;
-  --brand-soft: rgba(253, 209, 0, 0.14);
-  --brand: #fdd100; /* the CreativeField logo yellow: the app name, Recreate and every filled main action (rule 67) */
-  --brand-hover: #ffe04d;
-  --brand-dim: rgba(253, 209, 0, 0.22);
-  --brand-light: #fff6c2;
+  /* The brand colour and its ink have one source, src/ds/brand.json: `npm run brand` writes these three (rule 67). */
+  --brand: #E6F000; /* the CreativeField logo yellow: the app name, Recreate and every filled main action (rule 67) */
+  --brand-rgb: 230, 240, 0;
   --text-on-brand: #17140a;
-  --brand-glow: 0 0 calc(18px * var(--ui-scale)) rgba(253, 209, 0, 0.28);
+  --brand-soft: rgba(var(--brand-rgb), 0.14);
+  --brand-hover: color-mix(in srgb, var(--brand) 65%, white);
+  --brand-dim: rgba(var(--brand-rgb), 0.22);
+  --brand-light: color-mix(in srgb, var(--brand) 28%, white);
+  --brand-glow: 0 0 calc(18px * var(--ui-scale)) rgba(var(--brand-rgb), 0.28);
   --accent-soft: rgba(47, 168, 255, 0.12);
   --accent-ring: rgba(47, 168, 255, 0.55);
-  /* Glows are the second colour: CreativeField yellow-orange (the logo yellow as the ring, a warmer orange as the
-     light around it). Blue stays for text, links, selection rings and focus. */
-  --glow-ring: 253, 209, 0;
-  --glow-light: 255, 170, 0;
+  /* Glows carry the brand colour: as the ring and as the
+     light around it. Blue stays for text, links, selection rings and focus. */
+  --glow-ring: var(--brand-rgb);
+  --glow-light: var(--brand-rgb);
   --glow-border: rgba(var(--glow-ring), 0.6); /* the edge of anything that glows */
   --accent-glow: 0 0 0 1px rgba(var(--glow-ring), 0.5), 0 0 14px rgba(var(--glow-light), 0.34), 0 0 32px rgba(var(--glow-light), 0.17);
   --accent-glow-strong: 0 0 0 1px rgba(var(--glow-ring), 0.85), 0 0 18px rgba(var(--glow-light), 0.52), 0 0 44px rgba(var(--glow-light), 0.28);

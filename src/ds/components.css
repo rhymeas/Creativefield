@@ -730,11 +730,11 @@
 .ds-mega__text { font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* â”€â”€ Switch and toggle row â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
-.ds-switch { width: calc(40px * var(--ui-scale)); height: calc(22px * var(--ui-scale)); flex: none; position: relative; border-radius: var(--radius-full); background: var(--surface-hover); transition: background var(--dur-fast) var(--ease); }
-.ds-switch[aria-checked="true"] { background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent-ring); }
+.ds-switch { width: 34px; height: 20px; flex: none; position: relative; border-radius: var(--radius-full); background: var(--surface-hover); transition: background var(--dur-fast) var(--ease); }
+.ds-switch[aria-checked="true"] { background: var(--brand); }
 .ds-switch:disabled { opacity: 0.5; cursor: not-allowed; }
-.ds-switch__knob { position: absolute; top: 3px; left: 3px; width: calc(16px * var(--ui-scale)); height: calc(16px * var(--ui-scale)); border-radius: 50%; background: var(--text-secondary); transition: transform var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease); }
-.ds-switch[aria-checked="true"] .ds-switch__knob { transform: translateX(calc(18px * var(--ui-scale))); background: var(--accent); }
+.ds-switch__knob { position: absolute; top: 4px; left: 4px; width: 12px; height: 12px; border-radius: 50%; background: var(--text-secondary); transition: transform var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease); }
+.ds-switch[aria-checked="true"] .ds-switch__knob { transform: translateX(14px); background: var(--text-on-brand); }
 .ds-togglerow { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-stack); min-height: var(--control-h); padding: var(--pad-row); border-radius: var(--radius-sm); background: var(--surface-control); }
 .ds-togglerow__label { font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: var(--weight-medium); color: var(--text-primary); }
 .ds-togglerow__hint { margin-left: var(--space-1); font-weight: var(--weight-regular); color: var(--text-secondary); }
@@ -751,7 +751,7 @@
 .ds-mediacard__media { aspect-ratio: 16 / 9; display: grid; place-items: center; background: var(--surface-page); }
 .ds-mediacard__media img, .ds-mediacard__media video { width: 100%; height: 100%; object-fit: contain; display: block; }
 /* Sources shown in a panel fill the panel's width; results elsewhere keep the whole frame. */
-.ds-panel .ds-mediacard__media img, .ds-panel .ds-mediacard__media video { object-fit: cover; }
+.ds-panel .ds-mediacard__media img, .ds-panel .ds-mediacard__media video, .ds-mediacard--fill .ds-mediacard__media img, .ds-mediacard--fill .ds-mediacard__media video { object-fit: cover; }
 .ds-mediacard__media audio { width: 90%; }
 .ds-mediacard__body { display: flex; flex-direction: column; gap: 2px; padding: var(--pad-card) var(--pad-card) 0; min-width: 0; }
 /* A card whose words are its last part keeps the same room under them as above them. */

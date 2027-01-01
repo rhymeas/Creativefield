@@ -8,6 +8,7 @@ import {sessionToken} from "./session-cookie";
 import {isOperator} from "./account-operator";
 import {transaction} from "./db";
 import {endKeysOf} from "./guest-cleanup";
+import {countingOn} from "./telemetry";
 import type {ServerConfig} from "./config";
 import {clientAddress} from "./client-address";
 import {signInRules,type RateLimiter} from "./rate-limit";
@@ -52,7 +53,8 @@ export function profileRoutes(app:FastifyInstance,pool:Pool,config:ServerConfig,
     if(!profile)throw new HttpError(404,"Account not found");
     const history=(await pool.query("SELECT action,occurred_at AS at FROM account_history WHERE user_id=$1 ORDER BY id DESC LIMIT 10",[id])).rows;
     const {supabase_id,...details}=profile;
-    return {...details,operator:isOperator(id,supabase_id),history};
+    /* The privacy line says what this server really does (CREATIVEFIELD_TELEMETRY=off counts nothing). */
+    return {...details,operator:isOperator(id,supabase_id),history,counting:countingOn()};
   });
   app.patch(url,async request=>{
     const {id}=await hostedUser(pool,request);

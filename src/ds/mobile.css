@@ -135,6 +135,8 @@
   /* Grids: two columns at most; the size slider has nothing to choose on a phone, so it is not shown. */
   .ds-grid[class*="ds-density-cols-"]:not(.ds-density-cols-1) { --cols: 2; }
   .ds-density { display: none; }
+  /* A tile is a picture beside words: as many per row as keep the words readable, one on a narrow phone. */
+  .ds-tilegrid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }
   /* A hero stacks: words first, its moving picture under them at full width. */
   .ds-hero { flex-direction: column; align-items: stretch; }
   .ds-hero__media { width: 100%; }

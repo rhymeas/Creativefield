@@ -8,6 +8,8 @@
      bundle, so it repeats the few design-system values it needs (src/ds/tokens.css): page surface,
      logo yellow, primary and meta text. Progress is text (rule 13), a problem is one quiet sentence. -->
 <style>
+  /* Written by `npm run brand` from src/ds/brand.json. */
+  :root { --brand: #E6F000; --text-on-brand: #17140a; }
   @font-face { font-family: Inter; font-weight: 400; src: url("../node_modules/@fontsource/inter/files/inter-latin-400-normal.woff2") format("woff2"); }
   @font-face { font-family: Inter; font-weight: 700; src: url("../node_modules/@fontsource/inter/files/inter-latin-700-normal.woff2") format("woff2"); }
   html, body { height: 100%; margin: 0; background: transparent; color: #f7f7f8; font-family: Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; user-select: none; -webkit-app-region: drag; }
@@ -27,8 +29,8 @@
   .actions { display: flex; gap: 8px; margin-top: 8px; }
   button { -webkit-app-region: no-drag; font: inherit; font-size: 13px; font-weight: 600; border: 0; border-radius: 999px; padding: 8px 16px; cursor: pointer; background: rgba(255, 255, 255, 0.05); color: rgba(255, 255, 255, 0.6); }
   button:hover { background: rgba(255, 255, 255, 0.08); color: #f7f7f8; }
-  button.primary { background: #fdd100; color: #17140a; }
-  button.primary:hover { background: #ffe04d; }
+  button.primary { background: var(--brand); color: var(--text-on-brand); }
+  button.primary:hover { background: color-mix(in srgb, var(--brand) 65%, white); }
   button:focus-visible { outline: 2px solid #2fa8ff; outline-offset: 2px; }
   button.close { position: absolute; top: 12px; right: 12px; width: 36px; height: 32px; padding: 0; border-radius: 12px; background: none; font-size: 16px; font-weight: 400; }
   button.close:hover { background: rgba(255, 255, 255, 0.08); }

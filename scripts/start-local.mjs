@@ -305,6 +305,8 @@ async function main() {
     env: {
       ...process.env,
       CREATIVEFIELD_WAIT_FOR_DATABASE: healthyOnce ? "" : "1",
+      // This computer only: a HOST left over from another project would open the studio, signed in, to the network.
+      HOST: process.env.CREATIVEFIELD_LISTEN_HOST?.trim() || envValues.CREATIVEFIELD_LISTEN_HOST?.trim() || "127.0.0.1",
       ...(serverPort === SERVER_PORT ? {} : { PORT: String(serverPort), NODE_EDITOR_PORT: String(serverPort + 1), PUBLIC_ORIGIN: `http://127.0.0.1:${serverPort}` }),
       ...(dbPort === configuredDbPort ? {} : { DATABASE_URL: envValues.DATABASE_URL.replace(/@(127\.0\.0\.1|localhost):\d+\//, `@$1:${dbPort}/`) }),
     },

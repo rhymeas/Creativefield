@@ -13,8 +13,12 @@
 .cf-library__end {
   display: flex;
   align-items: center;
-  gap: var(--gap-inline);
+  gap: var(--gap-stack);
   margin-inline-start: auto;
+  /* Wraps: on a phone the row used to run past the dialog, which then scrolled sideways. */
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
 }
 
 /* A setup plan's summary line with its "what installs" button beside it. */
@@ -68,4 +72,12 @@
   display: flex;
   flex-direction: column;
   gap: var(--gap-block);
+}
+
+/* On a phone the whole dialog scrolls: a library squeezed into the height left over showed no model at all. */
+@media (max-width: 760px), (max-height: 499px) and (pointer: coarse) {
+  .cf-models-dialog .ds-catalogue--modal,
+  .cf-models-dialog .ds-catalogue--modal .ds-page,
+  .cf-models-dialog .cf-library { flex: 1 0 auto; min-height: auto; }
+  .cf-models-dialog .cf-library__scroll { flex: none; max-height: none; overflow: visible; }
 }

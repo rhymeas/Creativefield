@@ -23,6 +23,9 @@ export function homePath(...parts: string[]): string {
 /** Scratch space for intermediate files; callers create their own sub-folder and remove it. */
 export const tmpRoot = (): string => homePath("tmp");
 
+/** Downloads that are not models (server/film-demos.ts). In the home folder, so a .part survives a restart. */
+export const downloadsDir = (): string => homePath("downloads");
+
 /** App and engine logs. */
 export const logsDir = (): string => homePath("logs");
 

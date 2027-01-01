@@ -2,7 +2,7 @@
    comparison of one step's models on the next Canvas Decompose ( step 2). Drawn only where the navigation
    model says so (SettingsNavigation.layerModels). */
 import {useEffect,useState} from "react";
-import {Button,DataRow,FormSection,InlineSelect,Meta,useToast} from "../ds";
+import {Button,DataRow,InlineSelect,SettingsGroup,useToast} from "../ds";
 import {LAYER_BLOCKS,readyBlockPacks,type LayerBlock} from "../image/layer-blocks";
 import {chooseBlockPack,compareNextSplit,readBlockChoice} from "../image/layer-block-choice";
 import {modelName} from "../capabilities/model-names";
@@ -21,14 +21,14 @@ export function LayerModelChoice({call,workspaceId,workers}:{call:Call;workspace
   if(!catalogue)return null;
   const manifest=(id:string)=>catalogue.find(m=>m.id===id);
   const readyHere=(id:string)=>{const m=manifest(id);return m&&composerReadyWorker(m,workers)?m:undefined;};
-  return <FormSection title="Layer split models" meta={<Meta>Which model each step of Decompose uses here. Compare runs the next Decompose on the Canvas once per model and lays the results side by side.</Meta>}>
+  return <SettingsGroup label="Layer split models" note="Which model each step of Decompose uses here. Compare runs the next Decompose on the Canvas once per model and lays the results side by side.">
     {(Object.keys(LAYER_BLOCKS) as LayerBlock[]).map(block=>{
       const ready=readyBlockPacks(block,catalogue,readyHere).map(id=>readyHere(id)!);
       if(!ready.length)return null;
       const picked=choice.packs[block]&&ready.some(m=>m.id===choice.packs[block])?choice.packs[block]!:AUTO;
       const comparing=choice.compare===block;
       return <DataRow key={block} title={STEP_NAMES[block]}
-        meta={<Meta>{comparing?"Compared on the next Canvas Decompose":`${ready.length} ${ready.length===1?"model":"models"} ready here`}</Meta>}
+        description={comparing?"Compared on the next Canvas Decompose":`${ready.length} ${ready.length===1?"model":"models"} ready here`}
         status={<InlineSelect label={`Model for ${STEP_NAMES[block]}`} value={picked}
           options={[{value:AUTO,label:`Automatic · ${modelName(ready[0].title)}`},...ready.map(modelSelect)]}
           onChange={id=>{chooseBlockPack(block,id===AUTO?null:id);setChoice(readBlockChoice());}}/>}
@@ -37,5 +37,5 @@ export function LayerModelChoice({call,workspaceId,workers}:{call:Call;workspace
           if(!comparing)toast(`The next Decompose on the Canvas compares the ${ready.length} ${STEP_NAMES[block].toLowerCase()} models.`);
         }}>{comparing?"Don't compare":"Compare"}</Button>}/>;
     })}
-  </FormSection>;
+  </SettingsGroup>;
 }

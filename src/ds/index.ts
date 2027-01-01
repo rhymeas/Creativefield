@@ -1,7 +1,9 @@
 // Design system entry point. Import styles once (main.tsx) and components from here.
 export * from "./components";
+export {DataRow,SettingsGroup,SettingsPanes} from "./settings";
 export {UserMenu,type UserMenuItem,type UserMenuFoot} from "./UserMenu";
 export {PromptField,PromptHelp,type PromptHelpWriter} from "./PromptField";
+export {NumberTable,type NumberRow} from "./NumberTable";
 import "./clamp-text.css";
 import "./account.css";
 import "./upload-tile.css";

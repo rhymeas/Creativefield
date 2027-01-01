@@ -5,6 +5,7 @@ the canvas colours, the #ds theme (scripts/h3-editor-theme.css), the credit link
 (scripts/h3-editor-embed.js, h3-editor-grade.js). Each function takes a file's text (LF) and returns the new text; it
 changes nothing on disk. A second run gives the same text.
 """
+import json
 import os
 
 SCRIPTS = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -75,12 +76,19 @@ def editor_js(text):
 THEME = "CreativeField (#ds) theme for the embedded H3 Editor"
 
 
+def brand_css():
+    """The theme's brand colour and ink, from their one source (src/ds/brand.json)."""
+    brand = json.loads(read_text(os.path.join(SCRIPTS, "..", "src", "ds", "brand.json")))
+    rgb = ", ".join(str(int(brand["color"][at:at + 2], 16)) for at in (1, 3, 5))
+    return ":root { --cf-brand-rgb: %s; --cf-brand-ink: %s; }\n" % (rgb, brand["ink"])
+
+
 def editor_css(text):
     """The theme is the last block of editor.css; each run replaces it with the current one."""
     at = text.find(THEME)
     if at >= 0:
         text = text[:text.rindex("/*", 0, at)].rstrip()
-    return text.rstrip() + "\n\n" + read_text(os.path.join(SCRIPTS, "h3-editor-theme.css"))
+    return text.rstrip() + "\n\n" + read_text(os.path.join(SCRIPTS, "h3-editor-theme.css")) + brand_css()
 
 
 START, END = "<!-- CreativeField embed -->", "<!-- /CreativeField embed -->"

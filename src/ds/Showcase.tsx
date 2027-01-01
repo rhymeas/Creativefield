@@ -175,7 +175,7 @@ import {
   ChoiceDialog,
 } from "./index";
 import {ChoiceDialogDemo,ClampTextDemo,ToastDemo} from "./showcase-demos";
-import {FirstVisitDemos} from "./showcase-first-visit";import {SimpleModeDemos} from "./showcase-simple";import {WorkbenchDemos} from "./showcase-workbench";import {HoverPreviewDemos} from "./showcase-hover-preview";import {CompareDemos} from "./showcase-compare";import {LogViewDemo,WindowControlsDemo} from "./showcase-desktop";
+import {FirstVisitDemos} from "./showcase-first-visit";import {SimpleModeDemos} from "./showcase-simple";import {WorkbenchDemos} from "./showcase-workbench";import {HoverPreviewDemos} from "./showcase-hover-preview";import {CompareDemos} from "./showcase-compare";import {LogViewDemo,WindowControlsDemo} from "./showcase-desktop";import {FilmDemoDemos} from "./showcase-film-demos";
 
 // Living reference for the design system. Open the app at #ds.
 
@@ -735,7 +735,7 @@ export default function Showcase() {
         />
       </Section>
 
-      <CompareDemos Section={Section} /><Section title="Desktop window buttons (rule 92)"><WindowControlsDemo /></Section><Section title="Log view (Developer Mode)"><LogViewDemo /></Section>
+      <CompareDemos Section={Section} /><FilmDemoDemos Section={Section}/><Section title="Desktop window buttons (rule 92)"><WindowControlsDemo /></Section><Section title="Log view (Developer Mode)"><LogViewDemo /></Section>
 
       <Section title="Kontaktbogen (batch export)">
         <CameraAngleSheet compact source={{src:"/reels/wan22-i2v-5b.png"}} items={[{id:"high-left",label:"High left"},{id:"high",label:"High"},{id:"high-right",label:"High right"},{id:"left-45",label:"Left 45"},{id:"right-45",label:"Right 45"},{id:"low-left",label:"Low left"},{id:"low",label:"Low"},{id:"low-right",label:"Low right"}]} selected={selectedAngles} onChange={setSelectedAngles}/>

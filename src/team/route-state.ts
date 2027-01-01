@@ -13,7 +13,7 @@ export type RouteState =
   /** The team server has not said what this computer can run yet. */
   | { kind: "checking" }
   /** This route cannot open: say why, and offer one working next action. */
-  | { kind: "missing"; title: string; text: string; next?: RouteNext };
+  | { kind: "missing"; title: string; text: string; next?: RouteNext; /** The website shows these words, not its general "is in the app" card. */ ownWords?: boolean };
 
 export type RouteInput = {
   /** First part of the hash, e.g. "video". */

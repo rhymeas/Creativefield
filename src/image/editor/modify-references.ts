@@ -1,3 +1,4 @@
+import {H3_EDIT_PREFIX} from "../../workflow/exact-colour";
 import {mappedReferences} from "../../team/prompt-reference";
 /** How the edit model names its pictures: "image N" for most, <Picture N> for MiniMax H3 Image. */
 import {REFERENCE_PORTS,referencePortsOf} from "../../capabilities/reference-ports";
@@ -29,7 +30,7 @@ export const selectionGuideFor = (style:PictureMentionStyle) => style==="h3" ? H
 /** MiniMax H3 Image edits Picture 1 when the instruction says so, as the official edit node does ("Edit <Picture 1>. ..."). */
 export function editInstructionFor(style:PictureMentionStyle,instruction:string):string {
   if(style!=="h3"||/^\s*Edit <Picture \d+>/.test(instruction))return instruction;
-  return `Edit <Picture 1>. ${instruction}`;
+  return `${H3_EDIT_PREFIX}${instruction}`;
 }
 
 export function canAttachSelectionGuide(ports:readonly string[],references:Array<string|null>):boolean {

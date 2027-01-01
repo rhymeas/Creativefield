@@ -44,7 +44,8 @@ Only the first two are needed. Everything else has a working default or switches
 | `MASTER_KEY` | optional | protects stored keys. Without it, one is made on `/data`; losing the volume then loses the stored keys |
 | `GUEST_IDLE_HOURS` | optional, default 24 | when an unvisited guest workspace is deleted. Accounts are never deleted this way |
 | `CREATIVEFIELD_ACCOUNTS` | optional: `off` | no accounts, guests only |
-| `CREATIVEFIELD_TELEMETRY` | optional: `off` | no daily totals |
+| `CREATIVEFIELD_TELEMETRY` | optional: `off` | no daily totals: nothing is counted. Totals already stored stay until their 13 months end |
+| `GITHUB_TOKEN` | optional | a read-only GitHub token with no extra rights. Without it the download version beside the button can be missing at times, because GitHub limits anonymous lookups; the button itself always works |
 | `CREATIVEFIELD_CLIENT_IP_HEADER` | set by the start script on Railway | the header with the visitor's address, for sign-in limits. Set it only behind a proxy that overwrites that header |
 | `BOOTSTRAP_EMAIL`, `BOOTSTRAP_PASSWORD` | only without `OPEN_ACCESS` | the one account behind the sign-in wall |
 | `COMFYFIELD_WORKER_ALLOWLIST` | optional | addresses of your own ComfyUI workers people may connect |

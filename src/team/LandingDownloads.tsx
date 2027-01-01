@@ -2,7 +2,7 @@ import {useState} from "react";
 import {Download, Share2} from "lucide-react";
 import {Button, LinkButton, SiteFiles, SiteHero, SiteHistory, SitePoints, SiteSection, SiteText, useCopy, type SiteFile} from "../ds";
 import {CHECKSUMS, GITHUB_URL, GITHUB_ZIP, STORY_SKILL_ZIP, desktopFiles, releaseAsset, type DownloadStatus} from "../desktop-release";
-import {countDownload, DESKTOP_ONLY, heroDownload, MAC_UNTESTED, megabytes, RELEASES_URL, type VisitorSystem} from "./download-choice";
+import {countDownload, countReleasesPage, DESKTOP_ONLY, heroDownload, MAC_UNTESTED, megabytes, RELEASES_URL, type VisitorSystem} from "./download-choice";
 import {ReleaseHistory, validDesktop} from "./ReleaseHistory";
 
 /* #home/download, loaded when it is opened: the installer for the visitor's computer, what the computer needs, what happens after the download,
@@ -62,7 +62,7 @@ export function DownloadPage({status, failed = false, system, studio, studioLabe
         : chosen === "mac" ? `Free. ${MAC_UNTESTED}` : "Free, with every tool. The app sets itself up."}
       actions={computer
         ? <LinkButton variant={started ? "surface" : "accent"} href={get.href} {...(get.page ? {target: "_blank", rel: "noreferrer"} : {})}
-          onClick={() => { if (!get.page) { count(chosen)(); setStarted(true); } }}>
+          onClick={() => { if (get.page) countReleasesPage(chosen); else { count(chosen)(); setStarted(true); } }}>
           <Download size={14}/>{started ? "Start it again" : get.label}
         </LinkButton>
         : <><SharePage/><LinkButton variant="surface" href={studio}>{studioLabel}</LinkButton></>}
@@ -75,14 +75,14 @@ export function DownloadPage({status, failed = false, system, studio, studioLabe
       <SitePoints items={[
         {title: "Graphics card", text: "NVIDIA with 8 GB of graphics memory for pictures, 16 GB or more for video. Without one, the app can use the cloud with your own Comfy key."},
         {title: "Memory", text: "16 GB for pictures, 32 GB or more for video."},
-        {title: "Free disk space", text: "About 50 GB for pictures, about 100 GB with video. The models are large files."},
+        {title: "Free disk space", text: "About 30 GB for pictures, about 100 GB with video. The models are large files, and the app shows the exact size before it downloads."},
       ]}/>
     </SiteSection>
 
     <SiteSection title="What happens next.">
       <SitePoints numbered items={[
         {title: "Open the file", text: openFile[chosen]},
-        {title: "Let it set itself up", text: "CreativeField looks at your computer, says what will run there and installs what it needs. The first time takes about 30 minutes."},
+        {title: "Let it set itself up", text: "CreativeField looks at your computer, says what will run there and installs what it needs. The first time takes 10 to 30 minutes, then the models download."},
         {title: "Choose what to make", text: "Pick pictures or video. The app downloads the models for it, then you type what you want to see."},
       ]}/>
     </SiteSection>

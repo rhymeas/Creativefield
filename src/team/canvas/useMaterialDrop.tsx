@@ -17,6 +17,7 @@ import {firstLevel,firstLevelNow} from "../../image/part-edges";
 import {bakedPartIndexAt,resolvedAt,wordAt} from "../../image/part-bake";
 import {PartReads,PART_READ_LIMIT} from "./part-reads";
 import {loadPartMap,savePartMap} from "../../image/part-cache";
+import {isBackdropPart} from "../../image/part-map";
 import {openCanvasParts} from "../../image/editor/part-select";
 
 import {forgetRun,isMedia,itemById,placeResults,sideBySideSpot,updateItem,type Board,type DropRecord,type MediaItem} from "./board";
@@ -55,7 +56,7 @@ const preDecodeImage=(src:string,maxMs=1500)=>typeof Image==="undefined"?Promise
 /** A material let go on a part, waiting for Apply (user 2026-12-02: drops happened by accident). `list` holds SAM's levels
  *  under the point, smallest first; `level` is the one lit, and the Apply bar or Tab widens it to the whole object (a
  *  tray tile is a native drag, which gets no Tab or wheel while it is carried). */
-type Proposal={dropY:number;file?:File;assetId:string;preview?:DropPreview;target:string;levels:Level[];level:number;/** The level that is the whole object (drop-levels.ts). */object?:number;/** A lone level inside a larger part of the picture (insideLarger). */inside?:boolean;kind?:"material"|"swatch";apply:(level:Level,initialMask:string|undefined,prepared:ReturnType<typeof maskPreparation>,whole:boolean)=>void};
+type Proposal={dropY:number;file?:File;prepared:ReturnType<typeof maskPreparation>;target:string;assetId:string;preview?:DropPreview;levels:Level[];level:number;/** The level that is the whole object (drop-levels.ts). */object?:number;/** A lone level inside a larger part of the picture (insideLarger). */inside?:boolean;kind?:"material"|"swatch";apply:(level:Level,initialMask:string|undefined,maskReady:Promise<string>,whole:boolean)=>void};
 /** A level's name in the Apply bar: SAM sends detail, part and whole; a part map can have more or fewer. */
 export const levelNames=(count:number,object=count-1):string[]=>{
   /* With the whole object below the top level, what lies above it is more than the object (three stacked mugs). */
@@ -93,13 +94,13 @@ const title=(text:string)=>text.charAt(0).toUpperCase()+text.slice(1);
 const FAILED="The material was not applied";
 export function useMaterialDrop({board,change,ready,workers,call,workspaceId,projectId,boardId,onError,shownSrc,hidden}:{
   board:Board|undefined;change:(update:(board:Board)=>Board,record?:boolean)=>void;ready:readonly CapabilityManifestV2[];workers:Worker[];
+  /** True while the board is a kept screen behind another one: its keys then mean nothing. */
+  hidden:()=>boolean;
   call:Call;workspaceId:string;projectId:string;boardId:string;onError:Say;
   /** The address the board shows a picture at, `width` wide on the board: a result is decoded at that address before it
    *  lands, so its placeholder never gives way to an empty frame (2026-12-11: the original was decoded, the board drew a
    *  smaller copy and blinked). */
   shownSrc?:(assetId:string,width:number)=>string;
-  /** True while the board is a kept screen behind another one: its keys then mean nothing. */
-  hidden:()=>boolean;
 }){
   const shown=(assetId:string,width:number)=>shownSrc?shownSrc(assetId,width):assetUrl(workspaceId,assetId);
   const context:DropContext=useMemo(()=>({call,workspaceId,projectId,threadId:boardId,ready,workers}),[call,workspaceId,projectId,boardId,ready,workers]);
@@ -344,7 +345,6 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     lastVisit.current=now;
     if(paused&&!hidden()&&!document.hidden){
       warm();
-
     }
   }
   /** Selecting an image or reaching the shelf primes the nearest target.
@@ -473,7 +473,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
       hoverRef.current=next;setHover(next);
     };
     const wheel=(event:WheelEvent)=>{event.preventDefault();event.stopPropagation();step(event.deltaY<0?1:-1);};
-    const key=(event:KeyboardEvent)=>{if(event.key==="Tab"){event.preventDefault();step(event.shiftKey?-1:1);}};
+    const key=(event:KeyboardEvent)=>{if(hidden?.())return;if(event.key==="Tab"){event.preventDefault();step(event.shiftKey?-1:1);}};
     window.addEventListener("wheel",wheel,{capture:true,passive:false});window.addEventListener("keydown",key,true);
     return()=>{window.removeEventListener("wheel",wheel,{capture:true});window.removeEventListener("keydown",key,true);};
   },[!!hover,reads,point]); // eslint-disable-line react-hooks/exhaustive-deps -- point: Tab counts the precise levels once they arrive
@@ -616,22 +616,24 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     const lit=displayed.current;setHover(null);stopPoint();
     const target=targetOf(h?.target);if(!h||!target)return undefined;
     /* The precise levels when they were lit, otherwise the part map (read now if it was still on its way). */
-    const precise=active(h);
-    let map=precise?.map??await read(target.assetId),list=precise?.list??(map?partsAt(map,h.u,h.v):[]),key=precise?.key??target.assetId;
+    const now=active(h),sharp=!!now&&now.key!==target.assetId;
+    let map=now?.map??await read(target.assetId),list=now?.list??(map?partsAt(map,h.u,h.v):[]),key=now?.key??target.assetId;
     /* A pointer that came to rest before the part map arrived asked for no precise read: the drop asks itself, or a
        piece (a mug without its handle) was all it could offer. */
-    const point=(precise&&precise.key!==target.assetId)||(map?.photo?.native&&resolvedAt(map,h.u,h.v))?undefined:await preciseLevels(target.assetId,h.u,h.v);
+    const point=sharp?undefined:await preciseLevels(target.assetId,h.u,h.v);
     if(!list.length&&point){map=point.map;list=point.levels.map(l=>l.part);key=point.levels[0]?.key??key;}
     const dragList=hoverLevels(list);
-    /* During drag-drop only parts are picked (via pre-baked memory lookup if ready); the confirmation bar offers the wider levels. */
-    const same=lit&&lit.hover.target===h.target&&lit.map===map&&lit.key===key&&
+    const same=lit&&lit.hover.target===h.target&&lit.map===map&&lit.key===now?.key&&
       lit.list.length===list.length&&lit.list.every((part,i)=>part===list[i]);
-    const current=!map||!dragList.length?-1:h.stepped?Math.min(h.level,dragList.length-1):
-      same?lit.level:precise?levelOf(h,precise):await firstLevel(assetThumbUrl(workspaceId,target.assetId),map,dragList);
+    /* During drag-drop only parts are picked; the confirmation bar offers the wider levels. */
+    const bakedPart=map&&!now&&!h.stepped?bakedPartsOf(target.assetId,map)?.bestByWord.get(wordAt(map,h.u,h.v)):undefined;
+    const bakedIdx=bakedPart!==undefined?dragList.indexOf(bakedPart):-1;
+    const current=!map||!dragList.length?-1:h.stepped?Math.min(h.level,dragList.length-1):same?lit.level:
+      now?.list.length?levelOf(h,now):bakedIdx>=0?bakedIdx:await firstLevel(assetThumbUrl(workspaceId,target.assetId),map,dragList);
     if(!map||current<0)return undefined;
     const inside=list.length===1&&insideLarger(reading.current.peek(target.assetId)?.map,map.areas[list[0]],h.u,h.v);
     const own=map,levels=list.map(part=>({map:own,part,key}));
-    return {target,...dropLevels(levels,current,point&&point.map!==own?point.levels:[],h.stepped||!!same),inside};
+    return {target,...dropLevels(levels,current,point&&point.map!==own?point.levels:[],h.stepped),inside};
   }
 
   /** Let go of a material: a picture on the board (its asset) or a file. True when it landed on a part. */
@@ -648,12 +650,12 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
       return !!hadHover;
     }
     const {target,levels,level,object,inside}=resolved;
-    /* The part stays lit (the key it was lit with: part numbers repeat across precise maps) with Apply, Cancel and its
-       size in the middle of the picture; nothing is sent (or uploaded) before Apply. */
+    /* Keep the exact levels (part numbers repeat across precise maps). Only Apply may upload the carried material. */
     const preview=typeof material==="string"?{texture:assetThumbUrl(workspaceId,material)}:carry.current;
-    setProposal({dropY,file:material instanceof File?material:undefined,assetId:target.assetId,preview,target:target.id,levels,level,object,inside,apply:({map,part,key}:Level,initialMask:string|undefined,prepared:ReturnType<typeof maskPreparation>,whole:boolean)=>{
+    const prepared=maskPreparation(context,target.assetId,levels[level].map);
+    setProposal({dropY,prepared,file:material instanceof File?material:undefined,target:target.id,assetId:target.assetId,preview,levels,level,object,inside,apply:({map,part}:Level,initialMask:string|undefined,maskReady:Promise<string>,whole:boolean)=>{
       queue(target,initialMask,async source=>{
-        const [mask,asset]=await Promise.all([partMaskReady(key,map,part),typeof material==="string"?material:typeof material==="function"?material():uploadAsset(call,workspaceId,projectId,material,{intermediate:true}).then(uploaded=>uploaded.id)]);
+        const [mask,asset]=await Promise.all([maskReady,typeof material==="string"?material:typeof material==="function"?material():uploadAsset(call,workspaceId,projectId,material,{intermediate:true}).then(uploaded=>uploaded.id)]);
         return {prepared:await prepareDrop(context,source,map,part,asset,{whole,prepared}),mask,material:asset};
       },1);
     }});
@@ -673,7 +675,8 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
       return true;
     }
     const {target,levels,level,object}=resolved;
-    setProposal({dropY,assetId:target.assetId,preview:{color:colorHex},target:target.id,levels,level,object,kind:"swatch",apply:({map,part}:Level,initialMask:string|undefined,prepared:ReturnType<typeof maskPreparation>)=>void (async()=>{
+    const prepared=maskPreparation(context,target.assetId,levels[level].map);
+    setProposal({dropY,prepared,target:target.id,assetId:target.assetId,preview:{color:colorHex},levels,level,object,kind:"swatch",apply:({map,part}:Level,initialMask:string|undefined)=>void (async()=>{
       const id=crypto.randomUUID(),lockedSpot=nextDropSpot(target.id,{w:target.w,h:target.h});
       setPending(prev=>[...prev,{id,target:target.id,mask:initialMask,ghost:true,spot:lockedSpot,stage:{kind:"applying",since:Date.now()}}]);
       try{
@@ -705,26 +708,25 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     setProposal(p=>p?.file===file?{...p,preview:{texture}}:p);
     return()=>URL.revokeObjectURL(texture);
   },[proposal?.file]);
-  const selection=proposal?.levels[proposal.level];
-  const prepared=useMemo(()=>proposal&&selection?maskPreparation(context,proposal.assetId,selection.map):undefined,
-    [context,proposal?.assetId,selection?.map]);
   // Only a stable proposal merits a full mask. Rapid Tab steps collapse to the last one.
   useEffect(()=>{
-    if(!proposal||!prepared||(proposal.kind!=="swatch"&&!usesExactMask(context)))return;
+    if(!proposal)return;
+    const {map,part}=proposal.levels[proposal.level];
+    if(proposal.kind!=="swatch"&&!usesExactMask(context,isBackdropPart(map,part)))return;
     const timer=setTimeout(()=>{
-      const part=proposal.levels[proposal.level].part;
-      if(proposal.preview?.color)void prepared.colorFile(part,proposal.preview.color);
-      else void prepared.prepare(part);
+      if(proposal.preview?.color)void proposal.prepared.colorFile(part,proposal.preview.color,map);
+      else void proposal.prepared.prepare(part,map);
     },24);
     return()=>clearTimeout(timer);
-  },[proposal,context,prepared]);
-  const confirmedMask=usePartPreview(selection?.key,selection?.map,selection?.part);
-  const dismiss=()=>{prepared?.cancel();setProposal(null);};
-  const apply=()=>{if(!proposal||!prepared)return;const p=proposal,picked=p.levels[p.level],initialMask=confirmedMask;
+  },[proposal,context]);
+  const chosen=proposal?.levels[proposal.level];
+  const confirmedMask=usePartPreview(chosen?.key,chosen?.map,chosen?.part);
+  const dismiss=()=>{proposal?.prepared.cancel();setProposal(null);};
+  const apply=()=>{if(!proposal)return;const p=proposal,picked=p.levels[p.level],initialMask=confirmedMask;
     if(p.kind!=="swatch"&&!dropRoute("edit",ready,workers)){setProposal(null);onError("No material edit workflow is ready on a worker.",FAILED,apply);return;}
     if(targetOf(p.target)?.assetId!==p.assetId){setProposal(null);onError("The picture changed. Drop again to select a part.",FAILED);return;}
     setProposal(null);
-    p.apply(picked,initialMask,prepared,p.level===p.object||isWholeLevel(p.levels.length,p.level,p.inside));};
+    p.apply(picked,initialMask,partMaskReady(picked.key,picked.map,picked.part),p.level===p.object||isWholeLevel(p.levels.length,p.level,p.inside));};
   const widen=(level:number)=>setProposal(p=>p&&{...p,level:Math.max(0,Math.min(level,p.levels.length-1))});
   useEffect(()=>{
     if(!proposal)return;

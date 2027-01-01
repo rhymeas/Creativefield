@@ -24,8 +24,8 @@
     <path d="M462,535 C540,535 540,395 610,395"/>
   </g>
 
-  <rect x="616" y="300" width="380" height="190" rx="22" fill="#1c1e20" stroke="#fdd100" stroke-width="3"/>
-  <text x="648" y="352" fill="#fdd100" font-size="24" font-weight="700">Copy, stamp, swap</text>
+  <rect x="616" y="300" width="380" height="190" rx="22" fill="#1c1e20" stroke="#E6F000" stroke-width="3"/>
+  <text x="648" y="352" fill="#E6F000" font-size="24" font-weight="700">Copy, stamp, swap</text>
   <text x="648" y="392" fill="#f7f7f8" font-size="19">copied from the app itself</text>
   <text x="648" y="424" fill="#f7f7f8" font-size="19">a fingerprint on every add-on</text>
   <text x="648" y="456" fill="#f7f7f8" font-size="19">old copy moved aside, never half</text>
@@ -44,7 +44,7 @@
     <circle cx="1136" cy="532" r="6" fill="#2fa8ff"/><text x="1156" y="539">Who-is-who in a scene</text>
   </g>
   <line x1="1128" y1="572" x2="1488" y2="572" stroke="#26282b" stroke-width="2"/>
-  <circle cx="1136" cy="614" r="6" fill="#fdd100"/><text x="1156" y="621" fill="#f7f7f8" font-size="19">Part finder files, 81 MB, checked</text>
+  <circle cx="1136" cy="614" r="6" fill="#E6F000"/><text x="1156" y="621" fill="#f7f7f8" font-size="19">Part finder files, 81 MB, checked</text>
 
   <text x="80" y="704" fill="rgba(255,255,255,0.42)" font-size="16">Nothing to copy by hand. A copy someone made themselves is left alone; a tool's Install replaces it when asked.</text>
 </svg>

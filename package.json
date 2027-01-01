@@ -1,6 +1,6 @@
 {
   "name": "creativefield",
-  "version": "0.6.0-rc.12",
+  "version": "0.6.0-rc.19",
   "private": true,
   "license": "GPL-3.0-only",
   "type": "module",
@@ -16,7 +16,8 @@
     "backup": "node scripts/backup-local.mjs",
     "restore": "node scripts/backup-local.mjs restore",
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "brand": "node scripts/brand-assets.mjs",
+    "build": "node scripts/brand-assets.mjs && tsc --noEmit && vite build",
     "build:web": "npm run build && node scripts/compress-web.mjs dist",
     "seam": "node scripts/seam-check.mjs",
     "doctor": "node scripts/doctor.mjs",

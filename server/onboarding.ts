@@ -8,7 +8,7 @@ import {HttpError, member} from "./auth";
 import {comfyInstalls, launchInstall, rememberInstall, rememberRunning} from "./comfy-install";
 import {storageVolume} from "./setup-storage";
 import {listeningPorts} from "./local-ports";
-import type {ServerConfig} from "./config";
+import {ignoreForeignComfy, type ServerConfig} from "./config";
 import {modelRoot} from "./paths";
 import {driveOf, fitsOn, recommend, scanHardwareCached} from "./engine/hardware";
 import {loadModelCatalog} from "./engine/manifest";
@@ -99,7 +99,7 @@ export async function onboardingRoutes(app: FastifyInstance, pool: Pool, config:
     const folder = await folderState(directory, fallback);
     const workers = (await pool.query("SELECT name,origin,enabled,inventory FROM workers WHERE workspace_id=$1 ORDER BY name,id", [workspaceId])).rows as Array<{name: string; origin: string; enabled: boolean; inventory?: {online?: boolean}}>;
     const online = workers.filter(worker => worker.enabled && worker.inventory?.online === true);
-    const detected = config.localSingleUser ? await detectLocalComfy([...workers.map(worker => worker.origin), ...(engineInstall() ? [engineOrigin()] : [])], config.port) : [];
+    const detected = config.localSingleUser && !ignoreForeignComfy() ? await detectLocalComfy([...workers.map(worker => worker.origin), ...(engineInstall() ? [engineOrigin()] : [])], config.port) : [];
     /* Installed but not running: the first start can offer to start it. */
     const engine = config.localSingleUser ? engineInstall() : undefined;
     const installs = config.localSingleUser && !online.length && !detected.length

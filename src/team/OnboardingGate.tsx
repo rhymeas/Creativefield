@@ -41,6 +41,8 @@ type Worker = {id: string; origin: string; kind?: string; inventory?: {online?: 
 type Phase = "checking" | "connected" | "found" | "installed" | "starting" | "missing" | "connecting";
 
 const START_WAIT_MS = 120_000, POLL_MS = 3_000;
+const ADDS = "CreativeField can add its own add-ons there; your models and settings stay as they are.";
+export const connectedToast = (count: number) => count === 1 ? `Found your ComfyUI and connected it. ${ADDS}` : `Found ${count} ComfyUIs on this computer and connected them. ${ADDS}`;
 const label = (origin: string) => origin.endsWith(":8000") ? "ComfyUI Desktop" : "ComfyUI";
 
 export function OnboardingGate({open: wanted,workspaceId,call,onClose: closed}:{open: boolean; workspaceId: string; call: Call; onClose: () => void}) {
@@ -91,8 +93,9 @@ export function OnboardingGate({open: wanted,workspaceId,call,onClose: closed}:{
         await call(workspacePath(workspaceId, `workers/${worker.id}/probe`), "POST");
         first ??= worker.id;
       }
-      /* Say which ComfyUIs were taken on, and that they stay as they are (walkthrough finding 5). */
-      toast(origins.length === 1 ? "Found your ComfyUI and connected it. Nothing in it changes." : `Found ${origins.length} ComfyUIs on this computer and connected them. Nothing in them changes.`);
+      /* Say which ComfyUIs were taken on and what changes in them (walkthrough finding 5): CreativeField's own add-ons
+         are written into them (server/engine/routes.ts ownPackTargets). */
+      toast(connectedToast(origins.length));
       setOffering(first);
     } catch (cause) {
       setError({title: `${label(origin)} did not answer`, text: "Check that ComfyUI is running at this address, then try again.", details: (cause as Error).message});

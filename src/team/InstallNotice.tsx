@@ -3,6 +3,7 @@ import {Button,Notice,StatusText} from "../ds";
 import {PermissionNotice} from "./ModelPermission";
 import {workspacePath,type Call} from "./api";
 import {diskFull,diskShort} from "./install-words";
+import {FILM_DEMO} from "./install-job";
 import {plainProblem} from "./problems";
 import {toolName} from "./tool-gap";
 import type {InstallJob} from "./install-job";
@@ -13,7 +14,9 @@ export type {InstallJob};
     Generate footer (install-words.ts). Only a failure is amber; restarting and stopped are calm. */
 export function InstallNotice({inline,quiet,brand,job,onRetry,onCheck,call,workspaceId,failure}:{/** At the tool's Generate instead of the problem bar, which is closed in the Jobs menu. */inline?:boolean;/** Listed in Jobs without its own card: the open tool says it already. */quiet?:boolean;/** Its button stands in Generate's place. */brand?:boolean;job:InstallJob;call:Call;workspaceId:string;onStop?:()=>void;/** Both may answer with a promise: the button is busy until it settles. */onRetry:()=>unknown;onCheck:()=>unknown;/** Why the last press on this notice did not work. */failure?:string}){
   /* A full disk says how much is missing and where: the plan knows what is still to fetch and the drive. */
-  const [room,setRoom]=useState<string>(),full=job.state==="failed"&&diskFull(job.error);
+  /* An example film has no plan to ask (install/plan knows tools): the server's own sentence says it. */
+  const demo=job.capabilityId.startsWith(FILM_DEMO);
+  const [room,setRoom]=useState<string>(),full=!demo&&job.state==="failed"&&diskFull(job.error);
   useEffect(()=>{
     setRoom(undefined);
     if(!full)return;
@@ -41,5 +44,5 @@ export function InstallNotice({inline,quiet,brand,job,onRetry,onCheck,call,works
   if(job.state==="stopped")return <><StatusText tone="idle">Paused</StatusText>{way("Continue","Starting…",onRetry)}</>;
   if(job.permission)return <><PermissionNotice inline={inline} need={job.permission} call={call} workspaceId={workspaceId} onSaved={onRetry}/>{failure&&<StatusText tone="warn">{failure}</StatusText>}</>;
   const name=toolName(job),details=[...job.items.filter(item=>item.error).map(item=>`${item.name}: ${item.error}`),job.error??""].filter(Boolean).join("\n");
-  return <Notice inline={inline} quiet={quiet} consequence priority={35} title={`${name.charAt(0).toUpperCase()}${name.slice(1)} was not installed`} actions={way("Try again","Starting…",onRetry)} details={details||undefined}>{room?`${room} Free it up, then try again.`:job.error?plainProblem(job.error).text:"Something went wrong while installing."} Downloaded parts are kept.</Notice>;
+  return <Notice inline={inline} quiet={quiet} consequence priority={35} title={`${name.charAt(0).toUpperCase()}${name.slice(1)} was not installed`} actions={way("Try again","Starting…",onRetry)} details={details||undefined}>{room?`${room} Free it up, then try again.`:job.error?demo&&diskFull(job.error)?job.error:plainProblem(job.error).text:"Something went wrong while installing."} Downloaded parts are kept.</Notice>;
 }

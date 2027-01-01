@@ -9,7 +9,7 @@ export type StartGroup = "Create" | "Change" | "Upscale" | "Film Studio";
 /** What a task needs on this computer, matching the app's own readiness flags. */
 export type StartNeed = "replace" | "motion" | "effects" | "restyle" | "film" | "block" | "h3effects" | "adimage" | "remiximage" | "edit" | "vfx" | "video" | "image" | "audio" | "always";
 /** `workflow` names the one workflow the task opens in the composer; without it the href alone picks the default. */
-export type StartTask = { /** One of a few promoted tiles: picture edge to edge, name in bold on it. */ promo?: boolean; /** A loop that plays on a promoted tile. */ video?: string; /** The product leads with this task: it comes first and wears the brand ring (FotoField and Film Studio, user 2026-11-30). */ featured?: boolean; /** A picture or loop from public/ that shows the result; the card shows the icon until there is one. */ thumb?: string; id: StartTaskId; group: StartGroup; label: string; text: string; href: string; needs: StartNeed; workflow?: string };
+export type StartTask = { /** One of a few promoted tiles: picture edge to edge, name in bold on it. */ promo?: boolean; /** A loop that plays on a promoted tile. */ video?: string; /** The product leads with this task: it comes first and wears the brand ring (FotoField and Film Studio, user 2026-11-30). */ featured?: boolean; /** A picture or loop from public/ that shows the result; the card shows the icon until there is one. */ thumb?: string; id: StartTaskId; group: StartGroup; label: string; text: string; href: string; needs: StartNeed; workflow?: string; /** Names of the models this tool can run with, as its model menu shows them. */ models?: string[] };
 
 export const START_TASKS: StartTask[] = [
   { promo: true, video: "/examples/tiles/coast.mp4", id: "video", group: "Create", label: "Make a video", text: "From a photo or from a few words.", href: "#video/create", needs: "video", thumb: "/examples/tiles/coast.webp" },
@@ -39,10 +39,13 @@ export function startTasks(ready: Partial<Record<StartNeed, boolean>>): StartTas
   return START_TASKS.filter((task) => task.needs === "always" || !!ready[task.needs]);
 }
 
-/** The tasks whose name or line contains what was typed; an empty search keeps them all. */
-export function matchTasks<T extends { label: string; text: string }>(tasks: T[], query: string): T[] {
+/** The tasks whose name or line contains what was typed, then those that run a model of that name; an empty search keeps them all. */
+export function matchTasks<T extends { label: string; text: string; models?: string[] }>(tasks: T[], query: string): T[] {
   const needle = query.trim().toLowerCase();
-  return needle ? tasks.filter((task) => `${task.label} ${task.text}`.toLowerCase().includes(needle)) : tasks;
+  if (!needle) return tasks;
+  const has = (text: string) => text.toLowerCase().includes(needle);
+  const named = tasks.filter((task) => has(`${task.label} ${task.text}`));
+  return [...named, ...tasks.filter((task) => !named.includes(task) && task.models?.some(has))];
 }
 
 /** "#video/transform/swap" opens the Change page with that card chosen. */

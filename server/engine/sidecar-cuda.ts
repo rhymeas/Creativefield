@@ -2,10 +2,11 @@
  * over the other. Only the sidecar reads this ABI- and version-specific copy. */
 import {execFile} from "node:child_process";
 import {existsSync} from "node:fs";
-import {mkdir, mkdtemp, rename, rm} from "node:fs/promises";
+import {mkdir, mkdtemp, rename} from "node:fs/promises";
 import path from "node:path";
 import {promisify} from "node:util";
 import {installRequirements, isLink, readStamp} from "./own-packs";
+import {removeTree} from "../../scripts/remove-folder.mjs";
 
 const run = promisify(execFile);
 const probe = `import importlib.util,sys
@@ -39,6 +40,6 @@ export async function installSidecarCuda(dir: string, pin: string, tool: Paramet
     await run(tool.python, ["-I", "-c", verify, staging, pin.split("==")[1]], options);
     await rename(staging, target);
   } finally {
-    await rm(staging, {recursive: true, force: true});
+    await removeTree(staging);
   }
 }

@@ -1,10 +1,11 @@
 import * as nodeModule from "node:module";
-import { loadConfig } from "./config";
+import { dropForeignComfyStarts, loadConfig } from "./config";
 import { database, databaseReady, migrate } from "./db";
 import { buildServer } from "./app";
 import { buildNodeEditorServer } from "./node-editor-server";
 import { shutdownLocalWorkers } from "./app-shutdown";
 import { resumeDownloads } from "./install-resume";
+import { recoverFilmDemos } from "./film-demo-sweep";
 import { emitEngineUpdate } from "./engine/routes";
 import { startAdaptiveLoop } from "./tick-gate";
 import { startMediaTools } from "./media-tools";
@@ -12,6 +13,7 @@ import { reportStartFailure } from "./start-failure";
 
 const started = reportStartFailure();
 startMediaTools();
+dropForeignComfyStarts();
 const config = loadConfig();
 const pool = database(config.databaseUrl);
 if (process.env.CREATIVEFIELD_WAIT_FOR_DATABASE) await databaseReady(pool);
@@ -35,6 +37,8 @@ void marketing.recover().catch(() => {});
    chosen starter packs (server/engine/first-setup.ts); when nothing was left running, ready tools then get the optional speed-up files they still lack (server/optional-topup.ts). */
 if (config.localSingleUser) void resumeDownloads({ pool, catalogue, log: line => console.log(line), onUpdate: emitEngineUpdate })
   .catch(error => console.log(`== download resume failed: ${(error as Error).message}`));
+/* Leftovers of an example film: downloads nothing needs, folders of an import that never finished. */
+if (config.localSingleUser) void recoverFilmDemos(pool).catch(error => console.log(`== example films were not tidied: ${(error as Error).message}`));
 const tickMs = Math.max(100, Number(process.env.COMFYFIELD_EXECUTION_TICK_MS ?? 2000) || 2000);
 const timer = startAdaptiveLoop(() => execution.tick(), { activeMs: tickMs });
 execution.ticks.live = true; // a newly saved run now gets its pass at once (tick-gate.ts startSoon)

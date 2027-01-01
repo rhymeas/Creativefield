@@ -1,6 +1,7 @@
 import {modelName} from "../../capabilities/model-names";
 import {modelSelects} from "../../team/model-option";
 import {editPickerOrder} from "./edit-routes";
+import {rememberedModels,rememberTaskModel} from "../../team/model-choice";
 import type {ImageEditEntry} from "../../team/navigation";
 import {alphaBounds} from "./free-transform";
 import {useLayerTransforms} from "./use-layer-transforms";
@@ -111,9 +112,7 @@ function selectionOverlayMedia(doc: Doc): { mask?: string; photo?: string } {
 
 export function ImageEditor({ workspace, project, userId, call, canEdit, authorized, inpaint, edit: fallbackEdit, editOptions: routes = [], segment, partGridWorkerId, precision, remove, edges, draw, maskedEdit: _maskedEdit, matte, upscale, detailUpscale, openAssetId: linkedId, openEntry, freeInput = false, hosted = false, onOpenModels, onExitSubjectRelight, dropContext }: { /** The models and workers the material drop runs on (canvas/drop-at.ts). */ dropContext?: Pick<DropContext,"ready"|"workers">; workspace: Workspace; project: Project; userId:string; call: Call; canEdit: boolean; authorized: boolean; inpaint?: InpaintRoute; edit?: InpaintRoute; editOptions?: InpaintRoute[]; /** SAM 3.1: select parts by name. */ segment?: InpaintRoute; /** Worker running the part-grid sidecar when different from `segment`. */ partGridWorkerId?: string; precision?: InpaintRoute; /** Fills a masked area with no prompt (layer block fill). */ remove?: InpaintRoute; /** Decompose's soft edges and redraw (layer blocks edges and draw). */ edges?: InpaintRoute; draw?: InpaintRoute; maskedEdit?: InpaintRoute; /** Cuts a subject out with soft alpha (task image.cutout). */ matte?: InpaintRoute; upscale?: InpaintRoute; /** A prompt-capable detail upscaler; falls back to the plain upscaler. */ detailUpscale?: InpaintRoute; /** An image from the Library to open right away (from Create Image). */ openAssetId?: string; openEntry?: ImageEditEntry; freeInput?: boolean; /** Hosted on the website: keep the photo editor clean without local-GPU setup notices. */ hosted?: boolean; onOpenModels?:()=>void; onExitSubjectRelight?:()=>void }) {
   const editOptions=editPickerOrder(routes,route=>route.manifest),defaultEdit=editOptions[0]??fallbackEdit;
-  const [editModelId,setEditModelId]=useState(defaultEdit?.manifest.id ?? editOptions[0]?.manifest.id ?? "");
-  const editModelChosen=useRef(false);
-  useEffect(()=>{if(!editModelChosen.current&&defaultEdit)setEditModelId(defaultEdit.manifest.id);},[defaultEdit?.manifest.id]);
+  const [editModelId,setEditModelId]=useState(()=>rememberedModels()["image.modify"]);
   const edit=editOptions.find(option=>option.manifest.id===editModelId) ?? defaultEdit;
   const [referenceTray,setReferenceTray]=useState(false);
   const referenceAnchor=useRef<HTMLSpanElement>(null);
@@ -1203,7 +1202,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
         onPart:(map,part,region)=>{const shown={...docNow,selection:combine(docNow,region?.canvas??regionOf(map,part,docNow.width,docNow.height).canvas,"replace")};apply(shown);setModifyOverlay({...selectionOverlayMedia(shown),label:AI_BUSY.modify});}});
       const key=`bmp:drop:${crypto.randomUUID()}`;setBitmap(key,layer);
       setHist(old=>old&&imageSignature(old.present)===signature?commit(old,{...addAiResultLayer(old.present,key,"Material"),selection:null}):old);refreshBitmaps();
-    }catch(error){problems.fail("The material was not applied",error,{retry:()=>latest.current.dropMaterial(file,x,y,existingAssetId)});}finally{materialDropPending.current=false;setModifyOverlay(null);}
+    }catch(error){problems.fail("The material was not applied",error,{retry:()=>latest.current.dropMaterial(file,x,y,existingAssetId,litIndex)});}finally{materialDropPending.current=false;setModifyOverlay(null);}
   }
   /** Select subject: SAM 3.1 finds the named parts in the visible picture; the mask becomes the selection. */
   function saveSelection() {
@@ -2601,7 +2600,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
                 </DockPanel>
               );
               if (id === "ai") return (
-                <DockPanel key={id} {...drag} title={<span className="cf-modify-title">{subjectRelight?"Relight":"Modify"}</span>} end={!subjectRelight&&edit?<span className="cf-modify-model-select"><InlineSelect label="Edit model" value={edit.manifest.id} disabled={!!aiBusy} options={modelSelects(editOptions.map(option=>option.manifest))} onChange={id=>{editModelChosen.current=true;setEditModelId(id);}} /></span>:undefined}>
+                <DockPanel key={id} {...drag} title={<span className="cf-modify-title">{subjectRelight?"Relight":"Modify"}</span>} end={!subjectRelight&&edit?<span className="cf-modify-model-select"><InlineSelect label="Edit model" value={edit.manifest.id} disabled={!!aiBusy} options={modelSelects(editOptions.map(option=>option.manifest))} onChange={id=>{rememberTaskModel("image.modify",id);setEditModelId(id);}} /></span>:undefined}>
                 <Block>
                   {hosted && !modifyRouteReady ? (
                     <Meta>AI Modify runs in the desktop app with your own GPU.</Meta>

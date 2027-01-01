@@ -1,6 +1,6 @@
-// The person's switches in Settings, first tab. Which of them exist is navigation.settings.switches.
+// The person's switches in Settings, section General. Which of them exist is navigation.settings.switches.
 import {useState} from "react";
-import {InfoButton,LinkButton,PanelSection,StatusText,ToggleRow} from "../ds";
+import {DataRow,InfoButton,SettingsGroup,StatusText,Switch} from "../ds";
 import {HELP_IMPROVE_TEXT} from "../telemetry-events";
 import {workspacePath,type Call,type User} from "./api";
 import type {SettingsSwitch} from "./navigation";
@@ -10,9 +10,9 @@ import {saveSwitch} from "./saved-switch";
 export type DeveloperSwitch={on:boolean;onChange:(on:boolean)=>Promise<boolean>};
 type RowId=Exclude<SettingsSwitch,"report">;
 const ROWS:Record<RowId,{label:string;hint:string}>={
-  performance:{label:"Show performance",hint:"GPU and RAM use, and what each workflow needs here."},
-  "fast-next":{label:"Start the next picture right away",hint:"Skips the wait for the face check and uses a little more graphics memory."},
-  "help-improve":{label:"Help improve CreativeField",hint:"Shares hourly totals, never your prompts, files or name."},
+  performance:{label:"Show performance",hint:"GPU and RAM use, and what each workflow needs."},
+  "fast-next":{label:"Start the next picture right away",hint:"Skips the wait for the face check. Uses a bit more graphics memory."},
+  "help-improve":{label:"Help improve CreativeField",hint:"Sends hourly totals, never prompts, files or names."},
   developer:{label:"Developer mode",hint:"Node graph, workers and provider keys."},
 };
 
@@ -38,15 +38,17 @@ export function useSettingsSwitches(user:User,call:Call,developer:DeveloperSwitc
 }
 
 export function SettingsSwitches({switches,state,workspaceId}:{switches:SettingsSwitch[];state:ReturnType<typeof useSettingsSwitches>;workspaceId:string}){
-  if(!switches.length)return null;
-  /* What "Help improve" shares stands at the group's head, so every switch row keeps the full width. */
-  const shared=switches.includes("help-improve")&&<InfoButton title={ROWS["help-improve"].label}><p className="ds-dialog__text">{HELP_IMPROVE_TEXT}</p></InfoButton>;
-  return <PanelSection label="Preferences" meta={shared||undefined}>{switches.map(id=>{
-    if(id==="report")return <LinkButton key={id} variant="ghost" href={`/api/v1${workspacePath(workspaceId,"diagnostics.zip")}`} download>Save a report for support</LinkButton>;
-    const toggle=<ToggleRow label={ROWS[id].label} hint={ROWS[id].hint} checked={state.rows[id].on} onChange={next=>void state.change(id,next)}/>;
-    return <div key={id} className="cf-form">
-      {toggle}
-      {state.failed[id]&&<StatusText tone="warn">Not saved. Try again.</StatusText>}
-    </div>;
-  })}</PanelSection>;
+  const privacy=switches.filter((id:SettingsSwitch)=>id==="help-improve"||id==="developer"||id==="report") as SettingsSwitch[],preferences=switches.filter(id=>!privacy.includes(id));
+  const row=(id:SettingsSwitch)=>{
+    if(id==="report")return <DataRow key={id} title="Save a report for support" href={`/api/v1${workspacePath(workspaceId,"diagnostics.zip")}`} download/>;
+    return <DataRow key={id} title={ROWS[id].label} description={<>{ROWS[id].hint}{state.failed[id]&&<> <StatusText tone="warn">Not saved. Try again.</StatusText></>}</>}
+      actions={<>{/* What "Help improve" shares opens beside its own switch. */}
+        {id==="help-improve"&&<InfoButton title={ROWS[id].label}><p className="ds-dialog__text">{HELP_IMPROVE_TEXT}</p></InfoButton>}
+        <Switch label={ROWS[id].label} checked={state.rows[id].on} onChange={next=>void state.change(id,next)}/>
+      </>}/>;
+  };
+  return <>
+    {preferences.length>0&&<SettingsGroup label="Preferences">{preferences.map(row)}</SettingsGroup>}
+    {privacy.length>0&&<SettingsGroup label="Privacy and advanced">{privacy.map(row)}</SettingsGroup>}
+  </>;
 }

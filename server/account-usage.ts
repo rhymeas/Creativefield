@@ -5,8 +5,9 @@ import {HttpError} from "./auth";
 import {transaction} from "./db";
 import {historyEvent,hostedUser} from "./account-profile";
 
-import {siteTotals} from "./telemetry";
+import {countingOn,dailyTotals,siteTotals} from "./telemetry";
 import {isOperator} from "./account-operator";
+import {refusedRelease} from "./desktop-release";
 const area=z.enum(["studio","video","image","audio","3d","canvas","library","projects","chat","other"]);
 const today="(now() AT TIME ZONE 'UTC')::date";
 const windowDays=90;
@@ -45,8 +46,8 @@ export async function overview(pool:Pool) {
     AND r.created_at>=u.usage_since AND r.created_at>=now()-interval '30 days'`)).rows[0];
   const pending=(await pool.query(`SELECT id,COALESCE(contact_email,email) AS email,deletion_requested_at AS "requestedAt" FROM users
     WHERE linked_at IS NOT NULL AND deletion_requested_at IS NOT NULL ORDER BY deletion_requested_at LIMIT 50`)).rows;
-  const totals=await siteTotals(pool);
-  return {...counts,...active,areas,retention,runs,pending,totals};
+  const totals=await siteTotals(pool),days=await dailyTotals(pool);
+  return {...counts,...active,areas,retention,runs,pending,totals,days,counting:countingOn(),releaseProblem:refusedRelease()};
 }
 
 export function accountUsageRoutes(app:FastifyInstance,pool:Pool) {

@@ -107,7 +107,7 @@ export function swapPicks(catalogue: readonly CapabilityManifestV2[], routeFor: 
     // The whole look runs on the person workflow with style pictures (Change › New look today).
     look: routeFor(FLASH_RESTYLE_ID),
     segment: routeFor(SEGMENT_CAPABILITY.id),
-    edit: first(taskPacks("image.edit")),
-    words: first(taskPacks("image.create")),
+    edit: first(taskPacks("image.edit", catalogue)),
+    words: first(taskPacks("image.create", catalogue)),
   };
 }

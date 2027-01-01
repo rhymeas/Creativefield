@@ -16,6 +16,8 @@ export type ServerConfig = {
   maxUploadBytes: number;
   /** Upload from phone (server/phone-upload.ts): the port of the LAN-only listener, open only while a phone link is alive. */
   phoneUploadPort?: number;
+  /** Use on my phone (server/phone-door.ts): the port of the home network listener, open only while it is turned on. */
+  phoneDoorPort?: number;
   cookieSecure: boolean;
   localSingleUser?: boolean;
   /** Hosted try-out: every browser without a session gets its own guest workspace (GUEST_PER_BROWSER=1). */
@@ -164,6 +166,18 @@ export function comfyCloudKey(env: NodeJS.ProcessEnv = process.env): string | un
   return file ? comfyCloudKeyFromFile(file) : undefined;
 }
 
+/** Testing switch CREATIVEFIELD_IGNORE_COMFY=1: the app behaves as on a computer without a ComfyUI of the person's
+ *  own, so the first start can be tried on one that has some. Its own engine works as always. */
+export function ignoreForeignComfy(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.CREATIVEFIELD_IGNORE_COMFY?.trim() === "1";
+}
+
+/** With that switch, the settings that would start a ComfyUI of the person's own are dropped at server start. */
+export function dropForeignComfyStarts(env: NodeJS.ProcessEnv = process.env): void {
+  if (!ignoreForeignComfy(env)) return;
+  for (const name of ["COMFY_HOME", "COMFYFIELD_COMFY_START_SCRIPT", "COMFYFIELD_HYPERFLOW_START_SCRIPT"]) delete env[name];
+}
+
 /**
  * Replace character renders a long clip as chained 81-frame passes only when this is on.
  * It stays off until a real two-pass render has passed the seam check, so an unset or
@@ -207,6 +221,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     inviteTtlHours: positiveInteger(env.INVITE_TTL_HOURS, 72, "INVITE_TTL_HOURS", 24 * 30),
     maxUploadBytes: maxUploadMb * 1024 * 1024,
     phoneUploadPort: positiveInteger(env.PHONE_UPLOAD_PORT, 8790, "PHONE_UPLOAD_PORT", 65535),
+    phoneDoorPort: positiveInteger(env.PHONE_DOOR_PORT, 8791, "PHONE_DOOR_PORT", 65535),
     cookieSecure: new URL(publicOrigin).protocol === "https:",
     localSingleUser: env.LOCAL_SINGLE_USER === "1",
     guestPerBrowser: env.GUEST_PER_BROWSER === "1",

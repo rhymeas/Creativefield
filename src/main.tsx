@@ -22,6 +22,9 @@ const Showcase=lazy(withStudioStyles(()=>import("./ds/Showcase")));
 const Landing=lazy(()=>import("./team/Landing"));
 const NodeGraphDesign=lazy(()=>import("./team/nodes/NodeGraphDesign").then(m=>({default:m.NodeGraphDesign})));
 const hosted=hostedSite();
+/* Served through the phone door (server/phone-door.ts): a paired phone gets its look-only view, nothing else. */
+const PhoneViewer=lazy(withStudioStyles(()=>import("./team/phone/PhoneViewer")));
+const phoneView=!!document.querySelector('meta[name="creativefield-door"]');
 /* #download and #workflows lead to their place on the website, before anything reads the address. */
 const followSiteAddress=()=>{const address=siteAddress(location.hash,platform.kind==="desktop");if(address)history.replaceState(history.state,"",address);};
 followSiteAddress();
@@ -48,6 +51,7 @@ function Root() {
     addEventListener("hashchange",keep);
     return()=>removeEventListener("hashchange",keep);
   },[view]);
+  if(phoneView)return <Suspense fallback={<EntryLoading/>}><PhoneViewer/></Suspense>;
   if(view==="showcase")return <Suspense fallback={null}><Showcase /></Suspense>;
   if(view==="home")return <Suspense fallback={<EntryLoading/>}><Landing/></Suspense>;
   if(view==="node-design")return <div style={{height:"100vh",padding:16,boxSizing:"border-box",display:"flex",flexDirection:"column"}}><Suspense fallback={<p>Opening node editor design…</p>}><NodeGraphDesign/></Suspense></div>;

@@ -11,8 +11,8 @@ export const COUNTED = {
   landing_visit: {detail: none, from: ["browser"]},
   studio_opened: {detail: none, from: ["browser", "desktop"]},
   area_opened: {detail: oneOf(AREAS), from: ["browser", "desktop"]},
-  /** System and version, for example "windows-0.6.0". */
-  download_click: {detail: /^(windows|mac|linux|source)-\d{1,3}\.\d{1,3}(\.\d{1,3})?(-(alpha|beta|rc)\d{0,2})?$/, from: ["browser"]},
+  /** System and version, for example "windows-0.6.0"; "windows-fallback" where the button led to the releases page. */
+  download_click: {detail: /^(windows|mac|linux|source)-(fallback|\d{1,3}\.\d{1,3}(\.\d{1,3})?(-(alpha|beta|rc)\d{0,2})?)$/, from: ["browser"]},
   /** What somebody chose where a tool cannot run here. */
   run_choice: {detail: oneOf(["shown", "comfy_key", "get_app", "shared"]), from: ["browser"]},
   signup: {detail: oneOf(["email", "google", "github", "supabase"]), from: []},
@@ -28,4 +28,5 @@ export const isCounted = (event: string, detail = ""): event is CountedEvent => 
 
 /** For the setting and the privacy line; one text, so every place says the same. */
 export const COUNTING_TEXT = "This site counts visits, opened areas, downloads, sign-ups and whether renders worked, as daily totals. No cookies, addresses, prompts or file names. Totals are deleted after 13 months. If your browser asks not to be tracked, your visits, clicks and opened areas are not counted.";
+export const COUNTING_OFF_TEXT = "Counting is switched off on this site: visits, clicks, sign-ups and renders are not added to any total.";
 export const HELP_IMPROVE_TEXT = "Once an hour, sends totals to creativefield.app: areas opened, whether renders worked, and how the installation went. Never prompts, files or your name. Switching it off deletes what was not sent yet.";

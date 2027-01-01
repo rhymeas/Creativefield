@@ -69,6 +69,7 @@ import {CameraPoseField} from "../ds/CameraMovePicker";
 import {VideoLevel} from "./video-level";
 import {feedKind,feedScope} from "./media-feed";
 import {workflowChoice} from "./model-option";
+import {rememberVideoModel} from "./model-choice";
 import {REFERENCE_PORTS} from "../capabilities/reference-ports";
 
 const PosePreview=lazy(()=>import("./performance/PosePreview").then(module=>({default:module.PosePreview})));
@@ -375,7 +376,7 @@ export function TeamComposer({beforeSend,manifest:chosenManifest,catalogue,onCap
       // The prompt, length, quality tier, shape, sound and camera move go along; the new model's saved values fill the rest.
       try{const targetKey=draftKey(user.id,workspace.id,project.id,target.id),next=modelSwitchHandoff(manifest,target,draft,readDraft(targetKey,target),promptOn);if(supportsH3PromptCamera(manifest)&&supportsH3PromptCamera(target)){next.cameraMove=draft.cameraMove;next.cameraPose=draft.cameraPose;}localStorage.setItem(targetKey,JSON.stringify(next));}catch{problems.fail("The model was not changed","This browser could not keep your settings.",()=>changeModel(id));return;}
     }
-    onCapability(id);
+    rememberVideoModel(catalogue,id);onCapability(id);
   }
   const availableWorkflows=candidates.map(m=>({m,r:bestWorkerReadiness(m,workers)}));
   const workflowOptions:TeamChoiceOption[]=availableWorkflows.map(({m,r})=>({...workflowChoice(m),status:!r||r.state==="offline"?"offline":r.state==="ready"?"ready":r.state==="download_required"?"missing":"incompatible",detail:r?.state==="ready"?undefined:!r&&setupRunning()||plainReasons(r?.reasons??[],{settings:settingsPlace})||(setupRunning()??`Connect ComfyUI in ${settingsPlace} before queueing.`)}));

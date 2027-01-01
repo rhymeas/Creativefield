@@ -16,6 +16,8 @@ export const thisSystem = (): VisitorSystem =>
 
 /** One download, as an anonymous total: system and version, nothing about the person. */
 export const countDownload = (system: "windows" | "mac" | "source", tag?: string) => { if (tag) countEvent("download_click", `${system}-${tag.slice(1)}`); };
+/** A download button that led to GitHub's releases page, because no file was verified to link to. */
+export const countReleasesPage = (system: "windows" | "mac") => countEvent("download_click", `${system}-fallback`);
 
 export const RELEASES_URL = `${GITHUB_URL}/releases`;
 export const megabytes = (bytes: number) => Math.round(bytes / 1e6) + " MB";

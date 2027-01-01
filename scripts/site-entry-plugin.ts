@@ -12,6 +12,10 @@ export function siteEntry(): Plugin {
       if (name !== "\0" + id) return;
       return "export default " + JSON.stringify(blogEntries());
     },
+    /* The server's sitemap lists the same articles as the blog (server/site-index.ts). */
+    generateBundle() {
+      this.emitFile({type: "asset", fileName: "journal-pages.json", source: JSON.stringify(blogEntries().map(({slug, date}) => ({slug, date})))});
+    },
     transformIndexHtml(_html, context) {
       // The hash belongs to this build. A hint never fetches an older shell by guessing its URL.
       for (const file of Object.values(context.bundle ?? {})) {

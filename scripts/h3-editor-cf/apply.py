@@ -682,6 +682,9 @@ from hooks_problem import HOOKS as PROBLEM_HOOKS  # noqa: E402
 HOOKS += PROBLEM_HOOKS
 from hooks_switch import HOOKS as SWITCH_HOOKS  # noqa: E402
 HOOKS += SWITCH_HOOKS
+# Project zips keep Picture 2 and nest takes, and can open under a given folder name.
+from hooks_archive import HOOKS as ARCHIVE_HOOKS  # noqa: E402
+HOOKS += ARCHIVE_HOOKS
 
 
 def signs():

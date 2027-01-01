@@ -17,7 +17,7 @@ export function DriveChoice({drives, drive, bytes, choosable, found, own, onDriv
   return <>
     <Toolbar>
       <Meta>{own === place.path
-        ? `Your ComfyUI only uses ${drives.filter(other => other.path !== own).map(other => driveName(other.path)).join(" and ")}, which is too full. CreativeField sets up on its own, puts the new files on ${driveName(place.path)} and leaves your ComfyUI as it is.`
+        ? `Your ComfyUI only uses ${drives.filter(other => other.path !== own).map(other => driveName(other.path)).join(" and ")}, which is too full. CreativeField sets up on its own, puts the new files on ${driveName(place.path)}. It can add its own add-ons to your ComfyUI; your models and settings stay as they are.`
         : `${found ? `${FOUND[found]} New files go on` : "The files go on"} ${driveName(place.path)} (${Math.floor(place.freeGb)} GB free).`}{slow}</Meta>
       {choosable && others.length > 1 && <Button variant="ghost" aria-expanded={changing} onClick={() => setChanging(value => !value)}>{changing ? "Done" : "Change"}</Button>}
     </Toolbar>

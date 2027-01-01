@@ -15,6 +15,8 @@ COPY pipelines ./pipelines
 COPY public ./public
 COPY scripts ./scripts
 COPY fixtures ./fixtures
+# Railway names the commit; the build writes it beside the version (scripts/build-stamp-plugin.ts).
+ARG RAILWAY_GIT_COMMIT_SHA
 RUN npm run build:web
 ENV NODE_ENV=production COMFYFIELD_PUBLIC_TRYOUT=1 SERVE_UI=1 UI_ROOT=dist HOST=0.0.0.0 STORAGE_ROOT=/data
 EXPOSE 8080
