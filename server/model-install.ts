@@ -33,7 +33,7 @@ import {driveChoice, driveUsed, fileDrives, folderGone, folderGoneSentence, fold
 import {clearBroken, fileState} from "./model-files";
 import {capabilityReadiness} from "../src/capabilities/readiness";
 import {termsOf} from "../src/capabilities/model-terms";
-import {buildSlimCopies, slimFiles, slimFor, slimJobs, slimName, SOURCE_MARKER} from "./slim-build";
+import {buildSlimCopies, SLIM_GAVE_UP, slimFiles, slimFor, slimJobs, slimName, SOURCE_MARKER} from "./slim-build";
 import {loadEngineManifest} from "./engine/manifest";
 import {fetchRepoAt, runtimeOf, runtimePython} from "./engine/install";
 import {engineRoot, modelRoot} from "./paths";
@@ -114,6 +114,8 @@ export type InstallJob = {capabilityId: string; workerId: string; title: string;
   gone?: boolean;
   /** Every file is there; smaller copies are being made for this computer (slim-build.ts). */
   preparing?: boolean;
+  /** The job goes on, but something to tell: a smaller copy could not be made (SLIM_GAVE_UP). */
+  notice?: string;
   /** Bytes per second over the last 10 s while downloading; absent while unknown. */
   rate?: number};
 export type InstallPlan = {items: InstallItem[]; bytes: number; manual: string[]};
@@ -818,7 +820,7 @@ async function startInstall(input: Parameters<typeof beginInstall>[0], turn: Tur
       current.preparing = true;
       emitInstallUpdate();
       try {
-        await buildSlimCopies(smaller, {customNodes: folders.customNodes!, python, signal});
+        await buildSlimCopies(smaller, {customNodes: folders.customNodes!, python, signal, gaveUp: () => { current.notice = SLIM_GAVE_UP; }});
       } finally {
         current.preparing = undefined;
         emitInstallUpdate();

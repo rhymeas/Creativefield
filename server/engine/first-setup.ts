@@ -336,6 +336,8 @@ export async function continueFirstSetup(input: {pool: Pool; catalogue: Capabili
     const film = includesFilmStudio(tier, packs, loadModelCatalog()), more = Number(film);
     const taken = new Set<string>();
     let tool: string | undefined, stopped = false;
+    /* A finished tool's job may have something to tell (slim-build.ts): said in the steps that follow. */
+    let note: string | undefined;
     for (const [index, slot] of slots.entries()) {
       /* Read again before each tool: the previous job may have added files or node packs this one shares. */
       const inventory = await parts.probe(pool, catalogue, worker);
@@ -352,7 +354,7 @@ export async function continueFirstSetup(input: {pool: Pool; catalogue: Capabili
       const {bundle, plan: needs} = plan(id)!;
       if (!needs.items.length) continue;
       stage = "downloading";
-      setStep({step: "downloading", ...(tool ? {tool} : {}), workflow: id, left: slots.length - index - 1 + more});
+      setStep({step: "downloading", ...(tool ? {tool} : {}), workflow: id, left: slots.length - index - 1 + more, ...(note ? {label: note} : {})});
       log(`== first setup: ${id}, ${(needs.bytes / 1e9).toFixed(1)} GB`);
       /* A tool's own Install may be running: this one waits its turn, then fetches what is still missing. */
       const job = await inTurn({capabilityId: id, workerId: worker.id, title: bundle.manifest.title, items: needs.items}, async turn => {
@@ -364,12 +366,13 @@ export async function continueFirstSetup(input: {pool: Pool; catalogue: Capabili
       if (mine !== run) return;
       if (!job) continue;
       if (!await jobEnded(job, parts, () => mine !== run)) return;
+      if (job.notice) { note = job.notice; log(`== first setup: ${id}: ${note}`); }
       if (job.state === "failed" || job.state === "restart") throw new Error(job.error ?? "A download did not finish. Try again.");
       if (job.state === "stopped") { log("== first setup: the download was stopped; the rest waits"); stopped = true; break; }
     }
     if (film && !stopped) {
       await addFilmStudio({pool, workerId: worker.id, origin, parts, replaced: () => mine !== run, log,
-        starting: () => { stage = "downloading"; setStep({step: "downloading", ...(tool ? {tool} : {}), workflow: FILM_STUDIO, left: 0, label: "Adding the Film Studio."}); }});
+        starting: () => { stage = "downloading"; setStep({step: "downloading", ...(tool ? {tool} : {}), workflow: FILM_STUDIO, left: 0, label: ["Adding the Film Studio.", note].filter(Boolean).join(" ")}); }});
       if (mine !== run) return;
     }
     parts.forget();
