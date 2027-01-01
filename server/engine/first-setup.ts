@@ -13,6 +13,8 @@
 //   downloading  that tool's install job ended (done)    downloading {next workflow, left - 1} | done {tool?}
 //   downloading  the install job was stopped             done {tool?} (the person stopped it; the rest waits)
 //   downloading  the install job failed                  failed (its plain reason; Try again resumes the files)
+//   downloading  the last tool is there, a pack brings the  downloading {Film Studio, left 0} -> done (also when it
+//                Film Studio and it is missing              fails: setup-film-studio.ts)
 //   any step     an error                                failed
 //   (app closed) app start with a queue on disk          starting (resumeFirstSetup; at most 3 starts, then given up)
 //
@@ -27,13 +29,15 @@ import type {Pool} from "pg";
 import type {CapabilityBundle} from "../../src/capabilities/types";
 import {launchInstall, rememberInstall, savedInstall, type ComfyInstall} from "../comfy-install";
 import {newId} from "../crypto";
-import {beginInstall, installJob, installPlan, LOOPBACK_HOSTS, toolNodes} from "../model-install";
+import {beginInstall, installJob, installPlan, LOOPBACK_HOSTS, noteFailedInstall, toolNodes} from "../model-install";
 import {probeWorker} from "../workers";
 import {pickTier, scanHardware} from "./hardware";
 import type {EngineState, EngineStep} from "./install";
 import {loadModelCatalog} from "./manifest";
 import {forgetQueue, readQueue, writeQueue} from "./setup-queue";
-import {leadCandidates, packQueue, pickSlot, PICTURES_PACK, planQueue} from "./starter-packs";
+import {includesFilmStudio, leadCandidates, packQueue, pickSlot, PICTURES_PACK, planQueue} from "./starter-packs";
+import {addFilmStudio, findEditor, jobEnded} from "./setup-film-studio";
+import {FILM_STUDIO} from "../film-studio-install";
 import {noteSetupFiles} from "../install-coming";
 import {inTurn, REMOVED_WORKER} from "../install-queue";
 
@@ -209,9 +213,9 @@ export function buildSetupTimeline(engine: EngineState, setup?: SetupStep): Setu
       phaseIndex: 6,
       totalPhases,
       headline: "Downloading starter tools",
-      sublabel: setup.left > 0
+      sublabel: setup.label ?? (setup.left > 0
         ? `${setup.left} more to go after this one.`
-        : "Finishing your starter pack.",
+        : "Finishing your starter pack."),
       ...(setup.tool ? {tool: setup.tool} : {}),
       steps: makeSteps(5, 5),
     };
@@ -245,7 +249,7 @@ export function buildSetupTimeline(engine: EngineState, setup?: SetupStep): Setu
 
 export type SetupStep =
   | {step: "starting" | "connecting"; /** Still loading after some minutes. */ slow?: boolean}
-  | {step: "downloading"; tool?: string; workflow: string; left: number}
+  | {step: "downloading"; tool?: string; workflow: string; left: number; /** Said instead of how many are left. */ label?: string}
   | {step: "done"; tool?: string}
   | {step: "failed"; reason: string; failedStep?: "starting" | "connecting" | "downloading"};
 let current: SetupStep | undefined;
@@ -262,7 +266,7 @@ const LIVE = {
     try { return (await fetch(`${origin}/system_stats`, {signal: AbortSignal.timeout(2000)})).ok; } catch { return false; }
   },
   launch: launchInstall, remember: rememberInstall, probe: probeWorker, begin: beginInstall, job: installJob,
-  save: writeQueue, forget: forgetQueue,
+  save: writeQueue, forget: forgetQueue, editor: findEditor, failed: noteFailedInstall,
   /** The ComfyUI was removed in the app since the chain read it. */
   removed: async (pool: Pool, workerId: string) => !(await pool.query("SELECT id FROM workers WHERE id=$1", [workerId])).rows.length,
   tier: async () => pickTier(await scanHardware(), loadModelCatalog()) as string,
@@ -272,10 +276,6 @@ export type SetupParts = typeof LIVE & {/** Signs of life of the program that wa
 
 /** How often a start that was given up is looked at again: an engine that answers late goes on by itself. */
 const LATE_LOOK_MS = 10_000;
-/** How often the chain looks whether the running install job ended. The job has its own stall rules
-    (model-install.ts: silent downloads resume, at most 50 times; a restart waits at most 3 minutes). */
-const JOB_POLL_MS = 3000;
-
 /** The picture tool of the "pictures" starter pack for this computer's tier, e.g. FLUX.2 Klein on a 16 GB card. */
 export function starterPicture(tier: string, catalog = loadModelCatalog()): string | undefined {
   return starterPictures(tier, catalog)[0];
@@ -332,8 +332,10 @@ export async function continueFirstSetup(input: {pool: Pool; catalogue: Capabili
       .map(row => String(row.origin)).filter(other => other !== origin && LOOPBACK_HOSTS.has(new URL(other).hostname)) : [];
     noteInstall("connect"); at = "download";
     const tier = await parts.tier(), slots = packQueue(tier, packs, loadModelCatalog());
+    /* The Film Studio counts as one more to come. */
+    const film = includesFilmStudio(tier, packs, loadModelCatalog()), more = Number(film);
     const taken = new Set<string>();
-    let tool: string | undefined;
+    let tool: string | undefined, stopped = false;
     for (const [index, slot] of slots.entries()) {
       /* Read again before each tool: the previous job may have added files or node packs this one shares. */
       const inventory = await parts.probe(pool, catalogue, worker);
@@ -350,23 +352,25 @@ export async function continueFirstSetup(input: {pool: Pool; catalogue: Capabili
       const {bundle, plan: needs} = plan(id)!;
       if (!needs.items.length) continue;
       stage = "downloading";
-      setStep({step: "downloading", ...(tool ? {tool} : {}), workflow: id, left: slots.length - index - 1});
+      setStep({step: "downloading", ...(tool ? {tool} : {}), workflow: id, left: slots.length - index - 1 + more});
       log(`== first setup: ${id}, ${(needs.bytes / 1e9).toFixed(1)} GB`);
       /* A tool's own Install may be running: this one waits its turn, then fetches what is still missing. */
       const job = await inTurn({capabilityId: id, workerId: worker.id, title: bundle.manifest.title, items: needs.items}, async turn => {
         if (await parts.removed?.(pool, worker.id)) throw new Error(REMOVED_WORKER);
         const fresh = installPlan(bundle, await parts.probe(pool, catalogue, worker));
         if (mine !== run || !fresh.items.length) return undefined;
-        return parts.begin({capabilityId: id, workerId: worker.id, title: bundle.manifest.title, origin, items: fresh.items, siblings, drive: input.drive, after: slots.length - index - 1, nodes: toolNodes(bundle), turn});
+        return parts.begin({capabilityId: id, workerId: worker.id, title: bundle.manifest.title, origin, items: fresh.items, siblings, drive: input.drive, after: slots.length - index - 1 + more, nodes: toolNodes(bundle), turn});
       });
       if (mine !== run) return;
       if (!job) continue;
-      while (parts.job() === job && (job.state === "installing" || job.state === "restarting")) {
-        await parts.pause(JOB_POLL_MS);
-        if (mine !== run) return;
-      }
+      if (!await jobEnded(job, parts, () => mine !== run)) return;
       if (job.state === "failed" || job.state === "restart") throw new Error(job.error ?? "A download did not finish. Try again.");
-      if (job.state === "stopped") { log("== first setup: the download was stopped; the rest waits"); break; }
+      if (job.state === "stopped") { log("== first setup: the download was stopped; the rest waits"); stopped = true; break; }
+    }
+    if (film && !stopped) {
+      await addFilmStudio({pool, workerId: worker.id, origin, parts, replaced: () => mine !== run, log,
+        starting: () => { stage = "downloading"; setStep({step: "downloading", ...(tool ? {tool} : {}), workflow: FILM_STUDIO, left: 0, label: "Adding the Film Studio."}); }});
+      if (mine !== run) return;
     }
     parts.forget();
     noteInstall("download");
@@ -405,7 +409,7 @@ export async function resumeFirstSetup(input: {pool: Pool; catalogue: Capability
   }
   /* The tool that was in flight continues first (install-resume.ts). Stopped by the person: the rest stops too. */
   const inFlight = parts.job();
-  while (["installing", "restarting"].includes(parts.job()?.state ?? "")) await parts.pause(JOB_POLL_MS);
+  while (["installing", "restarting"].includes(parts.job()?.state ?? "")) await parts.pause(3000);
   if (inFlight?.state === "stopped") { parts.forget(); return false; }
   await continueFirstSetup({pool, catalogue, log, onUpdate, workspaceId: worker.workspace_id, origin: worker.origin, worker, install: savedInstall(worker.origin)?.install, packs: queue.packs, drive: queue.drive, starts: queue.starts + 1}, parts);
   return true;

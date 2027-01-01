@@ -15,8 +15,8 @@
 //                         <name>.before-creativefield.disabled
 //   link or junction   -> kept: a developer linked it on purpose
 // Who calls it: the engine install (install.ts), every app start for the app's own engine (engine/routes.ts), and
-// Film Studio's Install or Update (server/film-studio-install.ts through model-install.ts). Another ComfyUI is only
-// changed by that press.
+// Film Studio's Install or Update (server/film-studio-install.ts through model-install.ts). Another ComfyUI is
+// changed by that press, or by a setup pack that includes the Film Studio (engine/setup-film-studio.ts).
 import {execFile} from "node:child_process";
 import {createHash} from "node:crypto";
 import {existsSync, readdirSync, readFileSync, statSync} from "node:fs";
@@ -94,6 +94,11 @@ function copiesOf(repo: Repo, customNodes: string, editor: boolean) {
 }
 
 const foreignOf = (copies: string[], customNodes: string) => copies.filter(name => !readStamp(path.join(customNodes, name)));
+/** Whether an editor the app did not place sits here. A link counts too: one under another name would be renamed. */
+export function filmStudioByHand(customNodes: string, parts = filmStudioParts()) {
+  if (!parts || !existsSync(customNodes)) return false;
+  return foreignOf(copiesOf(parts.editor, customNodes, true), customNodes).length > 0;
+}
 /** A node pack a person brought works as it is: placeRepo leaves it, also on an Install. */
 const ownPackCopy = (foreign: string[], customNodes: string) => foreign.some(name => existsSync(path.join(customNodes, name, "__init__.py")));
 

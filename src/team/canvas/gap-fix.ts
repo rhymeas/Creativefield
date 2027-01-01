@@ -9,6 +9,8 @@ import {setupRunning} from "../setup-running";
 /** `setup`: CreativeField is being set up, so nothing else is asked of the person. `ask`: ComfyUI is off and this person may not start or check it (only an admin may). */
 export type GapFix={kind:"start"|"check"|"ask";worker:Worker}|{kind:"install"|"connect"|"setup"};
 
+export const ASK_ADMIN="ComfyUI is not running. Ask an admin to start it.";
+
 export function gapFix(tool:CapabilityManifestV2,workers:readonly Worker[],admin=true):GapFix|null{
   const enabled=workers.filter(worker=>worker.enabled);
   if(enabled.some(worker=>workerReadiness(tool,worker).state==="ready"))return null;

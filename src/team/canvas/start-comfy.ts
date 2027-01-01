@@ -4,14 +4,14 @@ import {workspacePath,type Call,type Worker} from "../api";
 
 /** Said on `window` when a ComfyUI answers again, so the app reads its workers and models at once. */
 export const WORKERS_CHANGED="cf-workers-changed";
-const changed=()=>{globalThis.dispatchEvent?.(new Event(WORKERS_CHANGED));};
+export const workersChanged=()=>{globalThis.dispatchEvent?.(new Event(WORKERS_CHANGED));};
 
 export async function startComfy(call:Call,workspaceId:string,workerId:string,wait=()=>new Promise<void>(resolve=>setTimeout(resolve,4000)),tries=45){
   await call(workspacePath(workspaceId,`workers/${workerId}/start`),"POST");
   for(let count=0;count<tries;count++){
     await wait();
     const found=await call<{inventory:{online?:boolean}}>(workspacePath(workspaceId,`workers/${workerId}/probe`),"POST").catch(()=>null);
-    if(found?.inventory.online){changed();return;}
+    if(found?.inventory.online){workersChanged();return;}
   }
   throw new Error("ComfyUI did not come up. Check it on that computer, then try again.");
 }
@@ -32,5 +32,5 @@ export function useStartComfy(call:Call,workspaceId:string,given:Worker[]){
   };
   return {starting,failed,workers,
     start:(workerId:string)=>run(workerId,()=>startComfy(call,workspaceId,workerId)),
-    check:(workerId:string)=>run(workerId,async()=>{await call(workspacePath(workspaceId,`workers/${workerId}/probe`),"POST");changed();})};
+    check:(workerId:string)=>run(workerId,async()=>{await call(workspacePath(workspaceId,`workers/${workerId}/probe`),"POST");workersChanged();})};
 }

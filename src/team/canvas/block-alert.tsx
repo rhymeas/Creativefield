@@ -7,7 +7,7 @@ import type {Run,Worker} from "../api";
 import {plainProblem} from "../problems";
 import {failedTitle,useRetry,type RetryConsent} from "../run-failures";
 import {blockModel,blockTask,type BlockProblem} from "./blocks";
-import {gapFix} from "./gap-fix";
+import {ASK_ADMIN,gapFix} from "./gap-fix";
 import {setupRunning,showSetup} from "../setup-running";
 import {resultKind} from "./starting";
 import type {BlockItem,MediaItem} from "./board";
@@ -70,7 +70,7 @@ export function blockAlert({block,inputs,model,catalogue,workers,runs,sendError,
   if(block.notSent&&!sendError)return {fix,state:"needs",card:<ProblemCard tone="needs" text={`${block.notSent} of the last press ${block.notSent===1?"was":"were"} not sent. Generate starts a full new set.`} onDismiss={()=>onRemove([])} dismissLabel="Remove"/>};
   if(working)return {state:"needs",card:<ProblemCard tone="working" text={working}/>};
   if(gap&&problem)return {fix,state:"needs",card:<ProblemCard tone={gap.kind==="setup"?"working":"needs"} text={note||(gap.kind==="start"?"ComfyUI is not running. Start it, then generate.":gap.kind==="check"?"ComfyUI is not answering. Start it on that computer, then check again."
-    :gap.kind==="ask"?"ComfyUI is not running. Ask an admin to start it."
+    :gap.kind==="ask"?ASK_ADMIN
     :gap.kind==="connect"?"No ComfyUI is connected yet.":gap.kind==="setup"?setupRunning()??problem.text:problem.text)} action={waiting}/>};
   return null;
 }

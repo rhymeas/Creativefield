@@ -55,6 +55,11 @@ export function packQueue(tier: string, packIds: string[], catalog: ModelCatalog
   return slots;
 }
 
+/** Whether a chosen pack, offered on this tier, also brings the Film Studio editor. */
+export function includesFilmStudio(tier: string, packIds: string[], catalog: ModelCatalog): boolean {
+  return expandPacks(packIds, catalog).some(id => { const pack = catalog.packs.find(found => found.id === id)!; return !!pack.filmStudio && !!(pack.workflows as Record<string, unknown>)[tier]; });
+}
+
 /** The tool a slot gets: none when an earlier slot already took one of its candidates, otherwise the first usable. */
 export function pickSlot(slot: QueueSlot, taken: Set<string>, usable: (id: string) => boolean): string | undefined {
   if (slot.candidates.some(id => taken.has(id))) return undefined;

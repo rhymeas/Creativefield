@@ -111,6 +111,17 @@ export async function filmStudioStatus(pool: Pool, workspaceId: string, canInsta
   return {state: "offline", worker: view(rows[0]), canInstall, ...(reason ? {reason} : {})};
 }
 
+export const filmStudioAsked = (workerId: string) => ({capabilityId: FILM_STUDIO, workerId, title: "Film Studio"});
+export const filmStudioItems = (): InstallItem[] => [{kind: "node", name: "Film Studio", bytes: 0, done: 0, state: "queued", film: true}];
+
+/** The install job for one ComfyUI: Install here, and the setup's Film Studio step (engine/setup-film-studio.ts). */
+export async function beginFilmStudio(pool: Pool, workerId: string, origin: string, turn: Turn, begin: typeof beginInstall = beginInstall) {
+  const job = await begin({...filmStudioAsked(workerId), origin: clean(origin), items: filmStudioItems(), turn});
+  /* The editor that answered before, if any, goes away with the restart. */
+  forgetH3Worker(); clearH3ProxyAuthCache(pool);
+  return job;
+}
+
 export async function startFilmStudioInstall(pool: Pool, workspaceId: string, probes: FilmStudioProbes = LIVE_PROBES) {
   const rows = await localWorkers(pool, workspaceId), origin = await probes.find(pool, workspaceId, true);
   /* An update goes to the ComfyUI whose editor answers, not to another one that happens to have the video models. */
@@ -118,15 +129,9 @@ export async function startFilmStudioInstall(pool: Pool, workspaceId: string, pr
   const target = has ?? await installTarget(rows, probes.answers);
   if (!target) throw new HttpError(409, rows.length ? "ComfyUI is not running. Start it, then press Install again." : "Set up CreativeField first, then press Install again.");
   if (!filmStudioParts()) throw new HttpError(409, "This app version does not say what the Film Studio needs. Reinstall CreativeField.");
-  const asked = {capabilityId: FILM_STUDIO, workerId: target.id, title: "Film Studio"};
-  const items = (): InstallItem[] => [{kind: "node", name: "Film Studio", bytes: 0, done: 0, state: "queued", film: true}];
-  const start = async (origin: string, turn: Turn) => {
-    const job = await probes.begin({...asked, origin: clean(origin), items: items(), turn});
-    /* The editor that answered before, if any, goes away with the restart. */
-    forgetH3Worker(); clearH3ProxyAuthCache(pool);
-    return job;
-  };
-  return installOrWait({...asked, items: items()}, turn => start(target.origin, turn), async turn => {
+  const asked = filmStudioAsked(target.id);
+  const start = (origin: string, turn: Turn) => beginFilmStudio(pool, target.id, origin, turn, probes.begin);
+  return installOrWait({...asked, items: filmStudioItems()}, turn => start(target.origin, turn), async turn => {
     /* The ComfyUI is looked up again: it may have been removed or closed while this one waited. */
     const row = (await localWorkers(pool, workspaceId)).find(found => found.id === target.id && onThisComputer(found.origin));
     if (!row) throw new Error(REMOVED_WORKER);

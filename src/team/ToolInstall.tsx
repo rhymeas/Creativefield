@@ -5,6 +5,7 @@ import {Button, Dialog, Meta, Notice} from "../ds";
 import type {CapabilityManifestV2, Readiness} from "../capabilities/types";
 import type {ModelTerms} from "../capabilities/model-terms";
 import {workspacePath, type Call, type Worker, type Workspace} from "./api";
+import {workersChanged} from "./canvas/start-comfy";
 import {driveName, roomFor, sizeText, staysLine, type Drive} from "./computer-line";
 import {DriveChoice} from "./DriveChoice";
 import {InstallNotice, type InstallJob} from "./InstallNotice";
@@ -50,7 +51,7 @@ export function ToolInstallDialog({tool, what, worker, call, workspaceId, onClos
 export function useToolInstall({call, workspace, workers, canInstall}: {call: Call; workspace: Workspace; workers: readonly Worker[]; canInstall: boolean}) {
   const [asked, setAsked] = useState<CapabilityManifestV2>(), [started, setStarted] = useState<CapabilityManifestV2>();
   const worker = canInstall && workspace.role === "admin" ? installTarget(workers) : undefined;
-  const {job, setJob} = useInstallJob(call, workspace.id, !!worker, () => undefined);
+  const {job, setJob} = useInstallJob(call, workspace.id, !!worker, workersChanged);
   const mine = started && jobFor(job, started.id, worker?.id);
   const [failure, setFailure] = useState("");
   const retry = () => mine && press(async () => setJob(await call<InstallJob>(workspacePath(workspace.id, "install"), "POST", {capabilityId: mine.capabilityId, workerId: mine.gone && worker?.id || mine.workerId}))).then(setFailure);

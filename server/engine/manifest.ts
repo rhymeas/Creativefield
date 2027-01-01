@@ -99,6 +99,8 @@ export const modelCatalogSchema = z.object({
     recommended: z.boolean().optional(),
     /** Packs downloaded before this one when it is chosen (Video brings Pictures: a clip starts from a picture). */
     with: z.array(z.string()).optional(),
+    /** The setup also installs the Film Studio editor (setup-film-studio.ts). */
+    filmStudio: z.boolean().optional(),
   }).strict()).min(1),
 }).strict().superRefine((value, context) => {
   value.packs.forEach((pack, index) => pack.with?.forEach((id, at) => { if (!value.packs.some(other => other.id === id && other.id !== pack.id)) context.addIssue({code: "custom", path: ["packs", index, "with", at], message: `No other pack is called ${id}.`}); }));

@@ -4,6 +4,7 @@
  *  declares the function in `provides`, the way Canvas finds its material drop (src/team/canvas/material-drop.ts).
  *  A new image model is a pack in native-workflows/ plus its task entry or `provides` value; no screen changes. */
 import {taskPacks} from "../../capabilities/tasks";
+import {blockModel} from "../../team/canvas/blocks";
 import type {CapabilityManifestV2} from "../../capabilities/types";
 import {editsThroughCrop} from "../crop-edit";
 import {layerBlocks} from "../layer-blocks";
@@ -22,7 +23,7 @@ export const providing = (catalogue:readonly Pack[],what:Provided):string[] => {
 };
 
 /** Every route FotoField runs on: `routeFor` turns a pack id into a ready route on this computer, or undefined. */
-export function fotoFieldRoutes<R>(catalogue:readonly Pack[],routeFor:(id:string)=>R|undefined){
+export function fotoFieldRoutes<R,P extends Pack=Pack>(catalogue:readonly P[],routeFor:(id:string)=>R|undefined){
   const all=(ids:readonly string[])=>ids.map(id=>routeFor(id)).filter((route):route is R=>!!route);
   const first=(ids:readonly string[]):R|undefined=>all(ids)[0];
   const editOptions=all(taskPacks("image.modify",catalogue));
@@ -32,6 +33,8 @@ export function fotoFieldRoutes<R>(catalogue:readonly Pack[],routeFor:(id:string
     inpaint:first(providing(catalogue,"inpaint")),
     edit:editOptions[0] as R|undefined,
     editOptions,
+    /** What Install brings when no editor is ready: the one a Canvas Modify block with a picture installs. */
+    modifyTool:blockModel("image.edit",catalogue as unknown as readonly CapabilityManifestV2[],[{id:"p",kind:"image",assetId:"",x:0,y:0,w:1,h:1}],undefined,"modify") as unknown as P|undefined,
     segment:blocks.objects,
     precision:blocks.plate,
     maskedEdit:first(providing(catalogue,"masked-edit")),

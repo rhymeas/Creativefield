@@ -33,9 +33,10 @@
     {
       "id": "everything",
       "title": "Everything",
-      "summary": "All the main tools, and the models the Film Studio films with.",
+      "summary": "All the main tools, the Film Studio's models, and its editor in ComfyUI.",
       "starter": true,
       "with": ["video"],
+      "filmStudio": true,
       "workflows": {
         "S": ["previs-to-video-hyperflow", "minimax-h3-image-edit"]
       }
