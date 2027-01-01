@@ -136,6 +136,23 @@ class SlimBuild(unittest.TestCase):
             sys.argv = argv
             os.remove(paths)
 
+    def test_newer_truncated_copy_is_rebuilt_without_removing_user_weights(self):
+        int8_file(self.src)
+        dest = self.src.replace(".safetensors", "_cf_w4a8.safetensors")
+        with open(dest, "wb") as fh:
+            fh.write(b"interrupted")
+        self.assertEqual(slim_build.slim_copy(self.src, "_cf_w4a8.safetensors", "h3_w4a8"), dest)
+        self.assertTrue(slim_build.complete(dest))
+        self.assertTrue(os.path.isfile(self.src))
+
+    def test_incomplete_copy_without_source_requests_install(self):
+        dest = self.src.replace(".safetensors", "_cf_w4a8.safetensors")
+        for header in (b"[]", b'{"a":{"data_offsets":[]}}', b'{"a":{"data_offsets":[0,128]}}'):
+            with open(dest, "wb") as fh:
+                fh.write(len(header).to_bytes(8, "little") + header)
+            with self.assertRaisesRegex(FileNotFoundError, "Install"):
+                slim_build.slim_copy(self.src, "_cf_w4a8.safetensors", "h3_w4a8")
+
     def test_a_crash_is_tried_once_more(self):
         self.use_child(CRASH_ONCE)
         freed = []

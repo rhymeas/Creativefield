@@ -16,6 +16,7 @@ import {spawn} from "node:child_process";
 import {existsSync, readFileSync, statSync} from "node:fs";
 import {rm, stat, statfs} from "node:fs/promises";
 import path from "node:path";
+import {fileState} from "./model-files";
 
 export type SlimFile = {suffix: string; plan: string; node: string;
   /** The ready-made copy: Install downloads it instead of the int8 file. */ finished?: {url: string; bytes: number; sha256: string};
@@ -33,6 +34,9 @@ export function slimFiles(file = path.resolve("scripts", "ideogram-slim", "slim-
 
 /** The smaller copy's own name. */
 export const slimName = (name: string, entry: SlimFile) => path.basename(name, path.extname(name)) + entry.suffix;
+/** Prebuilt copies have an exact download size. Locally built ones have an estimate
+ *  that lets fileState reject stubs and check the length declared by their header. */
+export const slimBytes = (entry: SlimFile) => entry.finished?.bytes ?? entry.copyBytes;
 /** What a tool with these nodes uses in place of this int8 file, if anything. */
 export function slimFor(name: string, nodes: readonly string[], files = slimFiles()): SlimFile | undefined {
   const entry = files[name];
@@ -46,7 +50,8 @@ export function slimJobs(sources: string[], nodes: readonly string[], files = sl
     const entry = files[path.basename(source)];
     if (!entry || !nodes.includes(entry.node) || !existsSync(source)) return [];
     const copy = path.join(path.dirname(source), path.basename(source, path.extname(source)) + entry.suffix);
-    return existsSync(copy) && statSync(copy).mtimeMs >= statSync(source).mtimeMs ? [] : [{source, copy, plan: entry.plan}];
+    const present = entry.copyBytes ? fileState(copy, entry.copyBytes) === "usable" : existsSync(copy);
+    return present && statSync(copy).mtimeMs >= statSync(source).mtimeMs ? [] : [{source, copy, plan: entry.plan}];
   });
 }
 

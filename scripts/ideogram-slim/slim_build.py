@@ -44,12 +44,12 @@ def complete(path: str) -> bool:
     try:
         with open(path, "rb") as fh:
             size = struct.unpack("<Q", fh.read(8))[0]
-            if size > os.path.getsize(path):
+            if not 2 <= size <= min(100_000_000, os.path.getsize(path) - 8):
                 return False
             header = json.loads(fh.read(size))
         ends = [entry["data_offsets"][1] for name, entry in header.items() if name != "__metadata__"]
-        return bool(ends) and 8 + size + max(ends) == os.path.getsize(path)
-    except (OSError, ValueError, KeyError, struct.error):
+        return bool(ends) and all(type(end) is int and end >= 0 for end in ends) and 8 + size + max(ends) == os.path.getsize(path)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, struct.error):
         return False
 
 
@@ -139,9 +139,14 @@ def slim_copy(src: str, suffix: str, plan: str, free_memory=None) -> str:
     """The smaller copy beside an int8 file, built once (and again when the int8 file is newer); the int8 file itself
     when no copy can be made here."""
     dest = os.path.join(os.path.dirname(src), os.path.splitext(os.path.basename(src))[0] + suffix)
+    # ComfyUI lists even interrupted downloads. Never hand a cut-off copy
+    # to the native loader, including when it is newer than the source.
+    usable = fresh(src, dest) and complete(dest)
+    if not usable and not os.path.isfile(src):
+        raise FileNotFoundError("The model copy is incomplete. Open Models and press Install again.")
     if lent(src):  # read only: a copy that is there is used, none is made and nothing is deleted
-        return dest if fresh(src, dest) else src
-    if fresh(src, dest):
+        return dest if usable else src
+    if usable:
         drop_source(src, dest)
         return dest
     if dest in _GAVE_UP:
@@ -168,6 +173,8 @@ def main() -> int:
     from quant import convert_picture_network  # beside this file; needs torch and comfy_kitchen, not ComfyUI
 
     convert_picture_network(source, copy, plan, part)
+    if not complete(copy):
+        raise ValueError("The smaller model copy is incomplete. The original has been kept.")
     drop_source(source, copy)
     return 0
 

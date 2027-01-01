@@ -2,6 +2,7 @@
 // way to install it (`byHand`, set by server/by-hand.ts markByHand). navigation.ts leaves them out (rule 26).
 // Developer Mode keeps the tools that only lack files: there the person adds them by hand (Models says where).
 import type {CapabilityManifestV2} from "../capabilities/types";
+import {readerContracts} from "../capabilities/model-resources";
 import type {Worker} from "./api";
 import {workerReadiness} from "./state";
 import {hadIt} from "./tool-gap";
@@ -14,8 +15,18 @@ export function unrunnableTools(catalogue: readonly CapabilityManifestV2[], work
     const readiness = workerReadiness(manifest, worker);
     /* A ComfyUI that is switched off and had everything when it last answered can still run it. */
     const folders = worker.inventory?.checkedModelFolders;
-    return !(readiness.state === "offline" && hadIt(manifest, worker)) && readiness.missing.some(need => need.byHand && (need.kind === "node"
-      /* A folder ComfyUI did not list may well hold the file. */
-      || !developerMode && !(need.location && folders && !folders.includes(need.location))));
+    if (readiness.state === "offline" && hadIt(manifest, worker)) return false;
+    return readiness.missing.some(need => {
+      if (!need.byHand) return false;
+      if (need.kind === "node") return true;
+      if (developerMode) return false;
+      if (!need.location || !folders || folders.includes(need.location)) return true;
+      // A folder that failed to answer may contain the file. But on a clean
+      // ComfyUI the reader itself is absent. Adding its node registers the
+      // folder without supplying its private weights. Offer the standard tool.
+      return worker.inventory?.objectInfoChecked === true && readerContracts.some(reader =>
+        reader.weights.some(file => file.location === need.location && file.name === need.name)
+        && readiness.missing.some(item => item.kind === "node" && item.name === reader.node));
+    });
   })).map(manifest => manifest.id));
 }

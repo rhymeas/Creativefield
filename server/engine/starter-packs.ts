@@ -10,7 +10,7 @@ import {fileState} from "../model-files";
 import {termsOf, type ModelTerms} from "../../src/capabilities/model-terms";
 import H3_TEXT_ENCODERS from "../../native-workflows/h3-text-encoders.json";
 import {FOLDER_FALLBACK, installPlan, keptBytes, toolNodes} from "../model-install";
-import {slimFiles, slimName} from "../slim-build";
+import {slimBytes, slimFiles, slimName} from "../slim-build";
 import {defaultModelRoot, engineRoot, extraModelRoot, modelRoot, modelRootForced, storedModelRoot, storeExtraModelRoot, storeModelRoot} from "../paths";
 import {byRoom, driveOf, fitsOn, type Drive, type Gpu} from "./hardware";
 import type {ModelCatalog} from "./manifest";
@@ -105,7 +105,7 @@ export function offerPlan(input: {tier: string; packs: string[]; catalog: ModelC
   /* The names a file may have here: its own, its smaller copy, another H3 text encoder. */
   const files = (bundle: CapabilityBundle) => modelNeeds(bundle).flatMap(need => {
     const small = slim[need.name], names = H3_TEXT_ENCODERS.order.includes(need.name) ? H3_TEXT_ENCODERS.order : [need.name];
-    return [...names.map(name => ({need: {...need, name}, bytes: sizes[name]?.bytes})), ...(small ? [{need: {...need, name: slimName(need.name, small)}, bytes: small.finished?.bytes}] : [])];
+    return [...names.map(name => ({need: {...need, name}, bytes: sizes[name]?.bytes})), ...(small ? [{need: {...need, name: slimName(need.name, small)}, bytes: slimBytes(small)}] : [])];
   }).filter(file => has(root, file.need, file.bytes)).map(file => `${file.need.location}/${file.need.name}`);
   return planQueue(tier, packs, catalog, id => {
     const bundle = bundleOf(id, bundles), found = bundle && plan(bundle, {online: true, nodes: toolNodes(bundle), models: files(bundle), credentials: []});
