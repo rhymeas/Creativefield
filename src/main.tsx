@@ -54,7 +54,7 @@ function Root() {
   if(phoneView)return <Suspense fallback={<EntryLoading/>}><PhoneViewer/></Suspense>;
   if(view==="showcase")return <Suspense fallback={null}><Showcase /></Suspense>;
   if(view==="home")return <Suspense fallback={<EntryLoading/>}><Landing/></Suspense>;
-  if(view==="node-design")return <div style={{height:"100vh",padding:"calc(var(--space-4) / var(--ui-scale))",boxSizing:"border-box",display:"flex",flexDirection:"column"}}><Suspense fallback={<p>Opening node editor design…</p>}><NodeGraphDesign/></Suspense></div>;
+  if(view==="node-design")return <div className="ds-node-design"><Suspense fallback={<p>Opening node editor design…</p>}><NodeGraphDesign/></Suspense></div>;
   return <Suspense fallback={<EntryLoading/>}><TeamApp/></Suspense>;
 }
 

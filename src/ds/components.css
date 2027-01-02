@@ -1,4 +1,5 @@
 @import "./buttons.css";
+@import "./dialog-shell.css";
 /*
  * Component styles. Every value comes from tokens.css.
  * Class prefix: ds-. One block per component, in the same order as components.tsx.
@@ -1189,6 +1190,7 @@ button.ds-thumb__art:disabled { opacity: 0.45; cursor: not-allowed; }
 .ds-wire--active { stroke-dasharray: 6 8; animation: ds-flow 0.8s linear infinite; }
 @keyframes ds-flow { to { stroke-dashoffset: -14; } }
 
+.ds-node-design { height: 100vh; padding: calc(var(--space-4) / var(--ui-scale)); box-sizing: border-box; display: flex; flex-direction: column; }
 .ds-node {
   position: absolute; width: var(--node-w);
   border-radius: var(--radius-xl); background: var(--node-bg);
@@ -1290,15 +1292,6 @@ button.ds-thumb__art:disabled { opacity: 0.45; cursor: not-allowed; }
   background: var(--surface-overlay); backdrop-filter: blur(6px);
   animation: ds-fade var(--dur-med) var(--ease);
 }
-.ds-dialog {
-  /* Heading and content align one spacing step outside the footer actions. */
-  --dialog-outdent: var(--space-1);
-  width: min(860px, 100%); max-height: min(780px, calc(100dvh - 2 * var(--pad-page)));
-  display: flex; flex-direction: column;
-  border-radius: var(--radius-2xl); background: var(--surface-panel);
-  box-shadow: var(--shadow-pop); outline: 0;
-  animation: ds-pop var(--dur-med) var(--ease-spring);
-}
 .ds-dialog.ds-dialog--compact { width: min(400px, 100%); }
 .ds-dialog--choice { width: min(440px, 100%); }
 .ds-dialog--wide { width: min(1120px, 100%); max-height: min(860px, calc(100dvh - 2 * var(--pad-page))); }
@@ -1320,6 +1313,7 @@ button.ds-thumb__art:disabled { opacity: 0.45; cursor: not-allowed; }
 .ds-option[data-selected="true"] { border-color: var(--glow-border); box-shadow: var(--accent-glow); }
 .ds-option__main { width: 100%; display: flex; flex-direction: column; gap: var(--space-1); padding: var(--pad-card); text-align: left; border-radius: inherit; }
 .ds-option__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.ds-dialog .ds-option__title { min-width: 0; overflow-wrap: anywhere; }
 .ds-option__title { font-size: var(--text-md); line-height: var(--lh-md); font-weight: var(--weight-medium); }
 .ds-option[data-selected="true"] .ds-option__title { color: var(--accent); }
 .ds-option__status { display: inline-flex; align-items: center; gap: var(--gap-inline); font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--text-secondary); white-space: nowrap; }

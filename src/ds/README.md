@@ -34,7 +34,7 @@ Live reference: run `npm run dev` and open `http://localhost:5173/#ds`.
 18. **Do not invent a style for a new element.** Reuse a level above. If none fits, add a component to `src/ds/` and a showcase entry first, then use it. Feature CSS (`team.css`) may only handle layout (flex, grid, gap, sizing), never color, weight, or font size.
 19. **Navigation has two levels, never three.** The top bar (sections, with its menus) and, on screens with modes, one `WorkspaceBar` under it. Pickers of an object (a storyboard, a render, a worker) live in the header of that object's panel or block, next to its title. Never add another bar of pills and tabs, and never show the same name twice. A dialog's own section list (`SettingsPanes`, rule 28) lives inside the dialog and is not a navigation level of the screen. Home leads with a tool by order, without a ring around it.
 20. **Page spacing comes from layout components.** A screen is `Page` (side margin `--pad-page-x`, top/bottom `--pad-page-y`, gap `--gap-section`) containing `Split` (columns) and `Block` (column of blocks, gap `--gap-block`) with `Toolbar` rows (gap `--gap-stack`). Nothing may touch the window edge or its neighbour. Feature CSS never sets its own paddings or gaps in pixels.
-21. **Buttons hug their text.** `Button` and links with `ds-btn` size to their label and stop at `--button-max-w`. The one primary `GenerateButton` fills the panel width. Never `width: 100%` on a button. Labels are one to three words ("Cancel render", not "Cancel storyboard render").
+21. **Buttons hug their text.** In default desktop dialogs a direct model option or list uses half the normal row width. The dialog fits the row. Explicit dialog sizes, short actions and phone sheets keep their sizing. `Button` and links with `ds-btn` size to their label and stop at `--button-max-w`. The one primary `GenerateButton` fills the panel width. Never `width: 100%` on a button. Labels are one to three words ("Cancel render", not "Cancel storyboard render").
 22. **Meta is quiet.** L3 text is `--text-2xs` at `--text-meta` (white 42 %). If it must be read as a control or heading, it is L2 or L1.
 23. **The main action is the sparkle and one word.** `GenerateButton` shows the sparkle and "Generate" and nothing else: no amount, no frame count, no unit. While a run is starting the loader takes the sparkle's place.
 
@@ -62,6 +62,16 @@ Live reference: run `npm run dev` and open `http://localhost:5173/#ds`.
     | Page and spacing | `Page`, `Split`, `Block`, `Toolbar`; a `Rule` line between zones |
     | A conversation of runs (Simple mode) | `ThreadLayout compose` (input `Panel`, results, run strip), `ThreadView` with one `ThreadTurn` per run |
     | Sidebar rows (projects and their chats) | `ItemList compact` with `ListItem` (fold-out children) |
+    | Camera angle, sweep, path or pose | `CameraAngleSheet`, `AngleSweepViewer`, `CameraPathPreview`, `PoseOverlay` |
+    | Shot order, upload tile, comparisons and results | `ShotList`, `UploadTile`, `CompareStrip`, `ResultGrid` |
+    | Edit a file in the viewer or choose a destination | `MediaToolbar`, `MediaQuickTools`, `MediaToolChooser`, `MediaViewerInfo` |
+    | Editor modes, tools and colors | `ModeTabs`, `ToolRail`, `ColorPicker`, `ForegroundBackground`, `MaterialTray`, `FxIcon` |
+    | Editor panels and contextual controls | `TabbedPanel`, `FloatingPanel`, `DockTabs`, `PopoverButton`, `ActionBar`, `OptionsBar`, `StatusBar` |
+    | Group, label or reveal related controls | `FormSection`, `LabeledRow`, `InlineSlider`, `Steps`, `ExpandToggle`, `Reveal` |
+    | Activity and scroll affordances | `Working`, `ScrollFades` |
+    | Board toolbar and selection | `WorkbenchCorner`, `WorkbenchTool`, `WorkbenchDivider`, `WorkbenchSwatch`, `WorkbenchMarquee` |
+    | Welcome, keyboard help and desktop chrome | `WelcomeDialog`, `ShortcutSheet`, `WindowControls` |
+    | Public site body copy | `SiteText` |
     | Navigation | `TopBar` (with `FunctionMenu`, or `MegaMenu` for short lists), one `ContextBar`, `SegmentedTabs`, `UnderlineTabs` |
     | A clip of what a mode or menu point opens, on hover | `HoverPreview` around the `TopBar` or `SegmentedTabs` (rule 87) |
     | An infinite board of pictures and blocks (Canvas mode) | `WorkbenchStage` with `WorkbenchBar`, `WorkbenchFrame`, `WorkbenchBlock`, `WorkbenchWires`, `WorkbenchMenu` (`Workbench.tsx`, rule 81) |
@@ -172,6 +182,9 @@ Live reference: run `npm run dev` and open `http://localhost:5173/#ds`.
 89. **A model is named by its model name and its mark, everywhere.** A picker, card, menu or line that names a model shows `modelName(title)` (`src/capabilities/model-names.ts`: "FLUX 3 Klein", "Seedream 5.5", never "… text to image" or a file id like `flux3_klein_int8_t2i`) with `ModelMark size="sm"` before it. Model pickers build their entries with `modelChoice`, `modelSelect`, `modelItem` or `workflowChoice` (`src/team/model-option.tsx`); a workflow choice puts what it does as the label and the model under it. A new model gets its name added once to `MODEL_NAMES`.
 
 ## Guard (enforced by `npm test`)
+
+Run `npm run setup:ds` once per clone to check staged UI changes in every linked worktree. It preserves custom hooks. Run `npm run check:ds` for all source files. The same check runs before builds and in CI. It catches known violations, while review verifies that the chosen control fits the task. Before introducing a component, use the rule 24 table, search existing controls by function, and check `/#ds`.
+
 `test/ds-guard.test.ts` fails when feature CSS (`src/team`, `src/ui`) sets color, font, background, border, radius, shadow, opacity or pixel spacing; when feature code uses `style={}`, raw `<details>`, or a raw `<h1-3>` without a `ds-` class; when more than one `ContextBar` is used in `src/team`; when a native file input, raw `<textarea>`, button-styled `<a>` or custom card is used instead of the DS component; when a design-system component is missing from the showcase; or when navigation/tab definitions contain dead disabled entries. Fix the screen by using or adding a DS component, never by loosening the test.
 
 ## Tokens

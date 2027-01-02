@@ -1,0 +1,16 @@
+/* Base dialog frame and content-dependent sizing. Explicit sizes in components.css take precedence. */
+.ds-dialog {
+  /* Heading and content align one spacing step outside the footer actions. */
+  --dialog-outdent: var(--space-1);
+  --dialog-width: min(860px, 100%);
+  width: var(--dialog-width); max-height: min(780px, calc(100dvh - 2 * var(--pad-page)));
+  display: flex; flex-direction: column;
+  border-radius: var(--radius-2xl); background: var(--surface-panel);
+  box-shadow: var(--shadow-pop); outline: 0;
+  animation: ds-pop var(--dur-med) var(--ease-spring);
+}
+/* Keep a direct option row half as wide as in a regular dialog, including its 1px frame.
+   Explicit sizes below and the phone sheet retain their own widths. */
+.ds-dialog:where(:has(> .ds-dialog__body > :is(.ds-option, .ds-itemlist))) {
+  width: calc(var(--dialog-width) / 2 + var(--pad-dialog) - var(--dialog-outdent) + 1px);
+}
