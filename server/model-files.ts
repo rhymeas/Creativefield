@@ -6,7 +6,7 @@
      usable   the published size, or another complete file the person put there under the same name (kept as it is)
    Reads only the first bytes; the SHA-256 is checked when a file is downloaded or found with the published size. */
 import {closeSync, openSync, readSync, statSync} from "node:fs";
-import {rename, rm} from "node:fs/promises";
+import {rename, rm, stat, utimes} from "node:fs/promises";
 import path from "node:path";
 
 export type FileState = "missing" | "broken" | "usable";
@@ -82,4 +82,29 @@ export function withoutBroken(models: string[], folders: Folders, sizes: Record<
     }
     return true;
   });
+}
+
+/** ComfyUI caches listings by directory mtime. Some Windows drives (exFAT)
+ * keep the creation time even after a rename. Refresh through the model category,
+ * including any parent whose new subfolder a previous scan did not see. */
+export async function refreshModelFolders(file: string, name: string) {
+  const parts = name.split(/[\\/]/);
+  if (parts.some(part => !part || part === "." || part === "..")) return;
+  let folder = path.resolve(file);
+  for (const part of parts.reverse()) {
+    if (path.basename(folder) !== part) return;
+    folder = path.dirname(folder);
+    if (folder === path.dirname(folder)) return;
+    try {
+      const {atime, mtimeMs} = await stat(folder);
+      // FAT timestamps have two-second precision. Always cross a tick, even
+      // when a second file in the same folder arrives immediately afterwards.
+      const now = Date.now();
+      const time = Math.floor(mtimeMs / 2000) === Math.floor(now / 2000) ? now + 2000 : now;
+      await utimes(folder, atime, new Date(time));
+    } catch {
+      // A shared folder may allow file creation but not changing its dates.
+      // Never discard a verified model or retry its download for that.
+    }
+  }
 }

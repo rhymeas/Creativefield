@@ -1,2 +1,4 @@
 # CreativeFieldSlimH3Text: the H3 text reader is stored at 4 bits (nf4) and loads through bitsandbytes.
 bitsandbytes==0.51.0
+# Transformers validates Accelerate even when the NF4 weights are already quantized.
+accelerate==1.12.0

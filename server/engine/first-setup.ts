@@ -256,7 +256,26 @@ export type SetupStep =
   | {step: "done"; tool?: string}
   | {step: "failed"; reason: string; failedStep?: "starting" | "connecting" | "downloading"};
 let current: SetupStep | undefined;
-export const firstSetup = () => current;
+// At startup the interrupted model resumes before the pack queue can advance.
+// Keep the original choice visible throughout that wait, including on a second
+// worker that was discovered while the saved one was still starting.
+let resumingWorker: string | undefined;
+export function firstSetup(): SetupStep | undefined {
+  if (current || !resumingWorker) return current;
+  const job = installJob();
+  if (job?.workerId === resumingWorker && (job.state === "installing" || job.state === "restarting")) {
+    return {step: "downloading", workflow: job.capabilityId, left: job.after ?? 0, label: "Continuing your downloads."};
+  }
+  return {step: "starting"};
+}
+
+export function beginSetupResume() {
+  const queue = readQueue();
+  if (!queue || queue.engine || queue.starts >= MAX_QUEUE_STARTS || !queue.workerId) return;
+  resumingWorker = queue.workerId;
+  chooseStarterPacks(queue.packs);
+  return () => { resumingWorker = undefined; };
+}
 
 /** The packs picked in the dialog; until someone picks, the pictures pack (the behaviour before the choice). */
 let chosen: string[] = [PICTURES_PACK];

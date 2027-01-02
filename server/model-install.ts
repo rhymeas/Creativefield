@@ -30,7 +30,7 @@ import {alreadyAsked, carryOver, claimTurn, dropEntries, forgetRunning, holding,
 import {finishedEntries, type SettleRow} from "./install-settle";
 import {probeWorker} from "./workers";
 import {driveChoice, driveField, driveUsed, fileDrives, folderGone, folderGoneSentence, folderOfFile, installPlace, onPresentDrives, partWriter, ownFolders} from "./install-place";
-import {clearBroken, fileState} from "./model-files";
+import {clearBroken, fileState, refreshModelFolders} from "./model-files";
 import {capabilityReadiness} from "../src/capabilities/readiness";
 import {termsOf} from "../src/capabilities/model-terms";
 import {buildSlimCopies, SLIM_GAVE_UP, slimFiles, slimFor, slimJobs, slimName, SOURCE_MARKER} from "./slim-build";
@@ -816,6 +816,7 @@ async function startInstall(input: Parameters<typeof beginInstall>[0], turn: Tur
         if (item.kind === "node") { await installNodePack(item, item.film ? filmStudioFolder(folders.all("custom_nodes"))! : folders.customNodes!, python, signal); nodesAdded = true; }
         else if (await markTemporary(item, targets.get(item)!), await linkLocalCopy(item, targets.get(item)!, copyCandidates(siblingFolders, item.location, item.name), signal)) item.done = item.bytes;
         else await download(item, targets.get(item)!, signal);
+        if (item.kind === "model") await refreshModelFolders(targets.get(item)!, item.name);
         item.state = "done";
         emitInstallUpdate();
       } catch (error) {

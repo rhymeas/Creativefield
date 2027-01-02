@@ -209,14 +209,80 @@
           "kind": "model",
           "name": "h3/adapter.safetensors",
           "location": "h3_reader",
-          "instructions": "The trained small text reader's adapter (0.34 GB) in models/h3_reader/h3, with its Qwen3-VL-4B student at 4 bits in models/h3_reader/h3/student (2.9 GB)."
+          "instructions": "The trained small text reader's adapter (0.34 GB) in models/h3_reader/h3, with its Qwen3-VL-4B student at 4 bits in models/h3_reader/h3/student (2.9 GB).",
+          "source": "https://huggingface.co/rhymeas/pi-H3-Lite-Qwen3-VL-4B-NF4"
         },
         {
           "id": "model:h3-lite-student",
           "kind": "model",
           "name": "h3/student/model.safetensors",
           "location": "h3_reader",
-          "instructions": "The reader's Qwen3-VL-4B student stored at 4 bits (nf4)."
+          "instructions": "The reader's Qwen3-VL-4B student stored at 4 bits (nf4).",
+          "source": "https://huggingface.co/rhymeas/pi-H3-Lite-Qwen3-VL-4B-NF4"
+        },
+        {
+          "id": "model:h3-lite-config-json",
+          "kind": "model",
+          "name": "h3/student/config.json",
+          "location": "h3_reader",
+          "source": "https://huggingface.co/rhymeas/pi-H3-Lite-Qwen3-VL-4B-NF4",
+          "instructions": "Installed with the Qwen3-VL-4B NF4 text reader."
+        },
+        {
+          "id": "model:h3-lite-generation-config-json",
+          "kind": "model",
+          "name": "h3/student/generation_config.json",
+          "location": "h3_reader",
+          "source": "https://huggingface.co/rhymeas/pi-H3-Lite-Qwen3-VL-4B-NF4",
+          "instructions": "Installed with the Qwen3-VL-4B NF4 text reader."
+        },
+        {
+          "id": "model:h3-lite-merges-txt",
+          "kind": "model",
+          "name": "h3/student/merges.txt",
+          "location": "h3_reader",
+          "source": "https://huggingface.co/rhymeas/pi-H3-Lite-Qwen3-VL-4B-NF4",
+          "instructions": "Installed with the Qwen3-VL-4B NF4 text reader."
+        },
+        {
+          "id": "model:h3-lite-preprocessor-config-json",
+          "kind": "model",
+          "name": "h3/student/preprocessor_config.json",
+          "location": "h3_reader",
+          "source": "https://huggingface.co/rhymeas/pi-H3-Lite-Qwen3-VL-4B-NF4",
+          "instructions": "Installed with the Qwen3-VL-4B NF4 text reader."
+        },
+        {
+          "id": "model:h3-lite-tokenizer-config-json",
+          "kind": "model",
+          "name": "h3/student/tokenizer_config.json",
+          "location": "h3_reader",
+          "source": "https://huggingface.co/rhymeas/pi-H3-Lite-Qwen3-VL-4B-NF4",
+          "instructions": "Installed with the Qwen3-VL-4B NF4 text reader."
+        },
+        {
+          "id": "model:h3-lite-tokenizer-json",
+          "kind": "model",
+          "name": "h3/student/tokenizer.json",
+          "location": "h3_reader",
+          "source": "https://huggingface.co/rhymeas/pi-H3-Lite-Qwen3-VL-4B-NF4",
+          "instructions": "Installed with the Qwen3-VL-4B NF4 text reader."
+        },
+        {
+          "id": "model:h3-lite-video-preprocessor-config-json",
+          "kind": "model",
+          "name": "h3/student/video_preprocessor_config.json",
+          "location": "h3_reader",
+          "source": "https://huggingface.co/rhymeas/pi-H3-Lite-Qwen3-VL-4B-NF4",
+          "instructions": "Installed with the Qwen3-VL-4B NF4 text reader."
+        },
+        {
+          "id": "model:h3-lite-vocab-json",
+          "kind": "model",
+          "name": "h3/student/vocab.json",
+          "location": "h3_reader",
+          "source": "https://huggingface.co/rhymeas/pi-H3-Lite-Qwen3-VL-4B-NF4",
+          "instructions": "Installed with the Qwen3-VL-4B NF4 text reader."
         }
       ],
       "evidence": [

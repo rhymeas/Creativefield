@@ -14,7 +14,7 @@ import type {CapabilityBundle} from "../src/capabilities/types";
 import {launchInstall, savedInstall} from "./comfy-install";
 import {LaunchRefused} from "./engine/extra-models";
 import {FILM_STUDIO, filmStudioStatus, startFilmStudioInstall} from "./film-studio-install";
-import {resumeFirstSetup} from "./engine/first-setup";
+import {beginSetupResume, resumeFirstSetup} from "./engine/first-setup";
 import {FILM_DEMO, loadFilmDemos, startFilmDemo} from "./film-demos";
 import {alreadyAsked, inTurn, OFFLINE, REMOVED_WORKER} from "./install-queue";
 import {beginInstall, installPlan, LOOPBACK_HOSTS, noteFailedInstall, toolNodes} from "./model-install";
@@ -175,6 +175,12 @@ const START = {resume: resumePendingInstall, starter: resumeFirstSetup, topUp: t
 /** What goes on at the app start: the kept downloads, then the rest of the starter packs; with nothing left running,
     ready tools get the optional files they lack. A ComfyUI that did not answer never skips the starter packs. */
 export async function resumeDownloads(input: Input & {onUpdate?: () => void}, parts = START) {
-  const outcome = await parts.resume(input);
-  if (!await parts.starter(input) && outcome !== "resumed" && outcome !== "waiting") await parts.topUp(input);
+  const endResume = beginSetupResume();
+  try {
+    const outcome = await parts.resume(input);
+    if (await parts.starter(input) || outcome === "resumed" || outcome === "waiting") return;
+  } finally {
+    if (endResume) { endResume(); input.onUpdate?.(); }
+  }
+  await parts.topUp(input);
 }

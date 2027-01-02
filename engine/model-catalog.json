@@ -26,8 +26,8 @@
       "starter": true,
       "with": ["pictures"],
       "workflows": {
-        "S": ["pi-h3-i2v", "pi-h3-t2v"],
-        "A": ["pi-h3-i2v", "pi-h3-t2v"]
+        "S": ["pi-h3-i2v", "pi-h3-t2v", "pi-h3-t2v-lite"],
+        "A": ["pi-h3-i2v", "pi-h3-t2v", "pi-h3-t2v-lite"]
       }
     },
     {
