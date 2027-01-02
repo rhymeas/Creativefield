@@ -65,15 +65,15 @@
 /* Modify prompt card, reference strip and drag target. */
 .cf-modify-title { display: flex; align-items: center; gap: var(--gap-inline); white-space: nowrap; }
 .cf-modify-card { position: relative; display: flex; flex-direction: column; gap: var(--gap-block); padding: var(--space-2); }
-.cf-modify-model-select { max-width: 120px; margin-left: var(--gap-inline); }
+.cf-modify-model-select { max-width: var(--inline-model-max-w); margin-left: var(--gap-inline); }
 .cf-modify-model-select .ds-inline { min-width: 0; }
-.cf-modify-model-select .ds-inline__select { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cf-modify-model-select .ds-inline__select { max-width: var(--inline-model-max-w); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cf-modify-card .ds-prompt__label { display: none; }
 .cf-modify-refs { display: flex; align-items: center; gap: var(--gap-inline); flex-wrap: wrap; }
 .cf-modify-refs:empty { display: none; }
 .cf-modify-marks { display: flex; align-items: center; gap: var(--space-1); }
 .cf-modify-marks > .ds-meta:first-child, .cf-modify-marks > :first-child { flex: 1; min-width: 0; }
-.cf-modify-refs .ds-thumb { width: 64px; height: 64px; }
+.cf-modify-refs .ds-thumb { width: var(--reference-thumb-w); height: var(--reference-thumb-w); }
 .cf-modify-addref { align-self: center; }
 .cf-modify-actions { display: flex; align-items: center; gap: var(--gap-inline); width: 100%; }
 .cf-modify-actions__spacer { flex: 1; }
@@ -82,7 +82,7 @@
 
 /* Mini references above FotoField's free input (the same Thumbs as the Modify card). */
 .cf-command-references { display: flex; gap: var(--gap-inline); }
-.cf-command-references > * { width: 44px; }
+.cf-command-references > * { width: var(--command-reference-w); }
 /* Keep every edge of the picture available for part selection and drops. */
 .cf-editor .ds-canvas__body > .cf-editor-materials {
   flex: none;

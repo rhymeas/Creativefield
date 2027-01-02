@@ -18,6 +18,7 @@
     "dev": "vite",
     "brand": "node scripts/brand-assets.mjs",
     "check:ds": "node --import tsx scripts/check-design-system.ts",
+    "check:ds:ci": "npm run check:ds && node scripts/check-design-layout.mjs",
     "setup:ds": "node scripts/install-design-hook.mjs",
     "build": "npm run check:ds && node scripts/brand-assets.mjs && tsc --noEmit && vite build",
     "build:web": "npm run build && node scripts/compress-web.mjs dist",

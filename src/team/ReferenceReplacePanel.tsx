@@ -87,13 +87,13 @@ export function ReferenceReplacePanel({workspace,project,workerId,call,canEdit,o
   useEffect(()=>{if(!video||ready.current.has(video)||busy)return;const chosen=video;
     void guard("clean",async()=>{const clean=await call<Asset>(workspacePath(workspace.id,"video-sources/prepare"),"POST",{projectId:project.id,assetId:chosen,clean:false,fps:CLIP_FPS});
       ready.current.add(clean.id);if(!alive.current)return;if(clean.id!==chosen){setVideo(clean.id);void composerAssets(call,workspace.id,project.id,[]).then(page=>{if(alive.current)setAssets(old=>mergeAssets(page.items,old));}).catch(()=>{});}});
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+
   },[video]);
   // A clip that is too long is used, not refused: its first part is cut at once, and "Choose another part" opens the trim.
   useEffect(()=>{if(!clipProblem||!video||busy)return;let live=true;
     void guard("trim",async()=>{const cut=await trimToFirst(call,workspace.id,project.id,video,PROVEN_FRAMES);if(!live||!alive.current)return;setOriginal(video);setUsedSeconds(cut.seconds);setVideo(cut.id);void composerAssets(call,workspace.id,project.id,[]).then(page=>{if(alive.current)setAssets(old=>mergeAssets(page.items,old));}).catch(()=>{});});
     return()=>{live=false;};
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+
   },[clipProblem]);
   async function upload(file:File,kind:"image"|"video"){
     const asset=await uploadAsset(call,workspace.id,project.id,file,{kind});

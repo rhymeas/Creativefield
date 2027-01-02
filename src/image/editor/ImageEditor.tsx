@@ -531,7 +531,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
 
   useEffect(() => {
     if (openAssetId && !hist) void openIterationStack(workspace.id, openAssetId).catch(() => undefined).then((stack) => { if (!stack) return openLinked({workspaceId:workspace.id,id:openAssetId,call,load:()=>loadBitmap(assetUrl(workspace.id,openAssetId)),picture:()=>addImage("Image",assetUrl(workspace.id,openAssetId)),document:documents.open}).then(kind=>setLinkedDocument(kind==="document"),()=>undefined); setHist((h0) => h0 ?? startHistory(stack)); refreshBitmaps(); });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, [openAssetId]);
 
   useEffect(() => {
@@ -1061,7 +1061,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
     if(objectScan?.signature===pictureSignature&&objectScan.status!=="failed")return;
     void analyseObjects();
   // analyseObjects reads the current doc; the signature stands for it here.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+
   },[tool,materialDragging,pictureSignature,segment,canEdit,authorized,aiBusy]);
   useMaterialDragReset(materialDragging,setMaterialDragging,hoveredObject);
 

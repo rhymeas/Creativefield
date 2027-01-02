@@ -112,7 +112,7 @@ export function SimpleWorkspace({workspace,call,canEdit,authorized,user,version,
   /* Opening a chat of another project makes that project current, as choosing it in the top bar would. */
   useEffect(()=>{if(thread&&thread.project_id!==project?.id)onProject(thread.project_id);},[thread,project?.id,onProject]);
   useEffect(()=>{if(project)setOpen(old=>old[project.id]?old:{...old,[project.id]:true});},[project]);
-  useEffect(()=>{intent.clear();setFailure(null);setRail([]);setChats(false);if(animating.current)fixMode("auto");setNote("");declined.current="";latest.current=undefined;},[threadId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{intent.clear();setFailure(null);setRail([]);setChats(false);if(animating.current)fixMode("auto");setNote("");declined.current="";latest.current=undefined;},[threadId]);
 
   /* A continuing chat ( Q2): when the words ask to change something ("replace the sky", "remove the car"),
      the newest picture of this chat rides along as the reference, shown above the input and removable. */
@@ -120,7 +120,7 @@ export function SimpleWorkspace({workspace,call,canEdit,authorized,user,version,
     const id=latest.current;
     if(!id||reference||intent.uploading||declined.current===id)return;
     if(classifyIntent(text)==="edit")intent.fromAsset(id);
-  },[text,reference]); // eslint-disable-line react-hooks/exhaustive-deps
+  },[text,reference]);
   /* The chat's own newest picture, once removed, does not come back by itself. */
   const removeOne=(id:string)=>{if(id===latest.current)declined.current=id;intent.remove(id);};
 

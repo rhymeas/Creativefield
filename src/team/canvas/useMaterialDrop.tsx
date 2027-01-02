@@ -285,7 +285,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
       prefetch(fresh);
     },100);
     return()=>clearTimeout(timer);
-  },[board,canProbe]); // eslint-disable-line react-hooks/exhaustive-deps
+  },[board,canProbe]);
 
   const targetOf=(id:string|undefined)=>{const item=id&&boardRef.current?itemById(boardRef.current,id):undefined;return isMedia(item)&&item.kind==="image"?item:undefined;};
   /** The parts to offer under the pointer: SAM's precise levels while the pointer stays inside the smallest of them,
@@ -476,7 +476,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     const key=(event:KeyboardEvent)=>{if(hidden?.())return;if(event.key==="Tab"){event.preventDefault();step(event.shiftKey?-1:1);}};
     window.addEventListener("wheel",wheel,{capture:true,passive:false});window.addEventListener("keydown",key,true);
     return()=>{window.removeEventListener("wheel",wheel,{capture:true});window.removeEventListener("keydown",key,true);};
-  },[!!hover,reads,point]); // eslint-disable-line react-hooks/exhaustive-deps -- point: Tab counts the precise levels once they arrive
+  },[!!hover,reads,point]); // point: Tab counts the precise levels once they arrive
 
   /** The usual time of a drop's run (run-estimate), into its stage once known. */
   function estimate(runId:string,stage:(next:(old:DropStage)=>DropStage)=>void,heard:(seconds:number)=>void){
@@ -529,7 +529,7 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
         .then(made=>{if(made&&isMedia(owner))inherit(made,owner.assetId);},e=>{if(!stopped.current.has(id))onError((e as Error).message,FAILED);})
         .finally(()=>{setPending(list=>list.filter(p=>p.id!==id));stopped.current.delete(id);sent.current.delete(id);});
     }
-  },[board]); // eslint-disable-line react-hooks/exhaustive-deps
+  },[board]);
 
   /** Compute the next collision-free side-by-side spot using the latest board and pending drop ghosts. */
   const nextDropSpot=(ownerId:string,fallbackSize:{w:number;h:number})=>{
@@ -733,8 +733,8 @@ export function useMaterialDrop({board,change,ready,workers,call,workspaceId,pro
     const key=(event:KeyboardEvent)=>{if(hidden?.())return;if(event.key==="Enter"){event.preventDefault();apply();}else if(event.key==="Escape"){event.preventDefault();dismiss();}
       else if(event.key==="Tab"){event.preventDefault();widen(proposal.level+(event.shiftKey?-1:1));}};
     window.addEventListener("keydown",key,true);return()=>window.removeEventListener("keydown",key,true);
-  },[proposal]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(()=>{if(hover)dismiss();},[!!hover]); // eslint-disable-line react-hooks/exhaustive-deps
+  },[proposal]);
+  useEffect(()=>{if(hover)dismiss();},[!!hover]);
 
   /** What lies over a picture's frame: the lit part (or "Finding the parts"), the drop waiting for Apply, and every part
    *  waiting for its result. */

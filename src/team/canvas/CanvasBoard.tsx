@@ -131,7 +131,7 @@ export function CanvasBoard({workspace,project,call,canEdit,offline=false,boardI
     .sort((a,b)=>Math.hypot(a.x-near.x,a.y-near.y)-Math.hypot(b.x-near.x,b.y-near.y)):[];
   const pictureAt=(at:{x:number;y:number})=>board?[...board.items].reverse().find((i):i is MediaItem=>isMedia(i)&&i.kind==="image"&&!hidden.has(i.id)&&at.x>=i.x&&at.x<=i.x+i.w&&at.y>=i.y&&at.y<=i.y+i.h):undefined;
   const [view,setView]=useState<WorkbenchView>({x:120,y:120,zoom:1}),[selected,setSelected]=useState<string[]>([]),[drag,setDrag]=useState<Drag|null>(null);
-  useEffect(()=>{const one=selected.length===1&&board?itemById(board,selected[0]):undefined;if(isMedia(one)&&one.kind==="image")drop.prime([one]);},[selected]); // eslint-disable-line react-hooks/exhaustive-deps -- a selected picture is read ahead of a material drop
+  useEffect(()=>{const one=selected.length===1&&board?itemById(board,selected[0]):undefined;if(isMedia(one)&&one.kind==="image")drop.prime([one]);},[selected]); // a selected picture is read ahead of a material drop
   /* The … menu of a selection: where it opens and for which items. */
   /* The right-click / … menu: the selection's (ids) or, on empty ground, the board's at that world point. */
   const [more,setMore]=useState<{x:number;y:number;ids:string[];at?:{x:number;y:number}}|null>(null);
@@ -221,7 +221,7 @@ export function CanvasBoard({workspace,project,call,canEdit,offline=false,boardI
         },false);
       },0);
     });
-  },[board,returnTick]); // eslint-disable-line react-hooks/exhaustive-deps -- consume once when board loads or returns from editor
+  },[board,returnTick]); // consume once when board loads or returns from editor
 
   /* ── adding things ── */
   async function addFiles(files:File[],at:{x:number;y:number}){
@@ -327,7 +327,7 @@ export function CanvasBoard({workspace,project,call,canEdit,offline=false,boardI
     newBlockAt(id,!run);
   }
   /* Words typed into the + handle menu make the block and run it at once. */
-  useEffect(()=>{const id=autoSend.current,block=id&&board?itemById(board,id):undefined;if(isBlock(block)){autoSend.current=null;void send(block);}},[board]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{const id=autoSend.current,block=id&&board?itemById(board,id):undefined;if(isBlock(block)){autoSend.current=null;void send(block);}},[board]);
   /* Free text (key T): placed at the centre, typed straight away. */
   const addText=(at?:{x:number;y:number})=>{const c=at??centre(),id=newItemId("t");change(b=>addItems(b,[{id,kind:"text",text:"",x:c.x-160,y:c.y-30,w:320,h:60}]));setSelected([id]);setEditing(id);};
   /* Sketch (P): strokes with colour ink, straight/perspective snap & optional underlay over a board picture. */
@@ -735,7 +735,7 @@ export function CanvasBoard({workspace,project,call,canEdit,offline=false,boardI
       setView(fitView(bounds([owner,ghostBox]),size(),72,2.5));
       break;
     }
-  },[board,drop.waiting,ghosts]); // eslint-disable-line react-hooks/exhaustive-deps
+  },[board,drop.waiting,ghosts]);
 
   if(state.status==="loading")return <div className="cf-canvas__stage"><EmptyState stage plain title="Opening the board" text="Laying out its pictures and blocks."/></div>;
   if(state.status==="failed"){const why=plainProblem(state.error);

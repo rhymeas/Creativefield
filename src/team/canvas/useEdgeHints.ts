@@ -17,7 +17,7 @@ export function landedSince(items:readonly Item[],generating:ReadonlySet<string>
 export function useEdgeHints(items:readonly Item[]|undefined,ghosts:readonly MediaItem[],view:WorkbenchView,size:{w:number;h:number},setView:(view:WorkbenchView)=>void){
   const generating=useRef(new Set<string>()),landedAt=useRef(new Map<string,number>()),[clock,setClock]=useState(()=>Date.now());
   for(const ghost of ghosts)if(ghost.runId&&!ghost.runId.startsWith("drop:"))generating.current.add(ghost.runId);
-  const landed=useMemo(()=>items?landedSince(items,generating.current,landedAt.current,Date.now()):[],[items,clock]); // eslint-disable-line react-hooks/exhaustive-deps
+  const landed=useMemo(()=>items?landedSince(items,generating.current,landedAt.current,Date.now()):[],[items,clock]);
   /* Tick while a hint is on, so a landed one fades out after its time. */
   useEffect(()=>{if(!landed.length)return;const timer=setTimeout(()=>setClock(Date.now()),1000);return()=>clearTimeout(timer);},[landed,clock]);
   const world=useMemo(()=>[...ghosts.map(g=>({id:g.id,label:"Generating",box:g})),...landed.map(item=>({id:item.id,label:"New result",box:item}))],[ghosts,landed]);

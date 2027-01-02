@@ -37,6 +37,6 @@ export function useFitTextarea(
     watcher?.observe(el);
     if(document.fonts&&(mode==="command"||document.fonts.status!=="loaded"))void document.fonts.ready.then(fit);
     return()=>watcher?.disconnect();
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- the caller names what the fit depends on
+  // the caller names what the fit depends on
   },deps);
 }

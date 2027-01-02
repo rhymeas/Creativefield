@@ -753,7 +753,7 @@ export const StageViewport = forwardRef<StageViewportHandle, Props>(function Sta
       return;
     }
     syncFreeFromObserver();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, [view]);
 
   const handlers = useMemo(
@@ -818,7 +818,7 @@ export const StageViewport = forwardRef<StageViewportHandle, Props>(function Sta
     };
     element.addEventListener("wheel", onWheel, {passive: false});
     return () => element.removeEventListener("wheel", onWheel);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, []);
 
   return (

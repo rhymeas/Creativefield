@@ -50,7 +50,7 @@ export function useBoard(call:Call,workspace:string,boardId:string,paused?:()=>b
       setState({status:"ready",board:doc,saving:false});
       saver.current?.start(doc,saved.revision);
     }catch(e){setState({status:"failed",error:(e as Error).message});}
-  },[call,workspace,boardId,userId]); // eslint-disable-line react-hooks/exhaustive-deps -- a new saver needs a new load
+  },[call,workspace,boardId,userId]); // a new saver needs a new load
   useEffect(()=>{void load();},[load]);
 
   const show=useCallback((board:Board)=>{current.current=board;setState(old=>old.status==="ready"?{...old,board}:old);saver.current?.changed();},[]);

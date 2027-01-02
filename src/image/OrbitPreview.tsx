@@ -129,7 +129,7 @@ export const OrbitPreview=forwardRef<OrbitPreviewHandle,{url:string;standalone?:
     if(camera.projection)setProjection(camera.projection);
     targetRef.current={...targetRef.current,az:camera.azimuth,el:camera.elevation,zoom:nextZ,lightAz:nextLaz,lightEl:nextLel};
     scheduleDraw();
-  },[camera?.azimuth,camera?.elevation,camera?.zoom,camera?.projection,camera?.lens,camera?.lightAzimuth,camera?.lightElevation,camera?.lightPreset]); // eslint-disable-line react-hooks/exhaustive-deps
+  },[camera?.azimuth,camera?.elevation,camera?.zoom,camera?.projection,camera?.lens,camera?.lightAzimuth,camera?.lightElevation,camera?.lightPreset]);
 
   /* Snapshot mode (unselected compact card on Canvas): render once via shared offscreen renderer and display cached bitmap. */
   useEffect(()=>{
@@ -145,7 +145,7 @@ export const OrbitPreview=forwardRef<OrbitPreviewHandle,{url:string;standalone?:
       if(!cancelled){setSnapUrl(nextUrl);setStatus("ready");}
     },()=>{if(!cancelled)setStatus("failed");});
     return()=>{cancelled=true;};
-  },[attempt,live,url,camera?.azimuth,camera?.elevation,camera?.zoom,camera?.projection,camera?.lens,camera?.lightAzimuth,camera?.lightElevation,camera?.lightPreset]); // eslint-disable-line react-hooks/exhaustive-deps
+  },[attempt,live,url,camera?.azimuth,camera?.elevation,camera?.zoom,camera?.projection,camera?.lens,camera?.lightAzimuth,camera?.lightElevation,camera?.lightPreset]);
 
   /* Live interactive WebGL mode (selected compact card or full standalone studio). */
   useEffect(()=>{
@@ -281,7 +281,7 @@ export const OrbitPreview=forwardRef<OrbitPreviewHandle,{url:string;standalone?:
     })();
 
     return release;
-  },[attempt,live,url,compact]); // eslint-disable-line react-hooks/exhaustive-deps
+  },[attempt,live,url,compact]);
 
   useEffect(()=>{
     if(compact||!live)return;
@@ -296,11 +296,11 @@ export const OrbitPreview=forwardRef<OrbitPreviewHandle,{url:string;standalone?:
     };
     st.addEventListener("wheel",onWheel,{passive:false});
     return()=>{st.removeEventListener("wheel",onWheel);if(wheelCommitTimer.current){clearTimeout(wheelCommitTimer.current);wheelCommitTimer.current=null;}};
-  },[compact,live,status,projection,lens,lightPreset]); // eslint-disable-line react-hooks/exhaustive-deps
+  },[compact,live,status,projection,lens,lightPreset]);
 
   useEffect(()=>{
     if(live&&status==="ready"){lensSet.current(lens,projection,targetRef.current.zoom);paint.current(shading);drawFrame.current(currentRef.current);scheduleDraw();}
-  },[live,shading,backdrop,lens,projection,status]); // eslint-disable-line react-hooks/exhaustive-deps
+  },[live,shading,backdrop,lens,projection,status]);
 
   function commitCamera(partial?:Partial<OrbitCameraState>){
     const next={azimuth:targetRef.current.az,elevation:targetRef.current.el,projection,lens,zoom:targetRef.current.zoom,lightAzimuth:targetRef.current.lightAz,lightElevation:targetRef.current.lightEl,lightPreset,...partial};

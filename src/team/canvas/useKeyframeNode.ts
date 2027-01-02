@@ -51,7 +51,7 @@ export function useKeyframeNode({board,change,place,call,workspaceId,projectId,w
     };
     void poll();
     return()=>{stopped=true;if(timer)clearTimeout(timer);};
-  },[key,call,workspaceId]); // eslint-disable-line react-hooks/exhaustive-deps -- waiting is read fresh through key
+  },[key,call,workspaceId]); // waiting is read fresh through key
 
   /** Animate: the same storyboard preparation as Studio, then its render; the block keeps both ids. */
   async function send(block:BlockItem,inputs:readonly MediaItem[],model:CapabilityManifestV2){

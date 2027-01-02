@@ -120,7 +120,7 @@ export function WorkbenchStage({view,onView,children,overlay,label,onBackgroundP
     };
     stage.addEventListener("wheel",wheel,{passive:false});
     return()=>stage.removeEventListener("wheel",wheel);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- preview reads refs only
+  // preview reads refs only
   },[]);
   useEffect(()=>{
     const setHand=(on:boolean)=>{ref.current?.classList.toggle("ds-wb--hand",on);};

@@ -24,7 +24,7 @@ export function TeamMediaInput({label,type,representation,hint,accept,uploadLabe
   const allowed=!disabled&&canUpload,clear=()=>{if(!allowed)return;exampleRequest.current++;onFile(null);onSelect("");};
   const accepted=accept??`${physical}/*`;
   /* Back from FotoField: the edited picture replaces this slot's picture once. */
-  useEffect(()=>{if(!returnKey)return;const edited=takeEditedReference(returnKey);if(edited){exampleRequest.current++;onFile(null);onSelect(edited);}},[returnKey]);// eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{if(!returnKey)return;const edited=takeEditedReference(returnKey);if(edited){exampleRequest.current++;onFile(null);onSelect(edited);}},[returnKey]);
   function pasteFile(next:File){if(!allowed)return;exampleRequest.current++;setDropError("");onFile(next);}
   useEffect(()=>{
     if(!shown||!allowed||physical==="audio")return;

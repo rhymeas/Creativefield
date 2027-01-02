@@ -170,6 +170,10 @@
   --prompt-max-lines: 8; /* text fields grow to this many lines, then scroll and offer a larger editor */
   --page-content-w: calc(1120px * var(--ui-scale)); /* list pages (catalogue, library, projects) form a centered column */
   --canvas-content-w: calc(1560px * var(--ui-scale)); /* the work area never stretches wider than this */
+  --workspace-picker-max-w: 108px;
+  --inline-model-max-w: 120px;
+  --reference-thumb-w: 64px;
+  --command-reference-w: 44px;
   --button-max-w: calc(298px * var(--ui-scale)); /* buttons hug their text and never grow past this */
   --catalogue-content-w: calc(1000px * var(--ui-scale));
   --control-h: calc(40px * var(--ui-scale));      /* param buttons */

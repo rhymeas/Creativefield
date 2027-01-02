@@ -44,7 +44,7 @@ export function usePhoneLink({call,workspaceId,projectId,onArrived}:{call:Call;w
     return end;
   },[session,call,workspaceId,projectId]);
   /* The dialog closes itself shortly after the first file lands; the board shows it popping in. */
-  useEffect(()=>{if(!open||!received.length)return;const t=setTimeout(()=>close(),CLOSE_AFTER_ARRIVAL_MS);return()=>clearTimeout(t);},[open,received.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{if(!open||!received.length)return;const t=setTimeout(()=>close(),CLOSE_AFTER_ARRIVAL_MS);return()=>clearTimeout(t);},[open,received.length]);
   function start(){seen.current=new Set();lastArrival.current=0;closedAt.current=0;setReceived([]);setError("");setLink(null);setOpen(true);setSession(++sessions.current);}
   /** Close the dialog: with nothing received the link ends now, otherwise it lingers for the batch. */
   function close(){setOpen(false);closedAt.current=Date.now();if(!seen.current.size)setSession(0);}

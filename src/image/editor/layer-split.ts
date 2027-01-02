@@ -90,7 +90,7 @@ export function useLayerSplitActions(deps:LayerSplitDeps){
   /* The warm edges and fill take about 9 s to start, longer than anyone takes to reach Decompose: they are woken when
      the editor opens (building the runner wakes them) and end by themselves after 5 idle minutes. */
   const quickPacks=`${deps.edges?.manifest.id}|${deps.remove?.manifest.id}`;
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+
   useEffect(()=>{if(!deps.locked)models();},[workspaceId,quickPacks,deps.segment?.workerId]);
   /** Decompose asked ahead (src/image/decompose-ahead.ts): the Layers menu calls this when the pointer comes over it,
    *  so the picture is stored and read before Decompose is clicked. Once per picture. */

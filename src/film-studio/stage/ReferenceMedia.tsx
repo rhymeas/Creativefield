@@ -752,7 +752,7 @@ export function ReferenceMedia({session}: {session: FilmStudioSession}) {
     if (!analysisKey || attempted.current === analysisKey) return;
     attempted.current = analysisKey;
     if (isPristineExample(session.scoreText)) void analyse(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, [analysisKey]);
 
   const useLink = () => {

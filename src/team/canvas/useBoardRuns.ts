@@ -76,7 +76,7 @@ export function useBoardRuns(call:Call,workspace:string,boardId:string,board:Boa
   /* The ids, not their number: a retry, an undo or a swap changes which runs to read without changing the count. */
   const sent=boardRunIds(board).join();
   const busy=runs.some(run=>runWorking(run)||run.refining===true)||boardRunIds(board).some(id=>!gone.has(id)&&!runs.some(run=>run.id===id));
-  useEffect(()=>{if(board)void refresh();},[!!board,sent]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{if(board)void refresh();},[!!board,sent]);
   useEffect(()=>{if(!busy)return;const timer=setInterval(()=>void refresh(),3000);return()=>clearInterval(timer);},[busy,refresh]);
   /* A failed run may have been tried again elsewhere: read once more when the person comes back to the board. */
   useEffect(()=>{

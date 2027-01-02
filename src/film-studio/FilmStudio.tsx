@@ -113,7 +113,7 @@ export function LegacyFilmStudio(props: FilmStudioProps) {
 
   useEffect(() => {
     if (timeRef.current > score.durationSec) seek(score.durationSec);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, [score.durationSec]);
 
   const applyScore = (text: string, options: {userEdit?: boolean} = {}): string => {

@@ -286,7 +286,7 @@ export function H3FilmStudio({workspace,project,call,canCreate,onOpenShotGenerat
       info:()=>{},
     }).catch(cause=>{if(!signal.aborted)setAnalysisError(filmProblem("The video was not analyzed",cause,analyseYoutube));}).finally(()=>{if(!signal.aborted){setScanning(false);setAnalysisStage("");}});
     return()=>{controller.abort();clock.stop();};
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+
   },[youtube?.videoId,youtube?.section?.startSec,youtube?.section?.endSec,scanning&&!!youtube]);
 
   async function measureGeometry(){

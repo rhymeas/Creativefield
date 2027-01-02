@@ -45,6 +45,6 @@ export function useNewBlock(stage:RefObject<HTMLElement>,board:Board|undefined,v
       if(shift)setView(v=>({...v,x:v.x+shift.x,y:v.y+shift.y}));
     },REVEAL_MS);
     return()=>clearTimeout(timer);
-  },[board]); // eslint-disable-line react-hooks/exhaustive-deps -- once the block settles
+  },[board]); // once the block settles
   return {opened,holding};
 }

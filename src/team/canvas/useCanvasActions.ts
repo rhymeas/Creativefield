@@ -210,7 +210,7 @@ export function useCanvasActions({board,change,runs,ready,catalogue,workers,call
         }catch(e){onError((e as Error).message,"The clips were not joined",()=>{sending.current.delete(key);change(b=>({...b}),false);});}
       })();
     }
-  },[board,runs]); // eslint-disable-line react-hooks/exhaustive-deps
+  },[board,runs]);
 
   /* The shared layer blocks (src/image/layer-blocks.ts): the same models FotoField's Decompose uses. */
   const splitRoute=(id:string)=>{
