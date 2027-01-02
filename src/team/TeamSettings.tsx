@@ -61,7 +61,7 @@ export function TeamSettings({initialSection,navigation,onClose,workspace,user,w
   const waiting=invites.filter(i=>!i.used_at&&new Date(i.expires_at).getTime()>Date.now());
   const choose=(id:SettingsTabId|null)=>{setTab(id);setError(null);setSecret("");setDetailsWorkerId(null);setHeartbeatToken(null);};
   const back=()=>choose(null);
-  return <Dialog open={open} className="ds-dialog--settings" title={phone&&chosen?chosen.label:settingsLabel(audienceOf(user))} onBack={phone&&chosen?back:undefined} onClose={onClose}>
+  return <Dialog open={open} size="settings" title={phone&&chosen?chosen.label:settingsLabel(audienceOf(user))} onBack={phone&&chosen?back:undefined} onClose={onClose}>
     <SettingsPanes label="Settings section" sections={tabs} current={tab} page={!!chosen} onSelect={choose} onBack={back} foot={navigation.about&&<AppVersion hosted={false}/>}>
     {error&&<div className="cf-settings-problem"><Notice here priority={60} title={error.title} details={error.raw} actions={error.again&&<Button variant="secondary" disabled={busy} onClick={error.again}>Try again</Button>}>{reasonWords(error.raw)}</Notice></div>}
     {tab==="account"&&<><SettingsGroup>

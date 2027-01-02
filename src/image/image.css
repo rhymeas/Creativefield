@@ -4,12 +4,10 @@
   min-height: 0;
 }
 
-.cf-image-studio > .ds-page,
 .cf-image-studio .ds-split {
   height: 100%;
   min-height: 0;
 }
-.cf-image-studio > .ds-page { padding:0; }
 
 .cf-image-studio .ds-canvas {
   height: 100%;

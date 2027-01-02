@@ -1,6 +1,6 @@
 /** Upload from phone (rule 81): the phone link as one calm card. The QR on a white tile, one line on how to use it,
  *  and one status line that says what is happening: opening, waiting for the phone, or what has arrived (with small
- *  previews). Used inside a compact Dialog (`className="ds-dialog--compact"`). */
+ *  previews). Used inside a compact Dialog (`size="compact"`). */
 import type {ReactNode} from "react";
 import {QrCode} from "./QrCode";
 import "./phone-link.css";

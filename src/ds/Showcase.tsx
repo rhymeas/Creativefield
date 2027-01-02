@@ -18,7 +18,7 @@ import {KeyframeOptions,KeyframeSegment,KeyframeStrip,PanelCrumb} from "./Keyfra
 import {ShotFrame} from "./ShotFrame";
 import {MosaicGrid,MosaicTile,mosaicAccent} from "./MosaicGrid";
 import {CameraPoseField,CameraPoseStage,describeCameraPose,type CameraPose} from "./CameraMovePicker";
-import { Box, ArrowUp, Github, Repeat, Lock, Undo2, Download, Pencil, Maximize2, Camera, Plus, Search, Clock, Dices, LogOut, Settings, Video, History, Image, Info, MinusCircle, RectangleHorizontal, Sparkles, Brush, UserRound, Boxes, Network, LayoutGrid, MessageSquare, Workflow, Clapperboard } from "lucide-react";
+import { Box, ArrowUp, Github, Lock, Undo2, Download, Pencil, Maximize2, Camera, Plus, Search, Clock, Dices, LogOut, Settings, Video, History, Image, Info, MinusCircle, RectangleHorizontal, Sparkles, Brush, UserRound, Boxes, Network, LayoutGrid, MessageSquare, Workflow, Clapperboard } from "lucide-react";
 import {
   ClampText,
   Steps,
@@ -174,7 +174,8 @@ import {
   UploadTile,
   ChoiceDialog,
 } from "./index";
-import {ChoiceDialogDemo,ClampTextDemo,ToastDemo} from "./showcase-demos";
+import {RecreateAction} from "./buttons";
+import {ChoiceDialogDemo,ClampTextDemo,ToastDemo,LayerListDemo} from "./showcase-demos";
 import {FirstVisitDemos} from "./showcase-first-visit";import {SimpleModeDemos} from "./showcase-simple";import {WorkbenchDemos} from "./showcase-workbench";import {HoverPreviewDemos} from "./showcase-hover-preview";import {CompareDemos} from "./showcase-compare";import {LogViewDemo,WindowControlsDemo} from "./showcase-desktop";import {FilmDemoDemos} from "./showcase-film-demos";
 
 // Living reference for the design system. Open the app at #ds.
@@ -665,10 +666,7 @@ export default function Showcase() {
       </Section>
 
       <Section title="Editor parts: layers, sliders, swatches, stage">
-        <LayerList label="Layers">
-          <LayerRow name="Background" visible selected onSelect={() => {}} onToggle={() => {}} />
-          <LayerRow name="Background colour" swatch="#f5c451" visible={false} onSelect={() => {}} onToggle={() => {}} />
-        </LayerList>
+        <LayerListDemo LayerList={LayerList} LayerRow={LayerRow} />
         <SliderField label="Opacity" value={80} min={0} max={100} unit="%" onChange={() => {}} />
         <Swatches label="Brush color" colors={["#ffffff", "#2fa8ff", "#f5c451", "#202020"]} value="#2fa8ff" onChange={() => {}} />
         <Page workspace><Stage rail={<ToolRail label="Tools" value="a" onChange={() => {}} items={[{ id: "a", label: "Move", icon: <Plus size={18} /> }, "separator", { id: "b", label: "Brush", icon: <Search size={18} /> }]} />}><canvas width={160} height={90} aria-label="Stage example" /></Stage></Page>
@@ -919,7 +917,7 @@ export default function Showcase() {
       <Section title="Buttons">
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <Button variant="primary">Primary</Button>
-          <Button variant="brand"><Repeat size={14} />Recreate</Button><Button variant="accent">Apply</Button>
+          <RecreateAction onClick={() => {}}/><Button variant="accent">Apply</Button>
           <Button>Secondary</Button>
           <Button variant="ghost">Ghost</Button>
           <LinkButton variant="ghost" href="#ds">Link</LinkButton>

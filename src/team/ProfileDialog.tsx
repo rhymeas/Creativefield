@@ -31,7 +31,7 @@ export function ProfileDialog({profile,failed,refresh,onClose}:{
     try{await work();await refresh();setAction({kind:"saved",message});}
     catch(e){setAction({kind:"error",title:failed,message:(e as Error).message,again:form?undefined:()=>void run(work,message,failed)});}
   }
-  if(!profile)return <Dialog open className="ds-dialog--choice ds-account" title="Your account" onClose={onClose}>{failed?
+  if(!profile)return <Dialog open size="choice" className="ds-account" title="Your account" onClose={onClose}>{failed?
     <Notice inline title="Your profile did not load" actions={<Button onClick={()=>void refresh().catch(()=>{})}>Try again</Button>}>Nothing was changed.</Notice>:
     <StatusText>Opening profile…</StatusText>}</Dialog>;
   const {displayName,photo,email,sharing,deletionRequestedAt}=profile;
@@ -52,7 +52,7 @@ export function ProfileDialog({profile,failed,refresh,onClose}:{
   const sections:{id:Tab;label:string}[]=[{id:"profile",label:"Profile"},{id:"privacy",label:"Privacy"},...(profile.operator?[{id:"overview" as const,label:"Overview"}]:[])];
   const page=sections.find(section=>section.id===chosen);
   function choose(next:Tab|null){setTab(next);if(!busy)setAction({kind:"idle"});}
-  return <><Dialog open className="ds-dialog--settings ds-account" title={phone&&page?page.label:"Your account"} onBack={phone&&page?()=>choose(null):undefined} onClose={onClose}
+  return <><Dialog open size="settings" className="ds-account" title={phone&&page?page.label:"Your account"} onBack={phone&&page?()=>choose(null):undefined} onClose={onClose}
     footer={dirty||busy?<>{busy&&<StatusText>Saving…</StatusText>}
       {dirty&&<Button variant="primary" disabled={busy} onClick={save}>Save profile</Button>}</>:undefined}>
     <SettingsPanes label="Account settings" sections={sections} current={tab} page={!!page} onSelect={choose} onBack={()=>choose(null)}>

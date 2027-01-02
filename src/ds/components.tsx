@@ -1,13 +1,15 @@
-import {AddButton, Button, IconButton, IconLink, LinkButton} from "./buttons";
+import {AddButton, Button, IconButton, IconLink, LinkButton, RecreateAction} from "./buttons";
 import {emitGlitter, type GlitterDirection} from "./glitter";
 export {AddButton, AddButton as AddShotButton, Button, IconButton, IconLink, LinkButton};
 export {emitGlitter, resolveGlitterMode, type GlitterDirection} from "./glitter";
 import {Tooltip} from "./hover-tag";
+import { focusMenuChoice, MenuItem, navigateMenu } from "./menu-items";
 import { Dropdown, PillMenu } from "./PillMenu";
 export { PillMenu } from "./PillMenu";
 import {InDialogContext,Notice} from "./notice";
 import {EmptyState} from "./empty-state";
 import {FieldNote} from "./field-note";
+import {useFitTextarea} from "./useFitTextarea";
 export {Notice,EmptyState,FieldNote};
 export {ToastHost,useToast} from "./toast";
 import {EXAMPLE_DRAG,readExampleFile} from "./example-media";
@@ -47,10 +49,10 @@ import {
   type PointerEventHandler,
 } from "react";
 import {createPortal} from "react-dom";
-import { AlertCircle, MessageSquarePlus, Trash2, ArrowLeftRight, Repeat, Download, Pencil, Grid3X3, Menu as GripIcon, Link2, Pause, Play, ArrowRight, Check, Copy, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, ImageIcon, Info, Maximize2, Music2, Search, Sparkles, Video, X } from "lucide-react";
+import { AlertCircle, MessageSquarePlus, Trash2, ArrowLeftRight, Download, Pencil, Grid3X3, Menu as GripIcon, Link2, Pause, Play, ArrowRight, Check, Copy, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, ImageIcon, Info, Maximize2, Music2, Search, Sparkles, Video, X } from "lucide-react";
 
 import { ItemList, ListItem } from "./ItemList"; import { WorkspaceTabs, type WorkspaceTabSet } from "./WorkspaceTabs";
-import { RenameText } from "./Rename";
+import { RenameInput, RenameText } from "./Rename";
 import { InfoDot } from "./InfoDot";
 export { Params } from "./params";
 import { FloatingRail } from "./floating-rail";
@@ -85,18 +87,18 @@ export function TopBar({
   const dropdownItems = ({items, selectedId, footer}: NonNullable<NavItem["dropdown"]>, sheet = false) => (
     <>
       {items.map(item => (
-        <button key={item.id} type="button" role="menuitemradio" aria-checked={item.id === selectedId} className="ds-menu__item"
+        <MenuItem key={item.id} checked={item.id === selectedId}
           onClick={() => { setOpenMenu(null); item.onSelect(); }}>
           <span className="ds-navdrop__check">{item.id === selectedId && <Check size={14} />}</span>
           {item.title}
-        </button>
+        </MenuItem>
       ))}
       {footer && (
-        <button type="button" role="menuitem" className={cx("ds-menu__item", !sheet && "ds-navdrop__footer")}
+        <MenuItem className={sheet ? undefined : "ds-navdrop__footer"}
           onClick={() => { setOpenMenu(null); footer.onSelect(); }}>
           {(sheet || footer.icon) && <span className="ds-navdrop__check">{footer.icon}</span>}
           {footer.title}
-        </button>
+        </MenuItem>
       )}
     </>
   );
@@ -175,8 +177,8 @@ export function TopBar({
       {openMenu==="__more"&&<div className="ds-moresheet" role="menu" data-sheet data-sheet-scroll data-megamenu>
         <span className="ds-sheet__grab" data-sheet-grab aria-hidden />
         {rest.map(it=>it.dropdown?<Fragment key={it.href}><span className="ds-moresheet__title">{it.label}</span>{dropdownItems(it.dropdown, true)}</Fragment>
-          :it.menu?<button key={it.href} type="button" role="menuitem" className="ds-menu__item" onClick={()=>setOpenMenu(it.href)}><span className="ds-navdrop__check"/>{it.label}<ChevronRight size={14} className="ds-moresheet__next" aria-hidden/></button>
-          :<button key={it.href} type="button" role="menuitem" className="ds-menu__item" aria-current={it.href===current?"page":undefined} onClick={()=>{setOpenMenu(null);if(it.onSelect)it.onSelect();else location.hash=it.href.replace(/^#/,"");}}><span className="ds-navdrop__check">{it.href===current&&<Check size={14}/>}</span>{it.label}</button>)}
+          :it.menu?<MenuItem key={it.href} onClick={()=>setOpenMenu(it.href)}><span className="ds-navdrop__check"/>{it.label}<ChevronRight size={14} className="ds-moresheet__next" aria-hidden/></MenuItem>
+          :<MenuItem key={it.href} aria-current={it.href===current?"page":undefined} onClick={()=>{setOpenMenu(null);if(it.onSelect)it.onSelect();else location.hash=it.href.replace(/^#/,"");}}><span className="ds-navdrop__check">{it.href===current&&<Check size={14}/>}</span>{it.label}</MenuItem>)}
         {more&&<div className="ds-moresheet__more">{more}</div>}
       </div>}
       </div>
@@ -857,28 +859,23 @@ function Menu<T extends string | number>({
     };
     update();addEventListener('resize',update);addEventListener('scroll',update,true);return()=>{removeEventListener('resize',update);removeEventListener('scroll',update,true);};
   },[anchor]);
-  useEffect(()=>{if(position)(menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')??menu.current?.querySelector<HTMLButtonElement>("button"))?.focus();},[!!position]);
+  useEffect(()=>{if(position)focusMenuChoice(menu.current);},[!!position]);
   return createPortal(
     <div ref={menu} className="ds-menu" role="menu" data-comfy-menu data-placement={placement} style={{position:"fixed",bottom:"auto",zIndex:100,overflowY:"auto",...position,visibility:position?"visible":"hidden"}} onKeyDown={e=>{
       keepKeys(e);if(e.key==="Tab"){e.preventDefault();onDismiss();anchor.current?.querySelector<HTMLButtonElement>('button')?.focus();return;}
-      const buttons=Array.from(menu.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")??[]),index=buttons.indexOf(document.activeElement as HTMLButtonElement);
-      if(!buttons.length||!["ArrowDown","ArrowUp","Home","End"].includes(e.key))return;e.preventDefault();
-      buttons[e.key==="Home"?0:e.key==="End"?buttons.length-1:(index+(e.key==="ArrowDown"?1:-1)+buttons.length)%buttons.length]?.focus();
+      navigateMenu(e);
     }}>
       {title && <div className="ds-menu__title">{title}</div>}
       {options.map((o) => (
-        <button
+        <MenuItem
           key={String(o.value)}
-          type="button"
-          role="menuitemradio"
-          aria-checked={o.value === value}
-          className="ds-menu__item"
+          checked={o.value === value}
           onClick={() => onPick(o.value)}
         >
           <span style={{ width: 14, display: "inline-grid" }}>{o.value === value && <Check size={14} />}</span>
           {o.label}
           {o.note && <small>{o.note}</small>}
-        </button>
+        </MenuItem>
       ))}
     </div>,document.body
   );
@@ -1042,7 +1039,7 @@ export function MediaCard({ media, title, meta, actions, tag, info, details, det
         {tag&&<span className="ds-media__mode">{tag}</span>}
         {info && <InfoDot details={details} title={detailsTitle}>{info}</InfoDot>}
         {quiet && (actions||hasMediaNode(media)) && <div className="ds-mediacard__overlay">{actions??preview.actions}</div>}
-        {onRecreate && <Button variant="brand" className="ds-media__recreate" onClick={onRecreate}><Repeat size={14} />Recreate</Button>}
+        {onRecreate && <RecreateAction overlay onClick={onRecreate}/>}
       </div>
       {!quiet && (title || meta) && (
         <div className="ds-mediacard__body" onClick={openFromBar}>
@@ -1698,12 +1695,6 @@ export function LayerRow({ name, thumb, swatch, mask, maskOff, maskActive, onMas
   onDragEnd?: () => void;
 }) {
   const [editingName,setEditingName]=useState(false);
-  const [draftName,setDraftName]=useState(name);
-  const cancelName=useRef(false);
-  function finishName(){
-    if(!cancelName.current){const next=draftName.trim();if(next&&next!==name)onRename?.(next);}
-    cancelName.current=false;setEditingName(false);
-  }
   return (
     <li
       className="ds-layerrow"
@@ -1721,7 +1712,10 @@ export function LayerRow({ name, thumb, swatch, mask, maskOff, maskActive, onMas
       <button type="button" className="ds-layerrow__eye" aria-label={visible ? `Hide ${name}` : `Show ${name}`} aria-pressed={visible} onClick={onToggle}>
         {visible ? <Eye size={14} /> : <EyeOff size={14} />}
       </button>
-      {editingName ? <div className="ds-layerrow__main"><span className="ds-layerrow__thumb">{thumb}</span><input autoFocus aria-label="Layer name" className="ds-layerrow__name cf-layer-rename" value={draftName} onChange={e=>setDraftName(e.target.value)} onFocus={e=>e.currentTarget.select()} onBlur={finishName} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();e.currentTarget.blur();}else if(e.key==="Escape"){cancelName.current=true;e.currentTarget.blur();}}}/></div> : <button type="button" className="ds-layerrow__main" aria-pressed={selected} onClick={onSelect} onDoubleClick={onRename?()=>{setDraftName(name);setEditingName(true);}:onOpen}>
+      {editingName ? <div className="ds-layerrow__main"><span className="ds-layerrow__thumb">{thumb}</span><RenameInput
+        appearance="layer" label="Layer name" value={name}
+        onDone={next=>{setEditingName(false);if(next)onRename?.(next);}}
+      /></div> : <button type="button" className="ds-layerrow__main" aria-pressed={selected} onClick={onSelect} onDoubleClick={onRename?()=>setEditingName(true):onOpen}>
         <span className="ds-layerrow__thumb" style={swatch ? { background: swatch } : undefined}>{thumb}</span>
         <span className="ds-layerrow__name" title={name}>{name}</span>
         {linked && <Link2 size={14} className="ds-layerrow__link" aria-label="Linked" />}
@@ -2080,7 +2074,7 @@ export function ResultTile({ children, status, caption, actions, onOpen, develop
         </span>
       ) : children ?? <span className="ds-resulttile__status">{status}</span>}
       {caption && <span className="ds-resulttile__caption">{caption}</span>}
-      {!develop && onRecreate && hasMediaNode(children) && <Button variant="brand" className="ds-media__recreate" onClick={event => { event.stopPropagation(); onRecreate(); }}><Repeat size={14} />Recreate</Button>}
+      {!develop && onRecreate && hasMediaNode(children) && <RecreateAction overlay onClick={event => { event.stopPropagation(); onRecreate(); }}/>}
       {!develop&&(actions||hasMediaNode(children))&&<span className="ds-resulttile__actions" data-custom={actions?"":undefined}>{actions??<><IconButton label="Full view" onClick={open}><Maximize2 size={14}/></IconButton>{preview.canEdit&&<IconButton label="Edit media" onClick={preview.edit}><Pencil size={14}/></IconButton>}{onDelete&&<IconButton label="Delete" onClick={event=>{event.stopPropagation();setRemoving(true);}}><Trash2 size={14}/></IconButton>}</>}</span>}
       {onDelete&&<ConfirmDialog open={removing} title={deleteTitle} text={deleteText} confirmLabel={deleting?"Deleting…":"Delete"} onCancel={()=>setRemoving(false)} onConfirm={()=>{if(deleting)return;setDeleting(true);void Promise.resolve(onDelete()).finally(()=>{setDeleting(false);setRemoving(false);});}}/>}
       {preview.viewer}
@@ -2916,7 +2910,7 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
   return createPortal(
     <div ref={box} className="ds-menu ds-dropdown ds-contextmenu" role="menu" style={{ position: "fixed", left: pos.x, top: pos.y, bottom: "auto", zIndex: 100 }}>
       {items.map((i) => (
-        <button key={i.id} type="button" role="menuitem" className="ds-menu__item" data-danger={i.danger || undefined} onClick={() => { onClose(); i.onSelect(); }}>{i.shortcut ? <><span>{i.label}</span><small>{i.shortcut}</small></> : i.label}</button>
+        <MenuItem key={i.id} data-danger={i.danger || undefined} onClick={() => { onClose(); i.onSelect(); }}>{i.shortcut ? <><span>{i.label}</span><small>{i.shortcut}</small></> : i.label}</MenuItem>
       ))}
     </div>,
     document.body,
@@ -3273,22 +3267,8 @@ export function CommandBar<T extends string>({ label, value, onChange, placehold
 }) {
   const box = useRef<HTMLTextAreaElement>(null), go = useRef<HTMLDivElement>(null), pasting = usePasteTarget("image/*", !paste, (file) => paste?.(file));
   const [overflow, setOverflow] = useState(false), [expanded, setExpanded] = useState(false);
-  // Rests at one line; grows with the text up to four lines (the CSS max-height), then scrolls and offers the modal (rule 25).
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    // Measure again when the width changes (the bar first lays out narrow) and once the fonts have loaded.
-    const fit = () => {
-      el.style.height = "auto";
-      el.style.height = `${el.scrollHeight}px`;
-      setOverflow(el.scrollHeight > el.clientHeight + 1);
-    };
-    fit();
-    const watcher = typeof ResizeObserver !== "undefined" ? new ResizeObserver(fit) : null;
-    watcher?.observe(el);
-    void document.fonts?.ready.then(fit);
-    return () => watcher?.disconnect();
-  }, [value]);
+  // The command bar offers its larger editor only after four full lines overflow.
+  useFitTextarea(box, null, setOverflow, [value], "command");
   const blocked = !!submitDisabled || !!busy;
   const current = mode?.items.find((item) => item.id === mode.value) ?? mode?.items[0];
   const card = (inner: ReactNode) => drop
@@ -3616,7 +3596,7 @@ export { ItemList, ListItem } from "./ItemList";
 export type ChoiceOption<T extends string | number = string> = { value: T; label: string; note?: string; icon?: ReactNode; status?: OptionStatus; /** Why this one cannot be used, shown in its box. */ detail?: ReactNode; disabled?: boolean };
 export function ChoiceDialog<T extends string | number>({ open, title, options, value, onPick, onClose, footer }: { open: boolean; title: string; options: ChoiceOption<T>[]; value?: T; onPick: (value: T) => void; onClose: () => void; footer?: ReactNode }) {
   return (
-    <Dialog open={open} title={title} onClose={onClose} footer={footer} className="ds-dialog--choice">
+    <Dialog open={open} title={title} onClose={onClose} footer={footer} size="choice">
       <ItemList label={title}>
         {options.map((option) => (
           <ListItem
@@ -3625,7 +3605,7 @@ export function ChoiceDialog<T extends string | number>({ open, title, options, 
             title={option.label}
             text={option.note}
             meta={option.detail ? <Meta>{option.detail}</Meta> : undefined}
-            status={option.status ? <StatusText tone={option.status === "ready" ? "ok" : option.status === "checking" ? "active" : "warn"}>{STATUS_TEXT[option.status]}</StatusText> : undefined}
+            status={option.status ? <StatusText tone={option.status === "ready" ? "ok" : option.status === "checking" ? "active" : "warn"}>{OPTION_STATUS_TEXT[option.status]}</StatusText> : undefined}
             selected={option.value === value}
             dim={option.disabled}
             onClick={option.disabled ? undefined : () => onPick(option.value)}
@@ -3729,7 +3709,7 @@ export function HistoryItem({
       <div ref={preview.ref} className={cx("ds-media", portrait && "ds-media--portrait")} style={shape?{["--media-shape" as string]:shape}:undefined} data-shaped={shape?true:undefined} data-details-open={open} onClick={event=>{if(event.currentTarget.contains(event.target as Node)&&!(event.target as Element).closest("button,a,audio"))preview.open();}}>
         {media}
         {mode && hasMediaNode(media) && <span className="ds-media__mode">{mode}</span>}
-        {onRecreate && hasMediaNode(media) && <Button variant="brand" className="ds-media__recreate" onClick={onRecreate}><Repeat size={14} />Recreate</Button>}
+        {onRecreate && hasMediaNode(media) && <RecreateAction overlay onClick={onRecreate}/>}
         <div className="ds-media__tools">
           {hasMediaNode(media)&&preview.actions}
           <Tooltip content={<>{typeof model==="string"?model:"Media details"}<Meta>{meta}</Meta></>}><IconButton label="Media details" aria-expanded={open} aria-controls={panelId} onClick={() => { setOpen(true); onOpenDetails?.(); }}><Info size={14}/></IconButton></Tooltip>
@@ -3777,7 +3757,7 @@ export function HistoryItem({
             <div className="ds-details__meta">{meta}</div>
             {(onRecreate || actions) && (
               <div className="ds-details__actions">
-                {onRecreate && <Button variant="brand" onClick={() => { setOpen(false); onRecreate(); }}><Repeat size={14} />Recreate</Button>}
+                {onRecreate && <RecreateAction onClick={() => { setOpen(false); onRecreate(); }}/>}
                 {actions}
               </div>
             )}
@@ -4016,6 +3996,7 @@ export function Dialog({
   children,
   footer,
   wide = false,
+  size,
   className,
   icon,
   onBack,
@@ -4030,6 +4011,7 @@ export function Dialog({
   children: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
+  size?: "compact" | "choice" | "settings" | "message" | "confirm";
   className?: string;
 }) {
   const titleId = useId(), panel = useRef<HTMLDivElement>(null);
@@ -4040,7 +4022,7 @@ export function Dialog({
   if (!open) return null;
   const content=(
     <div className="ds-dialog__scrim" onKeyDown={keepKeys} onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
-      <div className={cx("ds-dialog", wide && "ds-dialog--wide", className)} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={panel} data-sheet>
+      <div className={cx("ds-dialog", wide ? "ds-dialog--wide" : size && `ds-dialog--${size}`, className)} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={panel} data-sheet>
         <span className="ds-sheet__grab" data-sheet-grab aria-hidden />
         <header className="ds-dialog__head" data-sheet-grab>
           {onBack && <IconButton label="Back" onClick={onBack}>
@@ -4063,7 +4045,7 @@ export function Dialog({
 
 export type OptionStatus = "ready" | "missing" | "incompatible" | "offline" | "checking";
 
-const STATUS_TEXT: Record<OptionStatus, string> = {
+export const OPTION_STATUS_TEXT: Readonly<Record<OptionStatus, string>> = {
   ready: "Ready",
   missing: "Not installed",
   incompatible: "Needs update",
@@ -4098,7 +4080,7 @@ export function ModelOption({
           <span className="ds-option__title">{title}</span>
           <span className="ds-option__status">
             {status === "checking" ? <SparkleLoader size="sm" /> : <span className={cx("ds-dot", status === "ready" ? "ds-dot--ok" : "ds-dot--off")} />}
-            {STATUS_TEXT[status]}
+            {OPTION_STATUS_TEXT[status]}
           </span>
         </span>
         <span className="ds-option__sub">{subtitle}</span>

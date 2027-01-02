@@ -5,7 +5,7 @@
    person's (saved on this computer). */
 import {Fragment,createContext,useContext,useEffect,useId,useRef,useState,type MouseEvent as ReactMouseEvent,type ReactNode,type RefObject} from "react";
 import {Maximize2,Sparkles} from "lucide-react";
-import {Button,ContextMenu,Dialog,IconButton,Notice,ShimmerText} from "./components";
+import {Button,ContextMenu,copyText,Dialog,IconButton,Notice,ShimmerText} from "./components";
 import {useFitTextarea} from "./useFitTextarea";
 import {BUILT_IN_TEMPLATES,deleteTemplate,readTemplates,saveTemplate,type PromptTemplate} from "./prompt-templates";
 import "./prompt-field.css";
@@ -34,25 +34,34 @@ type MenuItem={id:string;label:string;onSelect:()=>void;shortcut?:string;danger?
 /** The text menu at the pointer for one field. Cut and Copy appear only while words are selected (rule 26). */
 function useTextMenu(field:RefObject<HTMLTextAreaElement>,extra:MenuItem[]=[]){
   const [menu,setMenu]=useState<{x:number;y:number;items:MenuItem[]}|null>(null);
-  const [blocked,setBlocked]=useState(false);
+  const [blocked,setBlocked]=useState<"Cut"|"Copy"|"Paste"|null>(null);
   /* Paste, in the order that works: the native paste (the desktop app), then the clipboard API (a browser that
      allows it). A browser that blocks both (the in-app browser pane) says to press Ctrl+V instead of doing nothing. */
   const paste=async(start:number,end:number)=>{
     const now=field.current;if(!now)return;
     now.focus();now.setSelectionRange(start,end);
     if(document.execCommand("paste"))return;
-    try{const text=await navigator.clipboard.readText();const area=field.current;if(area&&text)typeInto(area,text,start,end);setBlocked(false);}
-    catch{setBlocked(true);field.current?.focus();}
+    try{const text=await navigator.clipboard.readText();const area=field.current;if(area&&text)typeInto(area,text,start,end);setBlocked(null);}
+    catch{setBlocked("Paste");field.current?.focus();}
   };
-  useEffect(()=>{if(!blocked)return;const clear=()=>setBlocked(false);const area=field.current;area?.addEventListener("input",clear);const timer=setTimeout(clear,8000);return()=>{area?.removeEventListener("input",clear);clearTimeout(timer);};},[blocked,field]);
+  useEffect(()=>{if(!blocked)return;const clear=()=>setBlocked(null);const area=field.current;area?.addEventListener("input",clear);const timer=setTimeout(clear,8000);return()=>{area?.removeEventListener("input",clear);clearTimeout(timer);};},[blocked,field]);
   const open=(event:ReactMouseEvent<HTMLTextAreaElement>)=>{
     const area=event.currentTarget;if(area.disabled)return;
     event.preventDefault();event.stopPropagation();
     const start=area.selectionStart,end=area.selectionEnd,picked=area.value.slice(start,end);
     const items:MenuItem[]=[];
     if(picked){
-      items.push({id:"cut",label:"Cut",shortcut:"Ctrl+X",onSelect:()=>{void navigator.clipboard.writeText(picked).then(()=>{const now=field.current;if(now)typeInto(now,"",start,end);});}});
-      items.push({id:"copy",label:"Copy",shortcut:"Ctrl+C",onSelect:()=>{void navigator.clipboard.writeText(picked);field.current?.focus();}});
+      const original=area.value;
+      const copy=async(action:"Cut"|"Copy")=>{
+        const ok=await copyText(picked,area.parentElement);
+        // A permission prompt may outlive this selection or the field itself.
+        if(field.current!==area||area.value!==original)return;
+        setBlocked(ok?null:action);
+        if(ok&&action==="Cut"&&!area.readOnly&&!area.disabled)typeInto(area,"",start,end);
+        else area.focus();
+      };
+      items.push({id:"cut",label:"Cut",shortcut:"Ctrl+X",onSelect:()=>void copy("Cut")});
+      items.push({id:"copy",label:"Copy",shortcut:"Ctrl+C",onSelect:()=>void copy("Copy")});
     }
     items.push({id:"paste",label:"Paste",shortcut:"Ctrl+V",onSelect:()=>void paste(start,end)});
     if(area.value)items.push({id:"all",label:"Select all",shortcut:"Ctrl+A",onSelect:()=>{const now=field.current;if(now){now.focus();now.select();}}});
@@ -60,7 +69,9 @@ function useTextMenu(field:RefObject<HTMLTextAreaElement>,extra:MenuItem[]=[]){
   };
   const shown=<>
     {menu&&<ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={()=>setMenu(null)}/>}
-    {blocked&&<Notice priority={10} title="Paste from the menu is blocked here">This browser does not let pages read the clipboard. Press Ctrl+V to paste.</Notice>}
+    {blocked&&<Notice priority={10} title={blocked+" from the menu is blocked here"}>
+      {blocked==="Paste"?"This browser does not let pages read the clipboard. Press Ctrl+V to paste.":blocked==="Cut"?"Press Ctrl+X to cut.":"Press Ctrl+C to copy."}
+    </Notice>}
   </>;
   return {open,shown};
 }

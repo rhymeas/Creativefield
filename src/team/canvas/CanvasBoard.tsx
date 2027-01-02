@@ -956,7 +956,7 @@ export function CanvasBoard({workspace,project,call,canEdit,offline=false,boardI
       info={viewer?<PictureDetails call={call} workspaceId={workspace.id} item={viewer} titles={titles} drop={drop.dropOf(viewer)?.record}/>:undefined}/>
     <Dialog open={!!model3d} wide title={model3d?.name??"3D model"} onClose={()=>setModel3d(null)} footer={<Button onClick={()=>setModel3d(null)}>Close</Button>}>
       {model3d&&<Suspense fallback={<OrbitLoader/>}><Studio3DViewer url={url(model3d)} size="dialog" camera={model3d.camera} onCamera={canEdit?(camera=>change(x=>updateItem<MediaItem>(x,model3d.id,{camera}))):undefined}/></Suspense>}</Dialog>
-    <Dialog open={!!details} className="ds-dialog--compact" title={details?.name||"Details"} onClose={()=>setDetails(null)}>
+    <Dialog open={!!details} size="compact" title={details?.name||"Details"} onClose={()=>setDetails(null)}>
       {details&&<PictureDetails call={call} workspaceId={workspace.id} item={details} titles={titles} drop={drop.dropOf(details)?.record}/>}</Dialog>
     {install.dialog}
     <Dialog open={help} wide title="Keyboard shortcuts" onClose={()=>setHelp(false)} footer={<Button onClick={()=>setHelp(false)}>Close</Button>}>

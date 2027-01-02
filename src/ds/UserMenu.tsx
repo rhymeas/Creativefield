@@ -1,6 +1,7 @@
 import "./user-menu.css";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Avatar, IconButton } from "./components";
+import { focusMenuChoice, MenuItem, navigateMenu } from "./menu-items";
 import { BottomSheet } from "./BottomSheet";
 import { Check, Power } from "lucide-react";
 
@@ -20,9 +21,7 @@ export function UserMenu({ initials, photo, name, meta, extra, items, head = tru
   const inside = useRef<Event | null>(null);
   useEffect(() => {
     if (!open) return;
-    const menu = panel.current;
-    const active = menu?.querySelector<HTMLElement>('[aria-checked="true"]') ?? menu?.querySelector<HTMLElement>('[role^="menuitem"]');
-    active?.focus({preventScroll: true});
+    focusMenuChoice(panel.current, {preventScroll: true});
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       setOpen(false);
@@ -44,16 +43,7 @@ export function UserMenu({ initials, photo, name, meta, extra, items, head = tru
       {open && (
         /* Desktop: a panel under the avatar. Phone: a bottom sheet (mobile.css). */
         <BottomSheet close={() => setOpen(false)} scrim="ds-usermenu__scrim" className="ds-usermenu__panel" role="menu" panelRef={panel}
-          onKeyDown={event => {
-            if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-            const entries = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role^="menuitem"]'));
-            const at = entries.indexOf(event.target as HTMLElement);
-            if (at < 0) return; // A nested dialog owns its keys.
-            event.preventDefault();
-            const next = event.key === "Home" ? 0 : event.key === "End" ? entries.length - 1
-              : (at + (event.key === "ArrowDown" ? 1 : -1) + entries.length) % entries.length;
-            entries[next].focus();
-          }}>
+          onKeyDown={navigateMenu}>
           {head && <div className="ds-usermenu__who">
             <span className="ds-usermenu__name">{name}</span>
             {meta}
@@ -68,11 +58,11 @@ export function UserMenu({ initials, photo, name, meta, extra, items, head = tru
                   {i.label}
                 </a>
               ) : (
-                <button type="button" role={i.checked === undefined ? "menuitem" : "menuitemradio"} aria-checked={i.checked} className="ds-menu__item" onClick={() => { setOpen(false); if (!i.checked) i.onSelect(); }}>
+                <MenuItem checked={i.checked} onClick={() => { setOpen(false); if (!i.checked) i.onSelect(); }}>
                   {i.icon}
                   {i.label}
                   {i.checked && <Check size={15} className="ds-usermenu__check" aria-hidden="true" />}
-                </button>
+                </MenuItem>
               )}
             </Fragment>
           ))}

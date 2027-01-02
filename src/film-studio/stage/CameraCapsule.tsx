@@ -3,15 +3,14 @@
  * that names the active camera, its lens and maneuver, shows its full pose on
  * hover or focus, and copies a ready-to-paste YAML block when clicked.
  */
-import {useState} from "react";
-import {Button, Meta, Tooltip} from "../../ds";
+import {Button, Meta, Tooltip, useCopy} from "../../ds";
 import type {FilmStudioSession} from "../session";
 
 const degrees = (radians: number) => `${((radians * 180) / Math.PI).toFixed(1)}°`;
 
 /** The camera the viewport is showing: the film camera in Film cam, the observer otherwise. */
 export function CameraCapsule({session}: {session: FilmStudioSession}) {
-  const [copied, setCopied] = useState(false);
+  const [copied, copy] = useCopy();
   const shot = session.frame.activeShot;
   const camera = session.view === "stage" ? session.frame.stageCamera : session.frame.observerCamera;
   const cue = shot?.camera;
@@ -28,16 +27,6 @@ export function CameraCapsule({session}: {session: FilmStudioSession}) {
     `  lens: ${lens}mm`,
     `  maneuver: ${(cue?.maneuver ?? "cut").toLowerCase()}`,
   ].join("\n");
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(yaml);
-    } catch {
-      // Clipboard access can be denied; the hint stays useful either way.
-    }
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1500);
-  };
 
   const details = (
     <div className="fs-caminfo">
@@ -56,7 +45,9 @@ export function CameraCapsule({session}: {session: FilmStudioSession}) {
   return (
     <div className="fs-camcapsule">
       <Tooltip content={details} focusable>
-        <Button variant="secondary" onClick={() => void copy()}>{copied ? `Copied ${lens}mm` : `CAM · ${lens}mm · ${maneuver}`}</Button>
+        <Button variant="secondary" onClick={event => copy(yaml, event.currentTarget.parentElement)}>
+          {copied === "done" ? `Copied ${lens}mm` : copied === "failed" ? "Copy failed" : `CAM · ${lens}mm · ${maneuver}`}
+        </Button>
       </Tooltip>
     </div>
   );

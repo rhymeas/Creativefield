@@ -1,6 +1,4 @@
 /* Upload from phone (PhoneLink.tsx, rule 81). Tokens only. */
-/* A compact dialog: one card, no wider than it needs to be. */
-.ds-dialog.ds-dialog--compact { width: min(400px, 100%); }
 
 .ds-phonelink { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); padding: var(--space-2) 0; text-align: center; }
 .ds-phonelink__qr {

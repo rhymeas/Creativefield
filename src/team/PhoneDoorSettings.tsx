@@ -68,7 +68,7 @@ function ConnectPhone({call,path,onClose}:{call:Call;path:(rest?:string)=>string
   },[call,path,round]);
   const again=<Button variant="secondary" onClick={()=>setRound(n=>n+1)}>Make a new code</Button>;
   const paired=state==="paired";
-  return <Dialog open title="Connect a phone" className="ds-dialog--compact" onClose={onClose} footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
+  return <Dialog open title="Connect a phone" size="compact" onClose={onClose} footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
     {error?<Notice here title="The code was not made" details={error} actions={again}>{reasonWords(error)}</Notice>
     :state==="expired"?<Notice here tone="info" title="This code has expired" actions={again}>A code works for 5 minutes.</Notice>
     :<PhoneLink url={paired?"":url} state={paired?"arrived":url?"waiting":"opening"}

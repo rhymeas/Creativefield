@@ -1,5 +1,5 @@
 import type { AnchorHTMLAttributes, ButtonHTMLAttributes, RefObject } from "react";
-import { Plus } from "lucide-react";
+import { Plus, Repeat } from "lucide-react";
 import { Tooltip } from "./hover-tag";
 import { emitGlitter, type GlitterDirection } from "./glitter";
 
@@ -61,4 +61,10 @@ export function AddButton({ children, ...rest }: ButtonHTMLAttributes<HTMLButton
       {children}
     </button>
   );
+}
+
+/** The same action in media cards, results and history, including the details menu. */
+export function RecreateAction({overlay, onClick}: {overlay?: boolean; onClick: ButtonProps["onClick"]}) {
+  return <Button variant="brand" className={overlay ? "ds-media__recreate" : undefined}
+    onClick={onClick}><Repeat size={14} />Recreate</Button>;
 }

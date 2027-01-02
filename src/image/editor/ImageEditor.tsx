@@ -2351,7 +2351,7 @@ export function ImageEditor({ workspace, project, userId, call, canEdit, authori
             }
           />
         </Page>
-        <Dialog open={customOpen} title="Blank canvas, any size" onClose={()=>setCustomOpen(false)} className="ds-dialog--choice" footer={<><Button onClick={()=>setCustomOpen(false)}>Cancel</Button><Button variant="primary" disabled={!(+customW>=16&&+customW<=8192&&+customH>=16&&+customH<=8192)} onClick={()=>{setCustomOpen(false);blank(Math.round(+customW),Math.round(+customH));}}>Create</Button></>}>
+        <Dialog open={customOpen} title="Blank canvas, any size" onClose={()=>setCustomOpen(false)} size="choice" footer={<><Button onClick={()=>setCustomOpen(false)}>Cancel</Button><Button variant="primary" disabled={!(+customW>=16&&+customW<=8192&&+customH>=16&&+customH<=8192)} onClick={()=>{setCustomOpen(false);blank(Math.round(+customW),Math.round(+customH));}}>Create</Button></>}>
           {BLANKS.map(b=><Row key={b.id} label="Blank canvas" display={b.label} onClick={()=>{setCustomOpen(false);blank(b.w,b.h);}}/>)}
           <TextField label="Width in px" value={customW} onChange={setCustomW}/>
           <TextField label="Height in px" value={customH} onChange={setCustomH}/>

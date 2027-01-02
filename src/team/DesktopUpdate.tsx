@@ -72,7 +72,7 @@ export function DesktopUpdate({updates=platform.update}:{updates?:Pick<Platform[
     {state.kind==="ready"&&(state.error??refused)
       ?<Notice priority={20} title="The update was not installed" details={state.error??refused} actions={again}>CreativeField keeps working on the version you have.</Notice>
       :state.notApplied&&view.action&&<Notice priority={20} title={`Update ${state.notApplied} did not apply`} actions={again}>{answer??"CreativeField still runs the earlier version."}</Notice>}
-    {version&&<Dialog open={!!asked} title={asked?.running?"Work is still running":"Some work is not saved yet"} onClose={()=>setAsked(undefined)} className="ds-dialog--confirm"
+    {version&&<Dialog open={!!asked} title={asked?.running?"Work is still running":"Some work is not saved yet"} onClose={()=>setAsked(undefined)} size="confirm"
       footer={<><LinkButton href={releaseNotesUrl(version)} target="_blank" rel="noreferrer">What's new</LinkButton>
         <Button onClick={()=>setAsked(undefined)}>{asked?.running?"Wait":"Stay"}</Button>
         <Button variant="primary" onClick={()=>{setAsked(undefined);void install().catch(notInstalled);}}>Restart anyway</Button></>}>

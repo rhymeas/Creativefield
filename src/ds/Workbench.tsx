@@ -3,6 +3,7 @@
    their name above, their size below, a toolbar over them and a + handle on the right edge; blocks are cards wired to
    their pictures; results land to the right. These parts draw it; the screen keeps the board and the runs. */
 import "./workbench.css";
+import {RenameInput} from "./Rename";
 import {Children,memo,startTransition,useEffect,useLayoutEffect,useRef,useState,type DragEvent,type PointerEvent as ReactPointerEvent,type ReactNode} from "react";
 import {AlertCircle,Folder,Info,Minus,Pause,Play,Plus,Send,X} from "lucide-react";
 import {Badge,Button,IconButton,Meta,ShimmerText,SparkleLoader,Tooltip,emitGlitter} from "./components";
@@ -198,10 +199,7 @@ export function WorkbenchFrame({far,x,y,w,h,name,meta,selected,hovered,toolbar,p
   return <div ref={own} className={cx("ds-wb-frame",`ds-wb-frame--${kind}`)} data-far={far||undefined} data-selected={selected||undefined} data-hovered={hovered||undefined} data-carrying={carrying||undefined} data-accepting={accepting||undefined} data-docking={docking?true:undefined} data-arriving={arriving||undefined} data-group={group} aria-label={label} role="group"
     style={{...(kind==="block"&&!far?{left:x,top:y,width:w}:{left:x,top:y,width:w,height:h}),...(docking?{transform:`scale(${docking.scale})`,transformOrigin:`${docking.x}px ${docking.y}px`}:{})}} onPointerDown={onPointerDown} onDoubleClick={onDoubleClick} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}>
     {name!==undefined&&(selected||kind==="section"||renaming)&&(renaming&&onRename
-      ?<input className="ds-wb-frame__name ds-wb-frame__name--edit ds-wb-fixed" aria-label="Name" autoFocus defaultValue={name} maxLength={120}
-        onPointerDown={event=>event.stopPropagation()} onFocus={event=>event.currentTarget.select()}
-        onKeyDown={event=>{event.stopPropagation();if(event.key==="Enter")onRename(event.currentTarget.value.trim()||null);if(event.key==="Escape")onRename(null);}}
-        onBlur={event=>onRename(event.currentTarget.value.trim()||null)}/>
+      ?<RenameInput appearance="frame" value={name} label="Name" onDone={onRename}/>
       :<div className="ds-wb-frame__name ds-wb-fixed" title={onRenameStart?"Double-click to rename":undefined}
         onDoubleClick={onRenameStart?event=>{event.stopPropagation();onRenameStart();}:undefined}>{group&&<Folder size={12} aria-hidden/>}{name}</div>)}
     {children}

@@ -10,7 +10,7 @@ export function SettingsDemo(){
   const [open,setOpen]=useState(false),[section,setSection]=useState<Id|null>(null),[on,setOn]=useState(true),phone=usePhone();
   const chosen=SECTIONS.find(item=>item.id===section),current=chosen?.id??"general",back=()=>setSection(null);
   return <><Button onClick={()=>setOpen(true)}>Open settings</Button>
-    <Dialog open={open} className="ds-dialog--settings" title={phone&&chosen?chosen.label:"Settings"} onBack={phone&&chosen?back:undefined} onClose={()=>setOpen(false)}>
+    <Dialog open={open} size="settings" title={phone&&chosen?chosen.label:"Settings"} onBack={phone&&chosen?back:undefined} onClose={()=>setOpen(false)}>
       <SettingsPanes label="Settings section" sections={SECTIONS} current={current} page={!!chosen} onSelect={setSection} onBack={back} foot={<Meta>CreativeField 1.0</Meta>}>
         {current==="general"&&<SettingsGroup label="Preferences" note="Kept in this browser.">
           <DataRow title="Show performance" description="GPU and RAM use, and what each workflow needs." actions={<Switch label="Show performance" checked={on} onChange={setOn}/>}/>

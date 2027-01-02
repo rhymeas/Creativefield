@@ -27,3 +27,12 @@ export function ToastDemo(){
 export function ClampTextDemo({Clamp,text}:{Clamp:FunctionComponent<ComponentProps<typeof import("./components").ClampText>>;text:string}){
   return <><Clamp text={text} lines={3} title="Prompt" /><Clamp quiet text={text} lines={1} title="Description" /></>;
 }
+
+/** Double-click the selected layer to try the shared inline rename field. */
+export function LayerListDemo({LayerList,LayerRow}:Pick<typeof import("./index"),"LayerList"|"LayerRow">){
+  const [layerName,setLayerName]=useState("Background");
+  return <LayerList label="Layers">
+    <LayerRow name={layerName} onRename={setLayerName} visible selected onSelect={() => {}} onToggle={() => {}} />
+    <LayerRow name="Background colour" swatch="#f5c451" visible={false} onSelect={() => {}} onToggle={() => {}} />
+  </LayerList>;
+}

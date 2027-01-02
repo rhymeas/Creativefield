@@ -7,11 +7,19 @@ import "./rename.css";
 export const keptName=(old:string,typed:string,cancelled:boolean):string|null=>{const next=typed.trim();return !cancelled&&next&&next!==old?next:null;};
 
 /** The field itself, for a component that decides when renaming starts (ListItem's pencil). */
-export function RenameInput({value,label,onDone}:{value:string;label:string;/** The new name, or null when nothing changes. */onDone:(name:string|null)=>void}){
+export function RenameInput({value,label,onDone,appearance}:{
+  value:string;
+  label:string;
+  /** Canvas names share the default limit. Layer names remain unrestricted. */
+  appearance?:"layer"|"frame";
+  onDone:(name:string|null)=>void;
+}){
+  const className=appearance==="layer"?"ds-layerrow__name cf-layer-rename":
+    appearance==="frame"?"ds-wb-frame__name ds-wb-frame__name--edit ds-wb-fixed":"ds-rename";
   /* Enter, Escape or leaving the field ends it once; Enter and Escape do not wait for the field to lose focus. */
   const ended=useRef(false);
   const end=(typed:string,cancelled:boolean)=>{if(ended.current)return;ended.current=true;onDone(keptName(value,typed,cancelled));};
-  return <input className="ds-rename" aria-label={label} autoFocus defaultValue={value} maxLength={120}
+  return <input className={className} aria-label={label} autoFocus defaultValue={value} maxLength={appearance==="layer"?undefined:120}
     onClick={event=>event.stopPropagation()} onPointerDown={event=>event.stopPropagation()} onFocus={event=>event.currentTarget.select()}
     onKeyDown={event=>{event.stopPropagation();if(event.key==="Enter"){event.preventDefault();end(event.currentTarget.value,false);}if(event.key==="Escape"){event.preventDefault();end(event.currentTarget.value,true);}}}
     onBlur={event=>end(event.currentTarget.value,false)}/>;

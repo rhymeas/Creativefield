@@ -54,7 +54,7 @@ export function usePhoneLink({call,workspaceId,projectId,onArrived}:{call:Call;w
 }
 
 function PhoneUploadDialog({url,state,error,count,previews,onClose,onRetry}:{url:string;state:PhoneLinkState;error:string;count:number;previews:string[];onClose:()=>void;onRetry:()=>void}){
-  return <Dialog open title="Upload from phone" className="ds-dialog--compact" onClose={onClose} footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
+  return <Dialog open title="Upload from phone" size="compact" onClose={onClose} footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
     {error?<PhoneProblem error={error} onRetry={onRetry}/>
       :<PhoneLink url={url} state={state} count={count} previews={previews} note="The link works for 15 minutes and closes with this window."/>}
   </Dialog>;

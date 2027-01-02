@@ -12,5 +12,5 @@ export function InfoDot({children,details,title="Details"}:{children:ReactNode;
   /** The dialog's title, for example the file's name. */title?:string}){
   const [open,setOpen]=useState(false);
   return <><Tooltip className="ds-media-info" content={children}><IconButton label="Details" onClick={()=>setOpen(true)}><Info size={14}/></IconButton></Tooltip>
-    <Dialog open={open} title={title} className="ds-dialog--compact" onClose={()=>setOpen(false)}>{open&&(details??children)}</Dialog></>;
+    <Dialog open={open} title={title} size="compact" onClose={()=>setOpen(false)}>{open&&(details??children)}</Dialog></>;
 }

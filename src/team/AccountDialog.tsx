@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from "react";
-import {Button,Dialog,LinkButton,Meta,Notice,TextField,Toolbar,SegmentedTabs,StatusText} from "../ds";
+import {Button,copyText,Dialog,LinkButton,Meta,Notice,TextField,Toolbar,SegmentedTabs,StatusText} from "../ds";
 import {request} from "./api";
 import {plainProblem} from "./problems";
 
@@ -24,11 +24,11 @@ export function RecoveryCodeDialog({code,onDone}:{code:string;onDone:()=>void}){
     const link=document.createElement("a");link.href=url;link.download="creativefield-recovery-code.txt";link.click();
     setTimeout(()=>URL.revokeObjectURL(url),30000);setNote("Saved to your downloads");
   }
-  return <Dialog open className="ds-dialog--choice ds-account" title="Save your recovery code" onClose={onDone}
+  return <Dialog open size="choice" className="ds-account" title="Save your recovery code" onClose={onDone}
     footer={<Button variant="primary" onClick={onDone}>I have saved it</Button>}>
     <Meta>We can’t send you an email. If you forget your password, this code is the only way back into your account. It is shown once.</Meta>
     <TextField label="Recovery code" readOnly value={code} onChange={()=>{}}/>
-    <Toolbar><Button onClick={()=>void navigator.clipboard.writeText(code).then(()=>setNote("Copied"),()=>setNote("Select the code and copy it"))}>Copy</Button>
+    <Toolbar><Button onClick={event=>void copyText(code,event.currentTarget.parentElement).then(ok=>setNote(ok?"Copied":"Select the code and copy it"))}>Copy</Button>
       <Button onClick={save}>Save as a file</Button>{note&&<StatusText>{note}</StatusText>}</Toolbar>
   </Dialog>;
 }
@@ -68,12 +68,12 @@ export function AccountDialog({onClose,onSignedIn,onComfyKey}:{onClose:()=>void;
   /* The studio reloads for the account only after the code was shown: a reload would take the dialog with it. */
   async function finish(){recoveryCodeOpen.current=false;await onSignedIn();onClose();}
   if(phase.kind==="code")return <RecoveryCodeDialog code={phase.code} onDone={()=>void finish().catch(()=>location.reload())}/>;
-  if(phase.kind==="confirm")return <Dialog open className="ds-dialog--choice ds-account" title="Check your email" onClose={onClose}
+  if(phase.kind==="confirm")return <Dialog open size="choice" className="ds-account" title="Check your email" onClose={onClose}
     footer={<><Button onClick={()=>change("signin")}>Back to sign in</Button><Button variant="primary" onClick={onClose}>Done</Button></>}>
     <Notice tone="info" title="Open the link in this browser">{mode==="signup"?"Check "+email+" to confirm your account.":"If "+email+" has an account, you’ll receive an email shortly."}</Notice>
   </Dialog>;
   const reset=link||restore;
-  return <Dialog open className="ds-dialog--choice ds-account" title={reset?titles[mode]:"CreativeField account"} onClose={onClose}
+  return <Dialog open size="choice" className="ds-account" title={reset?titles[mode]:"CreativeField account"} onClose={onClose}
     footer={<><Button variant="ghost" disabled={busy} onClick={()=>{onClose();onComfyKey();}}>Use a Comfy key</Button>
       <Button type="submit" form="cf-account-form" variant="primary" disabled={busy||!ready}>{busy?"Please wait…":link?"Send link":titles[mode]}</Button></>}>
     {!reset&&<SegmentedTabs label="Account access" value={mode} onChange={change}
@@ -133,7 +133,7 @@ export function AccountReturn({entry,done}:{entry:NonNullable<ReturnType<typeof 
     if(!recovery||!accessToken||!state)void finish();
   },[]);
   const failed=phase==="failed",busy=phase==="busy";
-  return <Dialog open className="ds-dialog--choice ds-account" title={problem?problem.title:failed?"Link unavailable":recovery?"Choose a new password":"Signing in"}
+  return <Dialog open size="choice" className="ds-account" title={problem?problem.title:failed?"Link unavailable":recovery?"Choose a new password":"Signing in"}
     onClose={()=>{if(!busy)done();}} footer={failed?<Button onClick={done}>Back to studio</Button>:recovery&&
       <Button variant="primary" disabled={busy||password.length<8} onClick={()=>void finish()}>Save password</Button>}>
     {problem?<Meta>{problem.text}</Meta>:failed?<Notice inline title="Request a new link">Open the latest email in the same browser you used to request it.</Notice>

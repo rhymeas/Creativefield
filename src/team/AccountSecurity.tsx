@@ -46,7 +46,7 @@ function ConfirmWithPassword({change,onClose,onDone}:{change:boolean;onClose:()=
       else onDone((await request<{recoveryCode:string}>("/auth/profile/recovery-code","POST",{password:current})).recoveryCode);
     }catch(e){setPhase({kind:"edit",error:(e as Error).message});}
   }
-  return <Dialog open className="ds-dialog--choice ds-account" title={change?"Change password":"New recovery code"} onClose={()=>{if(!busy)onClose();}}
+  return <Dialog open size="choice" className="ds-account" title={change?"Change password":"New recovery code"} onClose={()=>{if(!busy)onClose();}}
     footer={<Button type="submit" form="cf-account-confirm" variant="primary" disabled={busy||!ready}>{busy?"Please wait…":change?"Change password":"Show new code"}</Button>}>
     <Meta>{change?"Other devices are signed out when the password changes.":"The old code stops working as soon as the new one is shown."}</Meta>
     <form id="cf-account-confirm" className="cf-form" onSubmit={event=>{event.preventDefault();void submit();}}>

@@ -1,4 +1,5 @@
 import "./pill-menu.css";
+import {MenuItem} from "./menu-items";
 import {keepKeys} from "./useModalFocus";
 import {BottomSheet} from "./BottomSheet";
 import {usePhone} from "./gestures";
@@ -51,10 +52,10 @@ export function Dropdown({ anchor, align, items, value, onPick, onDismiss, sheet
   }, [anchor, onDismiss]);
   const list = <>
       {items.map((i) => (
-        <button key={i.id} type="button" role={value === undefined ? "menuitem" : "menuitemradio"} aria-checked={value === undefined ? undefined : i.id === value} className="ds-menu__item" data-preview={i.preview} onClick={(e) => onPick(i.id, e.altKey)}>
+        <MenuItem key={i.id} checked={value === undefined ? undefined : i.id === value} data-preview={i.preview} onClick={(e) => onPick(i.id, e.altKey)}>
           {value !== undefined && <span className="ds-dropdown__check">{i.id === value && <Check size={12} />}</span>}
           {i.icon}{i.label}
-        </button>
+        </MenuItem>
       ))}
   </>;
   return createPortal(
