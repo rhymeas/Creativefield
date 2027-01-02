@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState,type ReactNode} from "react";
 import {Crop,Download,ImagePlus,LayoutGrid,Maximize2,MessageSquare,MoreHorizontal,PenLine,Pencil,Repeat,Sparkles,Trash2,Video,Workflow} from "lucide-react";
-import {Button,ChoiceDialog,IconButton,MenuButton,type MediaToolSet,type MediaToolChoice} from "./components";
+import {Button,IconButton,IconLink} from "./buttons";
+import {ChoiceDialog,MenuButton,type MediaToolSet,type MediaToolChoice} from "./components";
 import "./media-toolbar.css";
 
 /* What can be done with one picture or clip, drawn once for every place that shows it: the full view (MediaViewer)
@@ -72,7 +73,7 @@ export function MediaToolbar({tools,mediaType,src,name,busy,recreate,more=[],onE
       /* Upscale keeps its word: a finish pass people look for, an icon alone hides it (rule 67). */
       ?<Button key={item.id} variant="secondary" disabled={busy||reading} onClick={item.onSelect}>{item.icon}{item.label}</Button>
       :item.href
-      ?<a key={item.id} className="ds-iconbtn" href={item.href} download={name} aria-label={item.label} title={item.label}>{item.icon}</a>
+      ?<IconLink key={item.id} href={item.href} download={name} label={item.label}>{item.icon}</IconLink>
       :<IconButton key={item.id} label={item.label} disabled={busy} onClick={item.onSelect}>{item.icon}</IconButton>)}
     {!!menu.length&&<MenuButton label="All actions" icon={<MoreHorizontal size={14}/>} items={menu.map(item=>({...item,disabled:busy,onSelect:()=>item.onSelect()}))}/>}
     {choices&&<ChoiceDialog open title="Upscale" options={choices.map(c=>({value:c.id,label:c.label,note:c.note}))}

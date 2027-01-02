@@ -268,6 +268,7 @@ function KeyframeStripDemo(){
 
 
 export default function Showcase() {
+  const [demoSelection, setDemoSelection] = useState("Studio"); // Rule 17 puts the choice in the account menu.
   const [dockOrder, setDockOrder] = useState(["layers", "color"]);
   const [dockCollapsed, setDockCollapsed] = useState<Record<string, boolean>>({});
   const [utab, setUtab] = useState("a");
@@ -278,7 +279,7 @@ export default function Showcase() {
   const [picked, setPicked] = useState("wan-14b");
   const fileActions = (
     <>
-      <a className="ds-iconbtn" href="#ds" aria-label="Download" title="Download"><Download size={14} /></a>
+      <IconLink href="#ds" target="_self" label="Download"><Download size={14} /></IconLink>
       <IconButton label="Edit"><Pencil size={14} /></IconButton>
       <IconLink label="Source code on GitHub" href="https://github.com/rhymeas/Creativefield"><Github size={14} /></IconLink>
       <IconButton label="Full view"><Maximize2 size={14} /></IconButton>
@@ -514,8 +515,7 @@ export default function Showcase() {
               <MediaCard quiet media={<Video size={28} />} info={<><span>a-very-long-file-name-that-needs-to-be-cut-off-somewhere-source-clip-final.mp4</span><Meta>Validated mask</Meta></>} actions={fileActions} />
               <MediaCard quiet media={<Video size={28} />} info={<span>mask.mp4</span>} actions={fileActions} />
             </div>
-            {/* The top bar holds making; the right end is the mode pill, Jobs and the avatar, with managing and help in its menu (rule 17). */}
-            <TopBar brand={<span>Brand</span>} current="#a" end={<><PillMenu name="Workspace mode" label="Studio" icon={<LayoutGrid size={15}/>} value="studio" items={[{id:"studio",label:"Studio",icon:<LayoutGrid size={15}/>},{id:"simple",label:"Simple",icon:<MessageSquare size={15}/>},{id:"canvas",label:"Canvas",icon:<Workflow size={15}/>}]} onPick={()=>{}}/><UserMenu head={false} foot={{target:<Row label="Run on" display="This computer"/>,power:{label:"Quit CreativeField",onSelect:()=>{}}}} extra={<SegmentedTabs label="Workspace mode" quiet block value="studio" onChange={()=>{}} items={[{id:"studio",label:"Studio"},{id:"simple",label:"Simple"},{id:"canvas",label:"Canvas"}]}/>} initials="R" name="Alex Example" items={[{id:"history",group:"manage",label:"History",icon:<History size={14}/>,onSelect:()=>{}},{id:"models",group:"manage",label:"Models",icon:<Boxes size={14}/>,onSelect:()=>{}},{id:"nodes",group:"manage",label:"Nodes",icon:<Network size={14}/>,onSelect:()=>{}},{id:"settings",group:"manage",label:"Settings",icon:<Settings size={14}/>,onSelect:()=>{}}]}/></>} items={[{ label: "Video", href: "#a", icon: <Video size={20}/> }, { label: "Library", href: "#b", icon: <Image size={20}/> }, { label: "Projects", href: "#c", suffix: "Paket-Test", dropdown: { items: [{ id: "1", title: "Paket-Test", onSelect: () => {} }, { id: "2", title: "Launch Campaign", onSelect: () => {} }], selectedId: "1", footer: { id: "all", title: "All projects…", onSelect: () => {} } } }]} />
+            <TopBar brand={<span>Brand</span>} current="#a" end={<UserMenu head={false} foot={{target:<Row label="Run on" display="This computer"/>,power:{label:"Quit CreativeField",onSelect:()=>{}}}} initials="R" name="Alex Example" items={[{id:"Studio",group:"workspace",label:"Studio",icon:<LayoutGrid size={15}/>,checked:demoSelection==="Studio",onSelect:()=>setDemoSelection("Studio")},{id:"Simple",group:"workspace",label:"Simple",icon:<MessageSquare size={15}/>,checked:demoSelection==="Simple",onSelect:()=>setDemoSelection("Simple")},{id:"Canvas",group:"workspace",label:"Canvas",icon:<Workflow size={15}/>,checked:demoSelection==="Canvas",onSelect:()=>setDemoSelection("Canvas")},{id:"history",group:"manage",label:"History",icon:<History size={14}/>,onSelect:()=>{}},{id:"models",group:"manage",label:"Models",icon:<Boxes size={14}/>,onSelect:()=>{}},{id:"nodes",group:"manage",label:"Nodes",icon:<Network size={14}/>,onSelect:()=>{}},{id:"settings",group:"manage",label:"Settings",icon:<Settings size={14}/>,onSelect:()=>{}}]}/>} items={[{ label: "Video", href: "#a", icon: <Video size={20}/> }, { label: "Library", href: "#b", icon: <Image size={20}/> }, { label: "Projects", href: "#c", suffix: "Paket-Test", dropdown: { items: [{ id: "1", title: "Paket-Test", onSelect: () => {} }, { id: "2", title: "Launch Campaign", onSelect: () => {} }], selectedId: "1", footer: { id: "all", title: "All projects…", onSelect: () => {} } } }]} />
           </div>
         </div>
         <Split>

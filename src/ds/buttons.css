@@ -1,0 +1,36 @@
+/* â”€â”€ Buttons â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+.ds-btn {
+  text-decoration: none; width: fit-content; max-width: var(--button-max-w); white-space: nowrap;
+  height: 32px; display: inline-flex; align-items: center; justify-content: center; gap: var(--gap-inline);
+  padding: var(--pad-control); border-radius: var(--radius-full);
+  font-size: var(--text-xs); line-height: var(--lh-xs); font-weight: var(--weight-regular);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.ds-btn:active { transform: scale(0.97); }
+.ds-btn.cf-modify-send { width: 36px; height: 36px; padding: 0; }
+.cf-mask-coverage > .ds-btn { padding-inline: 0; }
+/* The filled actions share one treatment. Only primary and brand glow. */
+.ds-btn--primary, .ds-btn--brand, .ds-btn--accent {
+  background: var(--brand); color: var(--text-on-brand); font-weight: var(--weight-semibold); border: 1px solid var(--brand);
+}
+.ds-btn--primary, .ds-btn--brand { box-shadow: var(--brand-glow); }
+.ds-btn--primary:hover, .ds-btn--brand:hover, .ds-btn--accent:hover { background: var(--brand-hover); border-color: var(--brand-hover); }
+.ds-btn--brand:disabled { opacity: .5; }
+.ds-btn--secondary { background: var(--surface-subtle); color: var(--text-secondary); }
+.ds-btn--surface { background: var(--surface-control); color: var(--text-primary); border: 1px solid var(--line-soft); }
+.ds-btn--surface:hover:not(:disabled) { background: var(--surface-control-hover); color: var(--text-primary); border-color: var(--line-hover); }
+.ds-btn--accent:hover { color: var(--text-on-brand); }
+.ds-btn--secondary:hover { background: var(--surface-hover); color: var(--text-primary); }
+.ds-btn--ghost { color: var(--text-tertiary); }
+.ds-btn--ghost:hover { color: var(--text-primary); background: var(--surface-subtle); }
+.ds-iconbtn {
+  width: calc(32px * var(--ui-scale)); height: calc(32px * var(--ui-scale)); display: grid; place-items: center;
+  border-radius: var(--radius-full); color: var(--text-tertiary);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.ds-iconbtn:hover { color: #fff; background: var(--surface-subtle); }
+
+.ds-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.ds-addshot { width: max-content; max-width: 100%; min-height: var(--control-h); align-self: flex-start; justify-self: start; display: inline-flex; align-items: center; justify-content: center; gap: var(--gap-inline); padding-inline: calc(var(--space-8) + var(--space-4)); border: 1px dashed var(--line-dashed); border-radius: var(--radius-sm); font-size: var(--text-sm); color: var(--text-secondary); transition: border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease); }
+.ds-addshot:hover:not(:disabled) { border-color: var(--line-hover); color: var(--text-primary); background: var(--surface-subtle); }
+.ds-addshot:disabled { opacity: 0.5; cursor: not-allowed; }

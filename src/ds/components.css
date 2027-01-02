@@ -1,3 +1,4 @@
+@import "./buttons.css";
 /*
  * Component styles. Every value comes from tokens.css.
  * Class prefix: ds-. One block per component, in the same order as components.tsx.
@@ -423,37 +424,6 @@
 .ds-generate-wrap { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; }
 .ds-generate__reason { font-size: var(--text-caption); line-height: var(--lh-caption); color: var(--text-secondary); text-align: center; text-wrap: pretty; }
 
-/* â”€â”€ Buttons â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
-.ds-btn {
-  width: fit-content; max-width: var(--button-max-w); white-space: nowrap;
-  height: 32px; display: inline-flex; align-items: center; justify-content: center; gap: var(--gap-inline);
-  padding: var(--pad-control); border-radius: var(--radius-full);
-  font-size: var(--text-xs); line-height: var(--lh-xs); font-weight: var(--weight-regular);
-  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
-}
-.ds-btn { text-decoration: none; }
-.ds-btn:active { transform: scale(0.97); }
-.ds-btn--primary { background: var(--brand); color: var(--text-on-brand); font-weight: var(--weight-semibold); border: 1px solid var(--brand); box-shadow: var(--brand-glow); }
-/* The yellow call to action: Recreate (rule 67). Filled main actions (accent, Canvas block actions) share the logo yellow. */
-.ds-btn--brand { background: var(--brand); color: var(--text-on-brand); font-weight: var(--weight-semibold); border: 1px solid var(--brand); box-shadow: var(--brand-glow); }
-.ds-btn--brand:hover { background: var(--brand-hover); border-color: var(--brand-hover); }
-.ds-btn--brand:disabled { opacity: .5; }
-.ds-btn--primary:hover { background: var(--brand-hover); border-color: var(--brand-hover); }
-.ds-btn--secondary { background: var(--surface-subtle); color: var(--text-secondary); }
-.ds-btn--surface { background: var(--surface-control); color: var(--text-primary); border: 1px solid var(--line-soft); }
-.ds-btn--surface:hover:not(:disabled) { background: var(--surface-control-hover); color: var(--text-primary); border-color: var(--line-hover); }
-.ds-btn--accent { background: var(--brand); color: var(--text-on-brand); border: 1px solid var(--brand); font-weight: var(--weight-semibold); }
-.ds-btn--accent:hover { background: var(--brand-hover); color: var(--text-on-brand); border-color: var(--brand-hover); }
-.ds-btn--secondary:hover { background: var(--surface-hover); color: var(--text-primary); }
-.ds-btn--ghost { color: var(--text-tertiary); }
-.ds-btn--ghost:hover { color: var(--text-primary); background: var(--surface-subtle); }
-.ds-iconbtn {
-  width: calc(32px * var(--ui-scale)); height: calc(32px * var(--ui-scale)); display: grid; place-items: center;
-  border-radius: var(--radius-full); color: var(--text-tertiary);
-  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
-}
-.ds-iconbtn:hover { color: #fff; background: var(--surface-subtle); }
-
 /* â”€â”€ Popover menu â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .ds-popwrap { position: relative; min-width: 0; }
 .ds-menu {
@@ -588,7 +558,6 @@
 .ds-details__meta { display: flex; flex-wrap: wrap; gap: var(--gap-inline); }
 .ds-details__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-inline); }
 .ds-details__upscale { display: inline-flex; align-items: center; gap: var(--gap-inline); font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--text-secondary); }
-.ds-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .ds-details__date { margin-top: auto; font-size: var(--text-xs); color: var(--text-secondary); }
 
 /* Grid view: media tiles only. */
@@ -1041,9 +1010,6 @@ button.ds-thumb__art:disabled { opacity: 0.45; cursor: not-allowed; }
 .ds-corkboard .ds-shot__main { width: 100%; padding-top: var(--space-2); }
 .ds-corkboard .ds-shot__title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; white-space: normal; font-size: var(--text-sm); line-height: 1.35; }
 .ds-corkboard .ds-shot__main .ds-meta { padding-inline: 0; }
-.ds-addshot { width: max-content; max-width: 100%; min-height: var(--control-h); align-self: flex-start; justify-self: start; display: inline-flex; align-items: center; justify-content: center; gap: var(--gap-inline); padding-inline: calc(var(--space-8) + var(--space-4)); border: 1px dashed var(--line-dashed); border-radius: var(--radius-sm); font-size: var(--text-sm); color: var(--text-secondary); transition: border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease); }
-.ds-addshot:hover:not(:disabled) { border-color: var(--line-hover); color: var(--text-primary); background: var(--surface-subtle); }
-.ds-addshot:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* â”€â”€ Collapsible (a quiet "more" section) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .ds-collapse > summary { list-style: none; display: flex; align-items: center; gap: var(--gap-inline); padding: var(--pad-row); border-radius: var(--radius-sm); cursor: pointer; font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: var(--weight-regular); color: var(--text-secondary); transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
@@ -1545,12 +1511,12 @@ button.ds-thumb__art:disabled { opacity: 0.45; cursor: not-allowed; }
 .ds-rail__item { position: relative; display: grid; place-items: center; width: calc(38px * var(--ui-scale)); height: calc(38px * var(--ui-scale)); border-radius: var(--radius-lg); color: var(--text-tertiary); text-decoration: none; transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .ds-rail__item:hover { color: var(--text-primary); background: var(--surface-control); }
 .ds-rail__item[aria-current="page"] { color: var(--accent); background: var(--accent-soft); }
-.ds-wsbar { flex: none; display: flex; align-items: center; gap: var(--gap-section); min-height: calc(var(--topbar-h) + var(--space-3)); margin-top: var(--space-3); padding: 0 var(--bar-inset); box-shadow: 0 1px 0 var(--line-hairline); }
+.ds-wsbar { flex: none; display: flex; align-items: center; gap: var(--gap-section); min-height: calc(var(--control-h) + 2 * var(--space-2)); padding: var(--space-2) var(--bar-inset); box-shadow: 0 1px 0 var(--line-hairline); }
 /* The bar heads the page under it, so its content takes that page's inset: the centred frame on a reading or
    catalogue page, the plain work-area gutter on a page that declares it fills the work area (`Page fill`,
    `Page workspace`), so its tabs still start above the panel they head (rule 35). */
 :is(.cf-team__main, .cf-three-d):has(.ds-page--workspace:not([hidden] *)) > .ds-wsbar { padding-inline: var(--pad-page-x); }
-.ds-wsbar__end { margin-left: auto; display: flex; align-items: center; gap: var(--space-2); padding-block: var(--space-2); min-width: 0; }
+.ds-wsbar__end { margin-left: auto; display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .ds-pillmenu { max-width: calc(220px * var(--ui-scale)); } .ds-inline__select { flex: 0 1 auto; }
 .ds-rail__item::after { content: attr(data-tip); position: absolute; left: calc(100% + 12px); top: 50%; transform: translate(-4px, -50%); padding: var(--space-1) var(--space-3); border-radius: var(--radius-full); background: var(--surface-control); color: var(--text-primary); font-size: var(--text-xs); line-height: var(--lh-xs); white-space: nowrap; box-shadow: var(--shadow-pop); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); z-index: 30; }
 .ds-rail__item::before { content: ""; position: absolute; left: calc(100% + 7px); top: 50%; width: 10px; height: 10px; background: var(--surface-control); transform: translate(-4px, -50%) rotate(45deg); border-radius: 2px; opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); z-index: 31; }

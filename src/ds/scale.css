@@ -6,10 +6,9 @@
  */
 :root { --edge-floor: 4px; --touch: 48px; }
 
-/* The account menu's "Run on" is one line, its value at the right, as tall as the mode switch above it. */
+/* The account menu's "Run on" is one line, its value at the right, as tall as the menu items above it. */
 :root .ds-usermenu__panel .ds-row__text { flex: 1; flex-direction: row; justify-content: space-between; align-items: center; gap: var(--space-2); }
 :root .ds-usermenu__panel .ds-row { min-height: var(--control-h); padding-block: 0; }
-:root .ds-usermenu__panel .ds-seg { min-height: var(--control-h); align-items: stretch; }
 
 :root .ds-seg { gap: var(--edge-floor); padding: var(--edge-floor); }
 :root :is(.ds-upload__paste, .ds-media__mode, .ds-preset__side, .ds-step__num, .ds-campose__start b, .ds-campose__end b, .ds-campose-inline .ds-campose__start b, .ds-campose-inline .ds-campose__end b) { padding: var(--pad-min) calc(var(--pad-min) * 1.5); }

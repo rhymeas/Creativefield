@@ -104,10 +104,9 @@
   }
   .ds-usermenu__panel .ds-usermenu__who { padding: 8px 16px 12px; margin: 0; }
   .ds-usermenu__panel .ds-usermenu__extra { gap: 8px; padding: 0 16px 8px; margin: 0; }
-  .ds-usermenu__panel .ds-menu__item { min-height: 56px; gap: 16px; padding: 0 16px; font-size: var(--text-sm); line-height: var(--lh-sm); }
+  .ds-usermenu__panel .ds-menu__item { width: auto; min-height: 56px; margin-inline: var(--space-2); gap: 16px; padding: 0 var(--space-2); font-size: var(--text-sm); line-height: var(--lh-sm); }
   .ds-usermenu__panel .ds-menu__item svg { width: 24px; height: 24px; }
   .ds-usermenu__panel .ds-usermenu__sep { margin: 0; }
-  .ds-usermenu__panel .ds-seg__item { flex: 1; font-size: var(--text-sm); }
   .ds-usermenu__panel .ds-row { min-height: 56px; font-size: var(--text-sm); }
   :root .ds-usermenu__panel .ds-usermenu__foot { gap: 10px; padding: 8px 16px 0 0; }
   :root .ds-usermenu__panel .ds-usermenu__foot > .ds-iconbtn { width: 48px; height: 48px; }
@@ -430,7 +429,6 @@
     padding: var(--space-1) 0 var(--space-1) env(safe-area-inset-left, 0px); border-top: 0; border-right: 1px solid var(--line-hairline);
   }
   .cf-team:has(.ds-wsbar) .ds-topbar { height: calc(48px + env(safe-area-inset-top, 0px)); }
-  .cf-team .ds-wsbar { min-height: 48px; margin-top: 0; }
   /* The rail never covers a field, so it stays while words are typed. */
   .cf-team:has(.ds-wsbar):has(:is(textarea, input[type="text"], input[type="search"]):focus) .ds-bottomnav { display: flex; }
   .cf-team .cf-production .ds-panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 36%); align-items: start; }

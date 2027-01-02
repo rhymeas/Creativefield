@@ -6,9 +6,9 @@
 .ds-usermenu__panel > * { flex-shrink: 0; }
 /* On a phone the menu ends above the bottom tab bar. */
 @media (max-width: 760px), (max-height: 499px) and (pointer: coarse) { .ds-usermenu__panel { max-height: calc(100dvh - var(--topbar-h) - var(--bottomnav-h) - var(--space-6)); } }
-/* Three modes side by side in the phone menu: the icons keep their size. */
-.ds-usermenu__extra .ds-seg__item { padding-inline: var(--pad-min); }
-.ds-usermenu__extra .ds-seg__item svg { flex: none; }
+/* Align the leading icon with the other actions and put the check at the end. */
+.ds-usermenu__panel .ds-menu__item[aria-checked="true"] svg { color: currentColor; }
+.ds-usermenu__check { margin-inline-start: auto; flex: none; }
 /* The footer row: a small accent dot, the run target's name (its `Row`, the label kept for screen readers) and the power icon. */
 .ds-usermenu__foot { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-1); padding-top: var(--space-2); border-top: 1px solid var(--line-hairline); }
 .ds-usermenu__foot:not(:has(button)) { display: none; }

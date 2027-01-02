@@ -77,7 +77,6 @@
 .cf-modify-addref { align-self: center; }
 .cf-modify-actions { display: flex; align-items: center; gap: var(--gap-inline); width: 100%; }
 .cf-modify-actions__spacer { flex: 1; }
-.cf-modify-send { width: 36px; height: 36px; padding: 0; }
 
 .cf-layer-slot { position: relative; }
 

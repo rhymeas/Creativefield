@@ -1,7 +1,7 @@
 import {SignedOutWait} from "./SignInWait";
 import {useRef,useState,type ReactNode} from "react";
 import {Boxes,CircleHelp,Github,History,LayoutGrid,LogOut,MessageSquare,Network,Settings,Sparkles,UserRound,Workflow} from "lucide-react";
-import {Button,ConfirmDialog,Dialog,LinkButton,Meta,Notice,SegmentedTabs,UserMenu,usePhone,type UserMenuItem} from "../ds";
+import {Button,ConfirmDialog,Dialog,LinkButton,Meta,Notice,UserMenu,usePhone,type UserMenuItem} from "../ds";
 import {GITHUB_URL} from "../desktop-release";
 import {workspacePath,type Call,type User,type Workspace,type WorkspaceMode} from "./api";
 import {audienceOf,personName,settingsLabel,workspaceFacts} from "./audience";
@@ -39,13 +39,6 @@ export function useDeveloperMode(user:User,call:Call):[boolean,(on:boolean)=>Pro
 }
 
 const MODES:Array<{id:WorkspaceMode;label:string;icon:ReactNode}>=[{id:"studio",label:"Studio",icon:<LayoutGrid size={15}/>},{id:"simple",label:"Simple",icon:<MessageSquare size={15}/>},{id:"canvas",label:"Canvas",icon:<Workflow size={15}/>}];
-/** The Studio / Simple / Canvas switch, in the account menu: the top bar names places, not modes. */
-export function ModeSwitch({mode,onMode}:{mode:WorkspaceMode;onMode:(mode:WorkspaceMode)=>void}){
-  /* On a phone Canvas is a place in the bottom bar, so it is not offered twice. */
-  const phone=usePhone();
-  return <SegmentedTabs label="Workspace mode" quiet block value={mode} onChange={onMode} items={phone?MODES.filter(item=>item.id!=="canvas"):MODES}/>;
-}
-
 /** The account control in the top bar: Sign in, or the account menu: the mode switch, managing, the run target and Quit. */
 export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMenu=false,hosted:isHosted=false,runOn,onSignIn,onModels,onGuide,onSettings,onComfyKey,onSignOutComfy,onSignOut}:{
   user:User;account:CloudAccountFacts|null;menu:AccountNavigation;workspace:Workspace;mode:WorkspaceMode;onMode:(mode:WorkspaceMode)=>void;modeInMenu?:boolean;
@@ -53,6 +46,7 @@ export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMe
   /** Where jobs run (Run on): the menu's footer row, instead of the top bar. */runOn?:ReactNode;
   onSignIn:()=>void;onModels:()=>void;onGuide:()=>void;onSettings:()=>void;onComfyKey:()=>void;onSignOutComfy:()=>void;onSignOut:()=>unknown;
 }){
+  const phone=usePhone();
   const [confirmQuit,setConfirmQuit]=useState(false),[quitting,setQuitting]=useState(false),[stopped,setStopped]=useState(false),[quitError,setQuitError]=useState("");
   const [profileOpen,setProfileOpen]=useState(false),[signOutError,setSignOutError]=useState("");
   async function signOut(){setSignOutError("");try{await onSignOut();}catch(cause){setSignOutError((cause as Error).message||"No detail was reported.");}}
@@ -60,7 +54,10 @@ export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMe
   const waits=isHosted&&(menu.kind==="sign-in"||menu.items.includes("connect-comfy"))&&<SignedOutWait workspaceId={workspace.id} onSignIn={onComfyKey}/>;
   if(menu.kind==="sign-in")return <>{waits}<Button variant="primary" onClick={onSignIn}>Sign in</Button></>;
   const name=hosted.profile?.displayName||account?.name||personName(user),audience=audienceOf(user);
-  const modeSwitch=modeInMenu&&!isHosted;
+  // On a phone Canvas already has its own place in the bottom bar.
+  const modes:UserMenuItem[]=modeInMenu&&!isHosted?MODES
+    .filter(item=>!phone||item.id!=="canvas")
+    .map(item=>({...item,group:"workspace",checked:item.id===mode,onSelect:()=>onMode(item.id)})):[];
   async function quitApp(){
     if(quitting)return;
     setQuitting(true);setQuitError("");
@@ -105,9 +102,7 @@ export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMe
       ?<><Meta>{account.email}</Meta><Meta>{account.workspace}</Meta></>
       :user.localSingleUser?undefined:<Meta parts={workspaceFacts(audience,workspace)}/>}{!menu.items.includes("settings")&&<AppVersion hosted={isHosted}/>}</>}
     foot={{target:runOn,power}}
-    extra={(modeSwitch||account?.connected)&&<>
-      {modeSwitch&&<ModeSwitch mode={mode} onMode={onMode}/>}
-      {account?.connected&&<>
+    extra={account?.connected&&<>
         {typeof account.credits==="number"&&<span className="ds-usermenu__row">
           <Meta>{account.credits.toLocaleString()+" credits"}</Meta>
           {account.addCreditsUrl&&<LinkButton variant="ghost" href={account.addCreditsUrl} target="_blank" rel="noreferrer">
@@ -116,8 +111,7 @@ export function AccountControl({user,account,menu,workspace,mode,onMode,modeInMe
         </span>}
         {account.canSubmit===false&&<Meta>{CLOUD_PLAN_LINE}</Meta>}
         {menu.showKeyPrivacy&&<Meta>Your Comfy key is saved in this browser only. CreativeField never stores it.</Meta>}
-      </>}
     </>}
-    items={menu.items.flatMap(action=>action==="quit"?[]:[actions[action]])}
+    items={[...modes,...menu.items.flatMap(action=>action==="quit"?[]:[actions[action]])]}
   />{profileOpen&&menu.items.includes("profile")&&<ProfileDialog {...hosted} onClose={()=>setProfileOpen(false)}/>}<ConfirmDialog open={confirmQuit} title="Quit CreativeField?" text="Unloads local models, stops any ComfyUI started by CreativeField, and closes the local server and database." confirmLabel={quitting?"Stopping…":"Quit CreativeField"} busy={quitting} onCancel={()=>{if(!quitting)setConfirmQuit(false);}} onConfirm={()=>void quitApp()}/><Dialog open={stopped} title="CreativeField stopped" className="ds-dialog--message" onClose={()=>setStopped(false)} footer={<Button variant="primary" onClick={()=>setStopped(false)}>Close</Button>}><p className="ds-dialog__text">Local workers, server, and database have stopped. You can close this browser tab.</p></Dialog></>;
 }
